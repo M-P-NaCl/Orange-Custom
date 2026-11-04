@@ -7,11 +7,26 @@ import { cardActivationLabel } from '../shared/effectRoots';
 import { blockIdAtPath, EffectLocationError, type EffectLocation } from '../shared/effectErrors';
 import { BlockViewOptions, watchBlockView } from './BlockViewOptions';
 
-function upgradeEntryBlocks(definition: Definition) {
+type SavedBlock = { type: string; fields?: Record<string, unknown>; inputs?: Record<string, SavedConnection>; next?: SavedConnection };
+type SavedConnection = { block?: SavedBlock; shadow?: SavedBlock };
+
+function upgradeBlocks(definition: Definition) {
   const workspace = structuredClone(definition.workspace) as {
-    blocks?: { blocks?: { type: string; fields?: Record<string, unknown> }[] };
+    blocks?: { blocks?: SavedBlock[] };
   };
+  function upgradeConnection(connection: SavedConnection) {
+    for (const block of [connection.block, connection.shadow]) {
+      if (!block) continue;
+      if (block.type === 'f_context' && block.fields?.KEY === 'layers') {
+        block.type = 'f_current_reserve_layers';
+        delete block.fields;
+      }
+      for (const input of Object.values(block.inputs ?? {})) upgradeConnection(input);
+      if (block.next) upgradeConnection(block.next);
+    }
+  }
   for (const root of workspace.blocks?.blocks ?? []) {
+    upgradeConnection({ block: root });
     if (root.type === 'f_card_activation' || (root.type === 'f_event' && root.fields?.EVENT === 'onPlay')) {
       root.type = 'f_card_activation';
       root.fields = { LABEL: cardActivationLabel(definition.kind === 'card' ? definition.cardType : undefined) };
@@ -41,7 +56,7 @@ export const EffectEditor = forwardRef<EditorHandle, EditorProps>(function Effec
     Blockly.Events.disable();
     try {
       if (definition.workspace) {
-        Blockly.serialization.workspaces.load(upgradeEntryBlocks(definition), ws);
+        Blockly.serialization.workspaces.load(upgradeBlocks(definition), ws);
         const expected = { scripts: definition.scripts, passive: definition.passive, passiveTarget: definition.passiveTarget };
         if (stripIds(compileDefinitionWorkspace(ws, definition)) !== stripIds(expected)) { ws.clear(); Blockly.serialization.workspaces.load(reconstructed, ws); }
       } else Blockly.serialization.workspaces.load(reconstructed, ws);

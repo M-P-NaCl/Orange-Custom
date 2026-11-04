@@ -142,7 +142,14 @@ test('the workshop can save a standalone reserve and keep an inline reserve insi
   await page.getByLabel('储备效果名称').fill('第二个卡内效果');
   await page.getByLabel('积木页面').selectOption({ label: '卡片效果' });
   await expect(page.getByLabel('储备效果名称')).toHaveCount(0);
+  const reserveBlocks = page.getByRole('treeitem', { name: '储备效果', exact: true });
+  const currentLayers = page.locator('.blocklyFlyout:visible').getByText('当前储备效果实例的层数', { exact: true });
+  await reserveBlocks.click();
+  await expect(page.locator('.blocklyFlyout:visible')).toContainText('总层数');
+  await expect(currentLayers).toHaveCount(0);
   await page.getByLabel('积木页面').selectOption({ label: '随卡储备测试' });
+  await reserveBlocks.click();
+  await expect(currentLayers).toBeVisible();
   await expect(page.getByLabel('计时单位')).toHaveValue('battle');
   await page.getByText('查找作品 ID', { exact: true }).click();
   await page.getByLabel('搜索作品 ID').fill('seed-rest');

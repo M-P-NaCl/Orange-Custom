@@ -18,7 +18,7 @@ const line = (name: string) => ({ type: 'input_statement', name });
 const numberField = (name: string, value: number, min: number, max: number) => ({ type: 'field_number', name, value, min, max, precision: 1 });
 const passiveStats = ['atk', 'def', 'eva', 'rec', 'move'] as const;
 const expr = { output: null, colour: '#648b7b' }; const stmt = { previousStatement: null, nextStatement: null, colour: '#b98a50' };
-const contexts = { self: '效果拥有者', target: '目标', eventPlayer: '触发事件的单位', amount: '事件数值', chapter: '当前章节', players: '所有玩家列表', opponents: '其他玩家列表', panel: '触发格子 ID', panels: '所有格子 ID 列表', hand: '自己的手牌 ID 列表', battleOpponent: '战斗对手', layers: '当前储备效果的叠层' };
+const contexts = { self: '效果拥有者', target: '目标', eventPlayer: '触发事件的单位', amount: '事件数值', chapter: '当前章节', players: '所有玩家列表', opponents: '其他玩家列表', panel: '触发格子 ID', panels: '所有格子 ID 列表', hand: '自己的手牌 ID 列表', battleOpponent: '战斗对手' };
 Blockly.defineBlocksWithJsonArray([
   { type: 'f_event', message0: '在 %1 回合内，当 %2 时 %3 %4', args0: [dropdown('SCOPE', TURN_SCOPE_LABELS), dropdown('EVENT', RESPONSE_EVENT_LABELS), { type: 'input_dummy' }, line('BODY')], colour: '#d28d42', tooltip: '回合范围以事件发生时的当前回合玩家为准。地图没有自己的回合。' },
   { type: 'f_card_activation', message0: '%1 %2', args0: [{ type: 'field_label_serializable', name: 'LABEL', text: cardActivationLabel() }, line('BODY')], colour: '#d28d42' },
@@ -29,6 +29,7 @@ Blockly.defineBlocksWithJsonArray([
   { type: 'f_text', message0: '文本 %1', args0: [field('VALUE', 'p0')], ...expr },
   { type: 'f_bool', message0: '%1', args0: [dropdown('VALUE', { true: '真', false: '假' })], ...expr },
   { type: 'f_context', message0: '%1', args0: [dropdown('KEY', contexts)], ...expr, colour: '#658ca9' },
+  { type: 'f_current_reserve_layers', message0: '当前储备效果实例的层数', ...expr, colour: '#658ca9' },
   { type: 'f_variable', message0: '变量 %1', args0: [field('NAME', '目标')], ...expr, colour: '#a37ca5' },
   { type: 'f_memory', message0: '存储变量 %1（默认 0）', args0: [field('NAME', '计数')], ...expr, colour: '#a37ca5' },
   { type: 'f_read', message0: '%1 的 %2', args0: [input('TARGET'), dropdown('STAT', STAT_LABELS)], ...expr, colour: '#658ca9' },
@@ -72,7 +73,6 @@ const operationCategories = [
     tool('f_end_reserve', { TARGET: me }),
     tool('f_consume_reserve', { TARGET: me, AMOUNT: num }),
     tool('f_reserve_layers', { TARGET: me }),
-    { ...tool('f_context'), fields: { KEY: 'layers' } },
   ] },
   { kind: 'category', name: '游戏操作', colour: '#b98a50', contents: [tool('f_change', { TARGET: me, AMOUNT: num }), tool('f_heal', { TARGET: me, AMOUNT: num }), tool('f_damage', { TARGET: shadow('f_context', { KEY: 'target' }), AMOUNT: num }), tool('f_draw', { TARGET: me, COUNT: num }), tool('f_give', { TARGET: me }), tool('f_discard', { TARGET: me, COUNT: num }), tool('f_knock_out', { TARGET: me }), tool('f_revive', { TARGET: me, HP: num }), tool('f_battle', { TARGET: shadow('f_context', { KEY: 'target' }) }), tool('f_transfer', { CARD: shadow('f_variable', { NAME: '卡片' }), TARGET: shadow('f_context', { KEY: 'target' }) }), tool('f_move', { TARGET: me, PANEL: shadow('f_text') }), tool('f_panel', { PANEL: shadow('f_text') }), tool('f_log')] },
   { kind: 'category', name: '单位与选择', colour: '#658ca9', contents: [tool('f_context'), tool('f_read', { TARGET: me }), tool('f_choose', { OPTIONS: shadow('f_context', { KEY: 'players' }) })] },
@@ -89,7 +89,9 @@ export function definitionToolbox(definition: Definition) {
   return { kind: 'categoryToolbox', contents: [
     { kind: 'category', name: '效果入口', colour: '#d28d42', contents: entryBlocks },
     ...(roots.passive ? [{ kind: 'category', name: '常驻效果', colour: '#658ca9', contents: [tool('f_passive')] }] : []),
-    ...operationCategories,
+    ...operationCategories.map(category => category.name === '储备效果' && definition.kind === 'reserve'
+      ? { ...category, contents: [...category.contents, tool('f_current_reserve_layers')] }
+      : category),
   ] };
 }
 function required(block: Blockly.Block, name: string) { const input = block.getInputTargetBlock(name); if (!input) throw new EffectLocationError(`「${block.toString()}」的 ${name} 尚未连接`, { blockId: block.id }); return input; }
@@ -101,6 +103,7 @@ function expression(b: Blockly.Block): Expr {
     case 'f_text': return { op: 'literal', value: f('VALUE'), id };
     case 'f_bool': return { op: 'literal', value: f('VALUE') === 'true', id };
     case 'f_context': return { op: 'context', key: f('KEY') as Extract<Expr, { op: 'context' }>['key'], id };
+    case 'f_current_reserve_layers': return { op: 'context', key: 'layers', id };
     case 'f_variable': return { op: 'variable', name: f('NAME'), id };
     case 'f_memory': return { op: 'memory', name: f('NAME'), id };
     case 'f_read': return { op: 'read', target: e('TARGET'), stat: f('STAT') as Stat, id };
@@ -189,7 +192,7 @@ function exprBlock(e: Expr): B {
       if (isInfinite(e.value)) return wrap('f_infinity', { SIGN: e.value.infinity === 1 ? 'positive' : 'negative' });
       if (Array.isArray(e.value)) return exprBlock({ op: 'list', items: e.value.map(value => ({ op: 'literal', value })) });
       return wrap(typeof e.value === 'number' ? 'f_number' : typeof e.value === 'boolean' ? 'f_bool' : 'f_text', { VALUE: typeof e.value === 'boolean' ? String(e.value) : e.value });
-    case 'context': return wrap('f_context', { KEY: e.key });
+    case 'context': return e.key === 'layers' ? wrap('f_current_reserve_layers') : wrap('f_context', { KEY: e.key });
     case 'variable': return wrap('f_variable', { NAME: e.name });
     case 'memory': return wrap('f_memory', { NAME: e.name });
     case 'read': return wrap('f_read', { STAT: e.stat }, { TARGET: e.target });

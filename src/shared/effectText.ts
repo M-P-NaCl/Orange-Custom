@@ -7,7 +7,7 @@ import type { ReserveTextPart } from './reserveLinks';
 const contexts: Record<Extract<Expr, {op:'context'}>['key'], string> = {
   self: '效果拥有者', target: '目标', eventPlayer: '触发事件的单位', amount: '事件数值', chapter: '当前章节',
   players: '所有玩家', opponents: '其他玩家', panel: '触发格子 ID', panels: '所有格子 ID', hand: '拥有者的手牌 ID', battleOpponent: '战斗对手',
-  layers: '当前储备效果实例的叠层（无实例时为 0）',
+  layers: '当前储备效果实例的层数（无实例时为 0）',
 };
 
 type TextInput = ReserveTextPart | ReserveTextPart[];

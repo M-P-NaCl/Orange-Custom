@@ -18,11 +18,11 @@ const literalBlocks = new Set(['f_number', 'f_infinity', 'f_text', 'f_bool']);
 const outputTypes: Record<string, string> = {
   f_number: finite, f_infinity: number, f_text: '文本', f_bool: '布尔',
   f_variable: any, f_memory: any, f_read: number, f_binary: number, f_not: '布尔',
-  f_random: finite, f_roll_die: finite, f_reserve_layers: finite, f_length: finite, f_at: any,
+  f_random: finite, f_roll_die: finite, f_reserve_layers: finite, f_current_reserve_layers: finite, f_length: finite, f_at: any,
 };
 const contextTypes: Record<string, string> = {
   self: unit, target: unit, eventPlayer: unit, battleOpponent: unit, panel,
-  amount: number, chapter: finite, layers: finite, players: '玩家列表',
+  amount: number, chapter: finite, players: '玩家列表',
   opponents: '玩家列表', panels: '格子列表', hand: '手牌列表',
 };
 class TypeHint extends Blockly.FieldLabel {
