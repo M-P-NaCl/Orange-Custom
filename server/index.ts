@@ -1,0 +1,111 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { resolve, join, extname } from 'node:path';
+import { WebSocketServer, WebSocket } from 'ws';
+import { z } from 'zod';
+import { RoomManager, type Connection } from './rooms';
+import { APP_VERSION, BUILD_ID, PROTOCOL_VERSION, RULE_VERSION, type ClientMessage } from '../src/shared/types';
+import { definitions } from '../src/shared/sample';
+
+const text = z.string().max(160);
+const incoming = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('hello'), protocol: z.number().int(), rules: text, build: text, name: z.string().max(24), token: text.optional(), hostKey: text.optional() }),
+  z.object({ type: z.literal('create'), name: z.string().max(40) }),
+  z.object({ type: z.literal('join'), roomId: text }),
+  z.object({ type: z.literal('configure'), characterId: text, deck: z.array(text).max(10), ready: z.boolean() }),
+  z.object({ type: z.literal('map'), mapId: text }),
+  z.object({ type: z.literal('submit'), pack: z.unknown() }),
+  z.object({ type: z.literal('approve'), submissionId: text, accept: z.boolean() }),
+  z.object({ type: z.literal('start') }),
+  z.object({ type: z.literal('command'), command: z.object({ id: text, choiceId: text, value: text }) }),
+  z.object({ type: z.literal('catalog'), hashes: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(2048) }),
+  z.object({ type: z.literal('leave') }), z.object({ type: z.literal('ping') }),
+]);
+const root = process.cwd();
+const dataDir = resolve(process.env.FORGE_DATA_DIR ?? join(root, 'data'));
+mkdirSync(dataDir, { recursive: true });
+const manager = new RoomManager(dataDir);
+const localPort = Number(process.env.FORGE_PORT ?? 24566);
+const roomPort = Number(process.env.FORGE_ROOM_PORT ?? 24567);
+const dev = process.argv.includes('--dev');
+const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
+let networkListening = false;
+const network = createServer((_req, res) => { res.writeHead(200, { 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff' }); res.end(JSON.stringify({ service: 'Orange Forge room server', version: APP_VERSION })); });
+
+function attach(server: ReturnType<typeof createServer>) {
+  server.on('upgrade', (req, socket, head) => {
+    if ((req.url ?? '').split('?')[0] !== '/room') return;
+    try {
+      const origin = new URL(req.headers.origin ?? 'http://localhost');
+      if (!['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)) { socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
+    } catch { socket.destroy(); return; }
+    wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
+  });
+}
+attach(network);
+wss.on('connection', ws => {
+  const connection: Connection = { hashes: new Set(), alive: true, send: message => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message)); } };
+  let startedAt = Date.now(); let messages = 0;
+  const helloTimer = setTimeout(() => { if (!connection.session) ws.close(1008, 'Hello timeout'); }, 10_000);
+  ws.on('pong', () => connection.alive = true);
+  ws.on('message', bytes => {
+    if (Date.now() - startedAt > 10_000) { startedAt = Date.now(); messages = 0; }
+    if (++messages > 80) { connection.send({ type: 'error', message: '操作过于频繁，请稍后再试' }); return; }
+    try { const message = incoming.parse(JSON.parse(bytes.toString())) as ClientMessage; manager.handle(connection, message); }
+    catch (error) { connection.send({ type: 'error', message: error instanceof z.ZodError ? '消息格式无效' : error instanceof Error ? error.message : '操作失败' }); }
+  });
+  ws.on('close', () => { clearTimeout(helloTimer); manager.disconnect(connection); });
+  ws.on('error', () => {});
+  (ws as WebSocket & { forge?: Connection }).forge = connection;
+});
+const heartbeat = setInterval(() => {
+  for (const ws of wss.clients) {
+    const connection = (ws as WebSocket & { forge?: Connection }).forge!;
+    if (!connection.alive) { ws.terminate(); continue; }
+    connection.alive = false; ws.ping();
+  }
+}, 5000);
+const cpuTimer = setInterval(() => manager.tick(), Number(process.env.FORGE_CPU_MS ?? 800));
+
+async function body(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = []; let length = 0;
+  for await (const chunk of req) { length += chunk.length; if (length > 16 * 1024 * 1024) throw new Error('内容体积超过 16 MiB'); chunks.push(chunk); }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+function json(res: ServerResponse, code: number, value: unknown) { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(JSON.stringify(value)); }
+let vite: import('vite').ViteDevServer | undefined;
+if (dev) { const { createServer: createViteServer } = await import('vite'); vite = await createViteServer({ server: { middlewareMode: true }, appType: 'spa' }); }
+const clientDir = resolve(root, 'dist/client');
+const mime: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json' };
+const local = createServer(async (req, res) => {
+  try {
+    const requestHost = new URL(`http://${req.headers.host ?? ''}`).hostname;
+    if (!['localhost', '127.0.0.1', '[::1]'].includes(requestHost)) { json(res, 403, { error: '本地客户端仅允许通过回环地址访问' }); return; }
+    const url = new URL(req.url ?? '/', `http://${req.headers.host}`);
+    if (url.pathname.startsWith('/api/')) {
+      if (req.headers.origin && new URL(req.headers.origin).origin !== url.origin) { json(res, 403, { error: '来源不匹配' }); return; }
+      if (req.method !== 'GET' && req.headers['x-forge-key'] !== manager.hostKey) { json(res, 403, { error: '本机操作凭证无效' }); return; }
+      if (url.pathname === '/api/config' && req.method === 'GET') { json(res, 200, { hostKey: manager.hostKey, networkListening, localPort, roomPort, build: BUILD_ID, protocol: PROTOCOL_VERSION, rules: RULE_VERSION }); return; }
+      if (url.pathname === '/api/library' && req.method === 'GET') { json(res, 200, { format: 'orange-forge', version: 1, name: '我的工坊', definitions: definitions(manager.library) }); return; }
+      if (url.pathname === '/api/library' && req.method === 'POST') { manager.saveLibrary(await body(req) as import('../src/shared/types').ContentPack); json(res, 200, { ok: true }); return; }
+      if (url.pathname === '/api/quit' && req.method === 'POST') { json(res, 200, { ok: true }); setTimeout(() => { shutdown(); process.exit(0); }, 100); return; }
+      if (url.pathname === '/api/host' && req.method === 'POST') {
+        if (!networkListening) await new Promise<void>((resolve, reject) => { network.once('error', reject); network.listen(roomPort, '0.0.0.0', () => { network.removeListener('error', reject); networkListening = true; resolve(); }); });
+        json(res, 200, { ok: true, port: roomPort }); return;
+      }
+      json(res, 404, { error: '接口不存在' }); return;
+    }
+    if (vite) { vite.middlewares(req, res, () => json(res, 404, { error: '页面不存在' })); return; }
+    let file = resolve(clientDir, `.${decodeURIComponent(url.pathname)}`);
+    if (!file.startsWith(`${clientDir}\\`) && !file.startsWith(`${clientDir}/`) && file !== clientDir) { json(res, 403, { error: '路径无效' }); return; }
+    if (!existsSync(file) || !statSync(file).isFile()) file = join(clientDir, 'index.html');
+    if (!existsSync(file)) { json(res, 503, { error: '请先运行 npm run build' }); return; }
+    res.writeHead(200, { 'Content-Type': mime[extname(file)] ?? 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': extname(file) === '.html' ? 'no-cache' : 'public, max-age=3600' }); res.end(readFileSync(file));
+  } catch (error) { json(res, 400, { error: error instanceof Error ? error.message : '请求失败' }); }
+});
+attach(local);
+local.listen(localPort, '127.0.0.1', () => console.log(`橙匠 Orange Forge\n本机网页：http://127.0.0.1:${localPort}\n创建房间后，联机端口：${roomPort}\n数据目录：${dataDir}`));
+local.on('error', error => { console.error('启动失败：', error.message); process.exitCode = 1; clearInterval(heartbeat); clearInterval(cpuTimer); });
+function shutdown() { manager.save(); clearInterval(heartbeat); clearInterval(cpuTimer); wss.clients.forEach(ws => ws.close()); local.close(); network.close(); void vite?.close(); }
+process.on('SIGINT', () => { shutdown(); process.exit(0); });
+process.on('SIGTERM', () => { shutdown(); process.exit(0); });

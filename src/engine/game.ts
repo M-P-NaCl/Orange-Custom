@@ -1,0 +1,361 @@
+import { RULE_VERSION, type Activation, type Catalog, type GameState, type Hook, type PlayerCommand, type PlayerSetup, type PlayerView, type Task } from '../shared/types';
+import { defaultDeck } from '../shared/sample';
+import { validateReferences } from '../shared/content';
+import { integer, shuffle } from '../shared/random';
+import { executeEffect } from './effects';
+import { chapterEvents } from './fields';
+import { bounded, changeHp, context, discardCard, drawCards, expire, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
+
+export const STAR_GOALS = [10, 30, 70, 120, 200];
+export const WIN_GOALS = [0, 2, 5, 9, 14];
+export function validateDeck(catalog: Catalog, deck: string[]) {
+  if (deck.length !== 10) throw new Error('每位玩家需要携带恰好 10 张普通卡片');
+  const counts: Record<string, number> = {};
+  for (const id of deck) {
+    const c = catalog.cards[id]; if (!c || c.hyper) throw new Error('卡组中存在无效卡片或专属卡');
+    counts[id] = (counts[id] ?? 0) + 1; if (counts[id] > c.maxCopies) throw new Error(`「${c.name}」超过携带上限 ${c.maxCopies}`);
+  }
+}
+export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[], seed = 42, gameId = 'local'): GameState {
+  validateReferences(catalog);
+  if (setups.length < 1 || setups.length > 8) throw new Error('需要 1–8 名真人或指定 CPU');
+  const seats = structuredClone(setups);
+  if (new Set(seats.map(p => p.id)).size !== seats.length) throw new Error('玩家 ID 不能重复');
+  const starter = Object.values(catalog.characters).find(c => c.role === 'player')!;
+  while (seats.length < 4) seats.push({ id: `cpu-${seats.length + 1}`, name: `工坊伙伴 ${seats.length + 1}`, characterId: starter.id, deck: defaultDeck(catalog), cpu: true });
+  const map = catalog.maps[mapId];
+  if (!map || !map.spawns[seats.length]) throw new Error(`此地图没有 ${seats.length} 人出生点配置`);
+  for (const setup of seats) { validateDeck(catalog, setup.deck); if (catalog.characters[setup.characterId]?.role !== 'player') throw new Error('需要可用的玩家角色'); }
+  const s: GameState = {
+    id: gameId, rules: RULE_VERSION, catalog: structuredClone(catalog), mapId, rng: seed >>> 0, chapter: 1, turn: 0,
+    players: [], deck: [], discard: [], traps: [], banners: [], npcs: [], disabled: [], activeEffects: [], memory: {}, events: [], nextId: 1, revision: 0,
+    tasks: [], movement: 0, movementSteps: 0, chainSteps: 0, panelOverrides: {}, chapterOverrides: {}, activeFieldEvents: [], bombs: [], pickups: [], bossActive: false, bossDefeated: false, bossScheduled: false, ended: false,
+  };
+  seats.forEach((setup, seat) => {
+    const c = catalog.characters[setup.characterId]; const home = map.spawns[seats.length][seat];
+    s.players.push({ id: setup.id, name: setup.name, characterId: c.id, seat, cpu: !!setup.cpu, disconnected: false, hp: c.hp, stars: c.stars, wins: 0, level: 1, norma: 'stars', position: home, home, hand: [], statuses: [], ko: false, recovery: c.rec, usedCard: false, turns: 0 });
+    for (const id of setup.deck) s.deck.push({ uid: uid(s, 'c'), definitionId: id });
+    for (let i = 0; i < 2; i++) s.deck.push({ uid: uid(s, 'h'), definitionId: '__hyper', blank: true });
+  });
+  for (const wildId of map.wildIds) { const c = catalog.characters[wildId]; s.npcs.push({ id: `npc-${wildId}`, characterId: wildId, hp: c.hp, stars: c.stars, statuses: [], boss: false, defeats: 0 }); }
+  const boss = catalog.characters[map.bossId]; s.npcs.push({ id: 'npc-boss', characterId: boss.id, hp: boss.hp, stars: boss.stars, statuses: [], boss: true, defeats: 0 });
+  s.deck = shuffle(s, s.deck);
+  const hooks: HookEvent[] = []; for (const p of s.players) drawCards(s, p.id, 3, 'draw', hooks);
+  log(s, '旅程开始。每个人都带来了自己的故事。');
+  s.tasks = [...hooks.map(h => ({ type: 'hook', hook: h.hook, player: h.context.eventPlayer })), { type: 'chapterStart' }, { type: 'turnStart' }];
+  return advance(s);
+}
+function prepend(s: GameState, ...tasks: Task[]) { s.tasks.unshift(...tasks); }
+function hookTask(hook: Hook, id: string, target?: string, amount = 0): Task { return { type: 'hook', hook, player: id, target, amount }; }
+function queueHooks(s: GameState, hooks: HookEvent[]) { prepend(s, ...hooks.map(h => hookTask(h.hook, h.context.eventPlayer, h.context.target, h.context.amount))); }
+function choose(s: GameState, actor: string, kind: NonNullable<GameState['pending']>['kind'], label: string, options: { value: string; label: string }[]) {
+  s.pending = { id: uid(s, 'q'), actor, kind, label, options };
+}
+export function panelType(s: GameState, panelId: string) {
+  if (s.players.some(p => p.home === panelId)) return 'home' as const;
+  const base = s.chapterOverrides[panelId] ?? s.panelOverrides[panelId] ?? s.catalog.maps[s.mapId].panels.find(p => p.id === panelId)!.type;
+  if (base === 'encounter' && s.bossActive) return 'boss' as const;
+  return base;
+}
+function usableCards(s: GameState, id: string, battle = false) {
+  const p = player(s, id);
+  return p.hand.filter(item => {
+    const c = s.catalog.cards[item.definitionId];
+    return c && !s.disabled.includes(c.id) && p.level >= c.level && p.stars >= c.cost && (battle ? c.cardType === 'battle' : c.cardType !== 'battle');
+  });
+}
+function activation(s: GameState, id: string, cardUid: string): Activation {
+  const p = player(s, id); const card = p.hand.find(c => c.uid === cardUid)!; const def = s.catalog.cards[card.definitionId];
+  return { sourceId: def.id, hook: 'onPlay', context: context(s, id, s.battle ? (s.battle.attacker === id ? s.battle.defender : s.battle.attacker) : id), cost: def.cost, cardUid, discard: true, place: def.cardType === 'trap' ? 'trap' : def.cardType === 'banner' ? 'banner' : undefined };
+}
+function startBattle(s: GameState, attacker: string, defender: string) {
+  const resumeMovement = ['ice','slide'].includes(panelType(s, player(s, attacker).position)) ? s.movement : undefined;
+  s.movement = 0;
+  s.battle = { attacker, defender, choices: {}, revealed: false, strike: 0, resumeMovement, bonusWin: s.activeFieldEvents.includes('miracle') && !s.players.some(p=>p.id===defender) && !s.npcs.find(n=>n.id===defender)?.boss };
+  log(s, `${unitName(s, attacker)} 向 ${unitName(s, defender)} 发起战斗`, 'battle');
+  prepend(s, hookTask('beforeBattle', attacker, defender), { type: 'battleCard', player: attacker }, { type: 'battleCard', player: defender }, { type: 'revealCards' }, { type: 'attack' });
+}
+function finishBattle(s: GameState) {
+  const b = s.battle; if (!b) return;
+  expire(s, 'battle');
+  if (b.resumeMovement !== undefined) s.movement = b.resumeMovement;
+  for (const n of s.npcs) if (n.hp <= 0 && !n.boss) { const c = s.catalog.characters[n.characterId]; n.defeats++; n.hp = c.hp; n.stars = bounded(c.stars * (n.defeats + 1)); n.statuses = []; }
+  delete s.battle;
+  prepend(s, hookTask('afterBattle', b.attacker, b.defender));
+}
+function chapterStart(s: GameState) {
+  const hooks = chapterEvents(s);
+  queueHooks(s, hooks); prepend(s, hookTask('chapterStart', s.players[s.turn].id));
+}
+export function advance(initial: GameState): GameState {
+  let s = initial;
+  let guard = 0;
+  while (!s.pending && !s.ended && s.tasks.length) {
+    if (++guard > 2048) { log(s, '自动流程超过安全上限，已跳过当前移动', 'error'); s.tasks = [{ type: 'endTurn' }]; guard = 0; }
+    const task = s.tasks.shift()!;
+    const current = s.players[s.turn]; const id = task.player ?? current.id;
+    switch (task.type) {
+      case 'hook': {
+        const result = executeEffect(s, { sourceId: '__hook', hook: task.hook!, context: context(s, id, task.target ?? id, task.amount) }); s = result.state; break;
+      }
+      case 'effect': {
+        const act: Activation = { sourceId: task.sourceId!, hook: task.hook ?? 'onPlay', context: context(s, id, task.target ?? id), cardUid: task.cardUid };
+        s = executeEffect(s, act).state; break;
+      }
+      case 'beginBattle': startBattle(s, id, task.target!); break;
+      case 'chapterStart': chapterStart(s); break;
+      case 'turnStart': {
+        current.usedCard = false; current.turns++; s.movement = 0; s.movementSteps = 0; s.chainSteps=0;
+        log(s, `轮到 ${current.name}`, 'info', { player: current.id });
+        prepend(s, hookTask('turnStart', current.id), { type: current.ko ? 'recover' : 'standby' }); break;
+      }
+      case 'recover': choose(s, current.id, 'recover', '掷骰尝试恢复', [{ value: 'roll', label: `恢复掷骰 · 目标 ${Math.min(6, current.recovery)}+` }]); break;
+      case 'standby': {
+        if (current.ko) { prepend(s, { type: 'endTurn' }); break; }
+        choose(s, current.id, 'standby', current.usedCard ? '准备好继续旅程了吗？' : '使用一张卡片，或掷骰前进', [{ value: 'move', label: '掷骰前进' }, ...(!current.usedCard ? usableCards(s, current.id).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name })) : [])]); break;
+      }
+      case 'rollMove': {
+        if (current.ko) { prepend(s, { type: 'endTurn' }); break; }
+        if (s.movementSteps >= 256) { s.tasks = [{type:'endTurn'}]; log(s,'本回合移动链超过安全上限，已停止移动','error'); break; }
+        const nativeDouble = s.catalog.maps[s.mapId].panels.find(p=>p.id===current.position)?.multiplier===2;
+        const r = roll(s, current.id, 'move', s.activeFieldEvents.includes('sprint') || ((nativeDouble || s.activeFieldEvents.includes('miracle')) && ['move','warpMove','moveBonus','moveDrop'].includes(panelType(s,current.position))) ? 2 : 1); s.movement = Math.min(r.result, 256);
+        log(s, `${current.name} 掷出 ${r.raw}${r.modifier ? `，修正后 ${r.result}` : ''}，向前移动`, 'roll');
+        prepend(s, { type: 'moveStep', amount: 0 }); break;
+      }
+      case 'moveStep': {
+        if (current.ko) { prepend(s, { type: 'endTurn' }); break; }
+        if (s.movement <= 0) { prepend(s, { type: 'land' }, { type: 'endTurn' }); break; }
+        if (s.movementSteps >= 256) { s.movement = 0; log(s, '移动链超过 256 格，已在当前位置停止', 'error'); s.tasks = [{ type: 'endTurn' }]; break; }
+        const panel = s.catalog.maps[s.mapId].panels.find(p => p.id === current.position)!;
+        const exits = s.activeFieldEvents.includes('backtrack') ? s.catalog.maps[s.mapId].panels.filter(p=>p.exits.includes(current.position)).map(p=>p.id) : panel.exits;
+        if (!exits.length) { s.movement = 0; prepend(s, {type:'land'}, {type:'endTurn'}); break; }
+        if (exits.length > 1) {
+          prepend(s, { type: 'pathContinue', amount: task.amount });
+          choose(s, current.id, 'path', `还有 ${s.movement} 步，选择前进路线`, exits.map(p => ({ value: p, label: `${p} · ${panelType(s, p)}` })));
+        } else { current.position = exits[0]; s.movement--; s.movementSteps++; prepend(s, { type: 'arrive', amount: task.amount }); }
+        break;
+      }
+      case 'pathContinue': prepend(s, { type: 'arrive', amount: task.amount }); break;
+      case 'arrive': {
+        if (panelType(s,current.position)==='warpNode') {
+          const here=s.catalog.maps[s.mapId].panels.find(p=>p.id===current.position)!;
+          const nodes=s.catalog.maps[s.mapId].panels.filter(p=>p.type==='warpNode'&&p.id!==here.id&&(p.warpGroup??0)===(here.warpGroup??0));
+          if(nodes.length){prepend(s,{type:'arriveAfterWarp',amount:task.amount});choose(s,current.id,'warpNode','选择同组传送节点，保留剩余移动步数',[{value:current.position,label:'留在此节点继续前进'},...nodes.map(p=>({value:p.id,label:`前往 ${p.id}`}))]);break;}
+        }
+        prepend(s,{type:'arriveAfterWarp',amount:task.amount});break;
+      }
+      case 'arriveAfterWarp': {
+        const type = panelType(s, current.position);
+        if (type === 'ice' || type === 'slide') s.movement = Math.min(256, s.movement + 1);
+        if (type === 'goo') s.movement = Math.max(0, s.movement - 1);
+        const opponents = s.players.filter(p => p.id !== current.id && !p.ko && p.position === current.position);
+        prepend(s, { type: 'homeCheck', amount: (task.amount ?? 0) + 1 });
+        if (opponents.length) choose(s, current.id, 'challenge', '有人与你相遇，要发起战斗吗？', [{ value: 'pass', label: '继续前进' }, ...opponents.map(p => ({ value: p.id, label: `挑战 ${p.name} · HP ${p.hp}` }))]);
+        break;
+      }
+      case 'homeCheck': {
+        if (current.ko) { prepend(s, { type: 'endTurn' }); break; }
+        if (s.movement > 0 && current.position === current.home) {
+          prepend(s, { type: 'moveStep', amount: task.amount });
+          choose(s, current.id, 'home', '路过自己的家园，是否停下？', [{ value: 'stop', label: '停在家园' }, { value: 'continue', label: '继续前进' }]);
+        } else prepend(s, { type: 'moveStep', amount: task.amount });
+        break;
+      }
+      case 'land': {
+        if (current.ko) break;
+        const traps = s.traps.filter(t => t.panel === current.position);
+        s.traps = s.traps.filter(t => t.panel !== current.position);
+        const hooks:HookEvent[]=[];
+        for(const pickup of s.pickups.filter(p=>p.panel===current.position)) {
+          if(pickup.kind==='stars')current.stars=bounded(current.stars+s.chapter);
+          else {const hypers=Object.values(s.catalog.cards).filter(c=>c.hyper&&!s.disabled.includes(c.id));const cardId=pickup.cardId??hypers[integer(s,0,hypers.length-1)]?.id;if(cardId&&!s.disabled.includes(cardId)){current.hand.push({uid:uid(s,'pickup'),definitionId:cardId,generated:true});hooks.push({hook:'onTake',context:context(s,current.id)});}}
+          log(s,`${current.name} 拾取了${pickup.kind==='spore'?'孢子':'宝藏'}`,'card');
+        }
+        s.pickups=s.pickups.filter(p=>p.panel!==current.position);queueHooks(s,hooks);
+        for (const banner of s.banners.filter(b => b.panel === current.position)) { discardCard(s, banner.card); log(s, `${current.name} 移除了旗帜「${s.catalog.cards[banner.card.definitionId]?.name}」`, 'card'); }
+        s.banners = s.banners.filter(b => b.panel !== current.position);
+        prepend(s, ...traps.flatMap(t => [{ type: 'effect', player: t.owner, target: current.id, sourceId: t.card.definitionId, hook: 'onPlay' as Hook }, hookTask('onTrap', current.id, t.owner), { type: 'trapDiscard', player: t.owner, sourceId: t.card.definitionId, cardUid: t.card.uid, amount: t.card.generated ? 1 : 0 }]), hookTask('afterMove', current.id), hookTask('onLand', current.id), { type: 'panel', panel: current.position }); break;
+      }
+      case 'trapDiscard': discardCard(s, { uid: task.cardUid!, definitionId: task.sourceId!, generated: !!task.amount }); break;
+      case 'panel': {
+        if (current.ko || (task.panel && task.panel !== current.position)) break;
+        const type = panelType(s, current.position); const hooks: HookEvent[] = [];
+        const miracle = s.activeFieldEvents.includes('miracle') || s.catalog.maps[s.mapId].panels.find(p=>p.id===current.position)?.multiplier===2;
+        if (type === 'bonus' || type === 'drop') {
+          const value = roll(s, current.id, 'none', miracle ? 2 : 1).result * current.level;
+          current.stars = bounded(current.stars + (type === 'bonus' ? value : -value));
+          log(s, `${current.name} ${type === 'bonus' ? '获得' : '失去'} ${value} 颗星星`, 'roll');
+        }
+        if (type === 'draw') { drawCards(s, current.id, miracle ? 2 : 1, 'draw', hooks); log(s, `${current.name} 抽取了卡片`, 'card'); }
+        if (type === 'heal' || type === 'damage') changeHp(s,current.id,(type==='heal'?1:-1)*(miracle?2:1),current.id,hooks);
+        if (type === 'home') {
+          changeHp(s, current.id, 1, current.id, hooks);
+          const goal = current.norma === 'stars' ? STAR_GOALS[current.level - 1] : WIN_GOALS[current.level - 1];
+          if ((current.norma === 'stars' ? current.stars : current.wins) >= goal) {
+            if (current.level === 5) { s.winner = current.id; s.ended = true; log(s, `${current.name} 完成最终 Norma，赢得本局！`, 'norma'); break; }
+            current.level++; log(s, `${current.name} 完成 Norma，升至等级 ${current.level}`, 'norma');
+            if (current.level >= 4 && !s.bossActive && !s.bossDefeated) s.bossScheduled = true;
+            prepend(s, hookTask('onNorma', current.id), { type: 'chooseNorma', player: current.id });
+          } else log(s, `${current.name} 在家园恢复 1 点生命，尚未达到 Norma`);
+        }
+        if (['warp', 'warpMove'].includes(type)) {
+          const exits = s.catalog.maps[s.mapId].panels.filter(p => ['warp', 'warpMove'].includes(panelType(s, p.id)) && p.id !== current.position);
+          if (exits.length) { current.position = exits[integer(s, 0, exits.length - 1)].id; log(s, `${current.name} 传送至 ${current.position}`); }
+          if (type === 'warpMove') { s.tasks=s.tasks.filter(t=>t.type!=='endTurn'); prepend(s, { type: 'rollMove' }); }
+        }
+        if (['move', 'moveBonus', 'moveDrop'].includes(type)) {
+          if (type !== 'move') { const n = roll(s, current.id, 'none').result * current.level; current.stars = bounded(current.stars + (type === 'moveBonus' ? n : -n)); }
+          s.tasks=s.tasks.filter(t=>t.type!=='endTurn'); prepend(s, { type: 'rollMove' });
+        }
+        if (type === 'encounter' || type === 'boss') {
+          const n = type === 'boss' ? s.npcs.find(n => n.boss)! : s.npcs.filter(n => !n.boss)[integer(s, 0, s.npcs.filter(n => !n.boss).length - 1)];
+          if (n.hp > 0) { startBattle(s, current.id, n.id); if (!n.boss && miracle) s.battle!.bonusWin = true; }
+        }
+        queueHooks(s, hooks); break;
+      }
+      case 'chooseNorma': {
+        const p = player(s, id);
+        choose(s, id, 'norma', `等级 ${p.level}：选择下一项 Norma`, [{ value: 'stars', label: `${STAR_GOALS[p.level - 1]} 颗星星` }, { value: 'wins', label: `${WIN_GOALS[p.level - 1]} 胜利数` }]); break;
+      }
+      case 'battleCard': {
+        if (!s.battle) break;
+        const p = s.players.find(p => p.id === id);
+        if (!p || p.ko) { s.battle.choices[id] = null; break; }
+        choose(s, id, 'battleCard', '秘密选择一张战斗卡，或跳过', [{ value: 'skip', label: '不使用卡片' }, ...usableCards(s, id, true).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name }))]); break;
+      }
+      case 'revealCards': {
+        if (!s.battle) break; s.battle.revealed = true;
+        const tasks: Task[] = [];
+        for (const [pid, cardUid] of Object.entries(s.battle.choices)) if (cardUid) tasks.push({ type: 'playBattleCard', player: pid, cardUid });
+        prepend(s, ...tasks); break;
+      }
+      case 'playBattleCard': {
+        const p = player(s, id);
+        if (p.hand.some(c => c.uid === task.cardUid) && usableCards(s, id, true).some(c => c.uid === task.cardUid)) s = executeEffect(s, activation(s, id, task.cardUid!)).state;
+        break;
+      }
+      case 'attack': {
+        const b = s.battle; if (!b) break;
+        if (unit(s, b.attacker).hp <= 0 || unit(s, b.defender).hp <= 0 || b.strike >= 2) { finishBattle(s); break; }
+        b.currentAttacker = b.strike === 0 ? b.attacker : b.defender; b.currentDefender = b.strike === 0 ? b.defender : b.attacker;
+        const r = roll(s, b.currentAttacker, 'atk'); b.attackRoll = r.result;
+        log(s, `${unitName(s, b.currentAttacker)} 的攻击掷骰：${r.raw}${r.modifier ? ` (${r.modifier >= 0 ? '+' : ''}${r.modifier})` : ''} = ${r.result}`, 'roll');
+        choose(s, b.currentDefender, 'defense', `攻击值 ${r.result}，选择防御或闪避`, [{ value: 'def', label: `防御 ${Number(stat(s, b.currentDefender, 'def')) >= 0 ? '+' : ''}${stat(s, b.currentDefender, 'def')} · 至少受 1 伤害` }, { value: 'eva', label: `闪避 ${Number(stat(s, b.currentDefender, 'eva')) >= 0 ? '+' : ''}${stat(s, b.currentDefender, 'eva')} · 必须大于攻击值` }]); break;
+      }
+      case 'endTurn': {
+        if (s.battle) finishBattle(s);
+        if (!current.ko && current.hand.length > 3) {
+          prepend(s, { type: 'endTurn' });
+          choose(s, current.id, 'discard', `手牌 ${current.hand.length}/3，选择一张弃掉`, current.hand.map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId]?.name ?? '未知卡片' }))); break;
+        }
+        prepend(s, hookTask('turnEnd', current.id), { type: 'nextTurn' }); break;
+      }
+      case 'nextTurn': {
+        expire(s, 'turn', current.id); s.turn++;
+        if (s.turn >= s.players.length) { s.turn = 0; prepend(s, hookTask('chapterEnd', s.players[0].id), { type: 'nextChapter' }); }
+        else prepend(s, { type: 'turnStart' });
+        break;
+      }
+      case 'nextChapter': expire(s, 'chapter'); s.chapter++; prepend(s, { type: 'chapterStart' }, { type: 'turnStart' }); break;
+    }
+  }
+  return s;
+}
+export function applyCommand(initial: GameState, actor: string, command: PlayerCommand): GameState {
+  if (initial.ended) throw new Error('本局已结束');
+  const choice = initial.pending;
+  if (!choice || choice.id !== command.choiceId || choice.actor !== actor) throw new Error('当前操作已失效，或还没有轮到你');
+  if (!choice.options.some(o => o.value === command.value)) throw new Error('不是一个合法选项');
+  let s = structuredClone(initial); delete s.pending; s.revision++;
+  const p = s.players.find(p => p.id === actor); const value = command.value;
+  switch (choice.kind) {
+    case 'effect': {
+      if (!s.effect) throw new Error('效果状态丢失');
+      s = executeEffect(s, s.effect.activation, [...s.effect.answers, value]).state; break;
+    }
+    case 'standby': {
+      if (!p) throw new Error('玩家不存在');
+      s.chainSteps=0;
+      if (value === 'move') prepend(s, hookTask('beforeMove', p.id), { type: 'rollMove' });
+      else {
+        const c = p.hand.find(c => c.uid === value)!; const def = s.catalog.cards[c.definitionId]; p.usedCard = true;
+        prepend(s, { type: 'standby' });
+        s = executeEffect(s, activation(s, p.id, value)).state;
+      }
+      break;
+    }
+    case 'recover': {
+      if (!p) break;
+      const r = roll(s, p.id, 'none'); log(s, `${p.name} 恢复掷骰 ${r.raw}，目标 ${Math.min(6, p.recovery)}`, 'roll');
+      if (r.raw >= p.recovery || r.raw === 6) { p.ko = false; p.hp = Number(stat(s, p.id, 'maxHp')); log(s, `${p.name} 重新站了起来`); prepend(s, hookTask('onRecover', p.id), { type: 'endTurn' }); }
+      else { p.recovery = Math.max(1, p.recovery - 1); prepend(s, { type: 'endTurn' }); }
+      break;
+    }
+    case 'path': if (p) { p.position = value; s.movement--; s.movementSteps++; } break;
+    case 'warpNode': if(p)p.position=value;break;
+    case 'challenge': if (value !== 'pass') { if (!p || !['ice','slide'].includes(panelType(s,p.position))) {s.tasks = s.tasks.filter(t => t.type !== 'homeCheck'); prepend(s, { type: 'land' }, { type: 'endTurn' });} startBattle(s, actor, value); } break;
+    case 'home': if (value === 'stop') s.movement = 0; break;
+    case 'norma': if (p) p.norma = value as 'stars' | 'wins'; break;
+    case 'discard': if (p) { const card = p.hand.find(c => c.uid === value)!; p.hand = p.hand.filter(c => c.uid !== value); discardCard(s, card); prepend(s, hookTask('onDiscard', p.id)); } break;
+    case 'battleCard': if (s.battle) s.battle.choices[actor] = value === 'skip' ? null : value; break;
+    case 'defense': {
+      const b = s.battle; if (!b) throw new Error('战斗状态丢失');
+      const r = roll(s, actor, value as 'def' | 'eva'); const attack = b.attackRoll!;
+      const damage = value === 'def' ? Math.max(1, attack - r.result) : r.result > attack ? 0 : attack;
+      log(s, `${unitName(s, actor)} ${value === 'def' ? '防御' : '闪避'}掷骰 ${r.result}，受到 ${damage} 点伤害`, 'battle');
+      const hooks: HookEvent[] = []; changeHp(s, actor, -damage, b.currentAttacker!, hooks, true); b.strike++;
+      prepend(s, { type: 'attack' }); queueHooks(s, hooks); break;
+    }
+  }
+  return advance(s);
+}
+export function getPlayerView(s: GameState, viewer: string): PlayerView {
+  const { rng: _rng, deck, discard, tasks: _tasks, effect: _effect, nextId: _nextId, memory: _memory, chainSteps: _chainSteps, traps, players, battle, ...publicState } = structuredClone(s);
+  if (publicState.pending && publicState.pending.actor !== viewer) publicState.pending.options = [];
+  const confused = s.activeFieldEvents.includes('confusion');
+  if (confused && publicState.pending?.actor === viewer) publicState.pending.options = publicState.pending.options.map(o => players.find(p=>p.id===viewer)?.hand.some(c=>c.uid===o.value) ? {...o,label:'未知卡片'} : o);
+  return {
+    ...publicState, you: viewer, deckCount: deck.length, discardCount: discard.length,
+    players: players.map(p => ({ ...p, handCount: p.hand.length, hand: p.id === viewer ? p.hand.map(c=>confused?{uid:c.uid,definitionId:'__hidden'}:c) : [] })),
+    traps: traps.map(t => t.owner === viewer ? { panel: t.panel, owner: t.owner, card: t.card } : { panel: t.panel }),
+    battle: battle ? { ...battle, choices: Object.fromEntries(Object.entries(battle.choices).filter(([id]) => battle.revealed || id === viewer)) } : undefined,
+  };
+}
+
+function expectedDamage(attack: number, defense: number, evade: number) {
+  let d = 0, e = 0;
+  for (let r = 1; r <= 6; r++) { d += Math.max(1, attack - Math.max(1, r + defense)); e += Math.max(1, r + evade) > attack ? 0 : attack; }
+  return { def: d / 6, eva: e / 6 };
+}
+export function cpuCommand(s: GameState): PlayerCommand | undefined {
+  const choice = s.pending; if (!choice) return;
+  const actor = s.players.find(p => p.id === choice.actor);
+  if (actor && !actor.cpu && !actor.disconnected) return;
+  // All policy inputs come from this seat's projected information; no deck or opponent hands are consulted.
+  const view = getPlayerView(s, choice.actor); const me = view.players.find(p => p.id === choice.actor);
+  let value = choice.options[0]?.value;
+  if (!value) return;
+  if (choice.kind === 'defense' && view.battle?.attackRoll) {
+    const damage = expectedDamage(view.battle.attackRoll, Number(stat(s, choice.actor, 'def')), Number(stat(s, choice.actor, 'eva')));
+    value = damage.eva < damage.def ? 'eva' : 'def';
+  }
+  if (choice.kind === 'home') value = 'stop';
+  if (choice.kind === 'challenge' && me) {
+    const target = view.players.find(p => p.id === choice.options[1]?.value);
+    value = target && me.hp >= target.hp + 1 ? target.id : 'pass';
+  }
+  if (choice.kind === 'norma' && me) value = me.wins / WIN_GOALS[me.level - 1] > me.stars / STAR_GOALS[me.level - 1] ? 'wins' : 'stars';
+  if ((choice.kind === 'standby' || choice.kind === 'battleCard') && me) {
+    const candidates = choice.options.filter(o => o.value !== 'move' && o.value !== 'skip');
+    const candidate = candidates.find(o => {
+      const c = view.catalog.cards[me.hand.find(c => c.uid === o.value)?.definitionId ?? ''];
+      return c && c.cost <= Math.max(5, me.stars / 4) && (!c.scripts.some(s => JSON.stringify(s).includes('"stat":"hp"')) || me.hp < Number(stat(s, me.id, 'maxHp')) || choice.kind === 'battleCard');
+    });
+    value = candidate?.value ?? (choice.kind === 'standby' ? 'move' : 'skip');
+  }
+  if (choice.kind === 'discard' && me) value = [...choice.options].sort((a, b) => {
+    const cost = (v: string) => view.catalog.cards[me.hand.find(c => c.uid === v)?.definitionId ?? '']?.cost ?? 0;
+    return cost(b.value) - cost(a.value);
+  })[0].value;
+  return { id: `cpu-${choice.id}`, choiceId: choice.id, value };
+}

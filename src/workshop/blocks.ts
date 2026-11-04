@@ -1,0 +1,166 @@
+import * as Blockly from 'blockly';
+import 'blockly/blocks';
+import * as zh from 'blockly/msg/zh-hans';
+import { HOOK_LABELS, PANEL_LABELS, STAT_LABELS } from '../shared/labels';
+import type { Expr, Hook, PanelType, Script, Statement, Stat } from '../shared/types';
+
+Blockly.setLocale(zh as unknown as Record<string, string>);
+const dropdown = (name: string, options: Record<string, string>) => ({ type: 'field_dropdown', name, options: Object.entries(options).map(([value, label]) => [label, value]) });
+const input = (name: string) => ({ type: 'input_value', name });
+const field = (name: string, text: string) => ({ type: 'field_input', name, text });
+const line = (name: string) => ({ type: 'input_statement', name });
+const expr = { output: null, colour: '#648b7b' }; const stmt = { previousStatement: null, nextStatement: null, colour: '#b98a50' };
+const contexts = { self: '效果拥有者', target: '目标', eventPlayer: '触发事件的单位', amount: '事件数值', chapter: '当前章节', players: '所有玩家列表', opponents: '其他玩家列表', panel: '触发格子 ID', panels: '所有格子 ID 列表', hand: '自己的手牌 ID 列表', battleOpponent: '战斗对手' };
+Blockly.defineBlocksWithJsonArray([
+  { type: 'f_event', message0: '当 %1 %2 %3', args0: [dropdown('EVENT', HOOK_LABELS), { type: 'input_dummy' }, line('BODY')], colour: '#d28d42', tooltip: '事件由引擎触发。角色与地图会监听任意玩家事件，可用条件判断事件单位。' },
+  { type: 'f_number', message0: '%1', args0: [{ type: 'field_number', name: 'VALUE', value: 1, min: -1000000, max: 1000000, precision: 1 }], ...expr },
+  { type: 'f_text', message0: '文本 %1', args0: [field('VALUE', 'p0')], ...expr },
+  { type: 'f_bool', message0: '%1', args0: [dropdown('VALUE', { true: '真', false: '假' })], ...expr },
+  { type: 'f_context', message0: '%1', args0: [dropdown('KEY', contexts)], ...expr, colour: '#658ca9' },
+  { type: 'f_variable', message0: '变量 %1', args0: [field('NAME', '目标')], ...expr, colour: '#a37ca5' },
+  { type: 'f_memory', message0: '存储变量 %1（默认 0）', args0: [field('NAME', '计数')], ...expr, colour: '#a37ca5' },
+  { type: 'f_read', message0: '%1 的 %2', args0: [input('TARGET'), dropdown('STAT', STAT_LABELS)], ...expr, colour: '#658ca9' },
+  { type: 'f_binary', message0: '%1 %2 %3', args0: [input('LEFT'), dropdown('OP', { '+': '+', '-': '−', '*': '×', '/': '÷（取整）', '%': '余数', '==': '=', '!=': '≠', '<': '<', '<=': '≤', '>': '>', '>=': '≥', and: '并且', or: '或者' }), input('RIGHT')], inputsInline: true, ...expr },
+  { type: 'f_not', message0: '不满足 %1', args0: [input('VALUE')], ...expr },
+  { type: 'f_random', message0: '随机整数 %1 至 %2', args0: [input('MIN'), input('MAX')], inputsInline: true, ...expr },
+  { type: 'f_length', message0: '%1 的长度', args0: [input('LIST')], ...expr },
+  { type: 'f_at', message0: '%1 第 %2 项（从 0 开始）', args0: [input('LIST'), input('INDEX')], ...expr },
+  { type: 'f_set', message0: '将变量 %1 设为 %2', args0: [field('NAME', '目标'), input('VALUE')], ...stmt, colour: '#a37ca5' },
+  { type: 'f_remember', message0: '保存存储变量 %1 为 %2', args0: [field('NAME', '计数'), input('VALUE')], ...stmt, colour: '#a37ca5' },
+  { type: 'f_activate', message0: '让本卡其他事件持续触发 %1 %2', args0: [input('DURATION'), dropdown('UNIT', { turn: '自身回合', chapter: '章节', battle: '战斗' })], ...stmt },
+  { type: 'f_revive', message0: '复活 %1 恢复至 %2 点生命', args0: [input('TARGET'), input('HP')], ...stmt },
+  { type: 'f_battle', message0: '与 %1 发起战斗', args0: [input('TARGET')], ...stmt },
+  { type: 'f_transfer', message0: '将自己的手牌 %1 转交给 %2', args0: [input('CARD'), input('TARGET')], ...stmt },
+  { type: 'f_change', message0: '让 %1 的 %2 增加 %3', args0: [input('TARGET'), dropdown('STAT', { hp: '生命', stars: '星星', wins: '胜利数', maxHp: '生命上限' }), input('AMOUNT')], ...stmt },
+  { type: 'f_draw', message0: '让 %1 %2 %3 张卡片', args0: [input('TARGET'), dropdown('MODE', { draw: '从牌堆顶抽取', take: '从牌堆取得（不触发抽牌）' }), input('COUNT')], ...stmt },
+  { type: 'f_give', message0: '让 %1 获得新卡片 ID %2', args0: [input('TARGET'), field('CARD', 'seed-pocket')], ...stmt },
+  { type: 'f_discard', message0: '让 %1 弃掉手牌前 %2 张', args0: [input('TARGET'), input('COUNT')], ...stmt },
+  { type: 'f_move', message0: '将 %1 移至格子 %2', args0: [input('TARGET'), input('PANEL')], ...stmt },
+  { type: 'f_panel', message0: '将格子 %1 改为 %2', args0: [input('PANEL'), dropdown('TYPE', PANEL_LABELS)], ...stmt },
+  { type: 'f_status', message0: '让 %1 的 %2 增加 %3 持续 %4 %5', args0: [input('TARGET'), dropdown('STAT', { atk: '攻击', def: '防御', eva: '闪避', rec: '恢复', move: '移动', maxHp: '生命上限' }), input('AMOUNT'), input('DURATION'), dropdown('UNIT', { turn: '自身回合', chapter: '章节', battle: '战斗' })], ...stmt },
+  { type: 'f_if', message0: '如果 %1 %2 则 %3 否则 %4', args0: [input('CONDITION'), { type: 'input_dummy' }, line('THEN'), line('ELSE')], ...stmt, colour: '#648b7b' },
+  { type: 'f_repeat', message0: '重复 %1 次 %2 %3', args0: [input('COUNT'), { type: 'input_dummy' }, line('BODY')], ...stmt, colour: '#648b7b' },
+  { type: 'f_while', message0: '当 %1 时重复 %2 %3', args0: [input('CONDITION'), { type: 'input_dummy' }, line('BODY')], ...stmt, colour: '#648b7b' },
+  { type: 'f_for', message0: '遍历 %1 每项存为 %2 %3 %4', args0: [input('LIST'), field('NAME', '伙伴'), { type: 'input_dummy' }, line('BODY')], ...stmt, colour: '#648b7b' },
+  { type: 'f_choose', message0: '从 %1 中选择，存为 %2 提示 %3', args0: [input('OPTIONS'), field('NAME', '目标'), field('LABEL', '请选择一名目标')], ...stmt, colour: '#658ca9' },
+  { type: 'f_log', message0: '显示消息 %1', args0: [field('TEXT', '灵感正在发生！')], ...stmt },
+]);
+const shadow = (type: string, fields?: Record<string, unknown>) => ({ shadow: { type, fields } });
+const me = shadow('f_context', { KEY: 'self' }); const num = shadow('f_number', { VALUE: 1 });
+const tool = (type: string, inputs?: Record<string, unknown>) => ({ kind: 'block', type, inputs });
+export const toolbox = { kind: 'categoryToolbox', contents: [
+  { kind: 'category', name: '事件', colour: '#d28d42', contents: [tool('f_event')] },
+  { kind: 'category', name: '游戏操作', colour: '#b98a50', contents: [tool('f_change', { TARGET: me, AMOUNT: num }), tool('f_draw', { TARGET: me, COUNT: num }), tool('f_give', { TARGET: me }), tool('f_discard', { TARGET: me, COUNT: num }), tool('f_status', { TARGET: me, AMOUNT: num, DURATION: num }), tool('f_activate', { DURATION: num }), tool('f_revive', { TARGET: me, HP: num }), tool('f_battle', { TARGET: shadow('f_context', { KEY: 'target' }) }), tool('f_transfer', { CARD: shadow('f_variable', { NAME: '卡片' }), TARGET: shadow('f_context', { KEY: 'target' }) }), tool('f_move', { TARGET: me, PANEL: shadow('f_text') }), tool('f_panel', { PANEL: shadow('f_text') }), tool('f_log')] },
+  { kind: 'category', name: '单位与选择', colour: '#658ca9', contents: [tool('f_context'), tool('f_read', { TARGET: me }), tool('f_choose', { OPTIONS: shadow('f_context', { KEY: 'players' }) })] },
+  { kind: 'category', name: '逻辑与循环', colour: '#648b7b', contents: [tool('f_if', { CONDITION: shadow('f_bool') }), tool('f_repeat', { COUNT: num }), tool('f_while', { CONDITION: shadow('f_bool') }), tool('f_for', { LIST: shadow('f_context', { KEY: 'players' }) }), tool('f_binary', { LEFT: num, RIGHT: num }), tool('f_not', { VALUE: shadow('f_bool') }), tool('f_bool')] },
+  { kind: 'category', name: '数值与列表', colour: '#648b7b', contents: [tool('f_number'), tool('f_text'), tool('f_random', { MIN: num, MAX: shadow('f_number', { VALUE: 6 }) }), tool('lists_create_with'), tool('f_length'), tool('f_at', { INDEX: shadow('f_number', { VALUE: 0 }) })] },
+  { kind: 'category', name: '变量', colour: '#a37ca5', contents: [tool('f_set', { VALUE: num }), tool('f_variable'), tool('f_remember', { VALUE: num }), tool('f_memory')] },
+] };
+function required(block: Blockly.Block, name: string) { const input = block.getInputTargetBlock(name); if (!input) throw new Error(`「${block.toString()}」的 ${name} 尚未连接`); return input; }
+function expression(b: Blockly.Block): Expr {
+  const id = b.id; const f = (n: string) => String(b.getFieldValue(n)); const e = (n: string) => expression(required(b, n));
+  switch (b.type) {
+    case 'f_number': return { op: 'literal', value: Number(f('VALUE')), id };
+    case 'f_text': return { op: 'literal', value: f('VALUE'), id };
+    case 'f_bool': return { op: 'literal', value: f('VALUE') === 'true', id };
+    case 'f_context': return { op: 'context', key: f('KEY') as Extract<Expr, { op: 'context' }>['key'], id };
+    case 'f_variable': return { op: 'variable', name: f('NAME'), id };
+    case 'f_memory': return { op: 'memory', name: f('NAME'), id };
+    case 'f_read': return { op: 'read', target: e('TARGET'), stat: f('STAT') as Stat, id };
+    case 'f_binary': return { op: 'binary', operator: f('OP') as Extract<Expr, { op: 'binary' }>['operator'], left: e('LEFT'), right: e('RIGHT'), id };
+    case 'f_not': return { op: 'not', value: e('VALUE'), id };
+    case 'f_random': return { op: 'random', min: e('MIN'), max: e('MAX'), id };
+    case 'f_length': return { op: 'length', list: e('LIST'), id };
+    case 'f_at': return { op: 'at', list: e('LIST'), index: e('INDEX'), id };
+    case 'lists_create_with': return { op: 'list', items: b.inputList.filter(i => i.name.startsWith('ADD')).map(i => e(i.name)), id };
+    default: throw new Error(`不支持的表达式积木：${b.type}`);
+  }
+}
+function chain(start: Blockly.Block | null): Statement[] {
+  const result: Statement[] = []; let b = start;
+  while (b) {
+    if (!b.isEnabled()) { b = b.getNextBlock(); continue; }
+    const id = b.id; const f = (n: string) => String(b!.getFieldValue(n)); const e = (n: string) => expression(required(b!, n)); const body = (n: string) => chain(b!.getInputTargetBlock(n));
+    switch (b.type) {
+      case 'f_set': result.push({ op: 'set', name: f('NAME'), value: e('VALUE'), id }); break;
+      case 'f_remember': result.push({ op: 'remember', name: f('NAME'), value: e('VALUE'), id }); break;
+      case 'f_activate': result.push({ op: 'activate', duration: e('DURATION'), unit: f('UNIT') as 'turn', id }); break;
+      case 'f_revive': result.push({ op: 'revive', target: e('TARGET'), hp: e('HP'), id }); break;
+      case 'f_battle': result.push({ op: 'battle', target: e('TARGET'), id }); break;
+      case 'f_transfer': result.push({ op: 'transferCard', target: e('TARGET'), card: e('CARD'), id }); break;
+      case 'f_change': result.push({ op: 'change', target: e('TARGET'), stat: f('STAT') as 'hp', amount: e('AMOUNT'), id }); break;
+      case 'f_draw': result.push({ op: 'draw', target: e('TARGET'), mode: f('MODE') as 'draw', count: e('COUNT'), id }); break;
+      case 'f_give': result.push({ op: 'giveCard', target: e('TARGET'), cardId: f('CARD'), id }); break;
+      case 'f_discard': result.push({ op: 'discard', target: e('TARGET'), count: e('COUNT'), id }); break;
+      case 'f_move': result.push({ op: 'move', target: e('TARGET'), panel: e('PANEL'), id }); break;
+      case 'f_panel': result.push({ op: 'panel', panel: e('PANEL'), panelType: f('TYPE') as PanelType, id }); break;
+      case 'f_status': result.push({ op: 'status', target: e('TARGET'), stat: f('STAT') as 'atk', amount: e('AMOUNT'), duration: e('DURATION'), unit: f('UNIT') as 'turn', id }); break;
+      case 'f_if': result.push({ op: 'if', condition: e('CONDITION'), then: body('THEN'), else: body('ELSE'), id }); break;
+      case 'f_repeat': result.push({ op: 'repeat', count: e('COUNT'), body: body('BODY'), id }); break;
+      case 'f_while': result.push({ op: 'while', condition: e('CONDITION'), body: body('BODY'), id }); break;
+      case 'f_for': result.push({ op: 'forEach', list: e('LIST'), name: f('NAME'), body: body('BODY'), id }); break;
+      case 'f_choose': result.push({ op: 'choose', options: e('OPTIONS'), name: f('NAME'), label: f('LABEL'), id }); break;
+      case 'f_log': result.push({ op: 'log', text: f('TEXT'), id }); break;
+      default: throw new Error(`不支持的操作积木：${b.type}`);
+    }
+    b = b.getNextBlock();
+  }
+  return result;
+}
+export function compileWorkspace(workspace: Blockly.Workspace): Script[] {
+  return workspace.getTopBlocks(true).filter(b => b.type === 'f_event' && b.isEnabled()).map(b => ({ event: b.getFieldValue('EVENT') as Hook, body: chain(b.getInputTargetBlock('BODY')) }));
+}
+type B = { type: string; id?: string; fields?: Record<string, unknown>; inputs?: Record<string, { block: B }>; next?: { block: B }; extraState?: unknown; x?: number; y?: number };
+function exprBlock(e: Expr): B {
+  const base = { id: e.id }; const wrap = (type: string, fields: Record<string, unknown> = {}, inputs: Record<string, Expr> = {}): B => ({ ...base, type, fields, inputs: Object.fromEntries(Object.entries(inputs).map(([k,v]) => [k,{ block: exprBlock(v) }])) });
+  switch (e.op) {
+    case 'literal': if (Array.isArray(e.value)) return exprBlock({ op: 'list', items: e.value.map(value => ({ op: 'literal', value })) }); return wrap(typeof e.value === 'number' ? 'f_number' : typeof e.value === 'boolean' ? 'f_bool' : 'f_text', { VALUE: typeof e.value === 'boolean' ? String(e.value) : e.value });
+    case 'context': return wrap('f_context', { KEY: e.key });
+    case 'variable': return wrap('f_variable', { NAME: e.name });
+    case 'memory': return wrap('f_memory', { NAME: e.name });
+    case 'read': return wrap('f_read', { STAT: e.stat }, { TARGET: e.target });
+    case 'binary': return wrap('f_binary', { OP: e.operator }, { LEFT: e.left, RIGHT: e.right });
+    case 'not': return wrap('f_not', {}, { VALUE: e.value });
+    case 'random': return wrap('f_random', {}, { MIN: e.min, MAX: e.max });
+    case 'length': return wrap('f_length', {}, { LIST: e.list });
+    case 'at': return wrap('f_at', {}, { LIST: e.list, INDEX: e.index });
+    case 'list': return { ...wrap('lists_create_with', {}, Object.fromEntries(e.items.map((v,i) => [`ADD${i}`, v]))), extraState: { itemCount: e.items.length } };
+  }
+}
+function stmtBlocks(nodes: Statement[]): B | undefined {
+  const node = nodes[0]; if (!node) return;
+  const fields: Record<string, unknown> = {}; const inputs: Record<string, { block: B }> = {};
+  const ex = (key: string, expr: Expr) => inputs[key] = { block: exprBlock(expr) };
+  const body = (key: string, nodes: Statement[]) => { const block = stmtBlocks(nodes); if (block) inputs[key] = { block }; };
+  let type = '';
+  switch (node.op) {
+    case 'set': type = 'f_set'; fields.NAME = node.name; ex('VALUE', node.value); break;
+    case 'remember': type = 'f_remember'; fields.NAME = node.name; ex('VALUE', node.value); break;
+    case 'activate': type = 'f_activate'; fields.UNIT = node.unit; ex('DURATION', node.duration); break;
+    case 'revive': type = 'f_revive'; ex('TARGET', node.target); ex('HP', node.hp); break;
+    case 'battle': type = 'f_battle'; ex('TARGET', node.target); break;
+    case 'transferCard': type = 'f_transfer'; ex('TARGET', node.target); ex('CARD', node.card); break;
+    case 'change': type = 'f_change'; fields.STAT = node.stat; ex('TARGET', node.target); ex('AMOUNT', node.amount); break;
+    case 'draw': type = 'f_draw'; fields.MODE = node.mode; ex('TARGET', node.target); ex('COUNT', node.count); break;
+    case 'giveCard': type = 'f_give'; fields.CARD = node.cardId; ex('TARGET', node.target); break;
+    case 'discard': type = 'f_discard'; ex('TARGET', node.target); ex('COUNT', node.count); break;
+    case 'move': type = 'f_move'; ex('TARGET', node.target); ex('PANEL', node.panel); break;
+    case 'panel': type = 'f_panel'; fields.TYPE = node.panelType; ex('PANEL', node.panel); break;
+    case 'status': type = 'f_status'; fields.STAT = node.stat; fields.UNIT = node.unit; ex('TARGET', node.target); ex('AMOUNT', node.amount); ex('DURATION', node.duration); break;
+    case 'if': type = 'f_if'; ex('CONDITION', node.condition); body('THEN', node.then); body('ELSE', node.else); break;
+    case 'repeat': type = 'f_repeat'; ex('COUNT', node.count); body('BODY', node.body); break;
+    case 'while': type = 'f_while'; ex('CONDITION', node.condition); body('BODY', node.body); break;
+    case 'forEach': type = 'f_for'; fields.NAME = node.name; ex('LIST', node.list); body('BODY', node.body); break;
+    case 'choose': type = 'f_choose'; fields.NAME = node.name; fields.LABEL = node.label; ex('OPTIONS', node.options); break;
+    case 'log': type = 'f_log'; fields.TEXT = node.text; break;
+  }
+  const next = stmtBlocks(nodes.slice(1));
+  return { type, id: node.id, fields, inputs, ...(next ? { next: { block: next } } : {}) };
+}
+export function scriptsToWorkspace(scripts: Script[]): Record<string, unknown> {
+  return { blocks: { languageVersion: 0, blocks: scripts.map((s, i) => {
+    const body = stmtBlocks(s.body);
+    return { type: 'f_event', fields: { EVENT: s.event }, inputs: body ? { BODY: { block: body } } : {}, x: 30 + i * 50, y: 35 + i * 220 };
+  }) } };
+}
+export { Blockly };

@@ -1,0 +1,59 @@
+import type { FieldEvent, GameState } from '../shared/types';
+import { FIELD_LABELS } from '../shared/labels';
+import { integer, shuffle } from '../shared/random';
+import { bounded, changeHp, context, drawCards, log, uid, type HookEvent } from './helpers';
+
+export const FIELD_PERIOD: Record<FieldEvent, number> = { airRaid: 5, amplify: 6, backtrack: 8, battlefield: 6, bomber: 2, charity: 5, confusion: 7, freeze: 5, goo: 5, homeRoulette: 9, mineLayer: 3, miracle: 5, mystery: 5, randomWarp: 5, regeneration: 5, sprint: 6, treasure: 1, spores: 3 };
+const ORDER: FieldEvent[] = ['airRaid','regeneration','amplify','backtrack','battlefield','bomber','charity','confusion','freeze','goo','homeRoulette','mineLayer','miracle','randomWarp','sprint','treasure','spores'];
+export function chapterEvents(s: GameState): HookEvent[] {
+  const map = s.catalog.maps[s.mapId]; const hooks: HookEvent[] = []; s.chapterOverrides = {};
+  if (s.bossScheduled && !s.bossDefeated) { s.bossActive = true; s.bossScheduled = false; log(s, 'Boss 遭遇开始！', 'battle'); }
+  const active = map.events.filter(e => s.chapter % FIELD_PERIOD[e] === 0 && e !== 'mystery');
+  if (map.events.includes('battlefield') && s.chapter >= 6 && s.chapter % 6 <= 2 && !active.includes('battlefield')) active.push('battlefield');
+  if (map.events.includes('mystery') && s.chapter % 5 === 0) {
+    const candidates = ORDER.filter(e => !active.includes(e) && (e !== 'mineLayer' || !!map.mineCardId) && (e !== 'spores' || !!map.sporeCardIds?.length));
+    const selected = candidates[integer(s, 0, candidates.length - 1)]; if (selected) { active.push(selected); log(s, `神秘事件触发了「${FIELD_LABELS[selected]}」`); }
+  }
+  s.activeFieldEvents = [...new Set(active)];
+  for (const p of s.players) p.stars = bounded(p.stars + p.level + Math.floor(s.chapter / 5));
+  const homes = new Set(s.players.map(p => p.home));
+  for (const event of ORDER.filter(e => active.includes(e))) {
+    if (event === 'airRaid') for (const p of s.players) changeHp(s, p.id, -1, p.id, hooks);
+    if (event === 'regeneration') for (const p of s.players) changeHp(s, p.id, 1, p.id, hooks);
+    if (event === 'charity') for (const p of s.players) drawCards(s, p.id, 1, 'draw', hooks);
+    if (event === 'randomWarp') for (const p of s.players) if (!p.ko) p.position = map.panels[integer(s, 0, map.panels.length - 1)].id;
+    if (event === 'battlefield') for (const panel of map.panels) if (['bonus','drop'].includes(s.panelOverrides[panel.id] ?? panel.type)) s.chapterOverrides[panel.id] = 'encounter';
+    if (event === 'amplify') for (const p of s.players) p.statuses.push({ id: uid(s), sourceId: map.id, sourcePlayer: p.id, stat: ['atk','def','eva'][integer(s,0,2)], amount: 1, remaining: 2, unit: 'chapter' });
+    if (event === 'freeze' || event === 'goo') {
+      const eligible = shuffle(s, map.panels.filter(p => !homes.has(p.id) && !['ice','slide'].includes(s.chapterOverrides[p.id] ?? s.panelOverrides[p.id] ?? p.type)));
+      for (const p of eligible.slice(0,Math.floor(map.panels.length / 3))) s.chapterOverrides[p.id] = event === 'freeze' ? 'ice' : 'goo';
+    }
+    if (event === 'homeRoulette') { const places = shuffle(s, s.players.map(p=>p.home)); s.players.forEach((p,i)=>p.home=places[i]); }
+    if (event === 'mineLayer' && map.mineCardId && !s.disabled.includes(map.mineCardId)) {
+      const panels = map.panels.filter(p => !['ice','slide'].includes(s.chapterOverrides[p.id] ?? s.panelOverrides[p.id] ?? p.type));
+      if (panels.length) s.traps.push({ card: { uid: uid(s), definitionId: map.mineCardId, generated: true }, panel: panels[integer(s,0,panels.length-1)].id, owner: s.players[0].id, hidden: true });
+    }
+    if (event === 'confusion') for (const p of s.players) { p.hand = shuffle(s, p.hand); p.hand.forEach(c => c.uid = uid(s,'confused-')); }
+    if (event === 'bomber' && s.bombs.length < 256) s.bombs.push({ panel: map.panels[integer(s,0,map.panels.length-1)].id, chapter: s.chapter + integer(s,1,4) });
+    if (event === 'treasure' && s.pickups.filter(p=>p.kind!=='spore').length < Math.max(1,Math.floor(map.panels.length/8))) {
+      const free=map.panels.filter(p=>!s.pickups.some(c=>c.panel===p.id)); if(free.length)s.pickups.push({panel:free[integer(s,0,free.length-1)].id,kind:integer(s,0,1)?'stars':'hyper'});
+    }
+    if (event === 'spores' && map.sporeCardIds?.length) {
+      const panels=shuffle(s,map.panels.filter(p=>!s.pickups.some(c=>c.panel===p.id)));
+      for(const panel of panels.slice(0,Math.max(1,Math.floor(map.panels.length/8)))) s.pickups.push({panel:panel.id,kind:'spore',cardId:map.sporeCardIds[integer(s,0,map.sporeCardIds.length-1)]});
+    }
+    if (event !== 'battlefield' || s.chapter % 6 === 0) log(s, `场地事件 · ${FIELD_LABELS[event]}`);
+  }
+  const explosions = s.bombs.filter(b=>b.chapter<=s.chapter);
+  const exploded=new Set<typeof s.bombs[number]>();
+  while(explosions.length) {
+    const bomb=explosions.shift()!;if(exploded.has(bomb))continue;exploded.add(bomb);
+    const origin=map.panels.find(p=>p.id===bomb.panel)!;
+    const inCross=(id:string)=>{const target=map.panels.find(p=>p.id===id)!;return (Math.abs(target.x-origin.x)<20&&Math.abs(target.y-origin.y)<=144)||(Math.abs(target.y-origin.y)<20&&Math.abs(target.x-origin.x)<=144);};
+    for(const p of s.players)if(inCross(p.position))changeHp(s,p.id,-2,p.id,hooks);
+    for(const other of s.bombs)if(!exploded.has(other)&&inCross(other.panel))explosions.push(other);
+    log(s,`炸弹在 ${bomb.panel} 爆炸`, 'battle');
+  }
+  s.bombs=s.bombs.filter(b=>!exploded.has(b));
+  return hooks;
+}

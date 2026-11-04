@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest';
+import { applyCommand, cpuCommand, createGame, getPlayerView, advance, STAR_GOALS, WIN_GOALS } from '../src/engine/game';
+import { executeEffect } from '../src/engine/effects';
+import { changeHp, context, drawCards, discardCard, stat } from '../src/engine/helpers';
+import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
+import { RULE_VERSION, type CardDefinition, type GameState, type Hook, type PlayerSetup, type Statement } from '../src/shared/types';
+
+function game(count = 1, cpu = false, seed = 42) {
+  const catalog = toCatalog(samplePack());
+  const seats: PlayerSetup[] = Array.from({ length: count }, (_, i) => ({ id: `u${i}`, name: `玩家${i}`, characterId: 'seed-wanderer', deck: defaultDeck(catalog), cpu }));
+  return createGame(catalog, 'seed-orbit', seats, seed);
+}
+function card(s: GameState, body: Statement[], scripts?: CardDefinition['scripts']) {
+  s.catalog.cards['test-effect'] = { ...s.catalog.cards['seed-pocket'], id: 'test-effect', name: '测试效果', cost: 3, scripts: scripts ?? [{ event: 'onPlay', body }] };
+  return { sourceId: 'test-effect', hook: 'onPlay' as Hook, context: context(s, s.players[0].id) };
+}
+function choose(s: GameState, value: string) { return applyCommand(s, s.pending!.actor, { id: `test-${s.revision}`, choiceId: s.pending!.id, value }); }
+
+describe('normal rules and deterministic games', () => {
+  it.each([1,2,3,4,5,6,7,8])('%i humans have the correct seat and deck counts', count => {
+    const s = game(count); const seats = Math.max(4,count);
+    expect(s.players).toHaveLength(seats); expect(s.players.filter(p => p.cpu)).toHaveLength(seats-count);
+    expect(s.players.flatMap(p => p.hand).length + s.deck.length + s.discard.length).toBe(12*seats);
+    expect(s.players.every(p => p.hand.length === 3)).toBe(true);
+  });
+  it('replays identical commands with identical random outcomes', () => {
+    const a = game(4,true,2026); const b = game(4,true,2026); let left = a; let right = b;
+    for (let i=0;i<250 && !left.ended;i++) { const cmd = cpuCommand(left)!; left = applyCommand(left,left.pending!.actor,cmd); right = applyCommand(right,right.pending!.actor,cmd); }
+    expect(left).toEqual(right);
+  });
+  it.each([4,8])('%i CPU players can complete a whole match', count => {
+    let s = game(count,true,1234);
+    for(let i=0;i<10000 && !s.ended;i++) {
+      const cmd = cpuCommand(s); expect(cmd, `chapter ${s.chapter}, ${s.pending?.kind}`).toBeDefined();
+      s = applyCommand(s,s.pending!.actor,cmd!);
+    }
+    expect(s.ended).toBe(true); expect(s.winner).toBeTruthy();
+  });
+  it('rejects out-of-turn, invalid and stale decisions without mutating state', () => {
+    const s = game(); const before = JSON.stringify(s);
+    expect(() => applyCommand(s,'other',{id:'x',choiceId:s.pending!.id,value:'move'})).toThrow();
+    expect(() => applyCommand(s,s.pending!.actor,{id:'x',choiceId:'stale',value:'move'})).toThrow();
+    expect(() => choose(s,'invalid')).toThrow(); expect(JSON.stringify(s)).toBe(before);
+  });
+  it('heals and checks Norma at any home, without consuming stars', () => {
+    let s = game(); const p = s.players[0]; p.position = s.players[1].home; p.hp=2; p.stars=30;
+    s.pending=undefined; s.tasks=[{type:'panel'}]; s=advance(s);
+    expect(s.players[0].level).toBe(2); expect(s.players[0].hp).toBe(3); expect(s.players[0].stars).toBe(30);
+    expect(s.pending?.kind).toBe('norma'); s=choose(s,'wins'); expect(s.players[0].norma).toBe('wins');
+  });
+  it('finishes at the final Norma and schedules Boss at level 4', () => {
+    let s=game(); s.players[0].level=3; s.players[0].stars=70; s.players[0].position=s.players[0].home; s.pending=undefined; s.tasks=[{type:'panel'}]; s=advance(s);
+    expect(s.bossScheduled).toBe(true);
+    s.players[0].level=5;s.players[0].stars=200;s.pending=undefined;s.tasks=[{type:'panel'}];s=advance(s);
+    expect(s.winner).toBe('u0');expect(s.ended).toBe(true);expect(STAR_GOALS).toEqual([10,30,70,120,200]);expect(WIN_GOALS).toEqual([0,2,5,9,14]);
+  });
+  it('transfers half stars and awards two wins for a battle KO', () => {
+    const s=game(4);s.players[1].stars=11;
+    changeHp(s,'u1',-20,'u0',[],true);
+    expect(s.players[1].ko).toBe(true);expect(s.players[1].stars).toBe(6);expect(s.players[0].wins).toBe(2);expect(s.players[0].stars).toBe(6);
+  });
+  it('out-of-battle damage does not transfer stars or grant wins', () => { const s=game(4);s.players[1].stars=11;changeHp(s,'u1',-20,'u0',[]);expect(s.players[1].stars).toBe(11);expect(s.players[0].wins).toBe(0); });
+  it('recovery succeeds at target one and skips movement', () => {
+    let s=game();s.players[0].ko=true;s.players[0].hp=0;s.players[0].recovery=1;s.pending=undefined;s.tasks=[{type:'recover'}];s=advance(s);s=choose(s,'roll');
+    expect(s.players[0].ko).toBe(false);expect(s.players[0].hp).toBe(5);expect(s.turn).toBe(1);
+  });
+  it('hides deck order, seed, opponent hands, battle choices and private options', () => {
+    const s=game(4);s.battle={attacker:'u0',defender:'u1',choices:{u0:s.players[0].hand[0].uid,u1:s.players[1].hand[0].uid},revealed:false,strike:0};
+    s.pending={id:'q',actor:'u1',kind:'battleCard',label:'秘密选择',options:[{value:s.players[1].hand[0].uid,label:'秘密卡'}]};
+    const view=getPlayerView(s,'u0');expect(view.players[1].hand).toEqual([]);expect(view.players[0].hand).toHaveLength(3);expect(view).not.toHaveProperty('rng');expect(view).not.toHaveProperty('deck');expect(view).not.toHaveProperty('effect');expect(view.pending?.options).toEqual([]);expect(view.battle?.choices).not.toHaveProperty('u1');
+  });
+  it('CPU takes over a disconnected human and yields on reconnect', () => { const s=game();expect(cpuCommand(s)).toBeUndefined();s.players[0].disconnected=true;expect(cpuCommand(s)).toBeDefined();s.players[0].disconnected=false;expect(cpuCommand(s)).toBeUndefined(); });
+  it('restores serializable pending effects across a save/reload', () => {
+    const s=game();const act=card(s,[{op:'choose',options:{op:'context',key:'players'},name:'x',label:'选一个'},{op:'change',target:{op:'variable',name:'x'},stat:'stars',amount:literal(9)}]);
+    const waiting=executeEffect(s,act).state;const restored=JSON.parse(JSON.stringify(waiting)) as GameState;
+    const next=choose(restored,'u0');expect(next.players[0].stars).toBe(10);expect(next.effect).toBeUndefined();
+  });
+});
+
+describe('effect sandbox and transactional isolation', () => {
+  it('executes conditions, loops, variables and list operations', () => {
+    const s=game();const act=card(s,[{op:'forEach',list:{op:'context',key:'players'},name:'p',body:[{op:'change',target:{op:'variable',name:'p'},stat:'stars',amount:literal(4)}]}]);
+    const r=executeEffect(s,act);expect(r.trace.error).toBeUndefined();expect(r.state.players.every(p=>p.stars===5)).toBe(true);expect(s.players[0].stars).toBe(1);
+  });
+  it('waits for player selection without committing cost or random state', () => {
+    const s=game();s.players[0].stars=10;
+    const act={...card(s,[{op:'change',target:self,stat:'stars',amount:literal(2)},{op:'choose',options:{op:'context',key:'players'},name:'x',label:'选择目标'},{op:'change',target:{op:'variable',name:'x'},stat:'hp',amount:literal(-1)}]),cost:3};
+    const waiting=executeEffect(s,act);expect(waiting.state.players[0].stars).toBe(10);expect(waiting.state.rng).toBe(s.rng);
+    const done=executeEffect(waiting.state,act,['cpu-2']);expect(done.state.players[0].stars).toBe(9);expect(done.state.players[1].hp).toBe(4);
+  });
+  it('rolls back partial mutations and costs and removes all faulty copies', () => {
+    const s=game();s.players[0].stars=20;
+    const act={...card(s,[{op:'change',target:self,stat:'stars',amount:literal(99)},{op:'set',name:'bad',value:{op:'binary',operator:'/',left:literal(5),right:literal(0),id:'division-zero'}}]),cost:3};
+    for(const p of s.players)p.hand.push({uid:`bad-${p.id}`,definitionId:'test-effect'});s.deck.push({uid:'bad-deck',definitionId:'test-effect'});s.traps.push({panel:'p0',owner:'u0',hidden:true,card:{uid:'bad-trap',definitionId:'test-effect'}});
+    const r=executeEffect(s,act,[],true);expect(r.state.players[0].stars).toBe(20);expect(r.state.disabled).toContain('test-effect');expect(r.state.players.flatMap(p=>p.hand).some(c=>c.definitionId==='test-effect')).toBe(false);expect(r.state.traps).toHaveLength(0);expect(s.catalog.cards['test-effect']).toBeDefined();
+  });
+  it('isolates an infinite empty loop within the shared 10000-step budget', () => {
+    const s=game();const act=card(s,[{op:'while',condition:literal(true),body:[],id:'loop-forever'}]);const r=executeEffect(s,act,[],true);
+    expect(r.trace.error).toContain('10000');expect(r.trace.blockId).toBeDefined();expect(r.state.disabled).toContain('test-effect');
+  });
+  it('does not reset the budget across chained draw triggers', () => {
+    const s=game();s.players[0].hand.push({uid:'gift-loop',definitionId:'test-effect'});
+    const act=card(s,[],[{event:'onPlay',body:[{op:'draw',target:self,count:literal(1),mode:'draw'}]},{event:'onDraw',body:[{op:'discard',target:self,count:literal(1)},{op:'draw',target:self,count:literal(1),mode:'draw'}]}]);
+    s.catalog.cards['test-effect'].cardType='gift';s.discard=[...s.deck];s.deck=[];
+    // Keep the persistent listener as a character to ensure the loop cannot terminate by discarding its own listener.
+    s.catalog.characters['seed-wanderer'].scripts=[{event:'onDraw',body:[{op:'draw',target:self,count:literal(1),mode:'draw'}]}];
+    const r=executeEffect(s,act);expect(r.trace.error).toBeTruthy();expect(r.state.disabled.length).toBeGreaterThan(0);
+  });
+  it('keeps draw and take trigger semantics separate', () => {
+    const s=game();s.catalog.characters['seed-wanderer'].scripts=[{event:'onDraw',body:[{op:'change',target:self,stat:'stars',amount:literal(10)}]}];
+    const take=card(s,[{op:'draw',target:self,count:literal(1),mode:'take'}]);const a=executeEffect(s,take);expect(a.state.players[0].stars).toBe(1);
+    const draw=card(s,[{op:'draw',target:self,count:literal(1),mode:'draw'}]);const b=executeEffect(s,draw);expect(b.state.players[0].stars).toBe(11);
+  });
+  it('transforms blank Hyper cards and preserves their identity on discard', () => {
+    const s=game();s.deck=[{uid:'h-test',definitionId:'__hyper',blank:true}];const hooks: import('../src/engine/helpers').HookEvent[]=[];drawCards(s,'u0',1,'draw',hooks);
+    const hyper=s.players[0].hand.at(-1)!;expect(hyper.definitionId).toBe('seed-hyper');discardCard(s,hyper);expect(s.discard.at(-1)?.definitionId).toBe('__hyper');expect(hooks[0].hook).toBe('onDraw');
+  });
+});

@@ -1,0 +1,5 @@
+Blockly media assets, from Blockly 12.5.1.
+Copyright Google LLC and Blockly contributors.
+Licensed under the Apache License, Version 2.0.
+See licenses/APACHE-2.0.txt in the distribution.
+https://github.com/RaspberryPiFoundation/blockly
