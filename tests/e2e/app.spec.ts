@@ -271,8 +271,32 @@ test('home, workshop, Blockly, simulation and persistent save work', async ({ pa
   mkdirSync('.cache/screenshots', { recursive: true });await page.screenshot({ path: '.cache/screenshots/home.png', fullPage: true });
   await page.getByRole('button', { name: '内容工坊', exact: true }).click();await page.getByRole('button', { name: '新卡片', exact: true }).click();
   await page.getByLabel('作品名称', { exact: true }).fill(title);
+  await page.getByRole('checkbox', { name: /角色 Hyper 卡/ }).check();
+  await page.getByLabel('卡片类型').selectOption({ label: 'Hyper · 增益' });
+  await expect(page.getByRole('complementary', { name: '对局卡面预览' })).toContainText('Hyper · 增益');
   await page.locator('.editor-tabs').getByRole('button', { name: /效果积木/ }).click();await expect(page.locator('.blocklySvg').first()).toBeVisible();
   await expect(page.getByLabel('Blockly工作区', { exact: true })).toContainText('使用此卡时');
+  const hints = page.locator('.blocklyWorkspace .blockly-type-hint');
+  await expect(hints.filter({ hasText: '单位 ID' }).first()).toBeVisible();
+  await expect(hints.getByText('有限数值', { exact: true }).first()).toBeVisible();
+  await page.getByRole('treeitem', { name: '游戏操作', exact: true }).click({ timeout: 5000 });
+  const flyout = page.locator('.blocklyFlyout:visible');
+  const flyoutHint = flyout.locator('.blockly-type-hint').first();
+  await expect(flyoutHint).toBeVisible();
+  await expect(flyout.getByText('选项', { exact: true }).first()).toBeVisible();
+  await expect(flyoutHint).toHaveCSS('font-size', '9px');
+  const normalFont = await flyout.locator('text.blocklyText:not(.blockly-type-hint)').first().evaluate(text => getComputedStyle(text).fontSize);
+  expect(parseFloat(normalFont)).toBeGreaterThan(9);
+  const amountHint = flyout.locator('text.blockly-parameter-type-hint').filter({ hasText: /^数值$/ }).first();
+  const hpField = flyout.locator('text.blocklyText:not(.blockly-type-hint)').filter({ hasText: /^HP$/ }).first();
+  const statHint = flyout.locator('text.blockly-parameter-type-hint').filter({ hasText: /^选项$/ });
+  await expect(amountHint).toBeVisible();
+  const hp = (await hpField.boundingBox())!;
+  const options = await statHint.evaluateAll(nodes => nodes.map(node => {
+    const { left, right, bottom } = node.getBoundingClientRect();
+    return { left, right, bottom };
+  }));
+  expect(options.some(hint => hint.right > hp.x && hint.left < hp.x + hp.width && hint.bottom <= hp.y), JSON.stringify({ hp, options: options.slice(0, 5) })).toBe(true);
   await page.getByRole('button', { name: '积木指南', exact: true }).click();
   const guide = page.getByRole('dialog', { name: '积木指南' });
   await expect(guide.getByRole('heading', { name: '无穷', exact: true })).toBeVisible();
@@ -320,7 +344,13 @@ test('a draft can be inspected and played in an adjustable sandbox', async ({ pa
   await page.getByRole('button', { name: '使用卡片', exact: true }).click();
   await expect(page.locator('.player-stats').first()).toContainText('3/5');
   await expect(matchingCards).toHaveCount(copies - 1);
-  await expect(page.getByLabel('对局日志，最新记录在前')).toContainText('沙盒恢复测试已结算');
+  const log = page.getByLabel('对局日志，最新记录在前');
+  await expect(log).toContainText('恢复了 1 HP');
+  const used = log.getByRole('button', { name: '沙盒恢复测试', exact: true });
+  await expect(used.locator('..')).toContainText('使用了');
+  await used.click();
+  await expect(details).toContainText('恢复 1 HP');
+  await details.getByRole('button', { name: '关闭明细' }).click();
 
   const board = page.locator('.game-board');
   const focused = await board.getAttribute('viewBox');
@@ -362,7 +392,7 @@ test('unsaved character and map drafts open in the shared sandbox', async ({ pag
   await page.getByRole('checkbox', { name: '闪避负无穷' }).check();
   await expect(page.getByRole('complementary', { name: '角色卡面预览' })).toContainText('自制战斗对手');
   await expect(page.getByRole('complementary', { name: '角色卡面预览' })).toContainText('ATK ∞');
-  await expect(page.getByRole('complementary', { name: '角色卡面预览' })).toContainText('EVA −∞');
+  await expect(page.getByRole('complementary', { name: '角色卡面预览' })).toContainText('EVD −∞');
   await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
   await expect(page.locator('.battle-panel')).toContainText('自制战斗对手');
   await page.locator('.battle-panel').getByRole('button', { name: '自制战斗对手' }).click();

@@ -69,7 +69,7 @@ describe('editable effects use the same runtime program',()=>{
   it('round trips effect dice, turn scopes, KO and ongoing effect controls', () => {
     const scripts: Script[] = [
       { event: 'turnStart', turnScope: 'others', body: [{ op: 'set', name: '点数', value: { op: 'rollDie', target: self } }] },
-      { event: 'onEffectRoll', body: [
+      { event: 'onEffectRoll', turnScope: 'self', body: [
         { op: 'grantReserve', target: self, reserveId: 'reserve-example', duration: literal(2), layers: { op: 'context', key: 'layers' } },
         { op: 'grantReserve', target: self, reserveId: 'reserve-example', duration: { op: 'literal', value: { infinity: 1 } }, layers: literal(1) },
         { op: 'set', name: '下界', value: { op: 'literal', value: { infinity: -1 } } },
@@ -83,6 +83,9 @@ describe('editable effects use the same runtime program',()=>{
     try {
       Blockly.serialization.workspaces.load(scriptsToWorkspace(scripts), workspace);
       expect(normalized(compileWorkspace(workspace))).toEqual(normalized(scripts));
+      expect(effectTextParts(scripts)).toContain('在自己回合内，当效果骰掷出时：');
+      expect(effectTextParts(scripts)).toContain('在其他玩家回合内，当回合开始时：');
+      expect(effectTextParts([{ event: 'turnEnd', body: [] }])).toContain('在每个回合内，当回合结束时：');
       expect(effectTextParts(scripts).filter(part => typeof part !== 'string' && part.reserveId === 'reserve-example')).toHaveLength(5);
     } finally { workspace.dispose(); }
   });

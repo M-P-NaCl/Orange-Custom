@@ -1,4 +1,4 @@
-import { HOOK_LABELS, PANEL_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from './labels';
+import { PANEL_LABELS, RESPONSE_EVENT_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from './labels';
 import type { CardType, Expr, Script, Statement } from './types';
 import { displayValue, isInfinite } from './effectValues';
 import { cardActivationLabel } from './effectRoots';
@@ -81,7 +81,7 @@ export function effectTextParts(scripts: Script[], cardType?: CardType): Reserve
   if (!scripts.length) return ['没有效果积木。'];
   return scripts.flatMap((script, index): ReserveTextPart[] => [
     index ? '\n\n' : '',
-    `${script.event === 'onPlay' ? playLabel : script.event === 'turnStart' ? `${TURN_SCOPE_LABELS[script.turnScope ?? 'all']}的回合开始时` : HOOK_LABELS[script.event]}：`,
+    `${script.event === 'onPlay' ? playLabel : `在${TURN_SCOPE_LABELS[script.turnScope ?? 'all']}回合内，当${RESPONSE_EVENT_LABELS[script.event]}时`}：`,
     ...(script.body.length ? statements(script.body, 1).flatMap(line => ['\n', ...line]) : ['\n　无操作。']),
   ]);
 }

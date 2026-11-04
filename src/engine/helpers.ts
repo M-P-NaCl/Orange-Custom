@@ -106,7 +106,9 @@ export function healHp(s: GameState, id: string, amount: number) {
   const hp = asNumber(target.hp);
   if (hp <= 0 || hp === Infinity) return;
   const missing = Math.max(0, Number(stat(s, id, 'maxHp')) - hp);
-  target.hp = hp + bounded(amount, 0, missing);
+  const restored = bounded(amount, 0, missing);
+  target.hp = hp + restored;
+  if (restored > 0) log(s, `${unitName(s, id)} 恢复了 ${restored} HP`, 'hp', { player: id });
 }
 
 export function changeHp(s: GameState, id: string, amount: number, source: string, hooks: HookEvent[]) {
@@ -124,7 +126,14 @@ function adjustHp(s: GameState, id: string, amount: number, source: string, hook
   const result = addNumbers(before, amount);
   p.hp = storeResource(result, '生命');
   const after = asNumber(p.hp);
-  if (damage && after < before) hooks.push({ hook: 'onDamage', context: context(s, id, source, storeNumber(before - after)) });
+  if (damage && after < before) {
+    const loss = storeNumber(before - after);
+    log(s, `${unitName(s, id)} 受到 ${displayValue(loss)} 点伤害`, 'hp', { player: id });
+    hooks.push({ hook: 'onDamage', context: context(s, id, source, loss) });
+  } else if (!damage && after !== before) {
+    const difference = displayValue(storeNumber(Math.abs(after - before)));
+    log(s, `${unitName(s, id)} 的 HP ${after > before ? '增加' : '减少'} ${difference}`, 'hp', { player: id });
+  }
   if (after > 0) return;
   log(s, `${unitName(s, id)} 倒地`, 'battle');
   if ('ko' in p) { p.ko = true; p.recovery = stat(s, id, 'rec'); }

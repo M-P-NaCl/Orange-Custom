@@ -1,24 +1,26 @@
 import * as Blockly from 'blockly';
 import 'blockly/blocks';
 import * as zh from 'blockly/msg/zh-hans';
-import { HOOK_LABELS, PANEL_LABELS, PASSIVE_TARGET_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from '../shared/labels';
+import { PANEL_LABELS, PASSIVE_TARGET_LABELS, RESPONSE_EVENT_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from '../shared/labels';
 import type { CardType, Definition, Expr, Hook, PanelType, PassiveTarget, Script, Statement, Stat, TurnScope } from '../shared/types';
 import { cardActivationLabel, effectRoots } from '../shared/effectRoots';
 import { isInfinite } from '../shared/effectValues';
 import { EffectLocationError } from '../shared/effectErrors';
+import { addListTypeHints, addTypeHints } from './blockTypeHints';
 
 Blockly.setLocale(zh as unknown as Record<string, string>);
+Blockly.Extensions.register('forge_type_hints', addTypeHints);
+addListTypeHints();
 const dropdown = (name: string, options: Record<string, string>) => ({ type: 'field_dropdown', name, options: Object.entries(options).map(([value, label]) => [label, value]) });
 const input = (name: string) => ({ type: 'input_value', name });
 const field = (name: string, text: string) => ({ type: 'field_input', name, text });
 const line = (name: string) => ({ type: 'input_statement', name });
 const numberField = (name: string, value: number, min: number, max: number) => ({ type: 'field_number', name, value, min, max, precision: 1 });
 const passiveStats = ['atk', 'def', 'eva', 'rec', 'move'] as const;
-const { onPlay: _cardActivation, ...responseLabels } = HOOK_LABELS;
 const expr = { output: null, colour: '#648b7b' }; const stmt = { previousStatement: null, nextStatement: null, colour: '#b98a50' };
 const contexts = { self: '效果拥有者', target: '目标', eventPlayer: '触发事件的单位', amount: '事件数值', chapter: '当前章节', players: '所有玩家列表', opponents: '其他玩家列表', panel: '触发格子 ID', panels: '所有格子 ID 列表', hand: '自己的手牌 ID 列表', battleOpponent: '战斗对手', layers: '当前储备效果的叠层' };
 Blockly.defineBlocksWithJsonArray([
-  { type: 'f_event', message0: '当 %1 · 回合范围 %2 %3 %4', args0: [dropdown('EVENT', responseLabels), dropdown('SCOPE', TURN_SCOPE_LABELS), { type: 'input_dummy' }, line('BODY')], colour: '#d28d42', tooltip: '回合范围仅用于玩家回合开始事件。地图没有自己的回合。' },
+  { type: 'f_event', message0: '在 %1 回合内，当 %2 时 %3 %4', args0: [dropdown('SCOPE', TURN_SCOPE_LABELS), dropdown('EVENT', RESPONSE_EVENT_LABELS), { type: 'input_dummy' }, line('BODY')], colour: '#d28d42', tooltip: '回合范围以事件发生时的当前回合玩家为准。地图没有自己的回合。' },
   { type: 'f_card_activation', message0: '%1 %2', args0: [{ type: 'field_label_serializable', name: 'LABEL', text: cardActivationLabel() }, line('BODY')], colour: '#d28d42' },
   { type: 'f_passive', message0: '常驻生效 对象 %1 · 特定玩家席位 %2', args0: [dropdown('TARGET', PASSIVE_TARGET_LABELS), numberField('SEAT', 1, 1, 8)],
     message1: '攻击 %1 防御 %2 闪避 %3 恢复 %4 移动 %5', args1: passiveStats.map(stat => numberField(stat, 0, -1000000, 1000000)), colour: '#658ca9' },
@@ -60,7 +62,7 @@ Blockly.defineBlocksWithJsonArray([
   { type: 'f_for', message0: '遍历 %1 每项存为 %2 %3 %4', args0: [input('LIST'), field('NAME', '伙伴'), { type: 'input_dummy' }, line('BODY')], ...stmt, colour: '#648b7b' },
   { type: 'f_choose', message0: '从 %1 中选择，存为 %2 提示 %3', args0: [input('OPTIONS'), field('NAME', '目标'), field('LABEL', '请选择一名目标')], ...stmt, colour: '#658ca9' },
   { type: 'f_log', message0: '显示消息 %1', args0: [field('TEXT', '灵感正在发生！')], ...stmt },
-]);
+].map(block => ({ ...block, extensions: ['forge_type_hints'] })));
 const shadow = (type: string, fields?: Record<string, unknown>) => ({ shadow: { type, fields } });
 const me = shadow('f_context', { KEY: 'self' }); const num = shadow('f_number', { VALUE: 1 });
 const tool = (type: string, inputs?: Record<string, unknown>) => ({ kind: 'block', type, inputs });
@@ -152,7 +154,7 @@ function compileEvent(block: Blockly.Block): Script {
   if (block.type === 'f_card_activation') return { id: block.id, event: 'onPlay', body: chain(block.getInputTargetBlock('BODY')) };
   const event = block.getFieldValue('EVENT') as Hook;
   const scope = block.getFieldValue('SCOPE') as TurnScope;
-  return { id: block.id, event, body: chain(block.getInputTargetBlock('BODY')), ...(event === 'turnStart' && scope !== 'all' ? { turnScope: scope } : {}) };
+  return { id: block.id, event, body: chain(block.getInputTargetBlock('BODY')), ...(scope !== 'all' ? { turnScope: scope } : {}) };
 }
 export function compileWorkspace(workspace: Blockly.Workspace): Script[] {
   return workspace.getTopBlocks(true).filter(b => (b.type === 'f_event' || b.type === 'f_card_activation') && b.isEnabled()).map(compileEvent);

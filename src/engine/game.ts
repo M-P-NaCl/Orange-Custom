@@ -22,7 +22,7 @@ export function validateDeck(catalog: Catalog, deck: string[], complete = true) 
   if (deck.length > 10 || (complete && deck.length !== 10)) throw new Error('每位玩家需要携带恰好 10 张普通卡片');
   const counts = new Map<string, number>();
   for (const id of deck) {
-    if (!Object.hasOwn(catalog.cards, id) || catalog.cards[id].hyper) throw new Error('卡组中存在无效卡片或专属卡');
+    if (!Object.hasOwn(catalog.cards, id) || catalog.cards[id].hyper) throw new Error('卡组中存在无效卡片或 Hyper 卡');
     const c = catalog.cards[id];
     const count = (counts.get(id) ?? 0) + 1;
     if (count > c.maxCopies) throw new Error(`「${c.name}」超过携带上限 ${c.maxCopies}`);
@@ -318,7 +318,7 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
       const b = s.battle; if (!b) throw new Error('战斗状态丢失');
       const r = roll(s, actor, value as 'def' | 'eva'); const attack = asNumber(b.attackRoll!);
       const damage = combatDamage(attack, r.result, value === 'def');
-      log(s, `${unitName(s, actor)} ${value === 'def' ? '防御' : '闪避'}掷骰 ${displayValue(storeNumber(r.result))}，受到 ${displayValue(storeNumber(damage))} 点伤害`, 'battle', { visual: value === 'def' ? 'defend' : 'evade' });
+      log(s, `${unitName(s, actor)} ${value === 'def' ? '防御' : '闪避'}掷骰 ${displayValue(storeNumber(r.result))}${damage === 0 ? '，未受伤' : ''}`, 'battle', { visual: value === 'def' ? 'defend' : 'evade' });
       const hooks: HookEvent[] = []; damageHp(s, actor, damage, b.currentAttacker!, hooks, true); b.strike++;
       prepend(s, { type: 'attack' }); queueHooks(s, hooks); break;
     }

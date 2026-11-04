@@ -236,6 +236,10 @@ describe('modern mechanics and creative content',()=>{
     const turn = executeEffect(s, { sourceId: '__hook', hook: 'turnStart', context: context(s, 'u0') }).state;
     expect(turn.players[0].stars).toBe(asNumber(s.players[0].stars) + 5);
     expect(turn.players[1].stars).toBe(asNumber(s.players[1].stars) + 2);
+    s.catalog.characters['seed-wanderer'].scripts = s.catalog.characters['seed-wanderer'].scripts.map(script => ({ ...script, event: 'onDamage' }));
+    const damage = executeEffect(s, { sourceId: '__hook', hook: 'onDamage', context: context(s, 'u1', 'u0') }).state;
+    expect(damage.players[0].stars).toBe(asNumber(s.players[0].stars) + 5);
+    expect(damage.players[1].stars).toBe(asNumber(s.players[1].stars) + 2);
   });
   it('uses strict evade comparison and minimum defend damage',()=>{
     for(const mode of ['def','eva']){
@@ -252,7 +256,13 @@ describe('modern mechanics and creative content',()=>{
     expect(placement.text).toContain('放置陷阱');
     expect(placement.text).not.toContain(s.catalog.cards['seed-trip'].name);
     expect(placement.sourceId).toBeUndefined();
+    expect(placement.card).toBeUndefined();
     s.pending=undefined;s.tasks=[{type:'land'}];s=advance(s);expect(s.traps).toHaveLength(0);expect(s.players[0].hp).toBe(4); // trap -2, home +1
+    const publicEvents = getPlayerView(s, 'u1').events.filter(event => event.seq > placement.seq && (event.card || event.kind === 'hp'));
+    expect(publicEvents.map(event => event.text)).toEqual([
+      expect.stringContaining('陷阱已触发'), expect.stringContaining('受到 2 点伤害'), expect.stringContaining('恢复了 1 HP'),
+    ]);
+    expect(publicEvents[0].card?.id).toBe('seed-trip');
   });
   it('skips the original panel when a trap forcibly relocates its victim',()=>{
     let s=game();const panel=s.catalog.maps[s.mapId].panels.find(p=>p.type==='bonus')!;s.players[0].position=panel.id;s.players[0].home='p12';s.players[0].stars=0;

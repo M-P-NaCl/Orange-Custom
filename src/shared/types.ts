@@ -91,7 +91,7 @@ export interface Player {
 export interface Npc { id: string; characterId: string; hp: EffectNumber; stars: EffectNumber; statuses: Status[]; boss: boolean; defeats: number }
 export interface Trap { card: CardInstance; owner: string; panel: string; hidden: boolean }
 export interface ReserveInstance { id: string; definitionId: string; owner: string; remaining: number | 'permanent'; layers: number; memory?: Record<string, Value> }
-export interface GameEvent { seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string; visual?: 'attack' | 'defend' | 'evade'; die?: number }
+export interface GameEvent { seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'hp' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string; card?: { id: string; name: string }; visual?: 'attack' | 'defend' | 'evade'; die?: number }
 export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: EffectNumber; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
 export interface PendingChoice { id: string; actor: string; kind: 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect'; label: string; options: { value: string; label: string }[] }
 export interface EffectContext { self: string; target: string; eventPlayer: string; amount: EffectNumber; panel: string; reserveInstanceId?: string }

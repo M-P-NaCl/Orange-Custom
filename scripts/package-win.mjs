@@ -16,9 +16,8 @@ const nodeLicense = join(dirname(process.execPath),'LICENSE');if(existsSync(node
 else if(existsSync('licenses/NODE-LICENSE.txt'))cpSync('licenses/NODE-LICENSE.txt',join(root,'runtime/NODE-LICENSE.txt'));
 else throw new Error('缺少 Node.js 许可证，请先将该运行时版本的官方 LICENSE 保存为 licenses/NODE-LICENSE.txt');
 if(existsSync('licenses'))cpSync('licenses',join(root,'licenses'),{recursive:true});
-for(const name of ['启动游戏.cmd','停止游戏.cmd','README.md'])cpSync(name,join(root,name));
-mkdirSync(join(root,'scripts'),{recursive:true});
-cpSync('scripts/start-game.ps1',join(root,'scripts/start-game.ps1'));
+for(const name of ['停止游戏.cmd','scripts/start-game.ps1'])rmSync(join(root,name),{force:true});
+for(const name of ['启动游戏.cmd','README.md'])cpSync(name,join(root,name));
 if(existsSync('docs'))cpSync('docs',join(root,'docs'),{recursive:true});
 const notices=[];
 function notice(path){if(!existsSync(path))return;for(const entry of readdirSync(path,{withFileTypes:true})){if(!entry.isDirectory()||entry.name.startsWith('.'))continue;const pkg=join(path,entry.name);if(entry.name.startsWith('@')){notice(pkg);continue;}const file=join(pkg,'package.json');if(!existsSync(file))continue;const meta=JSON.parse(readFileSync(file,'utf8'));const license=readdirSync(pkg).find(n=>/^licen[sc]e(\.|$)/i.test(n));notices.push(`${meta.name} ${meta.version}\n${meta.license??'See package license'}\n${license?readFileSync(join(pkg,license),'utf8'):''}`);}}

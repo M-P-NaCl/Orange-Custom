@@ -178,7 +178,7 @@ export function validateMap(map: import('./types').MapDefinition) {
 }
 export function validateReferences(catalog: Catalog): void {
   for (const character of Object.values(catalog.characters)) {
-    if (character.role === 'player' && (!character.hyperId || !catalog.cards[character.hyperId]?.hyper)) throw new Error(`${character.name} 需要一张有效的专属卡`);
+    if (character.role === 'player' && (!character.hyperId || !catalog.cards[character.hyperId]?.hyper)) throw new Error(`${character.name} 需要一张有效的 Hyper 卡`);
   }
   for (const map of Object.values(catalog.maps)) {
     validateMap(map);

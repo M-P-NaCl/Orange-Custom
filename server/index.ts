@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve, join, extname, sep } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -152,9 +153,22 @@ const local = createServer(async (req, res) => {
   }
 });
 attach(local);
-local.listen(localPort, '127.0.0.1', () => console.log(`Orange Custom\n本机网页：http://127.0.0.1:${localPort}\n创建房间后，联机端口：${roomPort}\n数据目录：${dataDir}`));
-local.on('error', error => { console.error('启动失败：', error.message); process.exitCode = 1; clearInterval(heartbeat); clearInterval(cpuTimer); });
+local.listen(localPort, '127.0.0.1', () => {
+  const address = `http://127.0.0.1:${localPort}/?build=${encodeURIComponent(BUILD_ID)}`;
+  console.log(`Orange Custom\n本机网页：${address}\n创建房间后，联机端口：${roomPort}\n数据目录：${dataDir}\n关闭此命令行窗口即可退出游戏。`);
+  if (process.platform === 'win32' && process.argv.includes('--open-browser') && process.env.FORGE_NO_BROWSER !== '1') {
+    execFile('rundll32.exe', ['url.dll,FileProtocolHandler', address], { windowsHide: true }, error => {
+      if (error) console.error(`无法自动打开浏览器，请手动访问 ${address}`);
+    }).unref();
+  }
+});
+local.on('error', error => {
+  console.error('启动失败：', error.message);
+  if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') console.error(`本机端口 ${localPort} 正被占用。若已有游戏在运行，请关闭它的命令行窗口。`);
+  process.exitCode = 1; clearInterval(heartbeat); clearInterval(cpuTimer);
+});
 function exit() { clearInterval(heartbeat); clearInterval(cpuTimer); wss.clients.forEach(ws => ws.close()); local.close(); network.close(); void vite?.close(); process.exit(0); }
 function saveAndExit() { manager.save(); exit(); }
 process.on('SIGINT', saveAndExit);
 process.on('SIGTERM', saveAndExit);
+process.on('SIGHUP', saveAndExit);

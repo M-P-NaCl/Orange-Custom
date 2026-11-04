@@ -228,7 +228,14 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
         else discardCard(s, card);
       }
       if (activation.place !== 'trap') jobs.push({ source, hook: activation.hook, context: activation.context });
-      if (activation.hook === 'onPlay') hooks.push({ hook: 'onCardPlayed', context: activation.context });
+      if (activation.hook === 'onPlay') {
+        if (source.kind === 'card' && activation.place !== 'trap') {
+          const actor = unitName(s, activation.context.self);
+          const text = source.cardType === 'trap' ? `${actor} 放置的陷阱已触发` : `${actor} 使用了`;
+          log(s, text, 'card', { player: activation.context.self, card: { id: source.id, name: source.name } });
+        }
+        hooks.push({ hook: 'onCardPlayed', context: activation.context });
+      }
     }
     while (jobs.length || hooks.length) {
       if (!jobs.length) jobs.push(...listeners(s, hooks.shift()!));
@@ -239,8 +246,8 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       const vars: Record<string, Value> = Object.create(null);
       for (const script of job.source.scripts) {
         if (script.event !== job.hook) continue;
-        if (job.hook === 'turnStart' && script.turnScope && script.turnScope !== 'all') {
-          const ownTurn = job.source.kind !== 'map' && job.context.self === job.context.eventPlayer;
+        if (job.hook !== 'onPlay' && script.turnScope && script.turnScope !== 'all') {
+          const ownTurn = job.source.kind !== 'map' && job.context.self === s.players[s.turn]?.id;
           if ((script.turnScope === 'self') !== ownTurn) continue;
         }
         run(script.body, job.context, vars);
@@ -249,7 +256,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
     if (activation.place === 'trap') {
       const owner = player(s, activation.context.self);
       log(s, `${owner.name} 在 ${activation.context.panel} 放置陷阱`, 'card');
-    } else if (activation.sourceId !== '__hook') {
+    } else if (activation.sourceId !== '__hook' && activation.hook !== 'onPlay') {
       log(s, `${unitName(s, activation.context.self)}：${findDefinition(s, activation.sourceId)?.name}已结算`, 'card', { sourceId: activation.sourceId });
     }
     s.chainSteps = base.chainSteps + trace.operations;

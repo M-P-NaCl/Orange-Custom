@@ -1,7 +1,10 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-if not exist "runtime\node.exe" (
+title Orange Custom
+set "forgeNode=runtime\node.exe"
+if not exist "%forgeNode%" (
+  set "forgeNode=node.exe"
   where node >nul 2>nul
   if errorlevel 1 (
     echo 当前为源代码目录。请使用附带 runtime 的 Windows 发布包，或先安装 Node.js 24。
@@ -15,8 +18,7 @@ if not exist "runtime\node.exe" (
     if errorlevel 1 exit /b 1
   )
 )
-powershell -NoProfile -ExecutionPolicy Bypass -File "scripts\start-game.ps1"
-if errorlevel 1 (
-  pause
-  exit /b 1
-)
+"%forgeNode%" dist\server.mjs --open-browser
+set "forgeExit=%errorlevel%"
+if not "%forgeExit%"=="0" pause
+exit /b %forgeExit%

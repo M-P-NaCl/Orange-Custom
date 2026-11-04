@@ -89,6 +89,7 @@
 .match-log summary { cursor: pointer; padding: 12px 16px; font-weight: 600; }
 .match-log summary span { margin-left: 6px; font-size: 11px; font-weight: normal; }
 .match-log .event-log { max-height: 270px; overflow-wrap: anywhere; border-top: 1px solid #e8e9de; }
+.match-log .log-card-link { display: inline; padding: 0; font: inherit; text-decoration: underline; }
 .lobby-page > .match-log { margin-bottom: 12px; }
 .card-sandbox { padding: 16px; }
 .sandbox-setup { margin: 12px 0; }
@@ -132,6 +133,9 @@
 .reference-row input { width: min(200px, 100%); font-family: monospace; }
 
 .blockly-save-error > .blocklyPath { stroke: #d33832; stroke-width: 4px; }
+/* Blockly's generated renderer styles also set the flyout text size. */
+text.blockly-type-hint { font-size: 9px !important; opacity: .78; }
+text.blockly-parameter-type-hint { pointer-events: none; }
 .character-attributes { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
 .character-attribute { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .character-attributes > label, .character-attribute > label { flex-direction: row; align-items: center; margin: 0; white-space: nowrap; }

@@ -29,7 +29,7 @@ export function App() {
     if (!currentResponse.ok) throw new Error('无法读取本机服务版本');
     const current: LocalConfig = await currentResponse.json();
     if (current.build !== BUILD_ID || current.protocol !== PROTOCOL_VERSION || current.rules !== RULE_VERSION) {
-      throw new Error('网页和本机服务版本不一致。请先双击「停止游戏.cmd」，再从同一份游戏包启动。');
+      throw new Error('网页和本机服务版本不一致。请关闭游戏命令行窗口，再从同一份游戏包启动。');
     }
     const response = await fetch('/api/library', { method, headers: { 'Content-Type': 'application/json', 'X-Forge-Key': current.hostKey }, body: JSON.stringify(payload) });
     const result = await response.json();

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Blockly, definitionToWorkspace, scriptsToWorkspace } from '../workshop/blocks';
 import { effectTextParts } from '../shared/effectText';
-import { CARD_LABELS, DURATION_LABELS, PANEL_LABELS, passiveTargetLabel, STAT_LABELS } from '../shared/labels';
+import { cardTypeLabel, DURATION_LABELS, PANEL_LABELS, passiveTargetLabel, STAT_LABELS } from '../shared/labels';
 import type { CardType, Catalog, CharacterDefinition, Definition, MapDefinition, Panel, PanelType, ReserveDefinition, Script } from '../shared/types';
 import { findReserve } from '../engine/reserves';
 import { authoredReserveLinks, type ReserveTextPart } from '../shared/reserveLinks';
@@ -11,7 +11,7 @@ export interface Inspection { title: string; description: string; facts?: string
 
 export function inspectDefinition(definition: Definition): Inspection {
   let facts: string | undefined;
-  if (definition.kind === 'card') facts = `${CARD_LABELS[definition.cardType]} · 等级 ${definition.level} · 费用 ${definition.cost} 星 · 携带上限 ${definition.maxCopies}`;
+  if (definition.kind === 'card') facts = `${cardTypeLabel(definition)} · 等级 ${definition.level} · 费用 ${definition.cost} 星 · 携带上限 ${definition.maxCopies}`;
   if (definition.kind === 'reserve') facts = `${definition.stacking === 'cross' ? '交叉型' : '堆叠型'} · 按${DURATION_LABELS[definition.unit]}计时`;
   const passive = Object.entries(definition.passive ?? {}).filter(([, value]) => value !== 0);
   if (passive.length) facts = [facts, `${definition.kind === 'reserve' ? '每层常驻' : '常驻'} · 对象 ${passiveTargetLabel(definition.passiveTarget)} · ${passive.map(([key, value]) => `${STAT_LABELS[key]} ${value >= 0 ? '+' : ''}${value}`).join(' · ')}`].filter(Boolean).join(' · ');

@@ -20,7 +20,7 @@ export function samplePack(): ContentPack {
     card('seed-hyper', '目标恢复', '为选定玩家恢复 2 HP，自己获得 8 颗星星。', [{ op: 'choose', options: { op: 'context', key: 'players' }, name: '目标玩家', label: '选择一名玩家', id: 'hyper-choose' }, { op: 'heal', target: { op: 'variable', name: '目标玩家' }, amount: literal(2), id: 'hyper-heal' }, { op: 'change', target: self, stat: 'stars', amount: literal(8), id: 'hyper-stars' }], { hyper: true, cost: 10, level: 2, maxCopies: 0, revision: 3 }),
   ];
   const characters: CharacterDefinition[] = [
-    { ...base, id: 'seed-wanderer', kind: 'character', name: '基础角色', description: '专属卡：目标恢复。', role: 'player', hp: 5, atk: 0, def: 0, eva: 0, rec: 5, stars: 0, hyperId: 'seed-hyper' },
+    { ...base, id: 'seed-wanderer', kind: 'character', name: '基础角色', description: 'Hyper 卡：目标恢复。', role: 'player', hp: 5, atk: 0, def: 0, eva: 0, rec: 5, stars: 0, hyperId: 'seed-hyper' },
     { ...base, id: 'seed-wild', kind: 'character', name: '野怪', description: '', role: 'wild', hp: 3, atk: -1, def: -1, eva: 1, rec: 1, stars: 3 },
     { ...base, id: 'seed-boss', kind: 'character', name: 'Boss', description: '', role: 'boss', hp: 10, atk: 2, def: 1, eva: -1, rec: 1, stars: 20 },
   ];
