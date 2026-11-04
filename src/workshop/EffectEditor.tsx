@@ -1,9 +1,11 @@
+import { blockRenderer } from './blockTypeHints';
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { Blockly, compileDefinitionWorkspace, definitionToolbox, definitionToWorkspace } from './blocks';
 import type { Definition } from '../shared/types';
 import { canonical } from '../shared/content';
 import { cardActivationLabel } from '../shared/effectRoots';
 import { blockIdAtPath, EffectLocationError, type EffectLocation } from '../shared/effectErrors';
+import { BlockViewOptions, watchBlockView } from './BlockViewOptions';
 
 function upgradeEntryBlocks(definition: Definition) {
   const workspace = structuredClone(definition.workspace) as {
@@ -32,7 +34,7 @@ export const EffectEditor = forwardRef<EditorHandle, EditorProps>(function Effec
   useEffect(() => {
     if (!element.current) return;
     const theme = Blockly.Theme.defineTheme('forge', { name: 'forge', base: Blockly.Themes.Classic, componentStyles: { workspaceBackgroundColour: '#faf9f4', toolboxBackgroundColour: '#f2f1e9', toolboxForegroundColour: '#405346', flyoutBackgroundColour: '#eeeee3', flyoutForegroundColour: '#405346', flyoutOpacity: .96, scrollbarColour: '#c2c9b8', insertionMarkerColour: '#52745b', insertionMarkerOpacity: .3 }, fontStyle: { family: 'Segoe UI, Microsoft YaHei, sans-serif', weight: 'normal', size: 12 } });
-    const ws = Blockly.inject(element.current, { toolbox: definitionToolbox(definition), theme, media: '/blockly-media/', renderer: 'zelos', trashcan: true, grid: { spacing: 22, length: 1.5, colour: '#dfe1d6', snap: true }, zoom: { controls: true, wheel: true, startScale: .85, maxScale: 1.5, minScale: .4 }, move: { scrollbars: true, drag: true, wheel: true }, sounds: false });
+    const ws = Blockly.inject(element.current, { toolbox: definitionToolbox(definition), theme, media: '/blockly-media/', renderer: blockRenderer, trashcan: true, grid: { spacing: 22, length: 1.5, colour: '#dfe1d6', snap: true }, zoom: { controls: true, wheel: true, startScale: .85, maxScale: 1.5, minScale: .4 }, move: { scrollbars: true, drag: true, wheel: true }, sounds: false });
     workspace.current = ws;
     const stripIds = (v: unknown) => canonical(JSON.parse(JSON.stringify(v, (key, value) => key === 'id' ? undefined : value)));
     const reconstructed = definitionToWorkspace(definition);
@@ -54,8 +56,9 @@ export const EffectEditor = forwardRef<EditorHandle, EditorProps>(function Effec
       catch (error) { report(error); }
     };
     ws.addChangeListener(onEvent);
+    const unwatchView = watchBlockView(ws);
     const resize = new ResizeObserver(() => Blockly.svgResize(ws)); resize.observe(element.current);
-    return () => { resize.disconnect(); ws.removeChangeListener(onEvent); ws.dispose(); workspace.current = null; };
+    return () => { unwatchView(); resize.disconnect(); ws.removeChangeListener(onEvent); ws.dispose(); workspace.current = null; };
   }, [definition.id, definition.kind, definition.kind === 'card' ? definition.cardType : undefined]);
   useEffect(() => {
     const ws = workspace.current;
@@ -79,5 +82,5 @@ export const EffectEditor = forwardRef<EditorHandle, EditorProps>(function Effec
     ws.centerOnBlock(block.id);
     return () => svg.classList.remove('blockly-save-error');
   }, [saveLocation, definition.id, definition.kind, definition.kind === 'card' ? definition.cardType : undefined]);
-  return <div className="blockly-workspace" ref={element} aria-label="效果积木编辑器" />;
+  return <><BlockViewOptions /><div className="blockly-workspace" ref={element} aria-label="效果积木编辑器" /></>;
 });

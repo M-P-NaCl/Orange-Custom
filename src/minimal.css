@@ -136,6 +136,10 @@
 /* Blockly's generated renderer styles also set the flyout text size. */
 text.blockly-type-hint { font-size: 9px !important; opacity: .78; }
 text.blockly-parameter-type-hint { pointer-events: none; }
+[data-hide-block-types] text.blockly-type-hint { display: none; }
+.block-view-options { padding: 6px 12px; font-size: 12px; }
+.block-view-options summary { cursor: pointer; width: fit-content; }
+.block-view-options .checkbox-label { width: fit-content; margin: 4px 0 0 12px; }
 .character-attributes { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
 .character-attribute { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .character-attributes > label, .character-attribute > label { flex-direction: row; align-items: center; margin: 0; white-space: nowrap; }

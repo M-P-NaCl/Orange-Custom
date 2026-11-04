@@ -1,4 +1,5 @@
 import * as Blockly from 'blockly';
+import { blockTypesVisible } from './BlockViewOptions';
 
 const any = '任意值';
 const number = '数值';
@@ -24,32 +25,47 @@ const contextTypes: Record<string, string> = {
   amount: number, chapter: finite, layers: finite, players: '玩家列表',
   opponents: '玩家列表', panels: '格子列表', hand: '手牌列表',
 };
-const hint = (text: string) => new Blockly.FieldLabel(text, 'blockly-type-hint');
-
-class ParameterTypeHint extends Blockly.FieldLabel {
-  constructor(
-    text: string,
-    private readonly placement: 'field' | 'value' | 'statement',
-    private readonly input?: Blockly.Input,
-    private readonly field?: Blockly.Field,
-  ) {
-    super(text, 'blockly-type-hint blockly-parameter-type-hint');
+class TypeHint extends Blockly.FieldLabel {
+  constructor(text: string, private readonly raised: boolean) {
+    super(text, raised ? 'blockly-type-hint blockly-parameter-type-hint' : 'blockly-type-hint');
   }
 
   override getSize() {
-    super.getSize();
-    const inline = this.placement === 'value' && this.getSourceBlock()?.getInputsInline();
-    const child = inline ? this.input?.connection?.targetBlock() : undefined;
-    const height = child instanceof Blockly.BlockSvg ? child.getHeightWidth().height : 0;
-    // Leave room above the parameter without adding the label's width to the row.
-    const alignEnd = this.placement === 'value' && !inline;
-    const x = this.field ? 1 - this.field.getSize().width : alignEnd ? -3 : 4;
-    this.textElement_?.setAttribute('text-anchor', alignEnd ? 'end' : 'start');
-    this.textElement_?.setAttribute('x', String(x));
-    this.textElement_?.setAttribute('y', '4');
-    return new Blockly.utils.Size(0, Math.max(44, height + 20));
+    const size = super.getSize();
+    const constants = this.getConstants();
+    if (!this.textElement_ || !constants) return size;
+    if (this.raised) this.textElement_.setAttribute('y', String(size.height / 2 - 5));
+    const width = Blockly.utils.dom.getFastTextWidth(this.textElement_, 9, constants.FIELD_TEXT_FONTWEIGHT, constants.FIELD_TEXT_FONTFAMILY);
+    return new Blockly.utils.Size(width, size.height);
   }
 }
+const hint = (text: string) => new TypeHint(text, false);
+const parameterHint = (text: string) => new TypeHint(text, true);
+
+class TypeHintRenderInfo extends Blockly.zelos.RenderInfo {
+  protected override createRows_() {
+    if (blockTypesVisible()) { super.createRows_(); return; }
+    // Zelos measures every field in a visible input, even when its SVG is hidden.
+    const rows = new Map<Blockly.Input, Blockly.Field[]>();
+    for (const input of this.block_.inputList) {
+      const fields = input.fieldRow.filter(field => !(field instanceof TypeHint));
+      if (fields.length === input.fieldRow.length) continue;
+      rows.set(input, input.fieldRow);
+      input.fieldRow = fields;
+    }
+    try { super.createRows_(); }
+    finally { for (const [input, fields] of rows) input.fieldRow = fields; }
+  }
+}
+
+class TypeHintRenderer extends Blockly.zelos.Renderer {
+  protected override makeRenderInfo_(block: Blockly.BlockSvg) {
+    return new TypeHintRenderInfo(this, block);
+  }
+}
+
+export const blockRenderer = 'forge-zelos';
+Blockly.blockRendering.register(blockRenderer, TypeHintRenderer);
 
 export function addTypeHints(this: Blockly.Block) {
   const inputs = new Map<string, Blockly.FieldLabel>();
@@ -59,17 +75,17 @@ export function addTypeHints(this: Blockly.Block) {
       if (input.name === 'TARGET' && ['f_revive', 'f_transfer', 'f_draw', 'f_give', 'f_discard', 'f_move'].includes(this.type)) type = '玩家 ID';
       if (this.type === 'f_consume_reserve' && input.name === 'AMOUNT') type = finite;
       if (this.type === 'f_not' && input.name === 'VALUE') type = truthy;
-      const label = new ParameterTypeHint(type, 'value', input);
+      const label = parameterHint(type);
       inputs.set(input.name, label);
       input.appendField(label);
     }
-    if (operationInputs.has(input.name)) input.appendField(new ParameterTypeHint('操作', 'statement'));
+    if (operationInputs.has(input.name)) input.appendField(parameterHint('操作'));
     if (literalBlocks.has(this.type)) continue;
     for (const field of [...input.fieldRow].reverse()) {
       if (!(field instanceof Blockly.FieldTextInput || field instanceof Blockly.FieldDropdown)) continue;
       const type = field instanceof Blockly.FieldDropdown ? '选项' : field instanceof Blockly.FieldNumber ? finite
         : field.name === 'RESERVE' ? '储备效果 ID' : field.name === 'CARD' ? '卡片 ID' : '文本';
-      input.insertFieldAt(input.fieldRow.indexOf(field) + 1, new ParameterTypeHint(type, 'field', undefined, field));
+      input.insertFieldAt(input.fieldRow.indexOf(field) + 1, parameterHint(type));
     }
   }
   const watch = (name: string, update: (value: string) => void) => {
@@ -99,20 +115,15 @@ export function addTypeHints(this: Blockly.Block) {
 
 export function addListTypeHints() {
   const definition = Blockly.Blocks.lists_create_with;
-  const init = definition.init;
   const updateShape = definition.updateShape_;
   definition.updateShape_ = function (this: Blockly.Block) {
     updateShape.call(this);
+    const first = this.inputList[0];
+    if (first && !this.getField('LIST_TYPE_HINT')) first.insertFieldAt(0, hint(list), 'LIST_TYPE_HINT');
     for (const input of this.inputList) {
       if (!/^ADD\d+$/.test(input.name)) continue;
       const name = `${input.name}_TYPE_HINT`;
-      if (!this.getField(name)) input.appendField(new ParameterTypeHint(any, 'value', input), name);
+      if (!this.getField(name)) input.appendField(parameterHint(any), name);
     }
-  };
-  definition.init = function (this: Blockly.Block) {
-    init.call(this);
-    const first = this.inputList[0]?.name ?? null;
-    this.appendDummyInput('TYPE_HINT').appendField(hint(list));
-    this.moveInputBefore('TYPE_HINT', first);
   };
 }

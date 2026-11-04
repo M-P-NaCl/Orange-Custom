@@ -1,3 +1,4 @@
+import { blockRenderer } from '../workshop/blockTypeHints';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Blockly, definitionToWorkspace, scriptsToWorkspace } from '../workshop/blocks';
 import { effectTextParts } from '../shared/effectText';
@@ -6,6 +7,7 @@ import type { CardType, Catalog, CharacterDefinition, Definition, MapDefinition,
 import { findReserve } from '../engine/reserves';
 import { authoredReserveLinks, type ReserveTextPart } from '../shared/reserveLinks';
 import { CharacterCard } from './CharacterCard';
+import { BlockViewOptions, watchBlockView } from '../workshop/BlockViewOptions';
 
 export interface Inspection { title: string; description: string; facts?: string; scripts: Script[]; scriptLabel?: string; cardType?: CardType; character?: CharacterDefinition; definition?: Definition }
 
@@ -97,7 +99,7 @@ function ReadOnlyBlocks({ scripts, definition, resolve, openReserve }: {
   useEffect(() => {
     if (!element.current) return;
     const workspace = Blockly.inject(element.current, {
-      readOnly: true, media: '/blockly-media/', renderer: 'zelos', sounds: false,
+      readOnly: true, media: '/blockly-media/', renderer: blockRenderer, sounds: false,
       move: { scrollbars: true, drag: true, wheel: true }, zoom: { controls: true, wheel: true, startScale: .8 },
     });
     Blockly.serialization.workspaces.load(definition ? definitionToWorkspace(definition) : scriptsToWorkspace(scripts), workspace);
@@ -118,7 +120,8 @@ function ReadOnlyBlocks({ scripts, definition, resolve, openReserve }: {
     }
     const observer = new ResizeObserver(() => Blockly.svgResize(workspace));
     observer.observe(element.current);
-    return () => { observer.disconnect(); workspace.dispose(); };
+    const unwatchView = watchBlockView(workspace);
+    return () => { unwatchView(); observer.disconnect(); workspace.dispose(); };
   }, [scripts, definition, resolve, openReserve]);
-  return <div ref={element} className="readonly-blocks" aria-label="只读效果积木" />;
+  return <><BlockViewOptions /><div ref={element} className="readonly-blocks" aria-label="只读效果积木" /></>;
 }
