@@ -1,6 +1,6 @@
 import { EFFECT_LIMIT, type Activation, type Definition, type EffectContext, type Expr, type GameState, type Hook, type Statement, type Value } from '../shared/types';
 import { integer } from '../shared/random';
-import { bounded, changeHp, context, discardCard, drawCards, log, player, removeDisabled, stat, uid, unit, unitName, type HookEvent } from './helpers';
+import { bounded, changeHp, context, damageHp, discardCard, drawCards, healHp, log, player, reconcileMaxHp, removeDisabled, stat, uid, unit, unitName, type HookEvent } from './helpers';
 
 export interface TraceStep { blockId?: string; op: string; variables: Record<string, Value>; step: number; sourceId: string }
 export interface EffectTrace { steps: TraceStep[]; operations: number; error?: string; blockId?: string; sourceId?: string; waiting?: boolean }
@@ -108,11 +108,17 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
         case 'change': {
           const id = String(ev(node.target)); const amount = numeric(ev(node.amount)); const p = unit(s, id);
           if (node.stat === 'hp') changeHp(s, id, amount, ctx.self, hooks);
-          else if (node.stat === 'maxHp') { p.statuses.push({ id: uid(s), sourceId: currentSource, sourcePlayer: ctx.self, stat: 'maxHp', amount, remaining: 1_000_000, unit: 'chapter' }); p.hp = Math.min(p.hp, Number(stat(s, id, 'maxHp'))); }
+          else if (node.stat === 'maxHp') {
+            const previousMax = Number(stat(s, id, 'maxHp'));
+            p.statuses.push({ id: uid(s), sourceId: currentSource, sourcePlayer: ctx.self, stat: 'maxHp', amount, remaining: 1_000_000, unit: 'chapter' });
+            reconcileMaxHp(s, p, previousMax);
+          }
           else if (node.stat === 'stars') p.stars = bounded(p.stars + amount);
           else if ('wins' in p) p.wins = bounded(p.wins + amount);
           break;
         }
+        case 'heal': healHp(s, String(ev(node.target)), numeric(ev(node.amount))); break;
+        case 'damage': damageHp(s, String(ev(node.target)), numeric(ev(node.amount)), ctx.self, hooks); break;
         case 'draw': drawCards(s, String(ev(node.target)), numeric(ev(node.count)), node.mode, hooks); break;
         case 'giveCard': {
           const p = player(s, String(ev(node.target))); if (!s.catalog.cards[node.cardId]) throw new Error(`卡片 ${node.cardId} 不存在`);

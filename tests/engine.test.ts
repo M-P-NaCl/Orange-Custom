@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyCommand, cpuCommand, createGame, getPlayerView, advance, STAR_GOALS, WIN_GOALS } from '../src/engine/game';
 import { executeEffect } from '../src/engine/effects';
-import { changeHp, context, drawCards, discardCard, stat } from '../src/engine/helpers';
+import { damageHp, context, drawCards, discardCard, expire, stat } from '../src/engine/helpers';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
 import { RULE_VERSION, type CardDefinition, type GameState, type Hook, type PlayerSetup, type Statement } from '../src/shared/types';
 
@@ -17,6 +17,35 @@ function card(s: GameState, body: Statement[], scripts?: CardDefinition['scripts
 function choose(s: GameState, value: string) { return applyCommand(s, s.pending!.actor, { id: `test-${s.revision}`, choiceId: s.pending!.id, value }); }
 
 describe('normal rules and deterministic games', () => {
+  it('limits healing but preserves extra HP from direct increases', () => {
+    let s = game();
+    const heal: Statement = { op: 'heal', target: self, amount: literal(4) };
+    s.players[0].hp = 4;
+    s = executeEffect(s, card(s, [heal])).state;
+    expect(s.players[0].hp).toBe(5);
+
+    s = executeEffect(s, card(s, [{ op: 'change', stat: 'hp', target: self, amount: literal(3) }, heal])).state;
+    expire(s, 'chapter');
+    expect(s.players[0].hp).toBe(8);
+    expect(stat(s, 'u0', 'maxHp')).toBe(5);
+  });
+
+  it('responds to actual damage but not direct HP loss, and both can cause KO', () => {
+    const s = game();
+    s.players[0].hp = 8;
+    s.catalog.maps[s.mapId].scripts = [{ event: 'onDamage', body: [
+      { op: 'change', stat: 'stars', target: self, amount: { op: 'context', key: 'amount' } },
+    ] }];
+    const direct = (value: number): Statement => ({ op: 'change', stat: 'hp', target: self, amount: literal(-value) });
+    const damage = (value: number): Statement => ({ op: 'damage', target: self, amount: literal(value) });
+    const initialStars = s.players[0].stars;
+    const afterDamage = executeEffect(s, card(s, [damage(2)])).state;
+    const afterDirect = executeEffect(s, card(s, [direct(2)])).state;
+    expect(afterDamage.players[0]).toMatchObject({ hp: 6, stars: initialStars + 2 });
+    expect(afterDirect.players[0]).toMatchObject({ hp: 6, stars: initialStars });
+    expect(executeEffect(s, card(s, [damage(99)])).state.players[0]).toMatchObject({ hp: 0, ko: true, stars: initialStars + 8 });
+    expect(executeEffect(s, card(s, [direct(99)])).state.players[0]).toMatchObject({ hp: 0, ko: true, stars: initialStars });
+  });
   it.each([1,2,3,4,5,6,7,8])('%i humans have the correct seat and deck counts', count => {
     const s = game(count); const seats = Math.max(4,count);
     expect(s.players).toHaveLength(seats); expect(s.players.filter(p => p.cpu)).toHaveLength(seats-count);
@@ -56,10 +85,10 @@ describe('normal rules and deterministic games', () => {
   });
   it('transfers half stars and awards two wins for a battle KO', () => {
     const s=game(4);s.players[1].stars=11;
-    changeHp(s,'u1',-20,'u0',[],true);
+    damageHp(s,'u1',20,'u0',[],true);
     expect(s.players[1].ko).toBe(true);expect(s.players[1].stars).toBe(6);expect(s.players[0].wins).toBe(2);expect(s.players[0].stars).toBe(6);
   });
-  it('out-of-battle damage does not transfer stars or grant wins', () => { const s=game(4);s.players[1].stars=11;changeHp(s,'u1',-20,'u0',[]);expect(s.players[1].stars).toBe(11);expect(s.players[0].wins).toBe(0); });
+  it('out-of-battle damage does not transfer stars or grant wins', () => { const s=game(4);s.players[1].stars=11;damageHp(s,'u1',20,'u0',[]);expect(s.players[1].stars).toBe(11);expect(s.players[0].wins).toBe(0); });
   it('recovery succeeds at target one and skips movement', () => {
     let s=game();s.players[0].ko=true;s.players[0].hp=0;s.players[0].recovery=1;s.pending=undefined;s.tasks=[{type:'recover'}];s=advance(s);s=choose(s,'roll');
     expect(s.players[0].ko).toBe(false);expect(s.players[0].hp).toBe(5);expect(s.turn).toBe(1);

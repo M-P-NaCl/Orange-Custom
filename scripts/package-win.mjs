@@ -4,7 +4,7 @@ import { zipSync } from 'fflate';
 
 if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('请在 Windows x64 上使用 Node.js 24+ 制作 Windows 包');
 if (Number(process.versions.node.split('.')[0]) < 24) throw new Error('发布包需要 Node.js 24 或更高版本');
-const root = resolve('release/OrangeForge-0.1.0-win-x64');
+const root = resolve('release/OrangeCustom-0.1.0-win-x64');
 if(!root.startsWith(resolve('release')+sep))throw new Error('发布路径不在 release 内');
 const oldBuild=resolve(root,'dist');
 if(!oldBuild.startsWith(root+sep))throw new Error('构建路径越界');
@@ -22,6 +22,6 @@ const notices=[];
 function notice(path){if(!existsSync(path))return;for(const entry of readdirSync(path,{withFileTypes:true})){if(!entry.isDirectory()||entry.name.startsWith('.'))continue;const pkg=join(path,entry.name);if(entry.name.startsWith('@')){notice(pkg);continue;}const file=join(pkg,'package.json');if(!existsSync(file))continue;const meta=JSON.parse(readFileSync(file,'utf8'));const license=readdirSync(pkg).find(n=>/^licen[sc]e(\.|$)/i.test(n));notices.push(`${meta.name} ${meta.version}\n${meta.license??'See package license'}\n${license?readFileSync(join(pkg,license),'utf8'):''}`);}}
 notice('node_modules');writeFileSync(join(root,'THIRD-PARTY-NOTICES.txt'),notices.join('\n\n================================\n\n'));
 const entries={};
-function visit(dir,prefix=''){for(const item of readdirSync(dir,{withFileTypes:true})){if(item.name==='data')continue;const file=join(dir,item.name);const name=prefix+item.name;if(item.isDirectory())visit(file,name+'/');else entries['OrangeForge/'+name]=new Uint8Array(readFileSync(file));}}
-visit(root);const bytes=zipSync(entries,{level:6});writeFileSync('release/OrangeForge-0.1.0-win-x64.zip',bytes);
+function visit(dir,prefix=''){for(const item of readdirSync(dir,{withFileTypes:true})){if(item.name==='data')continue;const file=join(dir,item.name);const name=prefix+item.name;if(item.isDirectory())visit(file,name+'/');else entries['OrangeCustom/'+name]=new Uint8Array(readFileSync(file));}}
+visit(root);const bytes=zipSync(entries,{level:6});writeFileSync('release/OrangeCustom-0.1.0-win-x64.zip',bytes);
 console.log(`Windows 游戏包：${root}\nZIP ${(bytes.length/1024/1024).toFixed(1)} MiB；包含独立 Node.js 运行时。`);

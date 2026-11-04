@@ -31,7 +31,9 @@ Blockly.defineBlocksWithJsonArray([
   { type: 'f_revive', message0: '复活 %1 恢复至 %2 点生命', args0: [input('TARGET'), input('HP')], ...stmt },
   { type: 'f_battle', message0: '与 %1 发起战斗', args0: [input('TARGET')], ...stmt },
   { type: 'f_transfer', message0: '将自己的手牌 %1 转交给 %2', args0: [input('CARD'), input('TARGET')], ...stmt },
-  { type: 'f_change', message0: '让 %1 的 %2 增加 %3', args0: [input('TARGET'), dropdown('STAT', { hp: '生命', stars: '星星', wins: '胜利数', maxHp: '生命上限' }), input('AMOUNT')], ...stmt },
+  { type: 'f_change', message0: '直接让 %1 的 %2 加上 %3', args0: [input('TARGET'), dropdown('STAT', { hp: 'HP', stars: '星星', wins: '胜利数', maxHp: '生命上限' }), input('AMOUNT')], tooltip: '负数为减少。直接修改 HP 可超过生命上限，且不触发伤害事件。', ...stmt },
+  { type: 'f_heal', message0: '为 %1 恢复 %2 HP', args0: [input('TARGET'), input('AMOUNT')], tooltip: '最多恢复至生命上限。已有的超额 HP 不会因此减少。', ...stmt },
+  { type: 'f_damage', message0: '对 %1 造成 %2 点伤害', args0: [input('TARGET'), input('AMOUNT')], tooltip: '实际扣除 HP 时触发「受到伤害时」。', ...stmt },
   { type: 'f_draw', message0: '让 %1 %2 %3 张卡片', args0: [input('TARGET'), dropdown('MODE', { draw: '从牌堆顶抽取', take: '从牌堆取得（不触发抽牌）' }), input('COUNT')], ...stmt },
   { type: 'f_give', message0: '让 %1 获得新卡片 ID %2', args0: [input('TARGET'), field('CARD', 'seed-pocket')], ...stmt },
   { type: 'f_discard', message0: '让 %1 弃掉手牌前 %2 张', args0: [input('TARGET'), input('COUNT')], ...stmt },
@@ -50,7 +52,7 @@ const me = shadow('f_context', { KEY: 'self' }); const num = shadow('f_number', 
 const tool = (type: string, inputs?: Record<string, unknown>) => ({ kind: 'block', type, inputs });
 export const toolbox = { kind: 'categoryToolbox', contents: [
   { kind: 'category', name: '事件', colour: '#d28d42', contents: [tool('f_event')] },
-  { kind: 'category', name: '游戏操作', colour: '#b98a50', contents: [tool('f_change', { TARGET: me, AMOUNT: num }), tool('f_draw', { TARGET: me, COUNT: num }), tool('f_give', { TARGET: me }), tool('f_discard', { TARGET: me, COUNT: num }), tool('f_status', { TARGET: me, AMOUNT: num, DURATION: num }), tool('f_activate', { DURATION: num }), tool('f_revive', { TARGET: me, HP: num }), tool('f_battle', { TARGET: shadow('f_context', { KEY: 'target' }) }), tool('f_transfer', { CARD: shadow('f_variable', { NAME: '卡片' }), TARGET: shadow('f_context', { KEY: 'target' }) }), tool('f_move', { TARGET: me, PANEL: shadow('f_text') }), tool('f_panel', { PANEL: shadow('f_text') }), tool('f_log')] },
+  { kind: 'category', name: '游戏操作', colour: '#b98a50', contents: [tool('f_change', { TARGET: me, AMOUNT: num }), tool('f_heal', { TARGET: me, AMOUNT: num }), tool('f_damage', { TARGET: shadow('f_context', { KEY: 'target' }), AMOUNT: num }), tool('f_draw', { TARGET: me, COUNT: num }), tool('f_give', { TARGET: me }), tool('f_discard', { TARGET: me, COUNT: num }), tool('f_status', { TARGET: me, AMOUNT: num, DURATION: num }), tool('f_activate', { DURATION: num }), tool('f_revive', { TARGET: me, HP: num }), tool('f_battle', { TARGET: shadow('f_context', { KEY: 'target' }) }), tool('f_transfer', { CARD: shadow('f_variable', { NAME: '卡片' }), TARGET: shadow('f_context', { KEY: 'target' }) }), tool('f_move', { TARGET: me, PANEL: shadow('f_text') }), tool('f_panel', { PANEL: shadow('f_text') }), tool('f_log')] },
   { kind: 'category', name: '单位与选择', colour: '#658ca9', contents: [tool('f_context'), tool('f_read', { TARGET: me }), tool('f_choose', { OPTIONS: shadow('f_context', { KEY: 'players' }) })] },
   { kind: 'category', name: '逻辑与循环', colour: '#648b7b', contents: [tool('f_if', { CONDITION: shadow('f_bool') }), tool('f_repeat', { COUNT: num }), tool('f_while', { CONDITION: shadow('f_bool') }), tool('f_for', { LIST: shadow('f_context', { KEY: 'players' }) }), tool('f_binary', { LEFT: num, RIGHT: num }), tool('f_not', { VALUE: shadow('f_bool') }), tool('f_bool')] },
   { kind: 'category', name: '数值与列表', colour: '#648b7b', contents: [tool('f_number'), tool('f_text'), tool('f_random', { MIN: num, MAX: shadow('f_number', { VALUE: 6 }) }), tool('lists_create_with'), tool('f_length'), tool('f_at', { INDEX: shadow('f_number', { VALUE: 0 }) })] },
@@ -89,6 +91,8 @@ function chain(start: Blockly.Block | null): Statement[] {
       case 'f_battle': result.push({ op: 'battle', target: e('TARGET'), id }); break;
       case 'f_transfer': result.push({ op: 'transferCard', target: e('TARGET'), card: e('CARD'), id }); break;
       case 'f_change': result.push({ op: 'change', target: e('TARGET'), stat: f('STAT') as 'hp', amount: e('AMOUNT'), id }); break;
+      case 'f_heal': result.push({ op: 'heal', target: e('TARGET'), amount: e('AMOUNT'), id }); break;
+      case 'f_damage': result.push({ op: 'damage', target: e('TARGET'), amount: e('AMOUNT'), id }); break;
       case 'f_draw': result.push({ op: 'draw', target: e('TARGET'), mode: f('MODE') as 'draw', count: e('COUNT'), id }); break;
       case 'f_give': result.push({ op: 'giveCard', target: e('TARGET'), cardId: f('CARD'), id }); break;
       case 'f_discard': result.push({ op: 'discard', target: e('TARGET'), count: e('COUNT'), id }); break;
@@ -141,6 +145,7 @@ function stmtBlocks(nodes: Statement[]): B | undefined {
     case 'battle': type = 'f_battle'; ex('TARGET', node.target); break;
     case 'transferCard': type = 'f_transfer'; ex('TARGET', node.target); ex('CARD', node.card); break;
     case 'change': type = 'f_change'; fields.STAT = node.stat; ex('TARGET', node.target); ex('AMOUNT', node.amount); break;
+    case 'heal': case 'damage': type = node.op === 'heal' ? 'f_heal' : 'f_damage'; ex('TARGET', node.target); ex('AMOUNT', node.amount); break;
     case 'draw': type = 'f_draw'; fields.MODE = node.mode; ex('TARGET', node.target); ex('COUNT', node.count); break;
     case 'giveCard': type = 'f_give'; fields.CARD = node.cardId; ex('TARGET', node.target); break;
     case 'discard': type = 'f_discard'; ex('TARGET', node.target); ex('COUNT', node.count); break;

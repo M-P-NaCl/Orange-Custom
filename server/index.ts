@@ -30,7 +30,7 @@ const roomPort = Number(process.env.FORGE_ROOM_PORT ?? 24567);
 const dev = process.argv.includes('--dev');
 const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
 let networkListening = false;
-const network = createServer((_req, res) => { res.writeHead(200, { 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff' }); res.end(JSON.stringify({ service: 'Orange Forge room server', version: APP_VERSION })); });
+const network = createServer((_req, res) => { res.writeHead(200, { 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff' }); res.end(JSON.stringify({ service: 'Orange Custom room server', version: APP_VERSION })); });
 
 function attach(server: ReturnType<typeof createServer>) {
   server.on('upgrade', (req, socket, head) => {
@@ -104,7 +104,7 @@ const local = createServer(async (req, res) => {
   } catch (error) { json(res, 400, { error: error instanceof Error ? error.message : '请求失败' }); }
 });
 attach(local);
-local.listen(localPort, '127.0.0.1', () => console.log(`橙匠 Orange Forge\n本机网页：http://127.0.0.1:${localPort}\n创建房间后，联机端口：${roomPort}\n数据目录：${dataDir}`));
+local.listen(localPort, '127.0.0.1', () => console.log(`Orange Custom\n本机网页：http://127.0.0.1:${localPort}\n创建房间后，联机端口：${roomPort}\n数据目录：${dataDir}`));
 local.on('error', error => { console.error('启动失败：', error.message); process.exitCode = 1; clearInterval(heartbeat); clearInterval(cpuTimer); });
 function shutdown() { manager.save(); clearInterval(heartbeat); clearInterval(cpuTimer); wss.clients.forEach(ws => ws.close()); local.close(); network.close(); void vite?.close(); }
 process.on('SIGINT', () => { shutdown(); process.exit(0); });

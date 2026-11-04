@@ -1,12 +1,15 @@
 import { useRef, useState } from 'react';
 import type { MapDefinition, Panel, PlayerView } from '../shared/types';
 import { PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
+import { useInspectPress } from './useInspectPress';
+import type { PanelType } from '../shared/types';
 
 export const PANEL_COLORS: Record<string, string> = { bonus: '#f2d993', drop: '#a9c4df', draw: '#bcd1b1', encounter: '#dfb0aa', warp: '#c6b7d4', home: '#eabf8d', boss: '#ce9290', neutral: '#e8e6dd', move: '#c9d7bc', moveBonus: '#f2d993', moveDrop: '#a9c4df', slide: '#cddfe7', ice: '#cddfe7', warpMove: '#c6b7d4', warpNode: '#b8a8cf', goo: '#bbbfa2', heal: '#e4bfd0', damage: '#e7b29e' };
 export const PANEL_SYMBOLS: Record<string, string> = { bonus: '✦', drop: '−', draw: '▤', encounter: '⚔', warp: '◎', home: '⌂', boss: '♛', neutral: '·', move: '»', moveBonus: '✦', moveDrop: '−', slide: '›', ice: '❄', warpMove: '◎', warpNode: '◉', goo: '≈', heal: '♡', damage: '↯' };
-interface Props { map: MapDefinition; game?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean }
-export function Board({ map, game, small, selected, onSelect, onMove, showIds }: Props) {
+interface Props { map: MapDefinition; game?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void }
+export function Board({ map, game, small, selected, onSelect, onMove, showIds, onInspect }: Props) {
   const svg = useRef<SVGSVGElement>(null); const [drag, setDrag] = useState<string>();
+  const press = useInspectPress<SVGGElement>();
   const maxX = Math.max(900, ...map.panels.map(p => p.x + 60)); const maxY = Math.max(760, ...map.panels.map(p => p.y + 60));
   function move(event: React.PointerEvent) {
     if (!drag || !onMove || !svg.current) return;
@@ -16,7 +19,8 @@ export function Board({ map, game, small, selected, onSelect, onMove, showIds }:
   }
   function type(p: Panel) {
     if (game?.players.some(player => player.home === p.id)) return 'home';
-    return game?.chapterOverrides[p.id] ?? game?.panelOverrides[p.id] ?? (game?.bossActive && p.type === 'encounter' ? 'boss' : p.type);
+    const base = game?.chapterOverrides[p.id] ?? game?.panelOverrides[p.id] ?? p.type;
+    return game?.bossActive && base === 'encounter' ? 'boss' : base;
   }
   const active = game?.players[game.turn];
   return <svg ref={svg} className={`board-svg ${small ? 'small' : ''} ${onMove ? 'editable' : ''}`} viewBox={`0 0 ${maxX} ${maxY}`} onPointerMove={move} onPointerUp={() => setDrag(undefined)} onPointerCancel={() => setDrag(undefined)} aria-label={`${map.name}棋盘`}>
@@ -27,7 +31,11 @@ export function Board({ map, game, small, selected, onSelect, onMove, showIds }:
     {map.panels.map(p => {
       const panel = type(p); const home = game?.players.find(player => player.home === p.id); const occupants = game?.players.filter(player => player.position === p.id) ?? [];
       const highlight = game?.pending?.kind === 'path' && game.pending.options.some(o => o.value === p.id);
-      return <g key={p.id} className={`board-panel ${selected === p.id || highlight ? 'selected' : ''}`} transform={`translate(${p.x},${p.y})`} onClick={() => onSelect?.(p.id)} onPointerDown={onMove ? event => { event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); setDrag(p.id); onSelect?.(p.id); } : undefined}>
+      const inspect = press(onInspect ? () => onInspect(p, panel) : undefined);
+      return <g key={p.id} {...inspect} tabIndex={onInspect ? 0 : undefined} aria-label={`${p.id} · ${PANEL_LABELS[panel]}`} className={`board-panel ${selected === p.id || highlight ? 'selected' : ''}`} transform={`translate(${p.x},${p.y})`} onClick={() => onSelect?.(p.id)} onPointerDown={event => {
+        inspect.onPointerDown?.(event);
+        if (onMove && event.button === 0) { event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); setDrag(p.id); onSelect?.(p.id); }
+      }}>
         <title>{p.id} · {PANEL_LABELS[panel]}{home ? ` · ${home.name}的家园` : ''}</title>
         <rect x="-17" y="-15" width="34" height="34" rx="10" fill="#000" opacity=".06" />
         <rect className="panel-body" x="-17" y="-18" width="34" height="34" rx="10" fill={home ? SEAT_COLORS[home.seat] : PANEL_COLORS[panel]} stroke={selected === p.id || highlight ? '#385b42' : '#ffffff'} strokeWidth={selected === p.id || highlight ? 3 : 2} />

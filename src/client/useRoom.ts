@@ -4,7 +4,8 @@ import { contentHash } from '../shared/content';
 import { toCatalog } from '../shared/sample';
 import { readCache, writeCache } from './storage';
 
-export interface LocalConfig { hostKey: string; localPort: number; roomPort: number; networkListening: boolean; build: string }
+export interface LocalConfig { hostKey: string; localPort: number; roomPort: number; networkListening: boolean; build: string; protocol: number; rules: string }
+export const CREATE_AFTER_RELOAD = 'orange-custom:create-after-reload';
 export function socketAddress(input: string) {
   const value = input.trim(); const url = new URL(/^\w+:\/\//.test(value) ? value : `ws://${value}`);
   if (!['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol)) throw new Error('请输入有效的房主地址');
@@ -19,16 +20,16 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
   const notifyRef = useRef(notify); notifyRef.current = notify;
   const send = useCallback((message: ClientMessage) => { if (socket.current?.readyState !== WebSocket.OPEN) { notifyRef.current('尚未连接房主服务'); return; } socket.current.send(JSON.stringify(message)); }, []);
   useEffect(() => { readCache().then(value => cache.current = value).catch(() => {}); return () => { desired.current = undefined; clearTimeout(reconnect.current); socket.current?.close(); }; }, []);
-  const connect = useCallback((address: string, name: string, after?: ClientMessage) => {
+  const connect = useCallback((address: string, name: string, after?: ClientMessage, localConfig = config) => {
     const url = socketAddress(address); desired.current = { url, name, after };
     function open() {
-      const goal = desired.current; if (!goal || !config) return;
+      const goal = desired.current; if (!goal || !localConfig) return;
       clearTimeout(reconnect.current);
       const previous = socket.current; if (previous) { previous.onclose = null; previous.close(); }
       const ws = new WebSocket(goal.url); socket.current = ws; setStatus('正在连接…');
       ws.onopen = () => {
         const host = new URL(goal.url).hostname;
-        ws.send(JSON.stringify({ type: 'hello', protocol: PROTOCOL_VERSION, rules: RULE_VERSION, build: BUILD_ID, name: goal.name, token: localStorage.getItem(`forge-token:${goal.url}`) ?? undefined, hostKey: ['127.0.0.1', 'localhost'].includes(host) ? config.hostKey : undefined }));
+        ws.send(JSON.stringify({ type: 'hello', protocol: PROTOCOL_VERSION, rules: RULE_VERSION, build: BUILD_ID, name: goal.name, token: localStorage.getItem(`forge-token:${goal.url}`) ?? undefined, hostKey: ['127.0.0.1', 'localhost'].includes(host) ? localConfig.hostKey : undefined }));
       };
       let inbox = Promise.resolve();
       ws.onmessage = event => { inbox = inbox.then(async () => {

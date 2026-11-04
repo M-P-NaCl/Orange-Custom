@@ -1,7 +1,7 @@
 import type { FieldEvent, GameState } from '../shared/types';
 import { FIELD_LABELS } from '../shared/labels';
 import { integer, shuffle } from '../shared/random';
-import { bounded, changeHp, context, drawCards, log, uid, type HookEvent } from './helpers';
+import { bounded, context, damageHp, drawCards, healHp, log, uid, type HookEvent } from './helpers';
 
 export const FIELD_PERIOD: Record<FieldEvent, number> = { airRaid: 5, amplify: 6, backtrack: 8, battlefield: 6, bomber: 2, charity: 5, confusion: 7, freeze: 5, goo: 5, homeRoulette: 9, mineLayer: 3, miracle: 5, mystery: 5, randomWarp: 5, regeneration: 5, sprint: 6, treasure: 1, spores: 3 };
 const ORDER: FieldEvent[] = ['airRaid','regeneration','amplify','backtrack','battlefield','bomber','charity','confusion','freeze','goo','homeRoulette','mineLayer','miracle','randomWarp','sprint','treasure','spores'];
@@ -18,8 +18,8 @@ export function chapterEvents(s: GameState): HookEvent[] {
   for (const p of s.players) p.stars = bounded(p.stars + p.level + Math.floor(s.chapter / 5));
   const homes = new Set(s.players.map(p => p.home));
   for (const event of ORDER.filter(e => active.includes(e))) {
-    if (event === 'airRaid') for (const p of s.players) changeHp(s, p.id, -1, p.id, hooks);
-    if (event === 'regeneration') for (const p of s.players) changeHp(s, p.id, 1, p.id, hooks);
+    if (event === 'airRaid') for (const p of s.players) damageHp(s, p.id, 1, p.id, hooks);
+    if (event === 'regeneration') for (const p of s.players) healHp(s, p.id, 1);
     if (event === 'charity') for (const p of s.players) drawCards(s, p.id, 1, 'draw', hooks);
     if (event === 'randomWarp') for (const p of s.players) if (!p.ko) p.position = map.panels[integer(s, 0, map.panels.length - 1)].id;
     if (event === 'battlefield') for (const panel of map.panels) if (['bonus','drop'].includes(s.panelOverrides[panel.id] ?? panel.type)) s.chapterOverrides[panel.id] = 'encounter';
@@ -50,7 +50,7 @@ export function chapterEvents(s: GameState): HookEvent[] {
     const bomb=explosions.shift()!;if(exploded.has(bomb))continue;exploded.add(bomb);
     const origin=map.panels.find(p=>p.id===bomb.panel)!;
     const inCross=(id:string)=>{const target=map.panels.find(p=>p.id===id)!;return (Math.abs(target.x-origin.x)<20&&Math.abs(target.y-origin.y)<=144)||(Math.abs(target.y-origin.y)<20&&Math.abs(target.x-origin.x)<=144);};
-    for(const p of s.players)if(inCross(p.position))changeHp(s,p.id,-2,p.id,hooks);
+    for(const p of s.players)if(inCross(p.position))damageHp(s,p.id,2,p.id,hooks);
     for(const other of s.bombs)if(!exploded.has(other)&&inCross(other.panel))explosions.push(other);
     log(s,`炸弹在 ${bomb.panel} 爆炸`, 'battle');
   }

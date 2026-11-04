@@ -48,11 +48,27 @@ export function roll(s: GameState, id: string, kind: 'atk' | 'def' | 'eva' | 'mo
   const modifier = kind === 'none' ? 0 : Number(stat(s, id, kind));
   return { raw, result: bounded(raw + modifier, 1), modifier };
 }
-export function changeHp(s: GameState, id: string, amount: number, source: string, hooks: HookEvent[], combat = false) {
+export function healHp(s: GameState, id: string, amount: number) {
+  const target = unit(s, id);
+  if (target.hp <= 0) return;
+  const missing = Math.max(0, Number(stat(s, id, 'maxHp')) - target.hp);
+  target.hp += bounded(amount, 0, missing);
+}
+
+export function changeHp(s: GameState, id: string, amount: number, source: string, hooks: HookEvent[]) {
+  adjustHp(s, id, amount, source, hooks, false, false);
+}
+
+export function damageHp(s: GameState, id: string, amount: number, source: string, hooks: HookEvent[], combat = false) {
+  adjustHp(s, id, -bounded(amount), source, hooks, true, combat);
+}
+
+function adjustHp(s: GameState, id: string, amount: number, source: string, hooks: HookEvent[], damage: boolean, combat: boolean) {
   const p = unit(s, id);
-  if ('ko' in p && p.ko) return;
-  const before = p.hp; p.hp = bounded(p.hp + amount, 0, Number(stat(s, id, 'maxHp')));
-  if (p.hp < before) hooks.push({ hook: 'onDamage', context: { ...context(s, id, source, before - p.hp) } });
+  if (p.hp <= 0) return;
+  const before = p.hp;
+  p.hp = bounded(p.hp + amount);
+  if (damage && p.hp < before) hooks.push({ hook: 'onDamage', context: context(s, id, source, before - p.hp) });
   if (p.hp > 0) return;
   log(s, `${unitName(s, id)} 倒下了`, 'battle');
   if ('ko' in p) { p.ko = true; p.recovery = Number(stat(s, id, 'rec')); }
@@ -66,14 +82,24 @@ export function changeHp(s: GameState, id: string, amount: number, source: strin
   if (!('ko' in p) && p.boss) { s.bossActive = false; s.bossDefeated = true; log(s, 'Boss 已被击败，遭遇格恢复正常'); }
   hooks.push({ hook: 'onKO', context: context(s, id, source) });
 }
+export function reconcileMaxHp(s: GameState, target: Player | Npc, previousMax: number) {
+  const currentMax = Number(stat(s, target.id, 'maxHp'));
+  if (currentMax < previousMax) {
+    // Keep any HP already gained beyond the old maximum.
+    target.hp = Math.min(target.hp, currentMax + Math.max(0, target.hp - previousMax));
+  }
+}
+
 export function removeDisabled(s: GameState, sourceId: string) {
+  const units = [...s.players, ...s.npcs];
+  const previousMax = units.map(p => Number(stat(s, p.id, 'maxHp')));
   if (!s.disabled.includes(sourceId)) s.disabled.push(sourceId);
   s.deck = s.deck.filter(c => c.definitionId !== sourceId);
   s.discard = s.discard.filter(c => c.definitionId !== sourceId);
-  for (const p of [...s.players, ...s.npcs]) {
+  for (const [index, p] of units.entries()) {
     p.statuses = p.statuses.filter(v => v.sourceId !== sourceId);
     if ('hand' in p) p.hand = p.hand.filter(c => c.definitionId !== sourceId);
-    p.hp = Math.min(p.hp, Number(stat(s, p.id, 'maxHp')));
+    reconcileMaxHp(s, p, previousMax[index]);
   }
   s.traps = s.traps.filter(t => t.card.definitionId !== sourceId);
   s.banners = s.banners.filter(t => t.card.definitionId !== sourceId);
@@ -81,8 +107,9 @@ export function removeDisabled(s: GameState, sourceId: string) {
 }
 export function expire(s: GameState, scope: 'turn' | 'chapter' | 'battle', id?: string) {
   for (const p of [...s.players, ...s.npcs]) {
+    const previousMax = Number(stat(s, p.id, 'maxHp'));
     p.statuses = p.statuses.filter(v => v.unit !== scope || (scope === 'turn' && p.id !== id) || --v.remaining > 0);
-    p.hp = Math.min(p.hp, Number(stat(s, p.id, 'maxHp')));
+    reconcileMaxHp(s, p, previousMax);
   }
   s.activeEffects = s.activeEffects.filter(v => v.unit !== scope || (scope === 'turn' && v.owner !== id) || --v.remaining > 0);
 }

@@ -9,6 +9,23 @@ import { applyCommand, cpuCommand, createGame, getPlayerView, validateDeck } fro
 interface Session { token: string; id: string; name: string; roomId?: string; admin: boolean; recentCommands: string[] }
 interface Room { id: string; name: string; hostId: string; seats: LobbySeat[]; mapId: string; catalog: Catalog; submissions: { id: string; name: string; author: string; pack: ContentPack }[]; game?: GameState; suspended?: boolean }
 export interface Connection { send(message: ServerMessage): void; session?: Session; hashes: Set<string>; alive: boolean }
+
+// Match the original shipped definitions exactly so edited or imported variants survive upgrades.
+const legacySeedHashes = new Set([
+  'fe3e1f7b1aa2149a9d527fb3fbe87ffc25f940549e318cb3a69049d83c64cb63',
+  '63bde72b40f75589495a9f88ccaa70c9634cae2f98d32e45925613606fdf0d0f',
+  '9199c2856cd040678b244397d3bd63c45a16ff595d75386374a0d3769bfb6f28',
+  '4e519b280d2c3ae26ef3b8eadc4d1261ea7fbf7cfe47588e8643a0c200d8768b',
+  '3981292e0261b6743b5efb5c7da27aca272059bb427943ca31b9371371d9e083',
+  '259ce59b11f300f008e3d53b734d2f658943e32554a2b7f70a1805015b96ae96',
+  '51a90f1a921b0d34dd3d987ea42f41ffb02f7d48fce7d08bcd3a1f171a5bee87',
+  '2772a151598da811951a7ff0eecb88265ed558307bbf1750649252b187a461d2',
+  'fe9c9efa8905ce4e24557e25d6820b611dfc5f040e0d4e311f54875a78885aff',
+  '8be8617727d98e04c884a0282364a95e426ee6cf6a5bd5a765aab0d94f9496d2',
+  'd46196529894cde24a9258b7e04096200c5da9f771fdc717923ba3f77d273776',
+  'a0d25ef85a93064b2cdaa01064de940a10a3aa33eac57c27a000f47499631887',
+  '1892f7cab1cfeb907a0f1268edd8752d0a40c214953cd56f90a36ae1ded8ae1f',
+]);
 export class RoomManager {
   sessions = new Map<string, Session>(); rooms = new Map<string, Room>(); connections = new Map<string, Connection>();
   hostKey: string; library: Catalog; private hashes = new WeakMap<Definition, string>();
@@ -25,13 +42,26 @@ export class RoomManager {
           this.sessions = new Map(saved.sessions.map((s: Session) => [s.token, { ...s, admin: false }]));
           for (const room of saved.rooms as Room[]) {
             room.suspended = true; room.seats.forEach(s => s.connected = false);
+            for (const catalog of [room.catalog, room.game?.catalog]) {
+              if (!catalog) continue;
+              for (const id of ['seed-rest', 'seed-trip', 'seed-hyper']) {
+                const card = catalog.cards[id];
+                if (card && legacySeedHashes.has(this.hash(card))) catalog.cards[id] = this.library.cards[id];
+              }
+            }
             room.game?.players.forEach(p => { if (!p.cpu) p.disconnected = true; }); this.rooms.set(room.id, room);
           }
         }
       } catch (error) { console.error('无法读取续局文件，原文件保留：', error); }
     }
     const libraryPath = join(directory, 'library.json');
-    if (existsSync(libraryPath)) try { this.library = mergePack(this.library, validatePack(JSON.parse(readFileSync(libraryPath, 'utf8')))); } catch (error) { console.error('内容库读取失败，原文件保留：', error); }
+    if (existsSync(libraryPath)) {
+      try {
+        const saved = validatePack(JSON.parse(readFileSync(libraryPath, 'utf8')));
+        saved.definitions = saved.definitions.filter(definition => !legacySeedHashes.has(this.hash(definition)));
+        this.library = mergePack(this.library, saved);
+      } catch (error) { console.error('内容库读取失败，原文件保留：', error); }
+    }
   }
   hash(d: Definition) { let hash = this.hashes.get(d); if (!hash) { hash = createHash('sha256').update(canonical(d)).digest('hex'); this.hashes.set(d, hash); } return hash; }
   save() {

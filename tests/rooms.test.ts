@@ -1,15 +1,29 @@
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RoomManager, type Connection } from '../server/rooms';
 import { BUILD_ID, PROTOCOL_VERSION, RULE_VERSION, type ServerMessage } from '../src/shared/types';
-import { defaultDeck, samplePack } from '../src/shared/sample';
+import { defaultDeck, literal, samplePack, self } from '../src/shared/sample';
 
 function manager(){mkdirSync('.cache',{recursive:true});return new RoomManager(mkdtempSync(join('.cache','room-test-')));}
 function client(m:RoomManager,name:string,admin=false,token?:string){const messages:ServerMessage[]=[];const c:Connection={hashes:new Set(),alive:true,send:msg=>messages.push(structuredClone(msg))};m.handle(c,{type:'hello',name,protocol:PROTOCOL_VERSION,rules:RULE_VERSION,build:BUILD_ID,hostKey:admin?m.hostKey:undefined,token});return {c,messages};}
 function roomId(messages:ServerMessage[]){return messages.filter(m=>m.type==='room').at(-1)!.room.id;}
 function create(m:RoomManager){const h=client(m,'房主',true);m.handle(h.c,{type:'create',name:'一起创作'});return h;}
 describe('host rooms, content sync and durable seats',()=>{
+  it('replaces only untouched original defaults when loading an old library', () => {
+    const { directory } = manager();
+    const pack = samplePack();
+    const [restore, stars] = pack.definitions;
+    pack.definitions = [
+      { ...restore, revision: 1, author: '橙匠工坊', name: '片刻小憩', description: '恢复 1 点生命。给下一段旅程留一点余力。', scripts: [{ event: 'onPlay', body: [{ op: 'change', stat: 'hp', target: self, amount: literal(1), id: 'rest-heal' }] }] },
+      { ...stars, revision: 1, name: '我的自制卡' },
+    ];
+    writeFileSync(join(directory, 'library.json'), JSON.stringify(pack));
+
+    const loaded = new RoomManager(directory);
+    expect(loaded.library.cards['seed-rest'].name).toBe('恢复');
+    expect(loaded.library.cards['seed-pocket'].name).toBe('我的自制卡');
+  });
   it('rejects incompatible clients and remote room creation',()=>{const m=manager();const guest=client(m,'朋友');expect(()=>m.handle(guest.c,{type:'create',name:'越权'})).toThrow(/本机/);const c:Connection={alive:true,hashes:new Set(),send:()=>{}};expect(()=>m.handle(c,{type:'hello',name:'旧端',protocol:0,rules:RULE_VERSION,build:BUILD_ID})).toThrow(/版本/);});
   it('syncs only missing definitions and keeps others decks private',()=>{
     const m=manager();const h=create(m);const g=client(m,'朋友');m.handle(g.c,{type:'join',roomId:roomId(h.messages)});

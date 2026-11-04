@@ -32,6 +32,8 @@ export type Statement =
   | { op: 'battle'; target: Expr; id?: string }
   | { op: 'transferCard'; target: Expr; card: Expr; id?: string }
   | { op: 'change'; target: Expr; stat: 'hp' | 'stars' | 'wins' | 'maxHp'; amount: Expr; id?: string }
+  | { op: 'heal'; target: Expr; amount: Expr; id?: string }
+  | { op: 'damage'; target: Expr; amount: Expr; id?: string }
   | { op: 'draw'; target: Expr; count: Expr; mode: 'draw' | 'take'; id?: string }
   | { op: 'giveCard'; target: Expr; cardId: string; id?: string }
   | { op: 'discard'; target: Expr; count: Expr; id?: string }

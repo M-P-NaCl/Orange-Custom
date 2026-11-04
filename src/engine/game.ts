@@ -4,7 +4,7 @@ import { validateReferences } from '../shared/content';
 import { integer, shuffle } from '../shared/random';
 import { executeEffect } from './effects';
 import { chapterEvents } from './fields';
-import { bounded, changeHp, context, discardCard, drawCards, expire, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
+import { bounded, context, damageHp, discardCard, drawCards, expire, healHp, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
 
 export const STAR_GOALS = [10, 30, 70, 120, 200];
 export const WIN_GOALS = [0, 2, 5, 9, 14];
@@ -187,9 +187,10 @@ export function advance(initial: GameState): GameState {
           log(s, `${current.name} ${type === 'bonus' ? '获得' : '失去'} ${value} 颗星星`, 'roll');
         }
         if (type === 'draw') { drawCards(s, current.id, miracle ? 2 : 1, 'draw', hooks); log(s, `${current.name} 抽取了卡片`, 'card'); }
-        if (type === 'heal' || type === 'damage') changeHp(s,current.id,(type==='heal'?1:-1)*(miracle?2:1),current.id,hooks);
+        if (type === 'heal') healHp(s, current.id, miracle ? 2 : 1);
+        if (type === 'damage') damageHp(s, current.id, miracle ? 2 : 1, current.id, hooks);
         if (type === 'home') {
-          changeHp(s, current.id, 1, current.id, hooks);
+          healHp(s, current.id, 1);
           const goal = current.norma === 'stars' ? STAR_GOALS[current.level - 1] : WIN_GOALS[current.level - 1];
           if ((current.norma === 'stars' ? current.stars : current.wins) >= goal) {
             if (current.level === 5) { s.winner = current.id; s.ended = true; log(s, `${current.name} 完成最终 Norma，赢得本局！`, 'norma'); break; }
@@ -303,7 +304,7 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
       const r = roll(s, actor, value as 'def' | 'eva'); const attack = b.attackRoll!;
       const damage = value === 'def' ? Math.max(1, attack - r.result) : r.result > attack ? 0 : attack;
       log(s, `${unitName(s, actor)} ${value === 'def' ? '防御' : '闪避'}掷骰 ${r.result}，受到 ${damage} 点伤害`, 'battle');
-      const hooks: HookEvent[] = []; changeHp(s, actor, -damage, b.currentAttacker!, hooks, true); b.strike++;
+      const hooks: HookEvent[] = []; damageHp(s, actor, damage, b.currentAttacker!, hooks, true); b.strike++;
       prepend(s, { type: 'attack' }); queueHooks(s, hooks); break;
     }
   }
@@ -349,7 +350,7 @@ export function cpuCommand(s: GameState): PlayerCommand | undefined {
     const candidates = choice.options.filter(o => o.value !== 'move' && o.value !== 'skip');
     const candidate = candidates.find(o => {
       const c = view.catalog.cards[me.hand.find(c => c.uid === o.value)?.definitionId ?? ''];
-      return c && c.cost <= Math.max(5, me.stars / 4) && (!c.scripts.some(s => JSON.stringify(s).includes('"stat":"hp"')) || me.hp < Number(stat(s, me.id, 'maxHp')) || choice.kind === 'battleCard');
+      return c && c.cost <= Math.max(5, me.stars / 4) && (!c.scripts.some(s => s.body.length > 0 && s.body.every(node => node.op === 'heal' && node.target.op === 'context' && node.target.key === 'self')) || me.hp < Number(stat(s, me.id, 'maxHp')) || choice.kind === 'battleCard');
     });
     value = candidate?.value ?? (choice.kind === 'standby' ? 'move' : 'skip');
   }

@@ -1,10 +1,10 @@
-# 橙匠 · Orange Forge
+# Orange Custom
 
 一个以玩家自制内容为中心的浏览器桌游。卡片、角色、野怪、Boss 与地图均可编辑；使用 Blockly 积木制作效果，无需编写 JavaScript。
 
 ## 直接开始
 
-使用 `release/OrangeForge-0.1.0-win-x64.zip` 中的 Windows 游戏包，解压到可写目录，双击 **启动游戏.cmd**。游戏会在浏览器打开 `http://127.0.0.1:24566`，无需安装 Node.js，也不需要互联网。
+使用 `release/OrangeCustom-0.1.0-win-x64.zip` 中的 Windows 游戏包，解压到可写目录，双击 **启动游戏.cmd**。游戏会在浏览器打开 `http://127.0.0.1:24566`，无需安装 Node.js，也不需要互联网。
 
 关闭浏览器不会关闭房主服务。需要结束服务时双击 **停止游戏.cmd**；对局已经自动保存。重新启动并使用原浏览器连接，即可恢复席位与对局。
 
