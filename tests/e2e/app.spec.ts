@@ -2,6 +2,36 @@ import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 
 async function playPage(page: Page) { await page.goto('/'); await page.getByRole('button', { name: '开始游戏', exact: true }).click(); }
+test('card and character uploads fit their entire artwork into a square', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  for (const [kind, width, height] of [['卡片', 480, 240], ['角色', 240, 480]] as const) {
+    await page.getByRole('button', { name: `新${kind}`, exact: true }).click();
+    const png = await page.evaluate(({ width, height }) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = width; canvas.height = height;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillRect(0, 0, width, height);
+      return canvas.toDataURL().split(',')[1];
+    }, { width, height });
+    await page.locator('input[type=file][accept^="image/"]').setInputFiles({ name: 'art.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+    await expect(page.getByRole('status')).toContainText('256 × 256 WebP');
+    const artwork = page.locator('.live-card-preview .card-art img');
+    await expect(artwork).toHaveCSS('object-fit', 'contain');
+    expect(await artwork.evaluate(async (img: HTMLImageElement) => {
+      await img.decode();
+      const { width, height } = img.getBoundingClientRect();
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 256;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const alpha = (x: number, y: number) => ctx.getImageData(x, y, 1, 1).data[3];
+      return { square: width > 0 && width === height, size: [img.naturalWidth, img.naturalHeight], alpha: [alpha(128, 0), alpha(0, 128), alpha(128, 255), alpha(255, 128)] };
+    })).toEqual({ square: true, size: [256, 256], alpha: width > height ? [0, 255, 0, 255] : [255, 0, 255, 0] });
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', { name: '返回作品库' }).click();
+  }
+});
 test('saving highlights the invalid block on its inline reserve page', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
   const reserve = { kind: 'reserve', author: '', revision: 1, stacking: 'stack', unit: 'turn', description: '', scripts: [] };
@@ -319,8 +349,17 @@ test('unsaved character and map drafts open in the shared sandbox', async ({ pag
   await page.getByRole('button', { name: '新角色', exact: true }).click();
   await page.getByLabel('作品名称').fill('自制战斗对手');
   await page.getByLabel('角色用途').selectOption('wild');
-  await page.getByLabel('攻击数值类型').selectOption('1');
-  await page.getByLabel('闪避数值类型').selectOption('-1');
+  const attack = page.getByRole('spinbutton', { name: '攻击', exact: true });
+  const positiveAttack = page.getByRole('checkbox', { name: '攻击正无穷' });
+  const negativeAttack = page.getByRole('checkbox', { name: '攻击负无穷' });
+  await positiveAttack.check();
+  await expect(attack).toBeDisabled();
+  await negativeAttack.check();
+  await expect(positiveAttack).not.toBeChecked();
+  await negativeAttack.uncheck();
+  await expect(attack).toBeEnabled();
+  await positiveAttack.check();
+  await page.getByRole('checkbox', { name: '闪避负无穷' }).check();
   await expect(page.getByRole('complementary', { name: '角色卡面预览' })).toContainText('自制战斗对手');
   await expect(page.getByRole('complementary', { name: '角色卡面预览' })).toContainText('ATK ∞');
   await expect(page.getByRole('complementary', { name: '角色卡面预览' })).toContainText('EVA −∞');

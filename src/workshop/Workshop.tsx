@@ -170,7 +170,13 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     try {
       const bitmap = await createImageBitmap(file); const max = draft.kind === 'map' ? 512 : 256;
       const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height)); const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale)); canvas.height = Math.max(1, Math.round(bitmap.height * scale)); canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();
+      const width = Math.max(1, Math.round(bitmap.width * scale));
+      const height = Math.max(1, Math.round(bitmap.height * scale));
+      const square = draft.kind === 'card' || draft.kind === 'character';
+      canvas.width = square ? Math.max(width, height) : width;
+      canvas.height = square ? canvas.width : height;
+      canvas.getContext('2d')!.drawImage(bitmap, Math.floor((canvas.width - width) / 2), Math.floor((canvas.height - height) / 2), width, height);
+      bitmap.close();
       let image = canvas.toDataURL('image/webp', .6); if (image.length > 90_000) image = canvas.toDataURL('image/webp', .3);
       if (image.length > 100_000) throw new Error('图片细节较多，请选择更简单的图片'); update({ image });
       notify(`已压缩为 ${canvas.width} × ${canvas.height} WebP，约 ${(image.length * .75 / 1024).toFixed(1)} KiB（原图 ${(file.size/1024).toFixed(0)} KiB）`);
@@ -245,9 +251,9 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
         <label>重复获得<select value={draft.stacking} onChange={event => update({ stacking: event.target.value as ReserveDefinition['stacking'] })}><option value="cross">交叉型（各自计时）</option><option value="stack">堆叠型（刷新时间并增加叠层）</option></select></label>
         <label>计时单位<select value={draft.unit} onChange={event => update({ unit: event.target.value as DurationUnit })}>{Object.entries(DURATION_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
       </div>}
-      {draft.kind === 'character' && <><label>角色用途<select value={draft.role} onChange={e => update({ role: e.target.value as 'player' })}><option value="player">玩家角色</option><option value="wild">野怪</option><option value="boss">Boss</option></select></label><div className="form-columns">{(['hp','atk','def','eva','rec','stars'] as const).map(key => key === 'hp' || key === 'stars' ? <NumberField key={key} label={key === 'stars' ? '初始星星' : STAT_LABELS[key]} value={draft[key]} min={key === 'hp' ? 1 : 0} max={1000000} onChange={value => update({ [key]: value })} /> : <CharacterAttributeField key={key} label={STAT_LABELS[key]} value={draft[key]} min={key === 'rec' ? 1 : -1000000} onChange={value => update({ [key]: value })} />)}</div>{draft.role === 'player' && <label>角色专属卡<select value={draft.hyperId ?? ''} onChange={e => update({ hyperId: e.target.value })}><option value="">请选择专属卡</option>{Object.values(catalog.cards).filter(c => c.hyper).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}</>}
+      {draft.kind === 'character' && <><label>角色用途<select value={draft.role} onChange={e => update({ role: e.target.value as 'player' })}><option value="player">玩家角色</option><option value="wild">野怪</option><option value="boss">Boss</option></select></label><div className="form-columns character-attributes">{(['hp','atk','def','eva','rec','stars'] as const).map(key => key === 'hp' || key === 'stars' ? <NumberField key={key} label={key === 'stars' ? '初始星星' : STAT_LABELS[key]} value={draft[key]} min={key === 'hp' ? 1 : 0} max={1000000} onChange={value => update({ [key]: value })} /> : <CharacterAttributeField key={key} label={STAT_LABELS[key]} value={draft[key]} min={key === 'rec' ? 1 : -1000000} onChange={value => update({ [key]: value })} />)}</div>{draft.role === 'player' && <label>角色专属卡<select value={draft.hyperId ?? ''} onChange={e => update({ hyperId: e.target.value })}><option value="">请选择专属卡</option>{Object.values(catalog.cards).filter(c => c.hyper).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}</>}
       {draft.kind === 'map' && <><label>遭遇野怪（多选）<select multiple value={draft.wildIds} onChange={e => update({ wildIds: [...e.target.selectedOptions].map(o => o.value) })}>{Object.values(catalog.characters).filter(c => c.role === 'wild').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Boss<select value={draft.bossId} onChange={e => update({ bossId: e.target.value })}>{Object.values(catalog.characters).filter(c => c.role === 'boss').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label><div className="section-heading"><h3>场地事件</h3></div><div className="event-checkboxes">{Object.entries(FIELD_LABELS).map(([id, name]) => <label className="checkbox-label" key={id}><input type="checkbox" checked={draft.events.includes(id as FieldEvent)} onChange={e => update({ events: e.target.checked ? [...draft.events, id as FieldEvent] : draft.events.filter(v => v !== id) })} />{name}</label>)}</div>{draft.events.includes('mineLayer') && <label>布雷使用的陷阱<select value={draft.mineCardId ?? ''} onChange={e => update({ mineCardId: e.target.value })}><option value="">请选择陷阱</option>{Object.values(catalog.cards).filter(c => c.cardType === 'trap').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}</>}
-      {draft.kind === 'map' && draft.events.includes('spores') && <label>孢子拾取卡片 ID（英文逗号分隔）<input value={draft.sporeCardIds?.join(',') ?? ''} onChange={e => update({ sporeCardIds: e.target.value.split(',').map(v => v.trim()).filter(Boolean) })} placeholder="seed-pocket,seed-rest" /></label>}<details className="effect-text-preview"><summary>积木生成的效果文本</summary><pre className="generated-effect">{effectText(draft.scripts, draft.kind === 'card' ? draft.cardType : undefined)}</pre></details><div className="image-control"><label className="button secondary"><ImagePlus size={16} />导入图片<input hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => void imageFile(e.target.files?.[0])} /></label>{draft.image && <button className="text-button" onClick={() => update({ image: undefined })}>移除图片</button>}<small>可选 · 自动压缩为小尺寸 WebP</small></div></section>
+      {draft.kind === 'map' && draft.events.includes('spores') && <label>孢子拾取卡片 ID（英文逗号分隔）<input value={draft.sporeCardIds?.join(',') ?? ''} onChange={e => update({ sporeCardIds: e.target.value.split(',').map(v => v.trim()).filter(Boolean) })} placeholder="seed-pocket,seed-rest" /></label>}<details className="effect-text-preview"><summary>积木生成的效果文本</summary><pre className="generated-effect">{effectText(draft.scripts, draft.kind === 'card' ? draft.cardType : undefined)}</pre></details><div className="image-control"><label className="button secondary"><ImagePlus size={16} />导入图片<input hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => void imageFile(e.target.files?.[0])} /></label>{draft.image && <button className="text-button" onClick={() => update({ image: undefined })}>移除图片</button>}<small>可选 · {draft.kind === 'card' || draft.kind === 'character' ? '压缩为正方形 WebP' : '压缩为小尺寸 WebP'}</small></div></section>
       {draft.kind === 'map' ? <MapEditor map={draft} onChange={patch => update(patch)} /> : null}
     </div> : null}{(tab === 'effects' || compileError) && <div style={tab === 'effects' ? undefined : { display: 'none' }} className={`effects-layout ${testOpen ? 'with-test' : ''}`}><div className="effects-main">
       {draft.kind === 'card' && <section className="inline-reserve-editor" aria-label="卡内储备效果">
@@ -292,17 +298,21 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       {...(managing ? {} : pressWork(() => setInspection(inspectDefinition(item))))}
       onClick={() => managing ? toggleSelection([item.id], !selection.has(item.id)) : edit(item)}><div className="work-card-info"><span className="small-label">{item.kind === 'card' ? `${item.hyper ? '专属 · ' : ''}${CARD_LABELS[item.cardType]}卡片` : item.kind === 'map' ? '自定义地图' : item.kind === 'reserve' ? '储备效果' : ({ player: '玩家角色', wild: '野怪', boss: 'Boss' })[item.role]}<span>r{item.revision}</span></span><h3>{item.name}</h3><div className="work-card-footer"><span>{item.author}</span><span>{managing ? (selection.has(item.id) ? <><CheckSquare size={16} />已选择</> : <><Square size={16} />选择</>) : <>打开编辑 <ArrowRight size={14} /></>}</span></div></div></button>)}{!filtered.length && <div className="empty-state"><p>没有匹配的作品。</p></div>}</div>{inspection && <ContentDetails item={inspection} catalog={catalog} close={() => setInspection(undefined)} />}</div>;
 }
-function NumberField({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (n: number) => void }) { return <label>{label}<input type="number" min={min} max={max} step={1} value={value} onChange={e => { const n = Number(e.target.value); if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, Math.trunc(n)))); }} /></label>; }
+function NumberField({ label, value, min, max, onChange }: { label: string; value: number | null; min: number; max: number; onChange: (n: number) => void }) { return <label>{label}<input type="number" min={min} max={max} step={1} value={value ?? ''} disabled={value === null} onChange={e => { const n = Number(e.target.value); if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, Math.trunc(n)))); }} /></label>; }
 function CharacterAttributeField({ label, value, min, onChange }: {
   label: string; value: import('../shared/types').EffectNumber; min: number; onChange: (value: import('../shared/types').EffectNumber) => void;
 }) {
-  const mode = isInfinite(value) ? String(value.infinity) : 'finite';
-  return <div>
-    <label>{label}数值类型<select value={mode} onChange={event => {
-      const next = event.target.value;
-      onChange(next === 'finite' ? Math.max(0, min) : { infinity: next === '1' ? 1 : -1 });
-    }}><option value="finite">有限数值</option><option value="1">正无穷（∞）</option><option value="-1">负无穷（−∞）</option></select></label>
-    {typeof value === 'number' && <NumberField label={label} value={value} min={min} max={1000000} onChange={onChange} />}
+  const infinity = isInfinite(value) ? value.infinity : undefined;
+  return <div className="character-attribute">
+    <NumberField label={label} value={typeof value === 'number' ? value : null} min={min} max={1000000} onChange={onChange} />
+    {([1, -1] as const).map(sign => {
+      const name = sign === 1 ? '正无穷' : '负无穷';
+      return <label className="checkbox-label" key={sign} title={name}>
+        <input type="checkbox" aria-label={`${label}${name}`} checked={infinity === sign}
+          onChange={event => onChange(event.target.checked ? { infinity: sign } : Math.max(0, min))} />
+        {sign === 1 ? '+∞' : '−∞'}
+      </label>;
+    })}
   </div>;
 }
 

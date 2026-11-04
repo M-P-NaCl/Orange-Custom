@@ -69,6 +69,12 @@
 .readonly-blocks { position: relative; height: 340px; margin-top: 12px; }
 .effect-text-preview { margin-top: 16px; }
 .hand-card[aria-disabled="true"] { cursor: default; }
+.hand-card > .card-art, .character-card > .card-art {
+  aspect-ratio: 1;
+  min-height: 0;
+  align-self: start;
+}
+.card-art > img { object-fit: contain; }
 .hand-card.selected, .hand-card.selected:hover {
   border-color: #344c3b;
   outline: 2px solid #344c3b;
@@ -126,3 +132,9 @@
 .reference-row input { width: min(200px, 100%); font-family: monospace; }
 
 .blockly-save-error > .blocklyPath { stroke: #d33832; stroke-width: 4px; }
+.character-attributes { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
+.character-attribute { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.character-attributes > label, .character-attribute > label { flex-direction: row; align-items: center; margin: 0; white-space: nowrap; }
+.character-attribute > label:first-child { flex: 1; min-width: 0; }
+.character-attribute .checkbox-label { gap: 3px; }
+.character-attributes input[type="number"] { flex: 1; width: 0; }

@@ -130,7 +130,12 @@ const local = createServer(async (req, res) => {
         manager.deleteLibrary(ids);
         json(res, 200, { ok: true }); return;
       }
-      if (url.pathname === '/api/quit' && req.method === 'POST') { json(res, 200, { ok: true }); setTimeout(() => { shutdown(); process.exit(0); }, 100); return; }
+      if (url.pathname === '/api/quit' && req.method === 'POST') {
+        manager.save();
+        json(res, 200, { ok: true });
+        setTimeout(exit, 100);
+        return;
+      }
       if (url.pathname === '/api/host' && req.method === 'POST') {
         if (!networkListening) await new Promise<void>((resolve, reject) => { network.once('error', reject); network.listen(roomPort, '0.0.0.0', () => { network.removeListener('error', reject); networkListening = true; resolve(); }); });
         json(res, 200, { ok: true, port: roomPort }); return;
@@ -149,6 +154,7 @@ const local = createServer(async (req, res) => {
 attach(local);
 local.listen(localPort, '127.0.0.1', () => console.log(`Orange Custom\n本机网页：http://127.0.0.1:${localPort}\n创建房间后，联机端口：${roomPort}\n数据目录：${dataDir}`));
 local.on('error', error => { console.error('启动失败：', error.message); process.exitCode = 1; clearInterval(heartbeat); clearInterval(cpuTimer); });
-function shutdown() { manager.save(); clearInterval(heartbeat); clearInterval(cpuTimer); wss.clients.forEach(ws => ws.close()); local.close(); network.close(); void vite?.close(); }
-process.on('SIGINT', () => { shutdown(); process.exit(0); });
-process.on('SIGTERM', () => { shutdown(); process.exit(0); });
+function exit() { clearInterval(heartbeat); clearInterval(cpuTimer); wss.clients.forEach(ws => ws.close()); local.close(); network.close(); void vite?.close(); process.exit(0); }
+function saveAndExit() { manager.save(); exit(); }
+process.on('SIGINT', saveAndExit);
+process.on('SIGTERM', saveAndExit);

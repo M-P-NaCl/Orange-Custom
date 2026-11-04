@@ -7,10 +7,12 @@ const root=resolve('release/OrangeCustom-0.1.0-win-x64');
 mkdirSync('.cache', { recursive: true });
 const child=spawn(resolve(root,'runtime/node.exe'),['dist/server.mjs'],{cwd:root,windowsHide:true,env:{...process.env,PATH:'',FORGE_PORT:'24766',FORGE_ROOM_PORT:'24767',FORGE_DATA_DIR:mkdtempSync(resolve('.cache/package-smoke-'))},stdio:['ignore','pipe','pipe']});
 let output='';child.stdout.on('data',d=>output+=d);child.stderr.on('data',d=>output+=d);
-function launcherCode(port) {
+function launcherCode(port, { stop = false } = {}) {
   return new Promise((resolveCode, reject) => {
     const shell = resolve(process.env.SystemRoot ?? 'C:/Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
-    const launcher = spawn(shell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/start-game.ps1', '-NoBrowser'],
+    const launcher = spawn(stop ? 'cmd.exe' : shell, stop
+      ? ['/d', '/c', 'call', '停止游戏.cmd']
+      : ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/start-game.ps1', '-NoBrowser'],
       { cwd: root, windowsHide: true, env: { ...process.env, FORGE_PORT: String(port) }, stdio: 'ignore' });
     launcher.once('error', reject);
     launcher.once('exit', resolveCode);
@@ -22,12 +24,22 @@ try{
   assert.ok(config?.hostKey,output);
   assert.equal(config.build, readFileSync(resolve(root, 'dist/build-id.txt'), 'utf8').trim());
   assert.equal(await launcherCode(24766), 0);
-  const oldServer = createServer((_, res) => {
+  const oldServer = createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ hostKey: 'old-test', build: 'old-build' }));
+    if (req.url === '/api/quit' && req.method === 'POST' && req.headers['x-forge-key'] === 'old-test') {
+      res.end(JSON.stringify({ ok: true }));
+      oldServer.close();
+      return;
+    }
+    res.end(JSON.stringify({ hostKey: 'old-test', build: 'old-build', localPort: oldServer.address().port, rules: 'old-rules' }));
   });
   await new Promise(resolveListen => oldServer.listen(0, '127.0.0.1', resolveListen));
-  try { assert.equal(await launcherCode(oldServer.address().port), 2); }
+  try {
+    const oldPort = oldServer.address().port;
+    assert.equal(await launcherCode(oldPort), 2);
+    assert.equal(await launcherCode(oldPort, { stop: true }), 0);
+    assert.equal(oldServer.listening, false);
+  }
   finally { oldServer.close(); }
   const page=await fetch('http://127.0.0.1:24766/').then(r=>r.text());assert.match(page,/Orange Custom/);
   const pack=await fetch('http://127.0.0.1:24766/api/library').then(r=>r.json());assert.equal(pack.definitions.length,10);
@@ -48,7 +60,7 @@ try{
   const health=await fetch('http://127.0.0.1:24767/health').then(r=>r.json());assert.equal(health.service,'Orange Custom room server');
   const guestPage=await fetch('http://127.0.0.1:24767/join');assert.equal(guestPage.status,200);assert.match(await guestPage.text(),/assets\/guest-/);
   assert.equal((await fetch('http://127.0.0.1:24767/api/config')).status,404);
-  await fetch('http://127.0.0.1:24766/api/quit',{method:'POST',headers:{'X-Forge-Key':config.hostKey}});
+  assert.equal(await launcherCode(24766, { stop: true }), 0);
   await new Promise((resolve,reject)=>{if(child.exitCode!==null)return resolve();child.once('exit',resolve);setTimeout(()=>reject(new Error('packaged service did not exit')),5000).unref();});
   console.log('独立运行包验证通过：PATH 为空，使用包内 node.exe 启动；网页、内容、离线图标、房主端口、权限与退出均正常。');
 }catch(error){child.kill();throw error;}
