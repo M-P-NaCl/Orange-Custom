@@ -21,6 +21,10 @@ describe('modern mechanics and creative content',()=>{
   it('awards all wild stars and doubles wild wins on a double encounter',()=>{const s=game();const n=s.npcs.find(n=>!n.boss)!;n.stars=17;s.battle={attacker:'u0',defender:n.id,choices:{},revealed:true,strike:0,bonusWin:true};damageHp(s,n.id,99,'u0',[],true);expect(s.players[0].stars).toBe(18);expect(s.players[0].wins).toBe(2);});
   it('sets traps without executing their damage until landing',()=>{
     let s=game();s.players[0].stars=20;s.players[0].hand=[{uid:'trip',definitionId:'seed-trip'}];s.pending!.options.push({value:'trip',label:'放陷阱'});s=choose(s,'trip');expect(s.players[0].hp).toBe(5);expect(s.traps).toHaveLength(1);expect(s.players[0].stars).toBe(15);
+    const placement = getPlayerView(s, 'u1').events.at(-1)!;
+    expect(placement.text).toContain('放置陷阱');
+    expect(placement.text).not.toContain(s.catalog.cards['seed-trip'].name);
+    expect(placement.sourceId).toBeUndefined();
     s.pending=undefined;s.tasks=[{type:'land'}];s=advance(s);expect(s.traps).toHaveLength(0);expect(s.players[0].hp).toBe(4); // trap -2, home +1
   });
   it('skips the original panel when a trap forcibly relocates its victim',()=>{

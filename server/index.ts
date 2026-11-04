@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
-import { resolve, join, extname } from 'node:path';
+import { resolve, join, extname, sep } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
 import { z } from 'zod';
 import { RoomManager, type Connection } from './rooms';
@@ -30,21 +30,49 @@ const roomPort = Number(process.env.FORGE_ROOM_PORT ?? 24567);
 const dev = process.argv.includes('--dev');
 const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
 let networkListening = false;
-const network = createServer((_req, res) => { res.writeHead(200, { 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff' }); res.end(JSON.stringify({ service: 'Orange Custom room server', version: APP_VERSION })); });
+const network = createServer((req, res) => {
+  try {
+    const url = new URL(req.url ?? '/', 'http://guest.invalid');
+    if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: '网页访客只可访问游戏页面' });
+    if (url.pathname === '/health') return json(res, 200, { service: 'Orange Custom room server', version: APP_VERSION });
+    if (url.pathname === '/') {
+      res.writeHead(302, { Location: `/join${url.search}` });
+      return res.end();
+    }
+    if (url.pathname === '/join' || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/blockly-media/')) {
+      if (dev) return json(res, 503, { error: '网页加入需要正式构建，请运行 npm run build 和 npm start' });
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      return serveClient(req, res, url.pathname === '/join' ? '/guest.html' : url.pathname);
+    }
+    return json(res, 404, { error: '接口不存在' });
+  } catch { return json(res, 400, { error: '请求无效' }); }
+});
 
-function attach(server: ReturnType<typeof createServer>) {
+function attach(server: ReturnType<typeof createServer>, publicListener = false) {
   server.on('upgrade', (req, socket, head) => {
-    if ((req.url ?? '').split('?')[0] !== '/room') return;
+    const path = (req.url ?? '').split('?')[0];
+    const guest = publicListener && path === '/guest-room';
+    if (path !== '/room' && !guest) {
+      if (publicListener || !dev) socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
+      return;
+    }
     try {
-      const origin = new URL(req.headers.origin ?? 'http://localhost');
-      if (!['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)) { socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
+      const origin = new URL(req.headers.origin ?? '');
+      const host = req.headers.host?.toLowerCase();
+      const forwardedHost = req.headers['x-forwarded-host']?.toString().split(',')[0].trim().toLowerCase();
+      const sameHost = origin.host === host || origin.host === forwardedHost;
+      const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname);
+      const permitted = guest
+        ? ['http:', 'https:'].includes(origin.protocol) && sameHost
+        : loopback && (publicListener ? !sameHost && origin.port !== String(roomPort) : origin.protocol === 'http:' && Number(origin.port || 80) === localPort);
+      if (!permitted) { socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
     } catch { socket.destroy(); return; }
-    wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
+    wss.handleUpgrade(req, socket, head, ws => connectSocket(ws, guest));
   });
 }
-attach(network);
-wss.on('connection', ws => {
-  const connection: Connection = { hashes: new Set(), alive: true, send: message => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message)); } };
+attach(network, true);
+function connectSocket(ws: WebSocket, guest: boolean) {
+  const connection: Connection = { guest, hashes: new Set(), alive: true, send: message => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message)); } };
   let startedAt = Date.now(); let messages = 0;
   const helloTimer = setTimeout(() => { if (!connection.session) ws.close(1008, 'Hello timeout'); }, 10_000);
   ws.on('pong', () => connection.alive = true);
@@ -57,7 +85,7 @@ wss.on('connection', ws => {
   ws.on('close', () => { clearTimeout(helloTimer); manager.disconnect(connection); });
   ws.on('error', () => {});
   (ws as WebSocket & { forge?: Connection }).forge = connection;
-});
+}
 const heartbeat = setInterval(() => {
   for (const ws of wss.clients) {
     const connection = (ws as WebSocket & { forge?: Connection }).forge!;
@@ -77,6 +105,14 @@ let vite: import('vite').ViteDevServer | undefined;
 if (dev) { const { createServer: createViteServer } = await import('vite'); vite = await createViteServer({ server: { middlewareMode: true }, appType: 'spa' }); }
 const clientDir = resolve(root, 'dist/client');
 const mime: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json' };
+function serveClient(req: IncomingMessage, res: ServerResponse, path: string) {
+  const file = resolve(clientDir, `.${decodeURIComponent(path)}`);
+  if (!file.startsWith(`${clientDir}${sep}`)) return json(res, 403, { error: '路径无效' });
+  if (!existsSync(file) || !statSync(file).isFile()) return json(res, file === join(clientDir, 'index.html') ? 503 : 404, { error: '网页文件不存在，请先构建游戏' });
+  const extension = extname(file);
+  res.writeHead(200, { 'Content-Type': mime[extension] ?? 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': extension === '.html' ? 'no-cache' : 'public, max-age=3600' });
+  res.end(req.method === 'HEAD' ? undefined : readFileSync(file));
+}
 const local = createServer(async (req, res) => {
   try {
     const requestHost = new URL(`http://${req.headers.host ?? ''}`).hostname;
@@ -96,11 +132,7 @@ const local = createServer(async (req, res) => {
       json(res, 404, { error: '接口不存在' }); return;
     }
     if (vite) { vite.middlewares(req, res, () => json(res, 404, { error: '页面不存在' })); return; }
-    let file = resolve(clientDir, `.${decodeURIComponent(url.pathname)}`);
-    if (!file.startsWith(`${clientDir}\\`) && !file.startsWith(`${clientDir}/`) && file !== clientDir) { json(res, 403, { error: '路径无效' }); return; }
-    if (!existsSync(file) || !statSync(file).isFile()) file = join(clientDir, 'index.html');
-    if (!existsSync(file)) { json(res, 503, { error: '请先运行 npm run build' }); return; }
-    res.writeHead(200, { 'Content-Type': mime[extname(file)] ?? 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': extname(file) === '.html' ? 'no-cache' : 'public, max-age=3600' }); res.end(readFileSync(file));
+    serveClient(req, res, url.pathname === '/' ? '/index.html' : url.pathname);
   } catch (error) { json(res, 400, { error: error instanceof Error ? error.message : '请求失败' }); }
 });
 attach(local);

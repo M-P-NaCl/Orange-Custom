@@ -6,9 +6,9 @@ import { canonical, mergePack, validatePack } from '../src/shared/content';
 import { defaultDeck, definitions, samplePack, toCatalog } from '../src/shared/sample';
 import { applyCommand, cpuCommand, createGame, getPlayerView, validateDeck } from '../src/engine/game';
 
-interface Session { token: string; id: string; name: string; roomId?: string; admin: boolean; recentCommands: string[] }
+interface Session { token: string; id: string; name: string; roomId?: string; admin: boolean; guest?: boolean; recentCommands: string[] }
 interface Room { id: string; name: string; hostId: string; seats: LobbySeat[]; mapId: string; catalog: Catalog; submissions: { id: string; name: string; author: string; pack: ContentPack }[]; game?: GameState; suspended?: boolean }
-export interface Connection { send(message: ServerMessage): void; session?: Session; hashes: Set<string>; alive: boolean }
+export interface Connection { send(message: ServerMessage): void; session?: Session; hashes: Set<string>; alive: boolean; guest?: boolean }
 
 // Match the original shipped definitions exactly so edited or imported variants survive upgrades.
 const legacySeedHashes = new Set([
@@ -80,11 +80,12 @@ export class RoomManager {
       if (message.protocol !== PROTOCOL_VERSION || message.rules !== RULE_VERSION || message.build !== BUILD_ID) throw new Error('游戏端版本不一致，请所有玩家使用同一份游戏包');
       if (connection.session) throw new Error('此连接已经完成身份验证');
       let session = message.token ? this.sessions.get(message.token) : undefined;
-      if (!session) { session = { id: `u-${randomBytes(8).toString('hex')}`, token: randomBytes(32).toString('hex'), name: message.name.trim().slice(0, 24) || '新旅人', admin: false, recentCommands: [] }; this.sessions.set(session.token, session); }
-      session.admin = message.hostKey === this.hostKey; session.name = message.name.trim().slice(0, 24) || session.name;
+      if (session && !!session.guest !== !!connection.guest) throw new Error('席位凭证与加入方式不匹配');
+      if (!session) { session = { id: `u-${randomBytes(8).toString('hex')}`, token: randomBytes(32).toString('hex'), name: message.name.trim().slice(0, 24) || '玩家', admin: false, guest: !!connection.guest, recentCommands: [] }; this.sessions.set(session.token, session); }
+      session.admin = !session.guest && message.hostKey === this.hostKey; session.name = message.name.trim().slice(0, 24) || session.name;
       const previous = this.connections.get(session.id); if (previous) { previous.session = undefined; previous.send({ type: 'error', message: '席位已在另一个窗口连接，本窗口不再控制该席位' }); }
       connection.session = session; this.connections.set(session.id, connection);
-      connection.send({ type: 'welcome', token: session.token, playerId: session.id, rooms: [...this.rooms.values()].map(r => ({ id: r.id, name: r.name, count: r.seats.length, running: !!r.game && !r.game.ended })) });
+      connection.send({ type: 'welcome', token: session.token, playerId: session.id, roomId: this.rooms.get(session.roomId ?? '')?.id, rooms: session.guest ? [] : [...this.rooms.values()].map(r => ({ id: r.id, name: r.name, count: r.seats.length, running: !!r.game && !r.game.ended })) });
       if (session.roomId) {
         const room = this.rooms.get(session.roomId);
         if (room) {
@@ -97,6 +98,7 @@ export class RoomManager {
       this.save(); return;
     }
     const session = connection.session; if (!session) throw new Error('请先连接游戏服务');
+    if (session.guest && !['catalog', 'join', 'leave', 'configure', 'command'].includes(message.type)) throw new Error('网页访客仅可使用房间已有内容构筑和游戏');
     if (message.type === 'catalog') { connection.hashes = new Set(message.hashes.slice(0, 2048)); const room = this.rooms.get(session.roomId ?? ''); if (room) this.broadcast(room); return; }
     if (message.type === 'create') {
       if (!session.admin) throw new Error('只有本机房主可以创建房间');
@@ -107,8 +109,10 @@ export class RoomManager {
       this.rooms.set(id, room); this.join(session, room); this.broadcast(room); this.save(); return;
     }
     if (message.type === 'join') {
+      const id = message.roomId.trim().toUpperCase();
+      if (session.roomId === id) return;
       if (session.roomId) throw new Error('请先离开当前房间');
-      const room = this.rooms.get(message.roomId.trim().toUpperCase()); if (!room) throw new Error('房间不存在，请检查房间码');
+      const room = this.rooms.get(id); if (!room) throw new Error('房间不存在，请检查房间码');
       if (room.game && !room.game.ended) throw new Error('对局已经开始，仅原玩家可重连');
       if (room.seats.length >= 8) throw new Error('房间已满');
       this.join(session, room); this.broadcast(room); this.save(); return;
@@ -132,8 +136,8 @@ export class RoomManager {
     }
     if (room.game && !room.game.ended) throw new Error('本局内容已经固定，请在下一局修改');
     if (message.type === 'configure') {
-      if (room.catalog.characters[message.characterId]?.role !== 'player') throw new Error('请选择可用的玩家角色');
-      if (message.ready) validateDeck(room.catalog, message.deck);
+      if (!Object.hasOwn(room.catalog.characters, message.characterId) || room.catalog.characters[message.characterId].role !== 'player') throw new Error('请选择可用的玩家角色');
+      validateDeck(room.catalog, message.deck, message.ready);
       const seat = room.seats.find(p => p.id === session.id)!; seat.characterId = message.characterId; seat.deck = message.deck; seat.ready = message.ready;
     }
     if (message.type === 'map') { this.requireHost(session, room); if (!Object.hasOwn(room.catalog.maps,message.mapId)) throw new Error('地图不存在'); room.mapId = message.mapId; room.seats.forEach(s => s.ready = false); }
@@ -169,7 +173,7 @@ export class RoomManager {
       if (missing.length) { connection.send({ type: 'content', entries: missing }); missing.forEach(e => connection.hashes.add(e.hash)); }
       const empty: Catalog = { cards: {}, characters: {}, maps: {} };
       const game = room.game ? getPlayerView(room.game, seat.id) : undefined; if (game) game.catalog = empty;
-      const view: RoomView = { id: room.id, name: room.name, hostId: room.hostId, seats: room.seats.map(s => ({ ...s, deck: s.id === seat.id ? s.deck : [] })), mapId: room.mapId, catalog: empty, submissions: room.submissions.map(s => ({ id: s.id, name: s.name, author: s.author, count: s.pack.definitions.length })), game, running: !!room.game && !room.game.ended };
+      const view: RoomView = { id: room.id, name: room.name, hostId: room.hostId, seats: room.seats.map(s => ({ ...s, deck: s.id === seat.id ? s.deck : [] })), mapId: room.mapId, catalog: empty, submissions: connection.session.guest ? [] : room.submissions.map(s => ({ id: s.id, name: s.name, author: s.author, count: s.pack.definitions.length })), game, running: !!room.game && !room.game.ended };
       connection.send({ type: 'room', room: view, catalogHashes: hashes });
     }
   }

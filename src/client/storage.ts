@@ -1,5 +1,26 @@
 import type { Definition } from '../shared/types';
 
+interface SavedHostRoom { id: string; name: string; token: string }
+
+export function savedHostRooms(url: string): SavedHostRoom[] {
+  const rooms: SavedHostRoom[] = JSON.parse(localStorage.getItem(`forge-host-rooms:${url}`) ?? '[]');
+  const legacy = localStorage.getItem(`forge-token:${url}`);
+  if (legacy && !rooms.some(room => room.token === legacy)) rooms.push({ id: '', name: '上次房间', token: legacy });
+  return rooms;
+}
+
+export function rememberHostRoom(url: string, room: SavedHostRoom) {
+  const rooms = savedHostRooms(url).filter(saved => saved.id && saved.id !== room.id && saved.token !== room.token);
+  localStorage.setItem(`forge-host-rooms:${url}`, JSON.stringify([room, ...rooms]));
+  if (localStorage.getItem(`forge-token:${url}`) === room.token) localStorage.removeItem(`forge-token:${url}`);
+}
+
+export function forgetHostRoom(url: string, token: string) {
+  const rooms = savedHostRooms(url).filter(saved => saved.id && saved.token !== token);
+  localStorage.setItem(`forge-host-rooms:${url}`, JSON.stringify(rooms));
+  if (localStorage.getItem(`forge-token:${url}`) === token) localStorage.removeItem(`forge-token:${url}`);
+}
+
 let database: Promise<IDBDatabase> | undefined;
 function db() {
   database ??= new Promise((resolve, reject) => {

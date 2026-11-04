@@ -6,7 +6,7 @@ import { BUILD_ID, PROTOCOL_VERSION, RULE_VERSION, type ServerMessage } from '..
 import { defaultDeck, literal, samplePack, self } from '../src/shared/sample';
 
 function manager(){mkdirSync('.cache',{recursive:true});return new RoomManager(mkdtempSync(join('.cache','room-test-')));}
-function client(m:RoomManager,name:string,admin=false,token?:string){const messages:ServerMessage[]=[];const c:Connection={hashes:new Set(),alive:true,send:msg=>messages.push(structuredClone(msg))};m.handle(c,{type:'hello',name,protocol:PROTOCOL_VERSION,rules:RULE_VERSION,build:BUILD_ID,hostKey:admin?m.hostKey:undefined,token});return {c,messages};}
+function client(m:RoomManager,name:string,admin=false,token?:string,guest=false){const messages:ServerMessage[]=[];const c:Connection={guest,hashes:new Set(),alive:true,send:msg=>messages.push(structuredClone(msg))};m.handle(c,{type:'hello',name,protocol:PROTOCOL_VERSION,rules:RULE_VERSION,build:BUILD_ID,hostKey:admin?m.hostKey:undefined,token});return {c,messages};}
 function roomId(messages:ServerMessage[]){return messages.filter(m=>m.type==='room').at(-1)!.room.id;}
 function create(m:RoomManager){const h=client(m,'房主',true);m.handle(h.c,{type:'create',name:'一起创作'});return h;}
 describe('host rooms, content sync and durable seats',()=>{
@@ -37,6 +37,32 @@ describe('host rooms, content sync and durable seats',()=>{
     const room=m.rooms.get(id)!;expect(room.catalog.cards['guest-original']).toBeUndefined();expect(()=>m.handle(g.c,{type:'approve',submissionId:room.submissions[0].id,accept:true})).toThrow(/房主/);
     m.handle(h.c,{type:'approve',submissionId:room.submissions[0].id,accept:true});expect(room.catalog.cards['guest-original'].name).toBe('朋友创作的卡片');expect(g.messages.filter(m=>m.type==='content').at(-1)!.entries).toHaveLength(1);
   });
+  it('lets web guests configure and reclaim their seat while blocking authoring and privileged commands', () => {
+    const m = manager();
+    const host = create(m);
+    const room = m.rooms.get(roomId(host.messages))!;
+    const { c, messages } = client(m, '网页访客', true, undefined, true);
+    expect(messages[0]).toMatchObject({ type: 'welcome', rooms: [] });
+    expect(c.session!.admin).toBe(false);
+    expect(() => m.handle(c, { type: 'create', name: '访客房间' })).toThrow(/网页访客/);
+    m.handle(c, { type: 'join', roomId: room.id });
+    expect(() => m.handle(c, { type: 'submit', pack: samplePack() })).toThrow(/网页访客/);
+    expect(() => m.handle(c, { type: 'approve', submissionId: 'test', accept: true })).toThrow(/网页访客/);
+    expect(() => m.handle(c, { type: 'map', mapId: room.mapId })).toThrow(/网页访客/);
+    expect(() => m.handle(c, { type: 'start' })).toThrow(/网页访客/);
+    expect(() => m.handle(c, { type: 'configure', characterId: 'seed-wanderer', deck: ['missing'], ready: false })).toThrow(/无效卡片/);
+    expect(() => m.handle(c, { type: 'configure', characterId: 'seed-wanderer', deck: ['constructor'], ready: false })).toThrow(/无效卡片/);
+    m.handle(c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
+    const token = c.session!.token;
+    m.disconnect(c);
+    const restored = new RoomManager(m.directory);
+    expect(() => client(restored, '网页访客', false, token)).toThrow(/加入方式/);
+    expect(() => client(restored, '房主', true, host.c.session!.token, true)).toThrow(/加入方式/);
+    const resumed = client(restored, '网页访客', false, token, true);
+    restored.handle(resumed.c, { type: 'join', roomId: room.id });
+    expect(restored.rooms.get(room.id)!.seats).toHaveLength(2);
+    expect(restored.rooms.get(room.id)!.seats[1]).toMatchObject({ ready: true, connected: true });
+  });
   it('deduplicates successful commands and freezes live content',()=>{
     const m=manager();const h=create(m);const room=m.rooms.get(roomId(h.messages))!;
     m.handle(h.c,{type:'configure',characterId:'seed-wanderer',deck:defaultDeck(room.catalog),ready:true});m.handle(h.c,{type:'start'});
@@ -46,7 +72,7 @@ describe('host rooms, content sync and durable seats',()=>{
   it('restores seats and state after a server restart without leaking tokens',()=>{
     const m=manager();const h=create(m);const room=m.rooms.get(roomId(h.messages))!;m.handle(h.c,{type:'configure',characterId:'seed-wanderer',deck:defaultDeck(room.catalog),ready:true});m.handle(h.c,{type:'start'});
     const token=h.c.session!.token;m.disconnect(h.c);const restored=new RoomManager(m.directory);const r=restored.rooms.get(room.id)!;expect(r.suspended).toBe(true);expect(r.game!.players[0].disconnected).toBe(true);
-    const resumed=client(restored,'房主',true,token);expect(resumed.c.session!.id).toBe(h.c.session!.id);expect(r.suspended).toBe(false);expect(r.game!.players[0].disconnected).toBe(false);expect(JSON.stringify(resumed.messages.filter(m=>m.type==='room'))).not.toContain(token);
+    const resumed=client(restored,'房主',true,token);expect(resumed.c.session!.id).toBe(h.c.session!.id);expect(resumed.messages[0]).toMatchObject({type:'welcome',roomId:r.id});expect(r.suspended).toBe(false);expect(r.game!.players[0].disconnected).toBe(false);expect(JSON.stringify(resumed.messages.filter(m=>m.type==='room'))).not.toContain(token);
   });
   it('replaces an old socket when the same seat reconnects',()=>{const m=manager();const h=create(m);const token=h.c.session!.token;const second=client(m,'房主',true,token);expect(h.c.session).toBeUndefined();expect(second.c.session!.token).toBe(token);m.disconnect(h.c);expect(m.connections.has(second.c.session!.id)).toBe(true);});
 });

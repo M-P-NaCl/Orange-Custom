@@ -70,7 +70,7 @@ function adjustHp(s: GameState, id: string, amount: number, source: string, hook
   p.hp = bounded(p.hp + amount);
   if (damage && p.hp < before) hooks.push({ hook: 'onDamage', context: context(s, id, source, before - p.hp) });
   if (p.hp > 0) return;
-  log(s, `${unitName(s, id)} 倒下了`, 'battle');
+  log(s, `${unitName(s, id)} 倒地`, 'battle');
   if ('ko' in p) { p.ko = true; p.recovery = Number(stat(s, id, 'rec')); }
   if (combat && source !== id) {
     const winner = unit(s, source); const stolen = 'ko' in p ? Math.floor(p.stars / 2) : p.stars;

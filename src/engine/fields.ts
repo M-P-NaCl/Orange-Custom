@@ -7,7 +7,7 @@ export const FIELD_PERIOD: Record<FieldEvent, number> = { airRaid: 5, amplify: 6
 const ORDER: FieldEvent[] = ['airRaid','regeneration','amplify','backtrack','battlefield','bomber','charity','confusion','freeze','goo','homeRoulette','mineLayer','miracle','randomWarp','sprint','treasure','spores'];
 export function chapterEvents(s: GameState): HookEvent[] {
   const map = s.catalog.maps[s.mapId]; const hooks: HookEvent[] = []; s.chapterOverrides = {};
-  if (s.bossScheduled && !s.bossDefeated) { s.bossActive = true; s.bossScheduled = false; log(s, 'Boss 遭遇开始！', 'battle'); }
+  if (s.bossScheduled && !s.bossDefeated) { s.bossActive = true; s.bossScheduled = false; log(s, 'Boss 出现', 'battle'); }
   const active = map.events.filter(e => s.chapter % FIELD_PERIOD[e] === 0 && e !== 'mystery');
   if (map.events.includes('battlefield') && s.chapter >= 6 && s.chapter % 6 <= 2 && !active.includes('battlefield')) active.push('battlefield');
   if (map.events.includes('mystery') && s.chapter % 5 === 0) {

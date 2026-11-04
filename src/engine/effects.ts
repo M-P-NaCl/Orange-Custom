@@ -182,7 +182,12 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       const vars: Record<string, Value> = Object.create(null);
       for (const script of job.source.scripts.filter(v => v.event === job.hook)) run(script.body, job.context, vars);
     }
-    if (activation.sourceId !== '__hook') log(s, `${findDefinition(s, activation.sourceId)?.name} 的效果已结算`, 'card', { sourceId: activation.sourceId });
+    if (activation.place === 'trap') {
+      const owner = player(s, activation.context.self);
+      log(s, `${owner.name} 在 ${activation.context.panel} 放置陷阱`, 'card');
+    } else if (activation.sourceId !== '__hook') {
+      log(s, `${unitName(s, activation.context.self)}：${findDefinition(s, activation.sourceId)?.name}已结算`, 'card', { sourceId: activation.sourceId });
+    }
     s.chainSteps = base.chainSteps + trace.operations;
     return { state: s, trace };
   } catch (error) {

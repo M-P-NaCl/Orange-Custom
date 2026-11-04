@@ -115,7 +115,7 @@ export type ClientMessage =
   | { type: 'leave' }
   | { type: 'ping' };
 export type ServerMessage =
-  | { type: 'welcome'; token: string; playerId: string; rooms: { id: string; name: string; count: number; running: boolean }[] }
+  | { type: 'welcome'; token: string; playerId: string; roomId?: string; rooms: { id: string; name: string; count: number; running: boolean }[] }
   | { type: 'room'; room: RoomView; catalogHashes: string[] }
   | { type: 'content'; entries: { hash: string; definition: Definition }[] }
   | { type: 'error'; message: string }

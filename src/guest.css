@@ -1,0 +1,31 @@
+.guest-shell .main-content { margin-left: 0; }
+.guest-shell .topbar { height: 52px; font-size: 14px; }
+.guest-shell .topbar strong { color: var(--ink); }
+.guest-shell .connect-form { max-width: 440px; margin-inline: auto; }
+.guest-shell .toast { left: 50%; max-width: calc(100% - 24px); }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .guest-shell .lobby-grid { grid-template-columns: minmax(0, 1fr); }
+  .guest-shell .lobby-setup { position: static; }
+  .guest-shell :is(.button, .step-button, .icon-button, .connect-form input, select) { min-height: 44px; }
+  .guest-shell :is(.step-button, .icon-button) { min-width: 44px; }
+  .guest-shell :is(input, select) { font-size: 16px; }
+  .guest-shell :is(.button, .deck-row, .action-panel, .hand-card) { font-size: 14px; }
+  .guest-shell .deck-row { grid-template-columns: auto minmax(0, 1fr) 44px auto 44px; }
+  .guest-shell :is(.deck-row, .hand-card, .player-status, .board-panel) {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+  .guest-shell .game-page { display: flex; flex-direction: column; gap: 12px; }
+  .guest-shell .game-layout { display: contents; }
+  .guest-shell .board-area { min-height: 0; }
+  .guest-shell .board-area > .board-svg { height: clamp(180px, 58vw, 480px); padding: 0; }
+  .guest-shell .action-panel { min-height: 0; }
+  .guest-shell .action-panel h3 { font-size: 14px; }
+  .guest-shell .action-options { justify-content: flex-start; }
+  .guest-shell .hand-section { margin-top: 0; }
+  .guest-shell .hand-cards { padding-block: 5px 10px; }
+  .guest-shell .game-sidebar { order: 1; }
+  .guest-shell .game-toolbar .status-pill { display: inline-flex; }
+  .guest-shell :is(.game-toolbar strong, .lobby-heading h1, .deck-row strong) { overflow-wrap: anywhere; }
+}

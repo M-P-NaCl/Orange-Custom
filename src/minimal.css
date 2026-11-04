@@ -67,7 +67,21 @@
 .readonly-blocks { position: relative; height: 340px; margin-top: 12px; }
 .effect-text-preview { margin-top: 16px; }
 .hand-card[aria-disabled="true"] { cursor: default; }
+.hand-card.selected, .hand-card.selected:hover {
+  border-color: #344c3b;
+  outline: 2px solid #344c3b;
+  outline-offset: -2px;
+  background: #edf1e5;
+}
 .battle-participant { padding: 0; font: inherit; color: inherit; }
+.game-sidebar { display: grid; gap: 12px; min-width: 0; }
+.game-side-title { margin: 0; padding: 12px 16px; border-bottom: 1px solid #e8e9de; }
+.game-sidebar .player-list { max-height: 280px; }
+.match-log.panel { padding: 0; }
+.match-log summary { cursor: pointer; padding: 12px 16px; font-weight: 600; }
+.match-log summary span { margin-left: 6px; font-size: 11px; font-weight: normal; }
+.match-log .event-log { max-height: 270px; overflow-wrap: anywhere; border-top: 1px solid #e8e9de; }
+.lobby-page > .match-log { margin-bottom: 12px; }
 .card-sandbox { padding: 16px; }
 .sandbox-setup { margin: 12px 0; }
 .sandbox-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 12px; }

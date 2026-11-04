@@ -6,6 +6,6 @@ import { buildId } from './scripts/build-id.mjs';
 export default defineConfig(({ command }) => ({
   plugins: [react()],
   define: { __BUILD_ID__: JSON.stringify(command === 'serve' ? 'development' : buildId()) },
-  build: { outDir: 'dist/client', chunkSizeWarningLimit: 1500 },
+  build: { outDir: 'dist/client', chunkSizeWarningLimit: 1500, rollupOptions: { input: { index: 'index.html', guest: 'guest.html' } } },
   server: { host: '127.0.0.1' },
 }));
