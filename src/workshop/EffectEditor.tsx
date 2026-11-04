@@ -1,34 +1,83 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
-import { Blockly, compileWorkspace, scriptsToWorkspace, toolbox } from './blocks';
-import type { Definition, Script } from '../shared/types';
+import { Blockly, compileDefinitionWorkspace, definitionToolbox, definitionToWorkspace } from './blocks';
+import type { Definition } from '../shared/types';
 import { canonical } from '../shared/content';
+import { cardActivationLabel } from '../shared/effectRoots';
+import { blockIdAtPath, EffectLocationError, type EffectLocation } from '../shared/effectErrors';
+
+function upgradeEntryBlocks(definition: Definition) {
+  const workspace = structuredClone(definition.workspace) as {
+    blocks?: { blocks?: { type: string; fields?: Record<string, unknown> }[] };
+  };
+  for (const root of workspace.blocks?.blocks ?? []) {
+    if (root.type === 'f_card_activation' || (root.type === 'f_event' && root.fields?.EVENT === 'onPlay')) {
+      root.type = 'f_card_activation';
+      root.fields = { LABEL: cardActivationLabel(definition.kind === 'card' ? definition.cardType : undefined) };
+    }
+  }
+  return workspace;
+}
 
 export interface EditorHandle { highlight(id?: string): void }
-export const EffectEditor = forwardRef<EditorHandle, { definition: Definition; onChange: (scripts: Script[], workspace: Record<string, unknown>) => void; onError: (message: string) => void }>(function EffectEditor({ definition, onChange, onError }, ref) {
+interface EditorProps {
+  definition: Definition;
+  onChange: (patch: Partial<Definition>) => void;
+  onError: (message: string, blockId?: string) => void;
+  saveLocation?: EffectLocation;
+}
+export const EffectEditor = forwardRef<EditorHandle, EditorProps>(function EffectEditor({ definition, onChange, onError, saveLocation }, ref) {
   const element = useRef<HTMLDivElement>(null); const workspace = useRef<Blockly.WorkspaceSvg | null>(null);
   const changeRef = useRef(onChange); changeRef.current = onChange; const errorRef = useRef(onError); errorRef.current = onError;
   useImperativeHandle(ref, () => ({ highlight(id) { workspace.current?.highlightBlock(id ?? null); if (id && workspace.current?.getBlockById(id)) workspace.current.centerOnBlock(id); } }), []);
   useEffect(() => {
     if (!element.current) return;
     const theme = Blockly.Theme.defineTheme('forge', { name: 'forge', base: Blockly.Themes.Classic, componentStyles: { workspaceBackgroundColour: '#faf9f4', toolboxBackgroundColour: '#f2f1e9', toolboxForegroundColour: '#405346', flyoutBackgroundColour: '#eeeee3', flyoutForegroundColour: '#405346', flyoutOpacity: .96, scrollbarColour: '#c2c9b8', insertionMarkerColour: '#52745b', insertionMarkerOpacity: .3 }, fontStyle: { family: 'Segoe UI, Microsoft YaHei, sans-serif', weight: 'normal', size: 12 } });
-    const ws = Blockly.inject(element.current, { toolbox, theme, media: '/blockly-media/', renderer: 'zelos', trashcan: true, grid: { spacing: 22, length: 1.5, colour: '#dfe1d6', snap: true }, zoom: { controls: true, wheel: true, startScale: .85, maxScale: 1.5, minScale: .4 }, move: { scrollbars: true, drag: true, wheel: true }, sounds: false });
+    const ws = Blockly.inject(element.current, { toolbox: definitionToolbox(definition), theme, media: '/blockly-media/', renderer: 'zelos', trashcan: true, grid: { spacing: 22, length: 1.5, colour: '#dfe1d6', snap: true }, zoom: { controls: true, wheel: true, startScale: .85, maxScale: 1.5, minScale: .4 }, move: { scrollbars: true, drag: true, wheel: true }, sounds: false });
     workspace.current = ws;
-    const stripIds = (v: unknown): string => JSON.stringify(v, (key, value) => key === 'id' ? undefined : value);
-    const reconstructed = scriptsToWorkspace(definition.scripts);
+    const stripIds = (v: unknown) => canonical(JSON.parse(JSON.stringify(v, (key, value) => key === 'id' ? undefined : value)));
+    const reconstructed = definitionToWorkspace(definition);
+    Blockly.Events.disable();
     try {
       if (definition.workspace) {
-        Blockly.serialization.workspaces.load(definition.workspace, ws);
-        if (stripIds(compileWorkspace(ws)) !== stripIds(definition.scripts)) { ws.clear(); Blockly.serialization.workspaces.load(reconstructed, ws); }
+        Blockly.serialization.workspaces.load(upgradeEntryBlocks(definition), ws);
+        const expected = { scripts: definition.scripts, passive: definition.passive, passiveTarget: definition.passiveTarget };
+        if (stripIds(compileDefinitionWorkspace(ws, definition)) !== stripIds(expected)) { ws.clear(); Blockly.serialization.workspaces.load(reconstructed, ws); }
       } else Blockly.serialization.workspaces.load(reconstructed, ws);
     } catch { ws.clear(); Blockly.serialization.workspaces.load(reconstructed, ws); }
+    finally { Blockly.Events.enable(); }
+    const report = (error: unknown) => errorRef.current(error instanceof Error ? error.message : '积木连接无效', error instanceof EffectLocationError ? error.location.blockId : undefined);
+    try { compileDefinitionWorkspace(ws, definition); errorRef.current(''); }
+    catch (error) { report(error); }
     const onEvent = (event: Blockly.Events.Abstract) => {
       if (event.isUiEvent || event.type === Blockly.Events.FINISHED_LOADING) return;
-      try { const scripts = compileWorkspace(ws); changeRef.current(scripts, Blockly.serialization.workspaces.save(ws)); errorRef.current(''); }
-      catch (error) { errorRef.current(error instanceof Error ? error.message : '积木连接无效'); }
+      try { changeRef.current({ ...compileDefinitionWorkspace(ws, definition), workspace: Blockly.serialization.workspaces.save(ws) }); errorRef.current(''); }
+      catch (error) { report(error); }
     };
     ws.addChangeListener(onEvent);
     const resize = new ResizeObserver(() => Blockly.svgResize(ws)); resize.observe(element.current);
     return () => { resize.disconnect(); ws.removeChangeListener(onEvent); ws.dispose(); workspace.current = null; };
-  }, [definition.id]);
+  }, [definition.id, definition.kind, definition.kind === 'card' ? definition.cardType : undefined]);
+  useEffect(() => {
+    const ws = workspace.current;
+    if (!ws || !saveLocation || saveLocation.definitionId !== definition.id) return;
+    let block = saveLocation.blockId ? ws.getBlockById(saveLocation.blockId) : null;
+    const path = saveLocation.path;
+    if (!block && path) {
+      if (path[0] === 'passive' || path[0] === 'passiveTarget') {
+        block = ws.getTopBlocks(false).find(root => root.type === 'f_passive') ?? null;
+      } else {
+        let id: string | undefined;
+        try { id = blockIdAtPath(compileDefinitionWorkspace(ws, definition), path); }
+        catch (error) { if (error instanceof EffectLocationError) id = error.location.blockId; }
+        if (id) block = ws.getBlockById(id);
+      }
+    }
+    if (!block) return;
+    const svg = block.getSvgRoot();
+    svg.classList.add('blockly-save-error');
+    Blockly.svgResize(ws);
+    ws.centerOnBlock(block.id);
+    return () => svg.classList.remove('blockly-save-error');
+  }, [saveLocation, definition.id, definition.kind, definition.kind === 'card' ? definition.cardType : undefined]);
   return <div className="blockly-workspace" ref={element} aria-label="效果积木编辑器" />;
 });

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BookOpen, Gamepad2, Hammer, Home, X } from 'lucide-react';
 import type { ContentPack, Definition } from './shared/types';
-import { APP_VERSION } from './shared/types';
+import { APP_VERSION, BUILD_ID, PROTOCOL_VERSION, RULE_VERSION } from './shared/types';
 import { definitions, samplePack, toCatalog } from './shared/sample';
 import { validatePack } from './shared/content';
+import { EffectLocationError } from './shared/effectErrors';
 import { CREATE_AFTER_RELOAD, useRoom, type LocalConfig } from './client/useRoom';
 import { Play } from './components/Play';
 import { Workshop } from './workshop/Workshop';
@@ -18,9 +19,24 @@ export function App() {
   useEffect(() => { let active = true; Promise.all([fetch('/api/config').then(r => r.json()), fetch('/api/library').then(r => r.json())]).then(([cfg, pack]) => { if (active) { setConfig(cfg); setLibrary(validatePack(pack)); } }).catch(() => notify('无法连接本地数据服务，请通过启动脚本打开游戏')); return () => { active = false; }; }, [notify]);
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 6500); return () => clearTimeout(timer); }, [toast]);
   async function savePack(pack: ContentPack) {
-    const valid = validatePack(pack);
-    const response = await fetch('/api/library', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forge-Key': config?.hostKey ?? '' }, body: JSON.stringify(valid) });
-    const result = await response.json(); if (!response.ok) throw new Error(result.error ?? '保存失败');
+    await updateLibrary('POST', validatePack(pack));
+  }
+  async function deleteWorks(ids: string[]) {
+    await updateLibrary('DELETE', { ids });
+  }
+  async function updateLibrary(method: 'POST' | 'DELETE', payload: ContentPack | { ids: string[] }) {
+    const currentResponse = await fetch('/api/config', { cache: 'no-store' });
+    if (!currentResponse.ok) throw new Error('无法读取本机服务版本');
+    const current: LocalConfig = await currentResponse.json();
+    if (current.build !== BUILD_ID || current.protocol !== PROTOCOL_VERSION || current.rules !== RULE_VERSION) {
+      throw new Error('网页和本机服务版本不一致。请先双击「停止游戏.cmd」，再从同一份游戏包启动。');
+    }
+    const response = await fetch('/api/library', { method, headers: { 'Content-Type': 'application/json', 'X-Forge-Key': current.hostKey }, body: JSON.stringify(payload) });
+    const result = await response.json();
+    if (!response.ok) {
+      const message = result.error ?? '保存失败';
+      throw result.location ? new EffectLocationError(message, result.location) : new Error(message);
+    }
     const stored = await fetch('/api/library').then(r => r.json()); setLibrary(validatePack(stored));
   }
   const catalog = toCatalog(library);
@@ -41,7 +57,7 @@ export function App() {
         </div>
       </section>}
       {page === 'play' && <Play network={room} config={config} library={library} savePack={savePack} notify={notify} onInspectFault={(id,blockId)=>{const source=definitions(room.room?.catalog??catalog).find(d=>d.id===id);if(source){setEditing(source);setInspection(blockId);setPage('workshop');}}} />}
-      {page === 'workshop' && <Workshop library={library} initial={editing} faultBlockId={inspection} savePack={savePack} notify={notify} />}
+      {page === 'workshop' && <Workshop library={library} initial={editing} faultBlockId={inspection} savePack={savePack} deleteWorks={deleteWorks} notify={notify} />}
       {page === 'help' && <Help />}
     </main>
     {toast && <div className="toast" role="status"><span>{toast}</span><button onClick={() => setToast('')} aria-label="关闭消息"><X size={16} /></button></div>}

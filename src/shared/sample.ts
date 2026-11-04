@@ -11,7 +11,10 @@ export function samplePack(): ContentPack {
   const cards: CardDefinition[] = [
     card('seed-rest', '恢复', '恢复 1 HP。', [{ op: 'heal', target: self, amount: literal(1), id: 'rest-heal' }], { cost: 5, revision: 3 }),
     card('seed-pocket', '获得星星', '获得 5 颗星星。', [{ op: 'change', target: self, stat: 'stars', amount: literal(5), id: 'pocket-stars' }]),
-    card('seed-brave', '攻击提升', '这次战斗中攻击 +1。', [{ op: 'status', target: self, stat: 'atk', amount: literal(1), duration: literal(1), unit: 'battle', id: 'brave-atk' }], { cardType: 'battle', cost: 5 }),
+    card('seed-brave', '攻击提升', '这次战斗中攻击 +1。', [{ op: 'grantReserve', target: self, reserveId: 'seed-brave-reserve', duration: literal(1), layers: literal(1), id: 'brave-atk' }], {
+      cardType: 'battle', cost: 5, revision: 3,
+      inlineReserves: [{ ...base, kind: 'reserve', id: 'seed-brave-reserve', name: '攻击提升', description: '', stacking: 'cross', unit: 'battle', passive: { atk: 1 } }],
+    }),
     card('seed-trip', '伤害陷阱', '触发时，对停在此格的角色造成 2 点伤害。', [{ op: 'damage', target, amount: literal(2), id: 'trip-damage' }], { cardType: 'trap', cost: 5, revision: 3 }),
     card('seed-together', '全员获得星星', '所有玩家各获得 3 颗星星。', [{ op: 'forEach', list: { op: 'context', key: 'players' }, name: '玩家', body: [{ op: 'change', target: { op: 'variable', name: '玩家' }, stat: 'stars', amount: literal(3), id: 'together-gain' }], id: 'together-loop' }], { cardType: 'event', cost: 5 }),
     card('seed-hyper', '目标恢复', '为选定玩家恢复 2 HP，自己获得 8 颗星星。', [{ op: 'choose', options: { op: 'context', key: 'players' }, name: '目标玩家', label: '选择一名玩家', id: 'hyper-choose' }, { op: 'heal', target: { op: 'variable', name: '目标玩家' }, amount: literal(2), id: 'hyper-heal' }, { op: 'change', target: self, stat: 'stars', amount: literal(8), id: 'hyper-stars' }], { hyper: true, cost: 10, level: 2, maxCopies: 0, revision: 3 }),
@@ -37,10 +40,11 @@ export function toCatalog(pack: ContentPack): Catalog {
     if (item.kind === 'card') catalog.cards[item.id] = item;
     if (item.kind === 'character') catalog.characters[item.id] = item;
     if (item.kind === 'map') catalog.maps[item.id] = item;
+    if (item.kind === 'reserve') (catalog.reserves ??= {})[item.id] = item;
   }
   return catalog;
 }
-export function definitions(catalog: Catalog) { return [...Object.values(catalog.cards), ...Object.values(catalog.characters), ...Object.values(catalog.maps)]; }
+export function definitions(catalog: Catalog) { return [...Object.values(catalog.cards), ...Object.values(catalog.characters), ...Object.values(catalog.maps), ...Object.values(catalog.reserves ?? {})]; }
 export function defaultDeck(catalog: Catalog): string[] {
   const cards = Object.values(catalog.cards).filter(c => !c.hyper && c.maxCopies > 0);
   const result: string[] = [];

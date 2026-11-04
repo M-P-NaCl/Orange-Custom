@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { asNumber } from '../src/shared/effectValues';
 import { applyCommand, cpuCommand, createGame, getPlayerView, advance, STAR_GOALS, WIN_GOALS } from '../src/engine/game';
 import { executeEffect } from '../src/engine/effects';
 import { damageHp, context, drawCards, discardCard, expire, stat } from '../src/engine/helpers';
@@ -38,7 +39,7 @@ describe('normal rules and deterministic games', () => {
     ] }];
     const direct = (value: number): Statement => ({ op: 'change', stat: 'hp', target: self, amount: literal(-value) });
     const damage = (value: number): Statement => ({ op: 'damage', target: self, amount: literal(value) });
-    const initialStars = s.players[0].stars;
+    const initialStars = asNumber(s.players[0].stars);
     const afterDamage = executeEffect(s, card(s, [damage(2)])).state;
     const afterDirect = executeEffect(s, card(s, [direct(2)])).state;
     expect(afterDamage.players[0]).toMatchObject({ hp: 6, stars: initialStars + 2 });

@@ -6,29 +6,40 @@ declare const __BUILD_ID__: string;
 export const BUILD_ID = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'development';
 export const EFFECT_LIMIT = 10_000;
 
-export type ContentKind = 'card' | 'character' | 'map';
+export type ContentKind = 'card' | 'character' | 'map' | 'reserve';
 export type CardType = 'boost' | 'battle' | 'trap' | 'event' | 'gift' | 'banner';
 export type PanelType = 'neutral' | 'bonus' | 'drop' | 'draw' | 'warp' | 'encounter' | 'home' | 'boss' | 'move' | 'moveBonus' | 'moveDrop' | 'slide' | 'ice' | 'warpMove' | 'warpNode' | 'goo' | 'heal' | 'damage';
-export type Hook = 'onPlay' | 'chapterStart' | 'chapterEnd' | 'turnStart' | 'turnEnd' | 'onDraw' | 'onTake' | 'onDiscard' | 'beforeMove' | 'afterMove' | 'onLand' | 'beforeBattle' | 'afterBattle' | 'onDamage' | 'onKO' | 'onRecover' | 'onNorma' | 'onCardPlayed' | 'onTrap';
+export type Hook = 'onPlay' | 'chapterStart' | 'chapterEnd' | 'turnStart' | 'turnEnd' | 'onDraw' | 'onTake' | 'onDiscard' | 'beforeMove' | 'afterMove' | 'onLand' | 'beforeBattle' | 'afterBattle' | 'onDamage' | 'onKO' | 'onRecover' | 'onNorma' | 'onCardPlayed' | 'onTrap' | 'onEffectRoll';
+export type TurnScope = 'all' | 'others' | 'self';
+export type DurationUnit = 'turn' | 'chapter' | 'battle';
+export type PassiveStat = 'atk' | 'def' | 'eva' | 'rec' | 'move';
+export type PassiveTarget = { kind: 'self' } | { kind: 'all' } | { kind: 'seat'; seat: number };
 export type Stat = 'hp' | 'maxHp' | 'stars' | 'wins' | 'atk' | 'def' | 'eva' | 'rec' | 'level' | 'position' | 'handSize' | 'move';
-export type Value = number | string | boolean | Value[];
+export type InfiniteValue = { infinity: 1 | -1 };
+export type EffectNumber = number | InfiniteValue;
+export type Value = number | string | boolean | InfiniteValue | Value[];
 export type Expr =
   | { op: 'literal'; value: Value; id?: string }
   | { op: 'variable'; name: string; id?: string }
   | { op: 'memory'; name: string; id?: string }
   | { op: 'read'; target: Expr; stat: Stat; id?: string }
-  | { op: 'context'; key: 'self' | 'target' | 'eventPlayer' | 'amount' | 'chapter' | 'players' | 'opponents' | 'panel' | 'panels' | 'hand' | 'battleOpponent'; id?: string }
+  | { op: 'context'; key: 'self' | 'target' | 'eventPlayer' | 'amount' | 'chapter' | 'players' | 'opponents' | 'panel' | 'panels' | 'hand' | 'battleOpponent' | 'layers'; id?: string }
   | { op: 'binary'; operator: '+' | '-' | '*' | '/' | '%' | '==' | '!=' | '<' | '<=' | '>' | '>=' | 'and' | 'or'; left: Expr; right: Expr; id?: string }
   | { op: 'not'; value: Expr; id?: string }
   | { op: 'random'; min: Expr; max: Expr; id?: string }
+  | { op: 'rollDie'; target: Expr; id?: string }
+  | { op: 'reserveLayers'; target: Expr; reserveId: string; id?: string }
   | { op: 'list'; items: Expr[]; id?: string }
   | { op: 'length'; list: Expr; id?: string }
   | { op: 'at'; list: Expr; index: Expr; id?: string };
 export type Statement =
+  | { op: 'grantReserve'; target: Expr; reserveId: string; duration: Expr; layers: Expr; id?: string }
+  | { op: 'endReserve'; target: Expr; reserveId: string; id?: string }
+  | { op: 'consumeReserve'; target: Expr; reserveId: string; mode: 'layers' | 'duration'; amount: Expr; id?: string }
   | { op: 'set'; name: string; value: Expr; id?: string }
   | { op: 'remember'; name: string; value: Expr; id?: string }
-  | { op: 'activate'; duration: Expr; unit: 'turn' | 'chapter' | 'battle'; id?: string }
   | { op: 'revive'; target: Expr; hp: Expr; id?: string }
+  | { op: 'knockOut'; target: Expr; id?: string }
   | { op: 'battle'; target: Expr; id?: string }
   | { op: 'transferCard'; target: Expr; card: Expr; id?: string }
   | { op: 'change'; target: Expr; stat: 'hp' | 'stars' | 'wins' | 'maxHp'; amount: Expr; id?: string }
@@ -39,52 +50,58 @@ export type Statement =
   | { op: 'discard'; target: Expr; count: Expr; id?: string }
   | { op: 'move'; target: Expr; panel: Expr; id?: string }
   | { op: 'panel'; panel: Expr; panelType: PanelType; id?: string }
-  | { op: 'status'; target: Expr; stat: 'atk' | 'def' | 'eva' | 'rec' | 'move' | 'maxHp'; amount: Expr; duration: Expr; unit: 'turn' | 'chapter' | 'battle'; id?: string }
   | { op: 'if'; condition: Expr; then: Statement[]; else: Statement[]; id?: string }
   | { op: 'repeat'; count: Expr; body: Statement[]; id?: string }
   | { op: 'while'; condition: Expr; body: Statement[]; id?: string }
   | { op: 'forEach'; list: Expr; name: string; body: Statement[]; id?: string }
   | { op: 'choose'; options: Expr; name: string; label: string; id?: string }
   | { op: 'log'; text: string; id?: string };
-export interface Script { event: Hook; body: Statement[] }
+export interface Script { event: Hook; body: Statement[]; turnScope?: TurnScope; id?: string }
 export interface ContentBase {
   id: string; kind: ContentKind; name: string; description: string; author: string; revision: number;
   image?: string; scripts: Script[]; workspace?: Record<string, unknown>;
+  passive?: Partial<Record<PassiveStat, number>>;
+  passiveTarget?: PassiveTarget;
 }
 export interface CardDefinition extends ContentBase {
   kind: 'card'; cardType: CardType; cost: number; level: number; maxCopies: number; hyper: boolean;
+  inlineReserves?: ReserveDefinition[];
 }
 export interface CharacterDefinition extends ContentBase {
-  kind: 'character'; role: 'player' | 'wild' | 'boss'; hp: number; atk: number; def: number; eva: number; rec: number; hyperId?: string; stars: number;
+  kind: 'character'; role: 'player' | 'wild' | 'boss'; hp: number; atk: EffectNumber; def: EffectNumber; eva: EffectNumber; rec: EffectNumber; hyperId?: string; stars: number;
 }
 export interface Panel { id: string; x: number; y: number; type: PanelType; exits: string[]; label?: string; warpGroup?: number; multiplier?: number }
 export type FieldEvent = 'regeneration' | 'charity' | 'randomWarp' | 'miracle' | 'airRaid' | 'battlefield' | 'mineLayer' | 'sprint' | 'homeRoulette' | 'freeze' | 'goo' | 'amplify' | 'backtrack' | 'bomber' | 'confusion' | 'mystery' | 'treasure' | 'spores';
 export interface MapDefinition extends ContentBase {
   kind: 'map'; panels: Panel[]; spawns: Record<string, string[]>; wildIds: string[]; bossId: string; events: FieldEvent[]; mineCardId?: string; sporeCardIds?: string[];
 }
-export type Definition = CardDefinition | CharacterDefinition | MapDefinition;
+export interface ReserveDefinition extends ContentBase {
+  kind: 'reserve'; stacking: 'cross' | 'stack'; unit: DurationUnit;
+}
+export type Definition = CardDefinition | CharacterDefinition | MapDefinition | ReserveDefinition;
 export interface ContentPack { format: 'orange-forge'; version: number; name: string; definitions: Definition[] }
-export interface Catalog { cards: Record<string, CardDefinition>; characters: Record<string, CharacterDefinition>; maps: Record<string, MapDefinition> }
+export interface Catalog { cards: Record<string, CardDefinition>; characters: Record<string, CharacterDefinition>; maps: Record<string, MapDefinition>; reserves?: Record<string, ReserveDefinition> }
 export interface CardInstance { uid: string; definitionId: string; blank?: boolean; generated?: boolean; originId?: string }
 export interface Status { id: string; sourceId: string; sourcePlayer: string; stat: string; amount: number; remaining: number; unit: 'turn' | 'chapter' | 'battle' }
 export interface Player {
   id: string; name: string; characterId: string; seat: number; cpu: boolean; disconnected: boolean;
-  hp: number; stars: number; wins: number; level: number; norma: 'stars' | 'wins'; position: string; home: string;
-  hand: CardInstance[]; statuses: Status[]; ko: boolean; recovery: number; usedCard: boolean; turns: number;
+  hp: EffectNumber; stars: EffectNumber; wins: number; level: number; norma: 'stars' | 'wins'; position: string; home: string;
+  hand: CardInstance[]; statuses: Status[]; ko: boolean; recovery: EffectNumber; usedCard: boolean; turns: number;
 }
-export interface Npc { id: string; characterId: string; hp: number; stars: number; statuses: Status[]; boss: boolean; defeats: number }
+export interface Npc { id: string; characterId: string; hp: EffectNumber; stars: EffectNumber; statuses: Status[]; boss: boolean; defeats: number }
 export interface Trap { card: CardInstance; owner: string; panel: string; hidden: boolean }
-export interface ActiveEffect { sourceId: string; owner: string; remaining: number; unit: 'turn' | 'chapter' | 'battle' }
-export interface GameEvent { seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string }
-export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: number; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
+export interface ReserveInstance { id: string; definitionId: string; owner: string; remaining: number | 'permanent'; layers: number; memory?: Record<string, Value> }
+export interface GameEvent { seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string; visual?: 'attack' | 'defend' | 'evade'; die?: number }
+export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: EffectNumber; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
 export interface PendingChoice { id: string; actor: string; kind: 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect'; label: string; options: { value: string; label: string }[] }
-export interface EffectContext { self: string; target: string; eventPlayer: string; amount: number; panel: string }
+export interface EffectContext { self: string; target: string; eventPlayer: string; amount: EffectNumber; panel: string; reserveInstanceId?: string }
 export interface Activation { sourceId: string; context: EffectContext; hook: Hook; cardUid?: string; cost?: number; discard?: boolean; place?: 'trap' | 'banner' }
 export interface EffectSession { activation: Activation; answers: string[] }
-export type Task = { type: string; player?: string; target?: string; amount?: number; panel?: string; hook?: Hook; sourceId?: string; cardUid?: string };
+export type Task = { type: string; player?: string; target?: string; amount?: number; hookAmount?: EffectNumber; panel?: string; hook?: Hook; sourceId?: string; cardUid?: string };
 export interface GameState {
   id: string; rules: string; catalog: Catalog; mapId: string; rng: number; chapter: number; turn: number; players: Player[];
-  deck: CardInstance[]; discard: CardInstance[]; traps: Trap[]; banners: Trap[]; npcs: Npc[]; disabled: string[]; activeEffects: ActiveEffect[]; memory: Record<string, Record<string, Value>>;
+  deck: CardInstance[]; discard: CardInstance[]; traps: Trap[]; banners: Trap[]; npcs: Npc[]; disabled: string[]; memory: Record<string, Record<string, Value>>;
+  reserves?: ReserveInstance[];
   events: GameEvent[]; nextId: number; revision: number; tasks: Task[]; pending?: PendingChoice; effect?: EffectSession;
   battle?: Battle; movement: number; movementSteps: number; panelOverrides: Record<string, PanelType>; chapterOverrides: Record<string, PanelType>;
   activeFieldEvents: FieldEvent[]; bombs: { panel: string; chapter: number }[]; pickups: { panel: string; kind: 'stars' | 'hyper' | 'spore'; cardId?: string }[];
@@ -93,8 +110,9 @@ export interface GameState {
 }
 export interface PlayerSetup { id: string; name: string; characterId: string; deck: string[]; cpu?: boolean }
 export interface PlayerCommand { id: string; choiceId: string; value: string }
-export interface PlayerView extends Omit<GameState, 'rng' | 'deck' | 'discard' | 'players' | 'tasks' | 'effect' | 'nextId' | 'traps' | 'battle' | 'memory' | 'chainSteps'> {
-  players: (Omit<Player, 'hand'> & { hand: CardInstance[]; handCount: number })[];
+export interface PlayerView extends Omit<GameState, 'rng' | 'deck' | 'discard' | 'players' | 'tasks' | 'effect' | 'nextId' | 'traps' | 'battle' | 'memory' | 'chainSteps' | 'reserves'> {
+  reserves?: Omit<ReserveInstance, 'memory'>[];
+  players: (Omit<Player, 'hand'> & { hand: CardInstance[]; handCount: number; gifts: { definitionId: string; count: number }[] })[];
   deckCount: number; discardCount: number; traps: { panel: string; owner?: string; card?: CardInstance }[];
   battle?: Omit<Battle, 'choices'> & { choices: Record<string, string | null> };
   you: string;

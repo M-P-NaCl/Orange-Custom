@@ -2,6 +2,9 @@ import { z } from 'zod';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { CONTENT_VERSION, type Catalog, type ContentPack, type Definition, type Expr, type Statement, type Value } from './types';
 import { definitions, toCatalog } from './sample';
+import { findReserve } from '../engine/reserves';
+import { walkEffectNodes } from './effectNodes';
+import { blockIdAtPath, EffectLocationError, type EffectPath, valueAtPath } from './effectErrors';
 
 export const MAX_PACK_BYTES = 8 * 1024 * 1024;
 export const MAX_JSON_BYTES = 16 * 1024 * 1024;
@@ -12,28 +15,40 @@ const nodeId = z.string().max(100).optional();
 const stats = z.enum(['hp', 'maxHp', 'stars', 'wins', 'atk', 'def', 'eva', 'rec', 'level', 'position', 'handSize', 'move']);
 export const panelTypes = ['neutral', 'bonus', 'drop', 'draw', 'warp', 'encounter', 'home', 'boss', 'move', 'moveBonus', 'moveDrop', 'slide', 'ice', 'warpMove', 'warpNode', 'goo', 'heal', 'damage'] as const;
 export const fieldEvents = ['regeneration', 'charity', 'randomWarp', 'miracle', 'airRaid', 'battlefield', 'mineLayer', 'sprint', 'homeRoulette', 'freeze', 'goo', 'amplify', 'backtrack', 'bomber', 'confusion', 'mystery', 'treasure', 'spores'] as const;
-export const hookNames = ['onPlay', 'chapterStart', 'chapterEnd', 'turnStart', 'turnEnd', 'onDraw', 'onTake', 'onDiscard', 'beforeMove', 'afterMove', 'onLand', 'beforeBattle', 'afterBattle', 'onDamage', 'onKO', 'onRecover', 'onNorma', 'onCardPlayed', 'onTrap'] as const;
+export const hookNames = ['onPlay', 'chapterStart', 'chapterEnd', 'turnStart', 'turnEnd', 'onDraw', 'onTake', 'onDiscard', 'beforeMove', 'afterMove', 'onLand', 'beforeBattle', 'afterBattle', 'onDamage', 'onKO', 'onRecover', 'onNorma', 'onCardPlayed', 'onTrap', 'onEffectRoll'] as const;
+const durationUnit = z.enum(['turn', 'chapter', 'battle']);
 const safeVariable = z.string().min(1).max(80).refine(v => !['__proto__', 'prototype', 'constructor'].includes(v), '变量名称无效');
-const value: z.ZodType<Value> = z.lazy(() => z.union([number, z.string().max(300), z.boolean(), z.array(value).max(256)]));
+const infinite = z.object({ infinity: z.union([z.literal(1), z.literal(-1)]) }).strict();
+const combatAttribute = z.union([number, infinite]);
+const value: z.ZodType<Value> = z.lazy(() => z.union([
+  number, z.string().max(300), z.boolean(),
+  infinite,
+  z.array(value).max(256),
+]));
 const expression: z.ZodType<Expr> = z.lazy(() => z.discriminatedUnion('op', [
   z.object({ op: z.literal('literal'), value, id: nodeId }),
   z.object({ op: z.literal('variable'), name: safeVariable, id: nodeId }),
   z.object({ op: z.literal('memory'), name: safeVariable, id: nodeId }),
   z.object({ op: z.literal('read'), target: expression, stat: stats, id: nodeId }),
-  z.object({ op: z.literal('context'), key: z.enum(['self', 'target', 'eventPlayer', 'amount', 'chapter', 'players', 'opponents', 'panel', 'panels', 'hand', 'battleOpponent']), id: nodeId }),
+  z.object({ op: z.literal('context'), key: z.enum(['self', 'target', 'eventPlayer', 'amount', 'chapter', 'players', 'opponents', 'panel', 'panels', 'hand', 'battleOpponent', 'layers']), id: nodeId }),
   z.object({ op: z.literal('binary'), operator: z.enum(['+', '-', '*', '/', '%', '==', '!=', '<', '<=', '>', '>=', 'and', 'or']), left: expression, right: expression, id: nodeId }),
   z.object({ op: z.literal('not'), value: expression, id: nodeId }),
   z.object({ op: z.literal('random'), min: expression, max: expression, id: nodeId }),
+  z.object({ op: z.literal('rollDie'), target: expression, id: nodeId }),
+  z.object({ op: z.literal('reserveLayers'), target: expression, reserveId: id, id: nodeId }),
   z.object({ op: z.literal('list'), items: z.array(expression).max(256), id: nodeId }),
   z.object({ op: z.literal('length'), list: expression, id: nodeId }),
   z.object({ op: z.literal('at'), list: expression, index: expression, id: nodeId }),
 ]));
 const statements: z.ZodType<Statement[]> = z.lazy(() => z.array(statement).max(2048));
 const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', [
+  z.object({ op: z.literal('grantReserve'), target: expression, reserveId: id, duration: expression, layers: expression, id: nodeId }),
+  z.object({ op: z.literal('endReserve'), target: expression, reserveId: id, id: nodeId }),
+  z.object({ op: z.literal('consumeReserve'), target: expression, reserveId: id, mode: z.enum(['layers', 'duration']), amount: expression, id: nodeId }),
   z.object({ op: z.literal('set'), name: safeVariable, value: expression, id: nodeId }),
   z.object({ op: z.literal('remember'), name: safeVariable, value: expression, id: nodeId }),
-  z.object({ op: z.literal('activate'), duration: expression, unit: z.enum(['turn', 'chapter', 'battle']), id: nodeId }),
   z.object({ op: z.literal('revive'), target: expression, hp: expression, id: nodeId }),
+  z.object({ op: z.literal('knockOut'), target: expression, id: nodeId }),
   z.object({ op: z.literal('battle'), target: expression, id: nodeId }),
   z.object({ op: z.literal('transferCard'), target: expression, card: expression, id: nodeId }),
   z.object({ op: z.literal('change'), target: expression, stat: z.enum(['hp', 'stars', 'wins', 'maxHp']), amount: expression, id: nodeId }),
@@ -44,7 +59,6 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', 
   z.object({ op: z.literal('discard'), target: expression, count: expression, id: nodeId }),
   z.object({ op: z.literal('move'), target: expression, panel: expression, id: nodeId }),
   z.object({ op: z.literal('panel'), panel: expression, panelType: z.enum(panelTypes), id: nodeId }),
-  z.object({ op: z.literal('status'), target: expression, stat: z.enum(['atk', 'def', 'eva', 'rec', 'move', 'maxHp']), amount: expression, duration: expression, unit: z.enum(['turn', 'chapter', 'battle']), id: nodeId }),
   z.object({ op: z.literal('if'), condition: expression, then: statements, else: statements, id: nodeId }),
   z.object({ op: z.literal('repeat'), count: expression, body: statements, id: nodeId }),
   z.object({ op: z.literal('while'), condition: expression, body: statements, id: nodeId }),
@@ -66,10 +80,18 @@ function validImage(value: string) {
   }catch{return false;}
 }
 const image = z.string().max(100_000).refine(validImage, '仅允许不超过 512 × 512 的有效压缩 WebP 图片').optional();
-const base = { id, name, description: z.string().max(2000), author: z.string().max(80), revision: z.number().int().min(1).max(1_000_000), image, scripts: z.array(z.object({ event: z.enum(hookNames), body: statements })).max(32), workspace: z.record(z.unknown()).optional() };
+const passive = z.object({ atk: number.optional(), def: number.optional(), eva: number.optional(), rec: number.optional(), move: number.optional() }).strict().optional();
+const passiveTarget = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('self') }),
+  z.object({ kind: z.literal('all') }),
+  z.object({ kind: z.literal('seat'), seat: z.number().int().min(1).max(8) }),
+]).optional();
+const base = { id, name, passive, passiveTarget, description: z.string().max(2000), author: z.string().max(80), revision: z.number().int().min(1).max(1_000_000), image, scripts: z.array(z.object({ event: z.enum(hookNames), body: statements, turnScope: z.enum(['all', 'others', 'self']).optional(), id: nodeId })).max(32), workspace: z.record(z.unknown()).optional() };
+const reserveSchema = z.object({ ...base, kind: z.literal('reserve'), stacking: z.enum(['cross', 'stack']), unit: durationUnit });
 const definitionSchema = z.discriminatedUnion('kind', [
-  z.object({ ...base, kind: z.literal('card'), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean() }),
-  z.object({ ...base, kind: z.literal('character'), role: z.enum(['player', 'wild', 'boss']), hp: number.min(1), atk: number, def: number, eva: number, rec: number.min(1), hyperId: id.optional(), stars: number.min(0) }),
+  reserveSchema,
+  z.object({ ...base, kind: z.literal('card'), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), inlineReserves: z.array(reserveSchema).max(16).optional() }),
+  z.object({ ...base, kind: z.literal('character'), role: z.enum(['player', 'wild', 'boss']), hp: number.min(1), atk: combatAttribute, def: combatAttribute, eva: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0) }),
   z.object({ ...base, kind: z.literal('map'), panels: z.array(z.object({ id, x: z.number().finite().min(0).max(2000), y: z.number().finite().min(0).max(1600), type: z.enum(panelTypes), exits: z.array(id).min(1).max(8), label: z.string().max(40).optional(), warpGroup: z.number().int().min(0).max(3).optional(), multiplier: z.number().int().min(1).max(2).optional() })).min(4).max(256), spawns: z.record(z.array(id).min(4).max(8)), wildIds: z.array(id).min(1).max(16), bossId: id, events: z.array(z.enum(fieldEvents)).max(18), mineCardId: id.optional(), sporeCardIds: z.array(id).max(32).optional() }),
 ]);
 const packSchema = z.object({ format: z.literal('orange-forge'), version: z.literal(CONTENT_VERSION), name, definitions: z.array(definitionSchema).min(1).max(512) });
@@ -81,14 +103,59 @@ function checkDepth(input: unknown, depth = 0, count = { n: 0 }): void {
     checkDepth(child, depth + 1, count);
   }
 }
+const removedOps = new Set(['activate', 'status', 'effectRemaining', 'clearEffects']);
+const statementBodies = new Set(['body', 'then', 'else']);
+export function stripLegacyEffects(input: unknown): unknown {
+  if (!input || typeof input !== 'object') return input;
+  const definition = input as Record<string, unknown>;
+  let changed = false;
+  function containsRemoved(node: unknown): boolean {
+    if (!node || typeof node !== 'object') return false;
+    return Object.entries(node).some(([key, value]) => key === 'op' && typeof value === 'string' && removedOps.has(value)
+      || !statementBodies.has(key) && containsRemoved(value));
+  }
+  function cleanBody(body: unknown): unknown {
+    if (!Array.isArray(body)) return body;
+    return body.filter(node => {
+      if (!containsRemoved(node)) return true;
+      changed = true;
+      return false;
+    }).map(node => node && typeof node === 'object'
+      ? Object.fromEntries(Object.entries(node).map(([key, value]) => [key, statementBodies.has(key) ? cleanBody(value) : value])) : node);
+  }
+  const scripts = Array.isArray(definition.scripts) ? definition.scripts.map(script => script && typeof script === 'object' && 'body' in script
+    ? { ...script, body: cleanBody(script.body) } : script) : definition.scripts;
+  const inlineReserves = Array.isArray(definition.inlineReserves) ? definition.inlineReserves.map(stripLegacyEffects) : undefined;
+  if (inlineReserves?.some((reserve, index) => reserve !== (definition.inlineReserves as unknown[])[index])) changed = true;
+  if (!changed) return definition;
+  const { workspace: _discarded, ...clean } = definition;
+  return { ...clean, scripts, ...(inlineReserves ? { inlineReserves } : {}) };
+}
+
 export function validatePack(input: unknown): ContentPack {
   const json = JSON.stringify(input);
   if (new TextEncoder().encode(json).length > MAX_JSON_BYTES) throw new Error('内容包展开后不能超过 16 MiB');
   checkDepth(input);
-  const result = packSchema.safeParse(input);
-  if (!result.success) throw new Error(result.error.issues.slice(0, 3).map(i => `${i.path.join('.')}：${i.message}`).join('；'));
+  const packInput = input as { definitions?: unknown[] } | undefined;
+  const cleaned = Array.isArray(packInput?.definitions) ? { ...packInput, definitions: packInput.definitions.map(stripLegacyEffects) } : input;
+  const result = packSchema.safeParse(cleaned);
+  if (!result.success) {
+    const issues = result.error.issues.slice(0, 3);
+    const message = issues.map(issue => `${issue.path.join('.')}：${issue.message}`).join('；');
+    for (const issue of issues) {
+      if (issue.path[0] !== 'definitions') continue;
+      const ownerLength = issue.path[2] === 'inlineReserves' ? 4 : 2;
+      const path = issue.path.slice(ownerLength);
+      if (!['scripts', 'passive', 'passiveTarget'].includes(String(path[0]))) continue;
+      const owner = valueAtPath(cleaned, issue.path.slice(0, ownerLength));
+      const definitionId = valueAtPath(owner, ['id']);
+      if (typeof definitionId === 'string') throw new EffectLocationError(message, { definitionId, path, blockId: blockIdAtPath(owner, path) });
+    }
+    throw new Error(message);
+  }
   const pack = result.data as ContentPack;
-  if (new Set(pack.definitions.map(d => d.id)).size !== pack.definitions.length) throw new Error('内容 ID 不能重复');
+  const ids = pack.definitions.flatMap(d => [d.id, ...(d.kind === 'card' ? (d.inlineReserves ?? []).map(reserve => reserve.id) : [])]);
+  if (new Set(ids).size !== ids.length) throw new Error('内容 ID 不能重复');
   for (const definition of pack.definitions) if (definition.kind === 'map') validateMap(definition);
   return pack;
 }
@@ -120,12 +187,19 @@ export function validateReferences(catalog: Catalog): void {
     if (map.events.includes('mineLayer') && catalog.cards[map.mineCardId ?? '']?.cardType !== 'trap') throw new Error('地雷事件需要指定陷阱卡');
     if (map.events.includes('spores') && (!map.sporeCardIds?.length || map.sporeCardIds.some(id => !catalog.cards[id]))) throw new Error('孢子事件需要指定有效的自制卡片');
   }
-  const visit = (nodes: Statement[], owner: Definition) => { for (const node of nodes) {
-    if (node.op === 'giveCard' && !catalog.cards[node.cardId]) throw new Error(`${owner.name} 引用了不存在的卡片 ${node.cardId}`);
-    if (node.op === 'if') { visit(node.then, owner); visit(node.else, owner); }
-    if ('body' in node) visit(node.body, owner);
-  } };
-  for (const definition of definitions(catalog)) for (const script of definition.scripts) visit(script.body, definition);
+  const visit = (nodes: Statement[], owner: Definition, script: number) => walkEffectNodes(nodes, (node, relativePath) => {
+    const path: EffectPath = ['scripts', script, 'body', ...relativePath];
+    const fail = (message: string) => { throw new EffectLocationError(message, { definitionId: owner.id, blockId: node.id, path }); };
+    if (node.op === 'grantReserve' && !catalog.reserves?.[node.reserveId] && !(owner.kind === 'card' && owner.inlineReserves?.some(reserve => reserve.id === node.reserveId))) fail(`${owner.name} 引用了不存在的储备效果 ${node.reserveId}`);
+    if ((node.op === 'endReserve' || node.op === 'reserveLayers' || node.op === 'consumeReserve') && !findReserve(catalog, node.reserveId)) fail(`${owner.name} 引用了不存在的储备效果 ${node.reserveId}`);
+    if (node.op === 'giveCard' && !catalog.cards[node.cardId]) fail(`${owner.name} 引用了不存在的卡片 ${node.cardId}`);
+  });
+  for (const definition of definitions(catalog)) {
+    definition.scripts.forEach((script, index) => visit(script.body, definition, index));
+    if (definition.kind === 'card') for (const reserve of definition.inlineReserves ?? []) {
+      reserve.scripts.forEach((script, index) => visit(script.body, reserve, index));
+    }
+  }
 }
 export function mergePack(catalog: Catalog, pack: ContentPack): Catalog {
   const merged = toCatalog(validatePack({ ...pack, definitions: [...definitions(catalog).filter(d => !pack.definitions.some(n => n.id === d.id)), ...pack.definitions] }));

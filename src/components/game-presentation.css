@@ -1,0 +1,49 @@
+.board-area > .turn-label { position: relative; inset: auto; padding: 12px 12px 0; }
+.board-camera { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px; }
+.board-camera .button { padding: 5px 10px; min-height: 34px; }
+.board-svg.game-board { touch-action: none; cursor: grab; overflow: hidden; user-select: none; }
+.game-board:active { cursor: grabbing; }
+.board-pawn { pointer-events: none; transition: transform 300ms ease-out; }
+.pawn-portrait { clip-path: circle(50%); }
+.presentation-slot { display: grid; align-items: center; min-height: 42px; padding: 2px 12px; }
+.game-cue { display: flex; align-items: center; gap: 9px; font-size: 13px; color: #344c3b; animation: cue-in 220ms ease-out both; }
+.game-cue svg { flex-shrink: 0; }
+.game-cue span { overflow-wrap: anywhere; }
+.game-cue img { width: 28px; height: 34px; object-fit: cover; border-radius: 4px; }
+.cue-roll svg { animation: dice-tumble 270ms ease-out; }
+.cue-card { color: #76511d; }
+.cue-battle { color: #8c453b; }
+.game-cue.visual-attack { color: #9a4937; }
+.game-cue.visual-defend { color: #345f82; }
+.game-cue.visual-evade { color: #4d6842; }
+.visual-defend svg { animation: shield-impact 270ms ease-out; }
+.visual-evade svg { animation: dodge-slide 270ms ease-out; }
+.battle-units, .battle-participant { display: inline-flex; align-items: center; gap: 6px; }
+.battle-units { flex-wrap: wrap; }
+.battle-participant img { width: 36px; height: 42px; object-fit: cover; border-radius: 5px; }
+@keyframes cue-in { from { opacity: 0; transform: translateY(5px); } }
+@keyframes dice-tumble { from { transform: rotate(-95deg) scale(.65); } }
+@keyframes shield-impact { 35% { transform: scale(1.3); } }
+@keyframes dodge-slide { from { transform: translateX(-8px); } }
+@media (pointer: coarse) { .board-camera .button { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) {
+  .board-pawn { transition: none; }
+  .game-cue, .game-cue svg { animation: none; }
+}
+.character-card {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  width: min(250px, 100%);
+  min-height: 125px;
+  border: 1px solid #e0e5d6;
+  border-radius: 9px;
+  padding: 6px;
+  background: #fffdf8;
+  color: #49594a;
+  text-align: left;
+}
+.character-card > .card-art { border-radius: 5px; }
+.character-card-info { display: grid; align-content: start; gap: 7px; padding: 8px; overflow-wrap: anywhere; }
+.character-card-stats, .character-card-info p { font-size: 11px; margin: 0; }
+.character-card-button { display: block; margin: 10px 0 18px; padding: 0; }
+.live-card-preview .character-card { width: 250px; max-width: 100%; }

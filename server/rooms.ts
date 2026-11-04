@@ -2,9 +2,10 @@ import { randomBytes, createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { APP_VERSION, BUILD_ID, PROTOCOL_VERSION, RULE_VERSION, type Catalog, type ClientMessage, type ContentPack, type Definition, type GameState, type LobbySeat, type RoomView, type ServerMessage } from '../src/shared/types';
-import { canonical, mergePack, validatePack } from '../src/shared/content';
+import { canonical, mergePack, stripLegacyEffects, validatePack, validateReferences } from '../src/shared/content';
 import { defaultDeck, definitions, samplePack, toCatalog } from '../src/shared/sample';
 import { applyCommand, cpuCommand, createGame, getPlayerView, validateDeck } from '../src/engine/game';
+import { normalizeSavedResources, reconcileMaxHp, stat } from '../src/engine/helpers';
 
 interface Session { token: string; id: string; name: string; roomId?: string; admin: boolean; guest?: boolean; recentCommands: string[] }
 interface Room { id: string; name: string; hostId: string; seats: LobbySeat[]; mapId: string; catalog: Catalog; submissions: { id: string; name: string; author: string; pack: ContentPack }[]; game?: GameState; suspended?: boolean }
@@ -44,10 +45,27 @@ export class RoomManager {
             room.suspended = true; room.seats.forEach(s => s.connected = false);
             for (const catalog of [room.catalog, room.game?.catalog]) {
               if (!catalog) continue;
+              for (const group of [catalog.cards, catalog.characters, catalog.maps, catalog.reserves ?? {}]) {
+                for (const [id, definition] of Object.entries<Definition>(group)) {
+                  (group as Record<string, Definition>)[id] = stripLegacyEffects(definition) as Definition;
+                }
+              }
               for (const id of ['seed-rest', 'seed-trip', 'seed-hyper']) {
                 const card = catalog.cards[id];
                 if (card && legacySeedHashes.has(this.hash(card))) catalog.cards[id] = this.library.cards[id];
               }
+            }
+            if (room.game) {
+              delete (room.game as GameState & { activeEffects?: unknown }).activeEffects;
+              for (const unit of [...room.game.players, ...room.game.npcs]) {
+                const previousMax = Number(stat(room.game, unit.id, 'maxHp'));
+                unit.statuses = unit.statuses.filter(status => !/^s\d+$/.test(status.id));
+                reconcileMaxHp(room.game, unit, previousMax);
+                normalizeSavedResources(unit);
+              }
+            }
+            for (const submission of room.submissions) {
+              submission.pack.definitions = submission.pack.definitions.map(definition => stripLegacyEffects(definition) as Definition);
             }
             room.game?.players.forEach(p => { if (!p.cpu) p.disconnected = true; }); this.rooms.set(room.id, room);
           }
@@ -57,9 +75,19 @@ export class RoomManager {
     const libraryPath = join(directory, 'library.json');
     if (existsSync(libraryPath)) {
       try {
-        const saved = validatePack(JSON.parse(readFileSync(libraryPath, 'utf8')));
-        saved.definitions = saved.definitions.filter(definition => !legacySeedHashes.has(this.hash(definition)));
-        this.library = mergePack(this.library, saved);
+        const raw = JSON.parse(readFileSync(libraryPath, 'utf8'));
+        const saved = validatePack(raw);
+        if (raw.complete === true) {
+          const seedById = new Map(definitions(this.library).map(definition => [definition.id, definition]));
+          saved.definitions = saved.definitions.map(definition => legacySeedHashes.has(this.hash(definition))
+            ? seedById.get(definition.id) ?? definition : definition);
+          const restored = toCatalog(saved);
+          validateReferences(restored);
+          this.library = restored;
+        } else {
+          saved.definitions = saved.definitions.filter(definition => !legacySeedHashes.has(this.hash(definition)));
+          this.library = mergePack(this.library, saved);
+        }
       } catch (error) { console.error('内容库读取失败，原文件保留：', error); }
     }
   }
@@ -70,9 +98,25 @@ export class RoomManager {
     renameSync(`${path}.tmp`, path);
   }
   saveLibrary(pack: ContentPack) {
-    this.library = mergePack(this.library, validatePack(pack));
+    this.persistLibrary(mergePack(this.library, validatePack(pack)));
+  }
+  deleteLibrary(ids: string[]) {
+    const selected = new Set(ids);
+    const previous = definitions(this.library);
+    const remaining = previous.filter(definition => !selected.has(definition.id));
+    if (previous.length - remaining.length !== selected.size) throw new Error('部分作品已不存在，请刷新列表后重试');
+    const next = toCatalog({ format: 'orange-forge', version: 1, name: '我的工坊', definitions: remaining });
+    validateReferences(next);
+    if (!Object.keys(next.maps).length || !Object.values(next.characters).some(character => character.role === 'player') || defaultDeck(next).length !== 10) {
+      throw new Error('工坊需至少保留一张地图、一个玩家角色，以及能组成 10 张牌的普通卡片');
+    }
+    this.persistLibrary(next);
+  }
+  private persistLibrary(next: Catalog) {
     const path = join(this.directory, 'library.json');
-    writeFileSync(`${path}.tmp`, JSON.stringify({ format: 'orange-forge', version: 1, name: '我的工坊', definitions: definitions(this.library) })); renameSync(`${path}.tmp`, path);
+    writeFileSync(`${path}.tmp`, JSON.stringify({ format: 'orange-forge', version: 1, name: '我的工坊', complete: true, definitions: definitions(next) }));
+    renameSync(`${path}.tmp`, path);
+    this.library = next;
   }
   handle(connection: Connection, message: ClientMessage) {
     if (message.type === 'ping') { connection.send({ type: 'pong' }); return; }

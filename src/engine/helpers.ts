@@ -1,18 +1,70 @@
 import { integer, shuffle } from '../shared/random';
-import type { CardInstance, EffectContext, GameState, Hook, Npc, Player, Stat } from '../shared/types';
+import type { CardInstance, Definition, EffectContext, EffectNumber, GameState, Hook, Npc, PassiveStat, Player, Stat } from '../shared/types';
+import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
+import { findReserve } from './reserves';
 
 export interface HookEvent { hook: Hook; context: EffectContext }
 export const bounded = (n: number, min = 0, max = 1_000_000) => Math.max(min, Math.min(max, Math.trunc(n)));
+const ALLOW_INFINITE_HP_AND_STARS: boolean = false;
+function storeResource(result: number, label: '生命' | '星星'): EffectNumber {
+  if (result !== Infinity) return bounded(result);
+  if (!ALLOW_INFINITE_HP_AND_STARS) throw new Error(`${label}不能为正无穷`);
+  return storeNumber(result);
+}
+export function changeStars(target: Player | Npc, amount: number) {
+  target.stars = storeResource(addNumbers(asNumber(target.stars), amount), '星星');
+}
+export function normalizeSavedResources(target: Player | Npc) {
+  if (ALLOW_INFINITE_HP_AND_STARS) return;
+  if (isInfinite(target.hp)) target.hp = bounded(asNumber(target.hp));
+  if (isInfinite(target.stars)) target.stars = bounded(asNumber(target.stars));
+}
 export function uid(s: GameState, prefix = 'i') { return `${prefix}${s.nextId++}`; }
 export function player(s: GameState, id: string): Player { const p = s.players.find(p => p.id === id); if (!p) throw new Error(`找不到玩家 ${id}`); return p; }
 export function unit(s: GameState, id: string): Player | Npc { const p = s.players.find(p => p.id === id) ?? s.npcs.find(p => p.id === id); if (!p) throw new Error(`找不到单位 ${id}`); return p; }
 export function unitName(s: GameState, id: string) { const p = unit(s, id); return 'name' in p ? p.name : s.catalog.characters[p.characterId].name; }
-export function stat(s: GameState, id: string, key: Stat | 'move'): number | string {
+function passiveModifier(s: GameState, recipient: Player | Npc, key: PassiveStat) {
+  let total = 0;
+  function add(source: Definition | undefined, owner: string, layers = 1) {
+    const amount = source?.passive?.[key];
+    if (!source || !amount || s.disabled.includes(source.id)) return;
+    const target = source.passiveTarget;
+    const applies = !target || target.kind === 'self' ? owner === recipient.id
+      : 'seat' in recipient && (target.kind === 'all' || target.seat === recipient.seat + 1);
+    if (applies) total += amount * layers;
+  }
+
+  for (const owner of s.players) {
+    add(s.catalog.characters[owner.characterId], owner.id);
+    for (const item of owner.hand) {
+      const card = s.catalog.cards[item.definitionId];
+      if (card?.cardType === 'gift') add(card, owner.id);
+    }
+  }
+  for (const npc of s.npcs) {
+    if (npc.id === recipient.id || s.battle?.attacker === npc.id || s.battle?.defender === npc.id) {
+      add(s.catalog.characters[npc.characterId], npc.id);
+    }
+  }
+  for (const banner of s.banners) add(s.catalog.cards[banner.card.definitionId], banner.owner);
+  for (const effect of s.reserves ?? []) add(findReserve(s.catalog, effect.definitionId), effect.owner, effect.layers);
+  return total;
+}
+
+type CombatStat = 'atk' | 'def' | 'eva' | 'rec';
+export function stat(s: GameState, id: string, key: CombatStat): EffectNumber;
+export function stat(s: GameState, id: string, key: Stat): EffectNumber | string;
+export function stat(s: GameState, id: string, key: Stat): EffectNumber | string {
   const p = unit(s, id); const c = s.catalog.characters[p.characterId];
-  const modifier = p.statuses.filter(v => v.stat === key && !s.disabled.includes(v.sourceId)).reduce((n, v) => n + v.amount, 0);
+  let modifier = p.statuses.filter(v => v.stat === key && !s.disabled.includes(v.sourceId)).reduce((n, v) => n + v.amount, 0);
+  if (key === 'atk' || key === 'def' || key === 'eva' || key === 'rec' || key === 'move') {
+    modifier += passiveModifier(s, p, key);
+  }
   if (key === 'maxHp') return bounded(c.hp + modifier, 1);
-  if (['atk', 'def', 'eva'].includes(key)) return bounded(c[key as 'atk'] + modifier, -1_000_000, 9);
-  if (key === 'rec') return bounded(c.rec + modifier, 1);
+  if (key === 'atk' || key === 'def' || key === 'eva' || key === 'rec') {
+    const value = addNumbers(asNumber(c[key]), modifier);
+    return Number.isFinite(value) ? (key === 'rec' ? bounded(value, 1) : bounded(value, -1_000_000, 9)) : storeNumber(value);
+  }
   if (key === 'move') return modifier;
   if (key === 'handSize') return 'hand' in p ? p.hand.length : 0;
   if (key === 'position') return 'position' in p ? p.position : '';
@@ -24,7 +76,7 @@ export function log(s: GameState, text: string, kind: import('../shared/types').
   s.events.push({ seq: s.nextId++, chapter: s.chapter, text, kind, ...extra });
   if (s.events.length > 300) s.events.splice(0, s.events.length - 300);
 }
-export function context(s: GameState, id: string, target = id, amount = 0): EffectContext {
+export function context(s: GameState, id: string, target = id, amount: EffectNumber = 0): EffectContext {
   return { self: id, target, eventPlayer: id, amount, panel: s.players.find(p => p.id === id)?.position ?? '' };
 }
 export function discardCard(s: GameState, card: CardInstance) {
@@ -45,14 +97,16 @@ export function drawCards(s: GameState, id: string, count: number, mode: 'draw' 
 }
 export function roll(s: GameState, id: string, kind: 'atk' | 'def' | 'eva' | 'move' | 'none', dice = 1) {
   const raw = Array.from({ length: dice }, () => integer(s, 1, 6)).reduce((a, b) => a + b, 0);
-  const modifier = kind === 'none' ? 0 : Number(stat(s, id, kind));
-  return { raw, result: bounded(raw + modifier, 1), modifier };
+  const modifier = kind === 'none' ? 0 : kind === 'move' ? Number(stat(s, id, kind)) : asNumber(stat(s, id, kind));
+  const value = raw + modifier;
+  return { raw, result: value === Infinity ? value : bounded(value, 1), modifier };
 }
 export function healHp(s: GameState, id: string, amount: number) {
   const target = unit(s, id);
-  if (target.hp <= 0) return;
-  const missing = Math.max(0, Number(stat(s, id, 'maxHp')) - target.hp);
-  target.hp += bounded(amount, 0, missing);
+  const hp = asNumber(target.hp);
+  if (hp <= 0 || hp === Infinity) return;
+  const missing = Math.max(0, Number(stat(s, id, 'maxHp')) - hp);
+  target.hp = hp + bounded(amount, 0, missing);
 }
 
 export function changeHp(s: GameState, id: string, amount: number, source: string, hooks: HookEvent[]) {
@@ -60,33 +114,39 @@ export function changeHp(s: GameState, id: string, amount: number, source: strin
 }
 
 export function damageHp(s: GameState, id: string, amount: number, source: string, hooks: HookEvent[], combat = false) {
-  adjustHp(s, id, -bounded(amount), source, hooks, true, combat);
+  adjustHp(s, id, amount === Infinity ? -Infinity : -bounded(amount), source, hooks, true, combat);
 }
 
 function adjustHp(s: GameState, id: string, amount: number, source: string, hooks: HookEvent[], damage: boolean, combat: boolean) {
   const p = unit(s, id);
-  if (p.hp <= 0) return;
-  const before = p.hp;
-  p.hp = bounded(p.hp + amount);
-  if (damage && p.hp < before) hooks.push({ hook: 'onDamage', context: context(s, id, source, before - p.hp) });
-  if (p.hp > 0) return;
+  const before = asNumber(p.hp);
+  if (before <= 0) return;
+  const result = addNumbers(before, amount);
+  p.hp = storeResource(result, '生命');
+  const after = asNumber(p.hp);
+  if (damage && after < before) hooks.push({ hook: 'onDamage', context: context(s, id, source, storeNumber(before - after)) });
+  if (after > 0) return;
   log(s, `${unitName(s, id)} 倒地`, 'battle');
-  if ('ko' in p) { p.ko = true; p.recovery = Number(stat(s, id, 'rec')); }
+  if ('ko' in p) { p.ko = true; p.recovery = stat(s, id, 'rec'); }
   if (combat && source !== id) {
-    const winner = unit(s, source); const stolen = 'ko' in p ? Math.floor(p.stars / 2) : p.stars;
-    p.stars -= stolen; winner.stars = bounded(winner.stars + stolen);
+    const winner = unit(s, source);
+    const stars = asNumber(p.stars);
+    const stolen = 'ko' in p ? Math.floor(stars / 2) : stars;
+    changeStars(p, -stolen);
+    changeStars(winner, stolen);
     const wins = 'ko' in p ? 2 : p.boss ? 3 : s.battle?.bonusWin ? 2 : 1;
     if ('wins' in winner) winner.wins = bounded(winner.wins + wins);
-    log(s, `${unitName(s, source)} 获得 ${stolen} 颗星星与${wins} 胜利数`, 'battle');
+    log(s, `${unitName(s, source)} 获得 ${displayValue(storeNumber(stolen))} 颗星星与${wins} 胜利数`, 'battle');
   }
   if (!('ko' in p) && p.boss) { s.bossActive = false; s.bossDefeated = true; log(s, 'Boss 已被击败，遭遇格恢复正常'); }
   hooks.push({ hook: 'onKO', context: context(s, id, source) });
 }
 export function reconcileMaxHp(s: GameState, target: Player | Npc, previousMax: number) {
   const currentMax = Number(stat(s, target.id, 'maxHp'));
-  if (currentMax < previousMax) {
+  const hp = asNumber(target.hp);
+  if (currentMax < previousMax && hp !== Infinity) {
     // Keep any HP already gained beyond the old maximum.
-    target.hp = Math.min(target.hp, currentMax + Math.max(0, target.hp - previousMax));
+    target.hp = Math.min(hp, currentMax + Math.max(0, hp - previousMax));
   }
 }
 
@@ -103,7 +163,10 @@ export function removeDisabled(s: GameState, sourceId: string) {
   }
   s.traps = s.traps.filter(t => t.card.definitionId !== sourceId);
   s.banners = s.banners.filter(t => t.card.definitionId !== sourceId);
-  s.activeEffects = s.activeEffects.filter(e => e.sourceId !== sourceId);
+  if (s.reserves) {
+    const removed = new Set([sourceId, ...(s.catalog.cards[sourceId]?.inlineReserves ?? []).map(reserve => reserve.id)]);
+    s.reserves = s.reserves.filter(effect => !removed.has(effect.definitionId));
+  }
 }
 export function expire(s: GameState, scope: 'turn' | 'chapter' | 'battle', id?: string) {
   for (const p of [...s.players, ...s.npcs]) {
@@ -111,5 +174,12 @@ export function expire(s: GameState, scope: 'turn' | 'chapter' | 'battle', id?: 
     p.statuses = p.statuses.filter(v => v.unit !== scope || (scope === 'turn' && p.id !== id) || --v.remaining > 0);
     reconcileMaxHp(s, p, previousMax);
   }
-  s.activeEffects = s.activeEffects.filter(v => v.unit !== scope || (scope === 'turn' && v.owner !== id) || --v.remaining > 0);
+  if (scope !== 'battle') expireReserves(s, scope, id);
+}
+
+export function expireReserves(s: GameState, scope: 'turn' | 'chapter' | 'battle', id?: string) {
+  if (s.reserves) s.reserves = s.reserves.filter(effect => {
+    const definition = findReserve(s.catalog, effect.definitionId);
+    return definition && (effect.remaining === 'permanent' || definition.unit !== scope || (scope === 'turn' && effect.owner !== id && !s.npcs.some(npc => npc.id === effect.owner)) || --effect.remaining > 0);
+  });
 }

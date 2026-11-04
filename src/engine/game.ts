@@ -1,13 +1,23 @@
-import { RULE_VERSION, type Activation, type Catalog, type GameState, type Hook, type PlayerCommand, type PlayerSetup, type PlayerView, type Task } from '../shared/types';
+import { RULE_VERSION, type Activation, type EffectNumber, type Catalog, type GameState, type Hook, type PlayerCommand, type PlayerSetup, type PlayerView, type Task } from '../shared/types';
+import { addNumbers, asNumber, displayValue, storeNumber } from '../shared/effectValues';
 import { defaultDeck } from '../shared/sample';
 import { validateReferences } from '../shared/content';
 import { integer, shuffle } from '../shared/random';
 import { executeEffect } from './effects';
 import { chapterEvents } from './fields';
-import { bounded, context, damageHp, discardCard, drawCards, expire, healHp, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
+import { bounded, changeStars, context, damageHp, discardCard, drawCards, expire, expireReserves, healHp, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
 
 export const STAR_GOALS = [10, 30, 70, 120, 200];
 export const WIN_GOALS = [0, 2, 5, 9, 14];
+export function recoveryTarget(recovery: EffectNumber) {
+  return Math.max(1, Math.min(6, asNumber(recovery)));
+}
+function signedAttribute(value: EffectNumber) {
+  return (asNumber(value) >= 0 ? '+' : '') + displayValue(value);
+}
+function combatDamage(attack: number, response: number, defending: boolean) {
+  return defending ? Math.max(1, addNumbers(attack, -response)) : response > attack ? 0 : attack;
+}
 export function validateDeck(catalog: Catalog, deck: string[], complete = true) {
   if (deck.length > 10 || (complete && deck.length !== 10)) throw new Error('每位玩家需要携带恰好 10 张普通卡片');
   const counts = new Map<string, number>();
@@ -31,7 +41,7 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
   for (const setup of seats) { validateDeck(catalog, setup.deck); if (catalog.characters[setup.characterId]?.role !== 'player') throw new Error('需要可用的玩家角色'); }
   const s: GameState = {
     id: gameId, rules: RULE_VERSION, catalog: structuredClone(catalog), mapId, rng: seed >>> 0, chapter: 1, turn: 0,
-    players: [], deck: [], discard: [], traps: [], banners: [], npcs: [], disabled: [], activeEffects: [], memory: {}, events: [], nextId: 1, revision: 0,
+    players: [], deck: [], discard: [], traps: [], banners: [], npcs: [], disabled: [], memory: {}, events: [], nextId: 1, revision: 0,
     tasks: [], movement: 0, movementSteps: 0, chainSteps: 0, panelOverrides: {}, chapterOverrides: {}, activeFieldEvents: [], bombs: [], pickups: [], bossActive: false, bossDefeated: false, bossScheduled: false, ended: false,
   };
   seats.forEach((setup, seat) => {
@@ -49,7 +59,7 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
   return advance(s);
 }
 function prepend(s: GameState, ...tasks: Task[]) { s.tasks.unshift(...tasks); }
-function hookTask(hook: Hook, id: string, target?: string, amount = 0): Task { return { type: 'hook', hook, player: id, target, amount }; }
+function hookTask(hook: Hook, id: string, target?: string, amount: EffectNumber = 0): Task { return { type: 'hook', hook, player: id, target, hookAmount: amount }; }
 function queueHooks(s: GameState, hooks: HookEvent[]) { prepend(s, ...hooks.map(h => hookTask(h.hook, h.context.eventPlayer, h.context.target, h.context.amount))); }
 function choose(s: GameState, actor: string, kind: NonNullable<GameState['pending']>['kind'], label: string, options: { value: string; label: string }[]) {
   s.pending = { id: uid(s, 'q'), actor, kind, label, options };
@@ -64,7 +74,7 @@ function usableCards(s: GameState, id: string, battle = false) {
   const p = player(s, id);
   return p.hand.filter(item => {
     const c = s.catalog.cards[item.definitionId];
-    return c && !s.disabled.includes(c.id) && p.level >= c.level && p.stars >= c.cost && (battle ? c.cardType === 'battle' : c.cardType !== 'battle');
+    return c && !s.disabled.includes(c.id) && p.level >= c.level && asNumber(p.stars) >= c.cost && (battle ? c.cardType === 'battle' : c.cardType !== 'battle');
   });
 }
 function activation(s: GameState, id: string, cardUid: string): Activation {
@@ -82,9 +92,9 @@ function finishBattle(s: GameState) {
   const b = s.battle; if (!b) return;
   expire(s, 'battle');
   if (b.resumeMovement !== undefined) s.movement = b.resumeMovement;
-  for (const n of s.npcs) if (n.hp <= 0 && !n.boss) { const c = s.catalog.characters[n.characterId]; n.defeats++; n.hp = c.hp; n.stars = bounded(c.stars * (n.defeats + 1)); n.statuses = []; }
+  for (const n of s.npcs) if (asNumber(n.hp) <= 0 && !n.boss) { const c = s.catalog.characters[n.characterId]; n.defeats++; n.hp = c.hp; n.stars = bounded(c.stars * (n.defeats + 1)); n.statuses = []; }
   delete s.battle;
-  prepend(s, hookTask('afterBattle', b.attacker, b.defender));
+  prepend(s, hookTask('afterBattle', b.attacker, b.defender), { type: 'expireBattleReserves' });
 }
 function chapterStart(s: GameState) {
   const hooks = chapterEvents(s);
@@ -99,20 +109,21 @@ export function advance(initial: GameState): GameState {
     const current = s.players[s.turn]; const id = task.player ?? current.id;
     switch (task.type) {
       case 'hook': {
-        const result = executeEffect(s, { sourceId: '__hook', hook: task.hook!, context: context(s, id, task.target ?? id, task.amount) }); s = result.state; break;
+        const result = executeEffect(s, { sourceId: '__hook', hook: task.hook!, context: context(s, id, task.target ?? id, task.hookAmount ?? task.amount) }); s = result.state; break;
       }
       case 'effect': {
         const act: Activation = { sourceId: task.sourceId!, hook: task.hook ?? 'onPlay', context: context(s, id, task.target ?? id), cardUid: task.cardUid };
         s = executeEffect(s, act).state; break;
       }
       case 'beginBattle': startBattle(s, id, task.target!); break;
+      case 'expireBattleReserves': expireReserves(s, 'battle'); break;
       case 'chapterStart': chapterStart(s); break;
       case 'turnStart': {
         current.usedCard = false; current.turns++; s.movement = 0; s.movementSteps = 0; s.chainSteps=0;
         log(s, `轮到 ${current.name}`, 'info', { player: current.id });
         prepend(s, hookTask('turnStart', current.id), { type: current.ko ? 'recover' : 'standby' }); break;
       }
-      case 'recover': choose(s, current.id, 'recover', '掷骰尝试恢复', [{ value: 'roll', label: `恢复掷骰 · 目标 ${Math.min(6, current.recovery)}+` }]); break;
+      case 'recover': choose(s, current.id, 'recover', '掷骰尝试恢复', [{ value: 'roll', label: `恢复掷骰 · 目标 ${recoveryTarget(current.recovery)}+` }]); break;
       case 'standby': {
         if (current.ko) { prepend(s, { type: 'endTurn' }); break; }
         choose(s, current.id, 'standby', current.usedCard ? '掷骰移动' : '出卡或掷骰移动', [{ value: 'move', label: '掷骰前进' }, ...(!current.usedCard ? usableCards(s, current.id).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name })) : [])]); break;
@@ -153,7 +164,7 @@ export function advance(initial: GameState): GameState {
         if (type === 'goo') s.movement = Math.max(0, s.movement - 1);
         const opponents = s.players.filter(p => p.id !== current.id && !p.ko && p.position === current.position);
         prepend(s, { type: 'homeCheck', amount: (task.amount ?? 0) + 1 });
-        if (opponents.length) choose(s, current.id, 'challenge', '选择是否发起战斗', [{ value: 'pass', label: '继续前进' }, ...opponents.map(p => ({ value: p.id, label: `挑战 ${p.name} · HP ${p.hp}` }))]);
+        if (opponents.length) choose(s, current.id, 'challenge', '选择是否发起战斗', [{ value: 'pass', label: '继续前进' }, ...opponents.map(p => ({ value: p.id, label: `挑战 ${p.name} · HP ${displayValue(p.hp)}` }))]);
         break;
       }
       case 'homeCheck': {
@@ -170,7 +181,7 @@ export function advance(initial: GameState): GameState {
         s.traps = s.traps.filter(t => t.panel !== current.position);
         const hooks:HookEvent[]=[];
         for(const pickup of s.pickups.filter(p=>p.panel===current.position)) {
-          if(pickup.kind==='stars')current.stars=bounded(current.stars+s.chapter);
+          if(pickup.kind==='stars')changeStars(current, s.chapter);
           else {const hypers=Object.values(s.catalog.cards).filter(c=>c.hyper&&!s.disabled.includes(c.id));const cardId=pickup.cardId??hypers[integer(s,0,hypers.length-1)]?.id;if(cardId&&!s.disabled.includes(cardId)){current.hand.push({uid:uid(s,'pickup'),definitionId:cardId,generated:true});hooks.push({hook:'onTake',context:context(s,current.id)});}}
           log(s,`${current.name} 拾取了${pickup.kind==='spore'?'孢子':'宝藏'}`,'card');
         }
@@ -186,7 +197,7 @@ export function advance(initial: GameState): GameState {
         const miracle = s.activeFieldEvents.includes('miracle') || s.catalog.maps[s.mapId].panels.find(p=>p.id===current.position)?.multiplier===2;
         if (type === 'bonus' || type === 'drop') {
           const value = roll(s, current.id, 'none', miracle ? 2 : 1).result * current.level;
-          current.stars = bounded(current.stars + (type === 'bonus' ? value : -value));
+          changeStars(current, type === 'bonus' ? value : -value);
           log(s, `${current.name} ${type === 'bonus' ? '获得' : '失去'} ${value} 颗星星`, 'roll');
         }
         if (type === 'draw') { drawCards(s, current.id, miracle ? 2 : 1, 'draw', hooks); log(s, `${current.name} 抽取了卡片`, 'card'); }
@@ -195,7 +206,7 @@ export function advance(initial: GameState): GameState {
         if (type === 'home') {
           healHp(s, current.id, 1);
           const goal = current.norma === 'stars' ? STAR_GOALS[current.level - 1] : WIN_GOALS[current.level - 1];
-          if ((current.norma === 'stars' ? current.stars : current.wins) >= goal) {
+          if ((current.norma === 'stars' ? asNumber(current.stars) : current.wins) >= goal) {
             if (current.level === 5) { s.winner = current.id; s.ended = true; log(s, `${current.name} 获胜`, 'norma'); break; }
             current.level++; log(s, `${current.name} 完成 Norma，升至等级 ${current.level}`, 'norma');
             if (current.level >= 4 && !s.bossActive && !s.bossDefeated) s.bossScheduled = true;
@@ -208,12 +219,12 @@ export function advance(initial: GameState): GameState {
           if (type === 'warpMove') { s.tasks=s.tasks.filter(t=>t.type!=='endTurn'); prepend(s, { type: 'rollMove' }); }
         }
         if (['move', 'moveBonus', 'moveDrop'].includes(type)) {
-          if (type !== 'move') { const n = roll(s, current.id, 'none').result * current.level; current.stars = bounded(current.stars + (type === 'moveBonus' ? n : -n)); }
+          if (type !== 'move') { const n = roll(s, current.id, 'none').result * current.level; changeStars(current, type === 'moveBonus' ? n : -n); }
           s.tasks=s.tasks.filter(t=>t.type!=='endTurn'); prepend(s, { type: 'rollMove' });
         }
         if (type === 'encounter' || type === 'boss') {
           const n = type === 'boss' ? s.npcs.find(n => n.boss)! : s.npcs.filter(n => !n.boss)[integer(s, 0, s.npcs.filter(n => !n.boss).length - 1)];
-          if (n.hp > 0) { startBattle(s, current.id, n.id); if (!n.boss && miracle) s.battle!.bonusWin = true; }
+          if (asNumber(n.hp) > 0) { startBattle(s, current.id, n.id); if (!n.boss && miracle) s.battle!.bonusWin = true; }
         }
         queueHooks(s, hooks); break;
       }
@@ -240,11 +251,12 @@ export function advance(initial: GameState): GameState {
       }
       case 'attack': {
         const b = s.battle; if (!b) break;
-        if (unit(s, b.attacker).hp <= 0 || unit(s, b.defender).hp <= 0 || b.strike >= 2) { finishBattle(s); break; }
+        if (asNumber(unit(s, b.attacker).hp) <= 0 || asNumber(unit(s, b.defender).hp) <= 0 || b.strike >= 2) { finishBattle(s); break; }
         b.currentAttacker = b.strike === 0 ? b.attacker : b.defender; b.currentDefender = b.strike === 0 ? b.defender : b.attacker;
-        const r = roll(s, b.currentAttacker, 'atk'); b.attackRoll = r.result;
-        log(s, `${unitName(s, b.currentAttacker)} 的攻击掷骰：${r.raw}${r.modifier ? ` (${r.modifier >= 0 ? '+' : ''}${r.modifier})` : ''} = ${r.result}`, 'roll');
-        choose(s, b.currentDefender, 'defense', `攻击值 ${r.result}，选择防御或闪避`, [{ value: 'def', label: `防御 ${Number(stat(s, b.currentDefender, 'def')) >= 0 ? '+' : ''}${stat(s, b.currentDefender, 'def')} · 至少受 1 伤害` }, { value: 'eva', label: `闪避 ${Number(stat(s, b.currentDefender, 'eva')) >= 0 ? '+' : ''}${stat(s, b.currentDefender, 'eva')} · 必须大于攻击值` }]); break;
+        const r = roll(s, b.currentAttacker, 'atk'); b.attackRoll = storeNumber(r.result);
+        const attack = displayValue(b.attackRoll);
+        log(s, `${unitName(s, b.currentAttacker)} 的${b.strike ? '反击' : '攻击'}掷骰：${r.raw}${r.modifier ? ` (${signedAttribute(storeNumber(r.modifier))})` : ''} = ${attack}`, 'roll', { visual: 'attack' });
+        choose(s, b.currentDefender, 'defense', `攻击值 ${attack}，选择防御或闪避`, [{ value: 'def', label: `防御 ${signedAttribute(stat(s, b.currentDefender, 'def'))} · 至少受 1 伤害` }, { value: 'eva', label: `闪避 ${signedAttribute(stat(s, b.currentDefender, 'eva'))} · 必须大于攻击值` }]); break;
       }
       case 'endTurn': {
         if (s.battle) finishBattle(s);
@@ -290,9 +302,9 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
     }
     case 'recover': {
       if (!p) break;
-      const r = roll(s, p.id, 'none'); log(s, `${p.name} 恢复掷骰 ${r.raw}，目标 ${Math.min(6, p.recovery)}`, 'roll');
-      if (r.raw >= p.recovery || r.raw === 6) { p.ko = false; p.hp = Number(stat(s, p.id, 'maxHp')); log(s, `${p.name} 复活`); prepend(s, hookTask('onRecover', p.id), { type: 'endTurn' }); }
-      else { p.recovery = Math.max(1, p.recovery - 1); prepend(s, { type: 'endTurn' }); }
+      const r = roll(s, p.id, 'none'); log(s, `${p.name} 恢复掷骰 ${r.raw}，目标 ${recoveryTarget(p.recovery)}`, 'roll');
+      if (r.raw >= recoveryTarget(p.recovery)) { p.ko = false; p.hp = Number(stat(s, p.id, 'maxHp')); log(s, `${p.name} 复活`); prepend(s, hookTask('onRecover', p.id), { type: 'endTurn' }); }
+      else { p.recovery = storeNumber(Math.max(1, asNumber(p.recovery) - 1)); prepend(s, { type: 'endTurn' }); }
       break;
     }
     case 'path': if (p) { p.position = value; s.movement--; s.movementSteps++; } break;
@@ -304,9 +316,9 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
     case 'battleCard': if (s.battle) s.battle.choices[actor] = value === 'skip' ? null : value; break;
     case 'defense': {
       const b = s.battle; if (!b) throw new Error('战斗状态丢失');
-      const r = roll(s, actor, value as 'def' | 'eva'); const attack = b.attackRoll!;
-      const damage = value === 'def' ? Math.max(1, attack - r.result) : r.result > attack ? 0 : attack;
-      log(s, `${unitName(s, actor)} ${value === 'def' ? '防御' : '闪避'}掷骰 ${r.result}，受到 ${damage} 点伤害`, 'battle');
+      const r = roll(s, actor, value as 'def' | 'eva'); const attack = asNumber(b.attackRoll!);
+      const damage = combatDamage(attack, r.result, value === 'def');
+      log(s, `${unitName(s, actor)} ${value === 'def' ? '防御' : '闪避'}掷骰 ${displayValue(storeNumber(r.result))}，受到 ${displayValue(storeNumber(damage))} 点伤害`, 'battle', { visual: value === 'def' ? 'defend' : 'evade' });
       const hooks: HookEvent[] = []; damageHp(s, actor, damage, b.currentAttacker!, hooks, true); b.strike++;
       prepend(s, { type: 'attack' }); queueHooks(s, hooks); break;
     }
@@ -314,13 +326,24 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
   return advance(s);
 }
 export function getPlayerView(s: GameState, viewer: string): PlayerView {
-  const { rng: _rng, deck, discard, tasks: _tasks, effect: _effect, nextId: _nextId, memory: _memory, chainSteps: _chainSteps, traps, players, battle, ...publicState } = structuredClone(s);
+  const { rng: _rng, deck, discard, tasks: _tasks, effect: _effect, nextId: _nextId, memory: _memory, chainSteps: _chainSteps, traps, players, battle, reserves, ...publicState } = structuredClone(s);
   if (publicState.pending && publicState.pending.actor !== viewer) publicState.pending.options = [];
   const confused = s.activeFieldEvents.includes('confusion');
   if (confused && publicState.pending?.actor === viewer) publicState.pending.options = publicState.pending.options.map(o => players.find(p=>p.id===viewer)?.hand.some(c=>c.uid===o.value) ? {...o,label:'未知卡片'} : o);
   return {
     ...publicState, you: viewer, deckCount: deck.length, discardCount: discard.length,
-    players: players.map(p => ({ ...p, handCount: p.hand.length, hand: p.id === viewer ? p.hand.map(c=>confused?{uid:c.uid,definitionId:'__hidden'}:c) : [] })),
+    reserves: reserves?.map(({ memory: _private, ...effect }) => effect),
+    players: players.map(p => {
+      const gifts = new Map<string, number>();
+      for (const card of p.hand) {
+        if (s.catalog.cards[card.definitionId]?.cardType === 'gift') gifts.set(card.definitionId, (gifts.get(card.definitionId) ?? 0) + 1);
+      }
+      return {
+        ...p, handCount: p.hand.length,
+        hand: p.id === viewer ? p.hand.map(card => confused ? { uid: card.uid, definitionId: '__hidden' } : card) : [],
+        gifts: [...gifts].map(([definitionId, count]) => ({ definitionId, count })),
+      };
+    }),
     traps: traps.map(t => t.owner === viewer ? { panel: t.panel, owner: t.owner, card: t.card } : { panel: t.panel }),
     battle: battle ? { ...battle, choices: Object.fromEntries(Object.entries(battle.choices).filter(([id]) => battle.revealed || id === viewer)) } : undefined,
   };
@@ -328,7 +351,10 @@ export function getPlayerView(s: GameState, viewer: string): PlayerView {
 
 function expectedDamage(attack: number, defense: number, evade: number) {
   let d = 0, e = 0;
-  for (let r = 1; r <= 6; r++) { d += Math.max(1, attack - Math.max(1, r + defense)); e += Math.max(1, r + evade) > attack ? 0 : attack; }
+  for (let r = 1; r <= 6; r++) {
+    d += combatDamage(attack, Math.max(1, r + defense), true);
+    e += combatDamage(attack, Math.max(1, r + evade), false);
+  }
   return { def: d / 6, eva: e / 6 };
 }
 export function cpuCommand(s: GameState): PlayerCommand | undefined {
@@ -339,21 +365,21 @@ export function cpuCommand(s: GameState): PlayerCommand | undefined {
   const view = getPlayerView(s, choice.actor); const me = view.players.find(p => p.id === choice.actor);
   let value = choice.options[0]?.value;
   if (!value) return;
-  if (choice.kind === 'defense' && view.battle?.attackRoll) {
-    const damage = expectedDamage(view.battle.attackRoll, Number(stat(s, choice.actor, 'def')), Number(stat(s, choice.actor, 'eva')));
+  if (choice.kind === 'defense' && view.battle?.attackRoll !== undefined) {
+    const damage = expectedDamage(asNumber(view.battle.attackRoll), asNumber(stat(s, choice.actor, 'def')), asNumber(stat(s, choice.actor, 'eva')));
     value = damage.eva < damage.def ? 'eva' : 'def';
   }
   if (choice.kind === 'home') value = 'stop';
   if (choice.kind === 'challenge' && me) {
     const target = view.players.find(p => p.id === choice.options[1]?.value);
-    value = target && me.hp >= target.hp + 1 ? target.id : 'pass';
+    value = target && asNumber(me.hp) >= asNumber(target.hp) + 1 ? target.id : 'pass';
   }
-  if (choice.kind === 'norma' && me) value = me.wins / WIN_GOALS[me.level - 1] > me.stars / STAR_GOALS[me.level - 1] ? 'wins' : 'stars';
+  if (choice.kind === 'norma' && me) value = me.wins / WIN_GOALS[me.level - 1] > asNumber(me.stars) / STAR_GOALS[me.level - 1] ? 'wins' : 'stars';
   if ((choice.kind === 'standby' || choice.kind === 'battleCard') && me) {
     const candidates = choice.options.filter(o => o.value !== 'move' && o.value !== 'skip');
     const candidate = candidates.find(o => {
       const c = view.catalog.cards[me.hand.find(c => c.uid === o.value)?.definitionId ?? ''];
-      return c && c.cost <= Math.max(5, me.stars / 4) && (!c.scripts.some(s => s.body.length > 0 && s.body.every(node => node.op === 'heal' && node.target.op === 'context' && node.target.key === 'self')) || me.hp < Number(stat(s, me.id, 'maxHp')) || choice.kind === 'battleCard');
+      return c && c.cost <= Math.max(5, asNumber(me.stars) / 4) && (!c.scripts.some(s => s.body.length > 0 && s.body.every(node => node.op === 'heal' && node.target.op === 'context' && node.target.key === 'self')) || asNumber(me.hp) < Number(stat(s, me.id, 'maxHp')) || choice.kind === 'battleCard');
     });
     value = candidate?.value ?? (choice.kind === 'standby' ? 'move' : 'skip');
   }

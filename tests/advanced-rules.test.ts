@@ -1,15 +1,242 @@
 import { describe, expect, it } from 'vitest';
-import { createGame, applyCommand, advance, getPlayerView } from '../src/engine/game';
+import { asNumber } from '../src/shared/effectValues';
+import { createGame, applyCommand, advance, getPlayerView, recoveryTarget } from '../src/engine/game';
 import { executeEffect } from '../src/engine/effects';
-import { damageHp, context, stat } from '../src/engine/helpers';
+import { damageHp, context, expire, stat } from '../src/engine/helpers';
 import { chapterEvents } from '../src/engine/fields';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
-import type { GameState, Statement } from '../src/shared/types';
+import type { Expr, GameState, ReserveDefinition, Statement, Value } from '../src/shared/types';
+import { definitions } from '../src/shared/sample';
+import { validatePack, validateReferences } from '../src/shared/content';
 
 function game(){const c=toCatalog(samplePack());return createGame(c,'seed-orbit',Array.from({length:4},(_,i)=>({id:`u${i}`,name:`旅人${i}`,characterId:'seed-wanderer',deck:defaultDeck(c)})),99);}
 function choose(s:GameState,value:string){return applyCommand(s,s.pending!.actor,{id:'test',choiceId:s.pending!.id,value});}
 function withScript(s:GameState,body:Statement[]){s.catalog.cards['custom']={...s.catalog.cards['seed-pocket'],id:'custom',scripts:[{event:'onPlay',body}]};return{sourceId:'custom',hook:'onPlay' as const,context:context(s,'u0')};}
 describe('modern mechanics and creative content',()=>{
+  it('consumes matching reserves oldest first and skips permanent time and absent effects', () => {
+    const s = game();
+    s.reserves = [
+      { id: 'permanent', definitionId: 'reserve', owner: 'u1', layers: 1, remaining: 'permanent' },
+      { id: 'early', definitionId: 'reserve', owner: 'u1', layers: 2, remaining: 2 },
+      { id: 'later', definitionId: 'reserve', owner: 'u1', layers: 3, remaining: 5 },
+      { id: 'other', definitionId: 'reserve', owner: 'u2', layers: 4, remaining: 6 },
+    ];
+    const consume = (mode: 'layers' | 'duration', amount: number): Statement => ({
+      op: 'consumeReserve', target: literal('u1'), reserveId: 'reserve', mode, amount: literal(amount),
+    });
+    const act = withScript(s, [
+      { ...consume('layers', 1), target: self, amount: { op: 'variable', name: '未赋值' } } as Statement,
+      consume('duration', 3), consume('layers', 2),
+    ]);
+    const result = executeEffect(s, act);
+    expect(result.trace.error).toBeUndefined();
+    expect(result.state.reserves).toEqual([
+      { id: 'later', definitionId: 'reserve', owner: 'u1', layers: 2, remaining: 4 },
+      { id: 'other', definitionId: 'reserve', owner: 'u2', layers: 4, remaining: 6 },
+    ]);
+  });
+  it('publishes held gifts and counts without revealing the rest of another hand', () => {
+    const s = game();
+    s.catalog.cards.gift = { ...s.catalog.cards['seed-rest'], id: 'gift', cardType: 'gift' };
+    s.players[1].hand = [
+      { uid: 'gift-one', definitionId: 'gift' }, { uid: 'gift-two', definitionId: 'gift' },
+      { uid: 'private', definitionId: 'seed-rest' },
+    ];
+    expect(getPlayerView(s, 'u0').players[1]).toMatchObject({ hand: [], handCount: 3, gifts: [{ definitionId: 'gift', count: 2 }] });
+    s.activeFieldEvents = ['confusion'];
+    expect(getPlayerView(s, 'u0').players[1]).toMatchObject({ hand: [], gifts: [{ definitionId: 'gift', count: 2 }] });
+    const ownView = getPlayerView(s, 'u1').players[1];
+    expect(ownView.gifts).toEqual([{ definitionId: 'gift', count: 2 }]);
+    expect(ownView.hand.map(card => card.definitionId)).toEqual(['__hidden', '__hidden', '__hidden']);
+  });
+  it('stores infinity as a distinct value and keeps permanent reserves until ended', () => {
+    const s = game();
+    const positive = { op: 'literal', value: { infinity: 1 } } as const;
+    const negative = { op: 'literal', value: { infinity: -1 } } as const;
+    const act = withScript(s, [
+      { op: 'remember', name: '无穷', value: positive },
+      { op: 'remember', name: '同值', value: { op: 'binary', operator: '==', left: positive, right: positive } },
+      { op: 'remember', name: '有序', value: { op: 'binary', operator: '<', left: negative, right: literal(-999999) } },
+      { op: 'remember', name: '反号', value: { op: 'binary', operator: '*', left: positive, right: literal(-2) } },
+      { op: 'remember', name: '归零', value: { op: 'binary', operator: '*', left: negative, right: literal(0) } },
+      { op: 'grantReserve', target: self, reserveId: 'permanent-test', duration: positive, layers: literal(1) },
+    ]);
+    s.catalog.reserves = {
+      'permanent-test': { id: 'permanent-test', kind: 'reserve', author: '', revision: 1, name: '永久', description: '', unit: 'turn', stacking: 'stack', scripts: [] },
+    };
+    const applied = executeEffect(s, act);
+    expect(applied.trace.error).toBeUndefined();
+    const restored: GameState = JSON.parse(JSON.stringify(applied.state));
+    expect(restored.memory['custom:u0']).toEqual({ 无穷: { infinity: 1 }, 同值: true, 有序: true, 反号: { infinity: -1 }, 归零: 0 });
+    for (let count = 0; count < 3; count++) expire(restored, 'turn', 'u0');
+    expect(restored.reserves?.[0]?.remaining).toBe('permanent');
+    const finiteGrant = withScript(restored, [{ op: 'grantReserve', target: self, reserveId: 'permanent-test', duration: literal(2), layers: literal(2) }]);
+    const refreshed = executeEffect(restored, finiteGrant).state;
+    expect(refreshed.reserves?.[0]).toMatchObject({ remaining: 2, layers: 3 });
+    expire(refreshed, 'turn', 'u0');
+    expire(refreshed, 'turn', 'u0');
+    expect(refreshed.reserves).toEqual([]);
+    const end = withScript(restored, [{ op: 'endReserve', target: self, reserveId: 'permanent-test' }]);
+    expect(executeEffect(restored, end).state.reserves).toEqual([]);
+  });
+  it('applies the custom rules for infinite addition, subtraction, division and remainder', () => {
+    const s = game();
+    const pos = { infinity: 1 } as const;
+    const neg = { infinity: -1 } as const;
+    const cases: [Extract<Expr, { op: 'binary' }>['operator'], Value, Value, Value][] = [
+      ['+', pos, neg, neg], ['+', neg, pos, neg], ['-', pos, pos, neg], ['-', neg, neg, neg],
+      ['-', 2, neg, pos], ['-', pos, 2, pos], ['*', neg, neg, pos], ['/', pos, -2, neg],
+      ['/', neg, -2, pos], ['/', pos, pos, 0], ['/', neg, neg, 0], ['/', 7, neg, 0],
+      ['%', pos, 2, 0], ['%', neg, -3, 0], ['%', -7, pos, -7], ['%', pos, neg, 0],
+    ];
+    const act = withScript(s, cases.map(([operator, left, right], index) => ({
+      op: 'remember', name: String(index), value: { op: 'binary', operator, left: { op: 'literal', value: left }, right: { op: 'literal', value: right } },
+    })));
+    expect(Object.values(executeEffect(s, act).state.memory['custom:u0'])).toEqual(cases.map(row => row[3]));
+  });
+  it.each(['hp', 'stars'] as const)('rejects positive infinite %s and floors negative infinity to zero', stat => {
+    const s = game();
+    const positive = withScript(s, [
+      { op: 'remember', name: '临时', value: literal(1) },
+      { op: 'change', target: self, stat, amount: { op: 'literal', value: { infinity: 1 } } },
+    ]);
+    const rejected = executeEffect(s, positive);
+    expect(rejected.trace.error).toContain('不能为正无穷');
+    expect(rejected.state.players[0][stat]).toBe(s.players[0][stat]);
+    expect(rejected.state.memory['custom:u0']).toBeUndefined();
+    const negative = withScript(s, [{ op: 'change', target: self, stat, amount: { op: 'literal', value: { infinity: -1 } } }]);
+    const applied = executeEffect(s, negative);
+    expect(applied.trace.error).toBeUndefined();
+    expect(applied.state.players[0][stat]).toBe(0);
+    if (stat === 'hp') expect(applied.state.players[0].ko).toBe(true);
+  });
+  it('preserves infinite attributes and resolves equal infinite attack and defense or evade', () => {
+    for (const response of ['def', 'eva'] as const) {
+      const s = game();
+      const character = s.catalog.characters['seed-wanderer'];
+      Object.assign(character, { atk: { infinity: 1 }, def: { infinity: 1 }, eva: { infinity: 1 }, rec: { infinity: -1 } });
+      expect(stat(s, 'u0', 'rec')).toEqual({ infinity: -1 });
+      expect(recoveryTarget(stat(s, 'u0', 'rec'))).toBe(1);
+      expect(recoveryTarget({ infinity: 1 })).toBe(6);
+      validatePack({ ...samplePack(), definitions: definitions(s.catalog) });
+      s.battle = { attacker: 'u0', defender: 'u1', choices: {}, revealed: true, strike: 1 };
+      s.pending = undefined;
+      s.tasks = [{ type: 'attack' }];
+      const attacking = advance(s);
+      expect(JSON.parse(JSON.stringify(attacking.battle)).attackRoll).toEqual({ infinity: 1 });
+      const resolved = choose(attacking, response);
+      expect(resolved.players[0].hp).toBe(response === 'def' ? 4 : 0);
+    }
+  });
+  it('applies passive character, gift and placed banner modifiers without running an event', () => {
+    const s = game();
+    s.catalog.characters['seed-wanderer'].passive = { atk: 1 };
+    const source = s.catalog.cards['seed-rest'];
+    s.catalog.cards.gift = { ...source, id: 'gift', cardType: 'gift', passive: { atk: 2 } };
+    s.catalog.cards.banner = { ...source, id: 'banner', cardType: 'banner', passive: { atk: 3 } };
+    s.players[0].hand.push({ uid: 'gift', definitionId: 'gift' });
+    s.banners.push({ owner: 'u0', panel: s.players[0].home, hidden: false, card: { uid: 'banner', definitionId: 'banner' } });
+    expect(stat(s, 'u0', 'atk')).toBe(6);
+    expect(stat(s, 'u1', 'atk')).toBe(1);
+    s.banners = [];
+    s.players[0].hand = [];
+    expect(stat(s, 'u0', 'atk')).toBe(1);
+  });
+  it('targets all players or a specific seat from another player’s passive sources', () => {
+    const s = game();
+    const character = s.catalog.characters['seed-wanderer'];
+    s.catalog.characters.aura = { ...character, id: 'aura', passive: { atk: 1 }, passiveTarget: { kind: 'all' } };
+    s.players[0].characterId = 'aura';
+    s.catalog.cards.gift = { ...s.catalog.cards['seed-rest'], id: 'gift', cardType: 'gift', passive: { atk: 2 }, passiveTarget: { kind: 'seat', seat: 2 } };
+    s.players[0].hand.push({ uid: 'gift', definitionId: 'gift' });
+    expect(s.players.map(player => stat(s, player.id, 'atk'))).toEqual([1, 3, 1, 1]);
+    s.catalog.cards.gift.passiveTarget = { kind: 'seat', seat: 8 };
+    expect(s.players.map(player => stat(s, player.id, 'atk'))).toEqual([1, 1, 1, 1]);
+    s.catalog.reserves = {
+      'reserve-aura': { id: 'reserve-aura', name: '修正', kind: 'reserve', author: '', revision: 1, description: '', scripts: [], stacking: 'stack', unit: 'turn', passive: { atk: 1 }, passiveTarget: { kind: 'all' } },
+    };
+    s.reserves = [{ id: 'r1', definitionId: 'reserve-aura', owner: 'u2', remaining: 1, layers: 2 }];
+    expect(s.players.map(player => stat(s, player.id, 'atk'))).toEqual([3, 3, 3, 3]);
+    expire(s, 'turn', 'u2');
+    expect(s.players.map(player => stat(s, player.id, 'atk'))).toEqual([1, 1, 1, 1]);
+  });
+  it('keeps cross reserves separate and refreshes and adds stacks on repeated grants', () => {
+    const s = game();
+    const cross: ReserveDefinition = {
+      id: 'cross', kind: 'reserve', author: '', revision: 1, name: '交叉', description: '', unit: 'turn', stacking: 'cross', passive: { move: 1 },
+      scripts: [{ event: 'turnStart', turnScope: 'self', body: [
+        { op: 'remember', name: '层', value: { op: 'context', key: 'layers' } },
+        { op: 'change', target: self, stat: 'stars', amount: { op: 'context', key: 'layers' } },
+      ] }],
+    };
+    const stack: ReserveDefinition = { ...cross, id: 'stack', name: '堆叠', stacking: 'stack' };
+    s.catalog.reserves = { stack };
+    const grant = (reserveId: string, duration: number, layers: number): Statement => ({ op: 'grantReserve', target: self, reserveId, duration: literal(duration), layers: literal(layers) });
+    const act = withScript(s, [
+      grant('cross', 1, 1), grant('cross', 3, 2), grant('stack', 4, 2), grant('stack', 2, 3),
+      { op: 'remember', name: '交叉总层数', value: { op: 'reserveLayers', target: self, reserveId: 'cross' } },
+      { op: 'remember', name: '堆叠总层数', value: { op: 'reserveLayers', target: self, reserveId: 'stack' } },
+      { op: 'remember', name: '其他玩家层数', value: { op: 'reserveLayers', target: literal('u1'), reserveId: 'cross' } },
+    ]);
+    s.catalog.cards.custom.inlineReserves = [cross];
+    validatePack({ ...samplePack(), definitions: definitions(s.catalog) });
+    validateReferences(s.catalog);
+    const granted = executeEffect(s, act).state;
+    expect(granted.memory['custom:u0']).toMatchObject({ 交叉总层数: 3, 堆叠总层数: 5, 其他玩家层数: 0 });
+    expect(granted.reserves?.map(effect => [effect.definitionId, effect.remaining, effect.layers])).toEqual([['cross', 1, 1], ['cross', 3, 2], ['stack', 2, 5]]);
+    expect(stat(granted, 'u0', 'move')).toBe(8);
+    const response = executeEffect(granted, { sourceId: '__hook', hook: 'turnStart', context: context(granted, 'u0') }).state;
+    expect(response.players[0].stars).toBe(asNumber(s.players[0].stars) + 8);
+    expect(response.reserves?.map(effect => effect.memory?.层)).toEqual([1, 2, 5]);
+    expect(getPlayerView(response, 'u1').reserves?.every(effect => !Object.hasOwn(effect, 'memory'))).toBe(true);
+    expire(response, 'turn', 'u1');
+    expect(stat(response, 'u0', 'move')).toBe(8);
+    expire(response, 'turn', 'u0');
+    expect(stat(response, 'u0', 'move')).toBe(7);
+    expire(response, 'turn', 'u0');
+    expect(stat(response, 'u0', 'move')).toBe(2);
+  });
+  it('commits a deterministic effect die and sends the same result to its listeners', () => {
+    const s = game();
+    const act = withScript(s, [
+      { op: 'set', name: '点数', value: { op: 'rollDie', target: self } },
+      { op: 'change', target: self, stat: 'stars', amount: { op: 'variable', name: '点数' } },
+      { op: 'set', name: '随机数', value: { op: 'random', min: literal(1), max: literal(6) } },
+    ]);
+    s.catalog.characters['seed-wanderer'].scripts = [{
+      event: 'onEffectRoll', body: [{ op: 'remember', name: '接收点数', value: { op: 'context', key: 'amount' } }],
+    }];
+    const result = executeEffect(s, act).state;
+    const rolls = result.events.filter(event => event.die !== undefined);
+    expect(rolls).toHaveLength(1);
+    const die = rolls[0].die!;
+    expect(die).toBeGreaterThanOrEqual(1);
+    expect(die).toBeLessThanOrEqual(6);
+    expect(result.players[0].stars).toBe(asNumber(s.players[0].stars) + die);
+    expect(result.memory['seed-wanderer:u1'].接收点数).toBe(die);
+    expect(executeEffect(s, act).state).toEqual(result);
+  });
+  it('knocks a unit out without damage or a second KO on repeat', () => {
+    const s = game();
+    const act = withScript(s, [{ op: 'knockOut', target: literal('u1') }, { op: 'knockOut', target: literal('u1') }]);
+    s.catalog.maps[s.mapId].scripts = [
+      { event: 'onKO', body: [{ op: 'change', target: self, stat: 'stars', amount: literal(1) }] },
+      { event: 'onDamage', body: [{ op: 'change', target: self, stat: 'stars', amount: literal(100) }] },
+    ];
+    const result = executeEffect(s, act).state;
+    expect(result.players[1]).toMatchObject({ hp: 0, ko: true, stars: asNumber(s.players[1].stars) + 1 });
+    expect(result.players[0].wins).toBe(0);
+  });
+  it('filters own and other turns', () => {
+    const s = game();
+    s.catalog.characters['seed-wanderer'].scripts = [
+      { event: 'turnStart', turnScope: 'self', body: [{ op: 'change', target: self, stat: 'stars', amount: literal(5) }] },
+      { event: 'turnStart', turnScope: 'others', body: [{ op: 'change', target: self, stat: 'stars', amount: literal(2) }] },
+    ];
+    const turn = executeEffect(s, { sourceId: '__hook', hook: 'turnStart', context: context(s, 'u0') }).state;
+    expect(turn.players[0].stars).toBe(asNumber(s.players[0].stars) + 5);
+    expect(turn.players[1].stars).toBe(asNumber(s.players[1].stars) + 2);
+  });
   it('uses strict evade comparison and minimum defend damage',()=>{
     for(const mode of ['def','eva']){
       let s=game();s.battle={attacker:'u0',defender:'u1',choices:{},revealed:true,strike:1,currentAttacker:'u0',currentDefender:'u1',attackRoll:1};s.tasks=[];s.pending={id:'defense',actor:'u1',kind:'defense',label:'选择',options:[{value:mode,label:mode}]};

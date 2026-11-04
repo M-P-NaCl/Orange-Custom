@@ -1,16 +1,21 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { Blockly, scriptsToWorkspace } from '../workshop/blocks';
-import { effectText } from '../shared/effectText';
-import { CARD_LABELS, PANEL_LABELS } from '../shared/labels';
-import type { CardType, Definition, MapDefinition, Panel, PanelType, Script } from '../shared/types';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Blockly, definitionToWorkspace, scriptsToWorkspace } from '../workshop/blocks';
+import { effectTextParts } from '../shared/effectText';
+import { CARD_LABELS, DURATION_LABELS, PANEL_LABELS, passiveTargetLabel, STAT_LABELS } from '../shared/labels';
+import type { CardType, Catalog, CharacterDefinition, Definition, MapDefinition, Panel, PanelType, ReserveDefinition, Script } from '../shared/types';
+import { findReserve } from '../engine/reserves';
+import { authoredReserveLinks, type ReserveTextPart } from '../shared/reserveLinks';
+import { CharacterCard } from './CharacterCard';
 
-export interface Inspection { title: string; description: string; facts?: string; scripts: Script[]; scriptLabel?: string; cardType?: CardType }
+export interface Inspection { title: string; description: string; facts?: string; scripts: Script[]; scriptLabel?: string; cardType?: CardType; character?: CharacterDefinition; definition?: Definition }
 
 export function inspectDefinition(definition: Definition): Inspection {
   let facts: string | undefined;
   if (definition.kind === 'card') facts = `${CARD_LABELS[definition.cardType]} · 等级 ${definition.level} · 费用 ${definition.cost} 星 · 携带上限 ${definition.maxCopies}`;
-  if (definition.kind === 'character') facts = `HP ${definition.hp} · ATK ${definition.atk} · DEF ${definition.def} · EVA ${definition.eva} · REC ${definition.rec}`;
-  return { title: definition.name, description: definition.description, facts, scripts: definition.scripts, cardType: definition.kind === 'card' ? definition.cardType : undefined };
+  if (definition.kind === 'reserve') facts = `${definition.stacking === 'cross' ? '交叉型' : '堆叠型'} · 按${DURATION_LABELS[definition.unit]}计时`;
+  const passive = Object.entries(definition.passive ?? {}).filter(([, value]) => value !== 0);
+  if (passive.length) facts = [facts, `${definition.kind === 'reserve' ? '每层常驻' : '常驻'} · 对象 ${passiveTargetLabel(definition.passiveTarget)} · ${passive.map(([key, value]) => `${STAT_LABELS[key]} ${value >= 0 ? '+' : ''}${value}`).join(' · ')}`].filter(Boolean).join(' · ');
+  return { title: definition.name, description: definition.description, facts, scripts: definition.scripts, cardType: definition.kind === 'card' ? definition.cardType : undefined, character: definition.kind === 'character' ? definition : undefined, definition };
 }
 
 const panelRules: Record<PanelType, string> = {
@@ -36,25 +41,58 @@ export function inspectPanel(map: MapDefinition, panel: Panel, type: PanelType, 
   };
 }
 
-export function ContentDetails({ item, close }: { item: Inspection; close: () => void }) {
+export function ContentDetails({ item, catalog, close }: { item: Inspection; catalog?: Catalog; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
   const [showBlocks, setShowBlocks] = useState(false);
+  const [history, setHistory] = useState<ReserveDefinition[]>([]);
+  const reserve = history.at(-1);
+  const current = reserve ? inspectDefinition(reserve) : item;
+  const rootDefinition = item.definition;
+  const resolve = useCallback((id: string) => (
+    rootDefinition?.kind === 'card' ? rootDefinition.inlineReserves?.find(effect => effect.id === id) : undefined
+  ) ?? (catalog ? findReserve(catalog, id) : undefined), [catalog, rootDefinition]);
+  const openReserve = useCallback((effect: ReserveDefinition) => {
+    setHistory(previous => previous.at(-1)?.id === effect.id ? previous : [...previous, effect]);
+    setShowBlocks(false);
+  }, []);
+  const authorParts = authoredReserveLinks(current.description || '无。');
+  const generatedParts = effectTextParts(current.scripts, current.cardType);
+  const references = new Set<string>();
+  if (current.definition?.kind === 'card') for (const effect of current.definition.inlineReserves ?? []) references.add(effect.id);
+  for (const part of [...authorParts, ...generatedParts]) if (typeof part !== 'string') references.add(part.reserveId);
+  const related = [...references].map(resolve).filter((effect): effect is ReserveDefinition => !!effect && effect.id !== reserve?.id);
+  function renderParts(parts: ReserveTextPart[], useReserveName = false) {
+    return parts.map((part, index) => {
+      if (typeof part === 'string') return part;
+      const effect = resolve(part.reserveId);
+      if (!effect) return part.label;
+      return <a key={index} className="reserve-link" href={`#reserve-${effect.id}`} onClick={event => { event.preventDefault(); openReserve(effect); }}>
+        {useReserveName ? effect.name : part.label}
+      </a>;
+    });
+  }
   useEffect(() => { dialog.current?.showModal(); }, []);
+  useEffect(() => { dialog.current?.scrollTo(0, 0); }, [reserve]);
   return <dialog className="content-details" ref={dialog} aria-labelledby={heading} onClose={close}>
-    <header><h2 id={heading}>{item.title}</h2><button className="button secondary" onClick={close}>关闭明细</button></header>
-    {item.facts && <p>{item.facts}</p>}
-    <h3>作者说明</h3><p className="description-text">{item.description || '无。'}</p>
-    <h3>{item.scriptLabel ?? '积木生成的效果文本'}</h3>
-    <pre className="generated-effect">{effectText(item.scripts, item.cardType)}</pre>
-    {item.scripts.length > 0 && <>
+    <header><h2 id={heading}>{current.title}</h2><button className="button secondary" onClick={close}>关闭明细</button></header>
+    {reserve && <button className="button secondary" onClick={() => { setHistory(previous => previous.slice(0, -1)); setShowBlocks(false); }}>返回上一项</button>}
+    {current.facts && <p>{current.facts}</p>}
+    {current.character ? <CharacterCard character={current.character} /> : <><h3>作者说明</h3><p className="description-text">{renderParts(authorParts)}</p></>}
+    <h3>{current.scriptLabel ?? '积木生成的效果文本'}</h3>
+    <pre className="generated-effect">{renderParts(generatedParts, true)}</pre>
+    {related.length > 0 && <section aria-label="相关储备效果"><h3>相关储备效果</h3><ul>{related.map(effect =>
+      <li key={effect.id}><a className="reserve-link" href={`#reserve-${effect.id}`} onClick={event => { event.preventDefault(); openReserve(effect); }}>{effect.name}</a></li>)}</ul></section>}
+    {(current.scripts.length > 0 || current.definition?.passive) && <>
       <button className="button secondary" aria-expanded={showBlocks} onClick={() => setShowBlocks(!showBlocks)}>{showBlocks ? '收起效果积木' : '查看效果积木'}</button>
-      {showBlocks && <ReadOnlyBlocks scripts={item.scripts} />}
+      {showBlocks && <ReadOnlyBlocks scripts={current.scripts} definition={current.definition} resolve={resolve} openReserve={openReserve} />}
     </>}
   </dialog>;
 }
 
-function ReadOnlyBlocks({ scripts }: { scripts: Script[] }) {
+function ReadOnlyBlocks({ scripts, definition, resolve, openReserve }: {
+  scripts: Script[]; definition?: Definition; resolve: (id: string) => ReserveDefinition | undefined; openReserve: (effect: ReserveDefinition) => void;
+}) {
   const element = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!element.current) return;
@@ -62,10 +100,25 @@ function ReadOnlyBlocks({ scripts }: { scripts: Script[] }) {
       readOnly: true, media: '/blockly-media/', renderer: 'zelos', sounds: false,
       move: { scrollbars: true, drag: true, wheel: true }, zoom: { controls: true, wheel: true, startScale: .8 },
     });
-    Blockly.serialization.workspaces.load(scriptsToWorkspace(scripts), workspace);
+    Blockly.serialization.workspaces.load(definition ? definitionToWorkspace(definition) : scriptsToWorkspace(scripts), workspace);
+    for (const block of workspace.getAllBlocks(false)) {
+      if (!['f_grant_reserve', 'f_end_reserve', 'f_reserve_layers', 'f_consume_reserve'].includes(block.type)) continue;
+      const reserve = resolve(String(block.getFieldValue('RESERVE')));
+      if (!reserve) continue;
+      block.setFieldValue(reserve.name, 'RESERVE');
+      const root = block.getSvgRoot();
+      root.classList.add('reserve-block-link');
+      root.setAttribute('role', 'link');
+      root.setAttribute('tabindex', '0');
+      root.setAttribute('aria-label', `查看储备效果 ${reserve.name}`);
+      root.addEventListener('click', event => { event.stopPropagation(); openReserve(reserve); });
+      root.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); openReserve(reserve); }
+      });
+    }
     const observer = new ResizeObserver(() => Blockly.svgResize(workspace));
     observer.observe(element.current);
     return () => { observer.disconnect(); workspace.dispose(); };
-  }, [scripts]);
+  }, [scripts, definition, resolve, openReserve]);
   return <div ref={element} className="readonly-blocks" aria-label="只读效果积木" />;
 }

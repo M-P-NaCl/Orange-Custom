@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { RoomManager, type Connection } from './rooms';
 import { APP_VERSION, BUILD_ID, PROTOCOL_VERSION, RULE_VERSION, type ClientMessage } from '../src/shared/types';
 import { definitions } from '../src/shared/sample';
+import { EffectLocationError } from '../src/shared/effectErrors';
 
 const text = z.string().max(160);
 const incoming = z.discriminatedUnion('type', [
@@ -124,6 +125,11 @@ const local = createServer(async (req, res) => {
       if (url.pathname === '/api/config' && req.method === 'GET') { json(res, 200, { hostKey: manager.hostKey, networkListening, localPort, roomPort, build: BUILD_ID, protocol: PROTOCOL_VERSION, rules: RULE_VERSION }); return; }
       if (url.pathname === '/api/library' && req.method === 'GET') { json(res, 200, { format: 'orange-forge', version: 1, name: '我的工坊', definitions: definitions(manager.library) }); return; }
       if (url.pathname === '/api/library' && req.method === 'POST') { manager.saveLibrary(await body(req) as import('../src/shared/types').ContentPack); json(res, 200, { ok: true }); return; }
+      if (url.pathname === '/api/library' && req.method === 'DELETE') {
+        const { ids } = z.object({ ids: z.array(z.string().min(1).max(80)).min(1).max(512) }).parse(await body(req));
+        manager.deleteLibrary(ids);
+        json(res, 200, { ok: true }); return;
+      }
       if (url.pathname === '/api/quit' && req.method === 'POST') { json(res, 200, { ok: true }); setTimeout(() => { shutdown(); process.exit(0); }, 100); return; }
       if (url.pathname === '/api/host' && req.method === 'POST') {
         if (!networkListening) await new Promise<void>((resolve, reject) => { network.once('error', reject); network.listen(roomPort, '0.0.0.0', () => { network.removeListener('error', reject); networkListening = true; resolve(); }); });
@@ -133,7 +139,12 @@ const local = createServer(async (req, res) => {
     }
     if (vite) { vite.middlewares(req, res, () => json(res, 404, { error: '页面不存在' })); return; }
     serveClient(req, res, url.pathname === '/' ? '/index.html' : url.pathname);
-  } catch (error) { json(res, 400, { error: error instanceof Error ? error.message : '请求失败' }); }
+  } catch (error) {
+    json(res, 400, {
+      error: error instanceof Error ? error.message : '请求失败',
+      ...(error instanceof EffectLocationError ? { location: error.location } : {}),
+    });
+  }
 });
 attach(local);
 local.listen(localPort, '127.0.0.1', () => console.log(`Orange Custom\n本机网页：http://127.0.0.1:${localPort}\n创建房间后，联机端口：${roomPort}\n数据目录：${dataDir}`));

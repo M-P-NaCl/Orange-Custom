@@ -1,0 +1,76 @@
+import { useEffect, useRef, useState } from 'react';
+import type { PointerEvent } from 'react';
+
+type Point = { x: number; y: number };
+type Camera = Point & { zoom: number };
+
+export function useBoardCamera(width: number, height: number, turn?: string, target?: Point) {
+  const svg = useRef<SVGSVGElement>(null);
+  const center = { x: width / 2, y: height / 2 };
+  const [camera, setCamera] = useState<Camera>({ ...center, zoom: 1 });
+  const points = useRef(new Map<number, Point>());
+  const dragged = useRef(false);
+  const focus = useRef(target);
+  focus.current = target;
+
+  useEffect(() => {
+    const point = focus.current;
+    if (turn && point) setCamera(previous => ({ ...point, zoom: Math.max(previous.zoom, 1.55) }));
+  }, [turn]);
+
+  function scale(factor: number, anchor?: Point) {
+    setCamera(previous => {
+      const zoom = Math.max(1, Math.min(8, previous.zoom * factor));
+      const ratio = previous.zoom / zoom;
+      return anchor ? { zoom, x: anchor.x + (previous.x - anchor.x) * ratio, y: anchor.y + (previous.y - anchor.y) * ratio } : { ...previous, zoom };
+    });
+  }
+
+  useEffect(() => {
+    const node = svg.current;
+    if (!turn || !node) return;
+    const wheel = (event: WheelEvent) => {
+      const matrix = node.getScreenCTM();
+      if (!matrix) return;
+      event.preventDefault();
+      scale(event.deltaY < 0 ? 1.15 : 1 / 1.15, new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()));
+    };
+    node.addEventListener('wheel', wheel, { passive: false });
+    return () => node.removeEventListener('wheel', wheel);
+  }, [turn]);
+
+  function pointerDown(event: PointerEvent<SVGSVGElement>) {
+    if (!turn || event.button !== 0) return;
+    if (!points.current.size) dragged.current = false;
+    points.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  }
+
+  function pointerMove(event: PointerEvent<SVGSVGElement>) {
+    const previous = points.current.get(event.pointerId);
+    const matrix = svg.current?.getScreenCTM();
+    if (!previous || !matrix) return;
+    const dx = event.clientX - previous.x;
+    const dy = event.clientY - previous.y;
+    const other = [...points.current].find(([id]) => id !== event.pointerId)?.[1];
+    if (!other && !dragged.current && Math.hypot(dx, dy) < 9) return;
+    dragged.current = true;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    points.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (other) {
+      const distance = Math.hypot(previous.x - other.x, previous.y - other.y);
+      if (distance > 0) scale(Math.hypot(event.clientX - other.x, event.clientY - other.y) / distance,
+        new DOMPoint((previous.x + other.x) / 2, (previous.y + other.y) / 2).matrixTransform(matrix.inverse()));
+    }
+    setCamera(value => ({ ...value, x: value.x - dx / matrix.a / (other ? 2 : 1), y: value.y - dy / matrix.d / (other ? 2 : 1) }));
+  }
+
+  const w = width / camera.zoom;
+  const h = height / camera.zoom;
+  return {
+    svg, scale, dragged, pointerDown, pointerMove,
+    pointerEnd: (event: PointerEvent<SVGSVGElement>) => points.current.delete(event.pointerId),
+    reset: () => setCamera({ ...center, zoom: 1 }),
+    recenter: () => { if (target) setCamera(previous => ({ ...target, zoom: Math.max(1.55, previous.zoom) })); },
+    viewBox: turn ? `${camera.x - w / 2} ${camera.y - h / 2} ${w} ${h}` : `0 0 ${width} ${height}`,
+  };
+}

@@ -10,6 +10,21 @@ function client(m:RoomManager,name:string,admin=false,token?:string,guest=false)
 function roomId(messages:ServerMessage[]){return messages.filter(m=>m.type==='room').at(-1)!.room.id;}
 function create(m:RoomManager){const h=client(m,'房主',true);m.handle(h.c,{type:'create',name:'一起创作'});return h;}
 describe('host rooms, content sync and durable seats',()=>{
+  it('deletes a library batch atomically and keeps removed defaults out after restart', () => {
+    const m = manager();
+    const host = create(m);
+    const room = m.rooms.get(roomId(host.messages))!;
+    expect(() => m.deleteLibrary(['seed-together', 'seed-boss'])).toThrow(/Boss/);
+    expect(m.library.cards['seed-together']).toBeDefined();
+    expect(() => m.deleteLibrary(['seed-together', 'seed-brave'])).toThrow(/10 张牌/);
+    expect(m.library.cards['seed-together']).toBeDefined();
+    m.deleteLibrary(['seed-together']);
+    expect(m.library.cards['seed-together']).toBeUndefined();
+    expect(room.catalog.cards['seed-together']).toBeDefined();
+    const reopened = new RoomManager(m.directory);
+    expect(reopened.library.cards['seed-together']).toBeUndefined();
+    expect(reopened.library.cards['seed-brave']).toBeDefined();
+  });
   it('replaces only untouched original defaults when loading an old library', () => {
     const { directory } = manager();
     const pack = samplePack();
