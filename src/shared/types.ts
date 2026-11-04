@@ -23,7 +23,7 @@ export type Expr =
   | { op: 'variable'; name: string; id?: string }
   | { op: 'memory'; name: string; id?: string }
   | { op: 'read'; target: Expr; stat: Stat; id?: string }
-  | { op: 'context'; key: 'self' | 'target' | 'eventPlayer' | 'amount' | 'chapter' | 'players' | 'opponents' | 'panel' | 'panels' | 'hand' | 'battleOpponent' | 'layers'; id?: string }
+  | { op: 'context'; key: 'self' | 'amount' | 'chapter' | 'players' | 'opponents' | 'panel' | 'panels' | 'hand' | 'battleOpponent' | 'layers' | EventField; id?: string }
   | { op: 'binary'; operator: '+' | '-' | '*' | '/' | '%' | '==' | '!=' | '<' | '<=' | '>' | '>=' | 'and' | 'or'; left: Expr; right: Expr; id?: string }
   | { op: 'not'; value: Expr; id?: string }
   | { op: 'random'; min: Expr; max: Expr; id?: string }
@@ -33,6 +33,7 @@ export type Expr =
   | { op: 'length'; list: Expr; id?: string }
   | { op: 'at'; list: Expr; index: Expr; id?: string };
 export type Statement =
+  | { op: 'passiveModifier'; stat: PassiveStat; amount: Expr; target?: Expr | 'all'; id?: string }
   | { op: 'grantReserve'; target: Expr; reserveId: string; duration: Expr; layers: Expr; id?: string }
   | { op: 'endReserve'; target: Expr; reserveId: string; id?: string }
   | { op: 'consumeReserve'; target: Expr; reserveId: string; mode: 'layers' | 'duration'; amount: Expr; id?: string }
@@ -57,9 +58,11 @@ export type Statement =
   | { op: 'choose'; options: Expr; name: string; label: string; id?: string }
   | { op: 'log'; text: string; id?: string };
 export interface Script { event: Hook; body: Statement[]; turnScope?: TurnScope; id?: string }
+export interface PassiveEffect { target?: PassiveTarget; body: Statement[]; id?: string }
 export interface ContentBase {
   id: string; kind: ContentKind; name: string; description: string; author: string; revision: number;
   image?: string; scripts: Script[]; workspace?: Record<string, unknown>;
+  passiveEffect?: PassiveEffect;
   passive?: Partial<Record<PassiveStat, number>>;
   passiveTarget?: PassiveTarget;
 }
@@ -94,16 +97,25 @@ export interface ReserveInstance { id: string; definitionId: string; owner: stri
 export interface GameEvent { seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'hp' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string; card?: { id: string; name: string }; visual?: 'attack' | 'defend' | 'evade'; die?: number }
 export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: EffectNumber; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
 export interface PendingChoice { id: string; actor: string; kind: 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect'; label: string; options: { value: string; label: string }[] }
-export interface EffectContext { self: string; target: string; eventPlayer: string; amount: EffectNumber; panel: string; reserveInstanceId?: string }
+export const EVENT_FIELD_DEFAULTS = {
+  eventActor: '', eventTarget: '', eventCard: '', eventCardUid: '',
+  eventFromPanel: '', eventWinner: '', eventMethod: '', eventTrapOwner: '',
+  eventHp: 0, eventLevel: 0, eventRollTotal: 0, eventDiceCount: 0,
+} as const;
+export type EventField = keyof typeof EVENT_FIELD_DEFAULTS;
+export type EventData = Partial<{
+  [K in EventField]: typeof EVENT_FIELD_DEFAULTS[K] extends number ? EffectNumber : string;
+}>;
+export interface EffectContext { self: string; target: string; eventPlayer: string; amount: EffectNumber; panel: string; event?: EventData; reserveInstanceId?: string }
 export interface Activation { sourceId: string; context: EffectContext; hook: Hook; cardUid?: string; cost?: number; discard?: boolean; place?: 'trap' | 'banner' }
 export interface EffectSession { activation: Activation; answers: string[] }
-export type Task = { type: string; player?: string; target?: string; amount?: number; hookAmount?: EffectNumber; panel?: string; hook?: Hook; sourceId?: string; cardUid?: string };
+export type Task = { type: string; player?: string; target?: string; amount?: number; hookAmount?: EffectNumber; hookContext?: EffectContext; panel?: string; hook?: Hook; sourceId?: string; cardUid?: string };
 export interface GameState {
   id: string; rules: string; catalog: Catalog; mapId: string; rng: number; chapter: number; turn: number; players: Player[];
   deck: CardInstance[]; discard: CardInstance[]; traps: Trap[]; banners: Trap[]; npcs: Npc[]; disabled: string[]; memory: Record<string, Record<string, Value>>;
   reserves?: ReserveInstance[];
   events: GameEvent[]; nextId: number; revision: number; tasks: Task[]; pending?: PendingChoice; effect?: EffectSession;
-  battle?: Battle; movement: number; movementSteps: number; panelOverrides: Record<string, PanelType>; chapterOverrides: Record<string, PanelType>;
+  battle?: Battle; movement: number; movementSteps: number; movementOrigin?: string; panelOverrides: Record<string, PanelType>; chapterOverrides: Record<string, PanelType>;
   activeFieldEvents: FieldEvent[]; bombs: { panel: string; chapter: number }[]; pickups: { panel: string; kind: 'stars' | 'hyper' | 'spore'; cardId?: string }[];
   chainSteps: number;
   bossActive: boolean; bossDefeated: boolean; bossScheduled: boolean; winner?: string; ended: boolean;
@@ -118,7 +130,7 @@ export interface PlayerView extends Omit<GameState, 'rng' | 'deck' | 'discard' |
   you: string;
 }
 export interface LobbySeat { id: string; name: string; characterId: string; deck: string[]; connected: boolean; ready: boolean }
-export interface RoomView { id: string; name: string; hostId: string; seats: LobbySeat[]; mapId: string; catalog: Catalog; submissions: { id: string; name: string; author: string; count: number }[]; game?: PlayerView; running: boolean }
+export interface RoomView { id: string; name: string; hostId: string; seats: LobbySeat[]; mapId: string; catalog: Catalog; unavailableCards?: string[]; submissions: { id: string; name: string; author: string; count: number }[]; game?: PlayerView; running: boolean }
 export type ClientMessage =
   | { type: 'hello'; protocol: number; rules: string; build: string; name: string; token?: string; hostKey?: string }
   | { type: 'create'; name: string }

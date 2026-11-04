@@ -11,7 +11,7 @@ export function MatchLog({ events, open = true, onInspectFault, onInspectCard }:
     <div className="event-log" tabIndex={0} aria-label="对局日志，最新记录在前">
       {events.length === 0 && <p>暂无记录</p>}
       {[...events].reverse().map(event => <div className={`log-entry log-${event.kind}`} key={event.seq}>
-        <span>第 {event.chapter} 章</span>
+        <span>第 {event.chapter} 轮</span>
         <p>{event.text}{event.card && <> <button type="button" className="text-button log-card-link" onClick={() => onInspectCard(event.card!.id)}>{event.card.name}</button></>}</p>
         {event.blockId && <small>积木 {event.blockId}</small>}
         {onInspectFault && event.kind === 'error' && event.sourceId && <button className="text-button" onClick={() => onInspectFault(event.sourceId!, event.blockId)}>查看出错积木</button>}

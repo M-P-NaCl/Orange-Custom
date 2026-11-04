@@ -2,6 +2,8 @@ import { blockRenderer } from '../workshop/blockTypeHints';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Blockly, definitionToWorkspace, scriptsToWorkspace } from '../workshop/blocks';
 import { effectTextParts } from '../shared/effectText';
+import { passiveProgram } from '../shared/effectRoots';
+import { hasValidEffectScripts } from '../shared/content';
 import { cardTypeLabel, DURATION_LABELS, PANEL_LABELS, passiveTargetLabel, STAT_LABELS } from '../shared/labels';
 import type { CardType, Catalog, CharacterDefinition, Definition, MapDefinition, Panel, PanelType, ReserveDefinition, Script } from '../shared/types';
 import { findReserve } from '../engine/reserves';
@@ -59,7 +61,9 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
     setShowBlocks(false);
   }, []);
   const authorParts = authoredReserveLinks(current.description || '无。');
-  const generatedParts = effectTextParts(current.scripts, current.cardType);
+  const scriptsValid = hasValidEffectScripts(current.scripts);
+  const passive = current.definition && passiveProgram(current.definition);
+  const generatedParts = scriptsValid ? effectTextParts(current.scripts, current.cardType, passive) : ['效果脚本含失效参数或节点。'];
   const references = new Set<string>();
   if (current.definition?.kind === 'card') for (const effect of current.definition.inlineReserves ?? []) references.add(effect.id);
   for (const part of [...authorParts, ...generatedParts]) if (typeof part !== 'string') references.add(part.reserveId);
@@ -85,7 +89,7 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
     <pre className="generated-effect">{renderParts(generatedParts, true)}</pre>
     {related.length > 0 && <section aria-label="相关储备效果"><h3>相关储备效果</h3><ul>{related.map(effect =>
       <li key={effect.id}><a className="reserve-link" href={`#reserve-${effect.id}`} onClick={event => { event.preventDefault(); openReserve(effect); }}>{effect.name}</a></li>)}</ul></section>}
-    {(current.scripts.length > 0 || current.definition?.passive) && <>
+    {scriptsValid && (current.scripts.length > 0 || passive) && <>
       <button className="button secondary" aria-expanded={showBlocks} onClick={() => setShowBlocks(!showBlocks)}>{showBlocks ? '收起效果积木' : '查看效果积木'}</button>
       {showBlocks && <ReadOnlyBlocks scripts={current.scripts} definition={current.definition} resolve={resolve} openReserve={openReserve} />}
     </>}

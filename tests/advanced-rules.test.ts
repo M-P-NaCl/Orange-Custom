@@ -13,6 +13,47 @@ function game(){const c=toCatalog(samplePack());return createGame(c,'seed-orbit'
 function choose(s:GameState,value:string){return applyCommand(s,s.pending!.actor,{id:'test',choiceId:s.pending!.id,value});}
 function withScript(s:GameState,body:Statement[]){s.catalog.cards['custom']={...s.catalog.cards['seed-pocket'],id:'custom',scripts:[{event:'onPlay',body}]};return{sourceId:'custom',hook:'onPlay' as const,context:context(s,'u0')};}
 describe('modern mechanics and creative content',()=>{
+  it('reports the played or triggered card to listeners on a different card', () => {
+    const s = game();
+    const eventContext = (key: Extract<Expr, { op: 'context' }>['key']): Expr => ({ op: 'context', key });
+    const cardDetails = [eventContext('eventActor'), eventContext('eventCard'), eventContext('eventCardUid')];
+    s.catalog.cards['watcher'] = {
+      ...s.catalog.cards['seed-pocket'], id: 'watcher', cardType: 'gift',
+      scripts: [
+        { event: 'onCardPlayed', body: [
+          { op: 'remember', name: '用卡', value: { op: 'list', items: [self, ...cardDetails] } },
+          { op: 'remember', name: '用卡次数', value: { op: 'binary', operator: '+', left: { op: 'memory', name: '用卡次数' }, right: literal(1) } },
+        ] },
+        { event: 'onTrap', body: [
+          { op: 'remember', name: '陷阱', value: { op: 'list', items: [self, ...cardDetails, eventContext('eventTrapOwner'), eventContext('panel')] } },
+        ] },
+      ],
+    };
+    s.players[2].hand = [{ uid: 'watching', definitionId: 'watcher' }];
+    s.players[0].stars = 100;
+    s.players[0].hand = [{ uid: 'played-card', definitionId: 'seed-pocket' }, { uid: 'placed-trap', definitionId: 'seed-trip' }];
+    s.pending = undefined;
+    s.tasks = [{ type: 'standby' }];
+    const played = choose(advance(s), 'played-card');
+    expect(played.memory['watcher:u2'].用卡).toEqual(['u2', 'u0', 'seed-pocket', 'played-card']);
+    expect(played.memory['watcher:u2'].陷阱).toBeUndefined();
+
+    played.players[0].usedCard = false;
+    played.pending = undefined;
+    played.tasks = [{ type: 'standby' }];
+    const placed = choose(advance(played), 'placed-trap');
+    expect(placed.memory['watcher:u2'].用卡).toEqual(['u2', 'u0', 'seed-trip', 'placed-trap']);
+    expect(placed.memory['watcher:u2'].陷阱).toBeUndefined();
+
+    const panel = placed.traps[0].panel;
+    placed.players[1].position = panel;
+    placed.turn = 1;
+    placed.pending = undefined;
+    placed.tasks = [{ type: 'land' }];
+    const triggered = advance(placed);
+    expect(triggered.memory['watcher:u2'].用卡次数).toBe(2);
+    expect(triggered.memory['watcher:u2'].陷阱).toEqual(['u2', 'u1', 'seed-trip', 'placed-trap', 'u0', panel]);
+  });
   it('consumes matching reserves oldest first and skips permanent time and absent effects', () => {
     const s = game();
     s.reserves = [
@@ -101,7 +142,7 @@ describe('modern mechanics and creative content',()=>{
       { op: 'change', target: self, stat, amount: { op: 'literal', value: { infinity: 1 } } },
     ]);
     const rejected = executeEffect(s, positive);
-    expect(rejected.trace.error).toContain('不能为正无穷');
+    expect(rejected.trace.error).toContain('不能为∞');
     expect(rejected.state.players[0][stat]).toBe(s.players[0][stat]);
     expect(rejected.state.memory['custom:u0']).toBeUndefined();
     const negative = withScript(s, [{ op: 'change', target: self, stat, amount: { op: 'literal', value: { infinity: -1 } } }]);
@@ -141,6 +182,49 @@ describe('modern mechanics and creative content',()=>{
     s.banners = [];
     s.players[0].hand = [];
     expect(stat(s, 'u0', 'atk')).toBe(1);
+  });
+  it('recomputes conditional passive modifiers without mutating state or recursing on stat reads', () => {
+    const s = game();
+    const character = s.catalog.characters['seed-wanderer'];
+    character.passiveEffect = {
+      target: { kind: 'self' },
+      body: [{
+        op: 'if',
+        condition: { op: 'binary', operator: '<=', left: { op: 'read', target: self, stat: 'hp' }, right: literal(2) },
+        then: [{
+          op: 'repeat', count: literal(2), body: [{
+            op: 'passiveModifier', stat: 'atk',
+            amount: { op: 'binary', operator: '+', left: { op: 'read', target: self, stat: 'atk' }, right: literal(1) },
+          }],
+        }],
+        else: [],
+      }],
+    };
+    s.players[0].hp = 3;
+    expect(stat(s, 'u0', 'atk')).toBe(0);
+    s.players[0].hp = 2;
+    const snapshot = structuredClone(s);
+    expect(stat(s, 'u0', 'atk')).toBe(2);
+    expect(stat(s, 'u1', 'atk')).toBe(0);
+    expect(s).toEqual(snapshot);
+  });
+  it('applies each passive modifier to its own player parameter or to all players', () => {
+    const s = game();
+    const character = s.catalog.characters['seed-wanderer'];
+    character.passiveEffect = {
+      body: [
+        { op: 'passiveModifier', stat: 'atk', amount: literal(1), target: 'all' },
+        { op: 'passiveModifier', stat: 'atk', amount: literal(2), target: self },
+        {
+          op: 'passiveModifier', stat: 'atk', amount: literal(3),
+          target: { op: 'at', list: { op: 'context', key: 'opponents' }, index: literal(0) },
+        },
+      ],
+    };
+    s.players[0].characterId = 'aura';
+    s.catalog.characters.aura = { ...character, id: 'aura' };
+    delete character.passiveEffect;
+    expect(s.players.map(player => stat(s, player.id, 'atk'))).toEqual([3, 4, 1, 1]);
   });
   it('targets all players or a specific seat from another player’s passive sources', () => {
     const s = game();
@@ -266,7 +350,7 @@ describe('modern mechanics and creative content',()=>{
   });
   it('skips the original panel when a trap forcibly relocates its victim',()=>{
     let s=game();const panel=s.catalog.maps[s.mapId].panels.find(p=>p.type==='bonus')!;s.players[0].position=panel.id;s.players[0].home='p12';s.players[0].stars=0;
-    s.catalog.cards['teleport']={...s.catalog.cards['seed-trip'],id:'teleport',scripts:[{event:'onPlay',body:[{op:'move',target:{op:'context',key:'target'},panel:literal('p2')}]}]};s.traps=[{owner:'u1',panel:panel.id,hidden:true,card:{uid:'t',definitionId:'teleport'}}];s.pending=undefined;s.tasks=[{type:'land'}];s=advance(s);expect(s.players[0].position).toBe('p2');expect(s.players[0].stars).toBe(0);
+    s.catalog.cards['teleport']={...s.catalog.cards['seed-trip'],id:'teleport',scripts:[{event:'onPlay',body:[{op:'move',target:{op:'context',key:'eventTarget'},panel:literal('p2')}]}]};s.traps=[{owner:'u1',panel:panel.id,hidden:true,card:{uid:'t',definitionId:'teleport'}}];s.pending=undefined;s.tasks=[{type:'land'}];s=advance(s);expect(s.players[0].position).toBe('p2');expect(s.players[0].stars).toBe(0);
   });
   it('banner effects persist on the board and stop after another player lands',()=>{
     let s=game();s.catalog.cards['banner']={...s.catalog.cards['seed-pocket'],id:'banner',cardType:'banner',scripts:[{event:'turnStart',body:[{op:'change',target:self,stat:'stars',amount:literal(2)}]}]};s.players[0].hand=[{uid:'flag',definitionId:'banner'}];s.pending!.options.push({value:'flag',label:'放旗帜'});s=choose(s,'flag');expect(s.banners).toHaveLength(1);

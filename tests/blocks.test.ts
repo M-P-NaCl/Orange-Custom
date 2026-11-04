@@ -26,9 +26,60 @@ describe('editable effects use the same runtime program',()=>{
       const pack = validatePack({ ...samplePack(), definitions: [{ ...card, ...compiled, inlineReserves: [{ ...reserve, ...compiledReserve }] }] });
       const result = pack.definitions[0];
       expect(result.kind === 'card' && result.inlineReserves?.[0]).toMatchObject({
-        id: card.inlineReserves![0].id, passive: { atk: 1 }, passiveTarget: { kind: 'seat', seat: 2 },
+        id: card.inlineReserves![0].id,
+        passiveEffect: { body: [{
+          op: 'passiveModifier', stat: 'atk', amount: literal(1),
+          target: { op: 'at', list: { op: 'context', key: 'players' }, index: literal(1) },
+        }] },
         scripts: [{ event: 'turnStart', turnScope: 'others', body: [{ op: 'log', text: '储备响应' }] }],
       });
+    } finally { ws.dispose(); }
+  });
+  it('hides the player input for all-player modifiers and restores its connection when switched back', () => {
+    const card = samplePack().definitions.find(definition => definition.kind === 'card' && definition.inlineReserves?.length);
+    if (card?.kind !== 'card') throw new Error('缺少样例卡');
+    const reserve = card.inlineReserves![0];
+    const ws = new Blockly.Workspace();
+    try {
+      Blockly.serialization.workspaces.load(definitionToWorkspace({
+        ...reserve, passiveEffect: { body: [{ op: 'passiveModifier', stat: 'atk', amount: literal(1), target: self }] },
+      }), ws);
+      const modifier = ws.getTopBlocks(false).find(root => root.type === 'f_passive')!.getInputTargetBlock('BODY')!;
+      expect(modifier.getInput('TARGET')!.isVisible()).toBe(true);
+      modifier.setFieldValue('all', 'SCOPE');
+      expect(modifier.getInput('TARGET')!.isVisible()).toBe(false);
+      expect(compileDefinitionWorkspace(ws, reserve).passiveEffect?.body[0]).toMatchObject({ target: 'all' });
+      modifier.setFieldValue('player', 'SCOPE');
+      expect(modifier.getInput('TARGET')!.isVisible()).toBe(true);
+      expect(compileDefinitionWorkspace(ws, reserve).passiveEffect?.body[0]).toMatchObject({ target: self });
+    } finally { ws.dispose(); }
+  });
+  it('rejects mismatched nodes nested inside either root and locates the offending block', () => {
+    const pack = samplePack();
+    const character = pack.definitions.find(definition => definition.kind === 'character')!;
+    const modifier = { op: 'passiveModifier', id: 'modifier', stat: 'atk', amount: literal(2) } as const;
+    const eventNode = { op: 'log', id: 'log', text: '事件操作' } as const;
+    const invalidExpression = { ...modifier, amount: { op: 'random', id: 'random', min: literal(1), max: literal(2) } } as const;
+    const ws = new Blockly.Workspace();
+    try {
+      for (const [node, inPassive, invalidId] of [
+        [modifier, false, 'modifier'], [eventNode, true, 'log'], [invalidExpression, true, 'random'],
+      ] as const) {
+        const body = [{ op: 'if', condition: literal(true), then: [], else: [node] }] satisfies Script['body'];
+        const definition = {
+          ...character,
+          scripts: inPassive ? [] : [{ event: 'turnStart' as const, body }],
+          passiveEffect: inPassive ? { target: { kind: 'self' as const }, body } : undefined,
+        };
+        Blockly.serialization.workspaces.load(definitionToWorkspace(definition), ws);
+        expect(() => compileDefinitionWorkspace(ws, definition)).toThrow(expect.objectContaining({
+          location: expect.objectContaining({ blockId: invalidId }),
+        }));
+        expect(() => validatePack({ ...pack, definitions: [definition] })).toThrow(expect.objectContaining({
+          location: expect.objectContaining({ blockId: invalidId }),
+        }));
+        ws.clear();
+      }
     } finally { ws.dispose(); }
   });
   it('shows the card activation root separately and rejects entry blocks from the wrong kind', () => {
@@ -44,7 +95,14 @@ describe('editable effects use the same runtime program',()=>{
     const ws = new Blockly.Workspace();
     try {
       Blockly.serialization.workspaces.load(definitionToWorkspace(trap), ws);
-      expect(ws.getTopBlocks(false)[0].getFieldValue('LABEL')).toBe('触发此陷阱时');
+      const activation = ws.getTopBlocks(false)[0];
+      expect(activation.getFieldValue('LABEL')).toBe('触发此陷阱时');
+      expect(activation.getInput('EVENT_PARAMETER_eventTarget')?.fieldRow[0].getText()).toBe('事件作用对象：踩中这张陷阱的单位');
+      expect(activation.getInput('EVENT_PARAMETER_panel')).not.toBeNull();
+      activation.setFieldValue('使用此卡时', 'LABEL');
+      expect(activation.getInput('EVENT_PARAMETER_eventTarget')).toBeNull();
+      expect(activation.getInput('EVENT_PARAMETER_panel')).toBeNull();
+      expect(activation.getInput('EVENT_PARAMETER_eventPlayer')).toBeNull();
       expect(compileDefinitionWorkspace(ws, trap).scripts[0].event).toBe('onPlay');
       expect(() => compileDefinitionWorkspace(ws, character)).toThrow(/只有卡片/);
       const invalidRoot = ws.newBlock('f_event');
@@ -70,6 +128,8 @@ describe('editable effects use the same runtime program',()=>{
     const scripts: Script[] = [
       { event: 'turnStart', turnScope: 'others', body: [{ op: 'set', name: '点数', value: { op: 'rollDie', target: self } }] },
       { event: 'onEffectRoll', turnScope: 'self', body: [
+        { op: 'set', name: '掷骰者', value: { op: 'context', key: 'eventActor' } },
+        { op: 'set', name: '修正后点数', value: { op: 'context', key: 'eventRollTotal' } },
         { op: 'grantReserve', target: self, reserveId: 'reserve-example', duration: literal(2), layers: { op: 'context', key: 'layers' } },
         { op: 'grantReserve', target: self, reserveId: 'reserve-example', duration: { op: 'literal', value: { infinity: 1 } }, layers: literal(1) },
         { op: 'set', name: '下界', value: { op: 'literal', value: { infinity: -1 } } },
@@ -83,7 +143,7 @@ describe('editable effects use the same runtime program',()=>{
     try {
       Blockly.serialization.workspaces.load(scriptsToWorkspace(scripts), workspace);
       expect(normalized(compileWorkspace(workspace))).toEqual(normalized(scripts));
-      expect(effectTextParts(scripts)).toContain('在自己回合内，当效果骰掷出时：');
+      expect(effectTextParts(scripts)).toContain('在自己回合内，投掷骰子后：');
       expect(effectTextParts(scripts)).toContain('在其他玩家回合内，当回合开始时：');
       expect(effectTextParts([{ event: 'turnEnd', body: [] }])).toContain('在每个回合内，当回合结束时：');
       expect(effectTextParts(scripts).filter(part => typeof part !== 'string' && part.reserveId === 'reserve-example')).toHaveLength(5);
@@ -93,7 +153,7 @@ describe('editable effects use the same runtime program',()=>{
     for(const item of samplePack().definitions){const workspace=new Blockly.Workspace();try{Blockly.serialization.workspaces.load(scriptsToWorkspace(item.scripts),workspace);expect(normalized(compileWorkspace(workspace))).toEqual(normalized(item.scripts));}finally{workspace.dispose();}}
   });
   it('round trips persistent variables, choices, transfers, revival and revival',()=>{
-    const scripts:Script[]=[{event:'onPlay',body:[{op:'remember',name:'计数',value:{op:'memory',name:'计数'}},{op:'revive',target:self,hp:literal(3)},{op:'choose',options:{op:'context',key:'hand'},name:'卡',label:'选卡'},{op:'transferCard',target:{op:'context',key:'target'},card:{op:'variable',name:'卡'}},{op:'battle',target:{op:'context',key:'target'}},{op:'if',condition:literal(true),then:[{op:'set',name:'列表',value:{op:'list',items:[literal(1),literal(2),literal(3),literal(4)]}}],else:[]}]}];
+    const scripts:Script[]=[{event:'onPlay',body:[{op:'remember',name:'计数',value:{op:'memory',name:'计数'}},{op:'revive',target:self,hp:literal(3)},{op:'choose',options:{op:'context',key:'hand'},name:'卡',label:'选卡'},{op:'transferCard',target:{op:'context',key:'eventTarget'},card:{op:'variable',name:'卡'}},{op:'battle',target:{op:'context',key:'eventTarget'}},{op:'if',condition:literal(true),then:[{op:'set',name:'列表',value:{op:'list',items:[literal(1),literal(2),literal(3),literal(4)]}}],else:[]}]}];
     const workspace=new Blockly.Workspace();try{Blockly.serialization.workspaces.load(scriptsToWorkspace(scripts),workspace);expect(normalized(compileWorkspace(workspace))).toEqual(normalized(scripts));}finally{workspace.dispose();}
   });
 });

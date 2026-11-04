@@ -16,7 +16,7 @@ export function App() {
   const [inspection, setInspection] = useState<string>();
   const notify = useCallback((message: string) => setToast(message), []);
   const room = useRoom(config, notify);
-  useEffect(() => { let active = true; Promise.all([fetch('/api/config').then(r => r.json()), fetch('/api/library').then(r => r.json())]).then(([cfg, pack]) => { if (active) { setConfig(cfg); setLibrary(validatePack(pack)); } }).catch(() => notify('无法连接本地数据服务，请通过启动脚本打开游戏')); return () => { active = false; }; }, [notify]);
+  useEffect(() => { let active = true; Promise.all([fetch('/api/config').then(r => r.json()), fetch('/api/library').then(r => r.json())]).then(([cfg, pack]) => { if (active) { setConfig(cfg); setLibrary(validatePack(pack, true)); } }).catch(() => notify('无法连接本地数据服务，请通过启动脚本打开游戏')); return () => { active = false; }; }, [notify]);
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 6500); return () => clearTimeout(timer); }, [toast]);
   async function savePack(pack: ContentPack) {
     await updateLibrary('POST', validatePack(pack));
@@ -37,7 +37,7 @@ export function App() {
       const message = result.error ?? '保存失败';
       throw result.location ? new EffectLocationError(message, result.location) : new Error(message);
     }
-    const stored = await fetch('/api/library').then(r => r.json()); setLibrary(validatePack(stored));
+    const stored = await fetch('/api/library').then(r => r.json()); setLibrary(validatePack(stored, true));
   }
   const catalog = toCatalog(library);
   return <div className="app-shell">
@@ -69,7 +69,7 @@ function Help() {
     <article><h2>创建与加入房间</h2><p>在“开始游戏”中填写昵称并创建房间。选择角色与 10 张普通卡片，准备后由房主开始。少于四人会自动补充 CPU，最多八席。</p><p>房主可在房间生成“网页邀请”链接，朋友用手机或电脑浏览器打开即可加入，也可以用同版游戏包填写房主地址和房间码。异地联机需要房主自行配置 TCP 24567 转发或支持 WebSocket 的内网穿透。</p></article>
     <article><h2>移动与胜利条件</h2><p>掷骰移动，在分岔选择方向。路过自己的家园时可以提前停下；落在其他人的家园也能检查 Norma。</p><p>依次满足星星目标 10 / 30 / 70 / 120 / 200，或从第二阶段选择胜利数目标 2 / 5 / 9 / 14，并在家园完成检查。完成最终 Norma 即获胜。</p></article>
     <article><h2>战斗与恢复</h2><p>双方秘密选择战斗卡后同时公开。攻击掷骰加攻击属性；防御减少伤害但至少承受 1 点，闪避必须严格大于攻击值才成功。</p><p>战斗最多一攻一反击。倒地后，下次回合掷恢复骰，失败会降低恢复目标。成功恢复后进入手牌整理。</p></article>
-    <article><h2>制作与分享</h2><p>进入工坊，复制示例或新建作品。角色与地图也可以使用“效果积木”。事件积木是入口，操作积木连接其下，数值积木填入凹槽。</p><p>“效果拥有者”和“触发事件的单位”可能不同，例如只想在自己的回合获得星星，应先判断两者相等。用测试台检查变量与执行顺序。</p></article>
+    <article><h2>制作与分享</h2><p>进入工坊，复制示例或新建作品。角色与地图也可以使用“效果积木”。事件积木是入口，操作积木连接其下，数值积木填入凹槽。</p><p>把上下文积木接到事件下，即可在菜单中读取该事件的参数。要在自己的回合获得星星，可将事件的回合范围设为“自己”。</p></article>
     <article><h2>同步作品</h2><p>保存作品后在房间提交本地内容。房主确认提案后，所有人的客户端会自动补齐缺少的内容。接收的作品也可以保存到自己的工坊继续修改。</p><p>开局会固定作品版本。报错或超过 10,000 步的卡片会在本局全部移除，失败效果与费用回滚，作者的作品文件保留。</p></article>
     <article><h2>断线与存档</h2><p>连接中断后，CPU 会接管你的席位。重新连接相同地址时，浏览器中的席位凭证会帮助你回到原位置；请保留浏览器站点数据。</p><p>房主服务每次操作后自动存档。房主重启程序并重新连接后可继续。数据位于游戏包的 data 文件夹，可整体备份。</p></article>
   </div><div className="help-reference"><BookOpen size={18} /><span>Orange Custom 以本项目的规则为准，设计参考《100% Orange Juice》普通对战。</span><a href="https://fruitbatfactory.com/100orange/userguide2.html" target="_blank" rel="noreferrer">官方手册 ↗</a><a href="https://steamcommunity.com/app/282800/discussions/0/690871474424173350/" target="_blank" rel="noreferrer">开发者更新记录 ↗</a></div></div>;

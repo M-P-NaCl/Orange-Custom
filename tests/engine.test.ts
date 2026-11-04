@@ -18,6 +18,58 @@ function card(s: GameState, body: Statement[], scripts?: CardDefinition['scripts
 function choose(s: GameState, value: string) { return applyCommand(s, s.pending!.actor, { id: `test-${s.revision}`, choiceId: s.pending!.id, value }); }
 
 describe('normal rules and deterministic games', () => {
+  it('passes the source, recipient and card instance through the acquisition queue', () => {
+    const s = game(2);
+    const sent = s.players[0].hand[0];
+    s.catalog.maps[s.mapId].scripts = [{
+      event: 'onTake',
+      body: [{ op: 'remember', name: '获得', value: { op: 'list', items: [
+        { op: 'context', key: 'eventActor' }, { op: 'context', key: 'eventTarget' },
+        { op: 'context', key: 'eventCard' }, { op: 'context', key: 'eventCardUid' },
+        { op: 'context', key: 'eventMethod' },
+      ] } }],
+    }];
+    const result = executeEffect(s, card(s, [{ op: 'transferCard', target: literal('u1'), card: literal(sent.uid) }])).state;
+    expect(result.memory[`${s.mapId}:u1`].获得).toEqual(['u0', 'u1', sent.definitionId, sent.uid, 'transfer']);
+  });
+  it('captures damage results when the events occur, before any listener runs', () => {
+    const s = game(2);
+    s.players[1].hp = 5;
+    s.catalog.maps[s.mapId].scripts = [{
+      event: 'onDamage',
+      body: [{ op: 'remember', name: '生命快照', value: {
+        op: 'binary', operator: '+', left: { op: 'context', key: 'eventHp' }, right: { op: 'memory', name: '生命快照' },
+      } }],
+    }];
+    const result = executeEffect(s, card(s, [
+      { op: 'damage', target: literal('u1'), amount: literal(1) },
+      { op: 'damage', target: literal('u1'), amount: literal(2) },
+    ])).state;
+    expect(result.memory[`${s.mapId}:u1`].生命快照).toBe(6);
+  });
+  it('runs the shared dice response for attack and defense with unmodified dice points', () => {
+    let s = game(2);
+    s.catalog.maps[s.mapId].scripts = [{
+      event: 'onEffectRoll',
+      body: [{ op: 'remember', name: '点数', value: { op: 'context', key: 'amount' } },
+        { op: 'remember', name: '修正', value: { op: 'context', key: 'eventRollTotal' } }],
+    }];
+    s.pending = undefined;
+    s.battle = { attacker: 'u0', defender: 'u1', choices: {}, revealed: true, strike: 0 };
+    s.tasks = [{ type: 'attack' }];
+
+    s = advance(s);
+    expect(s.pending).toMatchObject({ kind: 'defense', actor: 'u1' });
+    const attack = s.memory[`${s.mapId}:u0`].点数;
+    expect(attack).toBeGreaterThanOrEqual(1);
+    expect(attack).toBeLessThanOrEqual(6);
+    expect(s.memory[`${s.mapId}:u0`].修正).toBe(s.battle!.attackRoll);
+
+    s = choose(s, 'def');
+    const defense = s.memory[`${s.mapId}:u1`].点数;
+    expect(defense).toBeGreaterThanOrEqual(1);
+    expect(defense).toBeLessThanOrEqual(6);
+  });
   it('limits healing but preserves extra HP from direct increases', () => {
     let s = game();
     const heal: Statement = { op: 'heal', target: self, amount: literal(4) };
@@ -136,10 +188,16 @@ describe('effect sandbox and transactional isolation', () => {
     s.catalog.characters['seed-wanderer'].scripts=[{event:'onDraw',body:[{op:'draw',target:self,count:literal(1),mode:'draw'}]}];
     const r=executeEffect(s,act);expect(r.trace.error).toBeTruthy();expect(r.state.disabled.length).toBeGreaterThan(0);
   });
-  it('keeps draw and take trigger semantics separate', () => {
-    const s=game();s.catalog.characters['seed-wanderer'].scripts=[{event:'onDraw',body:[{op:'change',target:self,stat:'stars',amount:literal(10)}]}];
-    const take=card(s,[{op:'draw',target:self,count:literal(1),mode:'take'}]);const a=executeEffect(s,take);expect(a.state.players[0].stars).toBe(1);
-    const draw=card(s,[{op:'draw',target:self,count:literal(1),mode:'draw'}]);const b=executeEffect(s,draw);expect(b.state.players[0].stars).toBe(11);
+  it('triggers card acquisition for both draw and take, and drawing only for draw', () => {
+    const s = game();
+    s.catalog.characters['seed-wanderer'].scripts = [
+      { event: 'onDraw', body: [{ op: 'change', target: self, stat: 'stars', amount: literal(10) }] },
+      { event: 'onTake', body: [{ op: 'change', target: self, stat: 'stars', amount: literal(100) }] },
+    ];
+    const take = card(s, [{ op: 'draw', target: self, count: literal(1), mode: 'take' }]);
+    expect(executeEffect(s, take).state.players[0].stars).toBe(101);
+    const draw = card(s, [{ op: 'draw', target: self, count: literal(1), mode: 'draw' }]);
+    expect(executeEffect(s, draw).state.players[0].stars).toBe(111);
   });
   it('transforms blank Hyper cards and preserves their identity on discard', () => {
     const s=game();s.deck=[{uid:'h-test',definitionId:'__hyper',blank:true}];const hooks: import('../src/engine/helpers').HookEvent[]=[];drawCards(s,'u0',1,'draw',hooks);

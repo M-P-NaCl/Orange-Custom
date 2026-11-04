@@ -135,9 +135,9 @@ export function GameSandbox({ draft, initial, close }: { draft: Definition; init
           {Object.keys(map.spawns).map(count => <option key={count} value={count}>{count} 席</option>)}
         </select></label>
         <label>随机种子<input type="number" min={0} max={4294967295} value={scene.rng} onChange={event => setScene({ ...scene, rng: Number(event.target.value) >>> 0 })} /></label>
-        <label>章节<input type="number" min={1} max={10000} value={scene.chapter} onChange={event => setScene({ ...scene, chapter: Math.max(1, Math.min(10000, Math.trunc(Number(event.target.value)))) })} /></label>
+        <label>轮次<input type="number" min={1} max={10000} value={scene.chapter} onChange={event => setScene({ ...scene, chapter: Math.max(1, Math.min(10000, Math.trunc(Number(event.target.value)))) })} /></label>
         <label>起始阶段<select value={phase} onChange={event => setPhase(event.target.value as Phase)}>
-          <option value="chapterStart">章节开始</option><option value="turnStart">回合开始</option><option value="standby">待机出卡</option><option value="battle">开始战斗</option><option value="land">结算停格</option>
+          <option value="chapterStart">轮次开始</option><option value="turnStart">回合开始</option><option value="standby">待机出卡</option><option value="battle">开始战斗</option><option value="land">结算停格</option>
         </select></label>
         <label>行动玩家<select value={actor} onChange={event => setActor(event.target.value)}>{scene.players.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
         {phase === 'battle' && <label>战斗对手<select value={opponent} onChange={event => setOpponent(event.target.value)}>

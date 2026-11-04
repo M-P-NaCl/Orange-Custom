@@ -2,6 +2,62 @@ import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 
 async function playPage(page: Page) { await page.goto('/'); await page.getByRole('button', { name: '开始游戏', exact: true }).click(); }
+test('event blocks show parameter descriptions and update them when the event changes', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const card = {
+    kind: 'card', id: 'event-parameters-card', name: '事件参数测试', author: '', revision: 1, description: '',
+    cardType: 'gift', cost: 0, level: 1, maxCopies: 1, hyper: false,
+    scripts: [{ event: 'onEffectRoll', body: [
+      { op: 'set', name: '来源', value: { op: 'context', key: 'self' } },
+      { op: 'log', text: '骰子响应' },
+    ] }],
+  };
+  const response = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey },
+    data: { format: 'orange-forge', version: 1, name: card.name, definitions: [card] } });
+  expect(response.ok(), await response.text()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果积木/ }).click();
+
+  const editor = page.getByLabel('效果积木编辑器');
+  const blocks = editor.locator('.blocklyBlockCanvas .blocklyDraggable');
+  const dice = editor.getByText('投掷骰子后', { exact: true });
+  const event = blocks.filter({ has: page.getByText('投掷骰子后', { exact: true }) });
+  const total = event.getByText('修正后骰点：应用修正后的总点数', { exact: true });
+  const count = event.getByText('骰子数量：本次投掷的骰子枚数', { exact: true });
+  await expect(total).toBeVisible();
+  await expect(total).toHaveCSS('font-size', '10px');
+  await expect(count).toBeVisible();
+  expect((await total.boundingBox())!.y).toBeLessThan((await count.boundingBox())!.y);
+  await dice.click();
+  await page.locator('.blocklyMenu').getByText('受到伤害时', { exact: true }).click();
+  await expect(editor.getByText('事件数值：实际扣除的生命', { exact: true })).toBeVisible();
+  await expect(editor.getByText('事件作用对象：承受这次伤害的单位', { exact: true })).toBeVisible();
+  await expect(editor.getByText(/触发事件的单位：|触发格子 ID：/)).toHaveCount(0);
+  await expect(editor.getByText('修正后骰点：应用修正后的总点数', { exact: true })).toHaveCount(0);
+  await expect(editor.getByText('显示消息', { exact: true })).toBeVisible();
+  await editor.getByText('效果拥有者', { exact: true }).click();
+  const menu = page.locator('.blocklyMenu');
+  await expect(menu.getByText('伤害来源', { exact: true })).toBeVisible();
+  await expect(menu.getByText('受伤单位', { exact: true })).toBeVisible();
+  await expect(menu.getByText('战斗对手', { exact: true })).toBeVisible();
+  await expect(menu.getByText(/^(目标|触发事件的单位|修正后骰点)$/)).toHaveCount(0);
+  await menu.getByText('受伤单位', { exact: true }).click();
+  await expect(editor.getByText('事件作用对象', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: '作品属性', exact: true }).click();
+  await page.getByLabel('卡片类型').selectOption('boost');
+  await page.getByRole('button', { name: /效果积木/ }).click();
+  await page.getByRole('treeitem', { name: '游戏操作', exact: true }).click();
+  const warning = page.getByRole('alert');
+  await expect(warning).toContainText('此卡只允许');
+  expect(await warning.evaluate(element => {
+    const { left, right, top, height } = element.getBoundingClientRect();
+    const y = top + height / 2;
+    return [left + 2, right - 2].every(x => element.contains(document.elementFromPoint(x, y)));
+  })).toBe(true);
+});
 test('card and character uploads fit their entire artwork into a square', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '内容工坊', exact: true }).click();
@@ -177,7 +233,23 @@ test('the workshop can save a standalone reserve and keep an inline reserve insi
   await page.getByRole('heading', { name: '独立储备测试', exact: true }).click();
   await expect(page.getByLabel('常驻效果对象')).toHaveCount(0);
   await page.getByRole('button', { name: /效果积木/ }).click();
-  await expect(page.getByLabel('Blockly工作区', { exact: true })).toContainText('常驻生效');
+  const workspace = page.getByLabel('Blockly工作区', { exact: true });
+  await expect(workspace).toContainText('常驻生效');
+  const playerList = workspace.getByText('所有玩家列表', { exact: true });
+  await expect(playerList).toBeVisible();
+  await workspace.getByText('指定玩家', { exact: true }).click();
+  await page.locator('.blocklyMenu').getByText('所有玩家', { exact: true }).click();
+  await expect(playerList).toBeHidden();
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByText('已保存', { exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: '独立储备测试', exact: true }).click();
+  await page.getByRole('button', { name: /效果积木/ }).click();
+  await expect(playerList).toBeHidden();
+  await workspace.getByText('所有玩家', { exact: true }).click();
+  await page.locator('.blocklyMenu').getByText('指定玩家', { exact: true }).click();
+  await expect(playerList).toBeVisible();
 });
 test('card details open reserve references in authored text, generated text and blocks', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
@@ -227,6 +299,7 @@ test('creating a local room refreshes an older client and retries once', async (
   await page.getByRole('button', { name: '离开房间', exact: true }).click();
 });
 test('a host can create a fresh room or explicitly resume a saved match', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
   await playPage(page);
   const create = page.getByRole('button', { name: '创建房间', exact: true });
   const start = page.getByRole('button', { name: '开始对局' });
@@ -236,6 +309,8 @@ test('a host can create a fresh room or explicitly resume a saved match', async 
     await page.getByRole('button', { name: '我准备好了' }).click();
     await start.click();
     await expect(page.locator('.game-page')).toBeVisible();
+    await expect(page.locator('.game-page .hand-cards')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.game-page .game-sidebar .match-log')).toBeInViewport();
   }
 
   await create.click();
@@ -418,8 +493,8 @@ test('unsaved character and map drafts open in the shared sandbox', async ({ pag
   await page.getByLabel('作品名称').fill('自制战斗对手');
   await page.getByLabel('角色用途').selectOption('wild');
   const attack = page.getByRole('spinbutton', { name: '攻击', exact: true });
-  const positiveAttack = page.getByRole('checkbox', { name: '攻击正无穷' });
-  const negativeAttack = page.getByRole('checkbox', { name: '攻击负无穷' });
+  const positiveAttack = page.getByRole('checkbox', { name: '攻击∞' });
+  const negativeAttack = page.getByRole('checkbox', { name: '攻击−∞' });
   await positiveAttack.check();
   await expect(attack).toBeDisabled();
   await negativeAttack.check();
@@ -427,7 +502,7 @@ test('unsaved character and map drafts open in the shared sandbox', async ({ pag
   await negativeAttack.uncheck();
   await expect(attack).toBeEnabled();
   await positiveAttack.check();
-  await page.getByRole('checkbox', { name: '闪避负无穷' }).check();
+  await page.getByRole('checkbox', { name: '闪避−∞' }).check();
   await expect(page.getByRole('complementary', { name: '角色卡面预览' })).toContainText('自制战斗对手');
   await expect(page.getByRole('complementary', { name: '角色卡面预览' })).toContainText('ATK ∞');
   await expect(page.getByRole('complementary', { name: '角色卡面预览' })).toContainText('EVD −∞');

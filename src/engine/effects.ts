@@ -1,9 +1,9 @@
-import { EFFECT_LIMIT, type Activation, type Definition, type EffectContext, type Expr, type GameState, type Hook, type Statement, type Value } from '../shared/types';
+import { EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type Definition, type EffectContext, type EventField, type Expr, type GameState, type Hook, type PassiveEffect, type PassiveStat, type Statement, type Value } from '../shared/types';
 import { integer } from '../shared/random';
 import { consumeReserves, endReserves, findReserve, grantReserve } from './reserves';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
-import { acceptsEffectHook } from '../shared/effectRoots';
-import { bounded, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, log, player, reconcileMaxHp, removeDisabled, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
+import { acceptsEffectHook, acceptsPassiveNode, passiveRecipient } from '../shared/effectRoots';
+import { bounded, cardEvent, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, log, player, reconcileMaxHp, removeDisabled, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
 
 export interface TraceStep { blockId?: string; op: string; variables: Record<string, Value>; step: number; sourceId: string }
 export interface EffectTrace { steps: TraceStep[]; operations: number; error?: string; blockId?: string; sourceId?: string; waiting?: boolean }
@@ -29,28 +29,29 @@ function listeners(s: GameState, event: HookEvent): Job[] {
   return jobs;
 }
 
-export function executeEffect(base: GameState, activation: Activation, answers: string[] = [], traceEnabled = false): { state: GameState; trace: EffectTrace } {
-  const s = structuredClone(base); delete s.pending; delete s.effect;
-  const trace: EffectTrace = { steps: [], operations: 0 };
-  let answerIndex = 0; let currentSource = activation.sourceId; let currentBlock: string | undefined;
-  const hooks: HookEvent[] = []; const jobs: Job[] = [];
-  const tick = (node?: { id?: string; op?: string }, vars?: Record<string, Value>) => {
-    currentBlock = node?.id ?? currentBlock;
-    if (++trace.operations + base.chainSteps > EFFECT_LIMIT) throw new ScriptFault(`效果执行超过 ${EFFECT_LIMIT} 步`, currentSource, currentBlock);
-    if (traceEnabled && node?.op && trace.steps.length < 2000) trace.steps.push({ blockId: node.id, op: node.op, variables: structuredClone(vars ?? {}), step: trace.operations, sourceId: currentSource });
-  };
+function effectRunner(
+  s: GameState,
+  sourceId: () => string,
+  tick: (node?: { id?: string; op?: string }, vars?: Record<string, Value>) => void,
+  hooks: HookEvent[],
+  jobs: Job[],
+  answers: string[],
+  passive?: { stat: PassiveStat; recipient: string; isPlayer: boolean; defaultTarget: Expr | 'all'; total: number },
+) {
+  let answerIndex = 0;
   const numeric = (v: Value) => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error('需要有限数值'); return bounded(v, -1_000_000); };
   const ordered = (value: Value) => isInfinite(value) ? asNumber(value) : numeric(value);
   const resultNumber = (value: number) => Number.isFinite(value) ? storeNumber(bounded(value, -1_000_000)) : storeNumber(value);
   const list = (v: Value): Value[] => { if (!Array.isArray(v) || v.length > 256) throw new Error('需要最多包含 256 项的列表'); return v; };
   const reserveFor = (ctx: EffectContext) => s.reserves?.find(effect => effect.id === ctx.reserveInstanceId);
   function evaluate(expr: Expr, ctx: EffectContext, vars: Record<string, Value>, depth = 0): Value {
+    if (passive && !acceptsPassiveNode(expr)) throw new Error('表达式不能用于常驻效果');
     tick(expr); if (depth > 48) throw new Error('表达式嵌套超过限制');
     const ev = (e: Expr) => evaluate(e, ctx, vars, depth + 1);
     switch (expr.op) {
       case 'literal': return expr.value;
       case 'variable': if (!Object.hasOwn(vars, expr.name)) throw new Error(`变量「${expr.name}」尚未赋值`); return vars[expr.name];
-      case 'memory': return (ctx.reserveInstanceId ? reserveFor(ctx)?.memory : s.memory[`${currentSource}:${ctx.self}`])?.[expr.name] ?? 0;
+      case 'memory': return (ctx.reserveInstanceId ? reserveFor(ctx)?.memory : s.memory[`${sourceId()}:${ctx.self}`])?.[expr.name] ?? 0;
       case 'context':
         if (expr.key === 'chapter') return s.chapter;
         if (expr.key === 'layers') return reserveFor(ctx)?.layers ?? 0;
@@ -59,8 +60,15 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
         if (expr.key === 'panels') return s.catalog.maps[s.mapId].panels.map(p => p.id);
         if (expr.key === 'hand') return s.players.find(p => p.id === ctx.self)?.hand.map(c => c.uid) ?? [];
         if (expr.key === 'battleOpponent') return s.battle ? (s.battle.attacker === ctx.self ? s.battle.defender : s.battle.attacker) : ctx.self===ctx.eventPlayer ? ctx.target : ctx.eventPlayer;
-        return ctx[expr.key];
-      case 'read': return stat(s, String(ev(expr.target)), expr.stat);
+        if (expr.key === 'eventActor') return ctx.event?.eventActor ?? ctx.eventPlayer;
+        if (expr.key === 'eventTarget') return ctx.event?.eventTarget ?? ctx.target;
+        if (Object.hasOwn(EVENT_FIELD_DEFAULTS, expr.key)) {
+          const key = expr.key as EventField;
+          return ctx.event?.[key] ?? EVENT_FIELD_DEFAULTS[key];
+        }
+        if (expr.key === 'self' || expr.key === 'amount' || expr.key === 'panel') return ctx[expr.key];
+        throw new Error('脚本引用了已移除的上下文字段');
+      case 'read': return stat(s, String(ev(expr.target)), expr.stat, !passive);
       case 'reserveLayers': {
         const target = unit(s, String(ev(expr.target)));
         return (s.reserves ?? []).reduce((total, reserve) => reserve.owner === target.id && reserve.definitionId === expr.reserveId
@@ -70,10 +78,9 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       case 'rollDie': {
         const id = String(ev(expr.target));
         const name = unitName(s, id);
-        const { raw } = roll(s, id, 'none');
-        log(s, `${name} 掷出 ${raw}`, 'roll', { player: id, die: raw });
         if (hooks.length + jobs.length >= 1024) throw new Error('效果事件队列超过 1024');
-        hooks.push({ hook: 'onEffectRoll', context: context(s, id, ctx.self, raw) });
+        const { raw } = roll(s, id, 'none', hooks, 1, ctx.self, 'script');
+        log(s, `${name} 掷出 ${raw}`, 'roll', { player: id, die: raw });
         return raw;
       }
       case 'not': return !ev(expr.value);
@@ -112,8 +119,19 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
     if (depth > 32) throw new Error('积木嵌套超过 32 层');
     const ev = (expr: Expr) => evaluate(expr, ctx, vars);
     for (const node of nodes) {
+      if (passive && !acceptsPassiveNode(node)) throw new Error('操作不能用于常驻效果');
       tick(node, vars);
+      const currentSource = sourceId();
       switch (node.op) {
+        case 'passiveModifier':
+          if (!passive) throw new Error('常驻修正只能用于常驻效果');
+          if (node.stat === passive.stat) {
+            const target = node.target ?? passive.defaultTarget;
+            if (target === 'all' ? passive.isPlayer : ev(target) === passive.recipient) {
+              passive.total += numeric(ev(node.amount));
+            }
+          }
+          break;
         case 'grantReserve': {
           const target = unit(s, String(ev(node.target)));
           const definition = s.catalog.reserves?.[node.reserveId] ?? s.catalog.cards[currentSource]?.inlineReserves?.find(reserve => reserve.id === node.reserveId);
@@ -147,7 +165,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
           memory[node.name] = ev(node.value); break;
         }
         case 'revive': {
-          const p = player(s, String(ev(node.target))); if (p.ko) { p.ko = false; p.hp = bounded(ordered(ev(node.hp)), 1, Number(stat(s, p.id, 'maxHp'))); hooks.push({ hook: 'onRecover', context: context(s, p.id) }); } break;
+          const p = player(s, String(ev(node.target))); if (p.ko) { p.ko = false; p.hp = bounded(ordered(ev(node.hp)), 1, Number(stat(s, p.id, 'maxHp'))); hooks.push({ hook: 'onRecover', context: context(s, p.id, p.id, 0, { eventActor: ctx.self, eventHp: p.hp, eventMethod: 'script' }) }); } break;
         }
         case 'knockOut': {
           const id = String(ev(node.target));
@@ -162,8 +180,10 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
         case 'transferCard': {
           const p = player(s, ctx.self); const target = player(s, String(ev(node.target))); const cardUid = String(ev(node.card));
           const index = p.hand.findIndex(c => c.uid === cardUid); if (index < 0) throw new Error('要转交的卡片不在自己的手中');
-          if (target.hand.length >= 256) throw new Error('目标手牌数量超过限制'); target.hand.push(p.hand.splice(index, 1)[0]);
-          hooks.push({ hook: 'onTake', context: context(s, target.id) }); break;
+          if (target.hand.length >= 256) throw new Error('目标手牌数量超过限制');
+          const [card] = p.hand.splice(index, 1);
+          target.hand.push(card);
+          hooks.push({ hook: 'onTake', context: context(s, target.id, target.id, 0, { ...cardEvent(card), eventActor: p.id, eventMethod: 'transfer' }) }); break;
         }
         case 'change': {
           const id = String(ev(node.target)); const value = ev(node.amount); const p = unit(s, id);
@@ -180,20 +200,32 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
         }
         case 'heal': healHp(s, String(ev(node.target)), ordered(ev(node.amount))); break;
         case 'damage': damageHp(s, String(ev(node.target)), ordered(ev(node.amount)), ctx.self, hooks); break;
-        case 'draw': drawCards(s, String(ev(node.target)), numeric(ev(node.count)), node.mode, hooks); break;
+        case 'draw': drawCards(s, String(ev(node.target)), numeric(ev(node.count)), node.mode, hooks, ctx.self); break;
         case 'giveCard': {
           const p = player(s, String(ev(node.target))); if (!s.catalog.cards[node.cardId]) throw new Error(`卡片 ${node.cardId} 不存在`);
           if (p.hand.length >= 256) throw new Error('手牌数量超过限制');
-          if (!s.disabled.includes(node.cardId)) { p.hand.push({ uid: uid(s, 'c'), definitionId: node.cardId, generated: true }); hooks.push({ hook: 'onTake', context: context(s, p.id) }); } break;
+          if (!s.disabled.includes(node.cardId)) {
+            const card = { uid: uid(s, 'c'), definitionId: node.cardId, generated: true };
+            p.hand.push(card);
+            hooks.push({ hook: 'onTake', context: context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self, eventMethod: 'generate' }) });
+          }
+          break;
         }
         case 'discard': {
           const p = player(s, String(ev(node.target))); const count = bounded(numeric(ev(node.count)), 0, 256);
-          for (let i = 0; i < count && p.hand.length; i++) { discardCard(s, p.hand.shift()!); hooks.push({ hook: 'onDiscard', context: context(s, p.id) }); } break;
+          for (let i = 0; i < count && p.hand.length; i++) {
+            const card = p.hand.shift()!;
+            discardCard(s, card);
+            hooks.push({ hook: 'onDiscard', context: context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self }) });
+          }
+          break;
         }
         case 'move': {
           const p = player(s, String(ev(node.target))); const panel = String(ev(node.panel));
           if (!s.catalog.maps[s.mapId].panels.some(t => t.id === panel)) throw new Error(`格子 ${panel} 不存在`);
-          p.position = panel; hooks.push({ hook: 'afterMove', context: context(s, p.id) }); break;
+          const eventFromPanel = p.position;
+          p.position = panel;
+          hooks.push({ hook: 'afterMove', context: context(s, p.id, p.id, 0, { eventActor: ctx.self, eventFromPanel, eventMethod: 'script' }) }); break;
         }
         case 'panel': { const panel = String(ev(node.panel)); if (!s.catalog.maps[s.mapId].panels.some(t => t.id === panel)) throw new Error('要修改的格子不存在'); s.panelOverrides[panel] = node.panelType; break; }
         case 'if': run(ev(node.condition) ? node.then : node.else, ctx, vars, depth + 1); break;
@@ -213,6 +245,36 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       if (hooks.length + jobs.length > 1024) throw new Error('效果事件队列超过 1024');
     }
   }
+  return { run, reserveFor };
+}
+
+export function evaluatePassiveModifier(s: GameState, sourceId: string, program: PassiveEffect, ctx: EffectContext, stat: PassiveStat, recipient: string, isPlayer: boolean) {
+  const passive = { stat, recipient, isPlayer, defaultTarget: passiveRecipient(program.target), total: 0 };
+  let operations = 0;
+  const tick = () => {
+    if (++operations > EFFECT_LIMIT) throw new Error(`常驻效果执行超过 ${EFFECT_LIMIT} 步`);
+  };
+  const { run } = effectRunner(s, () => sourceId, tick, [], [], [], passive);
+  try {
+    run(program.body, ctx, Object.create(null));
+    return passive.total;
+  } catch {
+    // Attribute queries are read-only. A failed evaluation contributes no modifier.
+    return 0;
+  }
+}
+
+export function executeEffect(base: GameState, activation: Activation, answers: string[] = [], traceEnabled = false): { state: GameState; trace: EffectTrace } {
+  const s = structuredClone(base); delete s.pending; delete s.effect;
+  const trace: EffectTrace = { steps: [], operations: 0 };
+  let currentSource = activation.sourceId; let currentBlock: string | undefined;
+  const hooks: HookEvent[] = []; const jobs: Job[] = [];
+  const tick = (node?: { id?: string; op?: string }, vars?: Record<string, Value>) => {
+    currentBlock = node?.id ?? currentBlock;
+    if (++trace.operations + base.chainSteps > EFFECT_LIMIT) throw new ScriptFault(`效果执行超过 ${EFFECT_LIMIT} 步`, currentSource, currentBlock);
+    if (traceEnabled && node?.op && trace.steps.length < 2000) trace.steps.push({ blockId: node.id, op: node.op, variables: structuredClone(vars ?? {}), step: trace.operations, sourceId: currentSource });
+  };
+  const { run, reserveFor } = effectRunner(s, () => currentSource, tick, hooks, jobs, answers);
   try {
     if (activation.sourceId === '__hook') {
       jobs.push(...listeners(s, { hook: activation.hook, context: activation.context }));
@@ -227,14 +289,19 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
         if (activation.place) (activation.place === 'trap' ? s.traps : s.banners).push({ card, panel: p.position, owner: p.id, hidden: activation.place === 'trap' });
         else discardCard(s, card);
       }
-      if (activation.place !== 'trap') jobs.push({ source, hook: activation.hook, context: activation.context });
+      const activationContext = source.kind === 'card' && activation.hook === 'onPlay'
+        ? { ...activation.context, event: { ...activation.context.event, eventCard: source.id, eventCardUid: activation.cardUid } }
+        : activation.context;
+      if (activation.place !== 'trap') jobs.push({ source, hook: activation.hook, context: activationContext });
       if (activation.hook === 'onPlay') {
         if (source.kind === 'card' && activation.place !== 'trap') {
           const actor = unitName(s, activation.context.self);
           const text = source.cardType === 'trap' ? `${actor} 放置的陷阱已触发` : `${actor} 使用了`;
           log(s, text, 'card', { player: activation.context.self, card: { id: source.id, name: source.name } });
         }
-        hooks.push({ hook: 'onCardPlayed', context: activation.context });
+        if (source.kind === 'card' && (source.cardType !== 'trap' || activation.place === 'trap')) {
+          hooks.push({ hook: 'onCardPlayed', context: activationContext });
+        }
       }
     }
     while (jobs.length || hooks.length) {

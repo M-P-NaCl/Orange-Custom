@@ -2,7 +2,7 @@ import { CONTENT_VERSION, type CardDefinition, type Catalog, type CharacterDefin
 
 export const literal = (value: number | string | boolean): Expr => ({ op: 'literal', value });
 export const self: Expr = { op: 'context', key: 'self' };
-export const target: Expr = { op: 'context', key: 'target' };
+const trapTarget: Expr = { op: 'context', key: 'eventTarget' };
 const base = { author: '内置', revision: 2, scripts: [] };
 function card(id: string, name: string, description: string, body: Statement[], extra: Partial<CardDefinition> = {}): CardDefinition {
   return { ...base, id, kind: 'card', name, description, cardType: 'boost', cost: 0, level: 1, maxCopies: 3, hyper: false, scripts: [{ event: 'onPlay', body }], ...extra };
@@ -15,7 +15,7 @@ export function samplePack(): ContentPack {
       cardType: 'battle', cost: 5, revision: 3,
       inlineReserves: [{ ...base, kind: 'reserve', id: 'seed-brave-reserve', name: '攻击提升', description: '', stacking: 'cross', unit: 'battle', passive: { atk: 1 } }],
     }),
-    card('seed-trip', '伤害陷阱', '触发时，对停在此格的角色造成 2 点伤害。', [{ op: 'damage', target, amount: literal(2), id: 'trip-damage' }], { cardType: 'trap', cost: 5, revision: 3 }),
+    card('seed-trip', '伤害陷阱', '触发时，对停在此格的角色造成 2 点伤害。', [{ op: 'damage', target: trapTarget, amount: literal(2), id: 'trip-damage' }], { cardType: 'trap', cost: 5, revision: 3 }),
     card('seed-together', '全员获得星星', '所有玩家各获得 3 颗星星。', [{ op: 'forEach', list: { op: 'context', key: 'players' }, name: '玩家', body: [{ op: 'change', target: { op: 'variable', name: '玩家' }, stat: 'stars', amount: literal(3), id: 'together-gain' }], id: 'together-loop' }], { cardType: 'event', cost: 5 }),
     card('seed-hyper', '目标恢复', '为选定玩家恢复 2 HP，自己获得 8 颗星星。', [{ op: 'choose', options: { op: 'context', key: 'players' }, name: '目标玩家', label: '选择一名玩家', id: 'hyper-choose' }, { op: 'heal', target: { op: 'variable', name: '目标玩家' }, amount: literal(2), id: 'hyper-heal' }, { op: 'change', target: self, stat: 'stars', amount: literal(8), id: 'hyper-stars' }], { hyper: true, cost: 10, level: 2, maxCopies: 0, revision: 3 }),
   ];
@@ -45,8 +45,8 @@ export function toCatalog(pack: ContentPack): Catalog {
   return catalog;
 }
 export function definitions(catalog: Catalog) { return [...Object.values(catalog.cards), ...Object.values(catalog.characters), ...Object.values(catalog.maps), ...Object.values(catalog.reserves ?? {})]; }
-export function defaultDeck(catalog: Catalog): string[] {
-  const cards = Object.values(catalog.cards).filter(c => !c.hyper && c.maxCopies > 0);
+export function defaultDeck(catalog: Catalog, unavailable: readonly string[] = []): string[] {
+  const cards = Object.values(catalog.cards).filter(c => !c.hyper && c.maxCopies > 0 && !unavailable.includes(c.id));
   const result: string[] = [];
   for (let copy = 0; copy < 10; copy++) for (const c of cards) if (copy < c.maxCopies && result.length < 10) result.push(c.id);
   return result;

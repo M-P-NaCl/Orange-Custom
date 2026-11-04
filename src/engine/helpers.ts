@@ -1,14 +1,15 @@
 import { integer, shuffle } from '../shared/random';
-import type { CardInstance, Definition, EffectContext, EffectNumber, GameState, Hook, Npc, PassiveStat, Player, Stat } from '../shared/types';
+import type { CardInstance, Definition, EffectContext, EffectNumber, EventData, GameState, Hook, Npc, PassiveStat, Player, Stat } from '../shared/types';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { findReserve } from './reserves';
+import { evaluatePassiveModifier } from './effects';
 
 export interface HookEvent { hook: Hook; context: EffectContext }
 export const bounded = (n: number, min = 0, max = 1_000_000) => Math.max(min, Math.min(max, Math.trunc(n)));
 const ALLOW_INFINITE_HP_AND_STARS: boolean = false;
 function storeResource(result: number, label: '生命' | '星星'): EffectNumber {
   if (result !== Infinity) return bounded(result);
-  if (!ALLOW_INFINITE_HP_AND_STARS) throw new Error(`${label}不能为正无穷`);
+  if (!ALLOW_INFINITE_HP_AND_STARS) throw new Error(`${label}不能为∞`);
   return storeNumber(result);
 }
 export function changeStars(target: Player | Npc, amount: number) {
@@ -25,13 +26,17 @@ export function unit(s: GameState, id: string): Player | Npc { const p = s.playe
 export function unitName(s: GameState, id: string) { const p = unit(s, id); return 'name' in p ? p.name : s.catalog.characters[p.characterId].name; }
 function passiveModifier(s: GameState, recipient: Player | Npc, key: PassiveStat) {
   let total = 0;
-  function add(source: Definition | undefined, owner: string, layers = 1) {
-    const amount = source?.passive?.[key];
-    if (!source || !amount || s.disabled.includes(source.id)) return;
+  function add(source: Definition | undefined, owner: string, layers = 1, reserveInstanceId?: string) {
+    if (!source || (!source.passiveEffect && !source.passive?.[key]) || s.disabled.includes(source.id)) return;
+    if (source.passiveEffect) {
+      total += layers * evaluatePassiveModifier(s, source.id, source.passiveEffect,
+        { ...context(s, owner), reserveInstanceId }, key, recipient.id, 'seat' in recipient);
+      return;
+    }
     const target = source.passiveTarget;
     const applies = !target || target.kind === 'self' ? owner === recipient.id
       : 'seat' in recipient && (target.kind === 'all' || target.seat === recipient.seat + 1);
-    if (applies) total += amount * layers;
+    if (applies) total += (source.passive?.[key] ?? 0) * layers;
   }
 
   for (const owner of s.players) {
@@ -47,17 +52,17 @@ function passiveModifier(s: GameState, recipient: Player | Npc, key: PassiveStat
     }
   }
   for (const banner of s.banners) add(s.catalog.cards[banner.card.definitionId], banner.owner);
-  for (const effect of s.reserves ?? []) add(findReserve(s.catalog, effect.definitionId), effect.owner, effect.layers);
+  for (const effect of s.reserves ?? []) add(findReserve(s.catalog, effect.definitionId), effect.owner, effect.layers, effect.id);
   return total;
 }
 
 type CombatStat = 'atk' | 'def' | 'eva' | 'rec';
 export function stat(s: GameState, id: string, key: CombatStat): EffectNumber;
-export function stat(s: GameState, id: string, key: Stat): EffectNumber | string;
-export function stat(s: GameState, id: string, key: Stat): EffectNumber | string {
+export function stat(s: GameState, id: string, key: Stat, includePassive?: boolean): EffectNumber | string;
+export function stat(s: GameState, id: string, key: Stat, includePassive = true): EffectNumber | string {
   const p = unit(s, id); const c = s.catalog.characters[p.characterId];
   let modifier = p.statuses.filter(v => v.stat === key && !s.disabled.includes(v.sourceId)).reduce((n, v) => n + v.amount, 0);
-  if (key === 'atk' || key === 'def' || key === 'eva' || key === 'rec' || key === 'move') {
+  if (includePassive && (key === 'atk' || key === 'def' || key === 'eva' || key === 'rec' || key === 'move')) {
     modifier += passiveModifier(s, p, key);
   }
   if (key === 'maxHp') return bounded(c.hp + modifier, 1);
@@ -76,14 +81,17 @@ export function log(s: GameState, text: string, kind: import('../shared/types').
   s.events.push({ seq: s.nextId++, chapter: s.chapter, text, kind, ...extra });
   if (s.events.length > 300) s.events.splice(0, s.events.length - 300);
 }
-export function context(s: GameState, id: string, target = id, amount: EffectNumber = 0): EffectContext {
-  return { self: id, target, eventPlayer: id, amount, panel: s.players.find(p => p.id === id)?.position ?? '' };
+export function context(s: GameState, id: string, target = id, amount: EffectNumber = 0, event?: EventData): EffectContext {
+  return { self: id, target, eventPlayer: id, amount, panel: s.players.find(p => p.id === id)?.position ?? '', ...(event && { event }) };
+}
+export function cardEvent(card: CardInstance) {
+  return { eventCard: card.definitionId, eventCardUid: card.uid };
 }
 export function discardCard(s: GameState, card: CardInstance) {
   if (s.disabled.includes(card.definitionId) || card.generated) return;
   s.discard.push(card.blank ? { uid: card.uid, definitionId: '__hyper', blank: true } : card);
 }
-export function drawCards(s: GameState, id: string, count: number, mode: 'draw' | 'take', hooks: HookEvent[]) {
+export function drawCards(s: GameState, id: string, count: number, mode: 'draw' | 'take', hooks: HookEvent[], actor = id) {
   const p = player(s, id);
   for (let i = 0; i < bounded(count, 0, 256); i++) {
     if (p.hand.length >= 256) throw new Error('手牌数量超过安全上限');
@@ -92,14 +100,20 @@ export function drawCards(s: GameState, id: string, count: number, mode: 'draw' 
     if (card.blank) card.definitionId = s.catalog.characters[p.characterId].hyperId!;
     if (s.disabled.includes(card.definitionId)) continue;
     p.hand.push(card);
-    hooks.push({ hook: mode === 'draw' ? 'onDraw' : 'onTake', context: context(s, p.id) });
+    const eventContext = context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: actor, eventTarget: p.id, eventMethod: mode });
+    if (mode === 'draw') hooks.push({ hook: 'onDraw', context: eventContext });
+    hooks.push({ hook: 'onTake', context: eventContext });
   }
 }
-export function roll(s: GameState, id: string, kind: 'atk' | 'def' | 'eva' | 'move' | 'none', dice = 1) {
+export function roll(s: GameState, id: string, kind: 'atk' | 'def' | 'eva' | 'move' | 'none', hooks: HookEvent[], dice = 1, target = id, method: string = kind) {
   const raw = Array.from({ length: dice }, () => integer(s, 1, 6)).reduce((a, b) => a + b, 0);
   const modifier = kind === 'none' ? 0 : kind === 'move' ? Number(stat(s, id, kind)) : asNumber(stat(s, id, kind));
   const value = raw + modifier;
-  return { raw, result: value === Infinity ? value : bounded(value, 1), modifier };
+  const result = value === Infinity ? value : bounded(value, 1);
+  hooks.push({ hook: 'onEffectRoll', context: context(s, id, target, raw, {
+    eventTarget: method === 'script' ? id : target, eventMethod: method, eventDiceCount: dice, eventRollTotal: storeNumber(result),
+  }) });
+  return { raw, result, modifier };
 }
 export function healHp(s: GameState, id: string, amount: number) {
   const target = unit(s, id);
@@ -129,7 +143,7 @@ function adjustHp(s: GameState, id: string, amount: number, source: string, hook
   if (damage && after < before) {
     const loss = storeNumber(before - after);
     log(s, `${unitName(s, id)} 受到 ${displayValue(loss)} 点伤害`, 'hp', { player: id });
-    hooks.push({ hook: 'onDamage', context: context(s, id, source, loss) });
+    hooks.push({ hook: 'onDamage', context: context(s, id, source, loss, { eventActor: source, eventTarget: id, eventHp: p.hp }) });
   } else if (!damage && after !== before) {
     const difference = displayValue(storeNumber(Math.abs(after - before)));
     log(s, `${unitName(s, id)} 的 HP ${after > before ? '增加' : '减少'} ${difference}`, 'hp', { player: id });
@@ -148,7 +162,7 @@ function adjustHp(s: GameState, id: string, amount: number, source: string, hook
     log(s, `${unitName(s, source)} 获得 ${displayValue(storeNumber(stolen))} 颗星星与${wins} 胜利数`, 'battle');
   }
   if (!('ko' in p) && p.boss) { s.bossActive = false; s.bossDefeated = true; log(s, 'Boss 已被击败，遭遇格恢复正常'); }
-  hooks.push({ hook: 'onKO', context: context(s, id, source) });
+  hooks.push({ hook: 'onKO', context: context(s, id, source, 0, { eventActor: source, eventTarget: id, eventHp: p.hp }) });
 }
 export function reconcileMaxHp(s: GameState, target: Player | Npc, previousMax: number) {
   const currentMax = Number(stat(s, target.id, 'maxHp'));

@@ -2,17 +2,18 @@ import { randomBytes, createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { APP_VERSION, BUILD_ID, PROTOCOL_VERSION, RULE_VERSION, type Catalog, type ClientMessage, type ContentPack, type Definition, type GameState, type LobbySeat, type RoomView, type ServerMessage } from '../src/shared/types';
-import { canonical, mergePack, stripLegacyEffects, validatePack, validateReferences } from '../src/shared/content';
+import { canonical, mergePack, stripLegacyEffects, unavailableCardIds, validatePack, validateReferences } from '../src/shared/content';
 import { defaultDeck, definitions, samplePack, toCatalog } from '../src/shared/sample';
-import { applyCommand, cpuCommand, createGame, getPlayerView, validateDeck } from '../src/engine/game';
-import { normalizeSavedResources, reconcileMaxHp, stat } from '../src/engine/helpers';
+import { advance, applyCommand, cpuCommand, createGame, getPlayerView, validateDeck } from '../src/engine/game';
+import { normalizeSavedResources, reconcileMaxHp, removeDisabled, stat } from '../src/engine/helpers';
 
 interface Session { token: string; id: string; name: string; roomId?: string; admin: boolean; guest?: boolean; recentCommands: string[] }
-interface Room { id: string; name: string; hostId: string; seats: LobbySeat[]; mapId: string; catalog: Catalog; submissions: { id: string; name: string; author: string; pack: ContentPack }[]; game?: GameState; suspended?: boolean }
+interface Room { id: string; name: string; hostId: string; seats: LobbySeat[]; mapId: string; catalog: Catalog; unavailableCards?: string[]; submissions: { id: string; name: string; author: string; pack: ContentPack }[]; game?: GameState; suspended?: boolean }
 export interface Connection { send(message: ServerMessage): void; session?: Session; hashes: Set<string>; alive: boolean; guest?: boolean }
 
 // Match the original shipped definitions exactly so edited or imported variants survive upgrades.
 const legacySeedHashes = new Set([
+  'c463174ead5b405e49a502287dd1e84f3085acd7d8745f01fc64e91715455ad0',
   'fe3e1f7b1aa2149a9d527fb3fbe87ffc25f940549e318cb3a69049d83c64cb63',
   '63bde72b40f75589495a9f88ccaa70c9634cae2f98d32e45925613606fdf0d0f',
   '9199c2856cd040678b244397d3bd63c45a16ff595d75386374a0d3769bfb6f28',
@@ -63,10 +64,23 @@ export class RoomManager {
                 reconcileMaxHp(room.game, unit, previousMax);
                 normalizeSavedResources(unit);
               }
+              for (const id of unavailableCardIds(room.game.catalog)) {
+                removeDisabled(room.game, id);
+                for (const reserve of room.game.catalog.cards[id].inlineReserves ?? []) {
+                  if (!room.game.disabled.includes(reserve.id)) room.game.disabled.push(reserve.id);
+                }
+              }
+              const pending = room.game.pending;
+              if (pending && ['standby', 'battleCard', 'discard'].includes(pending.kind)) {
+                const hand = room.game.players.find(p => p.id === pending.actor)?.hand ?? [];
+                pending.options = pending.options.filter(option => option.value === 'move' || option.value === 'skip' || hand.some(card => card.uid === option.value));
+                if (pending.kind === 'discard' && !pending.options.length) { delete room.game.pending; room.game = advance(room.game); }
+              }
             }
             for (const submission of room.submissions) {
               submission.pack.definitions = submission.pack.definitions.map(definition => stripLegacyEffects(definition) as Definition);
             }
+            this.checkRoomCards(room);
             room.game?.players.forEach(p => { if (!p.cpu) p.disconnected = true; }); this.rooms.set(room.id, room);
           }
         }
@@ -76,17 +90,19 @@ export class RoomManager {
     if (existsSync(libraryPath)) {
       try {
         const raw = JSON.parse(readFileSync(libraryPath, 'utf8'));
-        const saved = validatePack(raw);
+        const saved = validatePack(raw, true);
         if (raw.complete === true) {
           const seedById = new Map(definitions(this.library).map(definition => [definition.id, definition]));
           saved.definitions = saved.definitions.map(definition => legacySeedHashes.has(this.hash(definition))
             ? seedById.get(definition.id) ?? definition : definition);
           const restored = toCatalog(saved);
-          validateReferences(restored);
+          validateReferences(restored, unavailableCardIds(restored));
           this.library = restored;
         } else {
           saved.definitions = saved.definitions.filter(definition => !legacySeedHashes.has(this.hash(definition)));
-          this.library = mergePack(this.library, saved);
+          const restored = toCatalog({ ...saved, definitions: [...definitions(this.library).filter(definition => !saved.definitions.some(item => item.id === definition.id)), ...saved.definitions] });
+          validateReferences(restored, unavailableCardIds(restored));
+          this.library = restored;
         }
       } catch (error) { console.error('内容库读取失败，原文件保留：', error); }
     }
@@ -98,7 +114,7 @@ export class RoomManager {
     renameSync(`${path}.tmp`, path);
   }
   saveLibrary(pack: ContentPack) {
-    this.persistLibrary(mergePack(this.library, validatePack(pack)));
+    this.persistLibrary(mergePack(this.library, validatePack(pack), true));
   }
   deleteLibrary(ids: string[]) {
     const selected = new Set(ids);
@@ -106,7 +122,7 @@ export class RoomManager {
     const remaining = previous.filter(definition => !selected.has(definition.id));
     if (previous.length - remaining.length !== selected.size) throw new Error('部分作品已不存在，请刷新列表后重试');
     const next = toCatalog({ format: 'orange-forge', version: 1, name: '我的工坊', definitions: remaining });
-    validateReferences(next);
+    validateReferences(next, unavailableCardIds(this.library));
     if (!Object.keys(next.maps).length || !Object.values(next.characters).some(character => character.role === 'player') || defaultDeck(next).length !== 10) {
       throw new Error('工坊需至少保留一张地图、一个玩家角色，以及能组成 10 张牌的普通卡片');
     }
@@ -181,7 +197,7 @@ export class RoomManager {
     if (room.game && !room.game.ended) throw new Error('本局内容已经固定，请在下一局修改');
     if (message.type === 'configure') {
       if (!Object.hasOwn(room.catalog.characters, message.characterId) || room.catalog.characters[message.characterId].role !== 'player') throw new Error('请选择可用的玩家角色');
-      validateDeck(room.catalog, message.deck, message.ready);
+      validateDeck(room.catalog, message.deck, message.ready, room.unavailableCards);
       const seat = room.seats.find(p => p.id === session.id)!; seat.characterId = message.characterId; seat.deck = message.deck; seat.ready = message.ready;
     }
     if (message.type === 'map') { this.requireHost(session, room); if (!Object.hasOwn(room.catalog.maps,message.mapId)) throw new Error('地图不存在'); room.mapId = message.mapId; room.seats.forEach(s => s.ready = false); }
@@ -192,7 +208,7 @@ export class RoomManager {
     }
     if (message.type === 'approve') {
       this.requireHost(session, room); const submission = room.submissions.find(s => s.id === message.submissionId); if (!submission) throw new Error('提案不存在');
-      if (message.accept) { room.catalog = mergePack(room.catalog, submission.pack); room.seats.forEach(s => s.ready = false); }
+      if (message.accept) { room.catalog = mergePack(room.catalog, validatePack(submission.pack), true); this.checkRoomCards(room); room.seats.forEach(s => s.ready = false); }
       room.submissions = room.submissions.filter(s => s.id !== submission.id);
     }
     if (message.type === 'start') {
@@ -205,9 +221,18 @@ export class RoomManager {
     this.broadcast(room); this.save();
   }
   private requireHost(session: Session, room: Room) { if (session.id !== room.hostId) throw new Error('只有房主可以执行此操作'); }
+  private checkRoomCards(room: Room) {
+    const unavailable = unavailableCardIds(room.catalog);
+    room.unavailableCards = unavailable;
+    for (const seat of room.seats) {
+      const deck = seat.deck.filter(id => !unavailable.includes(id));
+      if (deck.length !== seat.deck.length) { seat.deck = deck; seat.ready = false; }
+    }
+  }
   private join(session: Session, room: Room) {
+    this.checkRoomCards(room);
     session.roomId = room.id; const character = Object.values(room.catalog.characters).find(c => c.role === 'player')!;
-    room.seats.push({ id: session.id, name: session.name, characterId: character.id, deck: defaultDeck(room.catalog), connected: true, ready: false });
+    room.seats.push({ id: session.id, name: session.name, characterId: character.id, deck: defaultDeck(room.catalog, room.unavailableCards), connected: true, ready: false });
   }
   broadcast(room: Room) {
     const defs = definitions(room.catalog); const hashes = defs.map(d => this.hash(d));
@@ -217,7 +242,7 @@ export class RoomManager {
       if (missing.length) { connection.send({ type: 'content', entries: missing }); missing.forEach(e => connection.hashes.add(e.hash)); }
       const empty: Catalog = { cards: {}, characters: {}, maps: {} };
       const game = room.game ? getPlayerView(room.game, seat.id) : undefined; if (game) game.catalog = empty;
-      const view: RoomView = { id: room.id, name: room.name, hostId: room.hostId, seats: room.seats.map(s => ({ ...s, deck: s.id === seat.id ? s.deck : [] })), mapId: room.mapId, catalog: empty, submissions: connection.session.guest ? [] : room.submissions.map(s => ({ id: s.id, name: s.name, author: s.author, count: s.pack.definitions.length })), game, running: !!room.game && !room.game.ended };
+      const view: RoomView = { id: room.id, name: room.name, hostId: room.hostId, seats: room.seats.map(s => ({ ...s, deck: s.id === seat.id ? s.deck : [] })), mapId: room.mapId, catalog: empty, unavailableCards: room.unavailableCards, submissions: connection.session.guest ? [] : room.submissions.map(s => ({ id: s.id, name: s.name, author: s.author, count: s.pack.definitions.length })), game, running: !!room.game && !room.game.ended };
       connection.send({ type: 'room', room: view, catalogHashes: hashes });
     }
   }

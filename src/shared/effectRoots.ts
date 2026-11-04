@@ -1,5 +1,6 @@
-import type { CardType, Definition, Hook } from './types';
-import { EffectLocationError } from './effectErrors';
+import type { CardType, Definition, Expr, Hook, PassiveEffect, PassiveTarget, Statement } from './types';
+import { walkEffectNodes } from './effectNodes';
+import { EffectLocationError, type EffectPath } from './effectErrors';
 
 export function effectRoots(definition: Definition) {
   const sustainedCard = definition.kind === 'card' && (definition.cardType === 'gift' || definition.cardType === 'banner');
@@ -19,6 +20,57 @@ export function acceptsEffectHook(definition: Definition, hook: Hook) {
   return hook === 'onPlay' ? roots.activation : roots.event;
 }
 
+export const passiveStats = ['atk', 'def', 'eva', 'rec', 'move'] as const;
+
+export function passiveRecipient(target?: PassiveTarget): Expr | 'all' {
+  if (target?.kind === 'all') return 'all';
+  if (target?.kind === 'seat') return {
+    op: 'at', list: { op: 'context', key: 'players' }, index: { op: 'literal', value: target.seat - 1 },
+  };
+  return { op: 'context', key: 'self' };
+}
+
+export function passiveProgram(definition: Definition): PassiveEffect | undefined {
+  if (definition.passiveEffect) {
+    const { target, body, id } = definition.passiveEffect;
+    if (!target) return definition.passiveEffect;
+    const upgraded = structuredClone(body);
+    walkEffectNodes(upgraded, node => {
+      if (node.op === 'passiveModifier') node.target ??= passiveRecipient(target);
+    });
+    return { body: upgraded, id };
+  }
+  if (!definition.passive && !definition.passiveTarget) return;
+  const body: Statement[] = passiveStats.flatMap(stat => {
+    const value = definition.passive?.[stat];
+    return value ? [{ op: 'passiveModifier', stat, amount: { op: 'literal', value }, target: passiveRecipient(definition.passiveTarget) }] : [];
+  });
+  return { body };
+}
+
+const passiveOps = new Set([
+  'passiveModifier', 'set', 'if', 'repeat', 'while', 'forEach',
+  'literal', 'variable', 'memory', 'read', 'context', 'binary', 'not', 'reserveLayers', 'list', 'length', 'at',
+]);
+const passiveContexts = new Set(['self', 'chapter', 'players', 'opponents', 'panels', 'hand', 'layers']);
+
+export function acceptsPassiveNode(node: Statement | Expr) {
+  return passiveOps.has(node.op) && (node.op !== 'context' || passiveContexts.has(node.key));
+}
+
+export function validateEffectPlacement(definition: Pick<Definition, 'id' | 'scripts' | 'passiveEffect'>) {
+  function check(body: Statement[], parentPath: EffectPath, passive: boolean) {
+    walkEffectNodes(body, (node, path) => {
+      if (passive ? acceptsPassiveNode(node) : node.op !== 'passiveModifier') return;
+      throw new EffectLocationError(passive ? '此积木不能用于「常驻生效」' : '「常驻修正」积木只能用于「常驻生效」', {
+        definitionId: definition.id, blockId: node.id, path: [...parentPath, ...path],
+      });
+    });
+  }
+  definition.scripts.forEach((script, index) => check(script.body, ['scripts', index, 'body'], false));
+  if (definition.passiveEffect) check(definition.passiveEffect.body, ['passiveEffect', 'body'], true);
+}
+
 export function validateEffectRoots(definition: Definition) {
   const roots = effectRoots(definition);
   const index = definition.scripts.findIndex(script => !acceptsEffectHook(definition, script.event));
@@ -27,10 +79,11 @@ export function validateEffectRoots(definition: Definition) {
       definitionId: definition.id, blockId: definition.scripts[index].id, path: ['scripts', index],
     });
   }
-  if (!roots.passive && (definition.passive || definition.passiveTarget)) {
+  if (!roots.passive && (definition.passiveEffect || definition.passive || definition.passiveTarget)) {
     throw new EffectLocationError(`「${definition.name}」不支持常驻效果，请在积木页移除常驻积木。`, {
-      definitionId: definition.id, path: ['passive'],
+      definitionId: definition.id, blockId: definition.passiveEffect?.id, path: [definition.passiveEffect ? 'passiveEffect' : 'passive'],
     });
   }
+  validateEffectPlacement(definition);
   if (definition.kind === 'card') for (const reserve of definition.inlineReserves ?? []) validateEffectRoots(reserve);
 }

@@ -10,6 +10,35 @@ function client(m:RoomManager,name:string,admin=false,token?:string,guest=false)
 function roomId(messages:ServerMessage[]){return messages.filter(m=>m.type==='room').at(-1)!.room.id;}
 function create(m:RoomManager){const h=client(m,'房主',true);m.handle(h.c,{type:'create',name:'一起创作'});return h;}
 describe('host rooms, content sync and durable seats',()=>{
+  it('quarantines cards with removed context fields or incomplete scripts on create and join', () => {
+    const { directory } = manager();
+    const pack = samplePack();
+    const card = pack.definitions[0];
+    const broken = [
+      { ...card, id: 'old-target', scripts: [{ event: 'onPlay', body: [{ op: 'set', name: '旧值', value: { op: 'context', key: 'target' } }] }] },
+      { ...card, id: 'old-event-player', scripts: [{ event: 'onPlay', body: [{ op: 'set', name: '旧值', value: { op: 'context', key: 'eventPlayer' } }] }] },
+      { ...card, id: 'missing-amount', scripts: [{ event: 'onPlay', body: [{ op: 'heal', target: self }] }] },
+    ];
+    writeFileSync(join(directory, 'library.json'), JSON.stringify({ ...pack, complete: true, definitions: [...broken, ...pack.definitions] }));
+    const m = new RoomManager(directory);
+    const host = create(m);
+    const room = m.rooms.get(roomId(host.messages))!;
+    const ids = broken.map(item => item.id);
+    expect(room.unavailableCards).toEqual(ids);
+    expect(room.seats[0].deck.some(id => ids.includes(id))).toBe(false);
+    expect(() => m.handle(host.c, { type: 'configure', characterId: 'seed-wanderer', deck: ['old-target'], ready: false })).toThrow(/无法投入使用/);
+    room.seats[0].deck.push('old-event-player');
+    room.seats[0].ready = true;
+    const visitor = client(m, '访客');
+    m.handle(visitor.c, { type: 'join', roomId: room.id });
+    expect(room.seats[0]).toMatchObject({ ready: false, deck: defaultDeck(room.catalog, ids) });
+    expect(visitor.messages.filter(message => message.type === 'room').at(-1)?.room.unavailableCards).toEqual(ids);
+    for (const connection of [host.c, visitor.c]) {
+      m.handle(connection, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog, ids), ready: true });
+    }
+    m.handle(host.c, { type: 'start' });
+    expect(room.game?.disabled).toEqual(expect.arrayContaining(ids));
+  });
   it('deletes a library batch atomically and keeps removed defaults out after restart', () => {
     const m = manager();
     const host = create(m);

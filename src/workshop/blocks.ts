@@ -1,10 +1,10 @@
 import * as Blockly from 'blockly';
 import 'blockly/blocks';
 import * as zh from 'blockly/msg/zh-hans';
-import { PANEL_LABELS, PASSIVE_TARGET_LABELS, RESPONSE_EVENT_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from '../shared/labels';
-import type { CardType, Definition, Expr, Hook, PanelType, PassiveTarget, Script, Statement, Stat, TurnScope } from '../shared/types';
-import { cardActivationLabel, effectRoots } from '../shared/effectRoots';
-import { isInfinite } from '../shared/effectValues';
+import { EVENT_FIELD_LABELS, PANEL_LABELS, RESPONSE_EVENT_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from '../shared/labels';
+import type { CardType, Definition, EventField, Expr, Hook, PanelType, PassiveStat, Script, Statement, Stat, TurnScope } from '../shared/types';
+import { cardActivationLabel, effectRoots, passiveProgram, passiveStats, validateEffectPlacement } from '../shared/effectRoots';
+import { displayValue, isInfinite } from '../shared/effectValues';
 import { EffectLocationError } from '../shared/effectErrors';
 import { addListTypeHints, addTypeHints } from './blockTypeHints';
 
@@ -15,20 +15,203 @@ const dropdown = (name: string, options: Record<string, string>) => ({ type: 'fi
 const input = (name: string) => ({ type: 'input_value', name });
 const field = (name: string, text: string) => ({ type: 'field_input', name, text });
 const line = (name: string) => ({ type: 'input_statement', name });
-const numberField = (name: string, value: number, min: number, max: number) => ({ type: 'field_number', name, value, min, max, precision: 1 });
-const passiveStats = ['atk', 'def', 'eva', 'rec', 'move'] as const;
+const passiveStatLabels = Object.fromEntries(passiveStats.map(stat => [stat, STAT_LABELS[stat]]));
 const expr = { output: null, colour: '#648b7b' }; const stmt = { previousStatement: null, nextStatement: null, colour: '#b98a50' };
-const contexts = { self: '效果拥有者', target: '目标', eventPlayer: '触发事件的单位', amount: '事件数值', chapter: '当前章节', players: '所有玩家列表', opponents: '其他玩家列表', panel: '触发格子 ID', panels: '所有格子 ID 列表', hand: '自己的手牌 ID 列表', battleOpponent: '战斗对手' };
+const commonContexts = { self: '效果拥有者', chapter: '当前轮次', players: '所有玩家列表', opponents: '其他玩家列表', panels: '所有格子 ID 列表', hand: '效果拥有者的手牌 ID 列表', battleOpponent: '战斗对手' };
+const contexts = { ...commonContexts, amount: '事件数值', panel: '触发格子 ID', ...EVENT_FIELD_LABELS };
+
+type EventParameter = readonly [EventField | 'panel' | 'amount', string];
+const cardParameters = [
+  ['eventCard', '那张卡的作品 ID'],
+  ['eventCardUid', '那张卡的唯一 ID'],
+] as const;
+const trapParameters = [
+  ['eventActor', '放置这张陷阱的单位'],
+  ['eventTarget', '踩中这张陷阱的单位'],
+  ['panel', '陷阱被踩中的格子'],
+  ...cardParameters,
+] as const;
+const eventParameters: Record<Hook, readonly EventParameter[]> = {
+  onPlay: [['eventActor', '使用那张卡片的单位'], ...cardParameters],
+  chapterStart: [],
+  chapterEnd: [],
+  turnStart: [['eventActor', '刚开始回合的玩家']],
+  turnEnd: [['eventActor', '刚结束回合的玩家']],
+  onDraw: [
+    ['eventActor', '执行抽牌操作的单位'],
+    ['eventTarget', '把抽出的牌收入手牌的单位'],
+    ...cardParameters,
+  ],
+  onTake: [
+    ['eventActor', '执行抽牌、取牌、给卡或拾取的单位'],
+    ['eventTarget', '获得那张卡片的单位'],
+    ...cardParameters,
+    ['eventMethod', '抽牌、取牌、生成、转交或拾取'],
+  ],
+  onDiscard: [
+    ['eventActor', '执行弃牌操作的单位'],
+    ['eventTarget', '从手牌中失去那张卡的单位'],
+    ...cardParameters,
+  ],
+  beforeMove: [
+    ['eventActor', '准备掷骰移动的单位'],
+    ['eventFromPanel', '移动开始前所在的格子'],
+  ],
+  afterMove: [
+    ['eventActor', '执行移动操作的单位'],
+    ['eventTarget', '实际改变位置的单位'],
+    ['panel', '移动结算后的落点格子'],
+    ['eventFromPanel', '本次移动的起点格子'],
+    ['eventMethod', '正常移动或积木移动'],
+  ],
+  onLand: [
+    ['eventActor', '结束移动并停在格子上的单位'],
+    ['panel', '该单位停下的格子'],
+  ],
+  beforeBattle: [
+    ['eventActor', '发起这场战斗的单位'],
+    ['eventTarget', '在这场战斗中被挑战的单位'],
+  ],
+  afterBattle: [
+    ['eventActor', '这场战斗最初的发起者'],
+    ['eventTarget', '这场战斗最初被挑战的单位'],
+    ['eventWinner', '唯一存活的参战单位，无胜者时为空'],
+  ],
+  onDamage: [
+    ['eventActor', '造成这次伤害的单位'],
+    ['eventTarget', '承受这次伤害的单位'],
+    ['amount', '实际扣除的生命'],
+    ['eventHp', '扣血后剩余的生命'],
+  ],
+  onKO: [
+    ['eventActor', '造成这次倒地的单位'],
+    ['eventTarget', '这次倒地的单位'],
+  ],
+  onRecover: [
+    ['eventActor', '投掷恢复骰或执行复活积木的单位'],
+    ['eventTarget', '从倒地状态恢复的单位'],
+    ['eventHp', '复活后的生命'],
+    ['eventMethod', '恢复掷骰或积木复活'],
+  ],
+  onNorma: [
+    ['eventActor', '达成 Norma 并升级的玩家'],
+    ['eventLevel', '升级后的等级'],
+    ['eventMethod', '以星星或胜利数达成'],
+  ],
+  onCardPlayed: [
+    ['eventActor', '本次实际用卡的玩家，放置陷阱时为放置者'],
+    ['eventCard', '本次被使用的那张卡的作品 ID'],
+    ['eventCardUid', '本次被使用的那张卡的实例 ID'],
+  ],
+  onTrap: [
+    ['eventActor', '本次实际踩中并触发陷阱的玩家'],
+    ['eventTrapOwner', '本次被触发的陷阱的放置者'],
+    ['panel', '本次陷阱被触发的格子'],
+    ['eventCard', '本次被触发的那张陷阱卡的作品 ID'],
+    ['eventCardUid', '本次被触发的那张陷阱卡的实例 ID'],
+  ],
+  onEffectRoll: [
+    ['eventActor', '投掷这次骰子的单位'],
+    ['eventTarget', '仅战斗掷骰时表示本次掷骰者的对手'],
+    ['amount', '修正前的骰点总和'],
+    ['eventRollTotal', '应用修正后的总点数'],
+    ['eventDiceCount', '本次投掷的骰子枚数'],
+    ['eventMethod', '移动、战斗、恢复、格子或积木掷骰'],
+  ],
+};
+function parametersForBlock(block: Blockly.Block): readonly EventParameter[] {
+  if (block.type === 'f_card_activation') {
+    return block.getFieldValue('LABEL') === cardActivationLabel('trap') ? trapParameters : eventParameters.onPlay;
+  }
+  return block.type === 'f_event' ? eventParameters[block.getFieldValue('EVENT') as Hook] ?? [] : [];
+}
+const eventOptionLabels: Partial<Record<Hook | 'trap', Partial<Record<keyof typeof contexts, string>>>> = {
+  trap: { eventActor: '陷阱放置者', eventTarget: '踩中陷阱的单位', panel: '陷阱格子 ID' },
+  onCardPlayed: { eventActor: '用卡者' },
+  onTrap: { eventActor: '陷阱触发者', panel: '陷阱格子 ID' },
+  onTake: { eventActor: '获得卡片的操作者', eventTarget: '收卡者', eventMethod: '获得方式' },
+  onDamage: { eventActor: '伤害来源', eventTarget: '受伤单位', amount: '实际扣除的生命', eventHp: '扣血后生命' },
+  onRecover: { eventTarget: '复活单位', eventHp: '复活后生命', eventMethod: '复活方式' },
+  afterMove: { panel: '落点格子 ID', eventMethod: '移动方式' },
+  onLand: { panel: '落点格子 ID' },
+  onNorma: { eventMethod: 'Norma 达成方式' },
+  onEffectRoll: { eventActor: '掷骰者', amount: '修正前骰点', eventMethod: '掷骰方式' },
+};
+class ContextDropdown extends Blockly.FieldDropdown {
+  private showingMenu = false;
+  constructor() { super(Object.entries(contexts).map(([key, label]) => [label, key])); }
+
+  protected override showEditor_(event?: MouseEvent) {
+    this.showingMenu = true;
+    try { super.showEditor_(event); }
+    finally { this.showingMenu = false; }
+  }
+
+  override getOptions(useCache?: boolean): Blockly.MenuOption[] {
+    if (!this.showingMenu) return super.getOptions(useCache);
+    const root = this.getSourceBlock()?.getRootBlock();
+    const hook = root?.type === 'f_card_activation'
+      ? (root.getFieldValue('LABEL') === cardActivationLabel('trap') ? 'trap' : 'onPlay')
+      : root?.getFieldValue('EVENT') as Hook | undefined;
+    const labels = hook && eventOptionLabels[hook];
+    const options: Blockly.MenuOption[] = Object.entries(commonContexts)
+      .filter(([key]) => root?.type !== 'f_passive' || key !== 'battleOpponent')
+      .map(([key, label]) => [label, key]);
+    for (const [key] of root ? parametersForBlock(root) : []) options.push([labels?.[key] ?? contexts[key], key]);
+    const current = this.getValue() as keyof typeof contexts;
+    if (Object.hasOwn(contexts, current) && !options.some(([, key]) => key === current)) {
+      options.push([`${contexts[current]}（当前值）`, current]);
+    }
+    return options;
+  }
+}
+Blockly.Extensions.register('forge_context_menu', function (this: Blockly.Block) {
+  this.getInput('CONTEXT')!.appendField(new ContextDropdown(), 'KEY');
+});
+Blockly.Extensions.register('forge_event_parameters', function (this: Blockly.Block) {
+  const update = (parameters: readonly EventParameter[]) => {
+    for (const { name } of [...this.inputList]) {
+      if (name.startsWith('EVENT_PARAMETER_')) this.removeInput(name);
+    }
+    for (const [key, description] of parameters) {
+      const name = `EVENT_PARAMETER_${key}`;
+      this.appendDummyInput(name).appendField(new Blockly.FieldLabel(`${contexts[key]}：${description}`, 'blockly-event-parameter'));
+      this.moveInputBefore(name, 'BODY');
+    }
+  };
+  const event = this.getField('EVENT');
+  const label = this.getField('LABEL');
+  const updateEvent = (value: string | null) => update(value ? eventParameters[value as Hook] : []);
+  const updateActivation = (value: string | null) => update(value === cardActivationLabel('trap') ? trapParameters : eventParameters.onPlay);
+  if (event instanceof Blockly.FieldDropdown) {
+    updateEvent(event.getValue());
+    event.setValidator(value => { updateEvent(value); return value; });
+  } else if (label instanceof Blockly.FieldLabelSerializable) {
+    updateActivation(label.getValue());
+    label.setValidator(value => { updateActivation(value); return value; });
+  }
+});
+Blockly.Extensions.register('forge_passive_target', function (this: Blockly.Block) {
+  const scope = this.getField('SCOPE')!;
+  scope.setValidator(value => {
+    const children = this.getInput('TARGET')!.setVisible(value === 'player');
+    for (const child of children) if (child.rendered) void child.queueRender();
+    if (this instanceof Blockly.BlockSvg && this.rendered) void this.queueRender();
+    return value;
+  });
+});
 Blockly.defineBlocksWithJsonArray([
-  { type: 'f_event', message0: '在 %1 回合内，当 %2 时 %3 %4', args0: [dropdown('SCOPE', TURN_SCOPE_LABELS), dropdown('EVENT', RESPONSE_EVENT_LABELS), { type: 'input_dummy' }, line('BODY')], colour: '#d28d42', tooltip: '回合范围以事件发生时的当前回合玩家为准。地图没有自己的回合。' },
+  { type: 'f_event', message0: '在 %1 回合内，%2 %3 %4', args0: [dropdown('SCOPE', TURN_SCOPE_LABELS), dropdown('EVENT', RESPONSE_EVENT_LABELS), { type: 'input_dummy' }, line('BODY')], colour: '#d28d42', tooltip: '回合范围以事件发生时的当前回合玩家为准。地图没有自己的回合。' },
   { type: 'f_card_activation', message0: '%1 %2', args0: [{ type: 'field_label_serializable', name: 'LABEL', text: cardActivationLabel() }, line('BODY')], colour: '#d28d42' },
-  { type: 'f_passive', message0: '常驻生效 对象 %1 · 特定玩家席位 %2', args0: [dropdown('TARGET', PASSIVE_TARGET_LABELS), numberField('SEAT', 1, 1, 8)],
-    message1: '攻击 %1 防御 %2 闪避 %3 恢复 %4 移动 %5', args1: passiveStats.map(stat => numberField(stat, 0, -1000000, 1000000)), colour: '#658ca9' },
+  { type: 'f_passive', message0: '常驻生效 %1', args0: [line('BODY')], colour: '#658ca9' },
+  { type: 'f_passive_modifier', message0: '常驻修正 对象 %1 · %2 加上 %3', args0: [dropdown('SCOPE', { player: '指定玩家', all: '所有玩家' }), dropdown('STAT', passiveStatLabels), input('AMOUNT')],
+    message1: '玩家 %1', args1: [input('TARGET')], ...stmt, colour: '#658ca9' },
   { type: 'f_number', message0: '%1', args0: [{ type: 'field_number', name: 'VALUE', value: 1, min: -1000000, max: 1000000, precision: 1 }], ...expr },
-  { type: 'f_infinity', message0: '%1', args0: [dropdown('SIGN', { positive: '无穷大（∞）', negative: '负无穷（−∞）' })], ...expr },
+  { type: 'f_infinity', message0: '%1', args0: [dropdown('SIGN', { positive: displayValue({ infinity: 1 }), negative: displayValue({ infinity: -1 }) })], ...expr },
   { type: 'f_text', message0: '文本 %1', args0: [field('VALUE', 'p0')], ...expr },
   { type: 'f_bool', message0: '%1', args0: [dropdown('VALUE', { true: '真', false: '假' })], ...expr },
-  { type: 'f_context', message0: '%1', args0: [dropdown('KEY', contexts)], ...expr, colour: '#658ca9' },
+  { type: 'f_context', message0: '%1', args0: [{ type: 'input_dummy', name: 'CONTEXT' }], ...expr, colour: '#658ca9' },
+  { type: 'f_missing_context', message0: '已移除的上下文字段', ...expr },
   { type: 'f_current_reserve_layers', message0: '当前储备效果实例的层数', ...expr, colour: '#658ca9' },
   { type: 'f_variable', message0: '变量 %1', args0: [field('NAME', '目标')], ...expr, colour: '#a37ca5' },
   { type: 'f_memory', message0: '存储变量 %1（默认 0）', args0: [field('NAME', '计数')], ...expr, colour: '#a37ca5' },
@@ -63,7 +246,11 @@ Blockly.defineBlocksWithJsonArray([
   { type: 'f_for', message0: '遍历 %1 每项存为 %2 %3 %4', args0: [input('LIST'), field('NAME', '伙伴'), { type: 'input_dummy' }, line('BODY')], ...stmt, colour: '#648b7b' },
   { type: 'f_choose', message0: '从 %1 中选择，存为 %2 提示 %3', args0: [input('OPTIONS'), field('NAME', '目标'), field('LABEL', '请选择一名目标')], ...stmt, colour: '#658ca9' },
   { type: 'f_log', message0: '显示消息 %1', args0: [field('TEXT', '灵感正在发生！')], ...stmt },
-].map(block => ({ ...block, extensions: ['forge_type_hints'] })));
+].map(block => ({ ...block, extensions: [
+  ...(block.type === 'f_passive_modifier' ? ['forge_passive_target'] : []),
+  ...(block.type === 'f_context' ? ['forge_context_menu'] : []), 'forge_type_hints',
+  ...(['f_event', 'f_card_activation'].includes(block.type) ? ['forge_event_parameters'] : []),
+] })));
 const shadow = (type: string, fields?: Record<string, unknown>) => ({ shadow: { type, fields } });
 const me = shadow('f_context', { KEY: 'self' }); const num = shadow('f_number', { VALUE: 1 });
 const tool = (type: string, inputs?: Record<string, unknown>) => ({ kind: 'block', type, inputs });
@@ -74,7 +261,7 @@ const operationCategories = [
     tool('f_consume_reserve', { TARGET: me, AMOUNT: num }),
     tool('f_reserve_layers', { TARGET: me }),
   ] },
-  { kind: 'category', name: '游戏操作', colour: '#b98a50', contents: [tool('f_change', { TARGET: me, AMOUNT: num }), tool('f_heal', { TARGET: me, AMOUNT: num }), tool('f_damage', { TARGET: shadow('f_context', { KEY: 'target' }), AMOUNT: num }), tool('f_draw', { TARGET: me, COUNT: num }), tool('f_give', { TARGET: me }), tool('f_discard', { TARGET: me, COUNT: num }), tool('f_knock_out', { TARGET: me }), tool('f_revive', { TARGET: me, HP: num }), tool('f_battle', { TARGET: shadow('f_context', { KEY: 'target' }) }), tool('f_transfer', { CARD: shadow('f_variable', { NAME: '卡片' }), TARGET: shadow('f_context', { KEY: 'target' }) }), tool('f_move', { TARGET: me, PANEL: shadow('f_text') }), tool('f_panel', { PANEL: shadow('f_text') }), tool('f_log')] },
+  { kind: 'category', name: '游戏操作', colour: '#b98a50', contents: [tool('f_change', { TARGET: me, AMOUNT: num }), tool('f_heal', { TARGET: me, AMOUNT: num }), tool('f_damage', { AMOUNT: num }), tool('f_draw', { TARGET: me, COUNT: num }), tool('f_give', { TARGET: me }), tool('f_discard', { TARGET: me, COUNT: num }), tool('f_knock_out', { TARGET: me }), tool('f_revive', { TARGET: me, HP: num }), tool('f_battle'), tool('f_transfer', { CARD: shadow('f_variable', { NAME: '卡片' }) }), tool('f_move', { TARGET: me, PANEL: shadow('f_text') }), tool('f_panel', { PANEL: shadow('f_text') }), tool('f_log')] },
   { kind: 'category', name: '单位与选择', colour: '#658ca9', contents: [tool('f_context'), tool('f_read', { TARGET: me }), tool('f_choose', { OPTIONS: shadow('f_context', { KEY: 'players' }) })] },
   { kind: 'category', name: '逻辑与循环', colour: '#648b7b', contents: [tool('f_if', { CONDITION: shadow('f_bool') }), tool('f_repeat', { COUNT: num }), tool('f_while', { CONDITION: shadow('f_bool') }), tool('f_for', { LIST: shadow('f_context', { KEY: 'players' }) }), tool('f_binary', { LEFT: num, RIGHT: num }), tool('f_not', { VALUE: shadow('f_bool') }), tool('f_bool')] },
   { kind: 'category', name: '数值与列表', colour: '#648b7b', contents: [tool('f_number'), tool('f_infinity'), tool('f_text'), tool('f_roll_die', { TARGET: me }), tool('f_random', { MIN: num, MAX: shadow('f_number', { VALUE: 6 }) }), tool('lists_create_with'), tool('f_length'), tool('f_at', { INDEX: shadow('f_number', { VALUE: 0 }) })] },
@@ -88,7 +275,7 @@ export function definitionToolbox(definition: Definition) {
   ];
   return { kind: 'categoryToolbox', contents: [
     { kind: 'category', name: '效果入口', colour: '#d28d42', contents: entryBlocks },
-    ...(roots.passive ? [{ kind: 'category', name: '常驻效果', colour: '#658ca9', contents: [tool('f_passive')] }] : []),
+    ...(roots.passive ? [{ kind: 'category', name: '常驻效果', colour: '#658ca9', contents: [tool('f_passive'), tool('f_passive_modifier', { AMOUNT: num, TARGET: me })] }] : []),
     ...operationCategories.map(category => category.name === '储备效果' && definition.kind === 'reserve'
       ? { ...category, contents: [...category.contents, tool('f_current_reserve_layers')] }
       : category),
@@ -124,6 +311,7 @@ function chain(start: Blockly.Block | null): Statement[] {
     if (!b.isEnabled()) { b = b.getNextBlock(); continue; }
     const id = b.id; const f = (n: string) => String(b!.getFieldValue(n)); const e = (n: string) => expression(required(b!, n)); const body = (n: string) => chain(b!.getInputTargetBlock(n));
     switch (b.type) {
+      case 'f_passive_modifier': result.push({ op: 'passiveModifier', stat: f('STAT') as PassiveStat, amount: e('AMOUNT'), target: f('SCOPE') === 'all' ? 'all' : e('TARGET'), id }); break;
       case 'f_grant_reserve': result.push({ op: 'grantReserve', target: e('TARGET'), reserveId: f('RESERVE').trim(), duration: e('DURATION'), layers: e('LAYERS'), id }); break;
       case 'f_end_reserve': result.push({ op: 'endReserve', target: e('TARGET'), reserveId: f('RESERVE').trim(), id }); break;
       case 'f_consume_reserve': result.push({ op: 'consumeReserve', target: e('TARGET'), reserveId: f('RESERVE').trim(), mode: f('MODE') === 'duration' ? 'duration' : 'layers', amount: e('AMOUNT'), id }); break;
@@ -165,11 +353,8 @@ export function compileWorkspace(workspace: Blockly.Workspace): Script[] {
 function compilePassive(blocks: Blockly.Block[]) {
   if (blocks.length > 1) throw new EffectLocationError('每个作品或储备效果只能有一个「常驻生效」积木', { blockId: blocks[1].id });
   const block = blocks[0];
-  if (!block) return { passive: undefined, passiveTarget: undefined };
-  const kind = block.getFieldValue('TARGET') as PassiveTarget['kind'];
-  const passiveTarget: PassiveTarget = kind === 'seat' ? { kind, seat: Number(block.getFieldValue('SEAT')) } : { kind };
-  const passive = Object.fromEntries(passiveStats.map(key => [key, Number(block.getFieldValue(key))]).filter(([, amount]) => amount !== 0));
-  return { passive, passiveTarget };
+  if (!block) return;
+  return { id: block.id, body: chain(block.getInputTargetBlock('BODY')) };
 }
 export function compileDefinitionWorkspace(workspace: Blockly.Workspace, definition: Definition) {
   const roots = workspace.getTopBlocks(true).filter(block => block.isEnabled());
@@ -182,7 +367,9 @@ export function compileDefinitionWorkspace(workspace: Blockly.Workspace, definit
   if (passive.length && !allowed.passive) {
     throw new EffectLocationError('常驻积木可用于角色、GIFT、BANNER 或储备效果', { blockId: passive[0].id });
   }
-  return { scripts: compileWorkspace(workspace), ...compilePassive(passive) };
+  const compiled = { scripts: compileWorkspace(workspace), passiveEffect: compilePassive(passive), passive: undefined, passiveTarget: undefined };
+  validateEffectPlacement({ id: definition.id, ...compiled });
+  return compiled;
 }
 type B = { type: string; id?: string; fields?: Record<string, unknown>; inputs?: Record<string, { block: B }>; next?: { block: B }; extraState?: unknown; x?: number; y?: number };
 function exprBlock(e: Expr): B {
@@ -192,7 +379,9 @@ function exprBlock(e: Expr): B {
       if (isInfinite(e.value)) return wrap('f_infinity', { SIGN: e.value.infinity === 1 ? 'positive' : 'negative' });
       if (Array.isArray(e.value)) return exprBlock({ op: 'list', items: e.value.map(value => ({ op: 'literal', value })) });
       return wrap(typeof e.value === 'number' ? 'f_number' : typeof e.value === 'boolean' ? 'f_bool' : 'f_text', { VALUE: typeof e.value === 'boolean' ? String(e.value) : e.value });
-    case 'context': return e.key === 'layers' ? wrap('f_current_reserve_layers') : wrap('f_context', { KEY: e.key });
+    case 'context':
+      if (e.key === 'layers') return wrap('f_current_reserve_layers');
+      return Object.hasOwn(contexts, e.key) ? wrap('f_context', { KEY: e.key }) : wrap('f_missing_context');
     case 'variable': return wrap('f_variable', { NAME: e.name });
     case 'memory': return wrap('f_memory', { NAME: e.name });
     case 'read': return wrap('f_read', { STAT: e.stat }, { TARGET: e.target });
@@ -213,6 +402,13 @@ function stmtBlocks(nodes: Statement[]): B | undefined {
   const body = (key: string, nodes: Statement[]) => { const block = stmtBlocks(nodes); if (block) inputs[key] = { block }; };
   let type = '';
   switch (node.op) {
+    case 'passiveModifier':
+      type = 'f_passive_modifier';
+      fields.STAT = node.stat;
+      fields.SCOPE = node.target === 'all' ? 'all' : 'player';
+      if (node.target !== 'all') ex('TARGET', node.target ?? { op: 'context', key: 'self' });
+      ex('AMOUNT', node.amount);
+      break;
     case 'grantReserve': type = 'f_grant_reserve'; fields.RESERVE = node.reserveId; ex('TARGET', node.target); ex('DURATION', node.duration); ex('LAYERS', node.layers); break;
     case 'endReserve': type = 'f_end_reserve'; fields.RESERVE = node.reserveId; ex('TARGET', node.target); break;
     case 'consumeReserve': type = 'f_consume_reserve'; fields.RESERVE = node.reserveId; fields.MODE = node.mode; ex('TARGET', node.target); ex('AMOUNT', node.amount); break;
@@ -248,12 +444,16 @@ function eventBlock(script: Script, cardType?: CardType): B {
   return { id: script.id, type: 'f_event', fields: { EVENT: script.event, SCOPE: script.turnScope ?? 'all' }, inputs: body ? { BODY: { block: body } } : {} };
 }
 function rootWorkspace(roots: B[]): Record<string, unknown> {
-  return { blocks: { languageVersion: 0, blocks: roots.map((root, index) => ({ ...root, x: 30 + index * 50, y: 35 + index * 220 })) } };
+  return { blocks: { languageVersion: 0, blocks: roots.map((root, index) => ({ ...root, x: 30 + index * 50, y: 35 + index * 460 })) } };
 }
 function passiveBlock(definition: Definition): B[] {
-  if (!definition.passive && !definition.passiveTarget) return [];
-  const target = definition.passiveTarget;
-  return [{ type: 'f_passive', fields: { ...definition.passive, TARGET: target?.kind ?? 'self', SEAT: target?.kind === 'seat' ? target.seat : 1 } }];
+  const program = passiveProgram(definition);
+  if (!program) return [];
+  const body = stmtBlocks(program.body);
+  return [{
+    type: 'f_passive', id: program.id,
+    inputs: body ? { BODY: { block: body } } : {},
+  }];
 }
 export function definitionToWorkspace(definition: Definition): Record<string, unknown> {
   const roots = definition.scripts.map(script => eventBlock(script, definition.kind === 'card' ? definition.cardType : undefined));

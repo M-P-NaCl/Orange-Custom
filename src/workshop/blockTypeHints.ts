@@ -24,6 +24,8 @@ const contextTypes: Record<string, string> = {
   self: unit, target: unit, eventPlayer: unit, battleOpponent: unit, panel,
   amount: number, chapter: finite, players: '玩家列表',
   opponents: '玩家列表', panels: '格子列表', hand: '手牌列表',
+  eventActor: unit, eventTarget: unit, eventWinner: unit, eventTrapOwner: unit, eventCard: '卡片 ID', eventCardUid: '卡片实例 ID',
+  eventFromPanel: panel, eventMethod: '文本', eventHp: number, eventLevel: finite, eventRollTotal: number, eventDiceCount: finite,
 };
 class TypeHint extends Blockly.FieldLabel {
   constructor(text: string, private readonly raised: boolean) {
@@ -72,8 +74,8 @@ export function addTypeHints(this: Blockly.Block) {
   for (const input of this.inputList) {
     if (Object.hasOwn(valueInputs, input.name) && input.connection) {
       let type = valueInputs[input.name];
-      if (input.name === 'TARGET' && ['f_revive', 'f_transfer', 'f_draw', 'f_give', 'f_discard', 'f_move'].includes(this.type)) type = '玩家 ID';
-      if (this.type === 'f_consume_reserve' && input.name === 'AMOUNT') type = finite;
+      if (input.name === 'TARGET' && ['f_passive_modifier', 'f_revive', 'f_transfer', 'f_draw', 'f_give', 'f_discard', 'f_move'].includes(this.type)) type = '玩家 ID';
+      if (['f_consume_reserve', 'f_passive_modifier'].includes(this.type) && input.name === 'AMOUNT') type = finite;
       if (this.type === 'f_not' && input.name === 'VALUE') type = truthy;
       const label = parameterHint(type);
       inputs.set(input.name, label);
