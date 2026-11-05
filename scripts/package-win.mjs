@@ -4,7 +4,10 @@ import { zipSync } from 'fflate';
 
 if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('请在 Windows x64 上使用 Node.js 24+ 制作 Windows 包');
 if (Number(process.versions.node.split('.')[0]) < 24) throw new Error('发布包需要 Node.js 24 或更高版本');
-const root = resolve('release/OrangeCustom-0.1.0-win-x64');
+const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+if (!/^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?$/.test(version)) throw new Error('无效的发布版本号');
+const releaseName = `OrangeCustom-${version}-win-x64`;
+const root = resolve('release', releaseName);
 if(!root.startsWith(resolve('release')+sep))throw new Error('发布路径不在 release 内');
 const oldBuild=resolve(root,'dist');
 if(!oldBuild.startsWith(root+sep))throw new Error('构建路径越界');
@@ -17,12 +20,13 @@ else if(existsSync('licenses/NODE-LICENSE.txt'))cpSync('licenses/NODE-LICENSE.tx
 else throw new Error('缺少 Node.js 许可证，请先将该运行时版本的官方 LICENSE 保存为 licenses/NODE-LICENSE.txt');
 if(existsSync('licenses'))cpSync('licenses',join(root,'licenses'),{recursive:true});
 for(const name of ['停止游戏.cmd','scripts/start-game.ps1'])rmSync(join(root,name),{force:true});
-for(const name of ['启动游戏.cmd','README.md'])cpSync(name,join(root,name));
+for(const name of ['启动游戏.cmd','README.md','试玩说明.md'])cpSync(name,join(root,name));
+writeFileSync(join(root,'VERSION.txt'), `${version}\nBuild: ${readFileSync('dist/build-id.txt','utf8').trim()}\nNode: ${process.version}\n`);
 if(existsSync('docs'))cpSync('docs',join(root,'docs'),{recursive:true});
 const notices=[];
 function notice(path){if(!existsSync(path))return;for(const entry of readdirSync(path,{withFileTypes:true})){if(!entry.isDirectory()||entry.name.startsWith('.'))continue;const pkg=join(path,entry.name);if(entry.name.startsWith('@')){notice(pkg);continue;}const file=join(pkg,'package.json');if(!existsSync(file))continue;const meta=JSON.parse(readFileSync(file,'utf8'));const license=readdirSync(pkg).find(n=>/^licen[sc]e(\.|$)/i.test(n));notices.push(`${meta.name} ${meta.version}\n${meta.license??'See package license'}\n${license?readFileSync(join(pkg,license),'utf8'):''}`);}}
 notice('node_modules');writeFileSync(join(root,'THIRD-PARTY-NOTICES.txt'),notices.join('\n\n================================\n\n'));
 const entries={};
 function visit(dir,prefix=''){for(const item of readdirSync(dir,{withFileTypes:true})){if(item.name==='data')continue;const file=join(dir,item.name);const name=prefix+item.name;if(item.isDirectory())visit(file,name+'/');else entries['OrangeCustom/'+name]=new Uint8Array(readFileSync(file));}}
-visit(root);const bytes=zipSync(entries,{level:6});writeFileSync('release/OrangeCustom-0.1.0-win-x64.zip',bytes);
+visit(root);const bytes=zipSync(entries,{level:6});writeFileSync(join('release',releaseName+'.zip'),bytes);
 console.log(`Windows 游戏包：${root}\nZIP ${(bytes.length/1024/1024).toFixed(1)} MiB；包含独立 Node.js 运行时。`);

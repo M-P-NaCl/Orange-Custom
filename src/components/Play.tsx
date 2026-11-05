@@ -12,14 +12,16 @@ import { savedHostRooms } from '../client/storage';
 import { BUILD_ID, PROTOCOL_VERSION, RULE_VERSION } from '../shared/types';
 import { Board } from './Board';
 import { MatchLog } from './MatchLog';
-import { HandCard } from './HandCard';
+import { GameActions } from './GameActions';
+import { GameHand } from './GameHand';
 import { CharacterCard } from './CharacterCard';
 import { ContentDetails, inspectDefinition, inspectPanel, type Inspection } from './ContentDetails';
 import { useInspectPress } from './useInspectPress';
 import { WebInvite } from './WebInvite';
-import { useGamePresentation } from './useGamePresentation';
+import { useSynchronizedPresentation } from './useSynchronizedPresentation';
 import { GamePresentation } from './GamePresentation';
 import './game-presentation.css';
+import './game-stage.css';
 
 interface Props { network: ReturnType<typeof useRoom>; config?: LocalConfig; library?: ContentPack; savePack?: (pack: ContentPack) => Promise<void>; notify: (message: string) => void; onInspectFault?: (sourceId:string, blockId?:string)=>void; guest?: { inviteCode: string } }
 export function Play({ network, config, library, savePack, notify, onInspectFault, guest }: Props) {
@@ -72,7 +74,7 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
     try { await navigator.clipboard.writeText(roomId); notify('房间码已复制'); }
     catch { notify(roomId); }
   }
-  if (room?.game && (!room.game.ended || dismissedGame !== room.game.id)) return <Game key={room.game.id} onFinish={() => setDismissedGame(room.game!.id)} game={room.game} sendChoice={value => {
+  if (room?.game && (!room.game.ended || dismissedGame !== room.game.id)) return <Game key={room.game.id} onPresentation={network.reportPresentation} onFinish={() => setDismissedGame(room.game!.id)} game={room.game} sendChoice={value => {
     const pending = room.game?.pending;
     if (!pending) return;
     const id = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -126,11 +128,17 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
       </div></div>{inspection && <ContentDetails item={inspection} catalog={catalog} close={() => setInspection(undefined)} />}</div>;
 }
 
-export function Game({ game, sendChoice: submitChoice, connected: online, onDisconnect, onInspectFault, sandbox = false, onFinish }: { onFinish?: () => void; sandbox?: boolean; game: PlayerView; sendChoice: (value: string) => void; connected: boolean; onDisconnect: () => void; onInspectFault?: (sourceId:string, blockId?:string)=>void }) {
+export function Game({ game: incoming, sendChoice: submitChoice, connected: online, onDisconnect, onInspectFault, sandbox = false, onFinish, onPresentation }: { onPresentation?: (game: PlayerView, ready: boolean, watching: boolean) => void; onFinish?: () => void; sandbox?: boolean; game: PlayerView; sendChoice: (value: string) => void; connected: boolean; onDisconnect: () => void; onInspectFault?: (sourceId:string, blockId?:string)=>void }) {
   const [detail, setDetail] = useState<string>();
-  const presentation = useGamePresentation(game, online);
+  const playback = useSynchronizedPresentation(incoming, online);
+  const { game, presentation } = playback;
+  useEffect(() => {
+    onPresentation?.(incoming, false, true);
+    return () => onPresentation?.(incoming, false, false);
+  }, [incoming.id, onPresentation]);
+  useEffect(() => { onPresentation?.(incoming, playback.ready, !playback.hidden); }, [incoming, playback.ready, playback.hidden, onPresentation]);
   const { cue } = presentation;
-  const connected = online && !presentation.busy && !game.ended;
+  const connected = online && playback.ready && !game.ended;
   const sendChoice = (value: string) => { if (connected) submitChoice(value); };
   const me = game.players.find(p => p.id === game.you)!; const current = game.players[game.turn]; const choice = game.pending; const myChoice = choice?.actor === me.id;
   const [cardSelection, setCardSelection] = useState<{ choiceId: string; uid: string }>();
@@ -152,31 +160,41 @@ export function Game({ game, sendChoice: submitChoice, connected: online, onDisc
     const character = game.catalog.characters[id];
     if (character) setInspection(inspectDefinition(character));
   };
-  function battleParticipant(id: string) {
-    const player = game.players.find(unit => unit.id === id);
-    const characterId = player?.characterId ?? game.npcs.find(unit => unit.id === id)?.characterId;
-    const character = characterId ? game.catalog.characters[characterId] : undefined;
-    if (!character) return id;
-    const inspect = () => inspectCharacter(character.id);
-    return <button type="button" className="battle-participant" title="长按查看角色明细" {...pressItem(inspect)} onClick={inspect}>
-      {character.image && <img src={character.image} alt="" />}
-      {player?.name ?? character.name}
-    </button>;
-  }
-  return <div className={`game-page ${presentation.reduceMotion ? 'motion-reduced' : 'full-motion'}`}><div className="game-toolbar"><div><span className="live-dot" /><strong>{map.name}</strong><span className="subtle">第 {game.chapter} 轮</span></div><div className="game-controls"><label className="motion-toggle"><input type="checkbox" role="switch" checked={presentation.autoRoll} onChange={event => presentation.setAutoRoll(event.target.checked)} />自动掷骰</label><label className="motion-toggle"><input type="checkbox" role="switch" checked={presentation.reduceMotion} onChange={event => presentation.setReduced(event.target.checked)} />减少动画</label>{presentation.systemReduced && presentation.motionPreference === 'system' && <small className="animation-setting-note">跟随系统 · 可取消减少动画</small>}<span className="status-pill">{online ? <Wifi size={13} /> : <WifiOff size={13} />}{sandbox ? '本地测试' : online ? '实时同步' : '重连中 · CPU 已接管'}</span><button className="icon-button" onClick={onDisconnect} title={sandbox ? '返回编辑' : '离开连接，CPU 接管席位'}><LogOut size={17} /></button></div></div><div className="game-layout"><section className="board-area"><div className="turn-label"><span className="seat-avatar" style={{ background: SEAT_COLORS[current.seat] }}>{current.seat + 1}</span><div><small>当前回合</small><strong>{current.name}{current.cpu || current.disconnected ? ' · CPU' : ''}</strong></div>{game.bossActive && <span className="boss-alert">Boss 出现</span>}</div><div className="board-stage"><Board cue={cue} positions={presentation.boardPositions} map={map} game={game} onInspect={(panel, type) => setInspection(inspectPanel(map, panel, type, panel.multiplier === 2 || game.activeFieldEvents.includes('miracle')))} onSelect={panel => { if (myChoice && choice.kind === 'path' && choice.options.some(o => o.value === panel)) sendChoice(panel); }} /><GamePresentation battleWindow={presentation.battleWindow} game={game} cue={cue} exiting={presentation.exiting} reduced={presentation.reduceMotion} waitingForRoll={presentation.waitingForRoll} rolling={presentation.rolling} onRoll={presentation.roll} onExitComplete={presentation.finishExit} onFinish={onFinish ?? (sandbox ? onDisconnect : undefined)} /></div><div className="board-legend"><span><i style={{ background: '#f2d993' }} />奖励</span><span><i style={{ background: '#a9c4df' }} />损失</span><span><i style={{ background: '#bcd1b1' }} />抽卡</span><span><i style={{ background: '#dfb0aa' }} />遭遇</span><span><i style={{ background: '#c6b7d4' }} />传送</span><span><i style={{ background: '#eabf8d' }} />家园</span></div>
-      {game.battle && <div className="battle-panel"><Swords size={19} /><strong>战斗中</strong><span className="battle-units">{battleParticipant(game.battle.attacker)} <span className="muted">vs</span> {battleParticipant(game.battle.defender)}</span>{game.battle.attackRoll !== undefined && <b>攻击值 {displayValue(game.battle.attackRoll)}</b>}</div>}
-      <div className={`action-panel ${myChoice ? 'your-action' : ''}`}><div><span className="action-indicator">{myChoice ? <Dice5 size={20} /> : <CompassIcon />}</span><div><small>{myChoice ? '你的选择' : '等待操作'}</small><h3>{game.ended ? '对局结束' : presentation.busy ? '演出中…' : myChoice ? choice.label : `${game.players.find(p => p.id === choice?.actor)?.name ?? 'CPU'} 正在选择…`}</h3></div></div><div className="action-options">{myChoice && choice.options.filter(o => !me.hand.some(c => c.uid === o.value) || !['standby','battleCard'].includes(choice.kind)).map((o, i) => <button key={o.value} className={`button ${i === 0 && !selectedCard ? 'primary' : 'secondary'}`} disabled={!connected} onClick={() => sendChoice(o.value)}>{o.value === 'move' || o.value === 'roll' ? <Dice5 size={17} /> : null}{o.label}</button>)}</div></div>
-    </section>
-    <section className="hand-section"><div className="hand-heading"><div><span className="seat-avatar" style={{ background: SEAT_COLORS[me.seat] }}>{me.seat + 1}</span><h3>你的手牌 <span>{me.handCount} 张</span></h3></div><div className="hand-actions">{canSelectCard && <button type="button" className="button primary" disabled={!selectedCard || !connected} onClick={confirmCard}>使用卡片</button>}</div></div><div className="hand-cards">{me.hand.map(item => { const card = game.catalog.cards[item.definitionId] ?? { ...Object.values(game.catalog.cards)[0], id: '__hidden', name: '未知卡片', description: '混乱：卡片内容隐藏。', cost: 0, level: 1, scripts: [] }; const usable = myChoice && choice.options.some(o => o.value === item.uid); return <HandCard card={card} selected={selectedCard === item.uid} className={usable ? 'usable' : ''} key={item.uid} aria-disabled={!usable || !connected} aria-pressed={canSelectCard && usable ? selectedCard === item.uid : undefined} title={item.definitionId === '__hidden' ? undefined : '长按查看卡片明细'} {...pressItem(game.catalog.cards[item.definitionId] ? () => setInspection(inspectDefinition(card)) : undefined)} onClick={() => {
-      if (!usable || !connected) return;
-      if (canSelectCard) {
-        setCardSelection(selectedCard === item.uid ? undefined : { choiceId: choice.id, uid: item.uid });
-      } else {
-        sendChoice(item.uid);
-      }
-    }} />; })}{!me.hand.length && <div className="empty-hand">无手牌</div>}</div></section>
-    <aside className="game-sidebar"><section className="game-side panel"><h3 className="game-side-title">玩家 {game.players.length}</h3><div className="player-list">{game.players.map(p => <button key={p.id} {...pressItem(() => inspectCharacter(p.characterId))} title="长按查看角色明细" className={`player-status ${p.id === current.id ? 'current' : ''} ${p.ko ? 'is-ko' : ''} ${cue?.presentation?.actor === p.id ? `status-cue-${cue.presentation.type}` : ''}`} onClick={() => setDetail(detail === p.id ? undefined : p.id)}><div className="player-status-top"><span className="seat-avatar" style={{ background: SEAT_COLORS[p.seat] }}>{p.seat + 1}</span><div><strong>{p.name}{p.id === me.id && <small>你</small>}</strong><span>{p.ko ? `倒地 · 恢复目标 ${recoveryTarget(p.recovery)}` : p.cpu || p.disconnected ? 'CPU 控制' : game.catalog.characters[p.characterId]?.name}</span></div><span className="level-badge">LV.{p.level}</span></div><div className="player-stats"><span><Heart size={13} />{displayValue(p.hp)}/{game.catalog.characters[p.characterId]?.hp + p.statuses.filter(s => s.stat === 'maxHp').reduce((n,s) => n+s.amount,0)}</span><span><Star size={13} />{displayValue(p.stars)}</span><span><Swords size={13} />{p.wins}</span><span>▤ {p.handCount}</span></div><div className="norma-progress"><span style={{ width: `${Math.min(100, (p.norma === 'stars' ? asNumber(p.stars) / STAR_GOALS[p.level-1] : p.wins / WIN_GOALS[p.level-1]) * 100)}%`, background: SEAT_COLORS[p.seat] }} /></div><small className="norma-caption">下一项 Norma · {p.norma === 'stars' ? `${STAR_GOALS[p.level-1]} 颗星星` : `${WIN_GOALS[p.level-1]} 胜利数`}</small>{detail === p.id && <div className="status-details">ATK {displayValue(game.catalog.characters[p.characterId]?.atk ?? 0)} · DEF {displayValue(game.catalog.characters[p.characterId]?.def ?? 0)} · EVD {displayValue(game.catalog.characters[p.characterId]?.eva ?? 0)}<br />家园 {p.home} · 位置 {p.position}{p.gifts.map(gift => <p key={gift.definitionId}>GIFT · {game.catalog.cards[gift.definitionId]?.name ?? gift.definitionId}{gift.count > 1 ? ' ×' + gift.count : ''}</p>)}{game.reserves?.filter(effect => effect.owner === p.id).map(effect => { const definition = findReserve(game.catalog, effect.definitionId); return <p key={effect.id}>{definition?.name ?? effect.definitionId} · {effect.layers} 层 · {effect.remaining === 'permanent' ? '永久' : '剩余 ' + effect.remaining + ' ' + (definition ? DURATION_LABELS[definition.unit] : '')}</p>; })}{p.statuses.map(s => <p key={s.id}>{s.stat} {s.amount >= 0 ? '+' : ''}{s.amount} · 剩余 {s.remaining} {s.unit}</p>)}</div>}</button>)}<div className="field-events"><h4>场地事件</h4>{map.events.map(e => <span key={e}>{FIELD_LABELS[e]}</span>)}</div></div></section><MatchLog events={game.events} onInspectFault={onInspectFault} onInspectCard={id => { const card = game.catalog.cards[id]; if (card) setInspection(inspectDefinition(card)); }} /></aside></div>
+  useEffect(() => { setCardSelection(undefined); }, [choice?.id]);
+  const battleChoice = !!game.battle && !!choice && ['battleCard', 'defense'].includes(choice.kind);
+  // Live choices must never be attached to a queued or outgoing battle scene.
+  const battleWindow = presentation.battleWindow ?? (!cue && game.battle ? {
+    id: `${game.id}:live`, attacker: game.battle.attacker, defender: game.battle.defender,
+  } : undefined);
+  const currentBattle = battleWindow && game.battle
+    && battleWindow.attacker === game.battle.attacker && battleWindow.defender === game.battle.defender;
+  const showBattleActions = battleChoice && currentBattle && playback.ready;
+  const actionLabel = game.ended ? '对局结束' : !online ? '重连中 · CPU 已接管'
+    : !playback.ready || (battleChoice && !showBattleActions) ? '演出中…'
+    : myChoice ? choice.label : `${game.players.find(p => p.id === choice?.actor)?.name ?? 'CPU'} 正在选择…`;
+  const turnHint = game.ended ? '对局结束' : !online ? '正在重连' : !playback.ready ? '演出中…'
+    : myChoice ? '轮到你操作' : '等待其他玩家';
+  const actionOptions = myChoice ? choice.options.filter(option =>
+    !me.hand.some(card => card.uid === option.value) || !['standby', 'battleCard', 'discard'].includes(choice.kind)) : [];
+  const actions = <GameActions label={actionLabel} own={myChoice && !game.ended}
+    options={actionOptions} enabled={connected} selectedCard={selectedCard}
+    confirmCard={canSelectCard ? confirmCard : undefined} sendChoice={sendChoice} />;
+  const selectablePanels = myChoice && connected && (choice.kind === 'path' || choice.kind === 'warpNode')
+    ? choice.options.map(option => option.value) : [];
+  return <div aria-busy={!playback.ready} className={`game-page ${presentation.reduceMotion ? 'motion-reduced' : 'full-motion'}`}><div className="game-toolbar"><div><span className="live-dot" /><strong>{map.name}</strong><span className="subtle">第 {game.chapter} 轮</span></div><div className="game-controls"><label className="motion-toggle"><input type="checkbox" role="switch" checked={presentation.autoRoll} onChange={event => presentation.setAutoRoll(event.target.checked)} />自动掷骰</label><label className="motion-toggle"><input type="checkbox" role="switch" checked={presentation.reduceMotion} onChange={event => presentation.setReduced(event.target.checked)} />减少动画</label>{presentation.systemReduced && presentation.motionPreference === 'system' && <small className="animation-setting-note">跟随系统 · 可取消减少动画</small>}<span className="status-pill">{online ? <Wifi size={13} /> : <WifiOff size={13} />}{sandbox ? '本地测试' : online ? '实时同步' : '重连中 · CPU 已接管'}</span><button className="icon-button" onClick={onDisconnect} title={sandbox ? '返回编辑' : '离开连接，CPU 接管席位'}><LogOut size={17} /></button></div></div><div className="game-layout"><section className="board-area"><div className="board-stage"><div className="turn-label"><span className="seat-avatar" style={{ background: SEAT_COLORS[current.seat] }}>{current.seat + 1}</span><div><small>当前回合</small><strong>{current.name}{current.cpu || current.disconnected ? ' · CPU' : ''}</strong><small className="turn-hint" aria-live="polite">{turnHint}</small></div>{game.bossActive && <span className="boss-alert">Boss 出现</span>}</div><Board cue={cue} positions={presentation.boardPositions} map={map} game={game} selectablePanels={selectablePanels} onInspect={(panel, type) => setInspection(inspectPanel(map, panel, type, panel.multiplier === 2 || game.activeFieldEvents.includes('miracle')))} onSelect={panel => { if (selectablePanels.includes(panel)) sendChoice(panel); }} /><GamePresentation battleWindow={battleWindow} battleActions={showBattleActions ? actions : undefined} onInspectCharacter={inspectCharacter} game={game} cue={cue} exiting={presentation.exiting} reduced={presentation.reduceMotion} waitingForRoll={presentation.waitingForRoll} rolling={presentation.rolling} onRoll={presentation.roll} onExitComplete={presentation.finishExit} onFinish={onFinish ?? (sandbox ? onDisconnect : undefined)} />
+      {!battleChoice && !game.ended && <div className="board-action-dock">{actions}</div>}
+      <GameHand game={game} enabled={connected && (!battleChoice || !!showBattleActions)} selectedCard={selectedCard}
+        onInspect={card => setInspection(inspectDefinition(card))} onSelect={uid => {
+          if (canSelectCard) setCardSelection(selectedCard === uid ? undefined : { choiceId: choice.id, uid });
+          else sendChoice(uid);
+        }} />
+      <details className="board-legend"><summary>地图图例</summary><div>
+        <span><i style={{ background: '#f2d993' }} />奖励</span><span><i style={{ background: '#a9c4df' }} />损失</span>
+        <span><i style={{ background: '#bcd1b1' }} />抽卡</span><span><i style={{ background: '#dfb0aa' }} />遭遇</span>
+        <span><i style={{ background: '#c6b7d4' }} />传送</span><span><i style={{ background: '#eabf8d' }} />家园</span>
+      </div></details>
+    </div></section>
+    <aside className="game-sidebar"><section className="game-side panel"><h3 className="game-side-title">玩家 {game.players.length}</h3><div className="player-list">{game.players.map(p => <button key={p.id} {...pressItem(() => inspectCharacter(p.characterId))} title="长按查看角色明细" className={`player-status ${p.id === current.id ? 'current' : ''} ${p.ko ? 'is-ko' : ''} ${cue?.presentation?.actor === p.id ? `status-cue-${cue.presentation.type}` : ''}`} onClick={() => setDetail(detail === p.id ? undefined : p.id)}><div className="player-status-top"><span className="seat-avatar" style={{ background: SEAT_COLORS[p.seat] }}>{p.seat + 1}</span><div><strong>{p.name}{p.id === me.id && <small>你</small>}</strong><span>{p.ko ? `倒地 · 恢复目标 ${recoveryTarget(p.recovery)}` : p.cpu || p.disconnected ? 'CPU 控制' : game.catalog.characters[p.characterId]?.name}</span></div><span className="level-badge">LV.{p.level}</span></div><div className="player-stats"><span><Heart size={13} />{displayValue(p.hp)}/{game.catalog.characters[p.characterId]?.hp + p.statuses.filter(s => s.stat === 'maxHp').reduce((n,s) => n+s.amount,0)}</span><span><Star size={13} />{displayValue(p.stars)}</span><span><Swords size={13} />{p.wins}</span><span>▤ {p.handCount}</span></div><div className="norma-progress"><span style={{ width: `${Math.min(100, (p.norma === 'stars' ? asNumber(p.stars) / STAR_GOALS[p.level-1] : p.wins / WIN_GOALS[p.level-1]) * 100)}%`, background: SEAT_COLORS[p.seat] }} /></div><small className="norma-caption">下一项 Norma · {p.norma === 'stars' ? `${STAR_GOALS[p.level-1]} 颗星星` : `${WIN_GOALS[p.level-1]} 胜利数`}</small>{detail === p.id && <div className="status-details">ATK {displayValue(game.catalog.characters[p.characterId]?.atk ?? 0)} · DEF {displayValue(game.catalog.characters[p.characterId]?.def ?? 0)} · EVD {displayValue(game.catalog.characters[p.characterId]?.eva ?? 0)}<br />家园 {p.home} · 位置 {p.position}{p.gifts.map(gift => <p key={gift.definitionId}>GIFT · {game.catalog.cards[gift.definitionId]?.name ?? gift.definitionId}{gift.count > 1 ? ' ×' + gift.count : ''}</p>)}{game.reserves?.filter(effect => effect.owner === p.id).map(effect => { const definition = findReserve(game.catalog, effect.definitionId); return <p key={effect.id}>{definition?.name ?? effect.definitionId} · {effect.layers} 层 · {effect.remaining === 'permanent' ? '永久' : '剩余 ' + effect.remaining + ' ' + (definition ? DURATION_LABELS[definition.unit] : '')}</p>; })}{p.statuses.map(s => <p key={s.id}>{s.stat} {s.amount >= 0 ? '+' : ''}{s.amount} · 剩余 {s.remaining} {s.unit}</p>)}</div>}</button>)}<div className="field-events"><h4>场地事件</h4>{map.events.map(e => <span key={e}>{FIELD_LABELS[e]}</span>)}</div></div></section><MatchLog events={playback.logEvents} onInspectFault={onInspectFault} onInspectCard={id => { const card = game.catalog.cards[id]; if (card) setInspection(inspectDefinition(card)); }} /></aside></div>
     {inspection && <ContentDetails item={inspection} catalog={game.catalog} close={() => setInspection(undefined)} />}
   </div>;
 }
-function CompassIcon() { return <span className="waiting-dots">···</span>; }

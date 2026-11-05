@@ -57,7 +57,7 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
   };
   useEffect(() => {
     if (!closing) return;
-    const timer = setTimeout(() => closeRef.current(), 700);
+    const timer = setTimeout(() => closeRef.current(), 450);
     return () => clearTimeout(timer);
   }, [closing]);
   const [showBlocks, setShowBlocks] = useState(false);

@@ -8,8 +8,8 @@ import { movementStepMs } from './presentationQueue';
 
 export const PANEL_COLORS: Record<string, string> = { bonus: '#f2d993', drop: '#a9c4df', draw: '#bcd1b1', encounter: '#dfb0aa', warp: '#c6b7d4', home: '#eabf8d', boss: '#ce9290', neutral: '#e8e6dd', move: '#c9d7bc', moveBonus: '#f2d993', moveDrop: '#a9c4df', slide: '#cddfe7', ice: '#cddfe7', warpMove: '#c6b7d4', warpNode: '#b8a8cf', goo: '#bbbfa2', heal: '#e4bfd0', damage: '#e7b29e' };
 export const PANEL_SYMBOLS: Record<string, string> = { bonus: '✦', drop: '−', draw: '▤', encounter: '⚔', warp: '◎', home: '⌂', boss: '♛', neutral: '·', move: '»', moveBonus: '✦', moveDrop: '−', slide: '›', ice: '❄', warpMove: '◎', warpNode: '◉', goo: '≈', heal: '♡', damage: '↯' };
-interface Props { positions?: Record<string, string>; cue?: GameEvent; map: MapDefinition; game?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void }
-export function Board({ cue, positions, map, game, small, selected, onSelect, onMove, showIds, onInspect }: Props) {
+interface Props { selectablePanels?: string[]; positions?: Record<string, string>; cue?: GameEvent; map: MapDefinition; game?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void }
+export function Board({ selectablePanels = [], cue, positions, map, game, small, selected, onSelect, onMove, showIds, onInspect }: Props) {
   const [drag, setDrag] = useState<string>();
   const press = useInspectPress<SVGGElement>();
   const maxX = Math.max(900, ...map.panels.map(p => p.x + 60)); const maxY = Math.max(760, ...map.panels.map(p => p.y + 60));
@@ -48,9 +48,15 @@ export function Board({ cue, positions, map, game, small, selected, onSelect, on
     {!onMove && <g className="board-center" transform={`translate(${maxX / 2},${maxY / 2})`}><circle r="90" fill="#f6f4ec" stroke="#d9ddcc" strokeDasharray="3 7" /><text textAnchor="middle" y="-20" className="map-center-eyebrow">{game ? `第 ${game.chapter} 轮` : ''}</text><text textAnchor="middle" y="15" className="map-center-name">{map.name}</text><text textAnchor="middle" y="43" className="map-center-sub">{game ? `牌堆 ${game.deckCount} 张` : ''}</text></g>}
     {map.panels.map(p => {
       const panel = type(p); const home = game?.players.find(player => player.home === p.id);
-      const highlight = game?.pending?.kind === 'path' && game.pending.options.some(o => o.value === p.id);
+      const highlight = selectablePanels.includes(p.id);
       const inspect = press(onInspect ? () => onInspect(p, panel) : undefined);
-      return <g key={p.id} {...inspect} tabIndex={onInspect ? 0 : undefined} aria-label={`${p.id} · ${PANEL_LABELS[panel]}`} className={`board-panel ${selected === p.id || highlight ? 'selected' : ''}`} transform={`translate(${p.x},${p.y})`} onClick={() => onSelect?.(p.id)} onPointerDown={event => {
+      return <g key={p.id} {...inspect} tabIndex={onInspect || highlight ? 0 : undefined} role={highlight ? 'button' : undefined} aria-label={`${p.id} · ${PANEL_LABELS[panel]}${highlight ? ' · 可选择' : ''}`} className={`board-panel ${selected === p.id || highlight ? 'selected' : ''}`} transform={`translate(${p.x},${p.y})`} onClick={() => onSelect?.(p.id)} onKeyDown={event => {
+        inspect.onKeyDown?.(event);
+        if (highlight && (event.key === 'Enter' || event.key === ' ')) {
+          event.preventDefault();
+          if (!event.repeat) onSelect?.(p.id);
+        }
+      }} onPointerDown={event => {
         inspect.onPointerDown?.(event);
         if (onMove && event.button === 0) { event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); setDrag(p.id); onSelect?.(p.id); }
       }}>

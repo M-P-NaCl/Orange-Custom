@@ -9,7 +9,7 @@ import { normalizeSavedResources, reconcileMaxHp, removeDisabled, stat } from '.
 
 interface Session { token: string; id: string; name: string; roomId?: string; admin: boolean; guest?: boolean; recentCommands: string[] }
 interface Room { id: string; name: string; hostId: string; seats: LobbySeat[]; mapId: string; catalog: Catalog; unavailableCards?: string[]; submissions: { id: string; name: string; author: string; pack: ContentPack }[]; game?: GameState; suspended?: boolean }
-export interface Connection { send(message: ServerMessage): void; session?: Session; hashes: Set<string>; alive: boolean; guest?: boolean }
+export interface Connection { presenting?: boolean; presented?: { gameId: string; revision: number; seq: number }; send(message: ServerMessage): void; session?: Session; hashes: Set<string>; alive: boolean; guest?: boolean }
 
 // Match the original shipped definitions exactly so edited or imported variants survive upgrades.
 const legacySeedHashes = new Set([
@@ -151,6 +151,7 @@ export class RoomManager {
         if (room) {
           const seat = room.seats.find(s => s.id === session.id); if (seat) seat.connected = true;
           if (session.id === room.hostId) room.suspended = false;
+          if (room.game) room.game.capturePresentation = true;
           const p = room.game?.players.find(p => p.id === session.id); if (p) p.disconnected = false;
           this.broadcast(room);
         } else delete session.roomId;
@@ -158,7 +159,7 @@ export class RoomManager {
       this.save(); return;
     }
     const session = connection.session; if (!session) throw new Error('请先连接游戏服务');
-    if (session.guest && !['catalog', 'join', 'leave', 'configure', 'command'].includes(message.type)) throw new Error('网页访客仅可使用房间已有内容构筑和游戏');
+    if (session.guest && !['catalog', 'join', 'leave', 'configure', 'command', 'presented'].includes(message.type)) throw new Error('网页访客仅可使用房间已有内容构筑和游戏');
     if (message.type === 'catalog') { connection.hashes = new Set(message.hashes.slice(0, 2048)); const room = this.rooms.get(session.roomId ?? ''); if (room) this.broadcast(room); return; }
     if (message.type === 'create') {
       if (!session.admin) throw new Error('只有本机房主可以创建房间');
@@ -178,6 +179,12 @@ export class RoomManager {
       this.join(session, room); this.broadcast(room); this.save(); return;
     }
     const room = this.rooms.get(session.roomId ?? ''); if (!room) throw new Error('请先创建或加入房间');
+    if (message.type === 'presented') {
+      if (room.game?.id !== message.gameId) return;
+      connection.presenting = message.watching;
+      if (message.revision === room.game.revision && message.seq === (room.game.events.at(-1)?.seq ?? 0)) connection.presented = message;
+      return;
+    }
     if (message.type === 'leave') {
       if (room.game && !room.game.ended) { const p = room.game.players.find(p => p.id === session.id); if (p) p.disconnected = true; }
       else room.seats = room.seats.filter(p => p.id !== session.id);
@@ -215,7 +222,7 @@ export class RoomManager {
       this.requireHost(session, room);
       if (room.seats.some(s => !s.ready || !s.connected)) throw new Error('需要所有真人玩家在线并准备完成');
       const seed = randomBytes(4).readUInt32LE();
-      room.game = createGame(room.catalog, room.mapId, room.seats.map(s => ({ id: s.id, name: s.name, characterId: s.characterId, deck: s.deck })), seed, room.id);
+      room.game = createGame(room.catalog, room.mapId, room.seats.map(s => ({ id: s.id, name: s.name, characterId: s.characterId, deck: s.deck })), seed, room.id, true);
       room.suspended = false;
     }
     this.broadcast(room); this.save();
@@ -257,6 +264,12 @@ export class RoomManager {
   tick() {
     for (const room of this.rooms.values()) {
       if (!room.game || room.game.ended || room.suspended) continue;
+      const pendingPresentation = room.seats.some(seat => {
+        const connection = this.connections.get(seat.id);
+        const ack = connection?.presented;
+        return connection?.presenting && seat.connected && (!ack || ack.gameId !== room.game!.id || ack.revision !== room.game!.revision || ack.seq !== (room.game!.events.at(-1)?.seq ?? 0));
+      });
+      if (pendingPresentation) continue;
       const cmd = cpuCommand(room.game); if (!cmd) continue;
       try { room.game = applyCommand(room.game, room.game.pending!.actor, cmd); this.broadcast(room); this.save(); }
       catch (error) { console.error('CPU 操作失败：', error); }

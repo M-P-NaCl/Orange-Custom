@@ -18,7 +18,7 @@ export function initialScene(catalog: Catalog, draft: Definition, mapId: string,
     id: `sandbox-${index}`, name: `玩家 ${index + 1}`,
     characterId: index === 0 && draft.kind === 'character' && draft.role === 'player' ? draft.id : characterId, deck,
   }));
-  const state = createGame(setupCatalog, mapId, players, 42, 'workshop-sandbox');
+  const state = createGame(setupCatalog, mapId, players, 42, 'workshop-sandbox', true);
   state.catalog = catalog;
   if (draft.kind === 'reserve') grantReserve(state, draft, state.players[0].id, 3, 1);
   if (draft.kind !== 'card') state.players[0].turns = 0;

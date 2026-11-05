@@ -1,0 +1,33 @@
+import { presentationFields, type PresentationSnapshot } from '../shared/presentationState';
+import type { GameEvent, PlayerView } from '../shared/types';
+export type PlaybackView = PlayerView & { presentationResolution?: { seq: number; state?: PresentationSnapshot; hiddenSeqs: number[] } };
+export function playbackSteps(previous: PlayerView, next: PlayerView): PlaybackView[] {
+  const last = previous.events.at(-1)?.seq ?? 0;
+  const groups: GameEvent[][] = [];
+  for (const event of next.events.filter(event => event.seq > last)) {
+    const group = groups.at(-1); const before = group?.at(-1)?.presentation; const data = event.presentation;
+    const action = group?.[0].presentation;
+    const hit = action && ['attack', 'defend', 'evade'].includes(action.type) && data?.type === 'resource' && data.resource === 'hp' && data.delta < 0 && data.actor === (action.type === 'attack' && 'target' in action ? action.target : action.actor);
+    const merge = hit || before?.type === 'resource' && data?.type === 'resource' && before.actor === data.actor && before.resource === data.resource && Math.sign(before.delta) === Math.sign(data.delta)
+      || before?.type === 'move' && data?.type === 'move' && before.method === 'walk' && data.method === 'walk' && before.actor === data.actor && before.path.at(-1) === data.path[0];
+    if (merge && group) group.push(event); else groups.push([event]);
+  }
+  return [...groups.map(group => {
+    const event = group.at(-1)!;
+    const data = event.presentation;
+    const first = group[0];
+    const action = first.presentation;
+    const combatResult = action && ['attack', 'defend', 'evade'].includes(action.type) && group.some(item => item.presentation?.type === 'resource');
+    const merged = combatResult ? { ...action, damage: { target: group.find(item => item.presentation?.type === 'resource')!.presentation!.actor, amount: -group.reduce((sum, item) => sum + (item.presentation?.type === 'resource' ? item.presentation.delta : 0), 0) } } : data?.type === 'resource' ? { ...data, delta: group.reduce((sum, item) => sum + (item.presentation?.type === 'resource' ? item.presentation.delta : 0), 0) }
+      : data?.type === 'move' && data.method === 'walk' ? { ...data, path: group.flatMap((item, index) => item.presentation?.type === 'move' ? item.presentation.path.slice(index ? 1 : 0) : []) } : data;
+    const grouped = new Set(group.slice(0, -1).map(item => item.seq));
+    const events = next.events.filter(item => item.seq <= event.seq).map(({ snapshot: _, ...item }) =>
+      item.seq === event.seq ? { ...item, presentation: merged } : grouped.has(item.seq) ? { ...item, kind: 'info' as const, presentation: undefined } : item);
+    const initial = combatResult ? first.snapshot : event.snapshot;
+    const state = initial ? Object.fromEntries(presentationFields.map(key => [key, initial[key]])) : {};
+    const dice = merged?.type === 'roll' || (!!merged && 'raw' in merged && merged.raw !== undefined);
+    const presentationResolution = dice ? { seq: event.seq, state: combatResult ? event.snapshot : undefined, hiddenSeqs: group.map(item => item.seq) } : undefined;
+    return { ...previous, ...state, catalog: next.catalog, id: next.id, you: next.you,
+      presentationResolution, revision: next.revision, pending: previous.pending, events };
+  }), next];
+}

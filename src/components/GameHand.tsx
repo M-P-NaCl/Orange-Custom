@@ -1,0 +1,51 @@
+import { useEffect, useId, useState } from 'react';
+import type { CardDefinition, PlayerView } from '../shared/types';
+import { HandCard } from './HandCard';
+import { useInspectPress } from './useInspectPress';
+
+type HandMode = 'collapsed' | 'compact' | 'expanded';
+const hiddenCard: CardDefinition = {
+  id: '__hidden', kind: 'card', name: '未知卡片', description: '混乱：卡片内容隐藏。',
+  author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
+};
+
+export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
+  game: PlayerView; enabled: boolean; selectedCard?: string;
+  onSelect: (uid: string) => void; onInspect: (card: CardDefinition) => void;
+}) {
+  const me = game.players.find(player => player.id === game.you)!;
+  const choice = game.pending;
+  const own = choice?.actor === me.id;
+  const needsHand = own && choice.options.some(option => me.hand.some(card => card.uid === option.value));
+  const [mode, setMode] = useState<HandMode>('compact');
+  const cardsId = useId();
+  const press = useInspectPress<HTMLButtonElement>();
+  useEffect(() => {
+    if (needsHand) setMode(previous => previous === 'collapsed' ? 'compact' : previous);
+  }, [choice?.id, needsHand]);
+
+  return <section className={`hand-section hand-${mode}`} aria-label="你的手牌">
+    <div className="hand-heading"><h3>你的手牌 <span>{me.handCount} 张</span></h3>
+      <div className="hand-actions" role="group" aria-label="手牌显示方式">
+        {([['collapsed', '收起'], ['compact', '紧凑'], ['expanded', '展开']] as const).map(([value, label]) =>
+          <button key={value} type="button" className="button secondary" aria-pressed={mode === value}
+            aria-controls={cardsId} onClick={() => setMode(value)}>{label}</button>)}
+      </div>
+    </div>
+    {own && choice.kind === 'discard' && <p className="hand-hint">选择一张弃掉</p>}
+    <div id={cardsId} className="hand-cards" hidden={mode === 'collapsed'}>
+      {me.hand.map(item => {
+        const known = game.catalog.cards[item.definitionId];
+        const card = known ?? hiddenCard;
+        const usable = own && choice.options.some(option => option.value === item.uid);
+        return <HandCard key={item.uid} card={card} selected={selectedCard === item.uid}
+          className={usable ? 'usable' : ''} aria-disabled={!usable || !enabled}
+          aria-pressed={own && ['standby', 'battleCard'].includes(choice.kind) && usable ? selectedCard === item.uid : undefined}
+          title={known ? '长按查看卡片明细' : undefined}
+          {...press(known ? () => onInspect(card) : undefined)}
+          onClick={() => { if (usable && enabled) onSelect(item.uid); }} />;
+      })}
+      {!me.hand.length && <div className="empty-hand">无手牌</div>}
+    </div>
+  </section>;
+}

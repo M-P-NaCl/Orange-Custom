@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { GameEvent, PlayerView } from '../shared/types';
-import { presentationBattleSides, blocksChoice, enqueuePresentation, hasPresentationRoll, movementStepMs, presentationDuration, PRESENTATION_EXIT_MS } from './presentationQueue';
+import { presentationBattleSides, blocksChoice, enqueuePresentation, hasPresentationRoll, movementStepMs, presentationDuration, PRESENTATION_EXIT_MS, DICE_ROLL_MS } from './presentationQueue';
 
 export function useGamePresentation(game: PlayerView, online: boolean) {
   const latest = game.events.at(-1)?.seq ?? 0;
   const cursor = useRef({ id: game.id, map: game.mapId, seq: latest, online, revision: game.revision, events: game.events });
+  const [observedSeq, setObservedSeq] = useState(latest);
   const awaitingSnapshot = useRef(false);
   const [battleWindow, setBattleWindow] = useState<{ id: string; attacker: string; defender: string } | undefined>(() => game.battle ? { id: `${game.id}:live`, attacker: game.battle.attacker, defender: game.battle.defender } : undefined);
   const [queue, setQueue] = useState<GameEvent[]>([]);
@@ -25,15 +26,15 @@ export function useGamePresentation(game: PlayerView, online: boolean) {
   const ownRoll = diceCue && cue?.presentation?.actor === game.you;
   const waitingForRoll = ownRoll && !autoRoll && rollStartedSeq !== cue?.seq && rolledSeq !== cue?.seq;
   const rolling = !reduceMotion && diceCue && !waitingForRoll && rolledSeq !== cue?.seq;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const media = matchMedia('(prefers-reduced-motion: reduce)');
     const update = () => setSystemReduced(media.matches);
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
   }, []);
-  useEffect(() => { localStorage.setItem('forge-motion-preference', motionPreference); }, [motionPreference]);
-  useEffect(() => { localStorage.setItem('forge-auto-roll', String(autoRoll)); }, [autoRoll]);
-  useEffect(() => {
+  useLayoutEffect(() => { localStorage.setItem('forge-motion-preference', motionPreference); }, [motionPreference]);
+  useLayoutEffect(() => { localStorage.setItem('forge-auto-roll', String(autoRoll)); }, [autoRoll]);
+  useLayoutEffect(() => {
     const previous = cursor.current;
     // A welcome message may precede the first fresh room snapshot.
     if (!online) awaitingSnapshot.current = true;
@@ -41,19 +42,20 @@ export function useGamePresentation(game: PlayerView, online: boolean) {
     if (reconnectSnapshot) awaitingSnapshot.current = false;
     const reset = reconnectSnapshot || previous.id !== game.id || previous.map !== game.mapId || latest < previous.seq
       || game.revision < previous.revision || !online || previous.online !== online;
+    setObservedSeq(latest);
     cursor.current = { id: game.id, map: game.mapId, seq: latest, online, revision: game.revision, events: game.events };
     if (reset) { setQueue([]); setBattleWindow(game.battle ? { id: `${game.id}:live`, attacker: game.battle.attacker, defender: game.battle.defender } : undefined); setMoveProgress(undefined); setRolledSeq(undefined); setRollStartedSeq(undefined); setExitingSeq(undefined); return; }
     const fresh = game.events.filter(event => event.seq > previous.seq);
     if (fresh.length) setQueue(current => enqueuePresentation(current, fresh));
   }, [game.id, game.mapId, game.revision, game.events, game.you, latest, online]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const data = cue?.presentation;
     const pair = presentationBattleSides(game, cue);
     if (pair) setBattleWindow(previous => previous && previous.attacker === pair.attacker && previous.defender === pair.defender
       && data?.type !== 'battle' ? previous : { ...pair, id: `${game.id}:${cue!.seq}` });
     else if (data && ['turn', 'move', 'norma', 'victory', 'boss'].includes(data.type)) setBattleWindow(undefined);
   }, [cue, game.id]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const data = cue?.presentation;
     if (!cue || data?.type !== 'move' || reduceMotion) return;
     const timers = data.path.slice(1).map((_, index) => setTimeout(() => {
@@ -61,18 +63,18 @@ export function useGamePresentation(game: PlayerView, online: boolean) {
     }, data.method === 'warp' ? 420 : 32 + index * movementStepMs(data)));
     return () => timers.forEach(clearTimeout);
   }, [cue, reduceMotion]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!cue || !diceCue || waitingForRoll) return;
     setRollStartedSeq(cue.seq);
     if (!rolling) return;
-    const timer = setTimeout(() => setRolledSeq(cue.seq), reduceMotion ? 0 : 1000);
+    const timer = setTimeout(() => setRolledSeq(cue.seq), DICE_ROLL_MS);
     return () => clearTimeout(timer);
   }, [cue, diceCue, waitingForRoll, rolling, reduceMotion]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!cue) return;
     setExitingSeq(undefined);
     if (waitingForRoll || rolling) return;
-    const exitDuration = reduceMotion || cue.presentation?.type === 'move' || (battleWindow && cue.presentation?.type !== 'battleEnd') ? 0 : PRESENTATION_EXIT_MS;
+    const exitDuration = reduceMotion || cue.presentation?.type === 'move' || (battleWindow && !['battleEnd', 'ko'].includes(cue.presentation?.type ?? '')) ? 0 : PRESENTATION_EXIT_MS;
     const duration = presentationDuration(cue, reduceMotion);
     const exitTimer = setTimeout(() => setExitingSeq(cue.seq), Math.max(0, duration - exitDuration));
     const finishTimer = setTimeout(() => {
@@ -100,7 +102,7 @@ export function useGamePresentation(game: PlayerView, online: boolean) {
       boardPositions[data.actor] = data.path[Math.min(step, data.path.length - 1)];
     }
   }
-  return { battleWindow: battleWindow ?? (cue && presentationBattleSides(game, cue) ? { ...presentationBattleSides(game, cue)!, id: `${game.id}:${cue.seq}` } : undefined), finishExit, boardPositions, cue, exiting: !!cue && exitingSeq === cue.seq, waitingForRoll, rolling, roll,
+  return { observedSeq, battleWindow: battleWindow ?? (cue && presentationBattleSides(game, cue) ? { ...presentationBattleSides(game, cue)!, id: `${game.id}:${cue.seq}` } : undefined), finishExit, boardPositions, cue, exiting: !!cue && exitingSeq === cue.seq, waitingForRoll, rolling, roll,
     busy: waitingForRoll || rolling || blocksChoice(cue),
     autoRoll, setAutoRoll, setReduced, reduceMotion, systemReduced, motionPreference };
 }

@@ -1,3 +1,4 @@
+import { capturePresentation } from '../shared/presentationState';
 import { integer, shuffle } from '../shared/random';
 import type { CardInstance, Definition, EffectContext, EffectNumber, EventData, GameState, Hook, Npc, PassiveStat, Player, Stat } from '../shared/types';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
@@ -88,7 +89,7 @@ export function stat(s: GameState, id: string, key: Stat, includePassive = true)
   return p[key as 'hp' | 'stars'];
 }
 export function log(s: GameState, text: string, kind: import('../shared/types').GameEvent['kind'] = 'info', extra: Partial<import('../shared/types').GameEvent> = {}) {
-  s.events.push({ seq: s.nextId++, chapter: s.chapter, text, kind, ...extra });
+  s.events.push({ seq: s.nextId++, chapter: s.chapter, text, kind, ...extra, ...(s.capturePresentation && { snapshot: capturePresentation(s) }) });
   if (s.events.length > 300) s.events.splice(0, s.events.length - 300);
 }
 export function context(s: GameState, id: string, target = id, amount: EffectNumber = 0, event?: EventData): EffectContext {
@@ -167,8 +168,8 @@ function adjustHp(s: GameState, id: string, amount: number, source: string, hook
     log(s, `${unitName(s, id)} 的 HP ${after > before ? '增加' : '减少'} ${difference}`, 'hp', { player: id, presentation: { type: 'resource', actor: id, resource: 'hp', delta: after - before } });
   }
   if (after > 0) return;
-  log(s, `${unitName(s, id)} 倒地`, 'battle', { presentation: { type: 'ko', actor: id } });
   if ('ko' in p) { p.ko = true; p.recovery = stat(s, id, 'rec'); }
+  log(s, `${unitName(s, id)} 倒地`, 'battle', { presentation: { type: 'ko', actor: id } });
   if (combat && source !== id) {
     const winner = unit(s, source);
     const stars = asNumber(p.stars);

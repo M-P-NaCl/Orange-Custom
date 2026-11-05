@@ -514,8 +514,8 @@ test('unsaved character and map drafts open in the shared sandbox', async ({ pag
   await expect(page.getByRole('complementary', { name: '角色卡面预览' })).toContainText('ATK ∞');
   await expect(page.getByRole('complementary', { name: '角色卡面预览' })).toContainText('EVD −∞');
   await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
-  await expect(page.locator('.battle-panel')).toContainText('自制战斗对手');
-  await page.locator('.battle-panel').getByRole('button', { name: '自制战斗对手' }).click();
+  await expect(page.locator('.battle-window')).toContainText('自制战斗对手');
+  await page.locator('.battle-window').getByRole('button', { name: '自制战斗对手' }).click();
   await expect(page.getByRole('dialog').locator('.character-card')).toContainText('自制战斗对手');
   await page.getByRole('button', { name: '关闭明细' }).click();
   await page.locator('.sandbox-header').getByRole('button', { name: '返回编辑', exact: true }).click();
@@ -613,8 +613,9 @@ test('a phone opens a room invite, builds from room content, plays and rejoins',
   mkdirSync('.cache/screenshots', { recursive: true });
   await phone.screenshot({ path: '.cache/screenshots/web-guest-game.png' });
   const phoneMove = phone.getByRole('button', { name: '掷骰前进', exact: true });
-  const hostAction = host.locator('.action-options button:enabled').first();
-  const phoneAction = phone.locator('.action-options button:enabled').first();
+  const nextAction = '.action-options button:enabled, .hand-section:has(.hand-hint) .hand-card[aria-disabled="false"]';
+  const hostAction = host.locator(nextAction).first();
+  const phoneAction = phone.locator(nextAction).first();
   for (let actions = 0; actions < 24; actions++) {
     await expect.poll(async () => await phoneMove.isVisible() || await phoneAction.isVisible() || await hostAction.isVisible(), { timeout: 15000 }).toBe(true);
     if (await phoneMove.isVisible()) break;

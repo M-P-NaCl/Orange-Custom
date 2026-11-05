@@ -35,15 +35,15 @@ export function enqueuePresentation(queue: GameEvent[], incoming: GameEvent[]) {
   }
   return next;
 }
-export const PRESENTATION_ENTER_MS = 600;
-export const PRESENTATION_EXIT_MS = 500;
+export const PRESENTATION_ENTER_MS = 300;
+export const PRESENTATION_EXIT_MS = 250;
 
 // Total lifetime includes entry, a readable hold, and the complete exit.
 export function presentationDuration(event: GameEvent, reduced: boolean) {
   if (event.presentation?.type === 'move') return reduced ? 0 : event.presentation.method === 'warp' ? 960 : movementStepMs(event.presentation) * Math.max(1, event.presentation.path.length - 1) + 120;
-  if (reduced) return 1200;
-  return ['norma', 'victory', 'boss'].includes(event.presentation?.type ?? '') ? 2800
-    : event.presentation?.type === 'resource' || event.presentation?.type === 'turn' ? 1400 : 2000;
+  if (reduced) return 1000;
+  return ['norma', 'victory', 'boss'].includes(event.presentation?.type ?? '') ? 2050
+    : event.presentation?.type === 'resource' || event.presentation?.type === 'turn' ? 800 : 1350;
 }
 export function blocksChoice(event?: GameEvent) {
   return !!event && !['resource', 'turn', 'draw'].includes(event.presentation?.type ?? '');
@@ -72,3 +72,5 @@ export function presentationBattleSides(game: Pick<PlayerView, 'events' | 'battl
   if (game.battle && samePair(game.battle.attacker, game.battle.defender)) return { attacker: game.battle.attacker, defender: game.battle.defender };
   return { attacker: data.actor, defender: data.target };
 }
+
+export const DICE_ROLL_MS = 500;

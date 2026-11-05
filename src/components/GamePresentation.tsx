@@ -1,22 +1,37 @@
 import { ArrowRight, Copy, Crown, Flag, Heart, Shield, Sparkles, Star, Swords } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { displayValue } from '../shared/effectValues';
+import { useInspectPress } from './useInspectPress';
 import type { GameEvent, PlayerView } from '../shared/types';
 import { SEAT_COLORS } from '../shared/labels';
 import { PresentationDice } from './PresentationDice';
+import { CharacterCard } from './CharacterCard';
 import { CardArt } from './CardArt';
 import { presentationBattleSides, PRESENTATION_ENTER_MS, PRESENTATION_EXIT_MS } from './presentationQueue';
 
-export function GamePresentation({ game, cue, reduced, onFinish, exiting = false, waitingForRoll = false, rolling = false, onRoll, onExitComplete, battleWindow }: {
+export function GamePresentation({ game, cue, reduced, onFinish, exiting = false, waitingForRoll = false, rolling = false, onRoll, onExitComplete, battleWindow, battleActions, onInspectCharacter }: {
+  battleActions?: ReactNode;
+  onInspectCharacter?: (characterId: string) => void;
   battleWindow?: { id: string; attacker: string; defender: string };
   game: PlayerView; exiting?: boolean; cue?: GameEvent; reduced: boolean; waitingForRoll?: boolean; rolling?: boolean; onRoll: () => void; onExitComplete: (seq: number) => void; onFinish?: () => void;
 }) {
   const data = cue?.presentation;
   const type = data?.type ?? 'legacy';
+  const isolatedKO = data?.type === 'ko';
+  const damage = !waitingForRoll && !rolling && data && 'damage' in data ? data.damage
+    : data?.type === 'resource' && data.resource === 'hp' && data.delta < 0 && battleWindow ? { target: data.actor, amount: -data.delta } : undefined;
+  const press = useInspectPress<HTMLButtonElement>();
   const unit = (id: string) => game.players.find(p => p.id === id) ?? game.npcs.find(p => p.id === id);
   const name = (id: string) => { const p = unit(id); return p && ('name' in p ? p.name : game.catalog.characters[p.characterId]?.name) || '角色'; };
   const portrait = (id: string, side?: 'left' | 'right') => {
     const p = unit(id); const character = p && game.catalog.characters[p.characterId];
     return <div key={id} data-unit={id} data-side={side} className={`cue-participant ${side && data?.actor === id ? 'is-acting' : ''}`} style={{ '--seat-color': p && 'seat' in p ? SEAT_COLORS[p.seat] : '#a76554' } as React.CSSProperties}>
-      <div className="cue-portrait">{character?.image ? <img src={character.image} alt="" /> : <span>{p && 'seat' in p ? p.seat + 1 : '♛'}</span>}</div><strong>{name(id)}</strong>
+      <button type="button" className="cue-character" aria-label={name(id)} disabled={!character || !onInspectCharacter}
+        {...press(character && onInspectCharacter ? () => onInspectCharacter(character.id) : undefined)}
+        onClick={() => { if (character) onInspectCharacter?.(character.id); }}>
+        {side && character ? <><span className="battle-card-seat">{side === 'left' ? '先攻' : '后攻'} · {name(id)}</span><CharacterCard character={character} /><span className="battle-live-hp">HP {p ? displayValue(p.hp) : '—'} / {character.hp}</span></> : <><span className="cue-portrait">{character?.image ? <img src={character.image} alt="" /> : <span>{p && 'seat' in p ? p.seat + 1 : '♛'}</span>}</span><strong>{name(id)}</strong></>}
+        {side && damage?.target === id && <span key={cue?.seq} className="battle-damage" role="status">受到 {damage.amount} 点伤害</span>}
+      </button>
     </div>;
   };
   const battle = data && ['battle', 'attack', 'defend', 'evade'].includes(data.type) && 'target' in data;
@@ -25,21 +40,29 @@ export function GamePresentation({ game, cue, reduced, onFinish, exiting = false
   const roll = data?.type === 'roll' ? data : undefined;
 
   const Icon = type === 'defend' ? Shield : type === 'evade' ? ArrowRight : type === 'norma' ? Flag : type === 'victory' ? Crown : Swords;
-  const diceDisplay = (raw: number, total: import('../shared/types').EffectNumber, dice = 1) => <PresentationDice key={cue?.seq} waiting={waitingForRoll} rolling={rolling} raw={raw} total={total} dice={dice} onRoll={onRoll} />;
+  const diceData = roll ? { raw: roll.raw, total: roll.total, dice: roll.dice }
+    : battle && data && 'raw' in data && data.raw !== undefined ? { raw: data.raw, total: data.total!, dice: 1 } : undefined;
   const winner = game.winner && game.ended;
   return <div className={`game-presentation ${reduced ? 'motion-reduced' : ''}`} style={{ '--cue-enter': `${PRESENTATION_ENTER_MS}ms`, '--cue-exit': `${PRESENTATION_EXIT_MS}ms` } as React.CSSProperties}>
-    {(cue || battleWindow) && data?.type !== 'move' && <div key={battleWindow?.id ?? cue!.seq} className={`presentation-cue presentation-${type} ${battleWindow ? 'battle-window' : ''} ${exiting ? 'is-exiting' : ''} ${waitingForRoll || rolling ? 'awaiting-roll' : ''} ${sides && data?.actor === sides.defender ? 'actor-on-right' : ''} ${data?.type === 'resource' ? data.delta < 0 ? 'resource-loss' : 'resource-gain' : ''}`} onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === 'presentation-leave') onExitComplete(cue!.seq); }} role="status" aria-live="polite" data-phase={exiting ? 'exit' : waitingForRoll ? 'waiting' : rolling ? 'rolling' : 'playing'}>
-      {battleWindow && <div className="cue-versus">{portrait(battleWindow.attacker, 'left')}<Icon key={`${cue?.seq}:${rolling ? 'rolling' : 'result'}`} className={`cue-impact ${waitingForRoll || rolling ? 'roll-pending' : ''}`} size={38} />{portrait(battleWindow.defender, 'right')}</div>}
-      <div key={cue?.seq ?? 'idle'} className="cue-stage">{roll ? <><span className="cue-eyebrow">{name(roll.actor)} · {roll.purpose}掷骰</span>{diceDisplay(roll.raw, roll.total, roll.dice)}</>
+    {(cue || battleWindow) && (!isolatedKO || battleWindow) && data?.type !== 'move' && <div key={battleWindow?.id ?? cue!.seq} className={`presentation-cue presentation-${isolatedKO ? 'battle' : type} ${battleWindow ? 'battle-window' : ''} ${exiting && !isolatedKO ? 'is-exiting' : ''} ${waitingForRoll || rolling ? 'awaiting-roll' : ''} ${sides && data?.actor === sides.defender ? 'actor-on-right' : ''} ${data?.type === 'resource' ? data.delta < 0 ? 'resource-loss' : 'resource-gain' : ''}`} onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === 'presentation-leave') onExitComplete(cue!.seq); }} role="status" aria-live="polite" data-phase={exiting ? 'exit' : waitingForRoll ? 'waiting' : rolling ? 'rolling' : 'playing'}>
+      {battleWindow && <div key="battle-header" className="cue-versus">{portrait(battleWindow.attacker, 'left')}<Icon key={`${cue?.seq}:${rolling ? 'rolling' : 'result'}`} className={`cue-impact ${waitingForRoll || rolling ? 'roll-pending' : ''}`} size={38} />{portrait(battleWindow.defender, 'right')}</div>}
+      <div key={cue?.seq ?? 'idle'} className="cue-stage">{isolatedKO ? null : roll ? <><span className="cue-eyebrow">{name(roll.actor)} · {roll.purpose}掷骰</span></>
         : card && data?.type === 'card' ? <><span className="cue-eyebrow">{name(data.actor)} 使用卡片</span><div className="cue-card-face"><CardArt item={card} /><strong>{card.name}</strong></div></>
-        : battle && data && 'target' in data ? <><span className="cue-eyebrow">{type === 'battle' ? '战斗开始' : `${name(data.actor)} · ${type === 'attack' ? '攻击' : type === 'defend' ? '防御' : '闪避'}`}</span>{!battleWindow && <div className="cue-versus">{portrait(sides!.attacker, 'left')}<Icon className="cue-impact" size={38} />{portrait(sides!.defender, 'right')}</div>}{'raw' in data && data.raw !== undefined && diceDisplay(data.raw, data.total!)}{!waitingForRoll && !rolling && <i key={cue?.seq} className="cue-slash" />}</>
+        : battle && data && 'target' in data ? <><span className="cue-eyebrow">{type === 'battle' ? '战斗开始' : waitingForRoll || rolling ? '掷骰' : `${name(data.actor)} · ${type === 'attack' ? data.actor === sides?.defender ? '反击' : '攻击' : type === 'defend' ? '防御' : '闪避'}`}</span>{!battleWindow && <div className="cue-versus">{portrait(sides!.attacker, 'left')}<Icon className="cue-impact" size={38} />{portrait(sides!.defender, 'right')}</div>}</>
+        : data?.type === 'resource' && damage ? <span className="battle-impact-label">伤害结算</span>
         : data?.type === 'resource' ? <><span className="cue-eyebrow">{name(data.actor)}</span><strong className="cue-resource">{data.resource === 'hp' ? <Heart /> : <Star />}{data.delta > 0 ? '+' : ''}{data.delta}<small>{data.resource === 'hp' ? 'HP' : '星星'}</small></strong></>
         : data?.type === 'draw' ? <><div className="cue-card-back"><Copy size={40} /><Sparkles size={20} /></div><strong>{name(data.actor)} · 获得 {data.count} 张卡片</strong></>
         : data?.type === 'battleEnd' ? <strong>战斗结束</strong>
         : data ? <>{portrait(data.actor)}<strong className="cue-title">{data.type === 'turn' ? '回合开始' : data.type === 'ko' ? '倒地' : data.type === 'revive' ? '重新出发' : data.type === 'boss' ? 'Boss 登场' : data.type === 'norma' ? `Norma 达成 · LV.${data.level}` : '获得胜利'}</strong>{['norma', 'victory'].includes(type) && <><Icon size={40} /><div className="cue-confetti" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <i key={i} style={{ '--i': i } as React.CSSProperties} />)}</div></>}</>
-        : battleWindow ? <span className="battle-waiting">等待战斗选择…</span> : <><Icon size={32} /><strong>{cue?.text}{cue?.card && ` ${cue.card.name}`}</strong></>}</div>
+        : battleWindow ? battleActions ? null : <span className="battle-waiting">等待战斗选择…</span> : <><Icon size={32} /><strong>{cue?.text}{cue?.card && ` ${cue.card.name}`}</strong></>}</div>
+      <div key="dice-slot" className="dice-slot">{diceData && <PresentationDice rollId={cue?.seq} waiting={waitingForRoll} rolling={rolling} raw={diceData.raw} total={diceData.total} dice={diceData.dice} onRoll={onRoll} />}</div>
+      {battleActions && <div key="battle-actions" className="battle-actions">
+        {game.battle?.attackRoll !== undefined && <strong className="battle-attack-value">攻击值 {displayValue(game.battle.attackRoll)}</strong>}
+        {battleActions}
+      </div>}
     </div>}
 
+    {isolatedKO && cue && <div className="ko-overlay"><div key={cue.seq} className={`presentation-cue presentation-ko ${exiting ? 'is-exiting' : ''}`} role="status" onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === 'presentation-leave') onExitComplete(cue.seq); }}>{portrait(data.actor)}<strong className="cue-title">倒地</strong></div></div>}
     {winner && !cue && <div className="victory-result" role="status"><Crown size={38} />{portrait(game.winner!)}<h2>获得胜利</h2><button className="button primary" onClick={onFinish}>{onFinish ? '返回房间' : '对局结束'}</button></div>}
   </div>;
 }

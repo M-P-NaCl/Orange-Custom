@@ -10,6 +10,32 @@ function client(m:RoomManager,name:string,admin=false,token?:string,guest=false)
 function roomId(messages:ServerMessage[]){return messages.filter(m=>m.type==='room').at(-1)!.room.id;}
 function create(m:RoomManager){const h=client(m,'房主',true);m.handle(h.c,{type:'create',name:'一起创作'});return h;}
 describe('host rooms, content sync and durable seats',()=>{
+  it('holds CPU commands until every watching client presents the current revision and releases disconnected viewers', () => {
+    const m = manager(); const host = create(m); const room = m.rooms.get(roomId(host.messages))!;
+    const visitor = client(m, '同步访客'); m.handle(visitor.c, { type: 'join', roomId: room.id });
+    m.handle(visitor.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
+    m.handle(host.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
+    m.handle(host.c, { type: 'start' });
+    const game = room.game!;
+    game.players.forEach(player => { player.cpu = true; });
+    const ack = () => ({ type: 'presented' as const, gameId: game.id, revision: room.game!.revision, seq: room.game!.events.at(-1)?.seq ?? 0, watching: true });
+    m.handle(host.c, { ...ack(), revision: -1 });
+    m.handle(visitor.c, { ...ack(), revision: -1 });
+    const revision = game.revision;
+    for (let i = 0; i < 8; i++) m.tick();
+    expect(room.game!.revision).toBe(revision);
+    m.handle(host.c, ack()); m.tick(); expect(room.game!.revision).toBe(revision);
+    m.handle(visitor.c, ack()); m.tick();
+    expect(room.game!.revision).toBeGreaterThan(revision);
+    const advanced = room.game!.revision;
+    m.tick(); expect(room.game!.revision).toBe(advanced);
+    m.handle(host.c, { ...ack(), revision: advanced + 100 });
+    m.tick(); expect(room.game!.revision).toBe(advanced);
+    m.disconnect(host.c); m.tick(); expect(room.game!.revision).toBe(advanced);
+    m.handle(visitor.c, ack()); m.tick();
+    expect(room.game!.revision).toBeGreaterThan(advanced);
+  });
+
   it('quarantines cards with removed context fields or incomplete scripts on create and join', () => {
     const { directory } = manager();
     const pack = samplePack();

@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { createGame, getPlayerView } from '../../src/engine/game';
 import { contentHash } from '../../src/shared/content';
 import { defaultDeck, definitions, samplePack, toCatalog } from '../../src/shared/sample';
+import { presentationFields, type PresentationSnapshot } from '../../src/shared/presentationState';
 import type { PresentationData, RoomView } from '../../src/shared/types';
 
 async function match(page: Page, autoRoll = true, freezeTime = true) {
@@ -12,11 +13,15 @@ async function match(page: Page, autoRoll = true, freezeTime = true) {
   const entries = await Promise.all(definitions(catalog).map(async definition => ({ hash: await contentHash(definition), definition })));
   const room: RoomView = { id: 'ABCDEF', name: '演出测试房间', hostId: 'u0', seats: [{ id: 'u0', name: '演出测试玩家', characterId: 'seed-wanderer', deck: defaultDeck(catalog), connected: true, ready: true }], mapId: view.mapId, catalog, submissions: [], running: true, game: view };
   let wire: WebSocketRoute;
+  const acknowledgements: { revision: number; seq: number; watching: boolean }[] = [];
+  const commands: { id: string; choiceId: string; value: string }[] = [];
   const update = () => wire.send(JSON.stringify({ type: 'room', room, catalogHashes: entries.map(e => e.hash) }));
   await page.routeWebSocket('**/guest-room', socket => {
     wire = socket;
     socket.onMessage(message => {
       const input = JSON.parse(String(message));
+      if (input.type === 'command') commands.push(input.command);
+      if (input.type === 'presented') acknowledgements.push(input);
       if (input.type === 'hello') socket.send(JSON.stringify({ type: 'welcome', token: 'test', playerId: 'u0', roomId: room.id, rooms: [] }));
       if (input.type === 'catalog') { socket.send(JSON.stringify({ type: 'content', entries })); update(); }
     });
@@ -26,15 +31,18 @@ async function match(page: Page, autoRoll = true, freezeTime = true) {
   await page.getByRole('button', { name: '加入房间', exact: true }).click();
   await expect(page.locator('.game-page')).toBeVisible();
   if (autoRoll) await page.getByRole('switch', { name: '自动掷骰', exact: true }).check();
-  const emitBatch = (items: PresentationData[]) => {
+  const emitBatch = (items: PresentationData[], frames?: PresentationSnapshot[]) => {
     for (const presentation of items) {
       const seq = (view.events.at(-1)?.seq ?? 0) + 1;
-      view.events.push({ seq, chapter: view.chapter, kind: 'info', text: '演出测试', presentation });
+      const snapshot = frames?.[items.indexOf(presentation)] ?? structuredClone(Object.fromEntries(presentationFields.map(key => [key, view[key]]))) as PresentationSnapshot;
+      const upcomingMove = items.slice(items.indexOf(presentation) + 1).find(item => item.type === 'move');
+      if (upcomingMove?.type === 'move' && presentation.type !== 'move') snapshot.players.find((p: { id: string }) => p.id === upcomingMove.actor)!.position = upcomingMove.path[0];
+      view.events.push({ seq, chapter: view.chapter, kind: 'info', text: '演出测试', presentation, snapshot });
     }
     view.revision++; update();
   };
   const emit = (presentation: PresentationData) => emitBatch([presentation]);
-  return { view, room, emit, emitBatch, update, close: () => wire.close() };
+  return { view, room, emit, emitBatch, update, commands, acknowledgements, close: () => wire.close() };
 }
 
 test('match cues show real values, release choices, and retain the winning board', async ({ page }) => {
@@ -66,9 +74,9 @@ test('match cues show real values, release choices, and retain the winning board
     await expect(move).toBeEnabled();
   }
   emit({ type: 'resource', actor: 'u0', resource: 'hp', delta: -2 });
-  await expect(page.locator('.cue-resource')).toContainText('-2');
+  await expect(page.locator('.battle-damage')).toContainText('受到 2 点伤害');
   await expect(page.locator('.pawn-float')).toContainText('-2 HP');
-  await expect(move).toBeEnabled();
+  await expect(move).toBeDisabled();
   await page.clock.runFor(1450);
   emit({ type: 'draw', actor: 'cpu-2', count: 2 });
   await expect(page.locator('.cue-card-back')).toBeVisible();
@@ -89,7 +97,7 @@ test('match cues show real values, release choices, and retain the winning board
 
 test('mobile cues stay on board, skip a CPU burst and honor reduced motion across reconnects', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const { emit, close, view } = await match(page);
+  const { emit, emitBatch, close, view } = await match(page);
   view.players[0].name = '这是一位名称特别长的桌游玩家测试自动换行';
   mkdirSync('.cache/screenshots', { recursive: true });
   emit({ type: 'battle', actor: 'u0', target: 'cpu-2' });
@@ -100,7 +108,7 @@ test('mobile cues stay on board, skip a CPU burst and honor reduced motion acros
   expect(box.x + box.width).toBeLessThanOrEqual(board.x + board.width);
   expect(box.y + box.height).toBeLessThanOrEqual(board.y + board.height);
   await page.screenshot({ path: '.cache/screenshots/presentation-phone.png', fullPage: true, animations: 'disabled' });
-  for (let i = 0; i < 30; i++) emit({ type: 'resource', actor: 'u0', resource: 'stars', delta: 1 });
+  emitBatch(Array.from({ length: 30 }, () => ({ type: 'resource' as const, actor: 'u0', resource: 'stars' as const, delta: 1 })));
   await page.getByRole('switch', { name: '减少动画', exact: true }).check();
   await page.clock.runFor(1250);
   await expect(page.locator('.presentation-resource')).toBeVisible();
@@ -113,7 +121,7 @@ test('mobile cues stay on board, skip a CPU burst and honor reduced motion acros
   await page.clock.runFor(1250);
   await expect(page.getByRole('button', { name: '掷骰前进', exact: true })).toBeEnabled();
   close();
-  await expect(page.getByText('重连中 · CPU 已接管')).toBeVisible();
+  await expect(page.locator('.status-pill').filter({ hasText: '重连中 · CPU 已接管' })).toBeVisible();
   emit({ type: 'norma', actor: 'u0', level: 3 });
   await page.clock.runFor(2100);
   await expect(page.getByText('实时同步', { exact: true })).toBeVisible();
@@ -161,20 +169,20 @@ test('cues hold long enough to read and finish their exit before the next cue', 
   const roll = page.locator('.presentation-roll');
   const move = page.getByRole('button', { name: '掷骰前进', exact: true });
   await expect(roll).toBeVisible();
-  await page.clock.runFor(1050);
+  await page.clock.runFor(550);
   await expect(page.locator('.cue-result')).toBeVisible();
-  await page.clock.runFor(1000);
+  await page.clock.runFor(700);
   await expect(roll).toBeVisible();
   await expect(roll).not.toHaveClass(/is-exiting/);
   emit({ type: 'card', actor: 'u0', cardId: 'seed-pocket' });
-  await page.clock.runFor(550);
+  await page.clock.runFor(400);
   await expect(roll).toHaveClass(/is-exiting/);
   await expect(roll).toHaveCSS('animation-name', 'presentation-leave');
   await expect(move).toBeDisabled();
-  await page.clock.runFor(200);
+  await page.clock.runFor(100);
   await expect(roll).toHaveCount(1);
   await expect(page.locator('.presentation-card')).toHaveCount(0);
-  await page.clock.runFor(550);
+  await page.clock.runFor(350);
   await expect(roll).toHaveCount(0);
   await expect(page.locator('.presentation-card')).toBeVisible();
   emit({ type: 'norma', actor: 'u0', level: 4 });
@@ -306,9 +314,9 @@ test('pawns wait for their dice then follow every actual panel before accepting 
   await page.clock.runFor(5000);
   await expect(pawn).toHaveAttribute('data-position', path[0]);
   await page.getByRole('button', { name: '点击掷骰' }).click();
-  await page.clock.runFor(1050);
+  await page.clock.runFor(550);
   await expect(page.locator('.cue-result')).toContainText('骰点 3');
-  await page.clock.runFor(2250);
+  await page.clock.runFor(1500);
   await expect(page.locator('.movement-trail')).toBeVisible();
   await page.clock.runFor(40);
   await expect(pawn).toHaveAttribute('data-position', path[1]);
@@ -361,20 +369,19 @@ test('animations visibly progress in real frames, including manual dice and the 
   }, duration);
   emit({ type: 'card', actor: 'u0', cardId: 'seed-pocket' });
   await expect(page.locator('.presentation-card')).toBeVisible();
-  const cardFrames = await samples('.cue-card-face', 800);
+  const cardFrames = await samples('.cue-card-face', 950);
   expect(Math.min(...cardFrames.map(frame => frame.opacity))).toBeLessThan(.8);
   expect(cardFrames.at(-1)!.opacity).toBeGreaterThan(.95);
   expect(new Set(cardFrames.map(frame => frame.transform)).size).toBeGreaterThan(5);
-  await expect(page.locator('.presentation-card')).toHaveAttribute('data-phase', 'exit');
-  const exitFrames = await samples('.presentation-card', 550);
+  const exitFrames = await samples('.presentation-card', 1200);
   expect(Math.max(...exitFrames.map(frame => frame.opacity))).toBeGreaterThan(.5);
   expect(Math.min(...exitFrames.map(frame => frame.opacity))).toBeLessThan(.1);
   await expect(page.locator('.presentation-card')).toHaveCount(0);
   emit({ type: 'roll', actor: 'u0', purpose: '前进', raw: 6, total: 6, dice: 1 });
   await page.getByRole('button', { name: '点击掷骰' }).click();
-  const diceFrames = await samples('.is-rolling .cue-die', 550);
+  const diceFrames = await samples('.is-rolling .cue-die', 300);
   expect(new Set(diceFrames.map(frame => frame.transform)).size).toBe(1);
-  expect(new Set(diceFrames.map(frame => frame.face)).size).toBeGreaterThan(2);
+  expect(new Set(diceFrames.map(frame => frame.face)).size).toBeGreaterThan(1);
   await expect(page.locator('.cue-result')).toHaveCount(0);
   await expect(page.locator('.cue-result')).toContainText('骰点 6');
   await expect(page.locator('.presentation-roll')).toHaveCount(0);
@@ -382,7 +389,7 @@ test('animations visibly progress in real frames, including manual dice and the 
   await expect(page.locator('.cue-result')).toBeVisible();
   await expect(page.locator('.cue-participant[data-side="left"]')).toHaveAttribute('data-unit', 'u0');
   await expect(page.locator('.cue-participant[data-side="right"]')).toHaveAttribute('data-unit', 'cpu-2');
-  const evadeFrames = await samples('.cue-participant.is-acting .cue-portrait', 800);
+  const evadeFrames = await samples('.cue-participant.is-acting .character-card', 800);
   expect(new Set(evadeFrames.map(frame => frame.transform)).size).toBeGreaterThan(5);
   await test.info().attach('actual-animation-frames', { body: JSON.stringify({ cardFrames, exitFrames, diceFrames, evadeFrames }), contentType: 'application/json' });
 });
@@ -405,7 +412,7 @@ test('battle presentation holds the original left and right sides for both strik
   }
   emit({ type: 'resource', actor: 'cpu-2', resource: 'hp', delta: -2 });
   await expect(page.locator('.battle-window')).toHaveAttribute('data-window-probe', 'same-node');
-  await expect(page.locator('.cue-resource')).toContainText('-2');
+  await expect(page.locator('.battle-damage')).toContainText('受到 2 点伤害');
   await page.clock.runFor(1450);
   emit({ type: 'battleEnd', actor: 'u0', target: 'cpu-2', battle: pair });
   await expect(page.locator('.presentation-battleEnd')).toContainText('战斗结束');
@@ -464,7 +471,7 @@ test('system reduced motion can be explicitly overridden for all game animations
   await reduce.uncheck();
   await expect(page.locator('.game-page')).toHaveClass(/full-motion/);
   emit({ type: 'card', actor: 'u0', cardId: 'seed-pocket' });
-  await expect(page.locator('.presentation-card')).toHaveCSS('animation-duration', '0.6s');
+  await expect(page.locator('.presentation-card')).toHaveCSS('animation-duration', '0.3s');
   await expect(page.locator('.cue-card-face')).toHaveCSS('animation-name', 'card-reveal');
   const values = await page.locator('.cue-card-face').evaluate(async element => {
     const values: number[] = []; const start = performance.now();
@@ -499,4 +506,249 @@ test('system reduced motion can be explicitly overridden for all game animations
   await reduce.check();
   emit({ type: 'card', actor: 'u0', cardId: 'seed-pocket' });
   await expect(page.locator('.presentation-card')).toHaveCSS('animation-name', 'none');
+});
+
+test('board actions submit authoritative values for every non-combat choice', async ({ page }) => {
+  const { view, update, commands } = await match(page);
+  for (const kind of ['standby', 'recover', 'challenge', 'home', 'norma', 'effect'] as const) {
+    view.pending = { id: `ui-${kind}`, actor: 'u0', kind, label: `测试 ${kind}`, options: [{ value: `value-${kind}`, label: `提交 ${kind}` }] };
+    update();
+    await page.locator('.board-stage .board-action-dock').getByRole('button', { name: `提交 ${kind}`, exact: true }).click();
+    await expect.poll(() => commands.at(-1)?.value).toBe(`value-${kind}`);
+    expect(commands.at(-1)?.choiceId).toBe(`ui-${kind}`);
+    expect(commands.at(-1)?.id).toBeTruthy();
+  }
+  const count = commands.length;
+  view.pending!.actor = 'cpu-2'; update();
+  await expect(page.locator('.action-options')).toHaveCount(0);
+  await expect(page.locator('.action-panel')).toContainText('正在选择');
+  expect(commands).toHaveLength(count);
+});
+
+test('path and warp targets support keyboard and pointer without confusing arbitrary effect values', async ({ page }) => {
+  const { view, update, commands } = await match(page);
+  const panel = view.players[0].position;
+  for (const kind of ['path', 'warpNode'] as const) {
+    view.pending = { id: `ui-${kind}`, actor: 'u0', kind, label: `选择目的地 ${kind}`, options: [{ value: panel, label: '选此格' }] };
+    update();
+    await expect(page.locator('.action-panel h3')).toHaveText(`选择目的地 ${kind}`);
+    const target = page.locator('.board-panel[role="button"]');
+    await expect(target).toHaveCount(1);
+    await target.focus();
+    await page.keyboard.press(kind === 'path' ? 'Enter' : 'Space');
+    await expect.poll(() => commands.at(-1)?.choiceId).toBe(`ui-${kind}`);
+    expect(commands.at(-1)?.value).toBe(panel);
+    await target.click();
+    await expect.poll(() => commands.length).toBe(kind === 'path' ? 2 : 4);
+  }
+  view.pending = { ...view.pending!, id: 'ui-effect', kind: 'effect' }; update();
+  await expect(page.locator('.board-panel[role="button"]')).toHaveCount(0);
+  await page.locator('.board-action-dock').getByRole('button', { name: '选此格' }).click();
+  await expect.poll(() => commands.at(-1)?.choiceId).toBe('ui-effect');
+});
+
+test('hand modes retain inspection and confirmation, reopen on a new choice and support discard', async ({ page }) => {
+  const { view, update, commands } = await match(page);
+  view.players[0].hand = [{ uid: 'ui-card', definitionId: 'seed-pocket' }];
+  view.players[0].handCount = 1;
+  view.pending = { id: 'ui-card-choice', actor: 'u0', kind: 'standby', label: '选择卡片', options: [{ value: 'ui-card', label: '卡片' }] };
+  update();
+  const card = page.locator('.board-stage .hand-card');
+  await expect(card).toHaveCount(1);
+  const confirm = page.getByRole('button', { name: '使用卡片', exact: true });
+  await expect(confirm).toBeDisabled();
+  await card.click();
+  await expect(confirm).toBeEnabled();
+  expect(commands).toHaveLength(0);
+  await card.click();
+  await expect(confirm).toBeDisabled();
+  await card.click({ button: 'right' });
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(commands).toHaveLength(0);
+  await page.keyboard.press('Escape'); await page.clock.runFor(400);
+  await page.getByRole('button', { name: '展开', exact: true }).click();
+  await expect(page.locator('.hand-expanded .hand-card p')).toBeVisible();
+  await card.click(); await confirm.click();
+  await expect.poll(() => commands.at(-1)?.value).toBe('ui-card');
+  await page.getByRole('button', { name: '收起', exact: true }).click();
+  await expect(page.locator('.hand-cards')).toBeHidden();
+  view.pending = { ...view.pending!, id: 'ui-discard', kind: 'discard', label: '手牌超限' }; update();
+  await expect(page.locator('.hand-compact .hand-card')).toBeVisible();
+  await expect(page.locator('.hand-hint')).toHaveText('选择一张弃掉');
+  await expect(confirm).toHaveCount(0);
+  await card.click();
+  await expect.poll(() => commands.at(-1)?.choiceId).toBe('ui-discard');
+  view.players[0].hand[0].definitionId = '__hidden'; update();
+  await expect(card).toContainText('未知卡片');
+  await expect(card).not.toHaveAttribute('title');
+  view.players[0].hand = []; view.players[0].handCount = 0; update();
+  await expect(page.locator('.empty-hand')).toHaveText('无手牌');
+});
+
+test('battle choices live in the battle window and never appear on a queued older battle', async ({ page }) => {
+  const { view, update, emit, commands } = await match(page);
+  view.battle = { attacker: 'u0', defender: 'cpu-2', choices: {}, revealed: false, strike: 0 };
+  view.players[0].hand = [{ uid: 'battle-card', definitionId: 'seed-pocket' }];
+  view.pending = { id: 'ui-battle', actor: 'u0', kind: 'battleCard', label: '秘密选择战斗卡', options: [{ value: 'skip', label: '不使用卡片' }, { value: 'battle-card', label: '卡片' }] };
+  update();
+  const battle = page.locator('.battle-window');
+  await expect(battle.getByRole('button', { name: '不使用卡片' })).toBeVisible();
+  await expect(page.locator('.board-action-dock')).toHaveCount(0);
+  await page.locator('.hand-card').click();
+  await battle.getByRole('button', { name: '使用卡片', exact: true }).click();
+  await expect.poll(() => commands.at(-1)?.value).toBe('battle-card');
+  await expect(page.getByRole('button', { name: '使用卡片', exact: true })).toHaveCount(1);
+  view.battle.attackRoll = 7;
+  view.pending = { id: 'ui-defense', actor: 'u0', kind: 'defense', label: '防御或闪避', options: [{ value: 'def', label: '防御' }, { value: 'eva', label: '闪避' }] }; update();
+  await expect(battle.locator('.battle-attack-value')).toHaveText('攻击值 7');
+  await battle.getByRole('button', { name: '闪避', exact: true }).click();
+  await expect.poll(() => commands.at(-1)?.value).toBe('eva');
+  emit({ type: 'battle', actor: 'cpu-1', target: 'cpu-3' });
+  await expect(page.locator('.battle-actions')).toHaveCount(0);
+  await expect(page.locator('.hand-card')).toHaveAttribute('aria-disabled', 'true');
+  emit({ type: 'battleEnd', actor: 'cpu-1', target: 'cpu-3' });
+  await page.clock.runFor(2250); await page.clock.runFor(2250);
+  await expect(battle.getByRole('button', { name: '防御', exact: true })).toBeVisible();
+  await expect(battle.locator('[data-side="left"]')).toHaveAttribute('data-unit', 'u0');
+});
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
+  test(`board HUD stays inside the map without overlapping at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const { view, update } = await match(page);
+    view.players[0].hand = Array.from({ length: 8 }, (_, i) => ({ uid: `card-${i}`, definitionId: 'seed-pocket' }));
+    view.players[0].handCount = 8;
+    view.pending = { id: 'ui-long-options', actor: 'u0', kind: 'effect', label: '这是一个需要完整显示的自定义选择说明',
+      options: Array.from({ length: 12 }, (_, i) => ({ value: `option-${i}`, label: `选项 ${i} · 很长的选项描述需要自动换行，不能挤出地图界面` })) };
+    update();
+    await expect(page.locator('.hand-card')).toHaveCount(8);
+    const checkLayout = async () => {
+      const bounds = await page.locator('.board-stage').evaluate(stage => {
+        const rect = (element: Element) => { const r = element.getBoundingClientRect(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom }; };
+        return { stage: rect(stage), items: [...stage.querySelectorAll('.action-panel, .hand-section, .board-camera, .presentation-cue')].map(rect),
+          hand: rect(stage.querySelector('.hand-section')!), action: rect(stage.querySelector('.action-panel')!),
+          scrollWidth: document.documentElement.scrollWidth };
+      });
+      expect(bounds.scrollWidth).toBe(viewport.width);
+      for (const item of bounds.items) {
+        expect(item.x).toBeGreaterThanOrEqual(bounds.stage.x);
+        expect(item.right).toBeLessThanOrEqual(bounds.stage.right + 1);
+        expect(item.y).toBeGreaterThanOrEqual(bounds.stage.y);
+        expect(item.bottom).toBeLessThanOrEqual(bounds.stage.bottom + 1);
+      }
+      expect(bounds.action.bottom).toBeLessThanOrEqual(bounds.hand.y);
+    };
+    await checkLayout();
+    await page.getByRole('button', { name: '展开', exact: true }).click();
+    await checkLayout();
+    view.battle = { attacker: 'u0', defender: 'cpu-2', choices: {}, revealed: false, strike: 0, attackRoll: 6 };
+    view.pending = { id: 'ui-defense-layout', actor: 'u0', kind: 'defense', label: '选择防御或闪避', options: [{ value: 'def', label: '防御 · 至少受 1 伤害' }, { value: 'eva', label: '闪避 · 必须大于攻击值' }] };
+    update();
+    await expect(page.locator('.battle-actions')).toBeVisible();
+    await checkLayout();
+    mkdirSync('.cache/screenshots', { recursive: true });
+    await page.screenshot({ path: `.cache/screenshots/board-hud-${viewport.width}.png`, fullPage: true, animations: 'disabled' });
+    const map = page.locator('.game-board');
+    const before = await map.getAttribute('viewBox');
+    await page.locator('.board-camera').getByRole('button', { name: '放大', exact: true }).click();
+    await expect(map).not.toHaveAttribute('viewBox', before!);
+  });
+}
+
+test('future CPU packets cannot advance status, turn or logs ahead of the current visual step', async ({ page }) => {
+  const { view, emit, acknowledgements } = await match(page, false);
+  const log = page.getByLabel('对局日志，最新记录在前');
+  const stats = page.locator('.player-status').first().locator('.player-stats');
+  emit({ type: 'roll', actor: 'u0', purpose: '前进', raw: 4, total: 4, dice: 1 });
+  await expect(page.getByRole('button', { name: '点击掷骰' })).toBeVisible();
+  view.players[0].hp = 1;
+  emit({ type: 'resource', actor: 'u0', resource: 'hp', delta: -4 });
+  view.turn = 1;
+  emit({ type: 'turn', actor: 'cpu-2' });
+  await expect(stats).toContainText('5/5');
+  await expect(page.locator('.turn-label')).toContainText('演出测试玩家');
+  await expect(log.getByText('演出测试', { exact: true })).toHaveCount(0);
+  expect(acknowledgements.some(ack => ack.revision === view.revision)).toBe(false);
+  await page.getByRole('button', { name: '点击掷骰' }).click();
+  await page.clock.runFor(550);
+  await expect(page.locator('.cue-result')).toContainText('骰点 4');
+  await page.clock.runFor(1500);
+  await expect(page.locator('.presentation-resource')).toBeVisible();
+  await expect(stats).toContainText('1/5');
+  await expect(page.locator('.turn-label')).toContainText('演出测试玩家');
+  await expect(log.getByText('演出测试', { exact: true })).toHaveCount(2);
+  await page.clock.runFor(1450);
+  await expect(page.locator('.presentation-turn')).toBeVisible();
+  await expect(page.locator('.turn-label')).toContainText('CPU 2');
+  await expect(log.getByText('演出测试', { exact: true })).toHaveCount(3);
+  await page.clock.runFor(1450);
+  await expect(page.locator('.game-page')).toHaveAttribute('aria-busy', 'false');
+  await expect.poll(() => acknowledgements.at(-1)?.revision).toBe(view.revision);
+});
+
+test('battle phases replace a single dice slot and resolve each roll after 500ms', async ({ page }) => {
+  const { emitBatch } = await match(page);
+  const pair = { attacker: 'u0', defender: 'cpu-2' };
+  emitBatch([
+    { type: 'battle', actor: 'u0', target: 'cpu-2', battle: pair },
+    ...Array.from({ length: 8 }, (_, index) => ({ type: (index % 2 ? 'defend' : 'attack') as 'defend' | 'attack', actor: index % 2 ? 'cpu-2' : 'u0', target: index % 2 ? 'u0' : 'cpu-2', raw: index % 6 + 1, total: index % 6 + 1, battle: pair })),
+    { type: 'battleEnd', actor: 'u0', target: 'cpu-2', battle: pair },
+  ]);
+  await expect(page.locator('.presentation-battle')).toBeVisible();
+  await page.locator('.battle-window').evaluate(element => {
+    element.setAttribute('data-original-window', 'yes');
+    const check = () => {
+      if (element.querySelectorAll('.fixed-dice').length > 1 || element.querySelectorAll('.cue-result').length > 1) element.setAttribute('data-stacked-dice', 'yes');
+    };
+    new MutationObserver(check).observe(element, { childList: true, subtree: true });
+  });
+  await page.clock.runFor(1400);
+  for (let index = 0; index < 8; index++) {
+    await expect(page.getByRole('button', { name: '投掷中…', exact: true })).toBeVisible();
+    await expect(page.locator('.battle-window')).toHaveAttribute('data-original-window', 'yes');
+    await expect(page.locator('.fixed-dice')).toHaveCount(1);
+    await page.clock.runFor(250);
+    await expect(page.locator('.cue-result')).toHaveCount(0);
+    await page.clock.runFor(250);
+    await expect(page.locator('.cue-result')).toHaveCount(1);
+    await expect(page.locator('.cue-result')).toContainText(`骰点 ${index % 6 + 1}`);
+    await expect(page.locator('.cue-slash')).toHaveCount(0);
+    await expect(page.locator('[data-stacked-dice]')).toHaveCount(0);
+    await page.clock.runFor(1350);
+  }
+  await expect(page.locator('.presentation-battleEnd')).toBeVisible();
+  await page.clock.runFor(1600);
+  await expect(page.locator('.battle-window')).toHaveCount(0);
+});
+
+test('duel cards reveal action, dice and damage together and show KO independently', async ({ page }) => {
+  const { view, emitBatch, emit } = await match(page, false);
+  const pair = { attacker: 'cpu-2', defender: 'u0' };
+  view.battle = { ...pair, choices: {}, revealed: true, strike: 0 };
+  const before = structuredClone(Object.fromEntries(presentationFields.map(key => [key, view[key]]))) as PresentationSnapshot;
+  view.players[0].hp = 1;
+  const after = structuredClone(Object.fromEntries(presentationFields.map(key => [key, view[key]]))) as PresentationSnapshot;
+  emitBatch([{ type: 'defend', actor: 'u0', target: 'cpu-2', raw: 2, total: 2, battle: pair }, { type: 'resource', actor: 'u0', resource: 'hp', delta: -4 }], [before, after]);
+  const window = page.locator('.battle-window');
+  await expect(window.locator('.character-card')).toHaveCount(2);
+  await expect(window.locator('[data-side="left"]')).toHaveAttribute('data-unit', 'cpu-2');
+  await expect(window.locator('[data-side="right"] .battle-live-hp')).toContainText('HP 5');
+  await expect(window.locator('.cue-eyebrow')).toHaveText('掷骰');
+  await page.getByRole('button', { name: '点击掷骰' }).click();
+  await page.clock.runFor(250);
+  await expect(window.locator('.cue-result')).toHaveCount(0);
+  await expect(window.locator('.battle-damage')).toHaveCount(0);
+  await page.clock.runFor(250);
+  await expect(window.locator('.cue-eyebrow')).toContainText('防御');
+  await expect(window.locator('.cue-result')).toContainText('骰点 2');
+  await expect(window.locator('.battle-damage')).toContainText('受到 4 点伤害');
+  await expect(window.locator('[data-side="right"] .battle-live-hp')).toContainText('HP 1');
+  await expect(page.locator('.presentation-resource')).toHaveCount(0);
+  await page.screenshot({ path: '.cache/screenshots/battle-cards-damage.png', fullPage: true, animations: 'disabled' });
+  await page.clock.runFor(1400);
+  view.players[0].hp = 0; view.players[0].ko = true;
+  emit({ type: 'ko', actor: 'u0' });
+  await expect(page.locator('.ko-overlay .presentation-ko')).toContainText('倒地');
+  await expect(window).toBeVisible();
+  await expect(window.locator('.presentation-ko')).toHaveCount(0);
 });

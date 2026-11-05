@@ -1,7 +1,8 @@
+import { playbackSteps } from '../src/components/playbackSteps';
 import { describe, expect, it } from 'vitest';
 import { enqueuePresentation, blocksChoice, presentationDuration, presentationBattleSides } from '../src/components/presentationQueue';
 import { createGame, applyCommand, getPlayerView, advance } from '../src/engine/game';
-import { changeStars, damageHp, drawCards, healHp, moveUnit, type HookEvent } from '../src/engine/helpers';
+import { changeStars, damageHp, drawCards, healHp, moveUnit, log, type HookEvent } from '../src/engine/helpers';
 import { executeEffect } from '../src/engine/effects';
 import { defaultDeck, samplePack, toCatalog } from '../src/shared/sample';
 import type { GameEvent, PresentationData } from '../src/shared/types';
@@ -66,12 +67,55 @@ describe('presentation queue', () => {
     expect(blocksChoice(roll)).toBe(true);
     expect(blocksChoice(event(2, { type: 'resource', actor: 'u0', resource: 'hp', delta: -2 }))).toBe(false);
     expect(blocksChoice()).toBe(false);
-    expect(presentationDuration(roll, false)).toBe(2000);
-    expect(presentationDuration(roll, true)).toBe(1200);
-    expect(presentationDuration(event(3, { type: 'norma', actor: 'u0', level: 3 }), false)).toBe(2800);
+    expect(presentationDuration(roll, false)).toBe(1350);
+    expect(presentationDuration(roll, true)).toBe(1000);
+    expect(presentationDuration(event(3, { type: 'norma', actor: 'u0', level: 3 }), false)).toBe(2050);
   });
 });
 describe('public presentation facts', () => {
+  it('combines a combat roll and damage while deferring HP until reveal and retaining KO separately', () => {
+    const s = scene(); s.capturePresentation = true;
+    s.battle = { attacker: 'cpu-2', defender: 'u0', choices: {}, revealed: true, strike: 0 };
+    const before = getPlayerView(s, 'u0');
+    log(s, '防御掷骰', 'battle', { presentation: { type: 'defend', actor: 'u0', target: 'cpu-2', raw: 2, total: 2, battle: { attacker: 'cpu-2', defender: 'u0' } } });
+    damageHp(s, 'u0', 4, 'cpu-2', [], true);
+    const steps = playbackSteps(before, getPlayerView(s, 'u0'));
+    expect(steps).toHaveLength(2);
+    expect(steps[0].players[0].hp).toBe(5);
+    expect(steps[0].events.at(-1)?.presentation).toMatchObject({ type: 'defend', damage: { target: 'u0', amount: 4 } });
+    expect(steps[0].presentationResolution?.state?.players[0].hp).toBe(1);
+    const hurt = getPlayerView(s, 'u0');
+    log(s, '防御掷骰', 'battle', { presentation: { type: 'defend', actor: 'u0', target: 'cpu-2', raw: 1, total: 1 } });
+    damageHp(s, 'u0', 4, 'cpu-2', [], true);
+    expect(playbackSteps(hurt, getPlayerView(s, 'u0')).some(step => step.events.at(-1)?.presentation?.type === 'ko')).toBe(true);
+  });
+
+  it('replays status and logs at their own event and removes private hands from every snapshot', () => {
+    const s = scene(); s.capturePresentation = true;
+    const before = getPlayerView(s, 'u0');
+    damageHp(s, 'u0', 2, 'u0', []);
+    const damageSeq = s.events.at(-1)!.seq;
+    healHp(s, 'u0', 1);
+    const next = getPlayerView(s, 'u0');
+    const steps = playbackSteps(before, next);
+    const damage = steps.find(step => step.events.at(-1)?.seq === damageSeq)!;
+    expect(damage.players[0].hp).toBe(3);
+    expect(damage.events.some(event => event.text.includes('恢复了'))).toBe(false);
+    expect(steps.at(-1)).toBe(next);
+    expect(next.players[0].hp).toBe(4);
+    expect(damage.pending?.id).toBe(before.pending?.id);
+    const withOldBattle = { ...before, battle: { attacker: 'u0', defender: 'cpu-2', choices: {}, revealed: true, strike: 0 } };
+    const serialized = JSON.parse(JSON.stringify(next));
+    expect(playbackSteps(withOldBattle, serialized)[0].battle).toBeUndefined();
+    const other = getPlayerView(s, 'cpu-2');
+    for (const event of other.events) if (event.snapshot) {
+      expect(event.snapshot.players.find(p => p.id === 'u0')!.hand).toEqual([]);
+      expect(event.snapshot.players.find(p => p.id === 'cpu-2')!.hand.length).toBeGreaterThan(0);
+      expect('catalog' in event.snapshot).toBe(false);
+      expect('events' in event.snapshot).toBe(false);
+    }
+  });
+
   it('emits an explicit closing cue only after both sides finish the battle', () => {
     let s = scene();
     s.pending = undefined; s.tasks = [{ type: 'beginBattle', player: 'u0', target: 'cpu-2' }];

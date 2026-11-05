@@ -4,8 +4,8 @@ import type { EffectNumber } from '../shared/types';
 import { displayValue } from '../shared/effectValues';
 
 const faces = [Dice1, Dice2, Dice3, Dice4, Dice5, Dice6];
-export function PresentationDice({ waiting, rolling, raw, total, dice = 1, onRoll }: {
-  waiting: boolean; rolling: boolean; raw: number; total: EffectNumber; dice?: number; onRoll: () => void;
+export function PresentationDice({ waiting, rolling, raw, total, dice = 1, onRoll, rollId }: {
+  rollId?: number; waiting: boolean; rolling: boolean; raw: number; total: EffectNumber; dice?: number; onRoll: () => void;
 }) {
   const [flash, setFlash] = useState(1);
   useEffect(() => {
@@ -16,7 +16,7 @@ export function PresentationDice({ waiting, rolling, raw, total, dice = 1, onRol
       return (previous - 1 + next) % 6 + 1;
     }), 80);
     return () => clearInterval(timer);
-  }, [rolling]);
+  }, [rolling, rollId]);
   const value = rolling ? flash : raw;
   const Face = faces[(value - 1) % 6] ?? Dice5;
   return <div className="fixed-dice">

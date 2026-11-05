@@ -1,3 +1,4 @@
+import { projectPresentation } from '../shared/presentationState';
 import { RULE_VERSION, type Activation, type EffectContext, type EffectNumber, type Catalog, type GameState, type Hook, type PlayerCommand, type PlayerSetup, type PlayerView, type Task } from '../shared/types';
 import { addNumbers, asNumber, displayValue, storeNumber } from '../shared/effectValues';
 import { defaultDeck } from '../shared/sample';
@@ -30,7 +31,7 @@ export function validateDeck(catalog: Catalog, deck: string[], complete = true, 
     counts.set(id, count);
   }
 }
-export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[], seed = 42, gameId = 'local'): GameState {
+export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[], seed = 42, gameId = 'local', capturePresentation = false): GameState {
   const unavailable = unavailableCardIds(catalog);
   validateReferences(catalog, unavailable);
   if (setups.length < 1 || setups.length > 8) throw new Error('需要 1–8 名真人或指定 CPU');
@@ -42,7 +43,7 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
   if (!map || !map.spawns[seats.length]) throw new Error(`此地图没有 ${seats.length} 人出生点配置`);
   for (const setup of seats) { validateDeck(catalog, setup.deck, true, unavailable); if (catalog.characters[setup.characterId]?.role !== 'player') throw new Error('需要可用的玩家角色'); }
   const s: GameState = {
-    id: gameId, rules: RULE_VERSION, catalog: structuredClone(catalog), mapId, rng: seed >>> 0, chapter: 1, turn: 0,
+    capturePresentation, id: gameId, rules: RULE_VERSION, catalog: structuredClone(catalog), mapId, rng: seed >>> 0, chapter: 1, turn: 0,
     players: [], deck: [], discard: [], traps: [], banners: [], npcs: [], disabled: unavailable.flatMap(id => [id, ...(catalog.cards[id].inlineReserves ?? []).map(reserve => reserve.id)]), memory: {}, events: [], nextId: 1, revision: 0,
     tasks: [], movement: 0, movementSteps: 0, chainSteps: 0, panelOverrides: {}, chapterOverrides: {}, activeFieldEvents: [], bombs: [], pickups: [], bossActive: false, bossDefeated: false, bossScheduled: false, ended: false,
   };
@@ -329,7 +330,7 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
   const choice = initial.pending;
   if (!choice || choice.id !== command.choiceId || choice.actor !== actor) throw new Error('当前操作已失效，或还没有轮到你');
   if (!choice.options.some(o => o.value === command.value)) throw new Error('不是一个合法选项');
-  let s = structuredClone(initial); delete s.pending; s.revision++;
+  let s = structuredClone({ ...initial, events: initial.events.map(({ snapshot: _, ...event }) => event) }); delete s.pending; s.revision++;
   const p = s.players.find(p => p.id === actor); const value = command.value;
   switch (choice.kind) {
     case 'effect': {
@@ -380,12 +381,12 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
   return advance(s);
 }
 export function getPlayerView(s: GameState, viewer: string): PlayerView {
-  const { rng: _rng, deck, discard, tasks: _tasks, effect: _effect, nextId: _nextId, memory: _memory, chainSteps: _chainSteps, movementOrigin: _movementOrigin, traps, players, battle, reserves, ...publicState } = structuredClone(s);
+  const { capturePresentation: _capture, rng: _rng, deck, discard, tasks: _tasks, effect: _effect, nextId: _nextId, memory: _memory, chainSteps: _chainSteps, movementOrigin: _movementOrigin, traps, players, battle, reserves, ...publicState } = structuredClone(s);
   if (publicState.pending && publicState.pending.actor !== viewer) publicState.pending.options = [];
   const confused = s.activeFieldEvents.includes('confusion');
   if (confused && publicState.pending?.actor === viewer) publicState.pending.options = publicState.pending.options.map(o => players.find(p=>p.id===viewer)?.hand.some(c=>c.uid===o.value) ? {...o,label:'未知卡片'} : o);
   return {
-    ...publicState, you: viewer, deckCount: deck.length, discardCount: discard.length,
+    ...publicState, events: publicState.events.map(event => event.snapshot ? { ...event, snapshot: projectPresentation(event.snapshot, viewer) } : event), you: viewer, deckCount: deck.length, discardCount: discard.length,
     reserves: reserves?.map(({ memory: _private, ...effect }) => effect),
     players: players.map(p => {
       const gifts = new Map<string, number>();

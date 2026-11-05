@@ -16,15 +16,7 @@
     -webkit-touch-callout: none;
     user-select: none;
   }
-  .guest-shell .game-page { display: flex; flex-direction: column; gap: 12px; }
-  .guest-shell .game-layout { display: contents; }
   .guest-shell .board-area { min-height: 0; }
-  .guest-shell .board-stage > .board-svg { height: clamp(180px, 58vw, 480px); padding: 0; }
-  .guest-shell .action-panel { min-height: 0; }
-  .guest-shell .action-panel h3 { font-size: 14px; }
-  .guest-shell .action-options { justify-content: flex-start; }
-  .guest-shell .hand-section { margin-top: 0; }
-  .guest-shell .hand-cards { padding-block: 5px 10px; }
   .guest-shell .game-sidebar { order: 1; }
   .guest-shell .game-toolbar .status-pill { display: inline-flex; }
   .guest-shell :is(.game-toolbar strong, .lobby-heading h1, .deck-row strong) { overflow-wrap: anywhere; }

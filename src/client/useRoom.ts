@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BUILD_ID, PROTOCOL_VERSION, RULE_VERSION, type ClientMessage, type Definition, type RoomView, type ServerMessage } from '../shared/types';
+import { BUILD_ID, PROTOCOL_VERSION, RULE_VERSION, type ClientMessage, type Definition, type PlayerView, type RoomView, type ServerMessage } from '../shared/types';
 import { contentHash } from '../shared/content';
 import { toCatalog } from '../shared/sample';
 import { forgetHostRoom, readCache, rememberHostRoom, writeCache } from './storage';
@@ -36,6 +36,7 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
       const previous = socket.current; if (previous) { previous.onclose = null; previous.close(); }
       const ws = new WebSocket(goal.url); socket.current = ws; setStatus('正在连接…');
       ws.onopen = () => {
+        reportedPresentation.current = '';
         const destination = new URL(goal.url);
         const localHost = !guest && ['127.0.0.1', 'localhost'].includes(destination.hostname) && destination.port === String(localConfig?.localPort);
         ws.send(JSON.stringify({ type: 'hello', protocol: PROTOCOL_VERSION, rules: RULE_VERSION, build: BUILD_ID, name: goal.name, token: goal.token, hostKey: localHost ? localConfig?.hostKey : undefined }));
@@ -91,10 +92,17 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
     }
     open();
   }, [config, guest]);
+  const reportedPresentation = useRef('');
+  const reportPresentation = useCallback((game: PlayerView, ready: boolean, watching: boolean) => {
+    const message = { type: 'presented' as const, gameId: game.id, revision: ready ? game.revision : -1, seq: ready ? game.events.at(-1)?.seq ?? 0 : 0, watching };
+    const key = JSON.stringify(message);
+    if (key === reportedPresentation.current) return;
+    reportedPresentation.current = key; send(message);
+  }, [send]);
   const disconnect = useCallback(() => {
     const goal = desired.current;
     if (room && !room.running && goal?.hosting && goal.token && socket.current?.readyState === WebSocket.OPEN) forgetHostRoom(goal.url, goal.token);
     send({ type: 'leave' }); desired.current = undefined; clearTimeout(reconnect.current); socket.current?.close(); setRoom(undefined); setConnected(false); setStatus('已断开');
   }, [room, send]);
-  return { room, connected, status, playerId, rooms, send, connect, disconnect, cache };
+  return { reportPresentation, room, connected, status, playerId, rooms, send, connect, disconnect, cache };
 }

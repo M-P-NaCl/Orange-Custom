@@ -99,11 +99,11 @@ export type PresentationData =
   | { type: 'move'; actor: string; path: string[]; method: 'walk' | 'warp' }
   | { type: 'roll'; actor: string; target?: string; purpose: string; raw: number; total: EffectNumber; dice: number }
   | { type: 'card'; actor: string; cardId: string }
-  | { type: 'battle' | 'battleEnd' | 'attack' | 'defend' | 'evade'; actor: string; target: string; battle?: { attacker: string; defender: string }; raw?: number; total?: EffectNumber }
+  | { type: 'battle' | 'battleEnd' | 'attack' | 'defend' | 'evade'; damage?: { target: string; amount: number }; actor: string; target: string; battle?: { attacker: string; defender: string }; raw?: number; total?: EffectNumber }
   | { type: 'resource'; actor: string; resource: 'hp' | 'stars'; delta: number }
   | { type: 'draw'; actor: string; count: number }
   | { type: 'turn' | 'ko' | 'revive' | 'norma' | 'victory' | 'boss'; actor: string; level?: number };
-export interface GameEvent { presentation?: PresentationData; seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'hp' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string; card?: { id: string; name: string }; visual?: 'attack' | 'defend' | 'evade'; die?: number }
+export interface GameEvent { snapshot?: import('./presentationState').PresentationSnapshot; presentation?: PresentationData; seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'hp' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string; card?: { id: string; name: string }; visual?: 'attack' | 'defend' | 'evade'; die?: number }
 export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: EffectNumber; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
 export interface PendingChoice { id: string; actor: string; kind: 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect'; label: string; options: { value: string; label: string }[] }
 export const EVENT_FIELD_DEFAULTS = {
@@ -120,6 +120,7 @@ export interface Activation { sourceId: string; context: EffectContext; hook: Ho
 export interface EffectSession { activation: Activation; answers: string[] }
 export type Task = { type: string; player?: string; target?: string; amount?: number; hookAmount?: EffectNumber; hookContext?: EffectContext; panel?: string; hook?: Hook; sourceId?: string; cardUid?: string };
 export interface GameState {
+  capturePresentation?: boolean;
   id: string; rules: string; catalog: Catalog; mapId: string; rng: number; chapter: number; turn: number; players: Player[];
   deck: CardInstance[]; discard: CardInstance[]; traps: Trap[]; banners: Trap[]; npcs: Npc[]; disabled: string[]; memory: Record<string, Record<string, Value>>;
   reserves?: ReserveInstance[];
@@ -131,7 +132,7 @@ export interface GameState {
 }
 export interface PlayerSetup { id: string; name: string; characterId: string; deck: string[]; cpu?: boolean }
 export interface PlayerCommand { id: string; choiceId: string; value: string }
-export interface PlayerView extends Omit<GameState, 'rng' | 'deck' | 'discard' | 'players' | 'tasks' | 'effect' | 'nextId' | 'traps' | 'battle' | 'memory' | 'chainSteps' | 'reserves'> {
+export interface PlayerView extends Omit<GameState, 'capturePresentation' | 'rng' | 'deck' | 'discard' | 'players' | 'tasks' | 'effect' | 'nextId' | 'traps' | 'battle' | 'memory' | 'chainSteps' | 'reserves'> {
   reserves?: Omit<ReserveInstance, 'memory'>[];
   players: (Omit<Player, 'hand'> & { hand: CardInstance[]; handCount: number; gifts: { definitionId: string; count: number }[] })[];
   deckCount: number; discardCount: number; traps: { panel: string; owner?: string; card?: CardInstance }[];
@@ -152,6 +153,7 @@ export type ClientMessage =
   | { type: 'command'; command: PlayerCommand }
   | { type: 'catalog'; hashes: string[] }
   | { type: 'leave' }
+  | { type: 'presented'; gameId: string; revision: number; seq: number; watching: boolean }
   | { type: 'ping' };
 export type ServerMessage =
   | { type: 'welcome'; token: string; playerId: string; roomId?: string; rooms: { id: string; name: string; count: number; running: boolean }[] }
