@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { encodePack, decodePack, validatePack, mergePack, contentHash } from '../src/shared/content';
+import { encodePack, decodePack, validatePack, mergePack, contentHash, upgradePackGraphs } from '../src/shared/content';
 import { samplePack, toCatalog } from '../src/shared/sample';
 import type { MapDefinition } from '../src/shared/types';
 
 describe('portable, validated content',()=>{
-  it('round trips the entire editable sample as a small compressed pack',()=>{const pack=samplePack();const encoded=encodePack(pack);expect(encoded.length).toBeLessThan(6000);expect(decodePack(encoded)).toEqual(pack);});
+  it('round trips the entire editable sample as a small compressed v2 pack',()=>{const pack=upgradePackGraphs(samplePack());const encoded=encodePack(pack);expect(encoded.length).toBeLessThan(16000);expect(decodePack(encoded)).toEqual(pack);});
   it('hashes content independently of object key order and changes with its scripts',async()=>{const a=samplePack().definitions[0];const b=Object.fromEntries(Object.entries(a).reverse()) as typeof a;expect(await contentHash(a)).toBe(await contentHash(b));b.name+='!';expect(await contentHash(a)).not.toBe(await contentHash(b));});
   it('rejects missing routes, isolated spawns and duplicate IDs',()=>{
     const pack=samplePack();const map=pack.definitions.find(d=>d.kind==='map') as MapDefinition;map.panels[0].exits=['missing'];expect(()=>validatePack(pack)).toThrow(/路线/);

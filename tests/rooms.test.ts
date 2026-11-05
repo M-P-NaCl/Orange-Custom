@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RoomManager, type Connection } from '../server/rooms';
@@ -10,6 +10,18 @@ function client(m:RoomManager,name:string,admin=false,token?:string,guest=false)
 function roomId(messages:ServerMessage[]){return messages.filter(m=>m.type==='room').at(-1)!.room.id;}
 function create(m:RoomManager){const h=client(m,'房主',true);m.handle(h.c,{type:'create',name:'一起创作'});return h;}
 describe('host rooms, content sync and durable seats',()=>{
+  it('backs up the exact old library before writing migrated node content', () => {
+    const { directory } = manager(), original = JSON.stringify(samplePack());
+    const path = join(directory, 'library.json'); writeFileSync(path, original);
+    const loaded = new RoomManager(directory);
+    expect(Object.values(loaded.library.cards).every(card => card.effectGraph?.version === 2)).toBe(true);
+    expect(existsSync(`${path}.pre-nodes.bak`)).toBe(false);
+    loaded.saveLibrary({ format: 'orange-forge', version: 2, name: '保存', definitions: [loaded.library.cards['seed-pocket']] });
+    expect(readFileSync(`${path}.pre-nodes.bak`, 'utf8')).toBe(original);
+    expect(JSON.parse(readFileSync(path, 'utf8')).version).toBe(2);
+    loaded.saveLibrary({ format: 'orange-forge', version: 2, name: '再保存', definitions: [loaded.library.cards['seed-pocket']] });
+    expect(readFileSync(`${path}.pre-nodes.bak`, 'utf8')).toBe(original);
+  });
   it('holds CPU commands until every watching client presents the current revision and releases disconnected viewers', () => {
     const m = manager(); const host = create(m); const room = m.rooms.get(roomId(host.messages))!;
     const visitor = client(m, '同步访客'); m.handle(visitor.c, { type: 'join', roomId: room.id });

@@ -1,0 +1,189 @@
+import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { ReactFlow, Background, Controls, MiniMap, Handle, Position, ReactFlowProvider, useReactFlow, useUpdateNodeInternals, type NodeProps, type Node as FlowNode, type Connection, type NodeChange, type EdgeChange } from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import './graph-editor.css';
+import { compileEffectGraph, graphDocumentSchema, outputType } from '../shared/graph/compiler';
+import { migrateLegacyEffects } from '../shared/graph/migration';
+import { nodeDefinition, nodeDefinitions, objectProperties, graphTitle } from '../shared/graph/registry';
+import { extractSubgraph, importGraphTemplate, pasteNodes } from '../shared/graph/editing';
+import { assignable, createGraph, createNode, graphId, objectLabels, t, typeLabel, type EffectGraphDocument, type EffectGraph, type GraphNode, type ObjectKind } from '../shared/graph/types';
+import { acceptsEffectHook, effectRoots } from '../shared/effectRoots';
+import { HOOK_LABELS } from '../shared/labels';
+import type { Catalog, Definition, Hook, Value } from '../shared/types';
+import type { EffectLocation } from '../shared/effectErrors';
+import { InlineValue, NodeConfig, SchemaPanel } from './GraphFields';
+
+export interface GraphEditorHandle { highlight(id?: string): void }
+interface Props { definition: Definition; catalog?: Catalog; readOnly?: boolean; onReference?: (id: string) => void; onChange?: (patch: Partial<Definition>) => void; onError?: (message: string, nodeId?: string) => void; saveLocation?: EffectLocation; errorMessage?: string }
+type NodeData = { node: GraphNode; graph: EffectGraph; document: EffectGraphDocument; highlight?: boolean; invalid?: boolean; readonly?: boolean; onValue?: (id: string, port: string, value: Value) => void; [key: string]: unknown };
+const EffectNode = memo(function EffectNode({ data, selected }: NodeProps<FlowNode<NodeData>>) {
+  let spec; try { spec = nodeDefinition(data.node, data.graph, data.document); } catch { spec = { label: '配置节点', inputs: [], outputs: [], mode: 'pure' }; }
+  const node = data.node;
+  const updateInternals = useUpdateNodeInternals();
+  const portSignature = JSON.stringify([spec.inputs, spec.outputs]);
+  const previousPorts = useRef(portSignature);
+  useEffect(() => { if (previousPorts.current !== portSignature) { previousPorts.current = portSignature; updateInternals(node.id); } }, [node.id, portSignature, updateInternals]);
+  if (node.type === 'comment') return <div className={`graph-note ${selected ? 'selected' : ''}`}><strong>{node.label || '注释'}</strong><p>{String(node.config.text ?? '')}</p>{node.collapsed && <small>已折叠分组 · 双击展开</small>}</div>;
+  return <div className={`effect-node ${spec.mode} ${selected ? 'selected' : ''} ${data.highlight ? 'traced' : ''} ${data.invalid ? 'invalid' : ''}`}>
+    <header><span>{spec.mode === 'entry' ? '◆' : spec.mode === 'pure' ? '○' : '▶'}</span>{node.label || spec.label}</header>
+    {node.comment && <small className="node-comment">{node.comment}</small>}
+    <div className="node-ports"><div>{spec.inputs.map(p => <div className={`node-port ${p.type.kind}`} key={p.id} title={typeLabel(p.type)}>
+      <Handle id={p.id} type="target" position={Position.Left} className={p.type.kind === 'exec' ? 'exec-handle' : ''} />
+      <span>{p.label}{p.type.kind !== 'exec' && <small className="port-type">{typeLabel(p.type)}</small>}</span>{p.type.kind !== 'exec' && !data.graph.edges.some(e => e.target === node.id && e.targetPort === p.id) && !data.readonly && ['finite', 'number', 'text', 'boolean', 'any'].includes(p.type.kind) && <InlineValue value={node.values[p.id] ?? p.default ?? (p.type.kind === 'text' ? '' : p.type.kind === 'boolean' ? false : 0)} type={p.type} change={value => data.onValue?.(node.id, p.id, value)} />}
+    </div>)}</div><div>{spec.outputs.map(p => <div className={`node-port output ${p.type.kind}`} key={p.id} title={typeLabel(p.type)}><span>{p.label}{p.type.kind !== 'exec' && <small className="port-type">{typeLabel(p.type)}</small>}</span><Handle id={p.id} type="source" position={Position.Right} className={p.type.kind === 'exec' ? 'exec-handle' : ''} /></div>)}</div></div>
+    {node.type === 'literal' && !data.readonly && <InlineValue type={spec.outputs[0]?.type ?? t.any} value={node.values.value ?? 0} change={value => data.onValue?.(node.id, 'value', value)} />}
+  </div>;
+});
+const nodeTypes = { effect: EffectNode };
+
+export const GraphEditor = forwardRef<GraphEditorHandle, Props>(function GraphEditor(props, ref) {
+  return <ReactFlowProvider><GraphEditorInner {...props} ref={ref} /></ReactFlowProvider>;
+});
+const GraphEditorInner = forwardRef<GraphEditorHandle, Props>(function GraphEditorInner({ definition, catalog, readOnly = false, onReference, onChange, onError, saveLocation }: Props, ref) {
+  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 680px)').matches);
+  useEffect(() => { const media = window.matchMedia('(max-width: 680px)'); const change = () => setCompact(media.matches); media.addEventListener('change', change); return () => media.removeEventListener('change', change); }, []);
+  readOnly = readOnly || compact;
+  const migration = useRef<{ document: EffectGraphDocument; error?: string } | undefined>(undefined);
+  if (!migration.current) { try { migration.current = { document: migrateLegacyEffects(definition).document }; } catch (error) { migration.current = { document: { version: 2, graphs: [], variables: [], records: [] }, error: `转换失败，原数据已保留：${String(error)}` }; } }
+  const [document, setDocument] = useState<EffectGraphDocument>(migration.current.document);
+  const [activeId, setActiveId] = useState(document.graphs[0]?.id ?? '');
+  const [selection, setSelection] = useState<string[]>([]), [search, setSearch] = useState(''), [highlight, setHighlight] = useState<string>();
+  const [selectedEdges, setSelectedEdges] = useState<string[]>([]);
+  const [panel, setPanel] = useState<'nodes' | 'variables' | 'records' | 'signature'>('nodes');
+  const [message, setMessage] = useState(migration.current.error ?? ''), [menu, setMenu] = useState<{ x: number; y: number; source?: string; port?: string; edgeId?: string }>();
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
+  const [layoutBusy, setLayoutBusy] = useState(false);
+  const history = useRef<{ past: EffectGraphDocument[]; future: EffectGraphDocument[] }>({ past: [], future: [] });
+  const clipboard = useRef<{ graph: EffectGraph; nodes: GraphNode[] } | undefined>(undefined);
+  const current = useRef(document); current.current = document;
+  const callbacks = useRef({ onChange, onError, definition }); callbacks.current = { onChange, onError, definition };
+  const flow = useReactFlow();
+  const graph = document.graphs.find(g => g.id === activeId) ?? document.graphs[0];
+  const semanticKey = JSON.stringify(document, (key, value) => ['position', 'viewport', 'comment', 'label', 'collapsed', 'group'].includes(key) ? undefined : value);
+  const compiled = useMemo(() => compileEffectGraph(document, definition), [semanticKey, definition.kind, definition.kind === 'card' ? definition.cardType : definition.kind === 'character' ? definition.role : '']);
+  useEffect(() => { if (readOnly) return; const error = compiled.diagnostics.find(d => d.severity === 'error'); callbacks.current.onError?.(error?.message ?? '', error?.nodeId); }, [compiled, readOnly]);
+  const publish = useCallback((next: EffectGraphDocument, semantic = true) => {
+    const result = semantic ? compileEffectGraph(next, callbacks.current.definition) : undefined;
+    const error = result?.diagnostics.find(d => d.severity === 'error');
+    callbacks.current.onChange?.({ effectGraph: next, workspace: undefined, ...(result && !error ? { scripts: result.scripts, passiveEffect: result.passiveEffect, passive: undefined, passiveTarget: undefined } : {}) });
+    if (result) callbacks.current.onError?.(error?.message ?? '', error?.nodeId);
+  }, []);
+  useEffect(() => { if (!readOnly && !migration.current?.error) publish(current.current); else if (migration.current?.error) callbacks.current.onError?.(migration.current.error); }, [publish, readOnly]);
+  const mutate = useCallback((edit: (document: EffectGraphDocument, graph: EffectGraph | undefined) => void, semantic = true, remember = true) => {
+    if (readOnly) return;
+    const previous = current.current, next = structuredClone(previous);
+    try { edit(next, next.graphs.find(g => g.id === activeId) ?? next.graphs[0]); }
+    catch (error) { setMessage(error instanceof Error ? error.message : '操作失败'); return; }
+    if (remember) { history.current.past.push(previous); if (history.current.past.length > 100) history.current.past.shift(); history.current.future = []; }
+    current.current = next; setDocument(next); publish(next, semantic); setMessage('');
+  }, [activeId, publish, readOnly]);
+  const goTo = useCallback((id?: string) => {
+    setHighlight(id); if (!id) return;
+    const owner = current.current.graphs.find(g => g.nodes.some(n => n.id === id) || g.id === id); if (!owner) return;
+    setActiveId(owner.id); setSelection([id]); const node = owner.nodes.find(n => n.id === id);
+    if (node) setTimeout(() => flow.setCenter(node.position.x + 130, node.position.y + 60, { zoom: 1, duration: 250 }), 30);
+  }, [flow]);
+  useImperativeHandle(ref, () => ({ highlight: goTo }), [goTo]);
+  useEffect(() => { if (saveLocation?.definitionId === definition.id) goTo(saveLocation.nodeId ?? saveLocation.blockId); }, [saveLocation, definition.id, goTo]);
+  function undo(redo = false) {
+    const from = redo ? history.current.future : history.current.past, to = redo ? history.current.past : history.current.future;
+    const previous = from.pop(); if (!previous) return; to.push(current.current); current.current = previous; setDocument(previous); publish(previous);
+  }
+  function add(type: string, config?: Record<string, unknown>) {
+    if (!graph) return;
+    const position = menu ? flow.screenToFlowPosition({ x: menu.x, y: menu.y }) : flow.screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
+    const node = createNode(type, position); node.config = { ...nodeDefinitions.find(n => n.type === type)?.config, ...config };
+    mutate((doc, g) => {
+      if (!g) return; g.nodes.push(node);
+      if (menu?.source && menu.port) {
+        const source = g.nodes.find(n => n.id === menu.source)!;
+        const sourcePort = nodeDefinition(source, g, doc).outputs.find(p => p.id === menu.port);
+        const input = nodeDefinition(node, g, doc).inputs.find(p => sourcePort && (p.type.kind === 'exec' ? sourcePort.type.kind === 'exec' : assignable(outputType(source, menu.port!, g, doc), p.type)));
+        if (input) {
+          const previous = menu.edgeId ? g.edges.find(e => e.id === menu.edgeId) : undefined;
+          if (previous) g.edges = g.edges.filter(e => e.id !== previous.id);
+          if (input.type.kind === 'exec') g.edges = g.edges.filter(e => e.source !== source.id || e.sourcePort !== menu.port);
+          g.edges.push({ id: graphId('e'), source: source.id, sourcePort: menu.port, target: node.id, targetPort: input.id, kind: input.type.kind === 'exec' ? 'exec' : 'data' });
+          if (previous) {
+            const target = g.nodes.find(n => n.id === previous.target)!;
+            const targetPort = nodeDefinition(target, g, doc).inputs.find(p => p.id === previous.targetPort)!;
+            const output = nodeDefinition(node, g, doc).outputs.find(p => previous.kind === 'exec' ? p.id === 'next' && p.type.kind === 'exec' : p.type.kind !== 'exec' && assignable(outputType(node, p.id, g, doc), targetPort.type));
+            if (!output) throw new Error('此节点不能插入当前连线');
+            g.edges.push({ ...previous, source: node.id, sourcePort: output.id });
+          }
+        }
+      }
+    }); setSelection([node.id]); setMenu(undefined);
+  }
+  function connect(connection: Connection, replacedEdgeId?: string) {
+    mutate((doc, g) => {
+      if (!g || !connection.sourceHandle || !connection.targetHandle) return;
+      const source = g.nodes.find(n => n.id === connection.source)!, target = g.nodes.find(n => n.id === connection.target)!;
+      const from = nodeDefinition(source, g, doc).outputs.find(p => p.id === connection.sourceHandle), to = nodeDefinition(target, g, doc).inputs.find(p => p.id === connection.targetHandle);
+      if (!from || !to || (from.type.kind === 'exec') !== (to.type.kind === 'exec')) throw new Error('执行与数据端口不能混接');
+      const kind = from.type.kind === 'exec' ? 'exec' : 'data';
+      if (kind === 'data' && !source.type.startsWith('legacy:') && !target.type.startsWith('legacy:') && !assignable(outputType(source, from.id, g, doc), to.type)) throw new Error('端口类型不兼容');
+      if (replacedEdgeId) g.edges = g.edges.filter(e => e.id !== replacedEdgeId);
+      g.edges = g.edges.filter(e => kind === 'data' ? e.target !== target.id || e.targetPort !== to.id : e.source !== source.id || e.sourcePort !== from.id);
+      g.edges.push({ id: graphId('e'), source: source.id, sourcePort: from.id, target: target.id, targetPort: to.id, kind });
+    });
+  }
+  function removeSelected() { mutate((_, g) => { if (!g) return; const ids = new Set(selection.filter(id => g.nodes.find(n => n.id === id)?.type !== 'entry')); g.nodes = g.nodes.filter(n => !ids.has(n.id)); g.edges = g.edges.filter(e => !ids.has(e.source) && !ids.has(e.target)); }); setSelection([]); }
+  async function layout() {
+    if (!graph) return; setLayoutBusy(true); const requestedId = graph.id;
+    try {
+      const { default: ELK } = await import('elkjs/lib/elk.bundled.js');
+      const selected = selection.length > 1 ? new Set(selection) : new Set(graph.nodes.map(n => n.id));
+      const result = await new ELK().layout({ id: graph.id, layoutOptions: { 'elk.algorithm': 'layered', 'elk.direction': 'RIGHT', 'elk.spacing.nodeNode': '70', 'elk.layered.spacing.nodeNodeBetweenLayers': '100' }, children: graph.nodes.filter(n => selected.has(n.id)).map(n => ({ id: n.id, width: 270, height: Math.max(100, Math.max(nodeDefinition(n, graph, document).inputs.length, nodeDefinition(n, graph, document).outputs.length) * 40 + 65) })), edges: graph.edges.filter(e => selected.has(e.source) && selected.has(e.target)).map(e => ({ id: e.id, sources: [e.source], targets: [e.target] })) });
+      mutate(doc => { const g = doc.graphs.find(g => g.id === requestedId); for (const n of result.children ?? []) { const node = g?.nodes.find(v => v.id === n.id); if (node) node.position = { x: n.x ?? 0, y: n.y ?? 0 }; } }, false);
+      setTimeout(() => flow.fitView({ duration: 250 }), 30);
+    } catch (error) { setMessage(error instanceof Error ? error.message : '布局失败'); } finally { setLayoutBusy(false); }
+  }
+  function onNodesChange(changes: NodeChange[]) {
+    const positions = changes.filter(c => c.type === 'position'), removed = changes.filter(c => c.type === 'remove');
+    if (positions.length || removed.length) mutate((_, g) => {
+      if (!g) return;
+      for (const change of positions) if (change.type === 'position' && change.position) { const node = g.nodes.find(n => n.id === change.id); if (node) node.position = change.position; }
+      for (const change of removed) if (change.type === 'remove') { g.nodes = g.nodes.filter(n => n.id !== change.id || n.type === 'entry'); g.edges = g.edges.filter(e => e.source !== change.id && e.target !== change.id); }
+    }, removed.length > 0, removed.length > 0);
+    if (changes.some(c => c.type === 'select')) setSelection(previous => { const selected = new Set(previous); for (const c of changes) if (c.type === 'select') { if (c.selected) selected.add(c.id); else selected.delete(c.id); } return [...selected]; });
+  }
+  function onEdgesChange(changes: EdgeChange[]) {
+    const ids = new Set(changes.filter(c => c.type === 'remove').map(c => c.id)); if (ids.size) mutate((_, g) => { if (g) g.edges = g.edges.filter(e => !ids.has(e.id)); });
+    if (changes.some(c => c.type === 'select')) setSelectedEdges(previous => { const selected = new Set(previous); for (const c of changes) if (c.type === 'select') { if (c.selected) selected.add(c.id); else selected.delete(c.id); } return [...selected]; });
+  }
+  const setValue = useCallback((id: string, port: string, value: Value) => mutate((_, g) => { const node = g?.nodes.find(n => n.id === id); if (node) node.values[port] = value; }), [mutate]);
+  const hidden = new Set(graph?.nodes.filter(n => n.group && graph.nodes.find(g => g.id === n.group)?.collapsed && !expandedGroups.has(n.group)).map(n => n.id));
+  const visibleNodes = (graph?.nodes ?? []).filter(n => !hidden.has(n.id)).map(node => ({ id: node.id, type: 'effect', position: node.position, selected: selection.includes(node.id), data: { node, graph: graph!, document, readonly: readOnly, onValue: setValue, highlight: node.id === highlight, invalid: compiled.diagnostics.some(d => d.nodeId === node.id && d.severity === 'error') } }));
+  const visibleEdges = (graph?.edges ?? []).filter(e => !hidden.has(e.source) && !hidden.has(e.target)).map(e => ({ id: e.id, source: e.source, sourceHandle: e.sourcePort, selected: selectedEdges.includes(e.id), target: e.target, targetHandle: e.targetPort, className: `graph-wire ${e.kind}`, style: { stroke: e.kind === 'exec' ? '#aa713d' : '#4a8986', strokeWidth: e.kind === 'exec' ? 3 : 1.7, opacity: !selection.length || selection.includes(e.source) || selection.includes(e.target) ? 1 : .25 } }));
+  const selected = graph?.nodes.find(n => n.id === selection[0]);
+  const catalogNodes = useMemo(() => [
+    ...nodeDefinitions.filter(n => !['entry', 'return', 'property'].includes(n.type)).map(n => ({ key: n.type, type: n.type, label: n.label, category: n.category, config: n.config })),
+    ...Object.entries(objectProperties).flatMap(([kind, properties]) => properties.map(p => ({ key: `${kind}.${p.id}`, type: 'property', label: `${objectLabels[kind as ObjectKind]} · ${p.label}`, category: '对象属性', config: { object: kind, property: p.id } as Record<string, unknown> }))),
+    ...(graph && ['function', 'procedure'].includes(graph.kind) ? [{ key: 'return', type: 'return', label: '返回 / 完成', category: '子图', config: {} }] : []),
+    ...document.graphs.filter(g => ['function', 'procedure'].includes(g.kind) && g.id !== graph?.id).map(g => ({ key: g.id, type: 'call', label: g.name, category: '我的子图', config: { graphId: g.id } as Record<string, unknown> })),
+  ], [document.graphs, graph?.id, graph?.kind]);
+  const filteredNodes = catalogNodes.filter(item => {
+    if (search && !`${item.label} ${item.category}`.toLowerCase().includes(search.toLowerCase())) return false;
+    if (!menu?.source || !menu.port || !graph) return true;
+    try { const source = graph.nodes.find(n => n.id === menu.source)!, from = nodeDefinition(source, graph, document).outputs.find(p => p.id === menu.port)!;
+      return nodeDefinition({ ...createNode(item.type), config: item.config ?? {} }, graph, document).inputs.some(p => from.type.kind === 'exec' ? p.type.kind === 'exec' : p.type.kind !== 'exec' && assignable(outputType(source, menu.port!, graph, document), p.type));
+    } catch { return false; }
+  });
+  return <section className={`graph-editor ${readOnly ? 'readonly' : ''}`} aria-label={readOnly ? '只读能力节点图' : '能力节点编辑器'} tabIndex={0} onKeyDown={event => {
+    if (readOnly || (event.target as HTMLElement).closest('input,textarea,select')) return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); undo(event.shiftKey); }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c' && graph) { event.preventDefault(); clipboard.current = { graph: structuredClone(graph), nodes: structuredClone(graph.nodes.filter(n => selection.includes(n.id))) }; }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v' && clipboard.current) { event.preventDefault(); mutate((_, g) => { if (g) setSelection(pasteNodes(g, clipboard.current!.nodes, clipboard.current!.graph)); }); }
+    if (event.key === 'Delete') { event.preventDefault(); removeSelected(); }
+    if (event.key === 'Escape') setMenu(undefined);
+  }}>
+    <div className="graph-toolbar"><strong>{graph ? graphTitle(graph) : '能力节点'}</strong>{compact && <small>小屏幕只读查看</small>}<span className="graph-legend">▶ 执行线　○ 数据线</span><button onClick={() => flow.fitView({ duration: 200 })}>适应画布</button>{!readOnly && <><button onClick={() => undo()} disabled={!history.current.past.length}>撤销</button><button onClick={() => undo(true)} disabled={!history.current.future.length}>重做</button><button onClick={() => void layout()} disabled={layoutBusy}>{layoutBusy ? '布局中…' : '自动布局'}</button><button onClick={() => { const a = window.document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(current.current)], { type: 'application/json' })); a.download = `${definition.name}.ojgraph`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }}>导出模板</button><label className="graph-file">导入模板<input type="file" accept=".ojgraph,application/json" onChange={async e => { const file = e.target.files?.[0]; if (!file) return; try { if (file.size > 8 * 1024 * 1024) throw new Error('模板超过 8 MiB'); const raw = graphDocumentSchema.parse(JSON.parse(await file.text())) as EffectGraphDocument; mutate(doc => { const id = importGraphTemplate(doc, raw); if (id) setActiveId(id); }); } catch (error) { setMessage(String(error)); } }} /></label></>}</div>
+    <nav className="graph-navigation"><h3>能力结构</h3>{document.graphs.map(g => <button key={g.id} className={g.id === graph?.id ? 'active' : ''} onClick={() => { setActiveId(g.id); setSelection([]); setMenu(undefined); setTimeout(() => g.viewport ? flow.setViewport(g.viewport) : flow.fitView(), 50); }}><span>{g.kind === 'event' ? '◆' : g.kind === 'passive' ? '◈' : 'ƒ'}</span>{graphTitle(g)}</button>)}{!readOnly && <select aria-label="新建图" value="" onChange={e => { if (!e.target.value) return; const value = e.target.value; const kind = value === 'passive' || value === 'function' || value === 'procedure' ? value : 'event'; const next = createGraph(kind, kind === 'event' ? HOOK_LABELS[value as Hook] : kind === 'passive' ? '常驻生效' : `新${kind === 'function' ? '计算' : '执行'}子图`, kind === 'event' ? value as Hook : undefined); mutate(doc => doc.graphs.push(next)); setActiveId(next.id); }}><option value="">＋ 新建图…</option>{Object.entries(HOOK_LABELS).filter(([hook]) => acceptsEffectHook(definition, hook as Hook) && !document.graphs.some(g => g.hook === hook)).map(([hook, label]) => <option key={hook} value={hook}>{label}</option>)}{effectRoots(definition).passive && !document.graphs.some(g => g.kind === 'passive') && <option value="passive">常驻生效</option>}<option value="function">计算子图</option><option value="procedure">执行子图</option></select>}
+      {!readOnly && <><div className="graph-nav-tabs">{(['nodes', 'variables', 'records', 'signature'] as const).map(p => <button key={p} className={panel === p ? 'active' : ''} onClick={() => setPanel(p)}>{{ nodes: '节点', variables: '变量', records: '结构', signature: '图设置' }[p]}</button>)}</div>{panel === 'nodes' ? <><input aria-label="搜索节点和属性" placeholder="搜索节点、对象属性…" value={search} onChange={e => setSearch(e.target.value)} /><div className="node-library">{filteredNodes.map(item => <button key={item.key} title={item.category} onClick={() => add(item.type, item.config)}>{item.label}</button>)}</div></> : <SchemaPanel panel={panel} document={document} graph={graph} mutate={mutate} add={add} reserve={definition.kind === 'reserve'} />}</>}
+    </nav>
+    <div className="graph-canvas"><ReactFlow nodes={visibleNodes} edges={visibleEdges} nodeTypes={nodeTypes} onMoveEnd={(_, viewport) => mutate((_, g) => { if (g) g.viewport = viewport; }, false, false)} onNodesChange={readOnly ? undefined : onNodesChange} onEdgesChange={readOnly ? undefined : onEdgesChange} onConnect={connection => connect(connection)} onReconnect={(edge, connection) => connect(connection, edge.id)} onNodeDragStart={() => { history.current.past.push(structuredClone(current.current)); history.current.future = []; }} onEdgeDoubleClick={(event, edge) => { if (!readOnly) { setSearch(''); setMenu({ x: event.clientX, y: event.clientY, source: edge.source, port: edge.sourceHandle ?? undefined, edgeId: edge.id }); } }} onNodeDoubleClick={(_, node) => { if (readOnly && onReference) { const reference = Object.values(node.data.node.values).find(v => v && typeof v === 'object' && '$ref' in v && v.$ref === 'reserveDefinition'); const id = reference && typeof reference === 'object' && 'id' in reference ? reference.id : node.data.node.config.reserveId; if (id) { onReference(String(id)); return; } } if (readOnly && node.data.node.type === 'comment') { setExpandedGroups(previous => { const next = new Set(previous); if (next.has(node.id)) next.delete(node.id); else next.add(node.id); return next; }); return; } if (node.data.node.type === 'call') setActiveId(String(node.data.node.config.graphId)); else if (node.data.node.type === 'comment') mutate((_, g) => { const n = g?.nodes.find(n => n.id === node.id); if (n) n.collapsed = !n.collapsed; }, false); }} onConnectEnd={(event, state) => { if (readOnly || state.isValid || !state.fromNode || state.fromHandle?.type !== 'source') return; const point = 'changedTouches' in event ? event.changedTouches[0] : event; setSearch(''); setPanel('nodes'); setMenu({ x: point.clientX, y: point.clientY, source: state.fromNode.id, port: state.fromHandle?.id ?? undefined }); }} onPaneContextMenu={event => { if (readOnly) return; event.preventDefault(); setSearch(''); setMenu({ x: event.clientX, y: event.clientY }); }} nodesDraggable={!readOnly} nodesConnectable={!readOnly} edgesReconnectable={!readOnly} deleteKeyCode={readOnly ? null : ['Backspace', 'Delete']} minZoom={.15} maxZoom={2} fitView onlyRenderVisibleElements><Background gap={24} color="#d7dfd5" /><Controls showInteractive={false} /><MiniMap pannable zoomable /></ReactFlow>{!graph && <div className="graph-empty">从左侧新建事件图或常驻图，开始编写能力。</div>}{menu && <div className="graph-add-menu" style={{ left: Math.min(menu.x, window.innerWidth - 300), top: Math.min(menu.y, window.innerHeight - 380) }}><div><strong>{menu.source ? '连接到…' : '添加节点'}</strong><button onClick={() => setMenu(undefined)}>关闭</button></div><input autoFocus aria-label="筛选可连接节点" value={search} onChange={e => setSearch(e.target.value)} placeholder="搜索对象、操作、属性" /><div>{filteredNodes.map(item => <button key={item.key} onClick={() => add(item.type, item.config)}>{item.label}</button>)}</div></div>}</div>
+    {!readOnly && <aside className="graph-inspector"><h3>检查器</h3>{selected ? <><label>名称<input value={selected.label ?? ''} placeholder="使用默认名称" onChange={e => mutate((_, g) => { g!.nodes.find(n => n.id === selected.id)!.label = e.target.value; }, false)} /></label><label>注释<textarea value={selected.comment ?? ''} onChange={e => mutate((_, g) => { g!.nodes.find(n => n.id === selected.id)!.comment = e.target.value; }, false)} /></label><NodeConfig node={selected} graph={graph!} document={document} catalog={catalog} change={(key, value) => mutate((_, g) => { const node = g!.nodes.find(n => n.id === selected.id)!; node.config[key] = value; if (key === 'valueType') node.values.value = value === 'text' ? '' : value === 'boolean' ? false : 0; })} changeValue={(key, value) => setValue(selected.id, key, value)} />{selected.type === 'comment' && <button onClick={() => mutate((_, g) => { const node = g!.nodes.find(n => n.id === selected.id)!; node.collapsed = !node.collapsed; }, false)}>{selected.collapsed ? '展开分组' : '折叠分组'}</button>}<button onClick={removeSelected}>删除选中节点</button></> : <p>选择节点查看参数。拖出对象端口可查找对应属性与操作。</p>}{selection.length > 1 && <><button onClick={() => { const name = prompt('子图名称', '新子图'); if (name) mutate((doc, g) => { if (g) setActiveId(extractSubgraph(doc, g, new Set(selection), name)); }); }}>提取为子图</button><button onClick={() => mutate((_, g) => { if (!g) return; const note = createNode('comment', { x: Math.min(...g.nodes.filter(n => selection.includes(n.id)).map(n => n.position.x)) - 40, y: Math.min(...g.nodes.filter(n => selection.includes(n.id)).map(n => n.position.y)) - 80 }); note.label = '新分组'; note.config.text = `${selection.length} 个节点`; g.nodes.forEach(n => { if (selection.includes(n.id)) n.group = note.id; }); g.nodes.push(note); })}>建立注释分组</button></>}{graph && <><h4>查找画布节点</h4><input aria-label="查找画布节点" placeholder="输入名称后选择" onChange={e => setSearch(e.target.value)} />{search && graph.nodes.filter(n => `${n.label ?? ''} ${n.type} ${JSON.stringify(n.config)}`.includes(search)).slice(0, 15).map(n => <button key={n.id} onClick={() => goTo(n.id)}>{n.label || n.type}</button>)}</>}</aside>}
+    <footer className="graph-diagnostics">{compiled.diagnostics.some(d => d.severity === "error") && <p role="alert">{compiled.diagnostics.find(d => d.severity === "error")?.message}</p>}<strong>{compiled.diagnostics.filter(d => d.severity === 'error').length ? '需要修复' : '图检查通过'}</strong><span>{graph?.nodes.length ?? 0} 个节点 · {graph?.edges.length ?? 0} 条连接</span>{message && <p role="alert">{message}</p>}{compiled.diagnostics.map((d, i) => <button key={i} className={d.severity} onClick={() => { if (d.graphId) setActiveId(d.graphId); goTo(d.nodeId); }}>{d.severity === 'error' ? '错误' : '提示'}：{d.message}</button>)}</footer>
+  </section>;
+});

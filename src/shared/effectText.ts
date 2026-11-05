@@ -5,6 +5,9 @@ import { cardActivationLabel } from './effectRoots';
 import type { ReserveTextPart } from './reserveLinks';
 
 import { effectContextLabel } from './effectContext';
+import { authoredReserveLinks } from './reserveLinks';
+import type { EffectGraphDocument } from './graph/types';
+import { graphEffectText } from './graph/text';
 
 type TextInput = ReserveTextPart | ReserveTextPart[];
 
@@ -35,13 +38,14 @@ function expression(expr: Expr, hook?: Hook, cardType?: CardType): ReserveTextPa
   }
 }
 
-function statements(body: Statement[], depth: number, hook?: Hook, cardType?: CardType): ReserveTextPart[][] {
+function statements(body: Statement[], depth: number, hook?: Hook, cardType?: CardType, graph?: EffectGraphDocument): ReserveTextPart[][] {
   const prefix = '　'.repeat(depth);
-  const nested = (nodes: Statement[]) => statements(nodes, depth + 1, hook, cardType);
+  const nested = (nodes: Statement[]) => statements(nodes, depth + 1, hook, cardType, graph);
   const e = (value: Expr) => expression(value, hook, cardType);
   return body.flatMap<ReserveTextPart[]>(node => {
     const line = (strings: TemplateStringsArray, ...items: TextInput[]) => [prefix, ...text(strings, ...items)];
     switch (node.op) {
+      case 'graph': return [[prefix, ...authoredReserveLinks(graph ? graphEffectText(graph, node.graphId) : '节点能力（打开节点图查看对象、条件与操作）')]];
       case 'passiveModifier': return [line`将 ${node.target === 'all' ? '所有玩家' : e(node.target ?? { op: 'context', key: 'self' })} 的${STAT_LABELS[node.stat]}常驻加上 ${e(node.amount)}。`];
       case 'grantReserve': return [line`使 ${e(node.target)} 获得储备效果「${{ label: node.reserveId, reserveId: node.reserveId }}」，持续 ${e(node.duration)} 个该效果的计时单位，增加 ${e(node.layers)} 层。`];
       case 'endReserve': return [line`结束 ${e(node.target)} 身上所有「${{ label: node.reserveId, reserveId: node.reserveId }}」储备效果实例。`];
@@ -74,9 +78,9 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
   });
 }
 
-export function effectTextParts(scripts: Script[], cardType?: CardType, passive?: PassiveEffect): ReserveTextPart[] {
+export function effectTextParts(scripts: Script[], cardType?: CardType, passive?: PassiveEffect, graph?: EffectGraphDocument): ReserveTextPart[] {
   const playLabel = cardActivationLabel(cardType);
-  if (!scripts.length && !passive) return ['没有效果积木。'];
+  if (!scripts.length && !passive) return ['没有效果节点。'];
   const parts = scripts.flatMap((script, index): ReserveTextPart[] => {
     let heading = playLabel;
     if (script.event !== 'onPlay') {
@@ -86,17 +90,17 @@ export function effectTextParts(scripts: Script[], cardType?: CardType, passive?
     return [
       index ? '\n\n' : '',
       `${heading}：`,
-      ...(script.body.length ? statements(script.body, 1, script.event, cardType).flatMap(line => ['\n', ...line]) : ['\n　无操作。']),
+      ...(script.body.length ? statements(script.body, 1, script.event, cardType, graph).flatMap(line => ['\n', ...line]) : ['\n　无操作。']),
     ];
   });
   if (passive) parts.push(
     scripts.length ? '\n\n' : '',
     '常驻生效',
-    ...(passive.body.length ? statements(passive.body, 1).flatMap(line => ['\n', ...line]) : ['\n　无操作。']),
+    ...(passive.body.length ? statements(passive.body, 1, undefined, undefined, graph).flatMap(line => ['\n', ...line]) : ['\n　无操作。']),
   );
   return parts;
 }
 
-export function effectText(scripts: Script[], cardType?: CardType, passive?: PassiveEffect): string {
-  return effectTextParts(scripts, cardType, passive).map(part => typeof part === 'string' ? part : part.label).join('');
+export function effectText(scripts: Script[], cardType?: CardType, passive?: PassiveEffect, graph?: EffectGraphDocument): string {
+  return effectTextParts(scripts, cardType, passive, graph).map(part => typeof part === 'string' ? part : part.label).join('');
 }

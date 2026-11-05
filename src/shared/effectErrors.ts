@@ -1,5 +1,5 @@
 export type EffectPath = (string | number)[];
-export interface EffectLocation { definitionId?: string; blockId?: string; path?: EffectPath }
+export interface EffectLocation { definitionId?: string; blockId?: string; graphId?: string; nodeId?: string; portId?: string; path?: EffectPath }
 
 export class EffectLocationError extends Error {
   constructor(message: string, public location: EffectLocation) { super(message); }

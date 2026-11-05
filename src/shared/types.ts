@@ -1,5 +1,5 @@
 export const PROTOCOL_VERSION = 1;
-export const CONTENT_VERSION = 1;
+export const CONTENT_VERSION = 2;
 export const RULE_VERSION = 'oj-normal-3.30.1-forge-1';
 export const APP_VERSION = '0.1.0';
 declare const __BUILD_ID__: string;
@@ -18,7 +18,7 @@ export type PassiveTarget = { kind: 'self' } | { kind: 'all' } | { kind: 'seat';
 export type Stat = 'hp' | 'maxHp' | 'stars' | 'wins' | 'atk' | 'def' | 'eva' | 'rec' | 'level' | 'position' | 'handSize' | 'move';
 export type InfiniteValue = { infinity: 1 | -1 };
 export type EffectNumber = number | InfiniteValue;
-export type Value = number | string | boolean | InfiniteValue | Value[];
+export type Value = number | string | boolean | InfiniteValue | Value[] | null | import('./graph/types').ObjectReference | import('./graph/types').RecordValue;
 export type Expr =
   | { op: 'literal'; value: Value; id?: string }
   | { op: 'variable'; name: string; id?: string }
@@ -34,6 +34,7 @@ export type Expr =
   | { op: 'length'; list: Expr; id?: string }
   | { op: 'at'; list: Expr; index: Expr; id?: string };
 export type Statement =
+  | { op: 'graph'; graphId: string; id?: string }
   | { op: 'passiveModifier'; stat: PassiveStat; amount: Expr; target?: Expr | 'all'; id?: string }
   | { op: 'grantReserve'; target: Expr; reserveId: string; duration: Expr; layers: Expr; id?: string }
   | { op: 'endReserve'; target: Expr; reserveId: string; id?: string }
@@ -61,6 +62,7 @@ export type Statement =
 export interface Script { event: Hook; body: Statement[]; turnScope?: TurnScope; id?: string }
 export interface PassiveEffect { target?: PassiveTarget; body: Statement[]; id?: string }
 export interface ContentBase {
+  effectGraph?: import('./graph/types').EffectGraphDocument;
   id: string; kind: ContentKind; name: string; description: string; author: string; revision: number;
   image?: string; scripts: Script[]; workspace?: Record<string, unknown>;
   passiveEffect?: PassiveEffect;
@@ -83,7 +85,7 @@ export interface ReserveDefinition extends ContentBase {
   kind: 'reserve'; stacking: 'cross' | 'stack'; unit: DurationUnit;
 }
 export type Definition = CardDefinition | CharacterDefinition | MapDefinition | ReserveDefinition;
-export interface ContentPack { format: 'orange-forge'; version: number; name: string; definitions: Definition[] }
+export interface ContentPack { format: 'orange-forge'; version: number; name: string; definitions: Definition[]; migrationIssues?: { id: string; message: string }[] }
 export interface Catalog { cards: Record<string, CardDefinition>; characters: Record<string, CharacterDefinition>; maps: Record<string, MapDefinition>; reserves?: Record<string, ReserveDefinition> }
 export interface CardInstance { uid: string; definitionId: string; blank?: boolean; generated?: boolean; originId?: string }
 export interface Status { id: string; sourceId: string; sourcePlayer: string; stat: string; amount: number; remaining: number; unit: 'turn' | 'chapter' | 'battle' }

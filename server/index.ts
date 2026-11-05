@@ -5,7 +5,7 @@ import { resolve, join, extname, sep } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
 import { z } from 'zod';
 import { RoomManager, type Connection } from './rooms';
-import { APP_VERSION, BUILD_ID, COMMAND_VALUE_LIMIT, PROTOCOL_VERSION, RULE_VERSION, type ClientMessage } from '../src/shared/types';
+import { APP_VERSION, BUILD_ID, COMMAND_VALUE_LIMIT, CONTENT_VERSION, PROTOCOL_VERSION, RULE_VERSION, type ClientMessage } from '../src/shared/types';
 import { definitions } from '../src/shared/sample';
 import { EffectLocationError } from '../src/shared/effectErrors';
 
@@ -41,7 +41,7 @@ const network = createServer((req, res) => {
       res.writeHead(302, { Location: `/join${url.search}` });
       return res.end();
     }
-    if (url.pathname === '/join' || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/blockly-media/')) {
+    if (url.pathname === '/join' || url.pathname.startsWith('/assets/')) {
       if (dev) return json(res, 503, { error: '网页加入需要正式构建，请运行 npm run build 和 npm start' });
       res.setHeader('Referrer-Policy', 'no-referrer');
       return serveClient(req, res, url.pathname === '/join' ? '/guest.html' : url.pathname);
@@ -124,7 +124,7 @@ const local = createServer(async (req, res) => {
       if (req.headers.origin && new URL(req.headers.origin).origin !== url.origin) { json(res, 403, { error: '来源不匹配' }); return; }
       if (req.method !== 'GET' && req.headers['x-forge-key'] !== manager.hostKey) { json(res, 403, { error: '本机操作凭证无效' }); return; }
       if (url.pathname === '/api/config' && req.method === 'GET') { json(res, 200, { hostKey: manager.hostKey, networkListening, localPort, roomPort, build: BUILD_ID, protocol: PROTOCOL_VERSION, rules: RULE_VERSION }); return; }
-      if (url.pathname === '/api/library' && req.method === 'GET') { json(res, 200, { format: 'orange-forge', version: 1, name: '我的工坊', definitions: definitions(manager.library) }); return; }
+      if (url.pathname === '/api/library' && req.method === 'GET') { json(res, 200, { format: 'orange-forge', version: CONTENT_VERSION, name: '我的工坊', definitions: definitions(manager.library), migrationIssues: manager.migrationIssues }); return; }
       if (url.pathname === '/api/library' && req.method === 'POST') { manager.saveLibrary(await body(req) as import('../src/shared/types').ContentPack); json(res, 200, { ok: true }); return; }
       if (url.pathname === '/api/library' && req.method === 'DELETE') {
         const { ids } = z.object({ ids: z.array(z.string().min(1).max(80)).min(1).max(512) }).parse(await body(req));

@@ -1,0 +1,217 @@
+import type { Definition, EffectContext, Expr, GameState, Statement, Value } from '../shared/types';
+import type { EffectGraph, EffectGraphDocument, GraphNode, ObjectKind } from '../shared/graph/types';
+import { isReference } from '../shared/graph/types';
+import { nodeDefinition } from '../shared/graph/registry';
+import { validValue } from '../shared/graph/compiler';
+import { isInfinite, asNumber, storeNumber } from '../shared/effectValues';
+import { lookupObject, objectProperty, ref } from './graphObjects';
+
+export interface GraphTraceData { graphId: string; nodeId: string; callPath: string[]; inputs?: Record<string, Value>; outputs?: Record<string, Value> }
+export interface GraphHost {
+  state: GameState; context: EffectContext; definition: Definition; passive: boolean;
+  tick(node: GraphNode, graph: EffectGraph, variables: Record<string, Value>, data: GraphTraceData): void;
+  evaluate(expression: Expr, vars: Record<string, Value>): Value;
+  execute(statement: Statement, vars: Record<string, Value>): void;
+  operation(op: string, inputs: Record<string, Value>, config: Record<string, unknown>, vars: Record<string, Value>, id: string): Value;
+}
+const literal = (value: Value): Expr => ({ op: 'literal', value });
+const number = (value: Value) => { if (isInfinite(value)) return asNumber(value); if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('需要数值'); return value; };
+const list = (value: Value) => { if (!Array.isArray(value) || value.length > 256) throw new Error('需要最多 256 项的列表'); return value; };
+const equal = (a: Value, b: Value) => JSON.stringify(a) === JSON.stringify(b);
+function temporary(value: Value): boolean {
+  if (Array.isArray(value)) return value.some(temporary);
+  if (isReference(value)) return value.$ref === 'event' || value.$ref === 'battle';
+  return !!value && typeof value === 'object' && '$record' in value && Object.values(value.fields).some(temporary);
+}
+
+export function executeGraph(document: EffectGraphDocument, graphId: string, host: GraphHost, sharedLegacyVars: Record<string, Value> = {}) {
+  function call(id: string, parameters: Record<string, Value>, path: string[], legacyVars: Record<string, Value>): Record<string, Value> {
+    if (path.length > 32 || path.includes(id)) throw new Error('子图递归或调用深度超过限制');
+    const graph = document.graphs.find(g => g.id === id); if (!graph) throw new Error('子图不存在');
+    const currentGraph = graph;
+    for (const port of graph.inputs) if (!Object.hasOwn(parameters, port.id) || !validValue(parameters[port.id], port.type, document)) throw new Error(`子图输入类型错误：${port.label}`);
+    const callPath = [...path, id], nodes = new Map(graph.nodes.map(n => [n.id, n]));
+    const locals: Record<string, Value> = Object.create(null), produced = new Map<string, Record<string, Value>>();
+    for (const variable of document.variables.filter(v => v.scope === 'local')) locals[variable.id] = structuredClone(variable.default);
+    const entry = graph.nodes.find(n => n.type === 'entry'); if (!entry) throw new Error('图没有入口');
+    const entryValues = { ...parameters };
+    if (graph.kind === 'event' || graph.kind === 'passive') {
+      entryValues.self = lookupObject(host.state, 'unit', host.context.self, host.context); entryValues.game = ref('game', host.state.id);
+      if (graph.kind === 'event') {
+        entryValues.event = ref('event', '__event');
+        for (const port of nodeDefinition(entry, graph, document).outputs.filter(p => !['next', 'self', 'game', 'event'].includes(p.id))) entryValues[port.id] = objectProperty(host.state, entryValues.event, port.id, host.context, false);
+      }
+    }
+    produced.set(entry.id, entryValues);
+    const next = (node: GraphNode, port = 'next') => graph.edges.find(e => e.kind === 'exec' && e.source === node.id && e.sourcePort === port)?.target;
+    const tick = (node: GraphNode, inputs?: Record<string, Value>, outputs?: Record<string, Value>) => {
+      const variables = { ...legacyVars, ...locals };
+      for (const variable of document.variables.filter(v => v.scope !== 'local')) {
+        const store = host.context.reserveInstanceId ? host.state.reserves?.find(r => r.id === host.context.reserveInstanceId)?.memory : host.state.memory[`${host.definition.id}:${host.context.self}`];
+        variables[variable.id] = structuredClone(store && Object.hasOwn(store, variable.id) ? store[variable.id] : variable.default);
+      }
+      host.tick(node, currentGraph, variables, { graphId: id, nodeId: node.id, callPath, inputs, outputs });
+    };
+    function memory(variableId: string, write = false) {
+      const variable = document.variables.find(v => v.id === variableId); if (!variable) throw new Error('变量不存在');
+      if (variable.scope === 'local') return { store: locals, variable };
+      if (host.context.reserveInstanceId) {
+        const reserve = host.state.reserves?.find(r => r.id === host.context.reserveInstanceId);
+        if (!reserve) throw new Error('当前储备实例已失效');
+        return { store: reserve.memory ?? (write ? reserve.memory = Object.create(null) : Object.create(null)), variable };
+      }
+      if (variable.scope === 'reserve') throw new Error('没有当前储备实例');
+      const key = `${host.definition.id}:${host.context.self}`;
+      return { store: host.state.memory[key] ?? (write ? host.state.memory[key] = Object.create(null) : Object.create(null)), variable };
+    }
+    function input(node: GraphNode, portId: string, cache: Map<string, Record<string, Value>>): Value {
+      const edge = graph!.edges.find(e => e.kind === 'data' && e.target === node.id && e.targetPort === portId);
+      if (edge) return data(edge.source, edge.sourcePort, cache);
+      const value = Object.hasOwn(node.values, portId) ? node.values[portId] : nodeDefinition(node, currentGraph, document).inputs.find(p => p.id === portId)?.default;
+      if (value === undefined) throw new Error(`缺少输入 ${portId}`);
+      return structuredClone(value);
+    }
+    function legacyExpr(node: GraphNode, cache: Map<string, Record<string, Value>>): Expr {
+      const op = node.type.slice(7);
+      const result: Record<string, unknown> = { ...node.config, op, id: node.id };
+      delete result.count;
+      for (const edge of graph!.edges.filter(e => e.kind === 'data' && e.target === node.id)) {
+        const source = nodes.get(edge.source)!;
+        const expression = source.type.startsWith('legacy:') ? legacyExpr(source, cache) : literal(data(source.id, edge.sourcePort, cache));
+        if (op === 'list') { (result.items ??= []); (result.items as Expr[])[Number(edge.targetPort.slice(4))] = expression; }
+        else result[edge.targetPort] = expression;
+      }
+      if (op === 'list') result.items ??= [];
+      for (const [key, value] of Object.entries(node.values)) result[key] = literal(value);
+      return result as unknown as Expr;
+    }
+    function data(nodeId: string, portId: string, cache: Map<string, Record<string, Value>>): Value {
+      const node = nodes.get(nodeId); if (!node) throw new Error('数据节点不存在');
+      const ready = produced.get(nodeId);
+      if (ready) { if (!Object.hasOwn(ready, portId)) throw new Error('子图没有返回此输出'); return ready[portId]; }
+      if (cache.has(nodeId)) return cache.get(nodeId)![portId];
+      if (node.type.startsWith('legacy:')) return host.evaluate(legacyExpr(node, cache), legacyVars);
+      const spec = nodeDefinition(node, currentGraph, document);
+      if (spec.mode !== 'pure') throw new Error('执行节点的结果尚未产生');
+      tick(node);
+      const inputs = Object.fromEntries(spec.inputs.map(p => [p.id, input(node, p.id, cache)]));
+      for (const port of spec.inputs) if (!validValue(inputs[port.id], port.type, document)) throw new Error(`输入类型错误：${port.label}`);
+      let value: Value = null, outputs: Record<string, Value> | undefined;
+      switch (node.type) {
+        case 'literal': value = node.values.value ?? (node.config.valueType === 'text' ? '' : node.config.valueType === 'boolean' ? false : 0); break;
+        case 'context': {
+          const key = String(node.config.key ?? 'self');
+          value = key === 'self' ? lookupObject(host.state, 'unit', host.context.self, host.context) : key === 'game' ? ref('game', host.state.id) : key === 'event' ? ref('event', '__event') : key === 'reserve' ? lookupObject(host.state, 'reserve', host.context.reserveInstanceId ?? '', host.context) : lookupObject(host.state, 'battle', '__battle', host.context); break;
+        }
+        case 'property': value = objectProperty(host.state, inputs.object, String(node.config.property), host.context, host.passive); break;
+        case 'lookup': value = lookupObject(host.state, node.config.object as ObjectKind, String(inputs.id), host.context); break;
+        case 'cast': value = isReference(inputs.object) ? lookupObject(host.state, node.config.object as ObjectKind, inputs.object.id, host.context) : null; break;
+        case 'exists': value = inputs.value !== null && (!isReference(inputs.value) || !!lookupObject(host.state, inputs.value.$ref, inputs.value.id, host.context)); break;
+        case 'unwrap': if (inputs.value === null) throw new Error('可选值为空'); value = inputs.value; break;
+        case 'coalesce': value = inputs.value ?? inputs.fallback; break;
+        case 'reroute': value = inputs.value; break;
+        case 'not': value = !inputs.value; break;
+        case 'binary': {
+          const a = inputs.left, b = inputs.right, op = String(node.config.operator ?? '+');
+          if (op === '==' || op === '!=') value = equal(a, b) === (op === '==');
+          else if (op === 'and' || op === 'or') value = op === 'and' ? !!a && !!b : !!a || !!b;
+          else {
+            value = host.evaluate({ op: 'binary', operator: op as Extract<Expr, { op: 'binary' }>['operator'], left: literal(a), right: literal(b) }, legacyVars);
+          }
+          break;
+        }
+        case 'variable': { const { store, variable } = memory(String(node.config.variableId)); value = structuredClone(Object.hasOwn(store, variable.id) ? store[variable.id] : variable.default); break; }
+        case 'record': value = { $record: String(node.config.recordId), fields: structuredClone(inputs) }; break;
+        case 'field': case 'updateField': {
+          const record = inputs.record; if (!record || typeof record !== 'object' || !('$record' in record)) throw new Error('需要结构值');
+          value = node.type === 'field' ? record.fields[String(node.config.field)] : { $record: record.$record, fields: { ...structuredClone(record.fields), [String(node.config.field)]: structuredClone(inputs.value) } }; break;
+        }
+        case 'list': value = Object.values(inputs); break;
+        case 'collection': {
+          const items = list(inputs.list), op = String(node.config.operation), fn = document.graphs.find(g => g.id === node.config.functionId);
+          const evaluateItem = (item: Value) => {
+            tick(node);
+            if (!fn || fn.inputs.length !== 1 || fn.outputs.length !== 1) throw new Error('列表查询子图签名无效');
+            return call(fn.id, { [fn.inputs[0].id]: item }, callPath, Object.create(null))[fn.outputs[0].id];
+          };
+          if (op === 'length') value = items.length;
+          else if (op === 'at') value = items[number(inputs.index)] ?? null;
+          else if (op === 'contains') value = items.some(item => { tick(node); return equal(item, inputs.value); });
+          else if (op === 'unique') { const seen = new Set<string>(); value = items.filter(item => { tick(node); const key = JSON.stringify(item); if (seen.has(key)) return false; seen.add(key); return true; }); }
+          else if (op === 'map') value = items.map(evaluateItem);
+          else if (op === 'filter') value = items.filter(item => !!evaluateItem(item));
+          else if (op === 'find') value = items.find(item => !!evaluateItem(item)) ?? null;
+          else if (op === 'count') value = items.filter(item => !!evaluateItem(item)).length;
+          else if (op === 'sum') value = storeNumber(items.reduce<number>((sum, item) => sum + number(evaluateItem(item)), 0));
+          else if (op === 'sort') value = items.map((item, index) => ({ item, index, key: evaluateItem(item) })).sort((a, b) => { tick(node); return (typeof a.key === 'string' && typeof b.key === 'string' ? a.key < b.key ? -1 : a.key > b.key ? 1 : 0 : number(a.key) - number(b.key)) || a.index - b.index; }).map(v => v.item);
+          else throw new Error('未知列表操作');
+          break;
+        }
+        case 'call': outputs = call(String(node.config.graphId), inputs, callPath, Object.create(null)); break;
+        default: throw new Error(`不能求值 ${node.type}`);
+      }
+      outputs ??= { value }; cache.set(nodeId, outputs); tick(node, inputs, outputs); return outputs[portId];
+    }
+    function chain(start: string | undefined, depth = 0): Record<string, Value> | undefined {
+      if (depth > 32) throw new Error('流程嵌套超过 32 层');
+      let cursor = start;
+      while (cursor) {
+        const node = nodes.get(cursor); if (!node) throw new Error('执行节点不存在');
+        const cache = new Map<string, Record<string, Value>>(); tick(node);
+        if (node.type.startsWith('legacy:')) {
+          const op = node.type.slice(7), expr = legacyExpr(node, cache) as unknown as Statement;
+          if (op === 'scope') {
+            const own = host.definition.kind !== 'map' && !(host.definition.kind === 'character' && host.definition.role !== 'player') && host.context.self === host.state.players[host.state.turn]?.id;
+            if (own === (node.config.turnScope === 'self')) chain(next(node, 'body'), depth + 1);
+          } else if (op === 'if') chain(next(node, host.evaluate((expr as Extract<Statement, { op: 'if' }>).condition, legacyVars) ? 'then' : 'else'), depth + 1);
+          else if (op === 'repeat') { const count = Math.max(0, Math.min(1_000_000, number(host.evaluate((expr as Extract<Statement, { op: 'repeat' }>).count, legacyVars)))); for (let i = 0; i < count; i++) { tick(node); chain(next(node, 'body'), depth + 1); } }
+          else if (op === 'while') { while (host.evaluate((expr as Extract<Statement, { op: 'while' }>).condition, legacyVars)) { tick(node); chain(next(node, 'body'), depth + 1); } }
+          else if (op === 'forEach') { for (const item of list(host.evaluate((expr as Extract<Statement, { op: 'forEach' }>).list, legacyVars))) { tick(node); legacyVars[String(node.config.name)] = item; chain(next(node, 'body'), depth + 1); } }
+          else host.execute(expr, legacyVars);
+          cursor = next(node); continue;
+        }
+        if (node.type === 'entry') { cursor = next(node); continue; }
+        const spec = nodeDefinition(node, currentGraph, document);
+        if ((host.passive || graph!.kind === 'function') && !spec.passive) throw new Error('只读图不能改变状态');
+        // Loop predicates must be reevaluated after every iteration.
+        const inputs = () => Object.fromEntries(spec.inputs.filter(p => p.type.kind !== 'exec').map(p => [p.id, input(node, p.id, new Map())]));
+        if (node.type === 'if') { const result = chain(next(node, inputs().condition ? 'then' : 'else'), depth + 1); if (result) return result; }
+        else if (node.type === 'repeat' || node.type === 'forEach') {
+          const values = inputs(), items = node.type === 'forEach' ? list(values.list) : null;
+          const count = items?.length ?? Math.max(0, Math.min(1_000_000, number(values.count)));
+          for (let i = 0; i < count; i++) { tick(node); produced.set(node.id, { item: items?.[i] ?? i, index: i }); const result = chain(next(node, 'body'), depth + 1); if (result) return result; }
+          produced.delete(node.id);
+        } else if (node.type === 'while') {
+          while (true) { tick(node); chain(next(node, 'condition'), depth + 1); if (!inputs().condition) break; const result = chain(next(node, 'body'), depth + 1); if (result) return result; }
+        } else if (node.type === 'return') return inputs();
+        else {
+          const values = Object.fromEntries(spec.inputs.filter(p => p.type.kind !== 'exec').map(p => [p.id, input(node, p.id, cache)]));
+          for (const port of spec.inputs.filter(p => p.type.kind !== 'exec')) if (!validValue(values[port.id], port.type, document)) throw new Error(`输入类型错误：${port.label}`);
+          let outputs: Record<string, Value> = {};
+          if (node.type === 'capture') outputs = { value: structuredClone(values.value) };
+          else if (node.type === 'setVariable') {
+            const { store, variable } = memory(String(node.config.variableId), true);
+            if (!validValue(values.value, variable.type, document)) throw new Error('变量值类型不匹配');
+            if (variable.scope !== 'local' && temporary(values.value)) throw new Error('事件和战斗上下文不能持久保存');
+            store[variable.id] = structuredClone(values.value);
+          } else if (node.type === 'call') outputs = call(String(node.config.graphId), values, callPath, Object.create(null));
+          else if (node.type === 'random' || node.type === 'rollDie') {
+            const expression = { op: node.type, ...Object.fromEntries(Object.entries(values).map(([key, value]) => [key, literal(isReference(value) ? value.id : value)])) } as Expr;
+            outputs = { value: host.evaluate(expression, legacyVars) };
+          } else if (node.type === 'choose') {
+            const temp = Object.create(null) as Record<string, Value>;
+            host.execute({ op: 'choose', name: '__answer', label: String(node.config.label ?? '请选择'), options: literal(values.options), id: node.id }, temp); outputs = { value: temp.__answer };
+          } else if (node.type.startsWith('action:')) outputs = { value: host.operation(node.type.slice(7), values, node.config, legacyVars, node.id) };
+          else throw new Error('数据节点不能接入执行线');
+          produced.set(node.id, outputs); tick(node, values, outputs);
+        }
+        cursor = next(node);
+      }
+      return undefined;
+    }
+    const result = chain(entry.id) ?? {};
+    for (const output of graph.outputs) if (!Object.hasOwn(result, output.id) || !validValue(result[output.id], output.type, document)) throw new Error(`子图未返回有效的「${output.label}」`);
+    return result;
+  }
+  return call(graphId, {}, [], sharedLegacyVars);
+}

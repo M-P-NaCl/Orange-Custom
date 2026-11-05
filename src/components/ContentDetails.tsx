@@ -1,6 +1,6 @@
-import { blockRenderer } from '../workshop/blockTypeHints';
+import { lazy, Suspense } from 'react';
+const GraphEditor = lazy(() => import('../workshop/GraphEditor').then(module => ({ default: module.GraphEditor })));
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Blockly, definitionToWorkspace, scriptsToWorkspace, setEffectWorkspaceDefinition } from '../workshop/blocks';
 import { effectTextParts } from '../shared/effectText';
 import { passiveProgram } from '../shared/effectRoots';
 import { hasValidEffectScripts } from '../shared/content';
@@ -9,7 +9,6 @@ import type { CardType, Catalog, CharacterDefinition, Definition, MapDefinition,
 import { findReserve } from '../engine/reserves';
 import { authoredReserveLinks, type ReserveTextPart } from '../shared/reserveLinks';
 import { CharacterCard } from './CharacterCard';
-import { BlockViewOptions, watchBlockView } from '../workshop/BlockViewOptions';
 
 export interface Inspection { title: string; description: string; facts?: string; scripts: Script[]; scriptLabel?: string; cardType?: CardType; character?: CharacterDefinition; definition?: Definition }
 
@@ -41,7 +40,7 @@ export function inspectPanel(map: MapDefinition, panel: Panel, type: PanelType, 
   return {
     title: `${panel.label || panel.id} · ${PANEL_LABELS[type]}`, description: map.description,
     facts: `${panelRules[type]}${quantity} 出口 ${panel.exits.join('、')}${group}`,
-    scripts: map.scripts, scriptLabel: '地图积木生成的效果文本（地图级事件）',
+    scripts: map.scripts, scriptLabel: '地图节点生成的效果文本（地图级事件）',
   };
 }
 
@@ -75,7 +74,7 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
   const authorParts = authoredReserveLinks(current.description || '无。');
   const scriptsValid = hasValidEffectScripts(current.scripts);
   const passive = current.definition && passiveProgram(current.definition);
-  const generatedParts = scriptsValid ? effectTextParts(current.scripts, current.cardType, passive) : ['效果脚本含失效参数或节点。'];
+  const generatedParts = scriptsValid ? effectTextParts(current.scripts, current.cardType, passive, current.definition?.effectGraph) : ['效果脚本含失效参数或节点。'];
   const references = new Set<string>();
   if (current.definition?.kind === 'card') for (const effect of current.definition.inlineReserves ?? []) references.add(effect.id);
   for (const part of [...authorParts, ...generatedParts]) if (typeof part !== 'string') references.add(part.reserveId);
@@ -97,48 +96,13 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
     {reserve && <button className="button secondary" onClick={() => { setHistory(previous => previous.slice(0, -1)); setShowBlocks(false); }}>返回上一项</button>}
     {current.facts && <p>{current.facts}</p>}
     {current.character ? <CharacterCard character={current.character} /> : <><h3>作者说明</h3><p className="description-text">{renderParts(authorParts)}</p></>}
-    <h3>{current.scriptLabel ?? '积木生成的效果文本'}</h3>
+    <h3>{current.scriptLabel ?? '节点生成的效果文本'}</h3>
     <pre className="generated-effect">{renderParts(generatedParts, true)}</pre>
     {related.length > 0 && <section aria-label="相关储备效果"><h3>相关储备效果</h3><ul>{related.map(effect =>
       <li key={effect.id}><a className="reserve-link" href={`#reserve-${effect.id}`} onClick={event => { event.preventDefault(); openReserve(effect); }}>{effect.name}</a></li>)}</ul></section>}
     {scriptsValid && (current.scripts.length > 0 || passive) && <>
-      <button className="button secondary" aria-expanded={showBlocks} onClick={() => setShowBlocks(!showBlocks)}>{showBlocks ? '收起效果积木' : '查看效果积木'}</button>
-      {showBlocks && <ReadOnlyBlocks scripts={current.scripts} definition={current.definition} resolve={resolve} openReserve={openReserve} />}
+      <button className="button secondary" aria-expanded={showBlocks} onClick={() => setShowBlocks(!showBlocks)}>{showBlocks ? '收起效果节点' : '查看效果节点'}</button>
+      {showBlocks && <Suspense fallback={<p>载入节点图…</p>}><GraphEditor key={current.definition?.id ?? current.title} readOnly definition={current.definition ?? { id: "inspection", kind: "card", cardType: current.cardType ?? "boost", name: current.title, description: current.description, author: "", revision: 1, scripts: current.scripts, cost: 0, level: 1, maxCopies: 1, hyper: false }} catalog={catalog} onReference={id => { const found = resolve(id); if (found) openReserve(found); }} /></Suspense>}
     </>}
   </dialog>;
-}
-
-function ReadOnlyBlocks({ scripts, definition, resolve, openReserve }: {
-  scripts: Script[]; definition?: Definition; resolve: (id: string) => ReserveDefinition | undefined; openReserve: (effect: ReserveDefinition) => void;
-}) {
-  const element = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!element.current) return;
-    const workspace = Blockly.inject(element.current, {
-      readOnly: true, media: '/blockly-media/', renderer: blockRenderer, sounds: false,
-      move: { scrollbars: true, drag: true, wheel: true }, zoom: { controls: true, wheel: true, startScale: .8 },
-    });
-    if (definition) setEffectWorkspaceDefinition(workspace, definition);
-    Blockly.serialization.workspaces.load(definition ? definitionToWorkspace(definition) : scriptsToWorkspace(scripts), workspace);
-    for (const block of workspace.getAllBlocks(false)) {
-      if (!['f_grant_reserve', 'f_end_reserve', 'f_reserve_layers', 'f_consume_reserve'].includes(block.type)) continue;
-      const reserve = resolve(String(block.getFieldValue('RESERVE')));
-      if (!reserve) continue;
-      block.setFieldValue(reserve.name, 'RESERVE');
-      const root = block.getSvgRoot();
-      root.classList.add('reserve-block-link');
-      root.setAttribute('role', 'link');
-      root.setAttribute('tabindex', '0');
-      root.setAttribute('aria-label', `查看储备效果 ${reserve.name}`);
-      root.addEventListener('click', event => { event.stopPropagation(); openReserve(reserve); });
-      root.addEventListener('keydown', event => {
-        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); openReserve(reserve); }
-      });
-    }
-    const observer = new ResizeObserver(() => Blockly.svgResize(workspace));
-    observer.observe(element.current);
-    const unwatchView = watchBlockView(workspace);
-    return () => { unwatchView(); observer.disconnect(); workspace.dispose(); };
-  }, [scripts, definition, resolve, openReserve]);
-  return <><BlockViewOptions /><div ref={element} className="readonly-blocks" aria-label="只读效果积木" /></>;
 }

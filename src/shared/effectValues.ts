@@ -19,6 +19,9 @@ export function addNumbers(left: number, right: number): number {
 }
 
 export function displayValue(value: Value): string {
+  if (value === null) return '无';
+  if (typeof value === 'object' && '$ref' in value) return value.id;
+  if (typeof value === 'object' && '$record' in value) return JSON.stringify(value.fields);
   if (isInfinite(value)) return value.infinity === 1 ? '∞' : '−∞';
   if (Array.isArray(value)) return JSON.stringify(value, (_, item) => isInfinite(item) ? displayValue(item) : item);
   return String(value);

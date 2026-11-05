@@ -54,6 +54,7 @@ export function passiveProgram(definition: Definition): PassiveEffect | undefine
 }
 
 const passiveOps = new Set([
+  'graph',
   'passiveModifier', 'set', 'if', 'repeat', 'while', 'forEach',
   'literal', 'variable', 'memory', 'read', 'context', 'binary', 'not', 'reserveLayers', 'list', 'length', 'at',
 ]);
@@ -67,7 +68,7 @@ export function validateEffectPlacement(definition: Pick<Definition, 'id' | 'scr
   function check(body: Statement[], parentPath: EffectPath, passive: boolean) {
     walkEffectNodes(body, (node, path) => {
       if (passive ? acceptsPassiveNode(node) : node.op !== 'passiveModifier') return;
-      throw new EffectLocationError(passive ? '此积木不能用于「常驻生效」' : '「常驻修正」积木只能用于「常驻生效」', {
+      throw new EffectLocationError(passive ? '此节点不能用于「常驻生效」' : '「常驻修正」节点只能用于「常驻生效」', {
         definitionId: definition.id, blockId: node.id, path: [...parentPath, ...path],
       });
     });
@@ -80,12 +81,12 @@ export function validateEffectRoots(definition: Definition) {
   const roots = effectRoots(definition);
   const index = definition.scripts.findIndex(script => !acceptsEffectHook(definition, script.event));
   if (index >= 0) {
-    throw new EffectLocationError(`「${definition.name}」包含此作品类型不允许的效果入口，请在积木页移除。`, {
+    throw new EffectLocationError(`「${definition.name}」包含此作品类型不允许的效果入口，请在节点页移除。`, {
       definitionId: definition.id, blockId: definition.scripts[index].id, path: ['scripts', index],
     });
   }
   if (!roots.passive && (definition.passiveEffect || definition.passive || definition.passiveTarget)) {
-    throw new EffectLocationError(`「${definition.name}」不支持常驻效果，请在积木页移除常驻积木。`, {
+    throw new EffectLocationError(`「${definition.name}」不支持常驻效果，请在节点页移除常驻节点。`, {
       definitionId: definition.id, blockId: definition.passiveEffect?.id, path: [definition.passiveEffect ? 'passiveEffect' : 'passive'],
     });
   }

@@ -1,0 +1,192 @@
+import { describe, expect, it } from 'vitest';
+import { createGraph, createNode, t, type EffectGraphDocument, type EffectGraph, type GraphNode } from '../src/shared/graph/types';
+import { nodeDefinitions } from '../src/shared/graph/registry';
+import { compileEffectGraph, requireCompiledGraph, validValue } from '../src/shared/graph/compiler';
+import { migrateLegacyEffects } from '../src/shared/graph/migration';
+import { cloneGraphDocument, extractSubgraph, importGraphTemplate } from '../src/shared/graph/editing';
+import { synchronizeCardLibrary } from '../src/shared/graph/library';
+import { createGame } from '../src/engine/game';
+import { context, stat } from '../src/engine/helpers';
+import { executeEffect } from '../src/engine/effects';
+import { defaultDeck, samplePack, toCatalog, literal, self } from '../src/shared/sample';
+import { decodePack, encodePack, upgradePackGraphs, validatePack } from '../src/shared/content';
+import { lookupObject, objectProperty, ref } from '../src/engine/graphObjects';
+import type { CardDefinition, Definition, Statement, Value } from '../src/shared/types';
+
+function setup() {
+  const catalog = toCatalog(samplePack());
+  const state = createGame(catalog, 'seed-orbit', [{ id: 'u0', name: '玩家', characterId: 'seed-wanderer', deck: defaultDeck(catalog), cpu: false }], 42);
+  const definition: CardDefinition = { ...catalog.cards['seed-pocket'], id: 'test-graph', name: '节点测试', scripts: [] };
+  const graph = createGraph('event', '使用此卡时', 'onPlay');
+  const document: EffectGraphDocument = { version: 2, graphs: [graph], records: [], variables: [] };
+  const node = (type: string, config: Record<string, unknown> = {}, values: Record<string, Value> = {}) => { const n = createNode(type); n.config = { ...nodeDefinitions.find(n => n.type === type)?.config, ...config }; n.values = values; graph.nodes.push(n); return n; };
+  let edgeCount = 0;
+  const edge = (from: GraphNode, fromPort: string, to: GraphNode, toPort: string, kind: 'data' | 'exec' = 'data', targetGraph = graph) => targetGraph.edges.push({ id: `e-${edgeCount++}`, source: from.id, sourcePort: fromPort, target: to.id, targetPort: toPort, kind });
+  const run = (answers: string[] = []) => {
+    const compiled = requireCompiledGraph(document, definition);
+    state.catalog.cards[definition.id] = { ...definition, effectGraph: document, scripts: compiled.scripts, passiveEffect: compiled.passiveEffect };
+    return executeEffect(state, { sourceId: definition.id, hook: 'onPlay', context: context(state, 'u0') }, answers, true);
+  };
+  return { state, definition, graph, document, node, edge, run };
+}
+
+describe('typed graph compiler and runtime', () => {
+  it('shares one executed die result across consumers and preserves choice replay', () => {
+    const { node, graph, edge, run, document, state } = setup();
+    const owner = node('context'), roll = node('rollDie'), first = node('setVariable', { variableId: 'first' }), second = node('setVariable', { variableId: 'second' });
+    document.variables.push(...['first', 'second'].map(id => ({ id, name: id, type: t.number, scope: 'memory' as const, default: 0 })));
+    edge(graph.nodes[0], 'next', roll, 'in', 'exec'); edge(owner, 'value', roll, 'target'); edge(roll, 'next', first, 'in', 'exec'); edge(first, 'next', second, 'in', 'exec'); edge(roll, 'value', first, 'value'); edge(roll, 'value', second, 'value');
+    const result = run(); expect(result.trace.error).toBeUndefined();
+    expect(result.state.memory['test-graph:u0'].first).toEqual(result.state.memory['test-graph:u0'].second);
+    expect(result.state.events.filter(e => e.kind === 'roll').length - state.events.filter(e => e.kind === 'roll').length).toBe(1);
+    const choose = node('choose', {}, { options: [1, 2] }); edge(second, 'next', choose, 'in', 'exec');
+    const waiting = run(); expect(waiting.trace.waiting).toBe(true); expect(waiting.state.rng).toBe(state.rng);
+    const resumed = run([waiting.state.pending!.options[0].value]); expect(resumed.trace.error).toBeUndefined(); expect(resumed.state.rng).toBe(result.state.rng);
+  });
+  it('rejects incompatible types, control cycles, and data from unexecuted branches', () => {
+    const s = setup(), action = s.node('action:damage'), text = s.node('literal', { valueType: 'text' }, { value: 'player' });
+    s.edge(s.graph.nodes[0], 'next', action, 'in', 'exec'); s.edge(text, 'value', action, 'target');
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.some(d => d.message.includes('类型不兼容'))).toBe(true);
+    s.edge(action, 'next', action, 'in', 'exec'); expect(compileEffectGraph(s.document, s.definition).diagnostics.some(d => /回连|多个/.test(d.message))).toBe(true);
+    const b = setup(), branch = b.node('if'), capture = b.node('capture'), write = b.node('setVariable', { variableId: 'v' });
+    b.document.variables.push({ id: 'v', name: 'v', type: t.number, scope: 'memory', default: 0 });
+    b.edge(b.graph.nodes[0], 'next', branch, 'in', 'exec'); b.edge(branch, 'then', capture, 'in', 'exec'); b.edge(branch, 'next', write, 'in', 'exec'); b.edge(capture, 'value', write, 'value');
+    expect(compileEffectGraph(b.document, b.definition).diagnostics.some(d => d.message.includes('尚未产生'))).toBe(true);
+  });
+  it('queries card instance relations and transfers the specified card', () => {
+    const s = setup(), card = s.state.players[0].hand[0], recipient = s.state.players[1];
+    const action = s.node('action:transferCard', {}, { card: ref('card', card.uid), target: ref('player', recipient.id) }); s.edge(s.graph.nodes[0], 'next', action, 'in', 'exec');
+    const result = s.run(); expect(result.trace.error).toBeUndefined(); expect(result.state.players[1].hand.some(c => c.uid === card.uid)).toBe(true); expect(result.state.players[0].hand.some(c => c.uid === card.uid)).toBe(false);
+    expect(objectProperty(result.state, ref('card', card.uid), 'owner', context(result.state, 'u0'), false)).toEqual(ref('player', recipient.id));
+    expect(objectProperty(result.state, ref('card', card.uid), 'definition', context(result.state, 'u0'), false)).toEqual(ref('cardDefinition', card.definitionId));
+  });
+  it('treats missing references as optional and queries board relationships', () => {
+    const { state } = setup(), ctx = context(state, 'u0');
+    expect(lookupObject(state, 'reserve', 'gone', ctx)).toBeNull();
+    const panel = state.catalog.maps[state.mapId].panels[0];
+    expect(objectProperty(state, ref('panel', panel.id), 'exits', ctx, false)).toEqual(panel.exits.map(id => ref('panel', id)));
+    expect(objectProperty(state, ref('game', state.id), 'players', ctx, false)).toHaveLength(4);
+  });
+  it('supports typed records, field updates, persistent variables and isolated procedure calls', () => {
+    const s = setup(); s.document.records.push({ id: 'record', name: '计数', fields: [{ id: 'count', label: '次数', type: t.number, default: 0 }] });
+    s.document.variables.push({ id: 'state', name: '状态', type: { kind: 'record', id: 'record' }, scope: 'memory', default: { $record: 'record', fields: { count: 0 } } });
+    const record = s.node('record', { recordId: 'record' }, { count: 3 }), update = s.node('updateField', { recordId: 'record', field: 'count' }, { value: 4 }), write = s.node('setVariable', { variableId: 'state' });
+    s.edge(record, 'value', update, 'record'); s.edge(update, 'value', write, 'value'); s.edge(s.graph.nodes[0], 'next', write, 'in', 'exec');
+    const result = s.run(); expect(result.trace.error).toBeUndefined(); expect(result.state.memory['test-graph:u0'].state).toEqual({ $record: 'record', fields: { count: 4 } });
+  });
+  it('filters a typed object list using a calculation subgraph', () => {
+    const s = setup(), fn = createGraph('function', '仍有生命'); fn.inputs = [{ id: 'who', label: '玩家', type: t.object('player') }]; fn.outputs = [{ id: 'ok', label: '满足', type: t.boolean }];
+    const hp = createNode('property'); hp.config = { object: 'player', property: 'hp' }; const compare = createNode('binary'); compare.config.operator = '>'; compare.values.right = 0; const end = createNode('return');
+    fn.nodes.push(hp, compare, end); s.document.graphs.push(fn);
+    s.edge(fn.nodes[0], 'next', end, 'in', 'exec', fn); s.edge(fn.nodes[0], 'who', hp, 'object', 'data', fn); s.edge(hp, 'value', compare, 'left', 'data', fn); s.edge(compare, 'value', end, 'ok', 'data', fn);
+    const game = s.node('context', { key: 'game' }), players = s.node('property', { object: 'game', property: 'players' }), filter = s.node('collection', { operation: 'filter', functionId: fn.id }), capture = s.node('capture');
+    s.edge(game, 'value', players, 'object'); s.edge(players, 'value', filter, 'list'); s.edge(filter, 'value', capture, 'value'); s.edge(s.graph.nodes[0], 'next', capture, 'in', 'exec');
+    expect(s.run().trace.error).toBeUndefined();
+  });
+  it('budgets loops and rejects readonly mutations and recursive calls', () => {
+    const s = setup(), loop = s.node('while', {}, { condition: true }); s.edge(s.graph.nodes[0], 'next', loop, 'in', 'exec');
+    expect(s.run().trace.error).toMatch(/超过/);
+    s.graph.kind = 'passive'; s.definition.cardType = 'gift'; const random = s.node('random'); s.edge(loop, 'body', random, 'in', 'exec');
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.some(d => d.message.includes('只读'))).toBe(true);
+    const fn = createGraph('function', '递归'); const call = createNode('call'); call.config.graphId = fn.id; fn.nodes.push(call); s.document.graphs.push(fn);
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.some(d => d.message.includes('递归'))).toBe(true);
+  });
+  it('keeps unfinished orphan material but refuses connected missing inputs', () => {
+    const s = setup(), damage = s.node('action:damage'); expect(compileEffectGraph(s.document, s.definition).diagnostics.every(d => d.severity === 'warning')).toBe(true);
+    s.edge(s.graph.nodes[0], 'next', damage, 'in', 'exec'); expect(() => s.run()).toThrow(/缺少输入/);
+  });
+  it('consumes and ends the specified reserve instance without affecting siblings', () => {
+    const s = setup();
+    s.state.catalog.reserves = { reserve: { id: 'reserve', kind: 'reserve', name: '储备', author: '', description: '', revision: 1, unit: 'turn', stacking: 'cross', scripts: [] } };
+    s.state.reserves = ['a', 'b'].map(id => ({ id, definitionId: 'reserve', owner: 'u0', layers: 3, remaining: 5 }));
+    const consume = s.node('action:consumeReserveInstance', { mode: 'layers' }, { reserve: ref('reserve', 'a'), amount: 2 });
+    s.edge(s.graph.nodes[0], 'next', consume, 'in', 'exec');
+    const result = s.run(); expect(result.trace.error).toBeUndefined(); expect(result.state.reserves!.map(r => r.layers)).toEqual([1, 3]);
+    const end = s.node('action:endReserveInstance', {}, { reserve: ref('reserve', 'a') }); s.edge(consume, 'next', end, 'in', 'exec');
+    expect(s.run().state.reserves!.map(r => r.id)).toEqual(['b']);
+  });
+  it('preserves an explicitly empty optional variable and does not initialize memory on reads', () => {
+    const s = setup(); s.document.variables.push({ id: 'maybe', name: '可选', type: t.optional(t.number), scope: 'memory', default: 5 });
+    const read = s.node('variable', { variableId: 'maybe' }), capture = s.node('capture'); s.edge(s.graph.nodes[0], 'next', capture, 'in', 'exec'); s.edge(read, 'value', capture, 'value');
+    expect(s.run().state.memory['test-graph:u0']).toBeUndefined();
+    s.state.memory['test-graph:u0'] = { maybe: null };
+    const result = s.run(); expect(result.trace.error).toBeUndefined(); expect(result.trace.steps.find(step => step.graph?.nodeId === capture.id && step.graph.outputs)?.graph?.outputs?.value).toBeNull();
+  });
+  it('merges a template into the existing event and isolates its new identifiers', () => {
+    const s = setup(), action = s.node('action:change', { stat: 'stars' }, { target: ref('player', 'u0'), amount: 2 }); s.edge(s.graph.nodes[0], 'next', action, 'in', 'exec');
+    importGraphTemplate(s.document, structuredClone(s.document));
+    expect(s.document.graphs).toHaveLength(1); expect(s.document.graphs[0].nodes).toHaveLength(3);
+    const result = s.run(); expect(result.trace.error).toBeUndefined(); expect(Number(result.state.players[0].stars) - Number(s.state.players[0].stars)).toBe(4);
+  });
+  it('rejects forged number objects and respects effective panel rules', () => {
+    const s = setup(); expect(validValue({ invalid: true } as unknown as Value, t.number, s.document)).toBe(false);
+    expect(validValue({ $record: 'missing', fields: {} }, t.any, s.document)).toBe(false);
+    const ctx = context(s.state, 'u0'), panel = s.state.catalog.maps[s.state.mapId].panels.find(p => !s.state.players.some(player => player.home === p.id))!;
+    s.state.panelOverrides[panel.id] = 'bonus'; s.state.chapterOverrides[panel.id] = 'encounter'; s.state.bossActive = true;
+    expect(objectProperty(s.state, ref('panel', panel.id), 'type', ctx, false)).toBe('boss');
+  });
+  it('clones templates with new IDs and extracts a reusable pure graph', () => {
+    const s = setup(), literalNode = s.node('literal', { valueType: 'finite' }, { value: 3 }), capture = s.node('capture');
+    s.edge(s.graph.nodes[0], 'next', capture, 'in', 'exec'); s.edge(literalNode, 'value', capture, 'value');
+    extractSubgraph(s.document, s.graph, new Set([literalNode.id]), '三');
+    expect(s.run().trace.error).toBeUndefined();
+    const copy = cloneGraphDocument(s.document); expect(copy.graphs[0].id).not.toBe(s.graph.id); expect(compileEffectGraph(copy, s.definition).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+  });
+  it('shares functions with inline reserves without dropping their legacy behavior', () => {
+    const s = setup(), fn = createGraph('function', '共享函数'); s.document.graphs.push(fn);
+    s.definition.effectGraph = s.document;
+    s.definition.inlineReserves = [{ id: 'inside', kind: 'reserve', name: '储备', author: '', description: '', revision: 1, unit: 'turn', stacking: 'stack', scripts: [{ event: 'turnStart', body: [{ op: 'log', text: '保留此响应' }] }] }];
+    const updated = synchronizeCardLibrary(s.definition, s.document) as CardDefinition;
+    expect(updated.inlineReserves![0].effectGraph!.graphs.some(g => g.id === fn.id)).toBe(true);
+    expect(requireCompiledGraph(updated.inlineReserves![0].effectGraph!, updated.inlineReserves![0]).scripts[0].body[0]).toMatchObject({ op: 'log', text: '保留此响应' });
+  });
+  it('requires return values on every possible procedure path', () => {
+    const s = setup(), fn = createGraph('procedure', '可能遗漏'); fn.outputs = [{ id: 'value', label: '值', type: t.number }];
+    const branch = createNode('if'), returned = createNode('return'); returned.values.value = 1; fn.nodes.push(branch, returned); s.document.graphs.push(fn);
+    s.edge(fn.nodes[0], 'next', branch, 'in', 'exec', fn); s.edge(branch, 'then', returned, 'in', 'exec', fn);
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.some(d => d.message.includes('每条完成路径'))).toBe(true);
+  });
+  it('rechecks an effectful loop predicate and does not reuse a previous random result', () => {
+    const s = setup(), loop = s.node('while'), random = s.node('random', {}, { min: 0, max: 1 }), compare = s.node('binary', { operator: '==' }, { right: 1 });
+    s.edge(s.graph.nodes[0], 'next', loop, 'in', 'exec'); s.edge(loop, 'condition', random, 'in', 'exec'); s.edge(random, 'value', compare, 'left'); s.edge(compare, 'value', loop, 'condition');
+    expect(s.run().trace.error).toBeUndefined();
+  });
+  it('checks a 200-node / 400-connection document within an interactive budget', () => {
+    const s = setup(), constant = s.node('literal', { valueType: 'finite' }, { value: 1 });
+    const values = Array.from({ length: 98 }, () => { const n = s.node('binary'); s.edge(constant, 'value', n, 'left'); s.edge(constant, 'value', n, 'right'); return n; });
+    let previous = s.graph.nodes[0];
+    for (let i = 0; i < 100; i++) { const action = s.node(i < 96 ? 'capture' : 'action:damage'); s.edge(previous, 'next', action, 'in', 'exec'); s.edge(values[i % 98], 'value', action, i < 96 ? 'value' : 'amount'); if (i >= 96) s.edge(s.graph.nodes[0], 'self', action, 'target'); previous = action; }
+    expect(s.graph.nodes).toHaveLength(200); expect(s.graph.edges).toHaveLength(400);
+    const started = performance.now(); expect(compileEffectGraph(s.document, s.definition).diagnostics.filter(d => d.severity === 'error')).toEqual([]); expect(performance.now() - started).toBeLessThan(1500);
+  });
+});
+
+describe('legacy migration', () => {
+  it('round trips sample nodes, preserves rules and produces repeatable documents', () => {
+    const original = samplePack(), upgraded = upgradePackGraphs(original);
+    expect(decodePack(encodePack(upgraded))).toEqual(upgraded);
+    for (const definition of original.definitions) expect(migrateLegacyEffects(definition).document).toEqual(migrateLegacyEffects(definition).document);
+    const s = setup(); const oldCard = original.definitions.find(d => d.id === 'seed-pocket')!;
+    const oldState = structuredClone(s.state), newState = structuredClone(s.state);
+    newState.catalog.cards[oldCard.id] = upgraded.definitions.find(d => d.id === oldCard.id) as CardDefinition;
+    const activation = { sourceId: oldCard.id, hook: 'onPlay' as const, context: context(s.state, 'u0') };
+    const oldResult = executeEffect(oldState, activation), newResult = executeEffect(newState, activation);
+    expect(newResult.trace.error).toBeUndefined(); expect(newResult.state.players).toEqual(oldResult.state.players); expect(newResult.state.rng).toBe(oldResult.state.rng); expect(newResult.state.chainSteps).toBe(oldResult.state.chainSteps); expect(newResult.state.events).toEqual(oldResult.state.events);
+  });
+  it('preserves nested conditions, loop random evaluation, ordering and shared legacy variables', () => {
+    const s = setup(); const body: Statement[] = [{ op: 'set', name: 'i', value: literal(0) }, { op: 'while', condition: { op: 'binary', operator: '<', left: { op: 'variable', name: 'i' }, right: { op: 'random', min: literal(2), max: literal(5) } }, body: [
+      { op: 'change', target: self, stat: 'stars', amount: { op: 'random', min: literal(1), max: literal(3) } }, { op: 'set', name: 'i', value: { op: 'binary', operator: '+', left: { op: 'variable', name: 'i' }, right: literal(1) } },
+    ] }];
+    s.definition.scripts = [{ event: 'onPlay', body }, { event: 'onPlay', body: [{ op: 'remember', name: 'iterations', value: { op: 'variable', name: 'i' } }] }];
+    s.state.catalog.cards[s.definition.id] = s.definition;
+    const activation = { sourceId: s.definition.id, hook: 'onPlay' as const, context: context(s.state, 'u0') }, old = executeEffect(s.state, activation);
+    const upgraded = upgradePackGraphs({ format: 'orange-forge', version: 1, name: 'test', definitions: [s.definition] }).definitions[0];
+    s.state.catalog.cards[s.definition.id] = upgraded as CardDefinition;
+    const result = executeEffect(s.state, activation); expect(result.trace.error).toBeUndefined(); expect(result.state.players).toEqual(old.state.players); expect(result.state.rng).toEqual(old.state.rng); expect(result.state.memory).toEqual(old.state.memory); expect(result.state.chainSteps).toEqual(old.state.chainSteps);
+  });
+  it('recompiles at the trust boundary and ignores a forged execution cache', () => {
+    const s = setup(); s.definition.effectGraph = s.document; s.definition.scripts = [{ event: 'onPlay', body: [{ op: 'log', text: 'forged' }] }];
+    const pack = validatePack({ format: 'orange-forge', version: 2, name: 'test', definitions: [s.definition] });
+    expect(JSON.stringify(pack.definitions[0].scripts)).not.toContain('forged');
+  });
+});

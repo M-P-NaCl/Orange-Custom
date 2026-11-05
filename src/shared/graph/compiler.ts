@@ -1,0 +1,239 @@
+import { z } from 'zod';
+import type { Definition, Value } from '../types';
+import { acceptsEffectHook, effectRoots, validateEffectProgram } from '../effectRoots';
+import { HOOK_LABELS } from '../labels';
+import { lowerLegacyGraph } from './migration';
+import { EffectLocationError } from '../effectErrors';
+import { nodeDefinition } from './registry';
+import { assignable, t, valueType, type EffectGraphDocument, type EffectGraph, type GraphNode, type GraphCompilation, type TypeDescriptor } from './types';
+
+const identifier = z.string().min(1).max(100).refine(v => !['__proto__', 'constructor', 'prototype'].includes(v));
+const typeSchema: z.ZodType<TypeDescriptor> = z.lazy(() => z.union([
+  z.object({ kind: z.enum(['any', 'number', 'finite', 'boolean', 'text', 'exec']) }),
+  z.object({ kind: z.literal('object'), object: z.enum(['unit', 'player', 'npc', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle']) }),
+  z.object({ kind: z.enum(['list', 'optional']), item: typeSchema }), z.object({ kind: z.literal('record'), id: identifier }), z.object({ kind: z.literal('enum'), values: z.array(z.string().max(100)).max(64) }),
+]));
+const graphPort = z.object({ id: identifier, label: z.string().max(100), type: typeSchema, default: z.unknown().optional() });
+export const graphDocumentSchema = z.object({
+  version: z.literal(2),
+  graphs: z.array(z.object({ id: identifier, name: z.string().max(100), kind: z.enum(['event', 'passive', 'function', 'procedure']), hook: z.string().optional(),
+    nodes: z.array(z.object({ id: identifier, type: z.string().max(100), position: z.object({ x: z.number().finite(), y: z.number().finite() }), config: z.record(z.unknown()), values: z.record(z.unknown()), label: z.string().max(100).optional(), comment: z.string().max(2000).optional(), group: identifier.optional(), collapsed: z.boolean().optional() })).max(2048),
+    edges: z.array(z.object({ id: identifier, source: identifier, sourcePort: identifier, target: identifier, targetPort: identifier, kind: z.enum(['data', 'exec']) })).max(8192), inputs: z.array(graphPort).max(64), outputs: z.array(graphPort).max(64), viewport: z.object({ x: z.number().finite(), y: z.number().finite(), zoom: z.number().positive() }).optional(),
+  })).max(128),
+  variables: z.array(z.object({ id: identifier, name: z.string().min(1).max(80), type: typeSchema, scope: z.enum(['local', 'memory', 'reserve']), default: z.unknown() })).max(128),
+  records: z.array(z.object({ id: identifier, name: z.string().min(1).max(80), fields: z.array(graphPort).max(64) })).max(64),
+});
+
+export function outputType(node: GraphNode, output: string, graph: EffectGraph, document: EffectGraphDocument, visited = new Set<string>()): TypeDescriptor {
+  if (visited.has(node.id)) return t.any;
+  visited.add(node.id);
+  const inputType = (key: string): TypeDescriptor => {
+    const edge = graph.edges.find(e => e.target === node.id && e.targetPort === key && e.kind === 'data');
+    const source = edge && graph.nodes.find(n => n.id === edge.source);
+    const value = Object.hasOwn(node.values, key) ? node.values[key] : nodeDefinition(node, graph, document).inputs.find(p => p.id === key)?.default;
+    return source && edge ? outputType(source, edge.sourcePort, graph, document, visited) : value !== undefined ? valueType(value) : t.any;
+  };
+  if (['capture', 'reroute'].includes(node.type)) return inputType('value');
+  if (node.type === 'unwrap' || node.type === 'coalesce') { const type = inputType('value'); return type.kind === 'optional' ? type.item : type; }
+  if (node.type === 'list') return t.list(inputType('item0'));
+  if (node.type === 'forEach' && output === 'item' || node.type === 'choose' && output === 'value') { const type = inputType(node.type === 'choose' ? 'options' : 'list'); return type.kind === 'list' ? type.item : t.any; }
+  if (node.type === 'collection') {
+    const type = inputType('list'), item = type.kind === 'list' ? type.item : t.any;
+    if (['at', 'find'].includes(String(node.config.operation))) return t.optional(item);
+    if (['filter', 'sort', 'unique'].includes(String(node.config.operation))) return t.list(item);
+  }
+  return nodeDefinition(node, graph, document).outputs.find(p => p.id === output)?.type ?? t.any;
+}
+
+export function compileEffectGraph(document: EffectGraphDocument, definition: Definition): GraphCompilation {
+  const compilation: GraphCompilation = { scripts: [], program: document, diagnostics: [], sourceMap: {} };
+  const issue = (message: string, graphId?: string, nodeId?: string, portId?: string, warning = false) => compilation.diagnostics.push({ severity: warning ? 'warning' : 'error', message, graphId, nodeId, portId });
+  const parsed = graphDocumentSchema.safeParse(document);
+  if (!parsed.success) { issue(`节点文档无效：${parsed.error.issues[0]?.message}`); return compilation; }
+  const allIds = new Set<string>();
+  const unique = (id: string) => { if (allIds.has(id)) issue(`标识重复：${id}`); allIds.add(id); };
+  for (const variable of document.variables) {
+    unique(variable.id);
+    if (variable.scope !== 'local' && transient(variable.type, document)) issue(`变量「${variable.name}」不能持久保存事件或战斗上下文`);
+    if (variable.scope === 'reserve' && definition.kind !== 'reserve') issue('储备实例变量只能在储备效果中使用');
+    if (!validValue(variable.default, variable.type, document)) issue(`变量「${variable.name}」的默认值类型错误`);
+  }
+  for (const record of document.records) { unique(record.id); const seen = new Set<string>(); for (const field of record.fields) { if (seen.has(field.id)) issue('结构字段 ID 重复'); seen.add(field.id); if (!validValue(field.default, field.type, document)) issue(`结构「${record.name}」字段默认值类型错误`); } }
+  const checkedRecords = new Set<string>();
+  function recordCycle(id: string, stack: string[]): void {
+    if (stack.includes(id)) { issue('自定义结构不能递归'); return; }
+    if (checkedRecords.has(id)) return;
+    const record = document.records.find(r => r.id === id);
+    if (!record) { issue(`结构不存在：${id}`); return; }
+    const visit = (type: TypeDescriptor) => { if (type.kind === 'record') recordCycle(type.id, [...stack, id]); else if (type.kind === 'list' || type.kind === 'optional') visit(type.item); };
+    record.fields.forEach(f => visit(f.type));
+    checkedRecords.add(id);
+  }
+  document.records.forEach(r => recordCycle(r.id, []));
+  const hooks = new Set<string>();
+  for (const graph of document.graphs) {
+    unique(graph.id);
+    if (graph.kind === 'event') {
+      if (!graph.hook || !Object.hasOwn(HOOK_LABELS, graph.hook) || !acceptsEffectHook(definition, graph.hook)) issue('此作品不支持该事件入口', graph.id);
+      if (hooks.has(graph.hook ?? '')) issue('同一种事件只能有一张主图', graph.id);
+      hooks.add(graph.hook ?? '');
+      if (graph.hook) compilation.scripts.push({ event: graph.hook, id: graph.id, body: [{ op: 'graph', graphId: graph.id, id: graph.id }] });
+    }
+    if (graph.kind === 'passive') {
+      if (!effectRoots(definition).passive) issue('此作品不支持常驻效果', graph.id);
+      if (compilation.passiveEffect) issue('只能有一张常驻图', graph.id);
+      compilation.passiveEffect = { id: graph.id, body: [{ op: 'graph', graphId: graph.id, id: graph.id }] };
+    }
+    const nodes = new Map(graph.nodes.map(n => [n.id, n]));
+    const entries = graph.nodes.filter(n => n.type === 'entry');
+    if (entries.length !== 1) issue('每张图必须恰好有一个入口', graph.id);
+    const reachable = new Set<string>(), visiting = new Set<string>(), owners = new Map<string, string>();
+    const outgoing = (id: string, port: string) => graph.edges.find(e => e.kind === 'exec' && e.source === id && e.sourcePort === port)?.target;
+    function execution(id: string | undefined, region: string, ancestors: Set<string>) {
+      if (!id) return;
+      if (visiting.has(id)) { issue('执行线不能回连，请使用循环节点', graph.id, id); return; }
+      if (owners.has(id)) { issue('执行节点不能跨区域或从多个执行线进入', graph.id, id); return; }
+      const node = nodes.get(id); if (!node) return;
+      visiting.add(id); reachable.add(id); owners.set(id, region);
+      const available = new Set([...ancestors, id]);
+      const dataAvailable = new Set(ancestors);
+      if (node.type === 'while') {
+        let check = outgoing(id, 'condition'); const seen = new Set<string>();
+        while (check && !seen.has(check)) { seen.add(check); dataAvailable.add(check); check = outgoing(check, 'next'); }
+      }
+      for (const edge of graph.edges.filter(e => e.kind === 'data' && e.target === id)) data(edge.source, new Set(), dataAvailable);
+      const branches = node.type.endsWith(':if') || node.type === 'if' ? ['then', 'else'] : ['repeat', 'forEach', 'while', 'legacy:repeat', 'legacy:forEach', 'legacy:while', 'legacy:scope'].includes(node.type) ? ['condition', 'body'] : [];
+      for (const port of branches) execution(outgoing(id, port), `${region}/${id}/${port}`, available);
+      execution(outgoing(id, 'next'), region, available);
+      visiting.delete(id);
+    }
+    function data(id: string, stack: Set<string>, available: Set<string>, checked = new Set<string>()) {
+      if (stack.has(id)) { issue('数据线不能形成循环', graph.id, id); return; }
+      if (checked.has(id)) return;
+      const node = nodes.get(id); if (!node) return;
+      reachable.add(id);
+      try {
+        const spec = nodeDefinition(node, graph, document);
+        if (spec.mode === 'action' || node.type === 'forEach') { if (!available.has(id)) issue('此结果在当前路径尚未产生，请使用变量或分支结果', graph.id, id); return; }
+      } catch { return; }
+      stack.add(id); for (const edge of graph.edges.filter(e => e.kind === 'data' && e.target === id)) data(edge.source, new Set(stack), available, checked);
+      checked.add(id);
+    }
+    execution(entries[0]?.id, graph.id, new Set());
+    const occupied = new Set<string>();
+    for (const edge of graph.edges) {
+      const source = nodes.get(edge.source), target = nodes.get(edge.target);
+      if (!source || !target) { issue('连线端点不存在', graph.id); continue; }
+      const key = edge.kind === 'exec' ? `${edge.source}:${edge.sourcePort}` : `${edge.target}:${edge.targetPort}`;
+      if (occupied.has(`${edge.kind}:${key}`)) issue('端口连接数量超过限制', graph.id, target.id, edge.targetPort);
+      occupied.add(`${edge.kind}:${key}`);
+      try {
+        const from = nodeDefinition(source, graph, document).outputs.find(p => p.id === edge.sourcePort), to = nodeDefinition(target, graph, document).inputs.find(p => p.id === edge.targetPort);
+        if (!from || !to) { issue('连接使用了不存在的端口', graph.id, target.id, edge.targetPort); continue; }
+        if ((from.type.kind === 'exec') !== (edge.kind === 'exec') || (to.type.kind === 'exec') !== (edge.kind === 'exec')) issue('执行线与数据线不能混接', graph.id, target.id, edge.targetPort);
+        else if (edge.kind === 'data' && !source.type.startsWith('legacy:') && !target.type.startsWith('legacy:') && !assignable(outputType(source, edge.sourcePort, graph, document), to.type)) issue('连接类型不兼容', graph.id, target.id, edge.targetPort);
+      } catch { /* reported on the node */ }
+    }
+    for (const node of graph.nodes) {
+      unique(node.id); compilation.sourceMap[node.id] = { graphId: graph.id, nodeId: node.id };
+      const inactive = !reachable.has(node.id);
+      if (inactive && node.type !== 'comment') issue('未连接到入口的素材不参与执行', graph.id, node.id, undefined, true);
+      try {
+        const spec = nodeDefinition(node, graph, document);
+        if (inactive) continue;
+        if (node.type === 'literal' && Object.hasOwn(node.values, 'value') && !validValue(node.values.value, spec.outputs[0].type, document)) issue('常量与声明类型不一致', graph.id, node.id, 'value');
+        if ((graph.kind === 'passive' || graph.kind === 'function') && !spec.passive) issue('只读图不能执行此操作', graph.id, node.id);
+        if (graph.kind !== 'passive' && node.type === 'action:passiveModifier') issue('常驻修正只能用于常驻图', graph.id, node.id);
+        for (const input of spec.inputs.filter(p => p.type.kind !== 'exec')) {
+          if (graph.edges.some(e => e.target === node.id && e.targetPort === input.id && e.kind === 'data')) continue;
+          const value = Object.hasOwn(node.values, input.id) ? node.values[input.id] : input.default;
+          if (value === undefined && !node.type.startsWith('legacy:')) issue(`缺少输入：${input.label}`, graph.id, node.id, input.id);
+          else if (value !== undefined && !node.type.startsWith('legacy:') && !validValue(value, input.type, document)) issue(`输入类型错误：${input.label}`, graph.id, node.id, input.id);
+        }
+        if (node.type === 'call' && node.config.graphId === graph.id) issue('子图不能递归调用', graph.id, node.id);
+        if (node.type === 'collection' && ['filter', 'map', 'find', 'count', 'sort', 'sum'].includes(String(node.config.operation))) {
+          const fn = document.graphs.find(g => g.id === node.config.functionId);
+          if (!fn || fn.kind !== 'function' || fn.inputs.length !== 1 || fn.outputs.length !== 1) issue('列表查询需要一个输入、一个输出的计算子图', graph.id, node.id);
+          else {
+            const edge = graph.edges.find(e => e.kind === 'data' && e.target === node.id && e.targetPort === 'list');
+            const source = edge && nodes.get(edge.source);
+            const type = source && edge ? outputType(source, edge.sourcePort, graph, document) : node.values.list ? valueType(node.values.list) : t.list(t.any);
+            if (type.kind !== 'list' || !assignable(type.item, fn.inputs[0].type)) issue('列表项与查询子图输入类型不匹配', graph.id, node.id);
+            if (['filter', 'find', 'count'].includes(String(node.config.operation)) && fn.outputs[0].type.kind !== 'boolean') issue('筛选条件子图必须返回布尔值', graph.id, node.id);
+            if (node.config.operation === 'sum' && !assignable(fn.outputs[0].type, t.number)) issue('求和子图必须返回数值', graph.id, node.id);
+          }
+        }
+        if (['function', 'procedure'].includes(graph.kind) && node.type === 'context') issue('子图上下文必须通过输入参数传入', graph.id, node.id);
+        if (node.type === 'action:change' && !['hp', 'maxHp', 'stars', 'wins'].includes(String(node.config.stat))) issue('此属性不能直接调整', graph.id, node.id);
+        if (node.type === 'action:passiveModifier' && !['atk', 'def', 'eva', 'rec', 'move'].includes(String(node.config.stat))) issue('此属性不支持常驻修正', graph.id, node.id);
+      } catch (error) { issue(error instanceof Error ? error.message : '节点配置错误', graph.id, node.id, undefined, inactive); }
+    }
+    if (['function', 'procedure'].includes(graph.kind) && graph.outputs.length) {
+      const returns = (start: string | undefined, visited = new Set<string>()): boolean => {
+        if (!start || visited.has(start)) return false; visited.add(start);
+        const node = nodes.get(start); if (!node) return false;
+        if (node.type === 'return') return true;
+        if (node.type === 'if' && returns(outgoing(start, 'then'), new Set(visited)) && returns(outgoing(start, 'else'), new Set(visited))) return true;
+        return returns(outgoing(start, 'next'), visited);
+      };
+      if (!returns(entries[0]?.id)) issue('子图的每条完成路径都必须返回要求的输出', graph.id);
+    }
+  }
+  const checkedCalls = new Set<string>();
+  function calls(graphId: string, stack: string[]) {
+    if (stack.includes(graphId)) { issue('子图调用形成递归', graphId); return; }
+    if (checkedCalls.has(graphId)) return;
+    const graph = document.graphs.find(g => g.id === graphId);
+    for (const node of graph?.nodes ?? []) if (node.type === 'call' || node.type === 'collection' && node.config.functionId) calls(String(node.config.graphId ?? node.config.functionId), [...stack, graphId]);
+    checkedCalls.add(graphId);
+  }
+  document.graphs.forEach(g => calls(g.id, []));
+  if (!compilation.diagnostics.some(d => d.severity === 'error')) {
+    for (const graph of document.graphs.filter(g => g.kind === 'event' || g.kind === 'passive')) {
+      try {
+        const legacy = lowerLegacyGraph(graph);
+        if (!legacy) continue;
+        validateEffectProgram({ ...definition, scripts: legacy.scripts, passiveEffect: legacy.passive });
+        if (graph.kind === 'event') compilation.scripts.splice(compilation.scripts.findIndex(s => s.event === graph.hook), 1, ...legacy.scripts);
+        else compilation.passiveEffect = legacy.passive;
+      } catch (error) { issue(error instanceof Error ? error.message : '旧作转换失败', graph.id, error instanceof EffectLocationError ? error.location.nodeId ?? error.location.blockId : undefined); }
+    }
+  }
+  return compilation;
+}
+
+export function validValue(value: Value, type: TypeDescriptor, document: EffectGraphDocument, depth = 0): boolean {
+  if (depth > 16) return false;
+  if (type.kind === 'optional') return value === null || validValue(value, type.item, document, depth + 1);
+  if (type.kind === 'list') return Array.isArray(value) && value.length <= 256 && value.every(v => validValue(v, type.item, document, depth + 1));
+  if (type.kind === 'record') {
+    if (!value || typeof value !== 'object' || !('$record' in value) || value.$record !== type.id) return false;
+    if (!value.fields || typeof value.fields !== 'object' || Array.isArray(value.fields)) return false;
+    const record = document.records.find(r => r.id === type.id);
+    return !!record && Object.keys(value.fields).length === record.fields.length && record.fields.every(f => Object.hasOwn(value.fields, f.id) && validValue(value.fields[f.id], f.type, document, depth + 1));
+  }
+  if (type.kind === 'enum') return typeof value === 'string' && type.values.includes(value);
+  if (type.kind === 'any') {
+    if (value === null || typeof value === 'boolean') return true;
+    if (typeof value === 'string') return value.length <= 10000;
+    if (typeof value === 'number') return Number.isFinite(value);
+    if (Array.isArray(value)) return value.length <= 256 && value.every(v => validValue(v, t.any, document, depth + 1));
+    if (!value || typeof value !== 'object') return false;
+    if ('$record' in value) return validValue(value, { kind: 'record', id: value.$record }, document, depth + 1);
+    if ('$ref' in value) return typeof value.id === 'string' && identifier.safeParse(value.id).success && ['unit', 'player', 'npc', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle'].includes(value.$ref);
+    return 'infinity' in value && (value.infinity === 1 || value.infinity === -1) && Object.keys(value).length === 1;
+  }
+  if (!validValue(value, t.any, document, depth + 1)) return false;
+  return assignable(valueType(value), type);
+}
+function transient(type: TypeDescriptor, document: EffectGraphDocument, seen = new Set<string>()): boolean {
+  if (type.kind === 'object') return type.object === 'event' || type.object === 'battle';
+  if (type.kind === 'list' || type.kind === 'optional') return transient(type.item, document, seen);
+  if (type.kind === 'record' && !seen.has(type.id)) { seen.add(type.id); return document.records.find(r => r.id === type.id)?.fields.some(f => transient(f.type, document, seen)) ?? false; }
+  return false;
+}
+export function requireCompiledGraph(document: EffectGraphDocument, definition: Definition) {
+  const result = compileEffectGraph(document, definition), error = result.diagnostics.find(d => d.severity === 'error');
+  if (error) throw new EffectLocationError(error.message, { definitionId: definition.id, graphId: error.graphId, nodeId: error.nodeId, blockId: error.nodeId, portId: error.portId });
+  return result;
+}

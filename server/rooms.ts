@@ -1,8 +1,8 @@
 import { randomBytes, createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { APP_VERSION, BUILD_ID, PROTOCOL_VERSION, RULE_VERSION, type Catalog, type ClientMessage, type ContentPack, type Definition, type GameState, type LobbySeat, type RoomView, type ServerMessage } from '../src/shared/types';
-import { canonical, mergePack, stripLegacyEffects, unavailableCardIds, validatePack, validateReferences } from '../src/shared/content';
+import { APP_VERSION, BUILD_ID, CONTENT_VERSION, PROTOCOL_VERSION, RULE_VERSION, type Catalog, type ClientMessage, type ContentPack, type Definition, type GameState, type LobbySeat, type RoomView, type ServerMessage } from '../src/shared/types';
+import { canonical, mergePack, stripLegacyEffects, unavailableCardIds, upgradePackGraphs, validatePack, validateReferences } from '../src/shared/content';
 import { defaultDeck, definitions, samplePack, toCatalog } from '../src/shared/sample';
 import { advance, applyCommand, cpuCommand, createGame, getPlayerView, validateDeck } from '../src/engine/game';
 import { normalizeSavedResources, reconcileMaxHp, removeDisabled, stat } from '../src/engine/helpers';
@@ -29,6 +29,7 @@ const legacySeedHashes = new Set([
   '1892f7cab1cfeb907a0f1268edd8752d0a40c214953cd56f90a36ae1ded8ae1f',
 ]);
 export class RoomManager {
+  migrationIssues: { id: string; message: string }[] = [];
   sessions = new Map<string, Session>(); rooms = new Map<string, Room>(); connections = new Map<string, Connection>();
   hostKey: string; library: Catalog; private hashes = new WeakMap<Definition, string>();
   constructor(public directory: string) {
@@ -104,7 +105,15 @@ export class RoomManager {
           validateReferences(restored, unavailableCardIds(restored));
           this.library = restored;
         }
-      } catch (error) { console.error('内容库读取失败，原文件保留：', error); }
+      } catch (error) { this.migrationIssues.push({ id: 'library', message: `内容库读取失败，原文件保留在 ${libraryPath}：${String(error)}` }); console.error('内容库读取失败，原文件保留：', error); }
+    }
+    // Upgrade authoring content only. Frozen catalogs in saved matches retain their old interpreter path.
+    for (const definition of definitions(this.library)) {
+      try {
+        const upgraded = upgradePackGraphs({ format: 'orange-forge', version: CONTENT_VERSION, name: definition.name, definitions: [definition] }).definitions[0];
+        const group = definition.kind === 'card' ? this.library.cards : definition.kind === 'character' ? this.library.characters : definition.kind === 'map' ? this.library.maps : this.library.reserves ??= {};
+        (group as Record<string, Definition>)[definition.id] = upgraded;
+      } catch (error) { this.migrationIssues.push({ id: definition.id, message: error instanceof Error ? error.message : '转换失败，原作品已保留' }); }
     }
   }
   hash(d: Definition) { let hash = this.hashes.get(d); if (!hash) { hash = createHash('sha256').update(canonical(d)).digest('hex'); this.hashes.set(d, hash); } return hash; }
@@ -114,14 +123,15 @@ export class RoomManager {
     renameSync(`${path}.tmp`, path);
   }
   saveLibrary(pack: ContentPack) {
-    this.persistLibrary(mergePack(this.library, validatePack(pack), true));
+    this.persistLibrary(mergePack(this.library, validatePack(upgradePackGraphs(validatePack(pack))), true));
+    this.migrationIssues = this.migrationIssues.filter(issue => !pack.definitions.some(d => d.id === issue.id));
   }
   deleteLibrary(ids: string[]) {
     const selected = new Set(ids);
     const previous = definitions(this.library);
     const remaining = previous.filter(definition => !selected.has(definition.id));
     if (previous.length - remaining.length !== selected.size) throw new Error('部分作品已不存在，请刷新列表后重试');
-    const next = toCatalog({ format: 'orange-forge', version: 1, name: '我的工坊', definitions: remaining });
+    const next = toCatalog({ format: 'orange-forge', version: CONTENT_VERSION, name: '我的工坊', definitions: remaining });
     validateReferences(next, unavailableCardIds(this.library));
     if (!Object.keys(next.maps).length || !Object.values(next.characters).some(character => character.role === 'player') || defaultDeck(next).length !== 10) {
       throw new Error('工坊需至少保留一张地图、一个玩家角色，以及能组成 10 张牌的普通卡片');
@@ -130,7 +140,8 @@ export class RoomManager {
   }
   private persistLibrary(next: Catalog) {
     const path = join(this.directory, 'library.json');
-    writeFileSync(`${path}.tmp`, JSON.stringify({ format: 'orange-forge', version: 1, name: '我的工坊', complete: true, definitions: definitions(next) }));
+    if (existsSync(path) && !existsSync(`${path}.pre-nodes.bak`) && definitions(next).some(d => d.effectGraph)) copyFileSync(path, `${path}.pre-nodes.bak`);
+    writeFileSync(`${path}.tmp`, JSON.stringify({ format: 'orange-forge', version: CONTENT_VERSION, name: '我的工坊', complete: true, definitions: definitions(next) }));
     renameSync(`${path}.tmp`, path);
     this.library = next;
   }

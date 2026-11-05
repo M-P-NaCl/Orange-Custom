@@ -1,0 +1,106 @@
+import type { EffectContext, GameState, Value, Stat, CardInstance, Player } from '../shared/types';
+import { EVENT_FIELD_DEFAULTS } from '../shared/types';
+import { isReference, type ObjectKind, type ObjectReference } from '../shared/graph/types';
+import { objectProperties } from '../shared/graph/registry';
+import { stat } from './helpers';
+import { findReserve } from './reserves';
+
+export const ref = ($ref: ObjectKind, id: string): ObjectReference => ({ $ref, id });
+export function findCard(s: GameState, id: string): { card: CardInstance; owner?: Player; location: string; panel?: string } | undefined {
+  for (const owner of s.players) { const card = owner.hand.find(c => c.uid === id); if (card) return { card, owner, location: 'hand' }; }
+  for (const location of ['deck', 'discard'] as const) { const card = s[location].find(c => c.uid === id); if (card) return { card, location }; }
+  for (const location of ['trap', 'banner'] as const) { const placed = s[location === 'trap' ? 'traps' : 'banners'].find(c => c.card.uid === id); if (placed) return { card: placed.card, location, panel: placed.panel }; }
+}
+export function resolveObject(s: GameState, kind: ObjectKind, id: string, ctx: EffectContext): unknown {
+  switch (kind) {
+    case 'unit': return s.players.find(p => p.id === id) ?? s.npcs.find(p => p.id === id);
+    case 'player': return s.players.find(p => p.id === id);
+    case 'npc': return s.npcs.find(p => p.id === id);
+    case 'character': return s.catalog.characters[id];
+    case 'card': return findCard(s, id);
+    case 'cardDefinition': return s.catalog.cards[id];
+    case 'panel': return s.catalog.maps[s.mapId].panels.find(p => p.id === id);
+    case 'map': return s.catalog.maps[id];
+    case 'reserve': return s.reserves?.find(r => r.id === id);
+    case 'reserveDefinition': return findReserve(s.catalog, id);
+    case 'game': return id === s.id ? s : undefined;
+    case 'event': return id === '__event' ? ctx : undefined;
+    case 'battle': return id === '__battle' ? s.battle : undefined;
+  }
+}
+export function lookupObject(s: GameState, kind: ObjectKind, id: string, ctx: EffectContext): ObjectReference | null {
+  return resolveObject(s, kind, id, ctx) ? ref(kind, id) : null;
+}
+export function objectId(value: Value): string {
+  if (!isReference(value)) throw new Error('需要游戏对象引用');
+  return value.id;
+}
+export function objectProperty(s: GameState, value: Value, key: string, ctx: EffectContext, passive: boolean): Value {
+  if (!isReference(value)) throw new Error('读取属性需要有效对象');
+  const kind = value.$ref, id = value.id;
+  if (!objectProperties[kind].some(p => p.id === key)) throw new Error(`对象没有属性 ${key}`);
+  const object = resolveObject(s, kind, id, ctx) as Record<string, unknown> | undefined;
+  if (!object) throw new Error('对象已失效，请先判断存在');
+  const reference = (type: ObjectKind, target: unknown) => typeof target === 'string' ? lookupObject(s, type, target, ctx) : null;
+  if (['unit', 'player', 'npc'].includes(kind)) {
+    if (['hp', 'maxHp', 'stars', 'atk', 'def', 'eva', 'rec', 'move'].includes(key)) return stat(s, id, key as Stat, !passive);
+    if (key.startsWith('base_')) return (s.catalog.characters[String(object.characterId)] as unknown as Record<string, Value>)[key.slice(5)];
+    if (key === 'name') return String(object.name ?? s.catalog.characters[String(object.characterId)]?.name ?? id);
+    if (key === 'character') return ref('character', String(object.characterId));
+    if (key === 'reserves') return (s.reserves ?? []).filter(r => r.owner === id).map(r => ref('reserve', r.id));
+    if (key === 'hand') return (object.hand as CardInstance[]).map(c => ref('card', c.uid));
+    if (key === 'position' || key === 'home') return reference('panel', object[key]);
+  }
+  if (kind === 'character' && key === 'hyper') return reference('cardDefinition', object.hyperId);
+  if (kind === 'card') {
+    const found = findCard(s, id)!;
+    if (key === 'id') return id;
+    if (key === 'definition') return reference('cardDefinition', found.card.definitionId);
+    if (key === 'owner') return found.owner ? ref('player', found.owner.id) : null;
+    if (key === 'location') return found.location;
+    if (key === 'panel') return reference('panel', found.panel);
+    return !!found.card[key as 'blank' | 'generated'];
+  }
+  if (kind === 'cardDefinition' && key === 'inlineReserves') return ((object.inlineReserves ?? []) as { id: string }[]).map(r => ref('reserveDefinition', r.id));
+  if (kind === 'panel') {
+    if (key === 'type') {
+      if (s.players.some(p => p.home === id)) return 'home';
+      const type = s.chapterOverrides[id] ?? s.panelOverrides[id] ?? String(object.type);
+      return type === 'encounter' && s.bossActive ? 'boss' : type;
+    }
+    if (key === 'baseType') return String(object.type);
+    if (key === 'label') return String(object.label ?? id);
+    if (key === 'multiplier') return Number(object.multiplier ?? 1);
+    if (key === 'exits') return (object.exits as string[]).map(i => ref('panel', i));
+    if (key === 'players' || key === 'owners') return s.players.filter(p => p[key === 'players' ? 'position' : 'home'] === id).map(p => ref('player', p.id));
+  }
+  if (kind === 'map') {
+    if (key === 'panels') return (object.panels as { id: string }[]).map(p => ref('panel', p.id));
+    if (key === 'wilds') return (object.wildIds as string[]).map(i => ref('character', i));
+    if (key === 'boss') return reference('character', object.bossId);
+  }
+  if (kind === 'reserve') {
+    if (key === 'owner') return reference('unit', object.owner);
+    if (key === 'definition') return reference('reserveDefinition', object.definitionId);
+    if (key === 'permanent') return object.remaining === 'permanent';
+    if (key === 'remaining') return object.remaining === 'permanent' ? { infinity: 1 } : Number(object.remaining);
+  }
+  if (kind === 'game') {
+    if (key === 'currentPlayer') return ref('player', s.players[s.turn].id);
+    if (key === 'players') return s.players.map(p => ref('player', p.id));
+    if (key === 'npcs') return s.npcs.map(p => ref('npc', p.id));
+    if (key === 'map') return ref('map', s.mapId);
+    if (key === 'battle') return s.battle ? ref('battle', '__battle') : null;
+    if (key === 'fieldEvents') return s.activeFieldEvents;
+  }
+  if (kind === 'event') {
+    if (key === 'amount') return ctx.amount;
+    if (key === 'panel') return reference('panel', ctx.panel);
+    const eventKey = key as keyof typeof EVENT_FIELD_DEFAULTS;
+    const raw = ctx.event?.[eventKey] ?? (key === 'eventActor' ? ctx.eventPlayer : key === 'eventTarget' ? ctx.target : EVENT_FIELD_DEFAULTS[eventKey]);
+    if (key === 'eventMethod' || typeof raw !== 'string') return raw ?? null;
+    return reference(key === 'eventCard' ? 'cardDefinition' : key === 'eventCardUid' ? 'card' : key === 'eventFromPanel' ? 'panel' : 'unit', raw);
+  }
+  if (kind === 'battle' && ['attacker', 'defender', 'currentAttacker'].includes(key)) return reference('unit', object[key]);
+  return (object[key] ?? null) as Value;
+}

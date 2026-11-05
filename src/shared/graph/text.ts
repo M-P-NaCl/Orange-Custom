@@ -1,0 +1,44 @@
+import type { EffectGraphDocument, EffectGraph, GraphNode } from './types';
+import { nodeDefinition } from './registry';
+import { reserveLinkMarkup } from '../reserveLinks';
+import { displayValue } from '../effectValues';
+
+export function graphEffectText(document: EffectGraphDocument, graphId: string): string {
+  const graph = document.graphs.find(g => g.id === graphId); if (!graph) return '节点文档缺失。';
+  const nodes = new Map(graph.nodes.map(n => [n.id, n]));
+  const next = (id: string, port = 'next') => graph.edges.find(e => e.kind === 'exec' && e.source === id && e.sourcePort === port)?.target;
+  function value(node: GraphNode, port: string, depth = 0): string {
+    if (depth > 12) return '…';
+    const edge = graph!.edges.find(e => e.kind === 'data' && e.target === node.id && e.targetPort === port);
+    if (edge) {
+      const source = nodes.get(edge.source); if (!source) return '缺失输入';
+      const spec = nodeDefinition(source, graph!, document);
+      if (source.type === 'literal') return displayValue(source.values.value ?? 0);
+      if (source.type === 'property') return `${value(source, 'object', depth + 1)}的${spec.label.split(' · ')[1]}`;
+      if (source.type === 'binary') return `（${value(source, 'left', depth + 1)} ${String(source.config.operator)} ${value(source, 'right', depth + 1)}）`;
+      return source.label ?? (source.type === 'entry' ? spec.outputs.find(p => p.id === edge.sourcePort)?.label ?? '事件参数' : spec.label);
+    }
+    const input = nodeDefinition(node, graph!, document).inputs.find(p => p.id === port);
+    const constant = Object.hasOwn(node.values, port) ? node.values[port] : input?.default;
+    if (constant && typeof constant === 'object' && '$ref' in constant && constant.$ref === 'reserveDefinition') return reserveLinkMarkup(constant.id, constant.id);
+    return constant === undefined ? '未连接' : displayValue(constant);
+  }
+  const lines: string[] = [], visited = new Set<string>();
+  function walk(start: string | undefined, depth: number) {
+    let cursor = start;
+    while (cursor && lines.length < 300) {
+      if (visited.has(cursor)) { lines.push('流程连接错误'); return; } visited.add(cursor);
+      const node = nodes.get(cursor); if (!node) return;
+      const spec = nodeDefinition(node, graph!, document), prefix = '　'.repeat(depth);
+      const inputs = spec.inputs.filter(p => p.type.kind !== 'exec').map(p => `${p.label}：${value(node, p.id)}`).join('；');
+      if (node.type !== 'entry') lines.push(`${prefix}${node.label ?? spec.label}${inputs ? `（${inputs}）` : ''}`);
+      for (const port of spec.outputs.filter(p => p.type.kind === 'exec' && p.id !== 'next')) {
+        if (!next(node.id, port.id)) continue;
+        lines.push(`${prefix} ${port.label}：`); walk(next(node.id, port.id), depth + 1);
+      }
+      cursor = next(node.id);
+    }
+  }
+  walk(graph.nodes.find(n => n.type === 'entry')?.id, 0);
+  return lines.join('\n') || '无操作。';
+}

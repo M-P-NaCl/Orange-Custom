@@ -6,6 +6,9 @@ import { findReserve } from '../engine/reserves';
 import { walkEffectNodes } from './effectNodes';
 import { blockIdAtPath, EffectLocationError, type EffectPath, valueAtPath } from './effectErrors';
 import { passiveStats, validateEffectRoots } from './effectRoots';
+import { graphDocumentSchema, requireCompiledGraph } from './graph/compiler';
+import { migrateLegacyEffects } from './graph/migration';
+import type { EffectGraphDocument } from './graph/types';
 
 export const MAX_PACK_BYTES = 8 * 1024 * 1024;
 export const MAX_JSON_BYTES = 16 * 1024 * 1024;
@@ -22,6 +25,9 @@ const safeVariable = z.string().min(1).max(80).refine(v => !['__proto__', 'proto
 const infinite = z.object({ infinity: z.union([z.literal(1), z.literal(-1)]) }).strict();
 const combatAttribute = z.union([number, infinite]);
 const value: z.ZodType<Value> = z.lazy(() => z.union([
+  z.null(),
+  z.object({ $ref: z.enum(['unit', 'player', 'npc', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle']), id: z.string().max(100) }),
+  z.object({ $record: z.string().max(100), fields: z.record(value) }),
   number, z.string().max(300), z.boolean(),
   infinite,
   z.array(value).max(256),
@@ -43,6 +49,7 @@ const expression: z.ZodType<Expr> = z.lazy(() => z.discriminatedUnion('op', [
 ]));
 const statements: z.ZodType<Statement[]> = z.lazy(() => z.array(statement).max(2048));
 const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', [
+  z.object({ op: z.literal('graph'), graphId: z.string().min(1).max(100), id: nodeId }),
   z.object({ op: z.literal('passiveModifier'), stat: z.enum(passiveStats), amount: expression, target: z.union([expression, z.literal('all')]).optional(), id: nodeId }),
   z.object({ op: z.literal('grantReserve'), target: expression, reserveId: id, duration: expression, layers: expression, id: nodeId }),
   z.object({ op: z.literal('endReserve'), target: expression, reserveId: id, id: nodeId }),
@@ -89,7 +96,7 @@ const passiveTarget = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('seat'), seat: z.number().int().min(1).max(8) }),
 ]).optional();
 const passiveEffect = z.object({ target: passiveTarget, body: statements, id: nodeId }).optional();
-const base = { id, name, passive, passiveTarget, passiveEffect, description: z.string().max(2000), author: z.string().max(80), revision: z.number().int().min(1).max(1_000_000), image, scripts: z.array(z.object({ event: z.enum(hookNames), body: statements, turnScope: z.enum(['all', 'others', 'self']).optional(), id: nodeId })).max(32), workspace: z.record(z.unknown()).optional() };
+const base = { id, name, passive, passiveTarget, passiveEffect, description: z.string().max(2000), author: z.string().max(80), revision: z.number().int().min(1).max(1_000_000), image, scripts: z.array(z.object({ event: z.enum(hookNames), body: statements, turnScope: z.enum(['all', 'others', 'self']).optional(), id: nodeId })).max(32).default([]), workspace: z.record(z.unknown()).optional(), effectGraph: graphDocumentSchema.optional() };
 export const hasValidEffectScripts = (scripts: unknown) => base.scripts.safeParse(scripts).success;
 const reserveSchema = z.object({ ...base, kind: z.literal('reserve'), stacking: z.enum(['cross', 'stack']), unit: durationUnit });
 const cardSchema = z.object({ ...base, kind: z.literal('card'), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), inlineReserves: z.array(reserveSchema).max(16).optional() });
@@ -99,7 +106,7 @@ const definitionSchema = z.discriminatedUnion('kind', [
   z.object({ ...base, kind: z.literal('character'), role: z.enum(['player', 'wild', 'boss']), hp: number.min(1), atk: combatAttribute, def: combatAttribute, eva: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0) }),
   z.object({ ...base, kind: z.literal('map'), panels: z.array(z.object({ id, x: z.number().finite().min(0).max(2000), y: z.number().finite().min(0).max(1600), type: z.enum(panelTypes), exits: z.array(id).min(1).max(8), label: z.string().max(40).optional(), warpGroup: z.number().int().min(0).max(3).optional(), multiplier: z.number().int().min(1).max(2).optional() })).min(4).max(256), spawns: z.record(z.array(id).min(4).max(8)), wildIds: z.array(id).min(1).max(16), bossId: id, events: z.array(z.enum(fieldEvents)).max(18), mineCardId: id.optional(), sporeCardIds: z.array(id).max(32).optional() }),
 ]);
-const packSchema = z.object({ format: z.literal('orange-forge'), version: z.literal(CONTENT_VERSION), name, definitions: z.array(definitionSchema).min(1).max(512) });
+const packSchema = z.object({ format: z.literal('orange-forge'), version: z.union([z.literal(1), z.literal(CONTENT_VERSION)]), name, definitions: z.array(definitionSchema).min(1).max(512) });
 const storedCardSchema = cardSchema.extend({
   scripts: z.unknown(),
   inlineReserves: z.array(reserveSchema.extend({ scripts: z.unknown() })).max(16).optional(),
@@ -147,7 +154,15 @@ export function validatePack(input: unknown, allowStoredCardScripts = false): Co
   if (new TextEncoder().encode(json).length > MAX_JSON_BYTES) throw new Error('内容包展开后不能超过 16 MiB');
   checkDepth(input);
   const packInput = input as { definitions?: unknown[] } | undefined;
-  const cleaned = Array.isArray(packInput?.definitions) ? { ...packInput, definitions: packInput.definitions.map(stripLegacyEffects) } : input;
+  const prepare = (raw: unknown): unknown => {
+    if (!raw || typeof raw !== 'object') return raw;
+    const item = raw as Definition;
+    if (!item.effectGraph) return raw;
+    const compiled = requireCompiledGraph(item.effectGraph, item);
+    return { ...item, scripts: compiled.scripts, passiveEffect: compiled.passiveEffect, passive: undefined, passiveTarget: undefined, workspace: undefined,
+      ...(item.kind === 'card' ? { inlineReserves: item.inlineReserves?.map(prepare) } : {}) };
+  };
+  const cleaned = Array.isArray(packInput?.definitions) ? { ...packInput, definitions: packInput.definitions.map(prepare) } : input;
   const result = (allowStoredCardScripts ? storedPackSchema : packSchema).safeParse(cleaned);
   if (!result.success) {
     const issues = result.error.issues.slice(0, 3);
@@ -164,6 +179,7 @@ export function validatePack(input: unknown, allowStoredCardScripts = false): Co
     throw new Error(message);
   }
   const pack = result.data as ContentPack;
+  pack.version = CONTENT_VERSION;
   const ids = pack.definitions.flatMap(d => [d.id, ...(d.kind === 'card' ? (d.inlineReserves ?? []).map(reserve => reserve.id) : [])]);
   if (new Set(ids).size !== ids.length) throw new Error('内容 ID 不能重复');
   for (const definition of pack.definitions) {
@@ -213,6 +229,20 @@ function validateScriptReferences(catalog: Catalog, definition: Definition) {
     if (node.op === 'giveCard' && !catalog.cards[node.cardId]) fail(`${owner.name} 引用了不存在的卡片 ${node.cardId}`);
   });
   for (const owner of [definition, ...(definition.kind === 'card' ? definition.inlineReserves ?? [] : [])]) {
+    if (owner.effectGraph) for (const graph of owner.effectGraph.graphs) for (const node of graph.nodes) {
+      const fail = (message: string) => { throw new EffectLocationError(message, { definitionId: owner.id, graphId: graph.id, nodeId: node.id, blockId: node.id }); };
+      const refs: { kind: string; id: string }[] = [];
+      const walk = (value: unknown) => { if (!value || typeof value !== 'object') return; const v = value as Record<string, unknown>; if (typeof v.$ref === 'string' && typeof v.id === 'string') refs.push({ kind: v.$ref, id: v.id }); for (const child of Object.values(v)) walk(child); };
+      walk(node.values);
+      if (node.config.reserveId) refs.push({ kind: 'reserveDefinition', id: String(node.config.reserveId) });
+      if (node.config.cardId) refs.push({ kind: 'cardDefinition', id: String(node.config.cardId) });
+      for (const ref of refs) {
+        if (ref.kind === 'reserveDefinition' && !findReserve(catalog, ref.id)) fail(`储备定义不存在：${ref.id}`);
+        if (ref.kind === 'cardDefinition' && !catalog.cards[ref.id]) fail(`卡片定义不存在：${ref.id}`);
+        if (ref.kind === 'character' && !catalog.characters[ref.id]) fail(`角色定义不存在：${ref.id}`);
+        if (ref.kind === 'map' && !catalog.maps[ref.id]) fail(`地图不存在：${ref.id}`);
+      }
+    }
     owner.scripts.forEach((script, index) => visit(script.body, owner, ['scripts', index, 'body']));
     if (owner.passiveEffect) visit(owner.passiveEffect.body, owner, ['passiveEffect', 'body']);
   }
@@ -230,12 +260,21 @@ export function mergePack(catalog: Catalog, pack: ContentPack, allowStoredCardSc
   validateReferences(merged, allowStoredCardScripts ? unavailableCardIds(merged) : []); return merged;
 }
 export function encodePack(pack: ContentPack): Uint8Array {
-  const validated = validatePack(pack);
+  const validated = validatePack(upgradePackGraphs(pack));
   return zipSync({ 'content.json': strToU8(JSON.stringify(validated)) }, { level: 9 });
+}
+export function upgradePackGraphs(pack: ContentPack): ContentPack {
+  const upgrade = (definition: Definition): Definition => {
+    const graph: EffectGraphDocument = migrateLegacyEffects(definition).document;
+    const compiled = requireCompiledGraph(graph, definition);
+    return { ...definition, effectGraph: graph, scripts: compiled.scripts, passiveEffect: compiled.passiveEffect, passive: undefined, passiveTarget: undefined, workspace: undefined,
+      ...(definition.kind === 'card' ? { inlineReserves: definition.inlineReserves?.map(upgrade) } : {}) } as Definition;
+  };
+  return { ...pack, version: CONTENT_VERSION, definitions: pack.definitions.map(upgrade) };
 }
 export function decodePack(bytes: Uint8Array): ContentPack {
   if (bytes.length > MAX_PACK_BYTES) throw new Error('压缩内容包不能超过 8 MiB');
-  if (bytes[0] === 123) return validatePack(JSON.parse(strFromU8(bytes)));
+  if (bytes[0] === 123) return validatePack(upgradePackGraphs(validatePack(JSON.parse(strFromU8(bytes)))));
   let expanded = 0;
   const files = unzipSync(bytes, { filter: file => {
     expanded += file.originalSize;
@@ -243,7 +282,7 @@ export function decodePack(bytes: Uint8Array): ContentPack {
     return file.name === 'content.json';
   } });
   if (!files['content.json']) throw new Error('内容包缺少 content.json');
-  return validatePack(JSON.parse(strFromU8(files['content.json'])));
+  return validatePack(upgradePackGraphs(validatePack(JSON.parse(strFromU8(files['content.json'])))));
 }
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;

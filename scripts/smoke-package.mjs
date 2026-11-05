@@ -17,7 +17,6 @@ try{
   assert.equal(child.exitCode, null);
   const page=await fetch('http://127.0.0.1:24766/').then(r=>r.text());assert.match(page,/Orange Custom/);
   const pack=await fetch('http://127.0.0.1:24766/api/library').then(r=>r.json());assert.equal(pack.definitions.length,10);
-  const media=await fetch('http://127.0.0.1:24766/blockly-media/sprites.svg');assert.equal(media.status,200);assert.match(await media.text(),/<svg/);
   const denied=await fetch('http://127.0.0.1:24766/api/library',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});assert.equal(denied.status,403);
   const literal = value => ({ op: 'literal', value });
   const sample = pack.definitions.find(definition => definition.id === 'seed-rest');

@@ -17,12 +17,16 @@ import { HandCard } from '../components/HandCard';
 import { CharacterCard } from '../components/CharacterCard';
 import { effectText } from '../shared/effectText';
 import { EffectEditor, type EditorHandle } from './EffectEditor';
-import { BlockGuide } from './BlockGuide';
+import { GraphGuide } from './GraphGuide';
 import { authoredReserveLinks, reserveLinkMarkup } from '../shared/reserveLinks';
 import { cardActivationLabel, passiveProgram } from '../shared/effectRoots';
 import { walkEffectNodes } from '../shared/effectNodes';
 import { ReferenceBrowser } from './ReferenceBrowser';
 import { EffectLocationError, type EffectLocation } from '../shared/effectErrors';
+import { readGraphDraft, writeGraphDraft, listGraphDrafts } from '../client/graphDrafts';
+import { synchronizeCardLibrary } from '../shared/graph/library';
+import { cloneGraphDocument } from '../shared/graph/editing';
+import { remapGraphReferences } from '../shared/graph/migration';
 
 interface Props { library: ContentPack; initial?: Definition; faultBlockId?: string; savePack: (pack: ContentPack) => Promise<void>; deleteWorks: (ids: string[]) => Promise<void>; notify: (message: string) => void }
 const newId = (kind: string) => `${kind}-${crypto.randomUUID().slice(0, 12)}`;
@@ -40,6 +44,7 @@ function copyDefinitions(items: Definition[]): Definition[] {
   function rewrite(definition: Definition) {
     definition.id = remap(definition.id);
     delete definition.workspace;
+    if (definition.effectGraph) { definition.effectGraph = cloneGraphDocument(definition.effectGraph); remapGraphReferences(definition.effectGraph, ids); }
     definition.description = authoredReserveLinks(definition.description).map(part => typeof part === 'string'
       ? part : reserveLinkMarkup(part.label, remap(part.reserveId))).join('');
     for (const body of [...definition.scripts.map(script => script.body), definition.passiveEffect?.body ?? []]) walkEffectNodes(body, node => {
@@ -80,6 +85,17 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   const [selection, setSelection] = useState<Set<string>>(new Set());
   const [managingBusy, setManagingBusy] = useState(false);
   const [inspection, setInspection] = useState<Inspection>();
+  const [draftStatus, setDraftStatus] = useState('');
+  const [watchedVariable, setWatchedVariable] = useState('');
+  const [savedDrafts, setSavedDrafts] = useState<Definition[]>([]);
+  useEffect(() => { void listGraphDrafts().then(setSavedDrafts).catch(() => {}); }, []);
+  const editRequest = useRef(0);
+  useEffect(() => {
+    if (!draft || !dirty) return;
+    setDraftStatus('草稿保存中…');
+    const timer = setTimeout(() => { void writeGraphDraft(draft).then(() => { setDraftStatus('草稿已自动保存'); setSavedDrafts(previous => [draft, ...previous.filter(d => d.id !== draft.id)]); }).catch(error => setDraftStatus(`草稿保存失败：${String(error)}`)); }, 500);
+    return () => clearTimeout(timer);
+  }, [draft, dirty]);
   const pressWork = useInspectPress<HTMLButtonElement>();
   const editor = useRef<EditorHandle>(null); const importRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (initial) { setDraft({ ...structuredClone(initial), id: initial.id || newId(initial.kind), revision: initial.id ? initial.revision : 1 }); setInlineId(''); setDirty(!initial.id); setTab(faultBlockId?'effects':'properties'); } }, [initial,faultBlockId]);
@@ -90,8 +106,12 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   const activeDefinition = inline ?? draft;
   const testHooks = [...new Set(activeDefinition?.scripts.map(script => script.event))];
   const selectedTestHook = testSession?.activation.hook;
-  function edit(item: Definition) { setDraft(structuredClone(item)); setInlineId(''); setDirty(false); setTab('properties'); setCompileError(''); setSaveLocation(undefined); setTrace(undefined); setTestOpen(false); }
-  function update(patch: Partial<Definition>) { setDraft(d => d ? { ...d, ...patch } as Definition : d); setDirty(true); }
+  function edit(item: Definition) {
+    const request = ++editRequest.current;
+    setDraft(structuredClone(item)); setInlineId(''); setDirty(false); setTab('properties'); setCompileError(''); setSaveLocation(undefined); setTrace(undefined); setTestOpen(false); setDraftStatus('');
+    void readGraphDraft(item.id).then(saved => { if (request === editRequest.current && saved && saved.revision >= item.revision) { setDraft(saved); setDirty(true); setDraftStatus('已恢复未完成草稿'); notify('已恢复上次未完成的草稿'); } }).catch(() => setDraftStatus('无法读取本机草稿'));
+  }
+  function update(patch: Partial<Definition>) { editRequest.current++; setDraft(d => d ? { ...d, ...patch } as Definition : d); setDirty(true); }
   function create(kind: ContentKind) {
     if (kind === 'reserve') edit(newReserve());
     else {
@@ -114,7 +134,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     selectPage(reserve.id);
   }
   function removeInlineReserve() {
-    if (!inline || !confirm(`移除「${inline.name}」及其积木？`)) return;
+    if (!inline || !confirm(`移除「${inline.name}」及其节点？`)) return;
     update({ inlineReserves: inlineReserves.filter(reserve => reserve.id !== inline.id) });
     selectPage('');
   }
@@ -123,11 +143,14 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     catch { notify(reserveLinkMarkup(reserve.name, reserve.id)); }
   }
   function updateEffectPage(patch: Partial<Definition>) {
+    editRequest.current++;
     setSaveLocation(undefined);
-    if (!inline) { update(patch); return; }
-    setDraft(previous => previous?.kind === 'card'
-      ? { ...previous, inlineReserves: previous.inlineReserves?.map(reserve => reserve.id === inline.id ? { ...reserve, ...patch } as ReserveDefinition : reserve) }
-      : previous);
+    setDraft(previous => {
+      if (!previous) return previous;
+      const next = !inline ? { ...previous, ...patch } as Definition : previous.kind === 'card'
+        ? { ...previous, inlineReserves: previous.inlineReserves?.map(reserve => reserve.id === inline.id ? { ...reserve, ...patch } as ReserveDefinition : reserve) } : previous;
+      return patch.effectGraph ? synchronizeCardLibrary(next, patch.effectGraph) : next;
+    });
     setDirty(true);
   }
   async function save() {
@@ -146,7 +169,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       const existing = library.definitions.find(d => d.id === draft.id);
       const item = { ...draft, revision: existing ? existing.revision + 1 : draft.revision };
       const pack: ContentPack = { format: 'orange-forge', version: CONTENT_VERSION, name: item.name, definitions: [item] };
-      validatePack(pack); mergePack(catalog, pack, true); await savePack(pack); setDraft(item); setDirty(false); notify('作品已保存到本地工坊');
+      const validated = validatePack(pack); mergePack(catalog, validated, true); await savePack(validated); setDraft(validated.definitions[0]); setDirty(false); await writeGraphDraft(undefined, item.id); setSavedDrafts(previous => previous.filter(d => d.id !== item.id)); setDraftStatus('有效版本已保存'); notify('作品已保存到本地工坊');
     } catch (error) {
       if (error instanceof EffectLocationError) {
         const owner = error.location.definitionId;
@@ -242,6 +265,13 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   function runTest(session: NonNullable<typeof testSession>) { const result = executeEffect(session.base, session.activation, session.answers, true); setTrace(result.trace); setTestState(result.state); setCursor(0); editor.current?.highlight(result.trace.error ? result.trace.blockId : result.trace.steps[0]?.blockId); }
   function testAnswer(value: string) { if (!testSession) return; const next = { ...testSession, answers: [...testSession.answers, value] }; setTestSession(next); runTest(next); }
   function step(next: number) { if (!trace) return; const index = Math.max(0, Math.min(trace.steps.length - 1, next)); setCursor(index); editor.current?.highlight(trace.steps[index]?.blockId); }
+  function stepOver() {
+    if (!trace) return;
+    const depth = trace.steps[cursor]?.graph?.callPath.length ?? 0;
+    let next = cursor + 1;
+    while (next < trace.steps.length - 1 && (trace.steps[next]?.graph?.callPath.length ?? depth) > depth) next++;
+    step(next);
+  }
   const filtered = library.definitions.filter(d => (filter === 'all' || d.kind === filter) && `${d.name} ${d.description} ${d.author}`.toLowerCase().includes(query.toLowerCase()));
   const selectedWorks = library.definitions.filter(item => selection.has(item.id));
   const allVisibleSelected = filtered.length > 0 && filtered.every(item => selection.has(item.id));
@@ -269,8 +299,8 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     finally { setManagingBusy(false); }
   }
   if (sandbox) return <GameSandbox draft={sandbox.draft} initial={sandbox.scene} close={() => setSandbox(undefined)} />;
-  if (draft) return <div className="workshop-editor"><div className="editor-header"><div><button className="icon-button" onClick={() => { if (dirty && !confirm('有尚未保存的修改，仍要返回作品库吗？')) return; setDraft(undefined); }} aria-label="返回作品库"><ArrowLeft size={20} /></button><div><h1>{draft.name}<span className="editor-state">{dirty ? '未保存' : '已保存'}</span></h1></div></div><div className="inline-actions"><button className="button secondary" onClick={() => { edit(copyDefinitions([draft])[0]); setDirty(true); }}><Copy size={16} />复制</button><button className="button secondary" onClick={() => test()} disabled={!!compileError}><FlaskConical size={16} />调试积木</button><button className="button secondary" onClick={openSandbox} disabled={!!compileError}>对局沙盒</button><button className="button primary" disabled={saving} onClick={save}><Save size={16} />{saving ? '保存中…' : '保存作品'}</button></div></div>
-    <div className="editor-tabs"><button className={tab === 'properties' ? 'active' : ''} onClick={() => setTab('properties')}>{draft.kind === 'map' ? '棋盘与属性' : '作品属性'}</button><button className={tab === 'effects' ? 'active' : ''} onClick={() => setTab('effects')}>效果积木 <span>{draft.scripts?.length ?? 0}</span></button><span className="subtle">{draft.id} · r{draft.revision}</span><button type="button" className="block-guide-button" onClick={() => setGuideOpen(true)} aria-label="积木指南" title="积木指南"><CircleHelp size={18} /></button></div>{guideOpen && <BlockGuide close={() => setGuideOpen(false)} />}
+  if (draft) return <div className="workshop-editor"><div className="editor-header"><div><button className="icon-button" onClick={() => { if (dirty && !confirm('有尚未保存的修改，仍要返回作品库吗？')) return; setDraft(undefined); }} aria-label="返回作品库"><ArrowLeft size={20} /></button><div><h1>{draft.name}<span className="editor-state">{dirty ? (draftStatus || '未保存') : '已保存'}</span></h1></div></div><div className="inline-actions"><button className="button secondary" onClick={() => { edit(copyDefinitions([draft])[0]); setDirty(true); }}><Copy size={16} />复制</button><button className="button secondary" onClick={() => test()} disabled={!!compileError}><FlaskConical size={16} />调试节点</button><button className="button secondary" onClick={openSandbox} disabled={!!compileError}>对局沙盒</button><button className="button primary" disabled={saving} onClick={save}><Save size={16} />{saving ? '保存中…' : '保存作品'}</button></div></div>
+    <div className="editor-tabs"><button className={tab === 'properties' ? 'active' : ''} onClick={() => setTab('properties')}>{draft.kind === 'map' ? '棋盘与属性' : '作品属性'}</button><button className={tab === 'effects' ? 'active' : ''} onClick={() => setTab('effects')}>效果节点 <span>{draft.scripts?.length ?? 0}</span></button><span className="subtle">{draft.id} · r{draft.revision}</span><button type="button" className="block-guide-button" onClick={() => setGuideOpen(true)} aria-label="节点指南" title="节点指南"><CircleHelp size={18} /></button></div>{guideOpen && <GraphGuide close={() => setGuideOpen(false)} />}
     <div className={(draft.kind === 'card' || draft.kind === 'character') ? 'card-editor-layout' : undefined}><div className="editor-main">{tab === 'properties' ? <div className={`editor-properties ${draft.kind === 'map' ? 'map-properties' : ''}`}><section className="panel property-form"><div className="section-heading"><h2>基本信息</h2></div><label>作品名称<input value={draft.name} maxLength={80} onChange={e => update({ name: e.target.value })} /></label><label>创作者<input value={draft.author} maxLength={80} onChange={e => update({ author: e.target.value })} /></label><label>作者说明<textarea rows={3} value={draft.description} maxLength={2000} onChange={e => update({ description: e.target.value })} /></label>
       {draft.kind === 'card' && <><div className="form-columns"><label>卡片类型<select value={draft.cardType} onChange={e => update({ cardType: e.target.value as 'boost' })}>{Object.keys(CARD_LABELS).map(id => <option key={id} value={id}>{cardTypeLabel({ cardType: id as keyof typeof CARD_LABELS, hyper: draft.hyper })}</option>)}</select></label><NumberField label="使用费用（星星）" value={draft.cost} min={0} max={1000000} onChange={cost => update({ cost })} /><NumberField label="最低使用等级" value={draft.level} min={1} max={5} onChange={level => update({ level })} /><NumberField label="卡组携带上限" value={draft.maxCopies} min={0} max={10} onChange={maxCopies => update({ maxCopies })} /></div><label className="checkbox-label"><input type="checkbox" checked={draft.hyper} onChange={e => update({ hyper: e.target.checked, maxCopies: e.target.checked ? 0 : 3 })} />角色 Hyper 卡（从公共牌堆中的空白 Hyper 卡转换）</label></>}
       {draft.kind === 'reserve' && <div className="form-columns">
@@ -279,12 +309,12 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       </div>}
       {draft.kind === 'character' && <><label>角色用途<select value={draft.role} onChange={e => update({ role: e.target.value as 'player' })}><option value="player">玩家角色</option><option value="wild">野怪</option><option value="boss">Boss</option></select></label><div className="form-columns character-attributes">{(['hp','atk','def','eva','rec','stars'] as const).map(key => key === 'hp' || key === 'stars' ? <NumberField key={key} label={key === 'stars' ? '初始星星' : STAT_LABELS[key]} value={draft[key]} min={key === 'hp' ? 1 : 0} max={1000000} onChange={value => update({ [key]: value })} /> : <CharacterAttributeField key={key} label={STAT_LABELS[key]} value={draft[key]} min={key === 'rec' ? 1 : -1000000} onChange={value => update({ [key]: value })} />)}</div>{draft.role === 'player' && <label>角色 Hyper 卡<select value={draft.hyperId ?? ''} onChange={e => update({ hyperId: e.target.value })}><option value="">请选择专属卡</option>{Object.values(catalog.cards).filter(c => c.hyper).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}</>}
       {draft.kind === 'map' && <><label>遭遇野怪（多选）<select multiple value={draft.wildIds} onChange={e => update({ wildIds: [...e.target.selectedOptions].map(o => o.value) })}>{Object.values(catalog.characters).filter(c => c.role === 'wild').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Boss<select value={draft.bossId} onChange={e => update({ bossId: e.target.value })}>{Object.values(catalog.characters).filter(c => c.role === 'boss').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label><div className="section-heading"><h3>场地事件</h3></div><div className="event-checkboxes">{Object.entries(FIELD_LABELS).map(([id, name]) => <label className="checkbox-label" key={id}><input type="checkbox" checked={draft.events.includes(id as FieldEvent)} onChange={e => update({ events: e.target.checked ? [...draft.events, id as FieldEvent] : draft.events.filter(v => v !== id) })} />{name}</label>)}</div>{draft.events.includes('mineLayer') && <label>布雷使用的陷阱<select value={draft.mineCardId ?? ''} onChange={e => update({ mineCardId: e.target.value })}><option value="">请选择陷阱</option>{Object.values(catalog.cards).filter(c => c.cardType === 'trap').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}</>}
-      {draft.kind === 'map' && draft.events.includes('spores') && <label>孢子拾取卡片 ID（英文逗号分隔）<input value={draft.sporeCardIds?.join(',') ?? ''} onChange={e => update({ sporeCardIds: e.target.value.split(',').map(v => v.trim()).filter(Boolean) })} placeholder="seed-pocket,seed-rest" /></label>}<details className="effect-text-preview"><summary>积木生成的效果文本</summary><pre className="generated-effect">{effectText(draft.scripts, draft.kind === 'card' ? draft.cardType : undefined, passiveProgram(draft))}</pre></details><div className="image-control"><label className="button secondary"><ImagePlus size={16} />导入图片<input hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => void imageFile(e.target.files?.[0])} /></label>{draft.image && <button className="text-button" onClick={() => update({ image: undefined })}>移除图片</button>}<small>可选 · {draft.kind === 'card' || draft.kind === 'character' ? '压缩为正方形 WebP' : '压缩为小尺寸 WebP'}</small></div></section>
+      {draft.kind === 'map' && draft.events.includes('spores') && <label>孢子拾取卡片 ID（英文逗号分隔）<input value={draft.sporeCardIds?.join(',') ?? ''} onChange={e => update({ sporeCardIds: e.target.value.split(',').map(v => v.trim()).filter(Boolean) })} placeholder="seed-pocket,seed-rest" /></label>}<details className="effect-text-preview"><summary>节点生成的效果文本</summary><pre className="generated-effect">{effectText(draft.scripts, draft.kind === 'card' ? draft.cardType : undefined, passiveProgram(draft), draft.effectGraph)}</pre></details><div className="image-control"><label className="button secondary"><ImagePlus size={16} />导入图片<input hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => void imageFile(e.target.files?.[0])} /></label>{draft.image && <button className="text-button" onClick={() => update({ image: undefined })}>移除图片</button>}<small>可选 · {draft.kind === 'card' || draft.kind === 'character' ? '压缩为正方形 WebP' : '压缩为小尺寸 WebP'}</small></div></section>
       {draft.kind === 'map' ? <MapEditor map={draft} onChange={patch => update(patch)} /> : null}
     </div> : null}{(tab === 'effects' || compileError) && <div style={tab === 'effects' ? undefined : { display: 'none' }} className={`effects-layout ${testOpen ? 'with-test' : ''}`}><div className="effects-main">
       {draft.kind === 'card' && <section className="inline-reserve-editor" aria-label="卡内储备效果">
         <div className="inline-actions">
-          <label>积木页面<select value={inline?.id ?? ''} disabled={!!compileError} onChange={event => selectPage(event.target.value)}>
+          <label>节点页面<select value={inline?.id ?? ''} onChange={event => selectPage(event.target.value)}>
             <option value="">卡片效果</option>
             {inlineReserves.map(reserve => <option key={reserve.id} value={reserve.id}>{reserve.name || '未命名储备效果'}</option>)}
           </select></label>
@@ -304,14 +334,14 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
           <div className="inline-actions"><code>{inline.id}</code><button className="button secondary" onClick={() => void copyReserveLink(inline)}>复制卡文链接</button><button className="text-button danger" onClick={removeInlineReserve}>移除储备效果</button></div>
         </>}
       </section>}
-      <div className="effects-tip">从「效果入口」拖入根部积木，再把操作接到下方。可用入口取决于当前作品。</div><ReferenceBrowser catalog={catalog} draft={draft} notify={notify} /><EffectEditor ref={editor} definition={activeDefinition!} onChange={updateEffectPage} saveLocation={saveLocation} errorMessage={compileError} onError={(message, blockId) => { setCompileError(message); setCompileBlockId(blockId); }} /><div className="effects-footer"><span>{activeDefinition!.scripts?.length ?? 0} 个事件 · {JSON.stringify(activeDefinition!.scripts ?? []).length} 字节脚本</span><span>执行预算 10,000 步 · 无任意代码执行</span></div></div>{testOpen && <aside className="test-panel"><div className="section-heading"><h3><FlaskConical size={17} />效果测试台</h3><button className="icon-button" onClick={() => setTestOpen(false)} aria-label="关闭测试台"><X size={16} /></button></div><NumberField label="固定随机种子" value={seed} min={0} max={4294967295} onChange={setSeed} /><label>触发事件<select value={selectedTestHook && testHooks.includes(selectedTestHook) ? selectedTestHook : testHooks[0] ?? ''} onChange={e => test(e.target.value as Hook)}>{testHooks.map(id => <option value={id} key={id}>{id === 'onPlay' ? cardActivationLabel(activeDefinition!.kind === 'card' ? activeDefinition!.cardType : undefined) : HOOK_LABELS[id]}</option>)}</select></label><button className="button secondary wide" disabled={!testHooks.length} onClick={() => test(testSession?.activation.hook)}><Play size={15} />重新运行</button>{trace && <><div className={`test-result ${trace.error ? 'error' : ''}`}><strong>{trace.error ? '效果已隔离' : trace.waiting ? '等待选择' : trace.steps.length ? '效果执行完成' : '当前场景未执行积木'}</strong><span>{trace.operations} / 10,000 步</span>{trace.error && <p>{trace.error}<br />积木：{trace.blockId ?? '未知'}</p>}</div>{testState?.pending?.kind === 'effect' && <div className="test-choices"><p>{testState.pending.label}</p>{testState.pending.options.map(o => <button className="button secondary" key={o.value} onClick={() => testAnswer(o.value)}>{o.label}</button>)}</div>}<div className="trace-controls"><button className="button secondary" disabled={cursor <= 0} onClick={() => step(cursor-1)}>上一步</button><span>{trace.steps.length ? cursor+1 : 0} / {trace.steps.length}</span><button className="button secondary" disabled={cursor >= trace.steps.length-1} onClick={() => step(cursor+1)}><SkipForward size={14} />下一步</button></div><h4>当前积木</h4><code>{trace.steps[cursor]?.op ?? '—'}<br />{trace.steps[cursor]?.blockId ?? ''}</code><h4>变量快照</h4><pre>{JSON.stringify(trace.steps[cursor]?.variables ?? {}, (key, value) => key && isInfinite(value) ? displayValue(value) : value, 2)}</pre><h4>结算后的模拟玩家</h4>{testState?.players.map(p => <div className="test-player" key={p.id}><strong>{p.name}</strong><span>HP {displayValue(p.hp)} · ✦ {displayValue(p.stars)} · 手牌 {p.hand.length}</span></div>)}</>}</aside>}</div>}</div>{draft.kind === 'card' && <aside className="panel live-card-preview" aria-label="对局卡面预览"><h2>对局卡面预览</h2><HandCard card={draft} aria-disabled="true" tabIndex={-1} /></aside>}{draft.kind === 'character' && <aside className="panel live-card-preview" aria-label="角色卡面预览"><h2>角色卡面预览</h2><CharacterCard character={draft} /></aside>}</div>
+      <div className="effects-tip">从对象端口查找属性和操作；执行线决定顺序，数据线提供参数。未完成的连接可以保存为草稿。</div><ReferenceBrowser catalog={catalog} draft={draft} notify={notify} /><EffectEditor catalog={catalog} ref={editor} definition={activeDefinition!} onChange={updateEffectPage} saveLocation={saveLocation} errorMessage={compileError} onError={(message, blockId) => { setCompileError(message); setCompileBlockId(blockId); }} /><div className="effects-footer"><span>{activeDefinition!.scripts?.length ?? 0} 个事件 · {JSON.stringify(activeDefinition!.scripts ?? []).length} 字节脚本</span><span>执行预算 10,000 步 · 无任意代码执行</span></div></div>{testOpen && <aside className="test-panel"><div className="section-heading"><h3><FlaskConical size={17} />效果测试台</h3><button className="icon-button" onClick={() => setTestOpen(false)} aria-label="关闭测试台"><X size={16} /></button></div><NumberField label="固定随机种子" value={seed} min={0} max={4294967295} onChange={setSeed} /><label>触发事件<select value={selectedTestHook && testHooks.includes(selectedTestHook) ? selectedTestHook : testHooks[0] ?? ''} onChange={e => test(e.target.value as Hook)}>{testHooks.map(id => <option value={id} key={id}>{id === 'onPlay' ? cardActivationLabel(activeDefinition!.kind === 'card' ? activeDefinition!.cardType : undefined) : HOOK_LABELS[id]}</option>)}</select></label><button className="button secondary wide" disabled={!testHooks.length} onClick={() => test(testSession?.activation.hook)}><Play size={15} />重新运行</button>{trace && <><div className={`test-result ${trace.error ? 'error' : ''}`}><strong>{trace.error ? '效果已隔离' : trace.waiting ? '等待选择' : trace.steps.length ? '效果执行完成' : '当前场景未执行节点'}</strong><span>{trace.operations} / 10,000 步</span>{trace.error && <p>{trace.error}<br />节点：{trace.blockId ?? '未知'}</p>}</div>{testState?.pending?.kind === 'effect' && <div className="test-choices"><p>{testState.pending.label}</p>{testState.pending.options.map(o => <button className="button secondary" key={o.value} onClick={() => testAnswer(o.value)}>{o.label}</button>)}</div>}<div className="trace-controls"><button className="button secondary" disabled={cursor <= 0} onClick={() => step(cursor-1)}>上一步</button><span>{trace.steps.length ? cursor+1 : 0} / {trace.steps.length}</span><button className="button secondary" disabled={cursor >= trace.steps.length-1} onClick={() => step(cursor+1)}><SkipForward size={14} />下一步</button></div><div className="trace-controls"><button className="button secondary" onClick={() => step(cursor + 1)}>进入子图</button><button className="button secondary" onClick={stepOver}>跳过子图</button></div><label>监视变量<select value={watchedVariable} onChange={e => setWatchedVariable(e.target.value)}><option value="">选择变量</option>{activeDefinition?.effectGraph?.variables.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select></label>{watchedVariable && <pre>{JSON.stringify(trace.steps[cursor]?.variables[watchedVariable] ?? null, null, 2)}</pre>}<h4>当前节点</h4><code>{trace.steps[cursor]?.op ?? '—'}<br />{trace.steps[cursor]?.blockId ?? ''}</code><h4>节点输入 / 输出</h4><pre>{JSON.stringify(trace.steps[cursor]?.graph ?? {}, null, 2)}</pre><h4>变量快照</h4><pre>{JSON.stringify(trace.steps[cursor]?.variables ?? {}, (key, value) => key && isInfinite(value) ? displayValue(value) : value, 2)}</pre><h4>结算后的模拟玩家</h4>{testState?.players.map(p => <div className="test-player" key={p.id}><strong>{p.name}</strong><span>HP {displayValue(p.hp)} · ✦ {displayValue(p.stars)} · 手牌 {p.hand.length}</span></div>)}</>}</aside>}</div>}</div>{tab === 'properties' && draft.kind === 'card' && <aside className="panel live-card-preview" aria-label="对局卡面预览"><h2>对局卡面预览</h2><HandCard card={draft} aria-disabled="true" tabIndex={-1} /></aside>}{tab === 'properties' && draft.kind === 'character' && <aside className="panel live-card-preview" aria-label="角色卡面预览"><h2>角色卡面预览</h2><CharacterCard character={draft} /></aside>}</div>
   </div>;
   return <div className="page-inner workshop-page"><div className="page-heading"><div><h1>内容工坊</h1></div><div className="inline-actions">
     <button className="button secondary" type="button" disabled={managingBusy} aria-pressed={managing} onClick={() => {
       setManaging(!managing);
       setSelection(new Set());
     }}>{managing ? '退出管理' : '管理作品'}</button>
-    <button className="button secondary" onClick={() => importRef.current?.click()}><Upload size={16} />导入内容包</button><button className="button secondary" onClick={() => { try { download(encodePack(library), '我的工坊.ojpack'); } catch (e) { notify((e as Error).message); } }}><Download size={16} />导出工坊</button></div></div><input ref={importRef} type="file" accept=".ojpack,.zip,.json" hidden onChange={e => void importFile(e.target.files?.[0])} /><div className="workshop-create-strip"><button className="button secondary" onClick={() => create('card')}><Plus size={16} />新卡片</button><button className="button secondary" onClick={() => create('character')}><Plus size={16} />新角色</button><button className="button secondary" onClick={() => create('map')}><Plus size={16} />新地图</button><button className="button secondary" onClick={() => create('reserve')}><Plus size={16} />新储备效果</button></div><div className="workshop-filter"><div className="tabs">{(['all','card','character','map','reserve'] as const).map(k => <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>{({ all: '全部作品', ...kindLabels })[k]} <span>{library.definitions.filter(d => k === 'all' || d.kind === k).length}</span></button>)}</div><label className="search-box"><Search size={16} /><input placeholder="搜索作品" value={query} onChange={e => setQuery(e.target.value)} /></label></div>
+    <button className="button secondary" onClick={() => importRef.current?.click()}><Upload size={16} />导入内容包</button><button className="button secondary" onClick={() => { try { download(encodePack(library), '我的工坊.ojpack'); } catch (e) { notify((e as Error).message); } }}><Download size={16} />导出工坊</button></div></div><input ref={importRef} type="file" accept=".ojpack,.zip,.json" hidden onChange={e => void importFile(e.target.files?.[0])} />{library.migrationIssues?.map(issue => <p role="alert" key={issue.id}>作品 {issue.id} 转换失败，原数据已保留：{issue.message}</p>)}<div className="workshop-create-strip"><button className="button secondary" onClick={() => create('card')}><Plus size={16} />新卡片</button><button className="button secondary" onClick={() => create('character')}><Plus size={16} />新角色</button><button className="button secondary" onClick={() => create('map')}><Plus size={16} />新地图</button><button className="button secondary" onClick={() => create('reserve')}><Plus size={16} />新储备效果</button></div>{savedDrafts.length > 0 && <section className="panel draft-list"><h2>未完成草稿</h2>{savedDrafts.map(saved => <div key={saved.id}><button className="button secondary" onClick={() => edit(saved)}>继续草稿 · {saved.name}</button><button className="text-button" onClick={() => { void writeGraphDraft(undefined, saved.id).then(() => setSavedDrafts(previous => previous.filter(d => d.id !== saved.id))); }}>移除草稿</button></div>)}</section>}<div className="workshop-filter"><div className="tabs">{(['all','card','character','map','reserve'] as const).map(k => <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>{({ all: '全部作品', ...kindLabels })[k]} <span>{library.definitions.filter(d => k === 'all' || d.kind === k).length}</span></button>)}</div><label className="search-box"><Search size={16} /><input placeholder="搜索作品" value={query} onChange={e => setQuery(e.target.value)} /></label></div>
     {managing && <section className="inline-actions work-management" aria-label="批量管理">
       <button className="button secondary" disabled={managingBusy || !filtered.length} onClick={() => toggleSelection(filtered.map(item => item.id), !allVisibleSelected)}>{allVisibleSelected ? '取消选择当前结果' : '选择当前结果'}</button>
       <span aria-live="polite">已选 {selectedWorks.length} 项</span>

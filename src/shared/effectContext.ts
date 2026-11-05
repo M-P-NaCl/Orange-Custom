@@ -51,7 +51,7 @@ const eventParameters: Record<Hook, readonly EventParameter[]> = {
     ['eventTarget', '本次被移动的玩家'],
     ['panel', '移动结算后的落点格子'],
     ['eventFromPanel', '本次移动的起点格子'],
-    ['eventMethod', '正常移动或积木移动'],
+    ['eventMethod', '正常移动或节点移动'],
   ],
   onLand: [
     ['eventActor', '结束移动并停在格子上的单位'],
@@ -78,10 +78,10 @@ const eventParameters: Record<Hook, readonly EventParameter[]> = {
     ['eventHp', '倒地后的生命'],
   ],
   onRecover: [
-    ['eventActor', '投掷恢复骰或执行复活积木的单位'],
+    ['eventActor', '投掷恢复骰或执行复活节点的单位'],
     ['eventTarget', '从倒地状态恢复的单位'],
     ['eventHp', '复活后的生命'],
-    ['eventMethod', '恢复掷骰或积木复活'],
+    ['eventMethod', '恢复掷骰或节点复活'],
   ],
   onNorma: [
     ['eventActor', '达成 Norma 并升级的玩家'],
@@ -106,7 +106,7 @@ const eventParameters: Record<Hook, readonly EventParameter[]> = {
     ['amount', '修正前的骰点总和'],
     ['eventRollTotal', '应用修正后的总点数'],
     ['eventDiceCount', '本次投掷的骰子枚数'],
-    ['eventMethod', '移动、战斗、恢复、格子或积木掷骰'],
+    ['eventMethod', '移动、战斗、恢复、格子或节点掷骰'],
   ],
 };
 const eventOptionLabels: Partial<Record<Hook | 'trap' | 'battleCard', Partial<Record<keyof typeof contexts, string>>>> = {

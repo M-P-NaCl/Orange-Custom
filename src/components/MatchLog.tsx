@@ -13,8 +13,8 @@ export function MatchLog({ events, open = true, onInspectFault, onInspectCard }:
       {[...events].reverse().map(event => <div className={`log-entry log-${event.kind}`} key={event.seq}>
         <span>第 {event.chapter} 轮</span>
         <p>{event.text}{event.card && <> <button type="button" className="text-button log-card-link" onClick={() => onInspectCard(event.card!.id)}>{event.card.name}</button></>}</p>
-        {event.blockId && <small>积木 {event.blockId}</small>}
-        {onInspectFault && event.kind === 'error' && event.sourceId && <button className="text-button" onClick={() => onInspectFault(event.sourceId!, event.blockId)}>查看出错积木</button>}
+        {event.blockId && <small>节点 {event.blockId}</small>}
+        {onInspectFault && event.kind === 'error' && event.sourceId && <button className="text-button" onClick={() => onInspectFault(event.sourceId!, event.blockId)}>查看出错节点</button>}
       </div>)}
     </div>
   </details>;

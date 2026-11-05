@@ -4,8 +4,11 @@ import { consumeReserves, endReserves, findReserve, grantReserve } from './reser
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, passiveRecipient } from '../shared/effectRoots';
 import { bounded, cardEvent, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, moveUnit, log, player, reconcileMaxHp, removeDisabled, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
+import { executeGraph, type GraphTraceData } from './graphRuntime';
+import { findCard, objectId } from './graphObjects';
+import { isReference } from '../shared/graph/types';
 
-export interface TraceStep { blockId?: string; op: string; variables: Record<string, Value>; step: number; sourceId: string }
+export interface TraceStep { blockId?: string; op: string; variables: Record<string, Value>; step: number; sourceId: string; graph?: GraphTraceData }
 export interface EffectTrace { steps: TraceStep[]; operations: number; error?: string; blockId?: string; sourceId?: string; waiting?: boolean }
 type ChoiceOption = NonNullable<GameState['pending']>['options'][number];
 class NeedChoice extends Error { constructor(public actor: string, public options: ChoiceOption[], public label: string) { super(label); } }
@@ -18,7 +21,7 @@ function effectChoices(s: GameState, values: Exclude<Value, Value[]>[]) {
   const distinct: { text: string; kind: string; value: Exclude<Value, Value[]> }[] = [];
   for (const value of values) {
     const text = displayValue(value);
-    const kind = isInfinite(value) || typeof value === 'number' ? '数值' : typeof value === 'boolean' ? '布尔' : '文本';
+    const kind = isReference(value) ? value.$ref : isInfinite(value) || typeof value === 'number' ? '数值' : typeof value === 'boolean' ? '布尔' : '文本';
     const group = groups.get(text) ?? new Set<string>();
     if (group.has(kind)) continue;
     group.add(kind);
@@ -34,7 +37,7 @@ function effectChoices(s: GameState, values: Exclude<Value, Value[]>[]) {
       do { id = `effect-option-${sequence++}`; } while (groups.has(id));
     }
     used.add(id);
-    const label = typeof value === 'string'
+    const label = isReference(value) ? s.players.find(p => p.id === value.id)?.name ?? s.catalog.cards[findCard(s, value.id)?.card.definitionId ?? value.id]?.name ?? findReserve(s.catalog, s.reserves?.find(r => r.id === value.id)?.definitionId ?? value.id)?.name ?? value.id : typeof value === 'string'
       ? s.players.find(p => p.id === value)?.name ?? s.npcs.find(n => n.id === value)?.characterId ?? (text || '空文本')
       : text;
     return { value, option: { value: id, label: groups.get(text)!.size > 1 ? `${label}（${kind}）` : label } };
@@ -61,7 +64,7 @@ function listeners(s: GameState, event: HookEvent): Job[] {
 function effectRunner(
   s: GameState,
   sourceId: () => string,
-  tick: (node?: { id?: string; op?: string }, vars?: Record<string, Value>) => void,
+  tick: (node?: { id?: string; op?: string }, vars?: Record<string, Value>, graph?: GraphTraceData) => void,
   hooks: HookEvent[],
   jobs: Job[],
   answers: string[],
@@ -149,13 +152,57 @@ function effectRunner(
     }
   }
   function run(nodes: Statement[], ctx: EffectContext, vars: Record<string, Value>, depth = 0): void {
-    if (depth > 32) throw new Error('积木嵌套超过 32 层');
+    if (depth > 32) throw new Error('节点嵌套超过 32 层');
     const ev = (expr: Expr) => evaluate(expr, ctx, vars);
     for (const node of nodes) {
       if (passive && !acceptsPassiveNode(node)) throw new Error('操作不能用于常驻效果');
       tick(node, vars);
       const currentSource = sourceId();
       switch (node.op) {
+        case 'graph': {
+          const definition = findDefinition(s, sourceId());
+          if (!definition?.effectGraph) throw new Error('缺少节点文档');
+          executeGraph(definition.effectGraph, node.graphId, {
+            state: s, context: ctx, definition, passive: !!passive,
+            tick: (entry, graph, variables, data) => tick({ id: entry.id, op: entry.type }, variables, data),
+            evaluate: (expression, variables) => evaluate(expression, ctx, variables),
+            execute: (statement, variables) => run([statement], ctx, variables, depth + 1),
+            operation: (op, inputs, config, variables, id) => {
+              if (op === 'discardCard' || op === 'transferCard') {
+                const found = findCard(s, objectId(inputs.card));
+                if (!found?.owner) throw new Error('指定卡片不在玩家手中');
+                const owner = found.owner;
+                if (op === 'transferCard') {
+                  const recipient = player(s, objectId(inputs.target));
+                  if (recipient.id === owner.id) return null;
+                  if (recipient.hand.length >= 256) throw new Error('目标手牌数量超过限制');
+                  owner.hand = owner.hand.filter(c => c.uid !== found.card.uid); recipient.hand.push(found.card);
+                  hooks.push({ hook: 'onTake', context: context(s, recipient.id, recipient.id, 0, { ...cardEvent(found.card), eventActor: owner.id, eventMethod: 'transfer' }) });
+                } else {
+                  owner.hand = owner.hand.filter(c => c.uid !== found.card.uid); discardCard(s, found.card);
+                  hooks.push({ hook: 'onDiscard', context: context(s, owner.id, owner.id, 0, { ...cardEvent(found.card), eventActor: ctx.self }) });
+                }
+                return null;
+              }
+              if (op === 'endReserveInstance' || op === 'consumeReserveInstance') {
+                const reserve = s.reserves?.find(r => r.id === objectId(inputs.reserve));
+                if (!reserve) throw new Error('储备实例已失效');
+                if (op === 'endReserveInstance') s.reserves = s.reserves?.filter(r => r.id !== reserve.id);
+                else consumeReserves(s, [reserve], config.mode === 'duration' ? 'duration' : 'layers', Math.max(0, numeric(inputs.amount)));
+                return null;
+              }
+              const statement: Record<string, unknown> = { ...config, op, id };
+              for (const [key, value] of Object.entries(inputs)) {
+                if (key === 'definition') statement[op === 'giveCard' ? 'cardId' : 'reserveId'] = objectId(value);
+                else if (op === 'log' && key === 'text') statement.text = String(value);
+                else statement[key] = { op: 'literal', value: isReference(value) ? value.id : value };
+              }
+              run([statement as unknown as Statement], ctx, variables, depth + 1);
+              return null;
+            },
+          }, vars);
+          break;
+        }
         case 'passiveModifier':
           if (!passive) throw new Error('常驻修正只能用于常驻效果');
           if (node.stat === passive.stat) {
@@ -310,10 +357,10 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
   const trace: EffectTrace = { steps: [], operations: 0 };
   let currentSource = activation.sourceId; let currentBlock: string | undefined;
   const hooks: HookEvent[] = []; const jobs: Job[] = [];
-  const tick = (node?: { id?: string; op?: string }, vars?: Record<string, Value>) => {
+  const tick = (node?: { id?: string; op?: string }, vars?: Record<string, Value>, graph?: GraphTraceData) => {
     currentBlock = node?.id ?? currentBlock;
     if (++trace.operations + base.chainSteps > EFFECT_LIMIT) throw new ScriptFault(`效果执行超过 ${EFFECT_LIMIT} 步`, currentSource, currentBlock);
-    if (traceEnabled && node?.op && trace.steps.length < 2000) trace.steps.push({ blockId: node.id, op: node.op, variables: structuredClone(vars ?? {}), step: trace.operations, sourceId: currentSource });
+    if (traceEnabled && node?.op && trace.steps.length < 2000) trace.steps.push({ blockId: node.id, op: node.op, variables: structuredClone(vars ?? {}), step: trace.operations, sourceId: currentSource, ...(graph ? { graph: structuredClone(graph) } : {}) });
   };
   const { run, reserveFor } = effectRunner(s, () => currentSource, tick, hooks, jobs, answers);
   try {
