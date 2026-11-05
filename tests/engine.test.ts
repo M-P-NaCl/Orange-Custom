@@ -18,6 +18,51 @@ function card(s: GameState, body: Statement[], scripts?: CardDefinition['scripts
 function choose(s: GameState, value: string) { return applyCommand(s, s.pending!.actor, { id: `test-${s.revision}`, choiceId: s.pending!.id, value }); }
 
 describe('normal rules and deterministic games', () => {
+  it('lets CPU choose empty text and keeps text and number choices distinct', () => {
+    const s = game(1, true);
+    const longText = '长'.repeat(200);
+    const activation = card(s, [
+      { op: 'choose', options: { op: 'list', items: [literal(''), literal(1), literal('1'), literal(1), literal(longText)] }, name: '选项', label: '选一项' },
+      { op: 'remember', name: '结果', value: { op: 'variable', name: '选项' } },
+    ]);
+    const waiting = executeEffect(s, activation).state;
+    expect(waiting.pending?.options.map(option => option.label)).toEqual(['空文本', '1（数值）', '1（文本）', longText]);
+    expect(cpuCommand(waiting)?.value).toBe('');
+    expect(executeEffect(s, activation, ['']).state.memory['test-effect:u0'].结果).toBe('');
+    expect(executeEffect(s, activation, ['1']).state.memory['test-effect:u0'].结果).toBe(1);
+    expect(executeEffect(s, activation, [waiting.pending!.options[2].value]).state.memory['test-effect:u0'].结果).toBe('1');
+    const longAnswer = waiting.pending!.options[3].value;
+    expect(longAnswer.length).toBeLessThanOrEqual(160);
+    expect(executeEffect(s, activation, [longAnswer]).state.memory['test-effect:u0'].结果).toBe(longText);
+  });
+  it('uses the last seat for the end of a chapter and the first for the next start', () => {
+    let s = game(4);
+    s.catalog.characters['seed-wanderer'].scripts = (['chapterStart', 'chapterEnd'] as const).map(event => ({
+      event, turnScope: 'self', body: [{ op: 'remember', name: event, value: { op: 'context', key: 'chapter' } }],
+    }));
+    s.turn = 3;
+    s.pending = undefined;
+    s.tasks = [{ type: 'nextTurn' }];
+    s = advance(s);
+    expect(s.memory['seed-wanderer:u3']).toEqual({ chapterEnd: 1 });
+    expect(s.memory['seed-wanderer:u0']).toEqual({ chapterStart: 2 });
+    expect(s.turn).toBe(0);
+  });
+  it('retains the battle opponent through battle end and returns empty text outside combat', () => {
+    let s = game(4);
+    s.catalog.characters['seed-wanderer'].scripts = [{
+      event: 'afterBattle', body: [{ op: 'remember', name: '对手', value: { op: 'context', key: 'battleOpponent' } }],
+    }];
+    s.battle = { attacker: 'u0', defender: 'u1', choices: {}, revealed: true, strike: 2 };
+    s.pending = undefined;
+    s.tasks = [{ type: 'attack' }];
+    s = advance(s);
+    expect(s.memory['seed-wanderer:u0'].对手).toBe('u1');
+    expect(s.memory['seed-wanderer:u1'].对手).toBe('u0');
+    expect(s.memory['seed-wanderer:u2'].对手).toBe('');
+    const activation = card(s, [{ op: 'remember', name: '对手', value: { op: 'context', key: 'battleOpponent' } }]);
+    expect(executeEffect(s, activation).state.memory['test-effect:u0'].对手).toBe('');
+  });
   it('passes the source, recipient and card instance through the acquisition queue', () => {
     const s = game(2);
     const sent = s.players[0].hand[0];

@@ -1,0 +1,157 @@
+import { acceptsEffectContext, effectContextLabel } from './effectContext';
+import { EffectLocationError, type EffectPath } from './effectErrors';
+import { walkEffectNodes } from './effectNodes';
+import { isInfinite } from './effectValues';
+import type { Definition, Expr, Hook, Statement, Value } from './types';
+
+type Kind = 'unknown' | 'finite' | 'number' | '+∞' | '−∞' | 'boolean' | 'text' | 'player' | 'npc' | 'unit' | 'panel' | 'card' | 'cardUid' | 'list';
+type Requirement = 'finite' | 'number' | 'duration' | 'player' | 'unit' | 'panel' | 'cardUid' | 'list';
+const labels: Record<Requirement, string> = {
+  finite: '有限数值', number: '数值', duration: '有限数值或正无穷',
+  player: '玩家 ID', unit: '单位 ID', panel: '格子 ID', cardUid: '手牌实例 ID', list: '列表',
+};
+const matching: Record<Requirement, readonly Kind[]> = {
+  finite: ['finite', 'number'], number: ['finite', 'number', '+∞', '−∞'], duration: ['finite', 'number', '+∞'],
+  player: ['text', 'player', 'unit'], unit: ['text', 'player', 'npc', 'unit'],
+  panel: ['text', 'panel'], cardUid: ['text', 'cardUid'], list: ['list'],
+};
+const contextKinds: Partial<Record<Extract<Expr, { op: 'context' }>['key'], Kind>> = {
+  chapter: 'finite', players: 'list', opponents: 'list', panels: 'list', hand: 'list', panel: 'panel', layers: 'finite',
+  battleOpponent: 'unit', amount: 'number', eventActor: 'unit', eventTarget: 'unit', eventWinner: 'unit', eventTrapOwner: 'player',
+  eventCard: 'card', eventCardUid: 'cardUid', eventFromPanel: 'panel', eventMethod: 'text',
+  eventHp: 'finite', eventLevel: 'finite', eventRollTotal: 'number', eventDiceCount: 'finite',
+};
+const listItemKinds: Partial<Record<Extract<Expr, { op: 'context' }>['key'], Kind>> = {
+  players: 'player', opponents: 'player', panels: 'panel', hand: 'cardUid',
+};
+const comparison = new Set(['==', '!=', '<', '<=', '>', '>=', 'and', 'or']);
+const numericOperators = new Set(['+', '-', '*', '/', '%', '<', '<=', '>', '>=']);
+
+function literalKind(value: Value): Kind {
+  if (Array.isArray(value)) return 'list';
+  if (isInfinite(value)) return value.infinity === 1 ? '+∞' : '−∞';
+  return typeof value === 'number' ? 'finite' : typeof value === 'boolean' ? 'boolean' : 'text';
+}
+
+export function validateEffectInputs(definition: Definition, body: Statement[], parentPath: EffectPath, hook?: Hook) {
+  const selfKind = definition.kind === 'character' && definition.role !== 'player' ? 'npc'
+    : definition.kind === 'card' || definition.kind === 'character' ? 'player' : 'unit';
+  const fail = (node: Statement | Expr, path: EffectPath, message: string): never => {
+    throw new EffectLocationError(message, { definitionId: definition.id, blockId: node.id, path: [...parentPath, ...path] });
+  };
+  function kind(expr: Expr): Kind {
+    switch (expr.op) {
+      case 'literal': return literalKind(expr.value);
+      case 'context': return expr.key === 'self' ? selfKind : contextKinds[expr.key] ?? 'unknown';
+      case 'read':
+        if (expr.stat === 'position') return 'panel';
+        return ['atk', 'def', 'eva', 'rec'].includes(expr.stat) ? 'number' : 'finite';
+      case 'binary': return comparison.has(expr.operator) ? 'boolean' : 'number';
+      case 'not': return 'boolean';
+      case 'length': case 'random': case 'rollDie': case 'reserveLayers': return 'finite';
+      case 'list': return 'list';
+      case 'at': {
+        const index = expr.index.op === 'literal' && typeof expr.index.value === 'number' ? expr.index.value : undefined;
+        if (expr.list.op === 'context') return listItemKinds[expr.list.key] ?? 'unknown';
+        if (index !== undefined && expr.list.op === 'list' && expr.list.items[index]) return kind(expr.list.items[index]);
+        if (index !== undefined && expr.list.op === 'literal' && Array.isArray(expr.list.value) && index in expr.list.value) return literalKind(expr.list.value[index]);
+        return 'unknown';
+      }
+      case 'memory': case 'variable': return 'unknown';
+    }
+  }
+  walkEffectNodes(body, (node, path) => {
+    const requireInput = (name: string, value: Expr, required: Requirement) => {
+      const actual = kind(value);
+      if (actual === 'unknown' || matching[required].includes(actual)) return;
+      fail(value.id ? value : node, [...path, name], `此输入需要${labels[required]}`);
+    };
+    switch (node.op) {
+      case 'context': {
+        if (!acceptsEffectContext(node.key, definition, hook)) {
+          fail(node, path, `此入口不能读取「${effectContextLabel(node.key, hook, definition.kind === 'card' ? definition.cardType : undefined)}」`);
+        }
+        break;
+      }
+      case 'binary':
+        if (numericOperators.has(node.operator)) {
+          requireInput('left', node.left, 'number');
+          requireInput('right', node.right, 'number');
+        }
+        break;
+      case 'random':
+        requireInput('min', node.min, 'finite');
+        requireInput('max', node.max, 'finite');
+        break;
+      case 'length': case 'at':
+        requireInput('list', node.list, 'list');
+        if (node.op === 'at') requireInput('index', node.index, 'finite');
+        break;
+      case 'forEach': requireInput('list', node.list, 'list'); break;
+      case 'choose': {
+        requireInput('options', node.options, 'list');
+        const options = node.options;
+        const entries: readonly Expr[] | undefined = options.op === 'list' ? options.items
+          : options.op === 'literal' && Array.isArray(options.value) ? options.value.map(value => ({ op: 'literal', value }) as const)
+          : undefined;
+        if (entries) {
+          if (!entries.length) fail(node, path, '选择列表至少需要一个选项');
+          const nested = entries.findIndex(entry => kind(entry) === 'list');
+          if (nested >= 0) {
+            const entry = entries[nested];
+            fail(entry.id ? entry : node, [...path, 'options', 'items', nested], '选择列表的选项不能是列表');
+          }
+        }
+        break;
+      }
+      case 'passiveModifier':
+        if (node.target && node.target !== 'all') requireInput('target', node.target, 'unit');
+        requireInput('amount', node.amount, 'finite');
+        break;
+      case 'grantReserve':
+        requireInput('target', node.target, 'unit');
+        requireInput('duration', node.duration, 'duration');
+        requireInput('layers', node.layers, 'finite');
+        break;
+      case 'consumeReserve':
+        requireInput('target', node.target, 'unit');
+        requireInput('amount', node.amount, 'finite');
+        break;
+      case 'read': case 'rollDie': case 'endReserve': case 'reserveLayers': case 'knockOut':
+        requireInput('target', node.target, 'unit');
+        break;
+      case 'battle':
+        if (selfKind === 'npc') fail(node, path, '只有玩家可以发起战斗');
+        requireInput('target', node.target, 'unit');
+        break;
+      case 'transferCard':
+        if (selfKind === 'npc') fail(node, path, '只有玩家拥有可转交的手牌');
+        requireInput('target', node.target, 'player');
+        requireInput('card', node.card, 'cardUid');
+        break;
+      case 'change':
+        requireInput('target', node.target, node.stat === 'wins' ? 'player' : 'unit');
+        requireInput('amount', node.amount, node.stat === 'hp' || node.stat === 'stars' ? 'number' : 'finite');
+        break;
+      case 'heal': case 'damage':
+        requireInput('target', node.target, 'unit');
+        requireInput('amount', node.amount, 'number');
+        break;
+      case 'revive':
+        requireInput('target', node.target, 'player');
+        requireInput('hp', node.hp, 'number');
+        break;
+      case 'draw': case 'discard':
+        requireInput('target', node.target, 'player');
+        requireInput('count', node.count, 'finite');
+        break;
+      case 'giveCard': requireInput('target', node.target, 'player'); break;
+      case 'move':
+        requireInput('target', node.target, 'player');
+        requireInput('panel', node.panel, 'panel');
+        break;
+      case 'panel': requireInput('panel', node.panel, 'panel'); break;
+      case 'repeat': requireInput('count', node.count, 'finite'); break;
+    }
+  });
+}

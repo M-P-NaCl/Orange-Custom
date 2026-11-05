@@ -1,6 +1,7 @@
 import type { CardType, Definition, Expr, Hook, PassiveEffect, PassiveTarget, Statement } from './types';
 import { walkEffectNodes } from './effectNodes';
 import { EffectLocationError, type EffectPath } from './effectErrors';
+import { validateEffectInputs } from './effectInputs';
 
 export function effectRoots(definition: Definition) {
   const sustainedCard = definition.kind === 'card' && (definition.cardType === 'gift' || definition.cardType === 'banner');
@@ -12,7 +13,11 @@ export function effectRoots(definition: Definition) {
 }
 
 export function cardActivationLabel(cardType?: CardType) {
-  return cardType === 'trap' ? '触发此陷阱时' : '使用此卡时';
+  return cardType === 'trap' ? '有玩家踩中此陷阱时' : '使用此卡时';
+}
+
+export function hasOwnTurn(definition: Definition) {
+  return definition.kind !== 'map' && (definition.kind !== 'character' || definition.role === 'player');
 }
 
 export function acceptsEffectHook(definition: Definition, hook: Hook) {
@@ -84,6 +89,19 @@ export function validateEffectRoots(definition: Definition) {
       definitionId: definition.id, blockId: definition.passiveEffect?.id, path: [definition.passiveEffect ? 'passiveEffect' : 'passive'],
     });
   }
-  validateEffectPlacement(definition);
+  validateEffectProgram(definition);
   if (definition.kind === 'card') for (const reserve of definition.inlineReserves ?? []) validateEffectRoots(reserve);
+}
+
+export function validateEffectProgram(definition: Definition) {
+  validateEffectPlacement(definition);
+  definition.scripts.forEach((script, index) => {
+    if (script.turnScope === 'self' && !hasOwnTurn(definition)) {
+      throw new EffectLocationError('此作品没有自己的回合，请选择「不限回合」', {
+        definitionId: definition.id, blockId: script.id, path: ['scripts', index],
+      });
+    }
+    validateEffectInputs(definition, script.body, ['scripts', index, 'body'], script.event);
+  });
+  if (definition.passiveEffect) validateEffectInputs(definition, definition.passiveEffect.body, ['passiveEffect', 'body']);
 }

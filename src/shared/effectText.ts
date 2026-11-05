@@ -1,15 +1,10 @@
-import { EVENT_FIELD_LABELS, PANEL_LABELS, RESPONSE_EVENT_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from './labels';
-import type { CardType, Expr, PassiveEffect, Script, Statement } from './types';
+import { HOOK_LABELS, PANEL_LABELS, RESPONSE_EVENT_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from './labels';
+import type { CardType, Expr, Hook, PassiveEffect, Script, Statement } from './types';
 import { displayValue, isInfinite } from './effectValues';
 import { cardActivationLabel } from './effectRoots';
 import type { ReserveTextPart } from './reserveLinks';
 
-const contexts: Record<Extract<Expr, {op:'context'}>['key'], string> = {
-  self: '效果拥有者', amount: '事件数值', chapter: '当前轮次',
-  players: '所有玩家', opponents: '其他玩家', panel: '触发格子 ID', panels: '所有格子 ID', hand: '效果拥有者的手牌 ID', battleOpponent: '战斗对手',
-  layers: '当前储备效果实例的层数（无实例时为 0）',
-  ...EVENT_FIELD_LABELS,
-};
+import { effectContextLabel } from './effectContext';
 
 type TextInput = ReserveTextPart | ReserveTextPart[];
 
@@ -17,32 +12,33 @@ function text(strings: TemplateStringsArray, ...items: TextInput[]): ReserveText
   return strings.flatMap((chunk, index) => index < items.length ? [chunk, items[index]].flat() : [chunk]);
 }
 
-function expression(expr: Expr): ReserveTextPart[] {
+function expression(expr: Expr, hook?: Hook, cardType?: CardType): ReserveTextPart[] {
+  const e = (value: Expr) => expression(value, hook, cardType);
   switch (expr.op) {
     case 'literal': return [isInfinite(expr.value) || Array.isArray(expr.value) ? displayValue(expr.value)
       : typeof expr.value === 'boolean' ? (expr.value ? '真' : '假') : JSON.stringify(expr.value)];
     case 'variable': return text`变量「${expr.name}」`;
     case 'memory': return text`存储变量「${expr.name}」（缺省为 0）`;
-    case 'context': return [contexts[expr.key]];
-    case 'read': return text`${expression(expr.target)}的${STAT_LABELS[expr.stat]}`;
+    case 'context': return [effectContextLabel(expr.key, hook, cardType)];
+    case 'read': return text`${e(expr.target)}的${STAT_LABELS[expr.stat]}`;
     case 'binary': {
       const op = ({ and: '且', or: '或', '/': '÷（取整）', '%': '取余' } as Record<string,string>)[expr.operator] ?? expr.operator;
-      return text`（${expression(expr.left)} ${op} ${expression(expr.right)}）`;
+      return text`（${e(expr.left)} ${op} ${e(expr.right)}）`;
     }
-    case 'not': return text`非（${expression(expr.value)}）`;
-    case 'random': return text`从 ${expression(expr.min)} 至 ${expression(expr.max)} 随机取整数（含两端）`;
-    case 'reserveLayers': return text`${expression(expr.target)} 持有的储备效果「${{ label: expr.reserveId, reserveId: expr.reserveId }}」的总层数（未持有时为 0）`;
-    case 'rollDie': return text`让 ${expression(expr.target)} 投掷一枚骰子，返回 1–6 的点数，并触发「投掷骰子后」`;
-    case 'list': return text`列表［${expr.items.flatMap((item, index) => index ? ['\u3001', ...expression(item)] : expression(item))}］`;
-    case 'length': return text`${expression(expr.list)}的长度`;
-    case 'at': return text`${expression(expr.list)}中索引为 ${expression(expr.index)} 的项（从 0 开始）`;
+    case 'not': return text`非（${e(expr.value)}）`;
+    case 'random': return text`从 ${e(expr.min)} 至 ${e(expr.max)} 随机取整数（含两端）`;
+    case 'reserveLayers': return text`${e(expr.target)} 持有的储备效果「${{ label: expr.reserveId, reserveId: expr.reserveId }}」的总层数（未持有时为 0）`;
+    case 'rollDie': return text`让 ${e(expr.target)} 投掷一枚骰子，返回 1–6 的点数，并触发「${HOOK_LABELS.onEffectRoll}」`;
+    case 'list': return text`列表［${expr.items.flatMap((item, index) => index ? ['\u3001', ...e(item)] : e(item))}］`;
+    case 'length': return text`${e(expr.list)}的长度`;
+    case 'at': return text`${e(expr.list)}中索引为 ${e(expr.index)} 的项（从 0 开始）`;
   }
 }
 
-function statements(body: Statement[], depth: number): ReserveTextPart[][] {
+function statements(body: Statement[], depth: number, hook?: Hook, cardType?: CardType): ReserveTextPart[][] {
   const prefix = '　'.repeat(depth);
-  const nested = (nodes: Statement[]) => statements(nodes, depth + 1);
-  const e = expression;
+  const nested = (nodes: Statement[]) => statements(nodes, depth + 1, hook, cardType);
+  const e = (value: Expr) => expression(value, hook, cardType);
   return body.flatMap<ReserveTextPart[]>(node => {
     const line = (strings: TemplateStringsArray, ...items: TextInput[]) => [prefix, ...text(strings, ...items)];
     switch (node.op) {
@@ -55,7 +51,7 @@ function statements(body: Statement[], depth: number): ReserveTextPart[][] {
       case 'revive': return [line`若 ${e(node.target)} 已倒地，将其复活并设为 ${e(node.hp)} HP（受生命上限约束）。`];
       case 'knockOut': return [line`若 ${e(node.target)} 尚未倒地，将其 HP 设为 0 并触发倒地事件。此操作无伤害事件和战斗奖励。`];
       case 'battle': return [line`安排效果拥有者与 ${e(node.target)} 战斗。`];
-      case 'transferCard': return [line`从拥有者的手牌中，将 ID 为 ${e(node.card)} 的卡转交给 ${e(node.target)}。`];
+      case 'transferCard': return [line`从拥有者的手牌中，将实例 ID 为 ${e(node.card)} 的卡转交给 ${e(node.target)}。`];
       case 'change': {
         if (node.stat === 'hp') return [line`直接将 ${e(node.target)} 的 HP 加上 ${e(node.amount)}。正值可超过生命上限，负值不触发伤害事件。`];
         const cap = node.stat === 'maxHp' ? '，修正持续 1,000,000 轮' : '';
@@ -63,10 +59,10 @@ function statements(body: Statement[], depth: number): ReserveTextPart[][] {
       }
       case 'heal': return [line`为 ${e(node.target)} 恢复 ${e(node.amount)} HP，最多恢复至生命上限。`];
       case 'damage': return [line`对 ${e(node.target)} 造成 ${e(node.amount)} 点伤害。实际扣除 HP 时触发伤害事件。`];
-      case 'draw': return [line`让 ${e(node.target)} ${node.mode === 'draw' ? '从牌堆顶抽取' : '从牌堆取得（不触发抽牌事件）'} ${e(node.count)} 张卡。`];
+      case 'draw': return [line`让 ${e(node.target)} ${node.mode === 'draw' ? '从牌堆顶抽取' : '从牌堆顶直接取得（只触发获得卡片事件）'} ${e(node.count)} 张卡。`];
       case 'giveCard': return [line`为 ${e(node.target)} 生成一张卡片「${node.cardId}」。`];
       case 'discard': return [line`让 ${e(node.target)} 弃掉手牌前 ${e(node.count)} 张。`];
-      case 'move': return [line`将 ${e(node.target)} 移到格子 ${e(node.panel)}，触发移动后事件。`];
+      case 'move': return [line`将 ${e(node.target)} 移到格子 ${e(node.panel)}，触发移动结算事件。`];
       case 'panel': return [line`将格子 ${e(node.panel)} 的类型改为「${PANEL_LABELS[node.panelType]}」。`];
       case 'if': return [line`如果 ${e(node.condition)}：`, ...nested(node.then), ...(node.else.length ? [line`否则：`, ...nested(node.else)] : [])];
       case 'repeat': return [line`重复 ${e(node.count)} 次：`, ...nested(node.body)];
@@ -85,12 +81,12 @@ export function effectTextParts(scripts: Script[], cardType?: CardType, passive?
     let heading = playLabel;
     if (script.event !== 'onPlay') {
       const event = RESPONSE_EVENT_LABELS[script.event];
-      heading = `在${TURN_SCOPE_LABELS[script.turnScope ?? 'all']}回合内，${event.endsWith('时') ? '当' : ''}${event}`;
+      heading = script.turnScope && script.turnScope !== 'all' ? `${event}（${TURN_SCOPE_LABELS[script.turnScope]}）` : event;
     }
     return [
       index ? '\n\n' : '',
       `${heading}：`,
-      ...(script.body.length ? statements(script.body, 1).flatMap(line => ['\n', ...line]) : ['\n　无操作。']),
+      ...(script.body.length ? statements(script.body, 1, script.event, cardType).flatMap(line => ['\n', ...line]) : ['\n　无操作。']),
     ];
   });
   if (passive) parts.push(

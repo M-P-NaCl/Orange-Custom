@@ -1,6 +1,6 @@
 import { blockRenderer } from './blockTypeHints';
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
-import { Blockly, compileDefinitionWorkspace, definitionToolbox, definitionToWorkspace } from './blocks';
+import { Blockly, compileDefinitionWorkspace, definitionToolbox, definitionToWorkspace, setEffectWorkspaceDefinition } from './blocks';
 import type { Definition } from '../shared/types';
 import { canonical } from '../shared/content';
 import { cardActivationLabel, passiveProgram } from '../shared/effectRoots';
@@ -56,6 +56,7 @@ export const EffectEditor = forwardRef<EditorHandle, EditorProps>(function Effec
     if (!element.current) return;
     const theme = Blockly.Theme.defineTheme('forge', { name: 'forge', base: Blockly.Themes.Classic, componentStyles: { workspaceBackgroundColour: '#faf9f4', toolboxBackgroundColour: '#f2f1e9', toolboxForegroundColour: '#405346', flyoutBackgroundColour: '#eeeee3', flyoutForegroundColour: '#405346', flyoutOpacity: .96, scrollbarColour: '#c2c9b8', insertionMarkerColour: '#52745b', insertionMarkerOpacity: .3 }, fontStyle: { family: 'Segoe UI, Microsoft YaHei, sans-serif', weight: 'normal', size: 12 } });
     const ws = Blockly.inject(element.current, { toolbox: definitionToolbox(definition), theme, media: '/blockly-media/', renderer: blockRenderer, trashcan: true, grid: { spacing: 22, length: 1.5, colour: '#dfe1d6', snap: true }, zoom: { controls: true, wheel: true, startScale: .85, maxScale: 1.5, minScale: .4 }, move: { scrollbars: true, drag: true, wheel: true }, sounds: false });
+    setEffectWorkspaceDefinition(ws, definition);
     workspace.current = ws;
     const stripIds = (v: unknown) => canonical(JSON.parse(JSON.stringify(v, (key, value) => key === 'id' ? undefined : value)));
     const report = (error: unknown) => errorRef.current(error instanceof Error ? error.message : '积木连接无效', error instanceof EffectLocationError ? error.location.blockId : undefined);
@@ -81,7 +82,7 @@ export const EffectEditor = forwardRef<EditorHandle, EditorProps>(function Effec
     const unwatchView = watchBlockView(ws);
     const resize = new ResizeObserver(() => Blockly.svgResize(ws)); resize.observe(element.current);
     return () => { unwatchView(); resize.disconnect(); ws.removeChangeListener(onEvent); ws.dispose(); workspace.current = null; };
-  }, [definition.id, definition.kind, definition.kind === 'card' ? definition.cardType : undefined]);
+  }, [definition.id, definition.kind, definition.kind === 'card' ? definition.cardType : definition.kind === 'character' ? definition.role : undefined]);
   useEffect(() => {
     const ws = workspace.current;
     if (!ws || !saveLocation || saveLocation.definitionId !== definition.id) return;

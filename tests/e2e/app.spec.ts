@@ -22,8 +22,8 @@ test('event blocks show parameter descriptions and update them when the event ch
 
   const editor = page.getByLabel('效果积木编辑器');
   const blocks = editor.locator('.blocklyBlockCanvas .blocklyDraggable');
-  const dice = editor.getByText('投掷骰子后', { exact: true });
-  const event = blocks.filter({ has: page.getByText('投掷骰子后', { exact: true }) });
+  const dice = editor.getByText('有单位掷骰后', { exact: true });
+  const event = blocks.filter({ has: page.getByText('有单位掷骰后', { exact: true }) });
   const total = event.getByText('修正后骰点：应用修正后的总点数', { exact: true });
   const count = event.getByText('骰子数量：本次投掷的骰子枚数', { exact: true });
   await expect(total).toBeVisible();
@@ -31,7 +31,7 @@ test('event blocks show parameter descriptions and update them when the event ch
   await expect(count).toBeVisible();
   expect((await total.boundingBox())!.y).toBeLessThan((await count.boundingBox())!.y);
   await dice.click();
-  await page.locator('.blocklyMenu').getByText('受到伤害时', { exact: true }).click();
+  await page.locator('.blocklyMenu').getByText('有单位受到伤害后', { exact: true }).click();
   await expect(editor.getByText('事件数值：实际扣除的生命', { exact: true })).toBeVisible();
   await expect(editor.getByText('事件作用对象：承受这次伤害的单位', { exact: true })).toBeVisible();
   await expect(editor.getByText(/触发事件的单位：|触发格子 ID：/)).toHaveCount(0);
@@ -41,10 +41,17 @@ test('event blocks show parameter descriptions and update them when the event ch
   const menu = page.locator('.blocklyMenu');
   await expect(menu.getByText('伤害来源', { exact: true })).toBeVisible();
   await expect(menu.getByText('受伤单位', { exact: true })).toBeVisible();
-  await expect(menu.getByText('战斗对手', { exact: true })).toBeVisible();
+  await expect(menu.getByText('效果拥有者的战斗对手', { exact: true })).toBeVisible();
   await expect(menu.getByText(/^(目标|触发事件的单位|修正后骰点)$/)).toHaveCount(0);
   await menu.getByText('受伤单位', { exact: true }).click();
   await expect(editor.getByText('事件作用对象', { exact: true })).toBeVisible();
+
+  await editor.getByText('有单位受到伤害后', { exact: true }).click();
+  await menu.getByText('有玩家开始回合时', { exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('此入口不能读取');
+  await editor.getByText('有玩家开始回合时', { exact: true }).click();
+  await menu.getByText('有单位受到伤害后', { exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
 
   await page.getByRole('button', { name: '作品属性', exact: true }).click();
   await page.getByLabel('卡片类型').selectOption('boost');
@@ -237,7 +244,7 @@ test('the workshop can save a standalone reserve and keep an inline reserve insi
   await expect(workspace).toContainText('常驻生效');
   const playerList = workspace.getByText('所有玩家列表', { exact: true });
   await expect(playerList).toBeVisible();
-  await workspace.getByText('指定玩家', { exact: true }).click();
+  await workspace.getByText('指定单位', { exact: true }).click();
   await page.locator('.blocklyMenu').getByText('所有玩家', { exact: true }).click();
   await expect(playerList).toBeHidden();
   await page.getByRole('button', { name: '保存作品', exact: true }).click();
@@ -248,7 +255,7 @@ test('the workshop can save a standalone reserve and keep an inline reserve insi
   await page.getByRole('button', { name: /效果积木/ }).click();
   await expect(playerList).toBeHidden();
   await workspace.getByText('所有玩家', { exact: true }).click();
-  await page.locator('.blocklyMenu').getByText('指定玩家', { exact: true }).click();
+  await page.locator('.blocklyMenu').getByText('指定单位', { exact: true }).click();
   await expect(playerList).toBeVisible();
 });
 test('card details open reserve references in authored text, generated text and blocks', async ({ page, request }) => {
@@ -380,7 +387,7 @@ test('home, workshop, Blockly, simulation and persistent save work', async ({ pa
     return { left, centerY: top + height / 2 };
   }));
   expect(options.some(hint => hint.left >= hp.x + hp.width && hint.centerY >= hp.y && hint.centerY < hp.y + hp.height / 2)).toBe(true);
-  const workspaceShape = page.locator('.blocklyWorkspace .blocklyBlockCanvas > g[data-id] > .blocklyPath').first();
+  const workspaceShape = page.locator('.blocklyWorkspace .blocklyBlockCanvas g[data-id="rest-heal"] > .blocklyPath');
   const flyoutShape = flyout.locator('g[data-id] > .blocklyPath').first();
   const width = async (shape: typeof workspaceShape) => (await shape.boundingBox({ timeout: 5000 }))!.width;
   const workspaceWidth = await width(workspaceShape);
@@ -404,7 +411,7 @@ test('home, workshop, Blockly, simulation and persistent save work', async ({ pa
   await page.getByRole('button', { name: '积木指南', exact: true }).click();
   const guide = page.getByRole('dialog', { name: '积木指南' });
   await expect(guide.getByRole('heading', { name: '无穷', exact: true })).toBeVisible();
-  await expect(guide).toContainText('生命和星星必须是有限值');
+  await expect(guide).toContainText('结果为正无穷会报错');
   await guide.getByRole('button', { name: '关闭指南' }).click();
   await page.getByRole('button', { name: '调试积木', exact: true }).click();await expect(page.getByText('效果执行完成', { exact: true })).toBeVisible();
   await page.screenshot({ path: '.cache/screenshots/workshop.png', fullPage: true });

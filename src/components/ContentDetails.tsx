@@ -1,6 +1,6 @@
 import { blockRenderer } from '../workshop/blockTypeHints';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Blockly, definitionToWorkspace, scriptsToWorkspace } from '../workshop/blocks';
+import { Blockly, definitionToWorkspace, scriptsToWorkspace, setEffectWorkspaceDefinition } from '../workshop/blocks';
 import { effectTextParts } from '../shared/effectText';
 import { passiveProgram } from '../shared/effectRoots';
 import { hasValidEffectScripts } from '../shared/content';
@@ -106,6 +106,7 @@ function ReadOnlyBlocks({ scripts, definition, resolve, openReserve }: {
       readOnly: true, media: '/blockly-media/', renderer: blockRenderer, sounds: false,
       move: { scrollbars: true, drag: true, wheel: true }, zoom: { controls: true, wheel: true, startScale: .8 },
     });
+    if (definition) setEffectWorkspaceDefinition(workspace, definition);
     Blockly.serialization.workspaces.load(definition ? definitionToWorkspace(definition) : scriptsToWorkspace(scripts), workspace);
     for (const block of workspace.getAllBlocks(false)) {
       if (!['f_grant_reserve', 'f_end_reserve', 'f_reserve_layers', 'f_consume_reserve'].includes(block.type)) continue;

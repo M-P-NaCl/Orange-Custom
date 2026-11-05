@@ -5,7 +5,7 @@ import { definitions, toCatalog } from './sample';
 import { findReserve } from '../engine/reserves';
 import { walkEffectNodes } from './effectNodes';
 import { blockIdAtPath, EffectLocationError, type EffectPath, valueAtPath } from './effectErrors';
-import { passiveStats, validateEffectPlacement, validateEffectRoots } from './effectRoots';
+import { passiveStats, validateEffectRoots } from './effectRoots';
 
 export const MAX_PACK_BYTES = 8 * 1024 * 1024;
 export const MAX_JSON_BYTES = 16 * 1024 * 1024;
@@ -167,10 +167,7 @@ export function validatePack(input: unknown, allowStoredCardScripts = false): Co
   const ids = pack.definitions.flatMap(d => [d.id, ...(d.kind === 'card' ? (d.inlineReserves ?? []).map(reserve => reserve.id) : [])]);
   if (new Set(ids).size !== ids.length) throw new Error('内容 ID 不能重复');
   for (const definition of pack.definitions) {
-    if (!allowStoredCardScripts) {
-      validateEffectPlacement(definition);
-      if (definition.kind === 'card') for (const reserve of definition.inlineReserves ?? []) validateEffectPlacement(reserve);
-    }
+    if (!allowStoredCardScripts) validateEffectRoots(definition);
     if (definition.kind === 'map') validateMap(definition);
   }
   return pack;

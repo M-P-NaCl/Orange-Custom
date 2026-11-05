@@ -1,11 +1,12 @@
 import * as Blockly from 'blockly';
 import 'blockly/blocks';
 import * as zh from 'blockly/msg/zh-hans';
-import { EVENT_FIELD_LABELS, PANEL_LABELS, RESPONSE_EVENT_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from '../shared/labels';
-import type { CardType, Definition, EventField, Expr, Hook, PanelType, PassiveStat, Script, Statement, Stat, TurnScope } from '../shared/types';
-import { cardActivationLabel, effectRoots, passiveProgram, passiveStats, validateEffectPlacement } from '../shared/effectRoots';
+import { PANEL_LABELS, RESPONSE_EVENT_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from '../shared/labels';
+import type { CardType, Definition, Expr, Hook, PanelType, PassiveStat, Script, Statement, Stat, TurnScope } from '../shared/types';
+import { cardActivationLabel, effectRoots, hasOwnTurn, passiveProgram, passiveStats, validateEffectProgram } from '../shared/effectRoots';
 import { displayValue, isInfinite } from '../shared/effectValues';
 import { EffectLocationError } from '../shared/effectErrors';
+import { allowsBattleOpponent, commonContexts, contexts, effectContextLabel, effectEventParameters, type EventParameter } from '../shared/effectContext';
 import { addListTypeHints, addTypeHints } from './blockTypeHints';
 
 Blockly.setLocale(zh as unknown as Record<string, string>);
@@ -17,129 +18,20 @@ const field = (name: string, text: string) => ({ type: 'field_input', name, text
 const line = (name: string) => ({ type: 'input_statement', name });
 const passiveStatLabels = Object.fromEntries(passiveStats.map(stat => [stat, STAT_LABELS[stat]]));
 const expr = { output: null, colour: '#648b7b' }; const stmt = { previousStatement: null, nextStatement: null, colour: '#b98a50' };
-const commonContexts = { self: '效果拥有者', chapter: '当前轮次', players: '所有玩家列表', opponents: '其他玩家列表', panels: '所有格子 ID 列表', hand: '效果拥有者的手牌 ID 列表', battleOpponent: '战斗对手' };
-const contexts = { ...commonContexts, amount: '事件数值', panel: '触发格子 ID', ...EVENT_FIELD_LABELS };
-
-type EventParameter = readonly [EventField | 'panel' | 'amount', string];
-const cardParameters = [
-  ['eventCard', '那张卡的作品 ID'],
-  ['eventCardUid', '那张卡的唯一 ID'],
-] as const;
-const trapParameters = [
-  ['eventActor', '放置这张陷阱的单位'],
-  ['eventTarget', '踩中这张陷阱的单位'],
-  ['panel', '陷阱被踩中的格子'],
-  ...cardParameters,
-] as const;
-const eventParameters: Record<Hook, readonly EventParameter[]> = {
-  onPlay: [['eventActor', '使用那张卡片的单位'], ...cardParameters],
-  chapterStart: [],
-  chapterEnd: [],
-  turnStart: [['eventActor', '刚开始回合的玩家']],
-  turnEnd: [['eventActor', '刚结束回合的玩家']],
-  onDraw: [
-    ['eventActor', '执行抽牌操作的单位'],
-    ['eventTarget', '把抽出的牌收入手牌的单位'],
-    ...cardParameters,
-  ],
-  onTake: [
-    ['eventActor', '执行抽牌、取牌、给卡或拾取的单位'],
-    ['eventTarget', '获得那张卡片的单位'],
-    ...cardParameters,
-    ['eventMethod', '抽牌、取牌、生成、转交或拾取'],
-  ],
-  onDiscard: [
-    ['eventActor', '执行弃牌操作的单位'],
-    ['eventTarget', '从手牌中失去那张卡的单位'],
-    ...cardParameters,
-  ],
-  beforeMove: [
-    ['eventActor', '准备掷骰移动的单位'],
-    ['eventFromPanel', '移动开始前所在的格子'],
-  ],
-  afterMove: [
-    ['eventActor', '执行移动操作的单位'],
-    ['eventTarget', '实际改变位置的单位'],
-    ['panel', '移动结算后的落点格子'],
-    ['eventFromPanel', '本次移动的起点格子'],
-    ['eventMethod', '正常移动或积木移动'],
-  ],
-  onLand: [
-    ['eventActor', '结束移动并停在格子上的单位'],
-    ['panel', '该单位停下的格子'],
-  ],
-  beforeBattle: [
-    ['eventActor', '发起这场战斗的单位'],
-    ['eventTarget', '在这场战斗中被挑战的单位'],
-  ],
-  afterBattle: [
-    ['eventActor', '这场战斗最初的发起者'],
-    ['eventTarget', '这场战斗最初被挑战的单位'],
-    ['eventWinner', '唯一存活的参战单位，无胜者时为空'],
-  ],
-  onDamage: [
-    ['eventActor', '造成这次伤害的单位'],
-    ['eventTarget', '承受这次伤害的单位'],
-    ['amount', '实际扣除的生命'],
-    ['eventHp', '扣血后剩余的生命'],
-  ],
-  onKO: [
-    ['eventActor', '造成这次倒地的单位'],
-    ['eventTarget', '这次倒地的单位'],
-  ],
-  onRecover: [
-    ['eventActor', '投掷恢复骰或执行复活积木的单位'],
-    ['eventTarget', '从倒地状态恢复的单位'],
-    ['eventHp', '复活后的生命'],
-    ['eventMethod', '恢复掷骰或积木复活'],
-  ],
-  onNorma: [
-    ['eventActor', '达成 Norma 并升级的玩家'],
-    ['eventLevel', '升级后的等级'],
-    ['eventMethod', '以星星或胜利数达成'],
-  ],
-  onCardPlayed: [
-    ['eventActor', '本次实际用卡的玩家，放置陷阱时为放置者'],
-    ['eventCard', '本次被使用的那张卡的作品 ID'],
-    ['eventCardUid', '本次被使用的那张卡的实例 ID'],
-  ],
-  onTrap: [
-    ['eventActor', '本次实际踩中并触发陷阱的玩家'],
-    ['eventTrapOwner', '本次被触发的陷阱的放置者'],
-    ['panel', '本次陷阱被触发的格子'],
-    ['eventCard', '本次被触发的那张陷阱卡的作品 ID'],
-    ['eventCardUid', '本次被触发的那张陷阱卡的实例 ID'],
-  ],
-  onEffectRoll: [
-    ['eventActor', '投掷这次骰子的单位'],
-    ['eventTarget', '仅战斗掷骰时表示本次掷骰者的对手'],
-    ['amount', '修正前的骰点总和'],
-    ['eventRollTotal', '应用修正后的总点数'],
-    ['eventDiceCount', '本次投掷的骰子枚数'],
-    ['eventMethod', '移动、战斗、恢复、格子或积木掷骰'],
-  ],
-};
-function parametersForBlock(block: Blockly.Block): readonly EventParameter[] {
-  if (block.type === 'f_card_activation') {
-    return block.getFieldValue('LABEL') === cardActivationLabel('trap') ? trapParameters : eventParameters.onPlay;
-  }
-  return block.type === 'f_event' ? eventParameters[block.getFieldValue('EVENT') as Hook] ?? [] : [];
+const workspaceDefinitions = new WeakMap<Blockly.Workspace, Definition>();
+export function setEffectWorkspaceDefinition(workspace: Blockly.Workspace, definition: Definition) {
+  workspaceDefinitions.set(workspace, definition);
 }
-const eventOptionLabels: Partial<Record<Hook | 'trap', Partial<Record<keyof typeof contexts, string>>>> = {
-  trap: { eventActor: '陷阱放置者', eventTarget: '踩中陷阱的单位', panel: '陷阱格子 ID' },
-  onCardPlayed: { eventActor: '用卡者' },
-  onTrap: { eventActor: '陷阱触发者', panel: '陷阱格子 ID' },
-  onTake: { eventActor: '获得卡片的操作者', eventTarget: '收卡者', eventMethod: '获得方式' },
-  onDamage: { eventActor: '伤害来源', eventTarget: '受伤单位', amount: '实际扣除的生命', eventHp: '扣血后生命' },
-  onRecover: { eventTarget: '复活单位', eventHp: '复活后生命', eventMethod: '复活方式' },
-  afterMove: { panel: '落点格子 ID', eventMethod: '移动方式' },
-  onLand: { panel: '落点格子 ID' },
-  onNorma: { eventMethod: 'Norma 达成方式' },
-  onEffectRoll: { eventActor: '掷骰者', amount: '修正前骰点', eventMethod: '掷骰方式' },
-};
-class ContextDropdown extends Blockly.FieldDropdown {
+function activationCardType(block: Blockly.Block, label: string | null): CardType | undefined {
+  const definition = workspaceDefinitions.get(block.workspace);
+  if (definition?.kind === 'card') return definition.cardType;
+  if (label === cardActivationLabel('trap')) return 'trap';
+}
+class EffectDropdown extends Blockly.FieldDropdown {
   private showingMenu = false;
-  constructor() { super(Object.entries(contexts).map(([key, label]) => [label, key])); }
+  constructor(labels: Record<string, string>, private readonly menuOptions: (block: Blockly.Block) => Blockly.MenuOption[]) {
+    super(Object.entries(labels).map(([key, label]) => [label, key]));
+  }
 
   protected override showEditor_(event?: MouseEvent) {
     this.showingMenu = true;
@@ -148,25 +40,27 @@ class ContextDropdown extends Blockly.FieldDropdown {
   }
 
   override getOptions(useCache?: boolean): Blockly.MenuOption[] {
-    if (!this.showingMenu) return super.getOptions(useCache);
-    const root = this.getSourceBlock()?.getRootBlock();
-    const hook = root?.type === 'f_card_activation'
-      ? (root.getFieldValue('LABEL') === cardActivationLabel('trap') ? 'trap' : 'onPlay')
-      : root?.getFieldValue('EVENT') as Hook | undefined;
-    const labels = hook && eventOptionLabels[hook];
-    const options: Blockly.MenuOption[] = Object.entries(commonContexts)
-      .filter(([key]) => root?.type !== 'f_passive' || key !== 'battleOpponent')
-      .map(([key, label]) => [label, key]);
-    for (const [key] of root ? parametersForBlock(root) : []) options.push([labels?.[key] ?? contexts[key], key]);
-    const current = this.getValue() as keyof typeof contexts;
-    if (Object.hasOwn(contexts, current) && !options.some(([, key]) => key === current)) {
-      options.push([`${contexts[current]}（当前值）`, current]);
+    const block = this.getSourceBlock();
+    const defaults = super.getOptions(useCache);
+    if (!this.showingMenu || !block) return defaults;
+    const options = this.menuOptions(block);
+    const current = defaults.find(([, key]) => key === this.getValue());
+    if (current && !options.some(([, key]) => key === current[1])) {
+      options.push([`${current[0]}（当前值）`, current[1]]);
     }
     return options;
   }
 }
 Blockly.Extensions.register('forge_context_menu', function (this: Blockly.Block) {
-  this.getInput('CONTEXT')!.appendField(new ContextDropdown(), 'KEY');
+  this.getInput('CONTEXT')!.appendField(new EffectDropdown(contexts, block => {
+    const root = block.getRootBlock();
+    const hook = root.type === 'f_card_activation' ? 'onPlay' : root.type === 'f_event' ? root.getFieldValue('EVENT') as Hook : undefined;
+    const cardType = root.type === 'f_card_activation' ? activationCardType(root, root.getFieldValue('LABEL')) : undefined;
+    const options: Blockly.MenuOption[] = Object.entries(commonContexts).map(([key, label]) => [label, key]);
+    if (allowsBattleOpponent(hook, cardType)) options.push([contexts.battleOpponent, 'battleOpponent']);
+    if (hook) for (const [key] of effectEventParameters(hook, cardType)) options.push([effectContextLabel(key, hook, cardType), key]);
+    return options;
+  }), 'KEY');
 });
 Blockly.Extensions.register('forge_event_parameters', function (this: Blockly.Block) {
   const update = (parameters: readonly EventParameter[]) => {
@@ -181,9 +75,15 @@ Blockly.Extensions.register('forge_event_parameters', function (this: Blockly.Bl
   };
   const event = this.getField('EVENT');
   const label = this.getField('LABEL');
-  const updateEvent = (value: string | null) => update(value ? eventParameters[value as Hook] : []);
-  const updateActivation = (value: string | null) => update(value === cardActivationLabel('trap') ? trapParameters : eventParameters.onPlay);
+  const updateEvent = (value: string | null) => update(value ? effectEventParameters(value as Hook) : []);
+  const updateActivation = (value: string | null) => update(effectEventParameters('onPlay', activationCardType(this, value)));
   if (event instanceof Blockly.FieldDropdown) {
+    this.getInput('SCOPE_FIELD')!.appendField(new EffectDropdown(TURN_SCOPE_LABELS, block => {
+      const definition = workspaceDefinitions.get(block.workspace);
+      return Object.entries(TURN_SCOPE_LABELS)
+        .filter(([scope]) => scope === 'all' || !definition || hasOwnTurn(definition))
+        .map(([scope, label]) => [label, scope]);
+    }), 'SCOPE');
     updateEvent(event.getValue());
     event.setValidator(value => { updateEvent(value); return value; });
   } else if (label instanceof Blockly.FieldLabelSerializable) {
@@ -201,11 +101,11 @@ Blockly.Extensions.register('forge_passive_target', function (this: Blockly.Bloc
   });
 });
 Blockly.defineBlocksWithJsonArray([
-  { type: 'f_event', message0: '在 %1 回合内，%2 %3 %4', args0: [dropdown('SCOPE', TURN_SCOPE_LABELS), dropdown('EVENT', RESPONSE_EVENT_LABELS), { type: 'input_dummy' }, line('BODY')], colour: '#d28d42', tooltip: '回合范围以事件发生时的当前回合玩家为准。地图没有自己的回合。' },
+  { type: 'f_event', message0: '%1 %2 %3', args0: [dropdown('EVENT', RESPONSE_EVENT_LABELS), { type: 'input_dummy', name: 'SCOPE_FIELD' }, line('BODY')], colour: '#d28d42', tooltip: '回合范围只筛选当前行动玩家。要筛选事件的操作者或作用对象，请在入口下加条件。' },
   { type: 'f_card_activation', message0: '%1 %2', args0: [{ type: 'field_label_serializable', name: 'LABEL', text: cardActivationLabel() }, line('BODY')], colour: '#d28d42' },
   { type: 'f_passive', message0: '常驻生效 %1', args0: [line('BODY')], colour: '#658ca9' },
-  { type: 'f_passive_modifier', message0: '常驻修正 对象 %1 · %2 加上 %3', args0: [dropdown('SCOPE', { player: '指定玩家', all: '所有玩家' }), dropdown('STAT', passiveStatLabels), input('AMOUNT')],
-    message1: '玩家 %1', args1: [input('TARGET')], ...stmt, colour: '#658ca9' },
+  { type: 'f_passive_modifier', message0: '常驻修正 对象 %1 · %2 加上 %3', args0: [dropdown('SCOPE', { player: '指定单位', all: '所有玩家' }), dropdown('STAT', passiveStatLabels), input('AMOUNT')],
+    message1: '单位 %1', args1: [input('TARGET')], ...stmt, colour: '#658ca9' },
   { type: 'f_number', message0: '%1', args0: [{ type: 'field_number', name: 'VALUE', value: 1, min: -1000000, max: 1000000, precision: 1 }], ...expr },
   { type: 'f_infinity', message0: '%1', args0: [dropdown('SIGN', { positive: displayValue({ infinity: 1 }), negative: displayValue({ infinity: -1 }) })], ...expr },
   { type: 'f_text', message0: '文本 %1', args0: [field('VALUE', 'p0')], ...expr },
@@ -234,8 +134,8 @@ Blockly.defineBlocksWithJsonArray([
   { type: 'f_transfer', message0: '将自己的手牌 %1 转交给 %2', args0: [input('CARD'), input('TARGET')], ...stmt },
   { type: 'f_change', message0: '直接让 %1 的 %2 加上 %3', args0: [input('TARGET'), dropdown('STAT', { hp: 'HP', stars: '星星', wins: '胜利数', maxHp: '生命上限' }), input('AMOUNT')], tooltip: '负数为减少。直接修改 HP 可超过生命上限，且不触发伤害事件。', ...stmt },
   { type: 'f_heal', message0: '为 %1 恢复 %2 HP', args0: [input('TARGET'), input('AMOUNT')], tooltip: '最多恢复至生命上限。已有的超额 HP 不会因此减少。', ...stmt },
-  { type: 'f_damage', message0: '对 %1 造成 %2 点伤害', args0: [input('TARGET'), input('AMOUNT')], tooltip: '实际扣除 HP 时触发「受到伤害时」。', ...stmt },
-  { type: 'f_draw', message0: '让 %1 %2 %3 张卡片', args0: [input('TARGET'), dropdown('MODE', { draw: '从牌堆顶抽取', take: '从牌堆取得（不触发抽牌）' }), input('COUNT')], ...stmt },
+  { type: 'f_damage', message0: '对 %1 造成 %2 点伤害', args0: [input('TARGET'), input('AMOUNT')], tooltip: '实际扣除 HP 时触发「有单位受到伤害后」。', ...stmt },
+  { type: 'f_draw', message0: '让 %1 %2 %3 张卡片', args0: [input('TARGET'), dropdown('MODE', { draw: '从牌堆顶抽取', take: '从牌堆顶直接取得' }), input('COUNT')], tooltip: '两种方式都触发获得卡片事件。抽取还会触发抽牌事件。', ...stmt },
   { type: 'f_give', message0: '让 %1 获得新卡片 ID %2', args0: [input('TARGET'), field('CARD', 'seed-pocket')], ...stmt },
   { type: 'f_discard', message0: '让 %1 弃掉手牌前 %2 张', args0: [input('TARGET'), input('COUNT')], ...stmt },
   { type: 'f_move', message0: '将 %1 移至格子 %2', args0: [input('TARGET'), input('PANEL')], ...stmt },
@@ -368,7 +268,7 @@ export function compileDefinitionWorkspace(workspace: Blockly.Workspace, definit
     throw new EffectLocationError('常驻积木可用于角色、GIFT、BANNER 或储备效果', { blockId: passive[0].id });
   }
   const compiled = { scripts: compileWorkspace(workspace), passiveEffect: compilePassive(passive), passive: undefined, passiveTarget: undefined };
-  validateEffectPlacement({ id: definition.id, ...compiled });
+  validateEffectProgram({ ...definition, ...compiled });
   return compiled;
 }
 type B = { type: string; id?: string; fields?: Record<string, unknown>; inputs?: Record<string, { block: B }>; next?: { block: B }; extraState?: unknown; x?: number; y?: number };

@@ -99,8 +99,9 @@ function finishBattle(s: GameState) {
   expire(s, 'battle');
   if (b.resumeMovement !== undefined) s.movement = b.resumeMovement;
   for (const n of s.npcs) if (asNumber(n.hp) <= 0 && !n.boss) { const c = s.catalog.characters[n.characterId]; n.defeats++; n.hp = c.hp; n.stars = bounded(c.stars * (n.defeats + 1)); n.statuses = []; }
+  const endContext = context(s, b.attacker, b.defender, 0, { eventWinner });
   delete s.battle;
-  prepend(s, eventTask('afterBattle', context(s, b.attacker, b.defender, 0, { eventWinner })), { type: 'expireBattleReserves' });
+  prepend(s, eventTask('afterBattle', endContext), { type: 'expireBattleReserves' });
 }
 function chapterStart(s: GameState) {
   const hooks = chapterEvents(s);
@@ -167,7 +168,7 @@ export function advance(initial: GameState): GameState {
       case 'arrive': {
         if (panelType(s,current.position)==='warpNode') {
           const here=s.catalog.maps[s.mapId].panels.find(p=>p.id===current.position)!;
-          const nodes=s.catalog.maps[s.mapId].panels.filter(p=>p.type==='warpNode'&&p.id!==here.id&&(p.warpGroup??0)===(here.warpGroup??0));
+          const nodes=s.catalog.maps[s.mapId].panels.filter(p=>p.id!==here.id&&(p.warpGroup??0)===(here.warpGroup??0)&&panelType(s,p.id)==='warpNode');
           if(nodes.length){prepend(s,{type:'arriveAfterWarp',amount:task.amount});choose(s,current.id,'warpNode','选择同组传送节点，保留剩余移动步数',[{value:current.position,label:'不传送'},...nodes.map(p=>({value:p.id,label:`前往 ${p.id}`}))]);break;}
         }
         prepend(s,{type:'arriveAfterWarp',amount:task.amount});break;
@@ -306,12 +307,12 @@ export function advance(initial: GameState): GameState {
         prepend(s, hookTask('turnEnd', current.id), { type: 'nextTurn' }); break;
       }
       case 'nextTurn': {
-        expire(s, 'turn', current.id); s.turn++;
-        if (s.turn >= s.players.length) { s.turn = 0; prepend(s, hookTask('chapterEnd', s.players[0].id), { type: 'nextChapter' }); }
-        else prepend(s, { type: 'turnStart' });
+        expire(s, 'turn', current.id);
+        if (s.turn === s.players.length - 1) prepend(s, hookTask('chapterEnd', current.id), { type: 'nextChapter' });
+        else { s.turn++; prepend(s, { type: 'turnStart' }); }
         break;
       }
-      case 'nextChapter': expire(s, 'chapter'); s.chapter++; prepend(s, { type: 'chapterStart' }, { type: 'turnStart' }); break;
+      case 'nextChapter': expire(s, 'chapter'); s.turn = 0; s.chapter++; prepend(s, { type: 'chapterStart' }, { type: 'turnStart' }); break;
     }
   }
   return s;
@@ -410,7 +411,7 @@ export function cpuCommand(s: GameState): PlayerCommand | undefined {
   // All policy inputs come from this seat's projected information; no deck or opponent hands are consulted.
   const view = getPlayerView(s, choice.actor); const me = view.players.find(p => p.id === choice.actor);
   let value = choice.options[0]?.value;
-  if (!value) return;
+  if (value === undefined) return;
   if (choice.kind === 'defense' && view.battle?.attackRoll !== undefined) {
     const damage = expectedDamage(asNumber(view.battle.attackRoll), asNumber(stat(s, choice.actor, 'def')), asNumber(stat(s, choice.actor, 'eva')));
     value = damage.eva < damage.def ? 'eva' : 'def';

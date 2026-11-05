@@ -96,7 +96,7 @@ describe('editable effects use the same runtime program',()=>{
     try {
       Blockly.serialization.workspaces.load(definitionToWorkspace(trap), ws);
       const activation = ws.getTopBlocks(false)[0];
-      expect(activation.getFieldValue('LABEL')).toBe('触发此陷阱时');
+      expect(activation.getFieldValue('LABEL')).toBe('有玩家踩中此陷阱时');
       expect(activation.getInput('EVENT_PARAMETER_eventTarget')?.fieldRow[0].getText()).toBe('事件作用对象：踩中这张陷阱的单位');
       expect(activation.getInput('EVENT_PARAMETER_panel')).not.toBeNull();
       activation.setFieldValue('使用此卡时', 'LABEL');
@@ -109,7 +109,10 @@ describe('editable effects use the same runtime program',()=>{
       expect(() => compileDefinitionWorkspace(ws, trap)).toThrow(expect.objectContaining({
         message: expect.stringContaining('此卡只允许'), location: { blockId: invalidRoot.id },
       }));
-      expect(() => compileDefinitionWorkspace(ws, { ...trap, cardType: 'gift' })).not.toThrow();
+      const gift = { ...trap, cardType: 'gift' } as const;
+      expect(() => compileDefinitionWorkspace(ws, gift)).toThrow(/此入口不能读取/);
+      activation.getInputTargetBlock('BODY')!.getInputTargetBlock('TARGET')!.setFieldValue('self', 'KEY');
+      expect(() => compileDefinitionWorkspace(ws, gift)).not.toThrow();
     } finally { ws.dispose(); }
   });
   it('removes only obsolete nodes and statements using obsolete value blocks', () => {
@@ -143,14 +146,53 @@ describe('editable effects use the same runtime program',()=>{
     try {
       Blockly.serialization.workspaces.load(scriptsToWorkspace(scripts), workspace);
       expect(normalized(compileWorkspace(workspace))).toEqual(normalized(scripts));
-      expect(effectTextParts(scripts)).toContain('在自己回合内，投掷骰子后：');
-      expect(effectTextParts(scripts)).toContain('在其他玩家回合内，当回合开始时：');
-      expect(effectTextParts([{ event: 'turnEnd', body: [] }])).toContain('在每个回合内，当回合结束时：');
+      expect(effectTextParts(scripts)).toContain('有单位掷骰后（仅拥有者回合）：');
+      expect(effectTextParts(scripts)).toContain('有玩家开始回合时（仅其他玩家回合）：');
+      expect(effectTextParts([{ event: 'turnEnd', body: [] }])).toContain('有玩家结束回合时：');
       expect(effectTextParts(scripts).filter(part => typeof part !== 'string' && part.reserveId === 'reserve-example')).toHaveLength(5);
     } finally { workspace.dispose(); }
   });
   it('reconstructs and compiles every shipped example without changing behavior',()=>{
     for(const item of samplePack().definitions){const workspace=new Blockly.Workspace();try{Blockly.serialization.workspaces.load(scriptsToWorkspace(item.scripts),workspace);expect(normalized(compileWorkspace(workspace))).toEqual(normalized(item.scripts));}finally{workspace.dispose();}}
+  });
+  it('locates incompatible inputs and context values at compile and pack validation', () => {
+    const pack = samplePack();
+    const card = pack.definitions.find(item => item.kind === 'card' && item.cardType === 'boost')!;
+    const map = pack.definitions.find(item => item.kind === 'map')!;
+    const wild = pack.definitions.find(item => item.kind === 'character' && item.role === 'wild')!;
+    const cases = [
+      { ...card, scripts: [{ id: 'root', event: 'onPlay', body: [
+        { op: 'change', target: self, stat: 'stars', amount: { ...literal('文本'), id: 'bad' } },
+      ] }] },
+      { ...card, scripts: [{ event: 'onPlay', body: [
+        { op: 'draw', target: self, count: { op: 'literal', value: { infinity: 1 }, id: 'bad' }, mode: 'draw' },
+      ] }] },
+      { ...card, scripts: [{ event: 'onPlay', body: [
+        { op: 'set', name: '层数', value: { op: 'context', key: 'layers', id: 'bad' } },
+      ] }] },
+      { ...card, scripts: [{ event: 'onPlay', body: [
+        { op: 'set', name: '对手', value: { op: 'context', key: 'battleOpponent', id: 'bad' } },
+      ] }] },
+      { ...map, scripts: [{ event: 'turnStart', body: [
+        { op: 'set', name: '生命', value: { op: 'context', key: 'eventHp', id: 'bad' } },
+      ] }] },
+      { ...map, scripts: [{ id: 'bad', event: 'turnStart', turnScope: 'self', body: [] }] },
+      { ...wild, scripts: [{ event: 'beforeBattle', body: [
+        { op: 'draw', target: { ...self, id: 'bad' }, count: literal(1), mode: 'draw' },
+      ] }] },
+      { ...wild, scripts: [], passiveEffect: { body: [
+        { op: 'passiveModifier', stat: 'atk', target: self, amount: { ...literal('文本'), id: 'bad' } },
+      ] } },
+    ] satisfies import('../src/shared/types').Definition[];
+    for (const definition of cases) {
+      const workspace = new Blockly.Workspace();
+      try {
+        Blockly.serialization.workspaces.load(definitionToWorkspace(definition), workspace);
+        const error = expect.objectContaining({ location: expect.objectContaining({ blockId: 'bad' }) });
+        expect(() => compileDefinitionWorkspace(workspace, definition)).toThrow(error);
+        expect(() => validatePack({ ...pack, definitions: [definition] })).toThrow(error);
+      } finally { workspace.dispose(); }
+    }
   });
   it('round trips persistent variables, choices, transfers, revival and revival',()=>{
     const scripts:Script[]=[{event:'onPlay',body:[{op:'remember',name:'计数',value:{op:'memory',name:'计数'}},{op:'revive',target:self,hp:literal(3)},{op:'choose',options:{op:'context',key:'hand'},name:'卡',label:'选卡'},{op:'transferCard',target:{op:'context',key:'eventTarget'},card:{op:'variable',name:'卡'}},{op:'battle',target:{op:'context',key:'eventTarget'}},{op:'if',condition:literal(true),then:[{op:'set',name:'列表',value:{op:'list',items:[literal(1),literal(2),literal(3),literal(4)]}}],else:[]}]}];

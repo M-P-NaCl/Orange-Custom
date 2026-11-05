@@ -74,7 +74,7 @@ export function addTypeHints(this: Blockly.Block) {
   for (const input of this.inputList) {
     if (Object.hasOwn(valueInputs, input.name) && input.connection) {
       let type = valueInputs[input.name];
-      if (input.name === 'TARGET' && ['f_passive_modifier', 'f_revive', 'f_transfer', 'f_draw', 'f_give', 'f_discard', 'f_move'].includes(this.type)) type = '玩家 ID';
+      if (input.name === 'TARGET' && ['f_revive', 'f_transfer', 'f_draw', 'f_give', 'f_discard', 'f_move'].includes(this.type)) type = '玩家 ID';
       if (['f_consume_reserve', 'f_passive_modifier'].includes(this.type) && input.name === 'AMOUNT') type = finite;
       if (this.type === 'f_not' && input.name === 'VALUE') type = truthy;
       const label = parameterHint(type);
@@ -98,6 +98,7 @@ export function addTypeHints(this: Blockly.Block) {
   };
   if (this.type === 'f_change') watch('STAT', stat => {
     inputs.get('AMOUNT')?.setValue(stat === 'hp' || stat === 'stars' ? number : finite);
+    inputs.get('TARGET')?.setValue(stat === 'wins' ? '玩家 ID' : unit);
   });
   if (!this.outputConnection) return;
 

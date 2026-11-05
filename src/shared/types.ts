@@ -5,6 +5,7 @@ export const APP_VERSION = '0.1.0';
 declare const __BUILD_ID__: string;
 export const BUILD_ID = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'development';
 export const EFFECT_LIMIT = 10_000;
+export const COMMAND_VALUE_LIMIT = 160;
 
 export type ContentKind = 'card' | 'character' | 'map' | 'reserve';
 export type CardType = 'boost' | 'battle' | 'trap' | 'event' | 'gift' | 'banner';
@@ -106,7 +107,7 @@ export type EventField = keyof typeof EVENT_FIELD_DEFAULTS;
 export type EventData = Partial<{
   [K in EventField]: typeof EVENT_FIELD_DEFAULTS[K] extends number ? EffectNumber : string;
 }>;
-export interface EffectContext { self: string; target: string; eventPlayer: string; amount: EffectNumber; panel: string; event?: EventData; reserveInstanceId?: string }
+export interface EffectContext { self: string; target: string; eventPlayer: string; amount: EffectNumber; panel: string; event?: EventData; reserveInstanceId?: string; battleParticipants?: [string, string] }
 export interface Activation { sourceId: string; context: EffectContext; hook: Hook; cardUid?: string; cost?: number; discard?: boolean; place?: 'trap' | 'banner' }
 export interface EffectSession { activation: Activation; answers: string[] }
 export type Task = { type: string; player?: string; target?: string; amount?: number; hookAmount?: EffectNumber; hookContext?: EffectContext; panel?: string; hook?: Hook; sourceId?: string; cardUid?: string };

@@ -369,4 +369,17 @@ describe('modern mechanics and creative content',()=>{
   it('requires same-group warp nodes and retains movement after teleport',()=>{
     let s=game();const panels=s.catalog.maps[s.mapId].panels;panels.find(p=>p.id==='p1')!.type='warpNode';panels.find(p=>p.id==='p10')!.type='warpNode';panels.find(p=>p.id==='p20')!.type='warpNode';panels.find(p=>p.id==='p20')!.warpGroup=1;s.players[0].position='p1';s.movement=3;s.pending=undefined;s.tasks=[{type:'arrive'}];s=advance(s);expect(s.pending?.kind).toBe('warpNode');expect(s.pending?.options.map(o=>o.value)).toEqual(['p1','p10']);expect(s.movement).toBe(3);s=choose(s,'p10');expect(s.players[0].position).not.toBe('p1');
   });
+  it('selects warp destinations by the effective panel type', () => {
+    const s = game();
+    const panels = s.catalog.maps[s.mapId].panels;
+    panels.find(p => p.id === 'p1')!.type = 'warpNode';
+    panels.find(p => p.id === 'p10')!.type = 'warpNode';
+    s.panelOverrides.p10 = 'neutral';
+    s.panelOverrides.p11 = 'warpNode';
+    s.players[0].position = 'p1';
+    s.movement = 3;
+    s.pending = undefined;
+    s.tasks = [{ type: 'arrive' }];
+    expect(advance(s).pending?.options.map(option => option.value)).toEqual(['p1', 'p11']);
+  });
 });

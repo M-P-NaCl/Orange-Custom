@@ -5,7 +5,7 @@ import { resolve, join, extname, sep } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
 import { z } from 'zod';
 import { RoomManager, type Connection } from './rooms';
-import { APP_VERSION, BUILD_ID, PROTOCOL_VERSION, RULE_VERSION, type ClientMessage } from '../src/shared/types';
+import { APP_VERSION, BUILD_ID, COMMAND_VALUE_LIMIT, PROTOCOL_VERSION, RULE_VERSION, type ClientMessage } from '../src/shared/types';
 import { definitions } from '../src/shared/sample';
 import { EffectLocationError } from '../src/shared/effectErrors';
 
@@ -19,7 +19,7 @@ const incoming = z.discriminatedUnion('type', [
   z.object({ type: z.literal('submit'), pack: z.unknown() }),
   z.object({ type: z.literal('approve'), submissionId: text, accept: z.boolean() }),
   z.object({ type: z.literal('start') }),
-  z.object({ type: z.literal('command'), command: z.object({ id: text, choiceId: text, value: text }) }),
+  z.object({ type: z.literal('command'), command: z.object({ id: text, choiceId: text, value: z.string().max(COMMAND_VALUE_LIMIT) }) }),
   z.object({ type: z.literal('catalog'), hashes: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(2048) }),
   z.object({ type: z.literal('leave') }), z.object({ type: z.literal('ping') }),
 ]);

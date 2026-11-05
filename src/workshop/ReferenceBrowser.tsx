@@ -42,7 +42,7 @@ export function ReferenceBrowser({ catalog, draft, notify }: { catalog: Catalog;
         {item.kind === 'reserve' && <button type="button" className="text-button" onClick={() => void copy(reserveLinkMarkup(item.name, item.id), '已复制卡文链接', null)}>复制卡文链接</button>}
       </li>)}
     </ul> : <p>没有匹配的卡片或储备效果。</p>}
-    <small>其他卡片的卡内储备效果可查询层数，只有所属卡片可以授予。</small>
+    <small>其他卡片的卡内储备效果可查询、消耗或结束，只有所属卡片可以授予。</small>
     </>}
   </details>;
 }

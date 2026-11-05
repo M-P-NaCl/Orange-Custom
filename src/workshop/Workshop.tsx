@@ -7,7 +7,7 @@ import { defaultDeck, definitions, samplePack, toCatalog } from '../shared/sampl
 import { CARD_LABELS, cardTypeLabel, DURATION_LABELS, FIELD_LABELS, HOOK_LABELS, PANEL_LABELS, STAT_LABELS } from '../shared/labels';
 import { createGame } from '../engine/game';
 import { executeEffect, type EffectTrace } from '../engine/effects';
-import { context } from '../engine/helpers';
+import { context, uid } from '../engine/helpers';
 import { grantReserve } from '../engine/reserves';
 import { Board } from '../components/Board';
 import { ContentDetails, inspectDefinition, inspectPanel, type Inspection } from '../components/ContentDetails';
@@ -19,7 +19,7 @@ import { effectText } from '../shared/effectText';
 import { EffectEditor, type EditorHandle } from './EffectEditor';
 import { BlockGuide } from './BlockGuide';
 import { authoredReserveLinks, reserveLinkMarkup } from '../shared/reserveLinks';
-import { acceptsEffectHook, cardActivationLabel, passiveProgram, validateEffectRoots } from '../shared/effectRoots';
+import { cardActivationLabel, passiveProgram } from '../shared/effectRoots';
 import { walkEffectNodes } from '../shared/effectNodes';
 import { ReferenceBrowser } from './ReferenceBrowser';
 import { EffectLocationError, type EffectLocation } from '../shared/effectErrors';
@@ -88,6 +88,8 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   const inlineReserves = draft?.kind === 'card' ? draft.inlineReserves ?? [] : [];
   const inline = inlineReserves.find(reserve => reserve.id === inlineId);
   const activeDefinition = inline ?? draft;
+  const testHooks = [...new Set(activeDefinition?.scripts.map(script => script.event))];
+  const selectedTestHook = testSession?.activation.hook;
   function edit(item: Definition) { setDraft(structuredClone(item)); setInlineId(''); setDirty(false); setTab('properties'); setCompileError(''); setSaveLocation(undefined); setTrace(undefined); setTestOpen(false); }
   function update(patch: Partial<Definition>) { setDraft(d => d ? { ...d, ...patch } as Definition : d); setDirty(true); }
   function create(kind: ContentKind) {
@@ -141,7 +143,6 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     }
     setSaving(true);
     try {
-      validateEffectRoots(draft);
       const existing = library.definitions.find(d => d.id === draft.id);
       const item = { ...draft, revision: existing ? existing.revision + 1 : draft.revision };
       const pack: ContentPack = { format: 'orange-forge', version: CONTENT_VERSION, name: item.name, definitions: [item] };
@@ -185,7 +186,6 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   function openSandbox() {
     if (!draft || !activeDefinition || compileError) return;
     try {
-      validateEffectRoots(draft);
       const pack = validatePack({ format: 'orange-forge', version: CONTENT_VERSION, name: draft.name, definitions: [draft] });
       const merged = mergePack(catalog, pack, true);
       const map = draft.kind === 'map' ? merged.maps[draft.id] : Object.values(merged.maps)[0];
@@ -194,18 +194,44 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   }
   function test(hook?: Hook) {
     if (!draft || !activeDefinition || compileError) { notify(compileError || '请先选择作品'); return; }
+    const event = hook && testHooks.includes(hook) ? hook : testHooks[0];
+    if (!event) { notify('请先添加事件入口。常驻修正可在对局沙盒查看。'); return; }
     try {
-      validateEffectRoots(draft);
       const pack: ContentPack = { format: 'orange-forge', version: 1, name: '测试', definitions: [draft] };
       const merged = mergePack(catalog, validatePack(pack), true); const clean = structuredClone(merged);
       for (const d of definitions(clean)) d.scripts = [];
       const character = Object.values(clean.characters).find(c => c.role === 'player')!;
       const mapId = draft.kind === 'map' ? draft.id : Object.keys(clean.maps)[0];
-      const base = createGame(clean, mapId, [{ id: 'test-self', name: '你', characterId: draft.kind === 'character' && draft.role === 'player' ? draft.id : character.id, deck: defaultDeck(clean) }], seed, 'workshop-test');
+      const seats = Math.min(...Object.keys(clean.maps[mapId].spawns).map(Number));
+      const deck = defaultDeck(clean);
+      const setups = Array.from({ length: seats }, (_, index) => ({
+        id: index === 0 ? 'test-self' : `cpu-${index + 1}`, name: index === 0 ? '你' : `CPU ${index + 1}`,
+        characterId: index === 0 && draft.kind === 'character' && draft.role === 'player' ? draft.id : character.id,
+        deck, cpu: index !== 0,
+      }));
+      const base = createGame(clean, mapId, setups, seed, 'workshop-test');
       base.catalog = merged; base.pending = undefined; base.tasks = []; base.players[0].hp = Math.max(1, asNumber(base.players[0].hp) - 2); base.players[0].stars = 100;
-      const activation: Activation = { sourceId: activeDefinition.id, hook: hook ?? activeDefinition.scripts[0]?.event ?? (activeDefinition.kind === 'card' ? 'onPlay' : 'turnStart'), context: context(base, 'test-self', base.players[1].id) };
+      const other = base.players[1].id;
+      const self = activeDefinition.kind === 'character' && activeDefinition.role !== 'player'
+        ? base.npcs.find(npc => npc.characterId === activeDefinition.id)?.id ?? 'test-opponent' : 'test-self';
+      if (self === 'test-opponent' && activeDefinition.kind === 'character') {
+        base.npcs.push({ id: self, characterId: activeDefinition.id, hp: activeDefinition.hp, stars: activeDefinition.stars, boss: activeDefinition.role === 'boss', statuses: [], defeats: 0 });
+      }
+      if (event === 'beforeBattle' || event === 'afterBattle' || (event === 'onPlay' && activeDefinition.kind === 'card' && activeDefinition.cardType === 'battle')) {
+        base.battle = { attacker: self, defender: other, choices: {}, revealed: false, strike: 0 };
+      }
+      if (activeDefinition.scripts.find(script => script.event === event)?.turnScope === 'others') base.turn = 1;
+      const activation: Activation = { sourceId: activeDefinition.id, hook: event, context: context(base, self, other) };
+      if (event === 'onPlay' && activeDefinition.kind === 'card') {
+        activation.cardUid = uid(base, 'test-card');
+        if (activeDefinition.cardType === 'trap') {
+          activation.context.panel = base.players[1].position;
+          activation.context.event = { eventActor: self, eventTarget: other };
+        }
+      }
+      if (event === 'afterBattle') delete base.battle;
       if (activeDefinition.kind === 'reserve') {
-        grantReserve(base, activeDefinition, 'test-self', 3, 1);
+        grantReserve(base, activeDefinition, self, 3, 1);
         activation.context.reserveInstanceId = base.reserves![0].id;
       }
       const session = { base, activation, answers: [] as string[] };
@@ -278,7 +304,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
           <div className="inline-actions"><code>{inline.id}</code><button className="button secondary" onClick={() => void copyReserveLink(inline)}>复制卡文链接</button><button className="text-button danger" onClick={removeInlineReserve}>移除储备效果</button></div>
         </>}
       </section>}
-      <div className="effects-tip">从「效果入口」拖入根部积木，再把操作接到下方。可用入口取决于当前作品。</div><ReferenceBrowser catalog={catalog} draft={draft} notify={notify} /><EffectEditor ref={editor} definition={activeDefinition!} onChange={updateEffectPage} saveLocation={saveLocation} errorMessage={compileError} onError={(message, blockId) => { setCompileError(message); setCompileBlockId(blockId); }} /><div className="effects-footer"><span>{activeDefinition!.scripts?.length ?? 0} 个事件 · {JSON.stringify(activeDefinition!.scripts ?? []).length} 字节脚本</span><span>执行预算 10,000 步 · 无任意代码执行</span></div></div>{testOpen && <aside className="test-panel"><div className="section-heading"><h3><FlaskConical size={17} />效果测试台</h3><button className="icon-button" onClick={() => setTestOpen(false)} aria-label="关闭测试台"><X size={16} /></button></div><NumberField label="固定随机种子" value={seed} min={0} max={4294967295} onChange={setSeed} /><label>触发事件<select value={testSession?.activation.hook ?? 'onPlay'} onChange={e => test(e.target.value as Hook)}>{Object.entries(HOOK_LABELS).map(([id,name]) => <option value={id} key={id}>{name}</option>)}</select></label><button className="button secondary wide" onClick={() => test(testSession?.activation.hook)}><Play size={15} />重新运行</button>{trace && <><div className={`test-result ${trace.error ? 'error' : ''}`}><strong>{trace.error ? '效果已隔离' : trace.waiting ? '等待选择' : '效果执行完成'}</strong><span>{trace.operations} / 10,000 步</span>{trace.error && <p>{trace.error}<br />积木：{trace.blockId ?? '未知'}</p>}</div>{testState?.pending?.kind === 'effect' && <div className="test-choices"><p>{testState.pending.label}</p>{testState.pending.options.map(o => <button className="button secondary" key={o.value} onClick={() => testAnswer(o.value)}>{o.label}</button>)}</div>}<div className="trace-controls"><button className="button secondary" disabled={cursor <= 0} onClick={() => step(cursor-1)}>上一步</button><span>{trace.steps.length ? cursor+1 : 0} / {trace.steps.length}</span><button className="button secondary" disabled={cursor >= trace.steps.length-1} onClick={() => step(cursor+1)}><SkipForward size={14} />下一步</button></div><h4>当前积木</h4><code>{trace.steps[cursor]?.op ?? '—'}<br />{trace.steps[cursor]?.blockId ?? ''}</code><h4>变量快照</h4><pre>{JSON.stringify(trace.steps[cursor]?.variables ?? {}, (key, value) => key && isInfinite(value) ? displayValue(value) : value, 2)}</pre><h4>结算后的模拟玩家</h4>{testState?.players.map(p => <div className="test-player" key={p.id}><strong>{p.name}</strong><span>HP {displayValue(p.hp)} · ✦ {displayValue(p.stars)} · 手牌 {p.hand.length}</span></div>)}</>}</aside>}</div>}</div>{draft.kind === 'card' && <aside className="panel live-card-preview" aria-label="对局卡面预览"><h2>对局卡面预览</h2><HandCard card={draft} aria-disabled="true" tabIndex={-1} /></aside>}{draft.kind === 'character' && <aside className="panel live-card-preview" aria-label="角色卡面预览"><h2>角色卡面预览</h2><CharacterCard character={draft} /></aside>}</div>
+      <div className="effects-tip">从「效果入口」拖入根部积木，再把操作接到下方。可用入口取决于当前作品。</div><ReferenceBrowser catalog={catalog} draft={draft} notify={notify} /><EffectEditor ref={editor} definition={activeDefinition!} onChange={updateEffectPage} saveLocation={saveLocation} errorMessage={compileError} onError={(message, blockId) => { setCompileError(message); setCompileBlockId(blockId); }} /><div className="effects-footer"><span>{activeDefinition!.scripts?.length ?? 0} 个事件 · {JSON.stringify(activeDefinition!.scripts ?? []).length} 字节脚本</span><span>执行预算 10,000 步 · 无任意代码执行</span></div></div>{testOpen && <aside className="test-panel"><div className="section-heading"><h3><FlaskConical size={17} />效果测试台</h3><button className="icon-button" onClick={() => setTestOpen(false)} aria-label="关闭测试台"><X size={16} /></button></div><NumberField label="固定随机种子" value={seed} min={0} max={4294967295} onChange={setSeed} /><label>触发事件<select value={selectedTestHook && testHooks.includes(selectedTestHook) ? selectedTestHook : testHooks[0] ?? ''} onChange={e => test(e.target.value as Hook)}>{testHooks.map(id => <option value={id} key={id}>{id === 'onPlay' ? cardActivationLabel(activeDefinition!.kind === 'card' ? activeDefinition!.cardType : undefined) : HOOK_LABELS[id]}</option>)}</select></label><button className="button secondary wide" disabled={!testHooks.length} onClick={() => test(testSession?.activation.hook)}><Play size={15} />重新运行</button>{trace && <><div className={`test-result ${trace.error ? 'error' : ''}`}><strong>{trace.error ? '效果已隔离' : trace.waiting ? '等待选择' : trace.steps.length ? '效果执行完成' : '当前场景未执行积木'}</strong><span>{trace.operations} / 10,000 步</span>{trace.error && <p>{trace.error}<br />积木：{trace.blockId ?? '未知'}</p>}</div>{testState?.pending?.kind === 'effect' && <div className="test-choices"><p>{testState.pending.label}</p>{testState.pending.options.map(o => <button className="button secondary" key={o.value} onClick={() => testAnswer(o.value)}>{o.label}</button>)}</div>}<div className="trace-controls"><button className="button secondary" disabled={cursor <= 0} onClick={() => step(cursor-1)}>上一步</button><span>{trace.steps.length ? cursor+1 : 0} / {trace.steps.length}</span><button className="button secondary" disabled={cursor >= trace.steps.length-1} onClick={() => step(cursor+1)}><SkipForward size={14} />下一步</button></div><h4>当前积木</h4><code>{trace.steps[cursor]?.op ?? '—'}<br />{trace.steps[cursor]?.blockId ?? ''}</code><h4>变量快照</h4><pre>{JSON.stringify(trace.steps[cursor]?.variables ?? {}, (key, value) => key && isInfinite(value) ? displayValue(value) : value, 2)}</pre><h4>结算后的模拟玩家</h4>{testState?.players.map(p => <div className="test-player" key={p.id}><strong>{p.name}</strong><span>HP {displayValue(p.hp)} · ✦ {displayValue(p.stars)} · 手牌 {p.hand.length}</span></div>)}</>}</aside>}</div>}</div>{draft.kind === 'card' && <aside className="panel live-card-preview" aria-label="对局卡面预览"><h2>对局卡面预览</h2><HandCard card={draft} aria-disabled="true" tabIndex={-1} /></aside>}{draft.kind === 'character' && <aside className="panel live-card-preview" aria-label="角色卡面预览"><h2>角色卡面预览</h2><CharacterCard character={draft} /></aside>}</div>
   </div>;
   return <div className="page-inner workshop-page"><div className="page-heading"><div><h1>内容工坊</h1></div><div className="inline-actions">
     <button className="button secondary" type="button" disabled={managingBusy} aria-pressed={managing} onClick={() => {

@@ -82,7 +82,10 @@ export function log(s: GameState, text: string, kind: import('../shared/types').
   if (s.events.length > 300) s.events.splice(0, s.events.length - 300);
 }
 export function context(s: GameState, id: string, target = id, amount: EffectNumber = 0, event?: EventData): EffectContext {
-  return { self: id, target, eventPlayer: id, amount, panel: s.players.find(p => p.id === id)?.position ?? '', ...(event && { event }) };
+  return {
+    self: id, target, eventPlayer: id, amount, panel: s.players.find(p => p.id === id)?.position ?? '',
+    ...(event && { event }), ...(s.battle && { battleParticipants: [s.battle.attacker, s.battle.defender] }),
+  };
 }
 export function cardEvent(card: CardInstance) {
   return { eventCard: card.definitionId, eventCardUid: card.uid };
@@ -111,7 +114,8 @@ export function roll(s: GameState, id: string, kind: 'atk' | 'def' | 'eva' | 'mo
   const value = raw + modifier;
   const result = value === Infinity ? value : bounded(value, 1);
   hooks.push({ hook: 'onEffectRoll', context: context(s, id, target, raw, {
-    eventTarget: method === 'script' ? id : target, eventMethod: method, eventDiceCount: dice, eventRollTotal: storeNumber(result),
+    eventTarget: kind === 'atk' || kind === 'def' || kind === 'eva' ? target : '',
+    eventMethod: method, eventDiceCount: dice, eventRollTotal: storeNumber(result),
   }) });
   return { raw, result, modifier };
 }
