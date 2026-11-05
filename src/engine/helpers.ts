@@ -12,8 +12,18 @@ function storeResource(result: number, label: '生命' | '星星'): EffectNumber
   if (!ALLOW_INFINITE_HP_AND_STARS) throw new Error(`${label}不能为∞`);
   return storeNumber(result);
 }
-export function changeStars(target: Player | Npc, amount: number) {
+export function changeStars(target: Player | Npc, amount: number, state?: GameState) {
+  const before = asNumber(target.stars);
   target.stars = storeResource(addNumbers(asNumber(target.stars), amount), '星星');
+  const delta = asNumber(target.stars) - before;
+  if (state && delta) log(state, `${unitName(state, target.id)} 星星 ${delta > 0 ? '+' : ''}${delta}`, 'info', { presentation: { type: 'resource', actor: target.id, resource: 'stars', delta } });
+}
+export function moveUnit(s: GameState, target: Player, destination: string, method: 'walk' | 'warp' = 'walk') {
+  const from = target.position;
+  target.position = destination;
+  if (from !== destination) log(s, `${target.name} ${method === 'warp' ? '传送' : '移动'}至 ${destination}`, 'info', {
+    presentation: { type: 'move', actor: target.id, path: [from, destination], method },
+  });
 }
 export function normalizeSavedResources(target: Player | Npc) {
   if (ALLOW_INFINITE_HP_AND_STARS) return;
@@ -96,17 +106,21 @@ export function discardCard(s: GameState, card: CardInstance) {
 }
 export function drawCards(s: GameState, id: string, count: number, mode: 'draw' | 'take', hooks: HookEvent[], actor = id) {
   const p = player(s, id);
+  let drawn = 0;
+  const report = () => { if (drawn) log(s, `${p.name} 获得 ${drawn} 张卡片`, 'card', { presentation: { type: 'draw', actor: id, count: drawn } }); };
   for (let i = 0; i < bounded(count, 0, 256); i++) {
     if (p.hand.length >= 256) throw new Error('手牌数量超过安全上限');
     if (!s.deck.length) { s.deck = shuffle(s, s.discard.filter(c => !s.disabled.includes(c.definitionId))); s.discard = []; }
-    const card = s.deck.shift(); if (!card) return;
+    const card = s.deck.shift(); if (!card) { report(); return; }
     if (card.blank) card.definitionId = s.catalog.characters[p.characterId].hyperId!;
     if (s.disabled.includes(card.definitionId)) continue;
     p.hand.push(card);
+    drawn++;
     const eventContext = context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: actor, eventTarget: p.id, eventMethod: mode });
     if (mode === 'draw') hooks.push({ hook: 'onDraw', context: eventContext });
     hooks.push({ hook: 'onTake', context: eventContext });
   }
+  report();
 }
 export function roll(s: GameState, id: string, kind: 'atk' | 'def' | 'eva' | 'move' | 'none', hooks: HookEvent[], dice = 1, target = id, method: string = kind) {
   const raw = Array.from({ length: dice }, () => integer(s, 1, 6)).reduce((a, b) => a + b, 0);
@@ -126,7 +140,7 @@ export function healHp(s: GameState, id: string, amount: number) {
   const missing = Math.max(0, Number(stat(s, id, 'maxHp')) - hp);
   const restored = bounded(amount, 0, missing);
   target.hp = hp + restored;
-  if (restored > 0) log(s, `${unitName(s, id)} 恢复了 ${restored} HP`, 'hp', { player: id });
+  if (restored > 0) log(s, `${unitName(s, id)} 恢复了 ${restored} HP`, 'hp', { player: id, presentation: { type: 'resource', actor: id, resource: 'hp', delta: restored } });
 }
 
 export function changeHp(s: GameState, id: string, amount: number, source: string, hooks: HookEvent[]) {
@@ -146,21 +160,21 @@ function adjustHp(s: GameState, id: string, amount: number, source: string, hook
   const after = asNumber(p.hp);
   if (damage && after < before) {
     const loss = storeNumber(before - after);
-    log(s, `${unitName(s, id)} 受到 ${displayValue(loss)} 点伤害`, 'hp', { player: id });
+    log(s, `${unitName(s, id)} 受到 ${displayValue(loss)} 点伤害`, 'hp', { player: id, presentation: { type: 'resource', actor: id, resource: 'hp', delta: after - before } });
     hooks.push({ hook: 'onDamage', context: context(s, id, source, loss, { eventActor: source, eventTarget: id, eventHp: p.hp }) });
   } else if (!damage && after !== before) {
     const difference = displayValue(storeNumber(Math.abs(after - before)));
-    log(s, `${unitName(s, id)} 的 HP ${after > before ? '增加' : '减少'} ${difference}`, 'hp', { player: id });
+    log(s, `${unitName(s, id)} 的 HP ${after > before ? '增加' : '减少'} ${difference}`, 'hp', { player: id, presentation: { type: 'resource', actor: id, resource: 'hp', delta: after - before } });
   }
   if (after > 0) return;
-  log(s, `${unitName(s, id)} 倒地`, 'battle');
+  log(s, `${unitName(s, id)} 倒地`, 'battle', { presentation: { type: 'ko', actor: id } });
   if ('ko' in p) { p.ko = true; p.recovery = stat(s, id, 'rec'); }
   if (combat && source !== id) {
     const winner = unit(s, source);
     const stars = asNumber(p.stars);
     const stolen = 'ko' in p ? Math.floor(stars / 2) : stars;
-    changeStars(p, -stolen);
-    changeStars(winner, stolen);
+    changeStars(p, -stolen, s);
+    changeStars(winner, stolen, s);
     const wins = 'ko' in p ? 2 : p.boss ? 3 : s.battle?.bonusWin ? 2 : 1;
     if ('wins' in winner) winner.wins = bounded(winner.wins + wins);
     log(s, `${unitName(s, source)} 获得 ${displayValue(storeNumber(stolen))} 颗星星与${wins} 胜利数`, 'battle');

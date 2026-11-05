@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'vitest';
+import { enqueuePresentation, blocksChoice, presentationDuration, presentationBattleSides } from '../src/components/presentationQueue';
+import { createGame, applyCommand, getPlayerView, advance } from '../src/engine/game';
+import { changeStars, damageHp, drawCards, healHp, moveUnit, type HookEvent } from '../src/engine/helpers';
+import { executeEffect } from '../src/engine/effects';
+import { defaultDeck, samplePack, toCatalog } from '../src/shared/sample';
+import type { GameEvent, PresentationData } from '../src/shared/types';
+
+const event = (seq: number, presentation?: PresentationData): GameEvent => ({ seq, kind: 'info', chapter: 1, text: 'test', presentation });
+function scene() {
+  const catalog = toCatalog(samplePack());
+  return createGame(catalog, 'seed-orbit', [{ id: 'u0', name: '测试玩家', characterId: 'seed-wanderer', deck: defaultDeck(catalog) }]);
+}
+describe('presentation queue', () => {
+  it('keeps initiative on the left through defense and counterattacks after the live battle is gone', () => {
+    const start = event(1, { type: 'battle', actor: 'first', target: 'second' });
+    const history = { events: [start], battle: undefined };
+    for (const type of ['attack', 'defend', 'evade'] as const) {
+      const cue = event(2, { type, actor: 'second', target: 'first', raw: 3, total: 3 });
+      expect(presentationBattleSides(history, cue)).toEqual({ attacker: 'first', defender: 'second' });
+      cue.presentation = { type, actor: 'second', target: 'first', battle: { attacker: 'first', defender: 'second' } };
+      expect(presentationBattleSides({ events: [], battle: undefined }, cue)).toEqual({ attacker: 'first', defender: 'second' });
+    }
+    expect(presentationBattleSides(history, start)).toEqual({ attacker: 'first', defender: 'second' });
+  });
+
+  it('groups contiguous waiting steps without changing a playing route or joining across warps', () => {
+    const roll = event(1, { type: 'roll', actor: 'u0', raw: 2, total: 2, dice: 1, purpose: '前进' });
+    const a = event(2, { type: 'move', actor: 'u0', path: ['a', 'b'], method: 'walk' });
+    const b = event(3, { type: 'move', actor: 'u0', path: ['b', 'c'], method: 'walk' });
+    const warp = event(4, { type: 'move', actor: 'u0', path: ['c', 'z'], method: 'warp' });
+    const queue = enqueuePresentation([roll], [a, b, warp]);
+    expect(queue).toHaveLength(3);
+    expect(queue[1].presentation).toMatchObject({ path: ['a', 'b', 'c'], method: 'walk' });
+    expect(queue[2]).toBe(warp);
+    expect(enqueuePresentation([a], [b])[0]).toBe(a);
+    expect(presentationDuration(queue[1], false)).toBe(960);
+    expect(presentationDuration(warp, false)).toBe(960);
+    expect(presentationDuration(warp, true)).toBe(0);
+  });
+
+  it('ignores script chatter, supports legacy cues and deduplicates updates', () => {
+    const cue = event(2, { type: 'turn', actor: 'u0' });
+    expect(enqueuePresentation([], [event(1), cue, cue])).toEqual([cue]);
+    expect(enqueuePresentation([cue], [cue])).toEqual([cue]);
+    expect(enqueuePresentation([], [{ ...event(3), kind: 'roll' }])).toHaveLength(1);
+    expect(enqueuePresentation([], [{ ...event(4), kind: 'card', sourceId: 'private' }])).toHaveLength(0);
+  });
+  it('bounds waiting cues and preserves playing cue and climaxes', () => {
+    const first = event(1, { type: 'roll', actor: 'u0', purpose: '前进', raw: 4, total: 4, dice: 1 });
+    const win = event(2, { type: 'victory', actor: 'u0' });
+    const queue = enqueuePresentation([first, win], Array.from({ length: 40 }, (_, i) => event(i + 3, { type: 'draw', actor: 'u0', count: 1 })));
+    expect(queue).toHaveLength(7);
+    expect(queue[0]).toBe(first);
+    expect(queue).toContain(win);
+  });
+  it('merges pending resource changes, using their actual bounded deltas', () => {
+    const queue = enqueuePresentation([], [event(1, { type: 'turn', actor: 'u0' }),
+      event(2, { type: 'resource', actor: 'u0', resource: 'stars', delta: -2 }),
+      event(3, { type: 'resource', actor: 'u0', resource: 'stars', delta: 5 })]);
+    expect(queue).toHaveLength(2);
+    expect(queue[1].presentation).toMatchObject({ delta: 3 });
+  });
+  it('only blocks key cues and uses shorter static hints in reduced mode', () => {
+    const roll = event(1, { type: 'roll', actor: 'u0', purpose: '前进', raw: 6, total: 8, dice: 1 });
+    expect(blocksChoice(roll)).toBe(true);
+    expect(blocksChoice(event(2, { type: 'resource', actor: 'u0', resource: 'hp', delta: -2 }))).toBe(false);
+    expect(blocksChoice()).toBe(false);
+    expect(presentationDuration(roll, false)).toBe(2000);
+    expect(presentationDuration(roll, true)).toBe(1200);
+    expect(presentationDuration(event(3, { type: 'norma', actor: 'u0', level: 3 }), false)).toBe(2800);
+  });
+});
+describe('public presentation facts', () => {
+  it('emits an explicit closing cue only after both sides finish the battle', () => {
+    let s = scene();
+    s.pending = undefined; s.tasks = [{ type: 'beginBattle', player: 'u0', target: 'cpu-2' }];
+    s = advance(s);
+    for (let index = 0; index < 12 && s.battle && s.pending; index++) {
+      const pending = s.pending;
+      const value = pending.kind === 'battleCard' ? 'skip' : pending.kind === 'defense' ? 'def' : pending.options[0].value;
+      s = applyCommand(s, pending.actor, { id: `battle-${index}`, choiceId: pending.id, value });
+    }
+    expect(s.battle).toBeUndefined();
+    const ends = s.events.filter(event => event.presentation?.type === 'battleEnd');
+    expect(ends).toHaveLength(1);
+    expect(ends[0].presentation).toMatchObject({ battle: { attacker: 'u0', defender: 'cpu-2' } });
+  });
+
+  it('records actual ordered movement and distinguishes warps', () => {
+    let s = scene();
+    const start = s.players[0].position;
+    s = applyCommand(s, s.pending!.actor, { id: 'route', choiceId: s.pending!.id, value: 'move' });
+    const moves = s.events.flatMap(event => event.presentation?.type === 'move' ? [event.presentation] : []);
+    expect(moves.length).toBeGreaterThan(0);
+    expect(moves[0].path[0]).toBe(start);
+    for (let index = 0; index < moves.length; index++) {
+      const move = moves[index];
+      if (move.method === 'walk') expect(s.catalog.maps[s.mapId].panels.find(p => p.id === move.path[0])!.exits).toContain(move.path[1]);
+      if (index > 0) expect(move.path[0]).toBe(moves[index - 1].path.at(-1));
+    }
+    expect(moves.at(-1)!.path.at(-1)).toBe(s.players[0].position);
+    const destination = s.catalog.maps[s.mapId].panels.find(panel => panel.id !== s.players[0].position)!.id;
+    moveUnit(s, s.players[0], destination, 'warp');
+    expect(s.events.at(-1)?.presentation).toMatchObject({ type: 'move', method: 'warp', path: [moves.at(-1)!.path.at(-1), destination] });
+  });
+
+  it('reports actual multi-dice totals and combat participants', () => {
+    let s = scene();
+    s.activeFieldEvents.push('sprint');
+    s = applyCommand(s, s.pending!.actor, { id: 'move', choiceId: s.pending!.id, value: 'move' });
+    const roll = s.events.find(e => e.presentation?.type === 'roll')!.presentation;
+    expect(roll).toMatchObject({ type: 'roll', actor: 'u0', dice: 2, purpose: '前进' });
+    if (roll?.type === 'roll') { expect(roll.raw).toBeGreaterThanOrEqual(2); expect(roll.raw).toBeLessThanOrEqual(12); expect(roll.total).toBe(roll.raw); }
+    s.pending = undefined; s.tasks = [{ type: 'beginBattle', player: 'u0', target: 'cpu-2' }];
+    s = advance(s);
+    expect(s.events.some(e => e.presentation?.type === 'battle' && e.presentation.target === 'cpu-2')).toBe(true);
+  });
+  it('uses real resource deltas and includes damage, healing and KO', () => {
+    const s = scene(); const p = s.players[0]; const hooks: HookEvent[] = [];
+    p.stars = 2; changeStars(p, -10, s);
+    expect(s.events.at(-1)?.presentation).toMatchObject({ type: 'resource', resource: 'stars', delta: -2 });
+    p.hp = 2; healHp(s, p.id, 1);
+    expect(s.events.at(-1)?.presentation).toMatchObject({ resource: 'hp', delta: 1 });
+    damageHp(s, p.id, 50, p.id, hooks);
+    expect(s.events.filter(e => e.presentation?.type === 'resource').at(-1)?.presentation).toMatchObject({ resource: 'hp', delta: -3 });
+    expect(s.events.at(-1)?.presentation).toMatchObject({ type: 'ko', actor: p.id });
+  });
+  it('does not expose drawn card identity or an untriggered trap', () => {
+    const s = scene(); const p = s.players[0]; const before = s.events.at(-1)!.seq;
+    drawCards(s, p.id, 2, 'draw', []);
+    const fresh = getPlayerView(s, 'cpu-2').events.filter(e => e.seq > before);
+    expect(fresh).toHaveLength(1);
+    expect(fresh[0].presentation).toEqual({ type: 'draw', actor: p.id, count: 2 });
+    expect(getPlayerView(s, 'cpu-2').players[0].hand).toEqual([]);
+    const trap = Object.values(s.catalog.cards).find(c => c.cardType === 'trap')!;
+    p.hand.push({ uid: 'test-trap', definitionId: trap.id });
+    const placed = executeEffect(s, { sourceId: trap.id, hook: 'onPlay', context: { self: p.id, target: p.id, eventPlayer: p.id, amount: 0, panel: p.position }, cardUid: 'test-trap', place: 'trap' }).state;
+    expect(placed.events.filter(e => e.seq > s.events.at(-1)!.seq).some(e => e.presentation?.type === 'card')).toBe(false);
+    expect(getPlayerView(placed, 'cpu-2').traps.at(-1)).toEqual({ panel: p.position });
+  });
+});

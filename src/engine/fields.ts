@@ -1,13 +1,13 @@
 import type { FieldEvent, GameState } from '../shared/types';
 import { FIELD_LABELS } from '../shared/labels';
 import { integer, shuffle } from '../shared/random';
-import { changeStars, bounded, context, damageHp, drawCards, healHp, log, uid, type HookEvent } from './helpers';
+import { changeStars, bounded, context, damageHp, drawCards, healHp, moveUnit, log, uid, type HookEvent } from './helpers';
 
 export const FIELD_PERIOD: Record<FieldEvent, number> = { airRaid: 5, amplify: 6, backtrack: 8, battlefield: 6, bomber: 2, charity: 5, confusion: 7, freeze: 5, goo: 5, homeRoulette: 9, mineLayer: 3, miracle: 5, mystery: 5, randomWarp: 5, regeneration: 5, sprint: 6, treasure: 1, spores: 3 };
 const ORDER: FieldEvent[] = ['airRaid','regeneration','amplify','backtrack','battlefield','bomber','charity','confusion','freeze','goo','homeRoulette','mineLayer','miracle','randomWarp','sprint','treasure','spores'];
 export function chapterEvents(s: GameState): HookEvent[] {
   const map = s.catalog.maps[s.mapId]; const hooks: HookEvent[] = []; s.chapterOverrides = {};
-  if (s.bossScheduled && !s.bossDefeated) { s.bossActive = true; s.bossScheduled = false; log(s, 'Boss 出现', 'battle'); }
+  if (s.bossScheduled && !s.bossDefeated) { s.bossActive = true; s.bossScheduled = false; log(s, 'Boss 出现', 'battle', { presentation: { type: 'boss', actor: 'npc-boss' } }); }
   const active = map.events.filter(e => s.chapter % FIELD_PERIOD[e] === 0 && e !== 'mystery');
   if (map.events.includes('battlefield') && s.chapter >= 6 && s.chapter % 6 <= 2 && !active.includes('battlefield')) active.push('battlefield');
   if (map.events.includes('mystery') && s.chapter % 5 === 0) {
@@ -15,13 +15,13 @@ export function chapterEvents(s: GameState): HookEvent[] {
     const selected = candidates[integer(s, 0, candidates.length - 1)]; if (selected) { active.push(selected); log(s, `神秘事件触发了「${FIELD_LABELS[selected]}」`); }
   }
   s.activeFieldEvents = [...new Set(active)];
-  for (const p of s.players) changeStars(p, p.level + Math.floor(s.chapter / 5));
+  for (const p of s.players) changeStars(p, p.level + Math.floor(s.chapter / 5), s);
   const homes = new Set(s.players.map(p => p.home));
   for (const event of ORDER.filter(e => active.includes(e))) {
     if (event === 'airRaid') for (const p of s.players) damageHp(s, p.id, 1, p.id, hooks);
     if (event === 'regeneration') for (const p of s.players) healHp(s, p.id, 1);
     if (event === 'charity') for (const p of s.players) drawCards(s, p.id, 1, 'draw', hooks);
-    if (event === 'randomWarp') for (const p of s.players) if (!p.ko) p.position = map.panels[integer(s, 0, map.panels.length - 1)].id;
+    if (event === 'randomWarp') for (const p of s.players) if (!p.ko) moveUnit(s, p, map.panels[integer(s, 0, map.panels.length - 1)].id, 'warp');
     if (event === 'battlefield') for (const panel of map.panels) if (['bonus','drop'].includes(s.panelOverrides[panel.id] ?? panel.type)) s.chapterOverrides[panel.id] = 'encounter';
     if (event === 'amplify') for (const p of s.players) p.statuses.push({ id: uid(s), sourceId: map.id, sourcePlayer: p.id, stat: ['atk','def','eva'][integer(s,0,2)], amount: 1, remaining: 2, unit: 'chapter' });
     if (event === 'freeze' || event === 'goo') {

@@ -95,7 +95,15 @@ export interface Player {
 export interface Npc { id: string; characterId: string; hp: EffectNumber; stars: EffectNumber; statuses: Status[]; boss: boolean; defeats: number }
 export interface Trap { card: CardInstance; owner: string; panel: string; hidden: boolean }
 export interface ReserveInstance { id: string; definitionId: string; owner: string; remaining: number | 'permanent'; layers: number; memory?: Record<string, Value> }
-export interface GameEvent { seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'hp' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string; card?: { id: string; name: string }; visual?: 'attack' | 'defend' | 'evade'; die?: number }
+export type PresentationData =
+  | { type: 'move'; actor: string; path: string[]; method: 'walk' | 'warp' }
+  | { type: 'roll'; actor: string; target?: string; purpose: string; raw: number; total: EffectNumber; dice: number }
+  | { type: 'card'; actor: string; cardId: string }
+  | { type: 'battle' | 'battleEnd' | 'attack' | 'defend' | 'evade'; actor: string; target: string; battle?: { attacker: string; defender: string }; raw?: number; total?: EffectNumber }
+  | { type: 'resource'; actor: string; resource: 'hp' | 'stars'; delta: number }
+  | { type: 'draw'; actor: string; count: number }
+  | { type: 'turn' | 'ko' | 'revive' | 'norma' | 'victory' | 'boss'; actor: string; level?: number };
+export interface GameEvent { presentation?: PresentationData; seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'hp' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string; card?: { id: string; name: string }; visual?: 'attack' | 'defend' | 'evade'; die?: number }
 export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: EffectNumber; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
 export interface PendingChoice { id: string; actor: string; kind: 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect'; label: string; options: { value: string; label: string }[] }
 export const EVENT_FIELD_DEFAULTS = {

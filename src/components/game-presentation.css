@@ -5,31 +5,12 @@
 .game-board:active { cursor: grabbing; }
 .board-pawn { pointer-events: none; transition: transform 300ms ease-out; }
 .pawn-portrait { clip-path: circle(50%); }
-.presentation-slot { display: grid; align-items: center; min-height: 42px; padding: 2px 12px; }
-.game-cue { display: flex; align-items: center; gap: 9px; font-size: 13px; color: #344c3b; animation: cue-in 220ms ease-out both; }
-.game-cue svg { flex-shrink: 0; }
-.game-cue span { overflow-wrap: anywhere; }
-.game-cue img { width: 28px; height: 34px; object-fit: cover; border-radius: 4px; }
-.cue-roll svg { animation: dice-tumble 270ms ease-out; }
-.cue-card { color: #76511d; }
-.cue-battle { color: #8c453b; }
-.game-cue.visual-attack { color: #9a4937; }
-.game-cue.visual-defend { color: #345f82; }
-.game-cue.visual-evade { color: #4d6842; }
-.visual-defend svg { animation: shield-impact 270ms ease-out; }
-.visual-evade svg { animation: dodge-slide 270ms ease-out; }
 .battle-units, .battle-participant { display: inline-flex; align-items: center; gap: 6px; }
 .battle-units { flex-wrap: wrap; }
 .battle-participant img { width: 36px; height: 42px; object-fit: cover; border-radius: 5px; }
-@keyframes cue-in { from { opacity: 0; transform: translateY(5px); } }
-@keyframes dice-tumble { from { transform: rotate(-95deg) scale(.65); } }
 @keyframes shield-impact { 35% { transform: scale(1.3); } }
-@keyframes dodge-slide { from { transform: translateX(-8px); } }
 @media (pointer: coarse) { .board-camera .button { min-height: 44px; } }
-@media (prefers-reduced-motion: reduce) {
-  .board-pawn { transition: none; }
-  .game-cue, .game-cue svg { animation: none; }
-}
+
 .character-card {
   display: grid;
   grid-template-columns: 76px minmax(0, 1fr);
@@ -47,3 +28,185 @@
 .character-card-stats, .character-card-info p { font-size: 11px; margin: 0; }
 .character-card-button { display: block; margin: 10px 0 18px; padding: 0; }
 .live-card-preview .character-card { width: 250px; max-width: 100%; }
+/* Match effects live within the board, leaving hand and controls in place. */
+.board-stage { position: relative; isolation: isolate; }
+.board-stage > .board-svg { display: block; width: 100%; height: 460px; }
+.game-presentation { position: absolute; z-index: 3; inset: 50px 0 0; display: grid; place-items: center; pointer-events: none; overflow: hidden; border-radius: 16px; }
+.presentation-cue { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; max-width: min(440px, calc(100% - 32px)); padding: 24px 32px; border-radius: 24px; border: 1px solid #e8e3cd; background: #fffdf4f2; box-shadow: 0 12px 36px #47503824, inset 0 0 0 5px #ffffff80; text-align: center; color: #435542; animation: presentation-enter var(--cue-enter, 320ms) cubic-bezier(.22, .65, .3, 1) both; overflow-wrap: anywhere; }
+.cue-eyebrow { font-size: 12px; font-weight: 650; letter-spacing: .08em; }
+.cue-title { font-size: clamp(18px, 3vw, 26px); }
+.cue-die { display: grid; place-items: center; width: 100px; min-height: 100px; padding: 8px; background: #fff; border: 2px solid #dfc785; border-radius: 22px; box-shadow: 0 7px 0 #e6ddbf; color: #557151; animation: die-reveal 500ms cubic-bezier(.2,.7,.3,1) both; }
+.cue-die > span { font-size: 42px; font-weight: 750; line-height: 1; }
+.cue-die > small { font-size: 12px; }
+.cue-result { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 12px; font-size: 18px; }
+.cue-result span { border-radius: 30px; background: #e9efdd; padding: 5px 12px; font-size: 14px; }
+.cue-card-face { width: 164px; padding: 8px; background: #fff; border: 2px solid #e5c67c; border-radius: 14px; box-shadow: 0 6px 16px #927b4d20; animation: card-reveal 650ms ease-out 180ms both; }
+.cue-card-face .card-art { height: 140px; border-radius: 8px; }
+.cue-card-face .card-art img { width: 100%; height: 100%; object-fit: contain; }
+.cue-card-face > strong { display: block; padding: 10px 4px 6px; font-size: 16px; }
+.cue-card-back { width: 84px; height: 110px; border: 5px double #d5dfba; background: repeating-linear-gradient(45deg,#5a775b 0 8px,#638262 8px 16px); color: #fff7d6; border-radius: 12px; display: grid; place-items: center; animation: draw-flight 650ms ease-out 180ms both; }
+.cue-versus { display: flex; align-items: center; justify-content: center; gap: 22px; }
+.cue-participant { display: grid; justify-items: center; gap: 9px; min-width: 0; max-width: 120px; }
+.cue-participant > strong { font-size: 14px; line-height: 1.4; }
+.cue-portrait { width: 76px; height: 76px; border-radius: 50%; padding: 4px; border: 3px solid var(--seat-color); background: #fff; box-shadow: 0 4px 0 #0000000a; }
+.cue-portrait img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.cue-portrait > span { display: grid; place-items: center; height: 100%; border-radius: inherit; background: var(--seat-color); color: #fff; font-size: 30px; }
+.cue-versus .cue-participant:first-child { animation: actor-enter 600ms ease-out 80ms both; }
+.cue-versus .cue-participant:last-child { animation: target-enter 600ms ease-out 80ms both; }
+.cue-impact { flex-shrink: 0; color: #ab6046; }
+.presentation-attack .cue-impact { animation: strike-impact 650ms ease-out 100ms both; }
+.presentation-defend .cue-impact { color: #4e7a9b; animation: shield-impact 650ms ease-out 100ms both; filter: drop-shadow(0 0 12px #8bbfe6); }
+.presentation-evade:not(.awaiting-roll) .cue-participant.is-acting .cue-portrait { animation: evade-afterimage 720ms ease-in-out 120ms both; }
+.cue-slash { display: none; position: absolute; inset: 48% 15% auto; height: 3px; background: linear-gradient(90deg,transparent,#e8b069,transparent); transform: rotate(-24deg); }
+.presentation-attack .cue-slash { display: block; animation: slash 650ms ease-out 120ms both; }
+.cue-resource { display: flex; align-items: center; gap: 9px; font-size: 36px; color: #5a854f; animation: resource-rise 600ms ease-out 180ms both; }
+.cue-resource small { font-size: 14px; }
+.resource-loss .cue-resource { color: #b35c4f; }
+.presentation-resource, .presentation-turn { padding: 16px 28px; }
+.presentation-ko { background: #efece8f2; color: #786f68; }
+.presentation-ko .cue-portrait { animation: ko-fade 550ms ease-out both; }
+.presentation-revive .cue-portrait { animation: revive-glow 650ms ease-out; }
+.presentation-boss { border-color: #cc8a72; background: #fff1e7f5; color: #9c4b38; }
+.presentation-norma, .presentation-victory { border-color: #d7b653; color: #96752d; background: radial-gradient(ellipse at center,#fffef0,#fcf0c9f2); }
+.cue-confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: inherit; }
+.cue-confetti i { position: absolute; left: calc(var(--i) * 8% + 4%); top: 5%; width: 6px; height: 11px; background: #d7ac4f; animation: confetti-fall 850ms ease-out both; animation-delay: calc(var(--i) * 12ms); }
+.cue-confetti i:nth-child(3n) { background: #9bb78b; }.cue-confetti i:nth-child(3n + 1) { background: #d89b83; }
+.victory-result { pointer-events: auto; display: grid; justify-items: center; gap: 14px; max-width: calc(100% - 32px); padding: 28px 42px; border: 2px solid #dcc16b; border-radius: 22px; background: #fff9e8f5; box-shadow: 0 8px 30px #66552920; color: #92702c; overflow-wrap: anywhere; text-align: center; }
+.victory-result h2 { margin: 0; }
+.motion-toggle { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 12px; margin: 0; }
+.motion-toggle input { accent-color: #62805b; }
+.pawn-halo { opacity: 0; }
+.active-pawn .pawn-halo { opacity: .55; animation: pawn-breathe 1800ms ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.pawn-landing { animation: landing-ring 500ms ease-out both; }
+.pawn-body { animation: pawn-hop 300ms ease-out; }
+.pawn-float { font-size: 16px; font-weight: 750; fill: #477d42; paint-order: stroke; stroke: #fffdf5; stroke-width: 3px; animation: float-up 1400ms ease-out both; }
+.pawn-float.negative { fill: #b55748; }
+.pawn-loss .pawn-body { filter: drop-shadow(0 0 7px #da6857); }
+.pawn-gain .pawn-body { filter: drop-shadow(0 0 7px #78aa63); }
+.pawn-cue-revive .pawn-body { animation: revive-glow 650ms ease-out; }
+.status-cue-resource .player-stats { animation: resource-flash 450ms ease-out; }
+.hand-card { animation: hand-arrive 650ms ease-out backwards; }
+.presentation-cue.is-exiting { animation: presentation-leave var(--cue-exit, 280ms) cubic-bezier(.4, 0, 1, 1) both; }
+.victory-result { animation: presentation-enter var(--cue-enter, 320ms) cubic-bezier(.22, .65, .3, 1) both; }
+@keyframes presentation-enter { from { opacity: 0; transform: translateY(8px) scale(.92); } to { opacity: 1; transform: none; } }
+@keyframes presentation-leave { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(4px) scale(.94); } }
+@keyframes die-reveal { from { opacity: 0; transform: translateY(-24px) rotate(-160deg) scale(.6); } 65% { transform: translateY(3px) rotate(12deg); } to { transform: none; } }
+@keyframes card-reveal { from { opacity: 0; transform: translateY(28px) rotate(-9deg) scale(.75); } }
+@keyframes actor-enter { from { opacity: 0; transform: translateX(-35px); } }
+@keyframes target-enter { from { opacity: 0; transform: translateX(35px); } }
+@keyframes strike-impact { 40% { transform: rotate(-25deg) scale(1.3); } 60% { transform: translateX(4px); } }
+@keyframes evade-afterimage { 35% { transform: translateX(var(--evade-x, -22px)); filter: drop-shadow(12px 0 0 #9aaa8544); } }
+@keyframes slash { from { opacity: 0; scale: .2 1; } 40% { opacity: 1; scale: 1 1; } to { opacity: 0; } }
+@keyframes draw-flight { from { opacity: 0; transform: translate(-55px,-20px) rotate(-18deg); } to { transform: translate(0,8px) rotate(4deg); } }
+@keyframes resource-rise { from { opacity: 0; transform: translateY(12px); } }
+@keyframes ko-fade { to { opacity: .45; filter: grayscale(1); transform: translateY(6px); } }
+@keyframes revive-glow { 50% { filter: drop-shadow(0 0 14px #9bc575); } }
+@keyframes confetti-fall { from { opacity: 0; transform: translateY(-10px) rotate(0); } 20% { opacity: 1; } to { opacity: 0; transform: translateY(240px) rotate(260deg); } }
+@keyframes pawn-breathe { 50% { opacity: .2; transform: scale(1.18); } }
+@keyframes landing-ring { from { opacity: .8; transform: scale(.5); } to { opacity: 0; transform: scale(1.6); } }
+@keyframes pawn-hop { 45% { transform: translateY(-9px); } }
+@keyframes float-up { from { opacity: 0; transform: translateY(8px); } 20% { opacity: 1; } 75% { opacity: 1; transform: translateY(-12px); } to { opacity: 0; transform: translateY(-20px); } }
+@keyframes resource-flash { 40% { filter: drop-shadow(0 0 6px #e3b36f); } }
+@keyframes hand-arrive { from { opacity: 0; transform: translateY(20px); } to { opacity: var(--hand-opacity, .85); transform: none; } }
+.motion-reduced *, .motion-reduced .board-pawn { animation: none !important; transition: none !important; }
+.motion-reduced .cue-confetti, .motion-reduced .cue-slash, .motion-reduced .pawn-landing { display: none; }
+@media (max-width: 1100px) { .board-stage > .board-svg { height: 390px; } }
+@media (max-width: 680px) {
+  .board-stage > .board-svg { height: 340px; }
+  .presentation-cue { padding: 18px; gap: 10px; }
+  .cue-versus { gap: 12px; }.cue-portrait { width: 58px; height: 58px; }
+  .cue-participant { max-width: 90px; }.cue-participant > strong { font-size: 12px; }
+  .cue-card-face { width: 132px; }.cue-card-face .card-art { height: 104px; }
+  .cue-die { width: 80px; min-height: 80px; }.cue-die svg { width: 60px; height: 60px; }
+  .game-toolbar { flex-wrap: wrap; }.motion-toggle { font-size: 11px; }
+}
+
+
+@media (min-width: 1600px) { .board-stage > .board-svg { height: 560px; } }
+.game-toolbar .motion-toggle { display: inline-flex; flex-direction: row; align-items: center; margin: 0; font-size: 12px; }
+@media (max-width: 680px) {
+  .victory-result { grid-template-columns: 32px minmax(0,1fr); gap: 8px; padding: 14px 20px; }
+  .victory-result .cue-participant { display: flex; max-width: 220px; }
+  .victory-result .cue-portrait { flex-shrink: 0; }
+  .victory-result h2, .victory-result > .button { grid-column: 1 / -1; }
+  .victory-result h2 { font-size: 20px; }
+}
+/* Readiness and dice feedback share the same popup without revealing a result early. */
+.game-toolbar .game-controls { flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.game-controls input[role="switch"] { appearance: none; width: 30px; height: 18px; min-height: 0; padding: 0; border: 1px solid #b9c6b0; border-radius: 18px; background: #d6ddcd; position: relative; cursor: pointer; transition: background 160ms ease; }
+.game-controls input[role="switch"]::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0002; transition: transform 160ms ease; }
+.game-controls input[role="switch"]:checked { background: #66855a; border-color: #66855a; }
+.game-controls input[role="switch"]:checked::after { transform: translateX(12px); }
+.game-controls input[role="switch"]:focus-visible { outline: 2px solid #426c3b; outline-offset: 3px; }
+.cue-roll-button { pointer-events: auto; display: grid; justify-items: center; gap: 12px; min-width: 126px; padding: 16px 22px; border: 2px solid #dbbc72; border-radius: 20px; color: #56744e; background: #fffaf0; box-shadow: 0 5px 0 #e2d5af; cursor: pointer; }
+.cue-roll-button:hover:not(:disabled) { background: #fff2ca; transform: translateY(-2px); }
+.cue-roll-button:focus-visible { outline: 3px solid #769a65; outline-offset: 4px; }
+.cue-roll-button:disabled { cursor: default; opacity: 1; }
+.cue-roll-button.is-rolling svg { animation: dice-shake 210ms ease-in-out infinite; }
+.cue-roll-reveal { display: grid; justify-items: center; gap: 14px; }
+.awaiting-roll .cue-impact { animation: none; opacity: .4; filter: none; }
+.presentation-cue { will-change: opacity, transform; }
+@keyframes dice-shake { 0%,100% { transform: translate(-4px,-3px) rotate(-18deg); } 50% { transform: translate(5px,3px) rotate(22deg); } }
+@media (max-width: 680px) {
+  .cue-roll-button { display: flex; align-items: center; justify-content: center; gap: 10px; min-width: 140px; min-height: 44px; padding: 8px 14px; border-radius: 14px; }
+  .cue-roll-button svg { width: 32px; height: 32px; }
+  .cue-roll-button strong { font-size: 13px; }
+}
+.board-pawn { transition: transform var(--pawn-step, 420ms) cubic-bezier(.35, 0, .3, 1), opacity 650ms ease; }
+.movement-trail { fill: none; stroke: #7e9e65; stroke-width: 5; stroke-dasharray: 5 8; stroke-linecap: round; opacity: .45; pointer-events: none; }
+.pawn-cue-move .pawn-body { animation-duration: var(--pawn-step, 240ms); }
+.pawn-cue-move .pawn-landing { animation-duration: var(--pawn-step, 240ms); }
+.board-pawn[data-motion="warp"] { transition: none; }
+.board-pawn[data-warp-phase="out"] .pawn-body { animation: warp-out 420ms ease-in both; }
+.board-pawn[data-warp-phase="in"] .pawn-body { animation: warp-in 420ms ease-out both; }
+@keyframes warp-out { to { opacity: 0; transform: scale(.2) rotate(-30deg); } }
+@keyframes warp-in { from { opacity: 0; transform: scale(.2) rotate(30deg); } to { opacity: 1; transform: none; } }
+
+@media (max-width: 680px) {
+  .presentation-cue.awaiting-roll { padding: 12px 16px; gap: 8px; }
+  .awaiting-roll .cue-portrait { width: 52px; height: 52px; }
+}
+
+.actor-on-right { --evade-x: 22px; }
+.actor-on-right .cue-slash { transform: rotate(24deg); }
+.cue-participant.is-acting > strong { color: #84572e; }
+.presentation-defend:not(.awaiting-roll) .cue-participant.is-acting .cue-portrait { animation: defender-glow 650ms ease-out 100ms both; }
+.animation-setting-note { color: #7a6850; font-size: 11px; }
+@keyframes defender-glow { 40% { box-shadow: 0 0 0 7px #9dc6e570, 0 0 22px #82afce; } }
+/* One stable dice body: only its pips change, including on result reveal. */
+.fixed-dice { display: grid; justify-items: center; gap: 8px; }
+.fixed-dice .cue-roll-button { width: 132px; height: 126px; min-width: 0; display: grid; justify-items: center; padding: 8px; gap: 4px; }
+.fixed-dice .cue-roll-button:hover:not(:disabled) { transform: none; }
+.fixed-dice .cue-die { display: grid; place-items: center; width: 72px; height: 72px; min-height: 0; padding: 0; box-shadow: none; border: 0; background: none; animation: none; }
+.fixed-dice .cue-die b { font-size: 38px; }
+.fixed-dice svg, .fixed-dice .is-rolling svg { animation: none; transform: none; }
+.dice-result-slot { min-height: 32px; }
+.battle-window { min-width: min(360px, calc(100% - 32px)); min-height: 290px; }
+.battle-window .cue-versus { width: 100%; }
+.battle-window .cue-participant { animation: none; }
+.battle-waiting { min-height: 90px; display: grid; place-items: center; color: #7a856e; }
+@media (max-width: 680px) {
+  .battle-window { padding: 10px 14px; gap: 6px; min-height: 210px; min-width: min(280px, calc(100% - 32px)); }
+  .battle-window .cue-portrait { width: 44px; height: 44px; }
+  .battle-window .cue-participant { gap: 4px; }
+  .fixed-dice .cue-roll-button { width: 128px; height: 66px; display: flex; padding: 6px 12px; }
+  .fixed-dice .cue-die { width: 40px; height: 40px; }
+  .fixed-dice .cue-die svg { width: 40px; height: 40px; }
+  .fixed-dice .cue-die b { font-size: 28px; }
+  .fixed-dice .cue-result { font-size: 13px; gap: 6px; }
+  .fixed-dice .cue-result span { font-size: 12px; }
+}
+.battle-window { min-height: 350px; }
+.battle-window .cue-card-face { width: 230px; display: flex; align-items: center; gap: 12px; }
+.battle-window .cue-card-face .card-art { width: 80px; height: 80px; flex-shrink: 0; }
+@media(max-width:680px) {
+  .battle-window { min-height: 210px; }
+  .battle-window .cue-card-face { width: 190px; }
+  .battle-window .cue-card-face .card-art { width: 48px; height: 48px; }
+}
+@media(max-width:680px) {
+  .battle-window, .battle-window.awaiting-roll { min-height: 190px; padding: 8px 12px; gap: 4px; }
+  .battle-window .cue-participant > strong { font-size: 11px; }
+}
+.cue-stage { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; max-width: 100%; }
+@media(max-width:680px) { .cue-stage { gap: 4px; } }

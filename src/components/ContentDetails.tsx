@@ -48,6 +48,18 @@ export function inspectPanel(map: MapDefinition, panel: Panel, type: PanelType, 
 export function ContentDetails({ item, catalog, close }: { item: Inspection; catalog?: Catalog; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
+  const [closing, setClosing] = useState(false);
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  const requestClose = () => {
+    if ((matchMedia('(prefers-reduced-motion: reduce)').matches && !dialog.current?.closest('.full-motion')) || dialog.current?.closest('.motion-reduced')) close();
+    else setClosing(true);
+  };
+  useEffect(() => {
+    if (!closing) return;
+    const timer = setTimeout(() => closeRef.current(), 700);
+    return () => clearTimeout(timer);
+  }, [closing]);
   const [showBlocks, setShowBlocks] = useState(false);
   const [history, setHistory] = useState<ReserveDefinition[]>([]);
   const reserve = history.at(-1);
@@ -80,8 +92,8 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
   }
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => { dialog.current?.scrollTo(0, 0); }, [reserve]);
-  return <dialog className="content-details" ref={dialog} aria-labelledby={heading} onClose={close}>
-    <header><h2 id={heading}>{current.title}</h2><button className="button secondary" onClick={close}>关闭明细</button></header>
+  return <dialog className={`content-details ${closing ? 'is-closing' : ''}`} ref={dialog} aria-labelledby={heading} onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === 'details-leave') closeRef.current(); }} onClose={close} onCancel={event => { event.preventDefault(); requestClose(); }}>
+    <header><h2 id={heading}>{current.title}</h2><button className="button secondary" onClick={requestClose} disabled={closing}>关闭明细</button></header>
     {reserve && <button className="button secondary" onClick={() => { setHistory(previous => previous.slice(0, -1)); setShowBlocks(false); }}>返回上一项</button>}
     {current.facts && <p>{current.facts}</p>}
     {current.character ? <CharacterCard character={current.character} /> : <><h3>作者说明</h3><p className="description-text">{renderParts(authorParts)}</p></>}

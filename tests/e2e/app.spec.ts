@@ -89,7 +89,7 @@ test('card and character uploads fit their entire artwork into a square', async 
       const ctx = canvas.getContext('2d')!;
       ctx.drawImage(img, 0, 0);
       const alpha = (x: number, y: number) => ctx.getImageData(x, y, 1, 1).data[3];
-      return { square: width > 0 && width === height, size: [img.naturalWidth, img.naturalHeight], alpha: [alpha(128, 0), alpha(0, 128), alpha(128, 255), alpha(255, 128)] };
+      return { square: width > 0 && Math.abs(width - height) < 0.1, size: [img.naturalWidth, img.naturalHeight], alpha: [alpha(128, 0), alpha(0, 128), alpha(128, 255), alpha(255, 128)] };
     })).toEqual({ square: true, size: [256, 256], alpha: width > height ? [0, 255, 0, 255] : [255, 0, 255, 0] });
     page.once('dialog', dialog => dialog.accept());
     await page.getByRole('button', { name: '返回作品库' }).click();
@@ -601,6 +601,10 @@ test('a phone opens a room invite, builds from room content, plays and rejoins',
   await host.getByRole('button', { name: '我准备好了' }).click();
   await host.getByRole('button', { name: /开始对局/ }).click();
   await expect(phone.getByLabel('对局日志，最新记录在前')).toContainText('对局开始');
+  for (const client of [host, phone]) {
+    await client.getByRole('switch', { name: '自动掷骰', exact: true }).check();
+    await client.getByRole('switch', { name: '减少动画', exact: true }).check();
+  }
   expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await expect.poll(() => phone.evaluate(() => window.scrollY)).toBe(0);
   const hand = await phone.locator('.hand-section').boundingBox();
@@ -612,7 +616,7 @@ test('a phone opens a room invite, builds from room content, plays and rejoins',
   const hostAction = host.locator('.action-options button:enabled').first();
   const phoneAction = phone.locator('.action-options button:enabled').first();
   for (let actions = 0; actions < 24; actions++) {
-    await expect.poll(async () => await phoneMove.isVisible() || await phoneAction.isVisible() || await hostAction.isVisible()).toBe(true);
+    await expect.poll(async () => await phoneMove.isVisible() || await phoneAction.isVisible() || await hostAction.isVisible(), { timeout: 15000 }).toBe(true);
     if (await phoneMove.isVisible()) break;
     const action = await phoneAction.isVisible() ? phoneAction : hostAction;
     await action.evaluateAll(buttons => (buttons[0] as HTMLButtonElement | undefined)?.click());

@@ -84,6 +84,7 @@ export function GameSandbox({ draft, initial, close }: { draft: Definition; init
   });
   const [state, setState] = useState(() => startScene(scene, actor, phase, opponent));
   const [error, setError] = useState('');
+  const [sceneEpoch, setSceneEpoch] = useState(0);
   const [addCard, setAddCard] = useState(draft.kind === 'card' ? draft.id : Object.keys(catalog.cards)[0]);
   const player = scene.players.find(p => p.id === selected)!;
   const map = catalog.maps[scene.mapId];
@@ -106,7 +107,7 @@ export function GameSandbox({ draft, initial, close }: { draft: Definition; init
   }
 
   function applyScene() {
-    try { setState(startScene(scene, actor, phase, opponent)); setError(''); }
+    try { setState(startScene(scene, actor, phase, opponent)); setSceneEpoch(value => value + 1); setError(''); }
     catch (issue) { setError((issue as Error).message); }
   }
 
@@ -174,6 +175,6 @@ export function GameSandbox({ draft, initial, close }: { draft: Definition; init
       {error && <p role="alert">{error}</p>}
     </details>
     {state.ended && <p role="status">对局结束。可重新应用局面继续测试。</p>}
-    <Game game={getPlayerView(state, viewer)} connected sendChoice={choose} onDisconnect={close} onInspectFault={(_, blockId) => setError(`出错积木 ${blockId ?? '未知'}，请返回编辑检查。`)} sandbox />
+    <Game key={sceneEpoch} game={getPlayerView(state, viewer)} connected sendChoice={choose} onDisconnect={close} onInspectFault={(_, blockId) => setError(`出错积木 ${blockId ?? '未知'}，请返回编辑检查。`)} sandbox />
   </section>;
 }

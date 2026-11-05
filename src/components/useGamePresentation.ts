@@ -1,29 +1,106 @@
-import { useEffect, useRef, useState } from 'react';
-import type { GameEvent } from '../shared/types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { GameEvent, PlayerView } from '../shared/types';
+import { presentationBattleSides, blocksChoice, enqueuePresentation, hasPresentationRoll, movementStepMs, presentationDuration, PRESENTATION_EXIT_MS } from './presentationQueue';
 
-const visibleKinds = ['roll', 'card', 'battle', 'norma'];
-
-export function useGamePresentation(events: GameEvent[]) {
-  const latest = events.at(-1)?.seq ?? 0;
-  const seen = useRef(latest);
+export function useGamePresentation(game: PlayerView, online: boolean) {
+  const latest = game.events.at(-1)?.seq ?? 0;
+  const cursor = useRef({ id: game.id, map: game.mapId, seq: latest, online, revision: game.revision, events: game.events });
+  const awaitingSnapshot = useRef(false);
+  const [battleWindow, setBattleWindow] = useState<{ id: string; attacker: string; defender: string } | undefined>(() => game.battle ? { id: `${game.id}:live`, attacker: game.battle.attacker, defender: game.battle.defender } : undefined);
   const [queue, setQueue] = useState<GameEvent[]>([]);
+  const [moveProgress, setMoveProgress] = useState<{ seq: number; step: number }>();
+  const [exitingSeq, setExitingSeq] = useState<number>();
+  const [rolledSeq, setRolledSeq] = useState<number>();
+  const [rollStartedSeq, setRollStartedSeq] = useState<number>();
+  const [autoRoll, setAutoRoll] = useState(() => localStorage.getItem('forge-auto-roll') === 'true');
+  const [motionPreference, setMotionPreference] = useState<'system' | 'full' | 'reduced'>(() => {
+    const saved = localStorage.getItem('forge-motion-preference');
+    return saved === 'full' || saved === 'reduced' ? saved : localStorage.getItem('forge-reduced-motion') === 'true' ? 'reduced' : 'system';
+  });
+  const [systemReduced, setSystemReduced] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const reduceMotion = motionPreference === 'reduced' || (motionPreference === 'system' && systemReduced);
+  const setReduced = useCallback((value: boolean) => setMotionPreference(value ? 'reduced' : 'full'), []);
   const cue = queue[0];
-
+  const diceCue = hasPresentationRoll(cue);
+  const ownRoll = diceCue && cue?.presentation?.actor === game.you;
+  const waitingForRoll = ownRoll && !autoRoll && rollStartedSeq !== cue?.seq && rolledSeq !== cue?.seq;
+  const rolling = !reduceMotion && diceCue && !waitingForRoll && rolledSeq !== cue?.seq;
   useEffect(() => {
-    if (latest < seen.current) {
-      seen.current = latest;
-      setQueue([]);
-      return;
-    }
-    const fresh = events.filter(event => event.seq > seen.current && visibleKinds.includes(event.kind));
-    seen.current = latest;
-    if (fresh.length) setQueue(previous => previous.length ? [previous[0], ...previous.slice(1).concat(fresh).slice(-3)] : fresh.slice(-4));
-  }, [events, latest]);
-
+    const media = matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setSystemReduced(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  useEffect(() => { localStorage.setItem('forge-motion-preference', motionPreference); }, [motionPreference]);
+  useEffect(() => { localStorage.setItem('forge-auto-roll', String(autoRoll)); }, [autoRoll]);
+  useEffect(() => {
+    const previous = cursor.current;
+    // A welcome message may precede the first fresh room snapshot.
+    if (!online) awaitingSnapshot.current = true;
+    const reconnectSnapshot = online && awaitingSnapshot.current && previous.events !== game.events;
+    if (reconnectSnapshot) awaitingSnapshot.current = false;
+    const reset = reconnectSnapshot || previous.id !== game.id || previous.map !== game.mapId || latest < previous.seq
+      || game.revision < previous.revision || !online || previous.online !== online;
+    cursor.current = { id: game.id, map: game.mapId, seq: latest, online, revision: game.revision, events: game.events };
+    if (reset) { setQueue([]); setBattleWindow(game.battle ? { id: `${game.id}:live`, attacker: game.battle.attacker, defender: game.battle.defender } : undefined); setMoveProgress(undefined); setRolledSeq(undefined); setRollStartedSeq(undefined); setExitingSeq(undefined); return; }
+    const fresh = game.events.filter(event => event.seq > previous.seq);
+    if (fresh.length) setQueue(current => enqueuePresentation(current, fresh));
+  }, [game.id, game.mapId, game.revision, game.events, game.you, latest, online]);
+  useEffect(() => {
+    const data = cue?.presentation;
+    const pair = presentationBattleSides(game, cue);
+    if (pair) setBattleWindow(previous => previous && previous.attacker === pair.attacker && previous.defender === pair.defender
+      && data?.type !== 'battle' ? previous : { ...pair, id: `${game.id}:${cue!.seq}` });
+    else if (data && ['turn', 'move', 'norma', 'victory', 'boss'].includes(data.type)) setBattleWindow(undefined);
+  }, [cue, game.id]);
+  useEffect(() => {
+    const data = cue?.presentation;
+    if (!cue || data?.type !== 'move' || reduceMotion) return;
+    const timers = data.path.slice(1).map((_, index) => setTimeout(() => {
+      setMoveProgress({ seq: cue.seq, step: index + 1 });
+    }, data.method === 'warp' ? 420 : 32 + index * movementStepMs(data)));
+    return () => timers.forEach(clearTimeout);
+  }, [cue, reduceMotion]);
+  useEffect(() => {
+    if (!cue || !diceCue || waitingForRoll) return;
+    setRollStartedSeq(cue.seq);
+    if (!rolling) return;
+    const timer = setTimeout(() => setRolledSeq(cue.seq), reduceMotion ? 0 : 1000);
+    return () => clearTimeout(timer);
+  }, [cue, diceCue, waitingForRoll, rolling, reduceMotion]);
   useEffect(() => {
     if (!cue) return;
-    const timer = setTimeout(() => setQueue(previous => previous.slice(1)), cue.kind === 'battle' ? 420 : 320);
-    return () => clearTimeout(timer);
+    setExitingSeq(undefined);
+    if (waitingForRoll || rolling) return;
+    const exitDuration = reduceMotion || cue.presentation?.type === 'move' || (battleWindow && cue.presentation?.type !== 'battleEnd') ? 0 : PRESENTATION_EXIT_MS;
+    const duration = presentationDuration(cue, reduceMotion);
+    const exitTimer = setTimeout(() => setExitingSeq(cue.seq), Math.max(0, duration - exitDuration));
+    const finishTimer = setTimeout(() => {
+      if (cue.presentation?.type === 'battleEnd') setBattleWindow(undefined);
+      setQueue(current => current[0]?.seq === cue.seq ? current.slice(1) : current);
+    }, duration + (exitDuration ? 200 : 0));
+    return () => { clearTimeout(exitTimer); clearTimeout(finishTimer); };
+  }, [cue, reduceMotion, waitingForRoll, rolling, battleWindow]);
+  const finishExit = useCallback((seq: number) => {
+    if (cue?.seq === seq && cue.presentation?.type === 'battleEnd') setBattleWindow(undefined);
+    setQueue(current => current[0]?.seq === seq ? current.slice(1) : current);
   }, [cue]);
-  return cue;
+  const roll = useCallback(() => {
+    if (cue && waitingForRoll && online) { setRollStartedSeq(cue.seq); }
+  }, [cue, waitingForRoll, online]);
+  // Hold each pawn at its earliest unplayed step, even when the server has
+  // already resolved the whole route in the same snapshot as the dice roll.
+  const boardPositions: Record<string, string> = {};
+  if (!reduceMotion && cursor.current.id === game.id) {
+    const unplayed = [...queue, ...game.events.filter(event => event.seq > cursor.current.seq)];
+    for (const event of unplayed) {
+      const data = event.presentation;
+      if (data?.type !== 'move' || boardPositions[data.actor]) continue;
+      const step = event.seq === cue?.seq && moveProgress?.seq === event.seq ? moveProgress.step : 0;
+      boardPositions[data.actor] = data.path[Math.min(step, data.path.length - 1)];
+    }
+  }
+  return { battleWindow: battleWindow ?? (cue && presentationBattleSides(game, cue) ? { ...presentationBattleSides(game, cue)!, id: `${game.id}:${cue.seq}` } : undefined), finishExit, boardPositions, cue, exiting: !!cue && exitingSeq === cue.seq, waitingForRoll, rolling, roll,
+    busy: waitingForRoll || rolling || blocksChoice(cue),
+    autoRoll, setAutoRoll, setReduced, reduceMotion, systemReduced, motionPreference };
 }

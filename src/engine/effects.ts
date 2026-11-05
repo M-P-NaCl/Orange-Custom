@@ -3,7 +3,7 @@ import { integer } from '../shared/random';
 import { consumeReserves, endReserves, findReserve, grantReserve } from './reserves';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, passiveRecipient } from '../shared/effectRoots';
-import { bounded, cardEvent, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, log, player, reconcileMaxHp, removeDisabled, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
+import { bounded, cardEvent, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, moveUnit, log, player, reconcileMaxHp, removeDisabled, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
 
 export interface TraceStep { blockId?: string; op: string; variables: Record<string, Value>; step: number; sourceId: string }
 export interface EffectTrace { steps: TraceStep[]; operations: number; error?: string; blockId?: string; sourceId?: string; waiting?: boolean }
@@ -113,7 +113,7 @@ function effectRunner(
         const name = unitName(s, id);
         if (hooks.length + jobs.length >= 1024) throw new Error('效果事件队列超过 1024');
         const { raw } = roll(s, id, 'none', hooks, 1, ctx.self, 'script');
-        log(s, `${name} 掷出 ${raw}`, 'roll', { player: id, die: raw });
+        log(s, `${name} 掷出 ${raw}`, 'roll', { player: id, die: raw, presentation: { type: 'roll', actor: id, purpose: '效果', raw, total: raw, dice: 1 } });
         return raw;
       }
       case 'not': return !ev(expr.value);
@@ -227,7 +227,7 @@ function effectRunner(
             p.statuses.push({ id: uid(s), sourceId: currentSource, sourcePlayer: ctx.self, stat: 'maxHp', amount, remaining: 1_000_000, unit: 'chapter' });
             reconcileMaxHp(s, p, previousMax);
           }
-          else if (node.stat === 'stars') changeStars(p, amount);
+          else if (node.stat === 'stars') changeStars(p, amount, s);
           else { const winner = player(s, id); winner.wins = bounded(winner.wins + amount); }
           break;
         }
@@ -257,7 +257,7 @@ function effectRunner(
           const p = player(s, textId(ev(node.target))); const panel = textId(ev(node.panel));
           if (!s.catalog.maps[s.mapId].panels.some(t => t.id === panel)) throw new Error(`格子 ${panel} 不存在`);
           const eventFromPanel = p.position;
-          p.position = panel;
+          moveUnit(s, p, panel, 'warp');
           hooks.push({ hook: 'afterMove', context: context(s, p.id, p.id, 0, { eventActor: ctx.self, eventFromPanel, eventMethod: 'script' }) }); break;
         }
         case 'panel': { const panel = textId(ev(node.panel)); if (!s.catalog.maps[s.mapId].panels.some(t => t.id === panel)) throw new Error('要修改的格子不存在'); s.panelOverrides[panel] = node.panelType; break; }
@@ -323,7 +323,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       const source = findDefinition(s, activation.sourceId);
       if (!source) throw new Error('效果来源不存在');
       if (s.disabled.includes(source.id) || !acceptsEffectHook(source, activation.hook)) return { state: s, trace };
-      if (activation.cost) { const p = player(s, activation.context.self); if (asNumber(p.stars) < activation.cost) throw new Error('星星不足'); changeStars(p, -activation.cost); }
+      if (activation.cost) { const p = player(s, activation.context.self); if (asNumber(p.stars) < activation.cost) throw new Error('星星不足'); changeStars(p, -activation.cost, s); }
       if ((activation.discard || activation.place) && activation.cardUid) {
         const p = player(s, activation.context.self); const i = p.hand.findIndex(c => c.uid === activation.cardUid);
         if (i < 0) throw new Error('卡片不在手中'); const [card] = p.hand.splice(i, 1);
@@ -338,7 +338,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
         if (source.kind === 'card' && activation.place !== 'trap') {
           const actor = unitName(s, activation.context.self);
           const text = source.cardType === 'trap' ? `${actor} 放置的陷阱已触发` : `${actor} 使用了`;
-          log(s, text, 'card', { player: activation.context.self, card: { id: source.id, name: source.name } });
+          log(s, text, 'card', { player: activation.context.self, card: { id: source.id, name: source.name }, presentation: { type: 'card', actor: activation.context.self, cardId: source.id } });
         }
         if (source.kind === 'card' && (source.cardType !== 'trap' || activation.place === 'trap')) {
           hooks.push({ hook: 'onCardPlayed', context: activationContext });

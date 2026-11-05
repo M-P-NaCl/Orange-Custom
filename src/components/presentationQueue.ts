@@ -1,0 +1,74 @@
+import type { GameEvent, PlayerView } from '../shared/types';
+
+export function isPresentationEvent(event: GameEvent) {
+  return !!event.presentation || (['roll', 'battle', 'norma'].includes(event.kind)) || (event.kind === 'card' && !!event.card);
+}
+const priority = (event: GameEvent) => {
+  const type = event.presentation?.type;
+  return type === 'victory' ? 4 : type === 'norma' || type === 'boss' || type === 'battleEnd' ? 3
+    : ['battle', 'attack', 'defend', 'evade', 'ko', 'move'].includes(type ?? '') ? 2 : type === 'resource' || type === 'draw' ? 0 : 1;
+};
+
+// Keep the playing cue stable; compact only the waiting portion in chronological order.
+export function enqueuePresentation(queue: GameEvent[], incoming: GameEvent[]) {
+  const next = [...queue];
+  for (const event of incoming.filter(isPresentationEvent)) {
+    if (next.some(item => item.seq === event.seq)) continue;
+    const data = event.presentation;
+    const last = next.at(-1)?.presentation;
+    if (next.length > 1 && data?.type === 'move' && last?.type === 'move'
+      && data.method === 'walk' && last.method === 'walk' && data.actor === last.actor && last.path.at(-1) === data.path[0]) {
+      next[next.length - 1] = { ...event, presentation: { ...last, path: [...last.path, ...data.path.slice(1)] } };
+      continue;
+    }
+    const merge = next.findIndex((item, index) => index > 0 && data?.type === 'resource'
+      && item.presentation?.type === 'resource' && item.presentation.actor === data.actor && item.presentation.resource === data.resource);
+    if (merge >= 0 && data?.type === 'resource') {
+      const previous = next[merge].presentation;
+      if (previous?.type === 'resource') next[merge] = { ...event, presentation: { ...data, delta: previous.delta + data.delta } };
+    } else next.push(event);
+    while (next.length > 7) {
+      let lowest = 1;
+      for (let i = 2; i < next.length; i++) if (priority(next[i]) < priority(next[lowest])) lowest = i;
+      next.splice(lowest, 1);
+    }
+  }
+  return next;
+}
+export const PRESENTATION_ENTER_MS = 600;
+export const PRESENTATION_EXIT_MS = 500;
+
+// Total lifetime includes entry, a readable hold, and the complete exit.
+export function presentationDuration(event: GameEvent, reduced: boolean) {
+  if (event.presentation?.type === 'move') return reduced ? 0 : event.presentation.method === 'warp' ? 960 : movementStepMs(event.presentation) * Math.max(1, event.presentation.path.length - 1) + 120;
+  if (reduced) return 1200;
+  return ['norma', 'victory', 'boss'].includes(event.presentation?.type ?? '') ? 2800
+    : event.presentation?.type === 'resource' || event.presentation?.type === 'turn' ? 1400 : 2000;
+}
+export function blocksChoice(event?: GameEvent) {
+  return !!event && !['resource', 'turn', 'draw'].includes(event.presentation?.type ?? '');
+}
+
+export function hasPresentationRoll(event?: GameEvent) {
+  const data = event?.presentation;
+  return data?.type === 'roll' || (!!data && ['attack', 'defend', 'evade'].includes(data.type) && 'raw' in data && data.raw !== undefined);
+}
+
+export function movementStepMs(data: Extract<NonNullable<GameEvent['presentation']>, { type: 'move' }>) {
+  return data.method === 'warp' ? 420 : Math.min(420, 4200 / Math.max(1, data.path.length - 1));
+}
+
+// Use the original initiative, never the actor of the current strike. Archived
+// events carry their own pair because the live battle may already have ended.
+export function presentationBattleSides(game: Pick<PlayerView, 'events' | 'battle'>, cue?: GameEvent) {
+  const data = cue?.presentation;
+  if (!data || !('target' in data) || !data.target || !['battle', 'battleEnd', 'attack', 'defend', 'evade'].includes(data.type)) return;
+  if ('battle' in data && data.battle) return data.battle;
+  if (data.type === 'battle') return { attacker: data.actor, defender: data.target };
+  const samePair = (a: string, b: string) => [a, b].includes(data.actor) && [a, b].includes(data.target!);
+  const start = [...game.events].reverse().find(event => event.seq <= cue!.seq && event.presentation?.type === 'battle'
+    && samePair(event.presentation.actor, event.presentation.target))?.presentation;
+  if (start?.type === 'battle') return { attacker: start.actor, defender: start.target };
+  if (game.battle && samePair(game.battle.attacker, game.battle.defender)) return { attacker: game.battle.attacker, defender: game.battle.defender };
+  return { attacker: data.actor, defender: data.target };
+}

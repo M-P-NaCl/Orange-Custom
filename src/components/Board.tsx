@@ -1,20 +1,23 @@
 import { useState } from 'react';
-import type { MapDefinition, Panel, PlayerView } from '../shared/types';
+import type { GameEvent, MapDefinition, Panel, PlayerView } from '../shared/types';
 import { PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
 import { useInspectPress } from './useInspectPress';
 import type { PanelType } from '../shared/types';
 import { useBoardCamera } from './useBoardCamera';
+import { movementStepMs } from './presentationQueue';
 
 export const PANEL_COLORS: Record<string, string> = { bonus: '#f2d993', drop: '#a9c4df', draw: '#bcd1b1', encounter: '#dfb0aa', warp: '#c6b7d4', home: '#eabf8d', boss: '#ce9290', neutral: '#e8e6dd', move: '#c9d7bc', moveBonus: '#f2d993', moveDrop: '#a9c4df', slide: '#cddfe7', ice: '#cddfe7', warpMove: '#c6b7d4', warpNode: '#b8a8cf', goo: '#bbbfa2', heal: '#e4bfd0', damage: '#e7b29e' };
 export const PANEL_SYMBOLS: Record<string, string> = { bonus: '✦', drop: '−', draw: '▤', encounter: '⚔', warp: '◎', home: '⌂', boss: '♛', neutral: '·', move: '»', moveBonus: '✦', moveDrop: '−', slide: '›', ice: '❄', warpMove: '◎', warpNode: '◉', goo: '≈', heal: '♡', damage: '↯' };
-interface Props { map: MapDefinition; game?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void }
-export function Board({ map, game, small, selected, onSelect, onMove, showIds, onInspect }: Props) {
+interface Props { positions?: Record<string, string>; cue?: GameEvent; map: MapDefinition; game?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void }
+export function Board({ cue, positions, map, game, small, selected, onSelect, onMove, showIds, onInspect }: Props) {
   const [drag, setDrag] = useState<string>();
   const press = useInspectPress<SVGGElement>();
   const maxX = Math.max(900, ...map.panels.map(p => p.x + 60)); const maxY = Math.max(760, ...map.panels.map(p => p.y + 60));
+  const positionOf = (player: { id: string; position: string }) => positions?.[player.id] ?? player.position;
+  const movement = cue?.presentation?.type === 'move' ? cue.presentation : undefined;
   const active = game?.players[game.turn];
   const turn = active ? `${map.id}:${game?.chapter}:${active.id}` : undefined;
-  const camera = useBoardCamera(maxX, maxY, turn, map.panels.find(panel => panel.id === active?.position));
+  const camera = useBoardCamera(maxX, maxY, turn, map.panels.find(panel => panel.id === (active && positionOf(active))));
   const { svg } = camera;
   function move(event: React.PointerEvent) {
     if (!drag || !onMove || !svg.current) return;
@@ -63,16 +66,23 @@ export function Board({ map, game, small, selected, onSelect, onMove, showIds, o
         {(showIds || selected === p.id) && <text textAnchor="middle" y="32" fontSize="12" fill="#6a7466">{p.id}</text>}
       </g>;
     })}
+    {movement?.method === 'walk' && <polyline className="movement-trail" points={movement.path.map(id => map.panels.find(panel => panel.id === id)).filter((panel): panel is Panel => !!panel).map(panel => `${panel.x},${panel.y}`).join(' ')} />}
     {game?.players.map(player => {
-      const panel = map.panels.find(p => p.id === player.position);
+      const position = positionOf(player);
+      const panel = map.panels.find(p => p.id === position);
       if (!panel) return null;
-      const occupants = game.players.filter(unit => unit.position === player.position);
+      const occupants = game.players.filter(unit => positionOf(unit) === position);
       const offset = (occupants.indexOf(player) - (occupants.length - 1) / 2) * 17;
       const image = game.catalog.characters[player.characterId]?.image;
-      return <g key={player.id} className={`board-pawn ${player.id === active?.id ? 'active-pawn' : ''}`} style={{ transform: `translate(${panel.x + offset}px, ${panel.y - 26}px)`, opacity: player.ko ? .45 : 1 }}>
+      return <g key={player.id} data-player={player.id} data-position={position} data-motion={movement?.actor === player.id ? movement.method : undefined} data-warp-phase={movement?.method === 'warp' && movement.actor === player.id ? position === movement.path[0] ? 'out' : 'in' : undefined} className={`board-pawn ${player.id === active?.id ? 'active-pawn' : ''} ${cue?.presentation?.actor === player.id ? `pawn-cue-${cue.presentation.type}` : ''} ${cue?.presentation?.type === 'resource' && cue.presentation.actor === player.id ? cue.presentation.delta < 0 ? 'pawn-loss' : 'pawn-gain' : ''}`} style={{ '--pawn-step': `${movement ? movementStepMs(movement) : 420}ms`, transform: `translate(${panel.x + offset}px, ${panel.y - 26}px)`, opacity: player.ko ? .45 : 1 } as React.CSSProperties}>
+        <circle className="pawn-halo" r="18" fill="none" stroke={SEAT_COLORS[player.seat]} strokeWidth="2" />
+        <circle key={position} className="pawn-landing" cy="18" r="18" fill="none" stroke={SEAT_COLORS[player.seat]} strokeWidth="2" />
+        <g key={`body:${position}`} className="pawn-body">
         <circle r="12" fill={SEAT_COLORS[player.seat]} stroke="#fff" strokeWidth="2.5" />
         {image ? <image className="pawn-portrait" href={image} x="-10" y="-10" width="20" height="20" preserveAspectRatio="xMidYMid slice" />
           : <text textAnchor="middle" y="4" fill="#fff" fontSize="10" fontWeight="700">{player.seat + 1}</text>}
+        </g>
+        {cue?.presentation?.type === 'resource' && cue.presentation.actor === player.id && <text key={cue.seq} className={`pawn-float ${cue.presentation.delta < 0 ? 'negative' : ''}`} textAnchor="middle" y="-30">{cue.presentation.delta > 0 ? '+' : ''}{cue.presentation.delta}{cue.presentation.resource === 'hp' ? ' HP' : ' ✦'}</text>}
       </g>;
     })}
   </svg></>;

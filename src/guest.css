@@ -19,7 +19,7 @@
   .guest-shell .game-page { display: flex; flex-direction: column; gap: 12px; }
   .guest-shell .game-layout { display: contents; }
   .guest-shell .board-area { min-height: 0; }
-  .guest-shell .board-area > .board-svg { height: clamp(180px, 58vw, 480px); padding: 0; }
+  .guest-shell .board-stage > .board-svg { height: clamp(180px, 58vw, 480px); padding: 0; }
   .guest-shell .action-panel { min-height: 0; }
   .guest-shell .action-panel h3 { font-size: 14px; }
   .guest-shell .action-options { justify-content: flex-start; }
