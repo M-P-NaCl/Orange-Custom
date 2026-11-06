@@ -108,8 +108,30 @@ describe('AI effect authoring',()=>{
     const api=await mock(()=>({text:'{',finishReason:'length'})),{ai}=service(api.url);
     const result=await done(ai,ai.start(request(fixture())).id);expect(result.error).toMatch(/输出长度上限/);expect(api.calls).toHaveLength(1);
   });
+  it('uses direct node documents and rejects the withdrawn step protocol',()=>{
+    const prompt=aiSystemPrompt(fixture(),[]);expect(prompt).toContain('sourcePort');expect(prompt).not.toContain('紧凑步骤协议');
+    expect(()=>parseAiResponse(JSON.stringify({kind:'candidate',message:'旧协议',effects:{v:2,effect:{graphs:[]}}}))).toThrow();
+  });
+  it('exports and imports manually without API profiles or outgoing requests',async()=>{
+    const dir=mkdtempSync(join(tmpdir(),'forge-manual-'));dirs.push(dir);const d=fixture(),ai=new AiService(dir,()=>samplePack().definitions);
+    const req={...request(d),profileId:''};const document=ai.manualDocument(req).document;
+    expect(document).toContain('使用时获得3星星');expect(document).toContain('sourcePort');expect(document).toContain('允许外部引用：[]');expect(document).not.toContain('secret-test-key');
+    expect(ai.readSettings().profiles).toHaveLength(0);
+    const result=await done(ai,ai.importManual({request:req,response:JSON.stringify({kind:'candidate',message:'手动生成',effects:encodeAiEffects(d).effects})}).id);
+    expect(result.result?.candidate?.effectGraph).toBeDefined();expect(result.status).toBe('done');
+    const question=await done(ai,ai.importManual({request:req,response:'{"kind":"clarify","message":"持续多久？"}'}).id);expect(question.result?.kind).toBe('clarify');
+  });
+  it('rejects malformed and unauthorized manual JSON without an applyable candidate',async()=>{
+    const {ai}=service('http://127.0.0.1:1/v1'),d=fixture(),req={...request(d),profileId:''};
+    for(const response of ['not json',JSON.stringify({kind:'candidate',message:'未知引用',effects:{...encodeAiEffects(d).effects,effect:{...encodeAiEffects(d).effects.effect,graphs:encodeAiEffects(d).effects.effect.graphs.map(g=>({...g,nodes:g.nodes.map(n=>n.type==='action:change'?{...n,values:{...n.values,target:{$ref:'cardDefinition',id:'invented'}}}:n)}))}}})]){
+      const result=await done(ai,ai.importManual({request:req,response}).id);expect(result.result?.candidate).toBeUndefined();expect(result.result?.diagnostics?.length).toBeGreaterThan(0);
+    }
+    expect(()=>ai.importManual({request:req,response:'x'.repeat(2_000_001)})).toThrow();
+    expect(()=>ai.manualDocument({...req,referenceIds:['missing']})).toThrow(/引用作品不存在/);
+  });
   it('times out and cancels upstream requests without resuming or applying results',async()=>{
     const mockApi=await mock(()=>({delay:200,text:'{}'})),{ai}=service(mockApi.url,20);expect((await done(ai,ai.start(request(fixture())).id)).error).toMatch(/超时/);
     const other=service(mockApi.url).ai,job=other.start(request(fixture()));other.cancel(job.id);expect(other.get(job.id).status).toBe('cancelled');await new Promise(r=>setTimeout(r,40));expect(other.get(job.id).result).toBeUndefined();
   });
 });
+

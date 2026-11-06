@@ -317,7 +317,7 @@ test('a draft can be inspected and played in an adjustable sandbox', async ({ pa
   const details = page.getByRole('dialog');
   await expect(details).toBeVisible();
   await page.mouse.up();
-  await expect(details).toContainText('恢复 1 HP');
+  await expect(details).toContainText('治疗（目标单位：效果拥有者；数值：1）');
   await details.getByRole('button', { name: '查看效果节点' }).click();
   await expect(details.locator('.react-flow').first()).toBeVisible();
   await details.getByRole('button', { name: '关闭明细' }).click();
@@ -334,7 +334,7 @@ test('a draft can be inspected and played in an adjustable sandbox', async ({ pa
   const used = log.getByRole('button', { name: '沙盒恢复测试', exact: true });
   await expect(used.locator('..')).toContainText('使用了');
   await used.click();
-  await expect(details).toContainText('恢复 1 HP');
+  await expect(details).toContainText('治疗（目标单位：效果拥有者；数值：1）');
   await details.getByRole('button', { name: '关闭明细' }).click();
 
   const board = page.locator('.game-board');

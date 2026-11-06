@@ -12,7 +12,7 @@ describe('portable, validated content',()=>{
     map.panels[0].exits=['p1'];map.panels[1].id='p0';expect(()=>validatePack(pack)).toThrow(/重复/);
   });
   it('rejects arbitrary executable code, nonfinite stats, unknown operations and reserved keys',()=>{
-    const pack=samplePack();const card=pack.definitions[0];card.scripts=[{event:'onPlay',body:[{op:'eval',code:'process.exit()'} as never]}];expect(()=>validatePack(pack)).toThrow();
+    const pack=samplePack();const card=pack.definitions[0];delete card.effectGraph;card.scripts=[{event:'onPlay',body:[{op:'eval',code:'process.exit()'} as never]}];expect(()=>validatePack(pack)).toThrow();
     const bad=JSON.parse('{"__proto__":{"polluted":true}}');expect(()=>validatePack(bad)).toThrow(/无效字段/);expect(({} as Record<string,unknown>).polluted).toBeUndefined();
     const next=samplePack();(next.definitions[0] as unknown as {cost:number}).cost=Infinity;expect(()=>validatePack(next)).toThrow();
   });

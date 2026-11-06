@@ -228,3 +228,11 @@ test('large graphs remain navigable and are read-only on phones', async ({ page,
   await page.setViewportSize({ width: 390, height: 844 }); await expect(page.getByText('小屏幕只读查看')).toBeVisible(); await expect(page.getByRole('button', { name: '自动布局', exact: true })).toHaveCount(0);
   await expect(page.locator('.graph-editor')).toHaveClass(/readonly/);
 });
+
+
+test('new cards start with editable native nodes instead of legacy compatibility blocks',async({page})=>{
+  await page.goto('/');await page.getByRole('button',{name:'内容工坊',exact:true}).click();await page.getByRole('button',{name:'新卡片',exact:true}).click();await page.getByRole('button',{name:/效果节点/}).click();
+  const editor=page.getByLabel('能力节点编辑器',{exact:true});await expect(editor.locator('.react-flow__node')).toHaveCount(2);
+  await expect(editor.locator('.react-flow__node[data-id="seed-rest-heal"]')).toContainText('治疗');
+  await expect(editor.locator('.react-flow__node').filter({hasText:'旧版兼容'})).toHaveCount(0);
+});

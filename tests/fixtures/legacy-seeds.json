@@ -1,0 +1,799 @@
+{
+  "format": "orange-forge",
+  "version": 2,
+  "name": "内置内容",
+  "definitions": [
+    {
+      "author": "内置",
+      "revision": 3,
+      "scripts": [
+        {
+          "event": "onPlay",
+          "body": [
+            {
+              "op": "heal",
+              "target": {
+                "op": "context",
+                "key": "self"
+              },
+              "amount": {
+                "op": "literal",
+                "value": 1
+              },
+              "id": "rest-heal"
+            }
+          ]
+        }
+      ],
+      "id": "seed-rest",
+      "kind": "card",
+      "name": "恢复",
+      "description": "恢复 1 HP。",
+      "cardType": "boost",
+      "cost": 5,
+      "level": 1,
+      "maxCopies": 3,
+      "hyper": false
+    },
+    {
+      "author": "内置",
+      "revision": 2,
+      "scripts": [
+        {
+          "event": "onPlay",
+          "body": [
+            {
+              "op": "change",
+              "target": {
+                "op": "context",
+                "key": "self"
+              },
+              "stat": "stars",
+              "amount": {
+                "op": "literal",
+                "value": 5
+              },
+              "id": "pocket-stars"
+            }
+          ]
+        }
+      ],
+      "id": "seed-pocket",
+      "kind": "card",
+      "name": "获得星星",
+      "description": "获得 5 颗星星。",
+      "cardType": "boost",
+      "cost": 0,
+      "level": 1,
+      "maxCopies": 3,
+      "hyper": false
+    },
+    {
+      "author": "内置",
+      "revision": 3,
+      "scripts": [
+        {
+          "event": "onPlay",
+          "body": [
+            {
+              "op": "grantReserve",
+              "target": {
+                "op": "context",
+                "key": "self"
+              },
+              "reserveId": "seed-brave-reserve",
+              "duration": {
+                "op": "literal",
+                "value": 1
+              },
+              "layers": {
+                "op": "literal",
+                "value": 1
+              },
+              "id": "brave-atk"
+            }
+          ]
+        }
+      ],
+      "id": "seed-brave",
+      "kind": "card",
+      "name": "攻击提升",
+      "description": "这次战斗中攻击 +1。",
+      "cardType": "battle",
+      "cost": 5,
+      "level": 1,
+      "maxCopies": 3,
+      "hyper": false,
+      "inlineReserves": [
+        {
+          "author": "内置",
+          "revision": 2,
+          "scripts": [],
+          "kind": "reserve",
+          "id": "seed-brave-reserve",
+          "name": "攻击提升",
+          "description": "",
+          "stacking": "cross",
+          "unit": "battle",
+          "passive": {
+            "atk": 1
+          }
+        }
+      ]
+    },
+    {
+      "author": "内置",
+      "revision": 3,
+      "scripts": [
+        {
+          "event": "onPlay",
+          "body": [
+            {
+              "op": "damage",
+              "target": {
+                "op": "context",
+                "key": "eventTarget"
+              },
+              "amount": {
+                "op": "literal",
+                "value": 2
+              },
+              "id": "trip-damage"
+            }
+          ]
+        }
+      ],
+      "id": "seed-trip",
+      "kind": "card",
+      "name": "伤害陷阱",
+      "description": "触发时，对停在此格的角色造成 2 点伤害。",
+      "cardType": "trap",
+      "cost": 5,
+      "level": 1,
+      "maxCopies": 3,
+      "hyper": false
+    },
+    {
+      "author": "内置",
+      "revision": 2,
+      "scripts": [
+        {
+          "event": "onPlay",
+          "body": [
+            {
+              "op": "forEach",
+              "list": {
+                "op": "context",
+                "key": "players"
+              },
+              "name": "玩家",
+              "body": [
+                {
+                  "op": "change",
+                  "target": {
+                    "op": "variable",
+                    "name": "玩家"
+                  },
+                  "stat": "stars",
+                  "amount": {
+                    "op": "literal",
+                    "value": 3
+                  },
+                  "id": "together-gain"
+                }
+              ],
+              "id": "together-loop"
+            }
+          ]
+        }
+      ],
+      "id": "seed-together",
+      "kind": "card",
+      "name": "全员获得星星",
+      "description": "所有玩家各获得 3 颗星星。",
+      "cardType": "event",
+      "cost": 5,
+      "level": 1,
+      "maxCopies": 3,
+      "hyper": false
+    },
+    {
+      "author": "内置",
+      "revision": 3,
+      "scripts": [
+        {
+          "event": "onPlay",
+          "body": [
+            {
+              "op": "choose",
+              "options": {
+                "op": "context",
+                "key": "players"
+              },
+              "name": "目标玩家",
+              "label": "选择一名玩家",
+              "id": "hyper-choose"
+            },
+            {
+              "op": "heal",
+              "target": {
+                "op": "variable",
+                "name": "目标玩家"
+              },
+              "amount": {
+                "op": "literal",
+                "value": 2
+              },
+              "id": "hyper-heal"
+            },
+            {
+              "op": "change",
+              "target": {
+                "op": "context",
+                "key": "self"
+              },
+              "stat": "stars",
+              "amount": {
+                "op": "literal",
+                "value": 8
+              },
+              "id": "hyper-stars"
+            }
+          ]
+        }
+      ],
+      "id": "seed-hyper",
+      "kind": "card",
+      "name": "目标恢复",
+      "description": "为选定玩家恢复 2 HP，自己获得 8 颗星星。",
+      "cardType": "boost",
+      "cost": 10,
+      "level": 2,
+      "maxCopies": 0,
+      "hyper": true
+    },
+    {
+      "author": "内置",
+      "revision": 2,
+      "scripts": [],
+      "id": "seed-wanderer",
+      "kind": "character",
+      "name": "基础角色",
+      "description": "Hyper 卡：目标恢复。",
+      "role": "player",
+      "hp": 5,
+      "atk": 0,
+      "def": 0,
+      "eva": 0,
+      "rec": 5,
+      "stars": 0,
+      "hyperId": "seed-hyper"
+    },
+    {
+      "author": "内置",
+      "revision": 2,
+      "scripts": [],
+      "id": "seed-wild",
+      "kind": "character",
+      "name": "野怪",
+      "description": "",
+      "role": "wild",
+      "hp": 3,
+      "atk": -1,
+      "def": -1,
+      "eva": 1,
+      "rec": 1,
+      "stars": 3
+    },
+    {
+      "author": "内置",
+      "revision": 2,
+      "scripts": [],
+      "id": "seed-boss",
+      "kind": "character",
+      "name": "Boss",
+      "description": "",
+      "role": "boss",
+      "hp": 10,
+      "atk": 2,
+      "def": 1,
+      "eva": -1,
+      "rec": 1,
+      "stars": 20
+    },
+    {
+      "author": "内置",
+      "revision": 2,
+      "scripts": [],
+      "id": "seed-orbit",
+      "kind": "map",
+      "name": "环形地图",
+      "description": "48 格，支持 4–8 席。",
+      "panels": [
+        {
+          "id": "p0",
+          "x": 450,
+          "y": 85,
+          "type": "bonus",
+          "exits": [
+            "p1"
+          ]
+        },
+        {
+          "id": "p1",
+          "x": 496,
+          "y": 88,
+          "type": "draw",
+          "exits": [
+            "p2"
+          ]
+        },
+        {
+          "id": "p2",
+          "x": 542,
+          "y": 95,
+          "type": "neutral",
+          "exits": [
+            "p3"
+          ]
+        },
+        {
+          "id": "p3",
+          "x": 586,
+          "y": 107,
+          "type": "drop",
+          "exits": [
+            "p4"
+          ]
+        },
+        {
+          "id": "p4",
+          "x": 628,
+          "y": 125,
+          "type": "encounter",
+          "exits": [
+            "p5"
+          ]
+        },
+        {
+          "id": "p5",
+          "x": 666,
+          "y": 146,
+          "type": "bonus",
+          "exits": [
+            "p6"
+          ]
+        },
+        {
+          "id": "p6",
+          "x": 701,
+          "y": 171,
+          "type": "warp",
+          "exits": [
+            "p7"
+          ]
+        },
+        {
+          "id": "p7",
+          "x": 732,
+          "y": 200,
+          "type": "draw",
+          "exits": [
+            "p8"
+          ]
+        },
+        {
+          "id": "p8",
+          "x": 757,
+          "y": 233,
+          "type": "bonus",
+          "exits": [
+            "p9"
+          ]
+        },
+        {
+          "id": "p9",
+          "x": 778,
+          "y": 267,
+          "type": "draw",
+          "exits": [
+            "p10"
+          ]
+        },
+        {
+          "id": "p10",
+          "x": 793,
+          "y": 304,
+          "type": "neutral",
+          "exits": [
+            "p11"
+          ]
+        },
+        {
+          "id": "p11",
+          "x": 802,
+          "y": 341,
+          "type": "drop",
+          "exits": [
+            "p12"
+          ]
+        },
+        {
+          "id": "p12",
+          "x": 805,
+          "y": 380,
+          "type": "encounter",
+          "exits": [
+            "p13"
+          ]
+        },
+        {
+          "id": "p13",
+          "x": 802,
+          "y": 419,
+          "type": "bonus",
+          "exits": [
+            "p14"
+          ]
+        },
+        {
+          "id": "p14",
+          "x": 793,
+          "y": 456,
+          "type": "warp",
+          "exits": [
+            "p15"
+          ]
+        },
+        {
+          "id": "p15",
+          "x": 778,
+          "y": 493,
+          "type": "draw",
+          "exits": [
+            "p16"
+          ]
+        },
+        {
+          "id": "p16",
+          "x": 757,
+          "y": 528,
+          "type": "bonus",
+          "exits": [
+            "p17"
+          ]
+        },
+        {
+          "id": "p17",
+          "x": 732,
+          "y": 560,
+          "type": "draw",
+          "exits": [
+            "p18"
+          ]
+        },
+        {
+          "id": "p18",
+          "x": 701,
+          "y": 589,
+          "type": "neutral",
+          "exits": [
+            "p19"
+          ]
+        },
+        {
+          "id": "p19",
+          "x": 666,
+          "y": 614,
+          "type": "drop",
+          "exits": [
+            "p20"
+          ]
+        },
+        {
+          "id": "p20",
+          "x": 628,
+          "y": 635,
+          "type": "encounter",
+          "exits": [
+            "p21"
+          ]
+        },
+        {
+          "id": "p21",
+          "x": 586,
+          "y": 653,
+          "type": "bonus",
+          "exits": [
+            "p22"
+          ]
+        },
+        {
+          "id": "p22",
+          "x": 542,
+          "y": 665,
+          "type": "warp",
+          "exits": [
+            "p23"
+          ]
+        },
+        {
+          "id": "p23",
+          "x": 496,
+          "y": 672,
+          "type": "draw",
+          "exits": [
+            "p24"
+          ]
+        },
+        {
+          "id": "p24",
+          "x": 450,
+          "y": 675,
+          "type": "bonus",
+          "exits": [
+            "p25"
+          ]
+        },
+        {
+          "id": "p25",
+          "x": 404,
+          "y": 672,
+          "type": "draw",
+          "exits": [
+            "p26"
+          ]
+        },
+        {
+          "id": "p26",
+          "x": 358,
+          "y": 665,
+          "type": "neutral",
+          "exits": [
+            "p27"
+          ]
+        },
+        {
+          "id": "p27",
+          "x": 314,
+          "y": 653,
+          "type": "drop",
+          "exits": [
+            "p28"
+          ]
+        },
+        {
+          "id": "p28",
+          "x": 272,
+          "y": 635,
+          "type": "encounter",
+          "exits": [
+            "p29"
+          ]
+        },
+        {
+          "id": "p29",
+          "x": 234,
+          "y": 614,
+          "type": "bonus",
+          "exits": [
+            "p30"
+          ]
+        },
+        {
+          "id": "p30",
+          "x": 199,
+          "y": 589,
+          "type": "warp",
+          "exits": [
+            "p31"
+          ]
+        },
+        {
+          "id": "p31",
+          "x": 168,
+          "y": 560,
+          "type": "draw",
+          "exits": [
+            "p32"
+          ]
+        },
+        {
+          "id": "p32",
+          "x": 143,
+          "y": 528,
+          "type": "bonus",
+          "exits": [
+            "p33"
+          ]
+        },
+        {
+          "id": "p33",
+          "x": 122,
+          "y": 493,
+          "type": "draw",
+          "exits": [
+            "p34"
+          ]
+        },
+        {
+          "id": "p34",
+          "x": 107,
+          "y": 456,
+          "type": "neutral",
+          "exits": [
+            "p35"
+          ]
+        },
+        {
+          "id": "p35",
+          "x": 98,
+          "y": 419,
+          "type": "drop",
+          "exits": [
+            "p36"
+          ]
+        },
+        {
+          "id": "p36",
+          "x": 95,
+          "y": 380,
+          "type": "encounter",
+          "exits": [
+            "p37"
+          ]
+        },
+        {
+          "id": "p37",
+          "x": 98,
+          "y": 341,
+          "type": "bonus",
+          "exits": [
+            "p38"
+          ]
+        },
+        {
+          "id": "p38",
+          "x": 107,
+          "y": 304,
+          "type": "warp",
+          "exits": [
+            "p39"
+          ]
+        },
+        {
+          "id": "p39",
+          "x": 122,
+          "y": 267,
+          "type": "draw",
+          "exits": [
+            "p40"
+          ]
+        },
+        {
+          "id": "p40",
+          "x": 143,
+          "y": 232,
+          "type": "bonus",
+          "exits": [
+            "p41"
+          ]
+        },
+        {
+          "id": "p41",
+          "x": 168,
+          "y": 200,
+          "type": "draw",
+          "exits": [
+            "p42"
+          ]
+        },
+        {
+          "id": "p42",
+          "x": 199,
+          "y": 171,
+          "type": "neutral",
+          "exits": [
+            "p43"
+          ]
+        },
+        {
+          "id": "p43",
+          "x": 234,
+          "y": 146,
+          "type": "drop",
+          "exits": [
+            "p44"
+          ]
+        },
+        {
+          "id": "p44",
+          "x": 272,
+          "y": 125,
+          "type": "encounter",
+          "exits": [
+            "p45"
+          ]
+        },
+        {
+          "id": "p45",
+          "x": 314,
+          "y": 107,
+          "type": "bonus",
+          "exits": [
+            "p46"
+          ]
+        },
+        {
+          "id": "p46",
+          "x": 358,
+          "y": 95,
+          "type": "warp",
+          "exits": [
+            "p47"
+          ]
+        },
+        {
+          "id": "p47",
+          "x": 404,
+          "y": 88,
+          "type": "draw",
+          "exits": [
+            "p0"
+          ]
+        }
+      ],
+      "spawns": {
+        "4": [
+          "p0",
+          "p12",
+          "p24",
+          "p36"
+        ],
+        "5": [
+          "p0",
+          "p9",
+          "p19",
+          "p28",
+          "p38"
+        ],
+        "6": [
+          "p0",
+          "p8",
+          "p16",
+          "p24",
+          "p32",
+          "p40"
+        ],
+        "7": [
+          "p0",
+          "p6",
+          "p13",
+          "p20",
+          "p27",
+          "p34",
+          "p41"
+        ],
+        "8": [
+          "p0",
+          "p6",
+          "p12",
+          "p18",
+          "p24",
+          "p30",
+          "p36",
+          "p42"
+        ]
+      },
+      "wildIds": [
+        "seed-wild"
+      ],
+      "bossId": "seed-boss",
+      "events": [
+        "regeneration",
+        "charity"
+      ],
+      "mineCardId": "seed-trip"
+    }
+  ]
+}

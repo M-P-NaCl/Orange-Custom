@@ -1,3 +1,5 @@
+import legacySeeds from './fixtures/legacy-seeds.json';
+import type { ContentPack } from '../src/shared/types';
 import { describe, expect, it } from 'vitest';
 import { createGraph, createNode, t, type EffectGraphDocument, type EffectGraph, type GraphNode } from '../src/shared/graph/types';
 import { nodeDefinition, nodeDefinitions, propertyInputType } from '../src/shared/graph/registry';
@@ -240,11 +242,11 @@ describe('typed graph compiler and runtime', () => {
 
 describe('legacy migration', () => {
   it('round trips sample nodes, preserves rules and produces repeatable documents', () => {
-    const original = samplePack(), upgraded = upgradePackGraphs(original);
+    const original = structuredClone(legacySeeds) as ContentPack, upgraded = upgradePackGraphs(original);
     expect(decodePack(encodePack(upgraded))).toEqual(upgraded);
     for (const definition of original.definitions) expect(migrateLegacyEffects(definition).document).toEqual(migrateLegacyEffects(definition).document);
     const s = setup(); const oldCard = original.definitions.find(d => d.id === 'seed-pocket')!;
-    const oldState = structuredClone(s.state), newState = structuredClone(s.state);
+    const oldState = structuredClone(s.state), newState = structuredClone(s.state);oldState.catalog.cards[oldCard.id]=oldCard as CardDefinition;
     newState.catalog.cards[oldCard.id] = upgraded.definitions.find(d => d.id === oldCard.id) as CardDefinition;
     const activation = { sourceId: oldCard.id, hook: 'onPlay' as const, context: context(s.state, 'u0') };
     const oldResult = executeEffect(oldState, activation), newResult = executeEffect(newState, activation);
@@ -254,7 +256,7 @@ describe('legacy migration', () => {
     const s = setup(); const body: Statement[] = [{ op: 'set', name: 'i', value: literal(0) }, { op: 'while', condition: { op: 'binary', operator: '<', left: { op: 'variable', name: 'i' }, right: { op: 'random', min: literal(2), max: literal(5) } }, body: [
       { op: 'change', target: self, stat: 'stars', amount: { op: 'random', min: literal(1), max: literal(3) } }, { op: 'set', name: 'i', value: { op: 'binary', operator: '+', left: { op: 'variable', name: 'i' }, right: literal(1) } },
     ] }];
-    s.definition.scripts = [{ event: 'onPlay', body }, { event: 'onPlay', body: [{ op: 'remember', name: 'iterations', value: { op: 'variable', name: 'i' } }] }];
+    delete s.definition.effectGraph; s.definition.scripts = [{ event: 'onPlay', body }, { event: 'onPlay', body: [{ op: 'remember', name: 'iterations', value: { op: 'variable', name: 'i' } }] }];
     s.state.catalog.cards[s.definition.id] = s.definition;
     const activation = { sourceId: s.definition.id, hook: 'onPlay' as const, context: context(s.state, 'u0') }, old = executeEffect(s.state, activation);
     const upgraded = upgradePackGraphs({ format: 'orange-forge', version: 1, name: 'test', definitions: [s.definition] }).definitions[0];

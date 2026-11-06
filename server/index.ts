@@ -128,6 +128,8 @@ const local = createServer(async (req, res) => {
       if (url.pathname === '/api/ai/settings' && req.method === 'GET') { json(res, 200, ai.readSettings()); return; }
       if (url.pathname === '/api/ai/settings' && req.method === 'POST') { json(res, 200, ai.saveSettings(await body(req))); return; }
       if (url.pathname === '/api/ai/test' && req.method === 'POST') { const input = z.object({ profileId: z.string() }).parse(await body(req)); json(res, 202, ai.test(input.profileId)); return; }
+      if (url.pathname === '/api/ai/manual/document' && req.method === 'POST') { json(res, 200, ai.manualDocument(await body(req))); return; }
+      if (url.pathname === '/api/ai/manual/import' && req.method === 'POST') { json(res, 202, ai.importManual(await body(req))); return; }
       if (url.pathname === '/api/ai/jobs' && req.method === 'POST') { json(res, 202, ai.start(await body(req))); return; }
       if (url.pathname.startsWith('/api/ai/jobs/')) { const id = url.pathname.slice('/api/ai/jobs/'.length); if (req.method === 'GET') { json(res, 200, ai.get(id)); return; } if (req.method === 'DELETE') { json(res, 200, ai.cancel(id)); return; } }
       if (url.pathname === '/api/config' && req.method === 'GET') { json(res, 200, { hostKey: manager.hostKey, networkListening, localPort, roomPort, build: BUILD_ID, protocol: PROTOCOL_VERSION, rules: RULE_VERSION }); return; }

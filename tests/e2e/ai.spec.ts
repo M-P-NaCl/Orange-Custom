@@ -23,3 +23,21 @@ test('AI settings, clarification, preview, apply, undo, stale rejection and canc
     expect(messages[0]).toContain('允许外部引用：[]');expect(messages.join('')).not.toContain('browser-secret');
   } finally {mock.closeAllConnections();await new Promise<void>(resolve=>mock.close(()=>resolve()));}
 });
+
+
+test('manual AI documents need no profile and validate uploads before applying',async({page})=>{
+  let paidCalls=0;page.on('request',req=>{if(req.method()==='POST'&&new URL(req.url()).pathname==='/api/ai/jobs')paidCalls++;});
+  await page.goto('/');await page.getByRole('button',{name:'内容工坊',exact:true}).click();await page.getByRole('button',{name:'新卡片',exact:true}).click();await page.getByRole('button',{name:/效果节点/}).click();await page.getByRole('button',{name:'AI 编写',exact:true}).click();
+  const panel=page.getByRole('region',{name:'AI 编写',exact:true});await panel.getByLabel('编写模式',{exact:true}).selectOption('manual');await expect(panel.getByLabel('API 配置',{exact:true})).toHaveCount(0);
+  const upload=panel.getByLabel('上传 AI 回复 JSON');await expect(upload).toBeDisabled();
+  await panel.getByLabel('效果描述或修改要求',{exact:true}).fill('使用后获得 5 星星');
+  const download=page.waitForEvent('download');await panel.getByRole('button',{name:'下载生成文档',exact:true}).click();expect((await download).suggestedFilename()).toBe('效果生成文档.txt');
+  await panel.getByText('查看生成文档',{exact:true}).click();await expect(panel.getByLabel('生成文档内容')).toContainText('使用后获得 5 星星');await expect(panel.getByLabel('生成文档内容')).toContainText('sourcePort');
+  await upload.setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from('not json')});await expect(panel.getByRole('heading',{name:'候选检查失败',exact:true})).toBeVisible();await expect(panel.getByRole('button',{name:'应用到草稿',exact:true})).toHaveCount(0);
+  await upload.setInputFiles({name:'question.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({kind:'clarify',message:'目标是谁？'}))});await expect(panel.getByRole('heading',{name:'请补充规则',exact:true})).toBeVisible();
+  const effects={version:1,effect:{version:2,graphs:[{id:'g',name:'使用',kind:'event',hook:'onPlay',inputs:[],outputs:[],nodes:[{id:'e',type:'entry',config:{},values:{}},{id:'s',type:'action:change',config:{stat:'stars'},values:{amount:5}}],edges:[{id:'x',source:'e',sourcePort:'next',target:'s',targetPort:'in',kind:'exec'},{id:'y',source:'e',sourcePort:'self',target:'s',targetPort:'target',kind:'data'}]}],variables:[],records:[]},reserves:[]};
+  const good={name:'reply.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({kind:'candidate',message:'获得星星',effects}))};
+  await upload.setInputFiles(good);await expect(panel.getByRole('heading',{name:'候选已通过编译检查',exact:true})).toBeVisible();await panel.getByRole('button',{name:'应用到草稿',exact:true}).click();await expect(page.getByRole('button',{name:'撤销 AI 应用',exact:true})).toBeVisible();await page.getByRole('button',{name:'撤销 AI 应用',exact:true}).click();
+  const editor=page.getByLabel('能力节点编辑器',{exact:true});await editor.getByLabel('搜索节点和属性').fill('保存值');await editor.getByRole('button',{name:'保存值',exact:true}).click();
+  await upload.setInputFiles(good);await expect(panel.getByRole('button',{name:'应用到草稿',exact:true})).toBeDisabled();await expect(panel).toContainText('导出后原草稿已变化');expect(paidCalls).toBe(0);
+});

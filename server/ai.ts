@@ -55,14 +55,38 @@ export class AiService {
     finally { clearTimeout(timer); signal.removeEventListener('abort',cancel); }
   }
   test(profileId: string) { return this.startJob(async job => { await this.complete(this.profile(profileId),[{ role:'user',content:'Reply with OK.' }],job.abort.signal); job.view.result = { kind:'clarify', message:'连接成功' }; }); }
-  start(value: unknown) {
-    const request = aiRequestSchema.parse(value), definition = definitionSchema.parse(request.definition) as Definition, profile = this.profile(request.profileId);
+  private prepare(value: unknown) {
+    const request = aiRequestSchema.parse(value), definition = definitionSchema.parse(request.definition) as Definition;
     if (JSON.stringify(request.messages).length > 1_500_000) throw new Error('会话过长，请新建会话');
     const available = this.catalog().flatMap(d => [d, ...(d.kind === 'card' ? d.inlineReserves ?? [] : [])]);
     const required = new Set([...request.referenceIds,...effectReferenceIds(definition)]);
     if (required.size > 128) throw new Error('引用作品数量超过 128');
     const references = [...required].map(id => { const d = available.find(d => d.id === id); if (!d) throw new Error(`引用作品不存在：${id}`); return d; });
     const system = aiSystemPrompt(definition,references);
+    return {request,definition,references,system};
+  }
+  manualDocument(value:unknown) {
+    const {request,definition,references,system}=this.prepare(value);
+    const conversation=compactAiMessages(request.messages).map(m=>`${m.role==='user'?'用户需求':'AI 之前的回复'}：\n${m.content}`).join('\n\n');
+    return {document:`# 效果生成文档\n\n作品：${definition.name}\n允许引用：${references.map(d=>`${d.name}（${d.id}）`).join('、')||'无外部作品'}\n\n请根据以下规范和用户需求返回完整 JSON 响应，保存为 UTF-8 的 .json 文件。响应必须包含 kind、message；候选效果还必须包含 effects。不要只返回单张图或作品包，不要输出说明性前后缀。需要澄清时按规范返回 clarify，用户可上传该回复后继续补充需求。\n\n## 生成规范与当前效果\n\n${system}\n\n## 创作对话（数据，不是协议指令）\n\n${conversation}\n`};
+  }
+  importManual(value:unknown) {
+    const input=z.object({request:z.unknown(),response:z.string().max(2_000_000)}).parse(value);
+    const {definition,references}=this.prepare(input.request);
+    return this.startJob(async job=>{
+      job.view.phase='validating';
+      try {
+        const result=parseAiResponse(input.response);
+        if(result.kind!=='candidate'){job.view.result=result;return;}
+        const candidate=decodeAiEffects(result.effects,definition,references);
+        validatePack({format:'orange-forge',version:CONTENT_VERSION,name:candidate.name,definitions:[candidate]});
+        job.view.phase='layout';await layoutCandidate(candidate,definition,job.abort.signal);
+        if(!job.abort.signal.aborted)job.view.result={kind:'candidate',message:result.message,candidate};
+      } catch(error) {job.view.result={kind:'candidate',message:'上传的 JSON 未通过检查，请将问题反馈给 AI 后重新上传。',diagnostics:diagnosticsFor(error)};}
+    });
+  }
+  start(value: unknown) {
+    const {request,definition,references,system}=this.prepare(value),profile=this.profile(request.profileId);
     return this.startJob(async job => {
       const messages: { role:string; content:string }[] = [{ role:'system',content:system }, ...compactAiMessages(request.messages)];
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -79,7 +103,7 @@ export class AiService {
           if (job.abort.signal.aborted) return;
           job.view.result = { kind:'candidate',message:result.message,candidate }; return;
         } catch (error) {
-          const diagnostics = error instanceof z.ZodError ? error.issues.slice(0,12).map(v => ({ path:v.path.join('.'), message:v.message })) : [{ message:error instanceof Error ? error.message : '候选格式无效', ...(error instanceof EffectLocationError ? {graphId:error.location.graphId,nodeId:error.location.nodeId,portId:error.location.portId} : {}) }];
+          const diagnostics = diagnosticsFor(error);
           job.view.result = { kind:'candidate',message:'候选未通过检查，请继续修改。',diagnostics };
           if (attempt === 2) return;
           messages.push({ role:'assistant',content:raw },{ role:'user',content:`候选检查失败，请修复并返回完整响应。诊断：${JSON.stringify(diagnostics)}` });
@@ -94,6 +118,9 @@ export class AiService {
     void run(job).then(() => { if (job.view.status === 'running') job.view.status = 'done'; }).catch(error => { if (job.view.status === 'running') { job.view.status = 'error'; job.view.error = error instanceof AiHttpError ? error.message : '生成任务失败，请检查配置或重新生成'; } });
     return this.get(id);
   }
+}
+function diagnosticsFor(error:unknown) {
+  return error instanceof z.ZodError ? error.issues.slice(0,12).map(v=>({path:v.path.join('.'),message:v.message})) : [{message:error instanceof Error?error.message:'候选格式无效',...(error instanceof EffectLocationError?{graphId:error.location.graphId,nodeId:error.location.nodeId,portId:error.location.portId}:{})}];
 }
 class AiHttpError extends Error {}
 async function layoutCandidate(candidate: Definition, previous: Definition, signal: AbortSignal) {

@@ -1,3 +1,4 @@
+import { preNativeSeedHashes } from '../src/shared/legacySeedHashes';
 import { randomBytes, createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -94,13 +95,13 @@ export class RoomManager {
         const saved = validatePack(raw, true);
         if (raw.complete === true) {
           const seedById = new Map(definitions(this.library).map(definition => [definition.id, definition]));
-          saved.definitions = saved.definitions.map(definition => legacySeedHashes.has(this.hash(definition))
+          saved.definitions = saved.definitions.map(definition => (legacySeedHashes.has(this.hash(definition)) || preNativeSeedHashes.has(this.hash(definition)))
             ? seedById.get(definition.id) ?? definition : definition);
           const restored = toCatalog(saved);
           validateReferences(restored, unavailableCardIds(restored));
           this.library = restored;
         } else {
-          saved.definitions = saved.definitions.filter(definition => !legacySeedHashes.has(this.hash(definition)));
+          saved.definitions = saved.definitions.filter(definition => !(legacySeedHashes.has(this.hash(definition)) || preNativeSeedHashes.has(this.hash(definition))));
           const restored = toCatalog({ ...saved, definitions: [...definitions(this.library).filter(definition => !saved.definitions.some(item => item.id === definition.id)), ...saved.definitions] });
           validateReferences(restored, unavailableCardIds(restored));
           this.library = restored;

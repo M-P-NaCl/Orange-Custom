@@ -1,23 +1,44 @@
-import { CONTENT_VERSION, type CardDefinition, type Catalog, type CharacterDefinition, type ContentPack, type Expr, type MapDefinition, type Statement } from './types';
+import { requireCompiledGraph } from './graph/compiler';
+import type { EffectGraph, EffectGraphDocument, GraphNode } from './graph/types';
+import { CONTENT_VERSION, type CardDefinition, type Catalog, type CharacterDefinition, type ContentPack, type Expr, type MapDefinition, type Definition, type Value } from './types';
 
 export const literal = (value: number | string | boolean): Expr => ({ op: 'literal', value });
 export const self: Expr = { op: 'context', key: 'self' };
-const trapTarget: Expr = { op: 'context', key: 'eventTarget' };
-const base = { author: '内置', revision: 2, scripts: [] };
-function card(id: string, name: string, description: string, body: Statement[], extra: Partial<CardDefinition> = {}): CardDefinition {
-  return { ...base, id, kind: 'card', name, description, cardType: 'boost', cost: 0, level: 1, maxCopies: 3, hyper: false, scripts: [{ event: 'onPlay', body }], ...extra };
+const base = { author: '内置', revision: 4, scripts: [] };
+/** Stable, authored native graphs: IDs and layout never depend on migration or randomness. */
+function nativeGraph(id:string, passive=false) {
+  const graph:EffectGraph={id:`${id}-graph`,name:passive?'常驻生效':'使用此卡时',kind:passive?'passive':'event',...(passive?{}:{hook:'onPlay' as const}),inputs:[],outputs:[],nodes:[],edges:[]};
+  const node=(key:string,type:string,x:number,y:number,values:Record<string,Value>={},config:Record<string,unknown>={}):GraphNode=>{const n={id:`${id}-${key}`,type,position:{x,y},values,config};graph.nodes.push(n);return n;};
+  const edge=(from:GraphNode,output:string,to:GraphNode,input:string,kind:'exec'|'data'='data')=>graph.edges.push({id:`${id}-edge-${graph.edges.length}`,source:from.id,sourcePort:output,target:to.id,targetPort:input,kind});
+  const entry=node('entry','entry',40,100);
+  return {graph,node,edge,entry,document:{version:2,graphs:[graph],variables:[],records:[]} as EffectGraphDocument};
+}
+function compiled<T extends Definition>(definition:T, effectGraph:EffectGraphDocument={version:2,graphs:[],variables:[],records:[]}):T {
+  const result=requireCompiledGraph(effectGraph,definition);return {...definition,effectGraph,scripts:result.scripts,passiveEffect:result.passiveEffect};
+}
+function card(id:string,name:string,description:string,build:(g:ReturnType<typeof nativeGraph>)=>void,extra:Partial<CardDefinition>={}):CardDefinition {
+  const g=nativeGraph(id);build(g);
+  return compiled({...base,id,kind:'card',name,description,cardType:'boost',cost:0,level:1,maxCopies:3,hyper:false,...extra},g.document);
 }
 export function samplePack(): ContentPack {
+  const buff=nativeGraph('seed-brave-reserve',true), modifier=buff.node('atk','action:passiveModifier',400,100,{amount:1},{stat:'atk'});
+  buff.edge(buff.entry,'next',modifier,'in','exec');buff.edge(buff.entry,'self',modifier,'target');
   const cards: CardDefinition[] = [
-    card('seed-rest', '恢复', '恢复 1 HP。', [{ op: 'heal', target: self, amount: literal(1), id: 'rest-heal' }], { cost: 5, revision: 3 }),
-    card('seed-pocket', '获得星星', '获得 5 颗星星。', [{ op: 'change', target: self, stat: 'stars', amount: literal(5), id: 'pocket-stars' }]),
-    card('seed-brave', '攻击提升', '这次战斗中攻击 +1。', [{ op: 'grantReserve', target: self, reserveId: 'seed-brave-reserve', duration: literal(1), layers: literal(1), id: 'brave-atk' }], {
-      cardType: 'battle', cost: 5, revision: 3,
-      inlineReserves: [{ ...base, kind: 'reserve', id: 'seed-brave-reserve', name: '攻击提升', description: '', stacking: 'cross', unit: 'battle', passive: { atk: 1 } }],
-    }),
-    card('seed-trip', '伤害陷阱', '触发时，对停在此格的角色造成 2 点伤害。', [{ op: 'damage', target: trapTarget, amount: literal(2), id: 'trip-damage' }], { cardType: 'trap', cost: 5, revision: 3 }),
-    card('seed-together', '全员获得星星', '所有玩家各获得 3 颗星星。', [{ op: 'forEach', list: { op: 'context', key: 'players' }, name: '玩家', body: [{ op: 'change', target: { op: 'variable', name: '玩家' }, stat: 'stars', amount: literal(3), id: 'together-gain' }], id: 'together-loop' }], { cardType: 'event', cost: 5 }),
-    card('seed-hyper', '目标恢复', '为选定玩家恢复 2 HP，自己获得 8 颗星星。', [{ op: 'choose', options: { op: 'context', key: 'players' }, name: '目标玩家', label: '选择一名玩家', id: 'hyper-choose' }, { op: 'heal', target: { op: 'variable', name: '目标玩家' }, amount: literal(2), id: 'hyper-heal' }, { op: 'change', target: self, stat: 'stars', amount: literal(8), id: 'hyper-stars' }], { hyper: true, cost: 10, level: 2, maxCopies: 0, revision: 3 }),
+    card('seed-rest','恢复','恢复 1 HP。',g=>{const n=g.node('heal','action:heal',400,100,{amount:1});g.edge(g.entry,'next',n,'in','exec');g.edge(g.entry,'self',n,'target');},{cost:5}),
+    card('seed-pocket','获得星星','获得 5 颗星星。',g=>{const n=g.node('stars','action:change',400,100,{amount:5},{stat:'stars'});g.edge(g.entry,'next',n,'in','exec');g.edge(g.entry,'self',n,'target');}),
+    card('seed-brave','攻击提升','这次战斗中攻击 +1。',g=>{const n=g.node('grant','action:grantReserve',400,100,{definition:{$ref:'reserveDefinition',id:'seed-brave-reserve'},duration:1,layers:1});g.edge(g.entry,'next',n,'in','exec');g.edge(g.entry,'self',n,'target');},{cardType:'battle',cost:5,inlineReserves:[compiled({...base,kind:'reserve',id:'seed-brave-reserve',name:'攻击提升',description:'',stacking:'cross',unit:'battle'},buff.document)]}),
+    card('seed-trip','伤害陷阱','触发时，对停在此格的角色造成 2 点伤害。',g=>{
+      g.graph.name='有玩家踩中此陷阱时';const event=g.node('event','properties',330,300),target=g.node('target','unwrap',620,300),damage=g.node('damage','action:damage',900,100,{amount:2});
+      g.edge(g.entry,'event',event,'object');g.edge(event,'eventTarget',target,'value');g.edge(target,'value',damage,'target');g.edge(g.entry,'next',damage,'in','exec');
+    },{cardType:'trap',cost:5}),
+    card('seed-together','全员获得星星','所有玩家各获得 3 颗星星。',g=>{
+      const game=g.node('game','properties',330,320),loop=g.node('loop','forEach',650,100),gain=g.node('gain','action:change',1000,320,{amount:3},{stat:'stars'});
+      g.edge(g.entry,'game',game,'object');g.edge(game,'players',loop,'list');g.edge(g.entry,'next',loop,'in','exec');g.edge(loop,'body',gain,'in','exec');g.edge(loop,'item',gain,'target');
+    },{cardType:'event',cost:5}),
+    card('seed-hyper','目标恢复','为选定玩家恢复 2 HP，自己获得 8 颗星星。',g=>{
+      const game=g.node('game','properties',330,340),choice=g.node('choose','choose',650,100,{}, {label:'选择一名玩家'}),heal=g.node('heal','action:heal',1000,100,{amount:2}),stars=g.node('stars','action:change',1350,100,{amount:8},{stat:'stars'});
+      g.edge(g.entry,'game',game,'object');g.edge(game,'players',choice,'options');g.edge(g.entry,'next',choice,'in','exec');g.edge(choice,'next',heal,'in','exec');g.edge(choice,'value',heal,'target');g.edge(heal,'next',stars,'in','exec');g.edge(g.entry,'self',stars,'target');
+    },{hyper:true,cost:10,level:2,maxCopies:0}),
   ];
   const characters: CharacterDefinition[] = [
     { ...base, id: 'seed-wanderer', kind: 'character', name: '基础角色', description: 'Hyper 卡：目标恢复。', role: 'player', hp: 5, atk: 0, def: 0, eva: 0, rec: 5, stars: 0, hyperId: 'seed-hyper' },
@@ -32,7 +53,7 @@ export function samplePack(): ContentPack {
   const spawns: Record<string, string[]> = {};
   for (let count = 4; count <= 8; count++) spawns[count] = Array.from({ length: count }, (_, i) => `p${Math.floor(i * 48 / count)}`);
   const map: MapDefinition = { ...base, id: 'seed-orbit', kind: 'map', name: '环形地图', description: '48 格，支持 4–8 席。', panels, spawns, wildIds: ['seed-wild'], bossId: 'seed-boss', events: ['regeneration', 'charity'], mineCardId: 'seed-trip' };
-  return { format: 'orange-forge', version: CONTENT_VERSION, name: '内置内容', definitions: [...cards, ...characters, map] };
+  return { format: 'orange-forge', version: CONTENT_VERSION, name: '内置内容', definitions: [...cards, ...characters.map(d=>compiled(d)), compiled(map)] };
 }
 export function toCatalog(pack: ContentPack): Catalog {
   const catalog: Catalog = { cards: {}, characters: {}, maps: {} };

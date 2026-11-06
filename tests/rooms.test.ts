@@ -1,3 +1,6 @@
+import { upgradePackGraphs } from '../src/shared/content';
+import type { ContentPack } from '../src/shared/types';
+import oldSeeds from './fixtures/legacy-seeds.json';
 import { existsSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -11,7 +14,7 @@ function roomId(messages:ServerMessage[]){return messages.filter(m=>m.type==='ro
 function create(m:RoomManager){const h=client(m,'房主',true);m.handle(h.c,{type:'create',name:'一起创作'});return h;}
 describe('host rooms, content sync and durable seats',()=>{
   it('backs up the exact old library before writing migrated node content', () => {
-    const { directory } = manager(), original = JSON.stringify(samplePack());
+    const { directory } = manager(), original = JSON.stringify(oldSeeds);
     const path = join(directory, 'library.json'); writeFileSync(path, original);
     const loaded = new RoomManager(directory);
     expect(Object.values(loaded.library.cards).every(card => card.effectGraph?.version === 2)).toBe(true);
@@ -51,7 +54,7 @@ describe('host rooms, content sync and durable seats',()=>{
   it('quarantines cards with removed context fields or incomplete scripts on create and join', () => {
     const { directory } = manager();
     const pack = samplePack();
-    const card = pack.definitions[0];
+    const card = {...pack.definitions[0],effectGraph:undefined};
     const broken = [
       { ...card, id: 'old-target', scripts: [{ event: 'onPlay', body: [{ op: 'set', name: '旧值', value: { op: 'context', key: 'target' } }] }] },
       { ...card, id: 'old-event-player', scripts: [{ event: 'onPlay', body: [{ op: 'set', name: '旧值', value: { op: 'context', key: 'eventPlayer' } }] }] },
@@ -95,7 +98,7 @@ describe('host rooms, content sync and durable seats',()=>{
   it('replaces only untouched original defaults when loading an old library', () => {
     const { directory } = manager();
     const pack = samplePack();
-    const [restore, stars] = pack.definitions;
+    const [restore, stars] = oldSeeds.definitions as typeof pack.definitions;
     pack.definitions = [
       { ...restore, revision: 1, author: '橙匠工坊', name: '片刻小憩', description: '恢复 1 点生命。给下一段旅程留一点余力。', scripts: [{ event: 'onPlay', body: [{ op: 'change', stat: 'hp', target: self, amount: literal(1), id: 'rest-heal' }] }] },
       { ...stars, revision: 1, name: '我的自制卡' },
@@ -105,6 +108,18 @@ describe('host rooms, content sync and durable seats',()=>{
     const loaded = new RoomManager(directory);
     expect(loaded.library.cards['seed-rest'].name).toBe('恢复');
     expect(loaded.library.cards['seed-pocket'].name).toBe('我的自制卡');
+  });
+  it('upgrades untouched pre-native seeds including migrated copies, preserving edited works',()=>{
+    for(const migrated of [false,true]){
+      const {directory}=manager();const old=structuredClone(oldSeeds) as ContentPack;
+      const pack=migrated?upgradePackGraphs(old):old;
+      pack.definitions.find(d=>d.id==='seed-pocket')!.name='自定义名称';
+      writeFileSync(join(directory,'library.json'),JSON.stringify({...pack,complete:true}));
+      const loaded=new RoomManager(directory);
+      expect(loaded.library.cards['seed-pocket'].name).toBe('自定义名称');
+      for(const card of Object.values(loaded.library.cards).filter(c=>c.id!=='seed-pocket'))expect(card.effectGraph?.graphs.flatMap(g=>g.nodes).some(n=>n.type.startsWith('legacy:'))).toBe(false);
+      expect(loaded.library.cards['seed-brave'].inlineReserves?.[0].effectGraph?.graphs[0].nodes.some(n=>n.type==='action:passiveModifier')).toBe(true);
+    }
   });
   it('rejects incompatible clients and remote room creation',()=>{const m=manager();const guest=client(m,'朋友');expect(()=>m.handle(guest.c,{type:'create',name:'越权'})).toThrow(/本机/);const c:Connection={alive:true,hashes:new Set(),send:()=>{}};expect(()=>m.handle(c,{type:'hello',name:'旧端',protocol:0,rules:RULE_VERSION,build:BUILD_ID})).toThrow(/版本/);});
   it('syncs only missing definitions and keeps others decks private',()=>{

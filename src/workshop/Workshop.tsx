@@ -33,7 +33,7 @@ interface Props { library: ContentPack; initial?: Definition; faultBlockId?: str
 const newId = (kind: string) => `${kind}-${crypto.randomUUID().slice(0, 12)}`;
 const kindLabels = { card: '卡片', character: '角色', map: '地图', reserve: '储备效果' };
 function newReserve(): ReserveDefinition {
-  return { id: newId('reserve'), kind: 'reserve', name: '我的新储备效果', description: '', author: '本地创作者', revision: 1, scripts: [], stacking: 'cross', unit: 'turn' };
+  return { id: newId('reserve'), kind: 'reserve', name: '我的新储备效果', description: '', author: '本地创作者', revision: 1, scripts: [], effectGraph: {version:2,graphs:[],variables:[],records:[]}, stacking: 'cross', unit: 'turn' };
 }
 function copyDefinitions(items: Definition[]): Definition[] {
   const ids = new Map<string, string>();
