@@ -4,16 +4,16 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
 
 ## 当前基线
 
-核验于 **2026-11-06**，环境为 Windows、PowerShell、Node.js 24.19.0。
+核验于 **2026-11-07**，环境为 Windows、PowerShell、Node.js 24.19.0。
 
 | 层次 | 核验结果 |
 | --- | --- |
-| Git 基线 | 本地 `master`，HEAD 为 `f310ffc`（AI优化、对局优化），已包含移除 AI API 直连模式与陷阱内容隐藏两轮改动。文案盘点与发布包的改动、闪避简称统一为 evd 与角色手牌上限的改动、以及本轮 AI 生成文档的规范重排均未提交。 |
-| 已提交里程碑 | `09109d7` 节点版初版 → `2a1a130` 节点图优化 → `cd111e2` AI 编写首版 → `aab62ab` AI 无 API 流程、旧内置作品兼容、原生节点示例与模板 → `f310ffc` 移除 API 直连模式、陷阱放置隐藏与棋盘存在标记。 |
-| 工作树 | 未提交改动分两批。上一轮：`src/App.tsx` 帮助页新增陷阱隐藏说明、`试玩说明.md` 体验重点同步、`scripts/smoke-package.mjs` 改为修改原生节点图并读回断言、失败路径改用进程树终止。本轮：新增 `src/shared/legacyStats.ts` 统一升级旧属性名与缺失字段，`src/shared/`、`src/engine/`、`src/shared/graph/`、`src/components/`、`src/workshop/`、`server/rooms.ts`、`src/client/graphDrafts.ts` 完成 eva→evd 改名与角色手牌上限 `handKeep`，`src/App.tsx` 帮助页补手牌整理说明，规则与创作文档同步，测试与本页交接记录更新。上一轮（API 模式移除、陷阱隐藏）的源码、测试与专题文档改动已入库为 `f310ffc`。本机 `data/ai-settings.json` 此前已按用户确认删除。本轮：`src/shared/aiEffects.ts` 把交给外部 AI 的规范正文重写为 `AUTHORING_GUIDE` 编号小节，并把事件目录、对象属性、节点目录改为逐行 JSON；`server/ai.ts` 的 `manualDocument` 文档头改成「任务说明 + 创作者用法」，不再重复响应契约；`tests/ai.test.ts` 同步断言，`docs/CREATION.md` 同步说明。候选校验规则、草稿快照与整体撤销逻辑未动。此后三轮（转换节点、对象类型统合、明细互链）与本轮「清空已保存房间」的源码、测试与文档改动均未提交：本轮涉及 `src/components/Play.tsx`、`src/client/storage.ts`、`server/rooms.ts`、`server/index.ts`、`src/styles.css`、`tests/rooms.test.ts`、`tests/e2e/app.spec.ts`、`README.md`、`试玩说明.md` 与本页。再后一轮「陷阱触发出卡演出」涉及 `src/engine/effects.ts`、`src/components/GamePresentation.tsx`、`src/components/playbackSteps.ts`、`src/components/game-presentation.css`、`src/shared/types.ts`、`tests/presentation.test.ts`、`tests/e2e/presentation.spec.ts` 与本页。 |
+| Git 基线 | 本地 `master`，HEAD 为 `a9c0454`（AI优化&制卡优化），含上一提交 `6b74d23`（AI优化&新属性）。移除 API 直连模式之后的各轮改动均已入库。 |
+| 已提交里程碑 | `09109d7` 节点版初版 → `2a1a130` 节点图优化 → `cd111e2` AI 编写首版 → `aab62ab` AI 无 API 流程、旧内置作品兼容、原生节点示例与模板 → `f310ffc` 移除 API 直连模式、陷阱放置隐藏与棋盘存在标记 → `6b74d23` 闪避简称统一为 evd、角色手牌上限 `handKeep`、AI 生成文档规范重排与包内冒烟改造 → `a9c0454` 清空已保存房间、陷阱触发出卡演出、明细互链与 AI 编写文案调整。 |
+| 工作树 | `git status --porcelain` 仅剩 `试玩说明.md`（发布日期改为 2026-11-07）与本页。此前各轮（移除 API 直连模式、陷阱隐藏、文案盘点与发布包、eva→evd 改名与角色手牌上限 `handKeep`、AI 生成文档规范重排、转换节点、对象类型统合、明细互链、清空已保存房间、陷阱触发出卡演出、AI 编写文案去掉「网页端」限定）的源码、测试与专题文档改动已随 `6b74d23` 与 `a9c0454` 入库，逐轮细节见「交接记录」。本机 `data/ai-settings.json` 此前已按用户确认删除。`dist/` 与 `release/` 为忽略目录，本轮发布包见「Windows 预览包」行。 |
 | 版本标识 | `package.json` 的发行版本为 `0.1.1-preview.1`。`src/shared/types.ts` 的存档版本 `APP_VERSION` 为 `0.1.0`，协议为 `1`，内容格式为 `2`，规则为 `oj-normal-3.30.1-forge-1`，本轮均未上调。内容字段有两处变化：闪避属性名 `eva`→`evd`，角色新增 `handKeep`（回合结束可保留的手牌数，默认 3）。旧作品、旧 `.ojpack`、`library.json`、旧房间存档与浏览器草稿在载入时由 `src/shared/legacyStats.ts` 自动升级，因此旧存档仍可续局；升级不会写回旧文件，保存时才落地新字段。涉及兼容时分别核对。 |
-| 本地构建 | 当前源码构建标识为 `4e9ccb45cd6ec94c`（AI 编写文案去掉「网页端」限定后由 `npm.cmd run build` 重新计算），与本地 `dist/build-id.txt` 一致；此前几轮依次为 `1194510fc540de28`（「陷阱触发出卡演出」两轮改动）、`f72b5f226753db11`（清空已保存房间）、`ff93ab3383adcdf1`（改名与手牌上限）、`3f0d87d810d48323`（AI 文档重排）、`db12730297b19534`（转换节点）、`73c51f780686d1a1`（对象类型统合）、`76ba69cf6f5c7ddd`（明细互链）。 |
-| Windows 预览包 | 本地 `release/OrangeCustom-0.1.1-preview.1-win-x64.zip` 仍是文案盘点那一轮重打的包，`VERSION.txt` 的构建标识为 `aa311c8799e0ddab`，早于当前源码 `4e9ccb45cd6ec94c`；包内启动冒烟（含原生节点图改后读回）通过，`.sha256` 校验文件随该包重算。有发行需求时按 DEV-03 用当前源码重打。 |
+| 本地构建 | 当前源码构建标识为 `4e9ccb45cd6ec94c`（AI 编写文案去掉「网页端」限定后由 `npm.cmd run build` 重新计算），与本地 `dist/build-id.txt` 一致；本轮 `npm.cmd run package:win` 内的构建与之相同，即该提交号未再改动源码。此前几轮依次为 `1194510fc540de28`（「陷阱触发出卡演出」两轮改动）、`f72b5f226753db11`（清空已保存房间）、`ff93ab3383adcdf1`（改名与手牌上限）、`3f0d87d810d48323`（AI 文档重排）、`db12730297b19534`（转换节点）、`73c51f780686d1a1`（对象类型统合）、`76ba69cf6f5c7ddd`（明细互链）。 |
+| Windows 预览包 | 本地 `release/OrangeCustom-0.1.1-preview.1-win-x64.zip` 已按 2026-11-07 的源码（HEAD `a9c0454`）重打：37,963,878 字节（36.2 MiB）、47 个条目、不含 `data`，附 `runtime/node.exe` v24.19.0。包内 `VERSION.txt` 为 `0.1.1-preview.1` / Build `4e9ccb45cd6ec94c` / Node v24.19.0，与 `scripts/build-id.mjs` 按源码重算一致；`node scripts/smoke-package.mjs` 通过；`.zip.sha256` 重算为 `688428d547a9838f9d9784d490e881ea9ea0ff0e95c68f7914a60b04a2da62dd`。真人解压双击新包的首次启动仍待验证。 |
 
 ## 已具备的能力与代码入口
 
@@ -34,16 +34,16 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
 
 ## 最近一次验证
 
-下表针对当前工作树源码（移除 API 模式、陷阱隐藏、文案盘点、闪避简称统一为 evd 与角色手牌上限、AI 生成文档规范重排、转换节点、对象类型统合、明细互链、清空已保存房间，以及本轮陷阱触发出卡演出文案与费用合并），2026-11-06 复核。源码或环境变化后，按改动范围重新验证。
+下表针对当前工作树源码（移除 API 模式、陷阱隐藏、文案盘点、闪避简称统一为 evd 与角色手牌上限、AI 生成文档规范重排、转换节点、对象类型统合、明细互链、清空已保存房间、陷阱触发出卡演出，以及本轮 AI 编写文案去掉「网页端」限定与按当前源码重打发布包），前述改动均已入库至 `a9c0454`，2026-11-07 复核。源码或环境变化后，按改动范围重新验证。
 
 | 检查 | 结果与范围 |
 | --- | --- |
-| `npm.cmd run check` | 陷阱触发出卡演出改动后重跑，通过（exit 0）。 |
-| `npm.cmd test` | 陷阱触发出卡演出改动后重跑，通过，9 个文件、170 项（本轮 +2）。本轮新增：星星扣减与出卡事件合并为同一步演出并带 `cost`、日志逐条保留、无费用出卡与陷阱触发不加 `cost`；真实 `land` 落地触发陷阱时演出 actor 为踩中者而非放置者（`tests/presentation.test.ts`）。此前一轮：`RoomManager.clearRooms` 只删除席位凭证对应的房间、保留其他浏览器记住的房间、解除同房间其他席位的归属并收到关闭提示、凭证会话一并从存档删除、重复清空返回 0、重启后房间不再出现（`tests/rooms.test.ts`）。含 AI、原生内置作品、旧库兼容、房间和完整 CPU 对局。 |
-| `npm.cmd run build` | 陷阱触发出卡演出改动后重跑，通过（桌面端网页、访客网页、房主服务），`dist/build-id.txt` 为 `1194510fc540de28`。 |
+| `npm.cmd run check` | AI 编写文案改动与本轮打包前重跑，通过（exit 0）。 |
+| `npm.cmd test` | AI 编写文案改动后重跑，通过，9 个文件、170 项（用例未改）。「陷阱触发出卡演出」一轮新增：星星扣减与出卡事件合并为同一步演出并带 `cost`、日志逐条保留、无费用出卡与陷阱触发不加 `cost`；真实 `land` 落地触发陷阱时演出 actor 为踩中者而非放置者（`tests/presentation.test.ts`）。此前一轮：`RoomManager.clearRooms` 只删除席位凭证对应的房间、保留其他浏览器记住的房间、解除同房间其他席位的归属并收到关闭提示、凭证会话一并从存档删除、重复清空返回 0、重启后房间不再出现（`tests/rooms.test.ts`）。含 AI、原生内置作品、旧库兼容、房间和完整 CPU 对局。 |
+| `npm.cmd run build` | 本轮重跑（`npm.cmd run package:win` 内含同一次构建），通过（桌面端网页、访客网页、房主服务），`dist/build-id.txt` 为 `4e9ccb45cd6ec94c`；上一轮为 `1194510fc540de28`。 |
 | `npm.cmd test` | 清空已保存房间改动后重跑，通过，9 个文件、168 项（本轮 +1）。本轮新增：`RoomManager.clearRooms` 只删除席位凭证对应的房间、保留其他浏览器记住的房间、解除同房间其他席位的归属并收到关闭提示、凭证会话一并从存档删除、重复清空返回 0、重启后房间不再出现（`tests/rooms.test.ts`）。此前几轮用例保持不变：手牌上限的回合结束整理与「调整属性」、常驻修正两种改法（`tests/engine.test.ts`）；节点图调整并读取手牌上限、`获取属性` 暴露该属性（`tests/graph.test.ts`）；旧 `eva` 字段、常驻数值、脚本、节点配置与「获取属性」连线端口升级到 `evd`，且作者的变量名与结构字段名不被误改（`tests/content.test.ts` 两项）；旧内置作品升级后与当前内置内容结算一致（`tests/native-seeds.test.ts`）；旧 `rooms.json` 续局时角色字段、状态修正与待答防御选项一起升级（`tests/rooms.test.ts`）。含 AI、原生内置作品、旧库兼容、房间和完整 CPU 对局。 |
-| `npm.cmd run test:e2e` | 清空已保存房间改动后共跑 4 次整套（52 项）：最后一次 52 项全通过，前三次都恰好是 `tests/e2e/graph.spec.ts:41`「inline content selectors…」在 45 秒超时内没跑完；本轮扩展的「a host can create a fresh room or explicitly resume a saved match」四次都通过（新增清空段：清空后列表与「继续房间」消失、提示「已保存房间已清空」，另开浏览器用旧房间码加入被拒）。该失败项单跑该用例通过、单跑整个文件一次通过一次失败，且不含本轮改动的构建上整个文件 9 项通过——判为既有用例的时序不稳定，与本轮无关，见 DEV-04。陷阱触发出卡演出改动后只重跑了受影响的 `tests/e2e/presentation.spec.ts` 全套 25 项（通过，含新增的「触发陷阱」标题与「消耗 N 星星」合并徽章断言；本轮只加断言未加用例，整套仍为 52 项），整套待下次独占机器重跑。e2e 请独占机器跑，取码问题见下方说明。使用 24666 / 24667 与隔离的 `.cache/e2e-data-*`。 |
-| Windows 包 | 本轮未重打。`release/OrangeCustom-0.1.1-preview.1-win-x64.zip` 的 `VERSION.txt` 构建标识为 `aa311c8799e0ddab`，早于当前源码 `4e9ccb45cd6ec94c`；该包的上轮冒烟（含原生节点图改后读回）与 `.sha256` 记录仍有效，发行前需按 DEV-03 用当前源码重打。 |
+| `npm.cmd run test:e2e` | 清空已保存房间改动后共跑 4 次整套（52 项）：最后一次 52 项全通过，前三次都恰好是 `tests/e2e/graph.spec.ts:41`「inline content selectors…」在 45 秒超时内没跑完；本轮扩展的「a host can create a fresh room or explicitly resume a saved match」四次都通过（新增清空段：清空后列表与「继续房间」消失、提示「已保存房间已清空」，另开浏览器用旧房间码加入被拒）。该失败项单跑该用例通过、单跑整个文件一次通过一次失败，且不含本轮改动的构建上整个文件 9 项通过——判为既有用例的时序不稳定，与本轮无关，见 DEV-04。陷阱触发出卡演出改动后只重跑了受影响的 `tests/e2e/presentation.spec.ts` 全套 25 项（通过，含新增的「触发陷阱」标题与「消耗 N 星星」合并徽章断言；本轮只加断言未加用例，整套仍为 52 项），整套待下次独占机器重跑。文案与打包两轮只单跑受影响的 `tests/e2e/ai.spec.ts`（1 项通过）。e2e 请独占机器跑，取码问题见下方说明。使用 24666 / 24667 与隔离的 `.cache/e2e-data-*`。 |
+| Windows 包 | 本轮按 DEV-03 重打。`npm.cmd run package:win` 通过：ZIP 37,963,878 字节（36.2 MiB）、47 个条目、不含 `data`，附 `runtime/node.exe` v24.19.0；包内 `VERSION.txt` 的 Build 为 `4e9ccb45cd6ec94c`，与 `scripts/build-id.mjs` 按 HEAD `a9c0454` 重算的标识及 `dist/build-id.txt` 一致。`node scripts/smoke-package.mjs` 通过：空 PATH 下用包内 node.exe 启动 `启动游戏.cmd`，`/api/config` 的 build 与包内一致、首页与访客页可取、示例内容 10 个、无凭证 POST 被拒 403、改 `seed-rest` 原生节点图另存为 `smoke-graph-roundtrip` 后读回该节点且脚本由图重建、24767 的 `/health` 与 `/join` 正常且该端口无 `/api/config`、`/api/quit` 后进程退出码 0。`.zip.sha256` 已按同一格式重算并与 `Get-FileHash` 复核一致。真人解压双击新包的首次启动仍待验证。 |
 | 真人试玩与真实 AI 往返 | 待验证。自动化覆盖的测试场景见 `tests/e2e/` 和 `tests/ai.test.ts`。本机 `data/` 中真实工坊作品与旧对局在新版下的载入升级（`eva`→`evd`、补 `handKeep`）属人工验收范围，与 DEV-01 一并确认。 |
 
 受限 Windows 会话中，Vite 和 Vitest 曾在文件解析时遇到 Node.js `realpath` 的 `EPERM`。重跑时使用了有文件访问权限的会话。遇到同类错误时应分别记录环境失败与实际运行的检查结果。本轮首次以后台任务运行的 e2e 也是 50 项全部通过，但命令经管道后回传 exit 1；前台重跑确认 exit 0，属会话取码差异而非用例失败。
@@ -56,7 +56,7 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
 | --- | --- | --- | --- |
 | DEV-01 | 待开始 | 实际试玩工坊 → 分享 → 房主接纳 → 联机开局 → 断线重连。 | 用房主和实际访客设备走完流程；若有问题，记录设备、步骤、预期和实际结果，优先处理阻断存档、同步或对局的问题。 |
 | DEV-02 | 待开始 | 用 AI 走一遍「下载生成文档 → 上传回复 JSON → 应用到草稿」的完整流程。API 直连模式已移除，不再需要实测模型提供方；本轮已把规范从压缩短句改为编号说明书，需在真实模型上确认返工率确实下降。 | 记录所用模型及复现条件，验证澄清对话、候选校验、草稿应用与对局实际效果；顺带记录一轮生成里 clarify 与校验失败的次数，与压缩版文档对比。 |
-| DEV-03 | 待开始 | 有发行需求时用当前源码重做 Windows x64 预览包。改名与手牌上限改动后，本机 `release/` 里的 ZIP 已落后于源码（包内 `aa311c8799e0ddab`，源码 `f72b5f226753db11`）。 | 运行 `npm.cmd run package:win` 和 `node scripts/smoke-package.mjs`，确认包内运行时能启动、节点变更能保存并读回，核对 `VERSION.txt` 与源码构建标识，更新试玩说明及 ZIP 校验和。 |
+| DEV-03 | 已完成 | 用当前源码重做 Windows x64 预览包。2026-11-07 已以 HEAD `a9c0454`（Build `4e9ccb45cd6ec94c`、Node v24.19.0）重打，ZIP 与 `.sha256` 同步更新，`试玩说明.md` 发布日期改为 2026-11-07；细节见该日交接记录。 | 运行 `npm.cmd run package:win` 和 `node scripts/smoke-package.mjs`，确认包内运行时能启动、节点变更能保存并读回，核对 `VERSION.txt` 与源码构建标识，更新试玩说明及 ZIP 校验和。 |
 | DEV-04 | 待开始 | 排查 `tests/e2e/graph.spec.ts:41`「inline content selectors and infinity controls persist…」的偶发 45 秒超时（本轮 4 次整套里失败 3 次）：断言 Backspace 删除 `random` 节点未生效，单跑该用例通过，单跑该文件时好时坏。 | 连续两次整套 `npm.cmd run test:e2e` 全绿；手段可为等待节点选中态后再按键、拆开该用例或提高该用例超时，并确认不是节点删除的真实回归。修好之前，整套结果按「偶发 1 项」记录，不要据此改动引擎或节点编辑代码。 |
 
 原 DEV-03 冒烟覆盖缺口已关闭：`scripts/smoke-package.mjs` 现改为在 `seed-rest` 的 `effectGraph` 上追加节点后整包保存，再 GET 读回，断言服务端存储的图包含新节点、`scripts` 被重建为指向该图的 `graph` 语句，实际覆盖 `src/shared/content.ts` 从图重建脚本的分支。冒烟失败路径同时改用 `taskkill /T /F` 终止整棵进程树，避免残留的包内 node.exe 占用 24766/24767 干扰重跑。
@@ -212,3 +212,10 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
 - 进展：AI 编写只剩手动导出与上传一条路径，文案不再限定模型形态。`src/workshop/AiComposer.tsx` 面板开头改为「下载生成文档，手动交给 AI，再上传它返回的 JSON 文件……」；`server/ai.ts` 的 `manualDocument`「创作者用法」第 1 步改为「……全部内容交给 AI。」；`docs/CREATION.md`「AI 编写效果」改为「把整段内容交给 AI 即可。」；本页「最近一次验证」的一行标题与 DEV-02 同步去掉「网页端」。历史交接记录保留当时措辞。接口、生成文档结构、候选校验与撤销逻辑未变，测试用例未改。
 - 验证：`npm.cmd run check` 通过（exit 0）；`npm.cmd test` 通过（9 文件、170 项）；`npm.cmd run build` 通过，`dist/build-id.txt` 为 `4e9ccb45cd6ec94c`；按改动范围只重跑 `npx.cmd playwright test tests/e2e/ai.spec.ts`（1 项通过，该用例断言不依赖改动的句子）。整套 e2e 未重跑，按 DEV-04 的偶发项约定留给独占机器。
 - 下一步：与其他未提交改动一并提交；DEV-02 实跑一轮时顺带确认新文案在真人手上无歧义。
+
+### 2026-11-07 · 按当前源码重打 Windows 预览包
+
+- 基线：本地 `master`，HEAD 为 `a9c0454`（AI优化&制卡优化），打包时工作树干净；打包后仅 `试玩说明.md`（发布日期）与本页未提交。`dist/` 与 `release/` 为忽略目录。
+- 进展：按 DEV-03 用当前源码重打 `release/OrangeCustom-0.1.1-preview.1-win-x64/` 与同名 ZIP；版本号沿用 `0.1.1-preview.1` 未 bump，旧包被同名覆盖。ZIP 为 37,963,878 字节（36.2 MiB）、47 个条目：`dist/`（`client/index.html`、`guest.html`、资源、`server.mjs`）、`runtime/node.exe` v24.19.0、`node_modules/ws`、`docs/`、`licenses/`、`README.md`、`试玩说明.md`、`启动游戏.cmd`、`VERSION.txt`、`THIRD-PARTY-NOTICES.txt`；不含 `data`，也不含 `停止游戏.cmd`。`VERSION.txt` 的 Build 为 `4e9ccb45cd6ec94c`，与 `scripts/build-id.mjs` 按该提交源码重算的标识及 `dist/build-id.txt` 一致（该脚本只哈希 `src/`、`server/` 与两个 package 文件，`试玩说明.md` 的日期改动不进标识）。`试玩说明.md` 发布日期同步为 2026-11-07；随包复制的 `docs/DEVELOPMENT.md` 是打包当日的版本，不含本条记录。`release/OrangeCustom-0.1.1-preview.1-win-x64.zip.sha256` 按原「哈希两空格文件名」格式重写为 `688428d547a9838f9d9784d490e881ea9ea0ff0e95c68f7914a60b04a2da62dd`。
+- 验证：`npm.cmd run package:win` 通过（内含 `tsc --noEmit` 与 Vite 构建）；`node scripts/smoke-package.mjs` 通过——空 PATH 下用包内 node.exe 启动 `启动游戏.cmd`，`/api/config` 的 build 与包内 `dist/build-id.txt` 一致、首页与访客页可取、示例内容 10 个、无凭证 POST 被拒 403、修改 `seed-rest` 原生节点图另存为 `smoke-graph-roundtrip` 后读回新增节点且 `scripts` 由图重建、房主端口 24767 提供 `/health` 与 `/join` 且不含 `/api/config`、`/api/quit` 后进程退出码 0。另从 ZIP 内解出 `VERSION.txt` 与 `试玩说明.md` 复核版本与日期一致，`Get-FileHash` 与 `.sha256` 一致。真人解压双击新包的首次启动与旧 `data` 迁移仍并入 DEV-01。
+- 下一步：分发该 ZIP；DEV-01、DEV-02 按新包验收，DEV-04 的整套 e2e 仍留给独占机器。
