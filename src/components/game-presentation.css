@@ -219,11 +219,14 @@
 .battle-window > .dice-slot { grid-column: 2; grid-row: 3; align-self: start; }
 .battle-window > .battle-actions { grid-column: 2; grid-row: 2 / 4; }
 .battle-window .cue-character { width: 100%; min-width: 0; display: grid; justify-items: stretch; gap: 6px; text-align: center; }
-.battle-window .character-card { width: 100%; grid-template-columns: 1fr; min-height: 0; padding: 5px; }
-.battle-window .character-card > .card-art { height: 130px; width: 100%; min-height: 0; }
-.battle-window .character-card-info { gap: 5px; padding: 7px 2px 2px; }
-.battle-window .character-card-info p, .battle-window .character-card-info > .small-label { display: none; }
-.battle-window .character-card-stats { font-size: 10px; line-height: 1.5; }
+/* 战斗席位：角色卡图加当前属性，数值随视图下发，不再是卡面的原始数值。 */
+.battle-character { display: grid; justify-items: stretch; gap: 5px; padding: 5px; border: 1px solid #e0e5d6; border-radius: 9px; background: #fffdf8; color: #49594a; }
+.battle-character > .card-art { height: 130px; width: 100%; min-height: 0; border-radius: 5px; }
+.battle-character > .card-art img { width: 100%; height: 100%; object-fit: cover; }
+.battle-character > strong { font-size: 13px; overflow-wrap: anywhere; }
+.battle-character > .battle-live-hp { padding: 0 2px; }
+.battle-character-stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
+.battle-character-stats i { font-style: normal; font-size: 10px; font-weight: 650; padding: 2px 5px; border-radius: 6px; background: #eef1e6; color: #4c5a48; }
 .battle-card-seat { color: #68745c; font-size: 12px; overflow-wrap: anywhere; }
 .battle-live-hp { font-size: 13px; font-weight: 700; color: #56764a; }
 .battle-damage { position: absolute; top: 35%; left: 0; right: 0; padding: 8px 4px; border: 1px solid #dc9d80; border-radius: 8px; background: #fff0e7f5; color: #aa4833; font-weight: 750; font-size: 14px; pointer-events: none; animation: damage-pop 300ms ease-out both; }
@@ -231,18 +234,22 @@
 @keyframes damage-pop { from { opacity: 0; transform: translateY(8px) scale(.9); } }
 @media(max-width:680px) {
   .battle-window, .battle-window.awaiting-roll { width: calc(100% - 12px); max-width: calc(100% - 12px); grid-template-columns: minmax(62px,1fr) minmax(112px,1.4fr) minmax(62px,1fr); padding: 8px; gap: 4px; min-height: 190px; }
-  .battle-window .character-card { padding: 3px; }
-  .battle-window .character-card > .card-art { height: 70px; }
-  .battle-window .character-card-info { padding: 4px 0 0; gap: 2px; }
-  .battle-window .character-card-info strong, .battle-card-seat { font-size: 10px; }
-  .battle-window .character-card-stats { font-size: 8px; }
+  .battle-character { padding: 3px; gap: 2px; }
+  .battle-character > .card-art { height: 70px; }
+  .battle-character > strong, .battle-card-seat { font-size: 10px; }
+  .battle-character > .battle-live-hp { font-size: 11px; }
+  .battle-character-stats { gap: 2px; }
+  .battle-character-stats i { font-size: 8px; padding: 1px 3px; }
   .battle-window .battle-actions .button { font-size: 11px; padding: 6px; }
   .battle-window .fixed-dice .cue-roll-button { width: 104px; padding: 4px; }
   .battle-damage { font-size: 11px; padding: 6px 2px; }
   .battle-window .cue-eyebrow { font-size: 11px; }
 }
-.presentation-evade:not(.awaiting-roll) .cue-participant.is-acting .character-card { animation: evade-afterimage 720ms ease-in-out 120ms both; }
-.presentation-defend:not(.awaiting-roll) .cue-participant.is-acting .character-card { animation: defender-glow 650ms ease-out 100ms both; }
+.presentation-evade:not(.awaiting-roll) .cue-participant.is-acting .battle-character { animation: evade-afterimage 720ms ease-in-out 120ms both; }
+.presentation-defend:not(.awaiting-roll) .cue-participant.is-acting .battle-character { animation: defender-glow 650ms ease-out 100ms both; }
+/* 弃牌与抽牌同为暗牌：只显示牌背向弃牌堆飞去，不公开弃掉了哪张卡。 */
+.cue-discard-back { animation: discard-flight 650ms ease-out 180ms both; }
+@keyframes discard-flight { 40% { opacity: 1; transform: translateY(4px) rotate(2deg); } to { opacity: .35; transform: translate(46px, 26px) rotate(14deg) scale(.72); } }
 @media(max-width:680px) {
   .battle-window .fixed-dice .cue-roll-button { display: grid; grid-template-rows: 40px 16px; justify-items: center; width: 104px; height: 70px; gap: 2px; padding: 4px; }
   .battle-window .fixed-dice .cue-roll-button strong { white-space: nowrap; font-size: 12px; }

@@ -19,5 +19,7 @@ export const preNativeSeedHashes = new Set([
   "3c2d06aebd441ee1ccf078ebc4844e22e8627605628f11f04bc706a02b39fc13",
   "8947aca331e19f2e5ed4dd9a6415f8a320736f0089ffc9e27e07389144e6c406",
   "557fec3d88b60fa517f0ddfc9331c472195e9d56638aefde8c566419bc02d9cb",
-  "191d0f6cacd7ed5b17f7037f588c945aa1c3cac1b9d86235fc43255571d29ff9"
+  "191d0f6cacd7ed5b17f7037f588c945aa1c3cac1b9d86235fc43255571d29ff9",
+  // 内置「攻击提升」修订 2：旧 status 语句被 stripLegacyEffects 移除后效果为空，无人编辑过它。
+  "de714e3544263f2d37fbbcc450d372eb02e4710cdb9bf5c618638f530e6d8a7a"
 ]);

@@ -6,7 +6,7 @@ import { unavailableCardIds, validateReferences } from '../shared/content';
 import { integer, shuffle } from '../shared/random';
 import { executeEffect } from './effects';
 import { chapterEvents } from './fields';
-import { bounded, cardEvent, changeStars, context, damageHp, discardCard, drawCards, expire, expireReserves, healHp, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
+import { bounded, cardEvent, changeStars, combatDisplay, context, damageHp, discardCard, drawCards, expire, expireReserves, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
 
 export const STAR_GOALS = [10, 30, 70, 120, 200];
 export const WIN_GOALS = [0, 2, 5, 9, 14];
@@ -367,6 +367,7 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
       const card = p.hand.find(c => c.uid === value)!;
       p.hand = p.hand.filter(c => c.uid !== value);
       discardCard(s, card);
+      logDiscard(s, p.id, 1);
       prepend(s, eventTask('onDiscard', context(s, p.id, p.id, 0, cardEvent(card))));
     } break;
     case 'battleCard': if (s.battle) s.battle.choices[actor] = value === 'skip' ? null : value; break;
@@ -383,20 +384,22 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
   return advance(s);
 }
 export function getPlayerView(s: GameState, viewer: string): PlayerView {
-  const { capturePresentation: _capture, rng: _rng, deck, discard, tasks: _tasks, effect: _effect, nextId: _nextId, memory: _memory, chainSteps: _chainSteps, movementOrigin: _movementOrigin, traps, players, battle, reserves, ...publicState } = structuredClone(s);
+  const { capturePresentation: _capture, rng: _rng, deck, discard, tasks: _tasks, effect: _effect, nextId: _nextId, memory: _memory, chainSteps: _chainSteps, movementOrigin: _movementOrigin, traps, players, npcs, battle, reserves, ...publicState } = structuredClone(s);
   if (publicState.pending && publicState.pending.actor !== viewer) publicState.pending.options = [];
   const confused = s.activeFieldEvents.includes('confusion');
   if (confused && publicState.pending?.actor === viewer) publicState.pending.options = publicState.pending.options.map(o => players.find(p=>p.id===viewer)?.hand.some(c=>c.uid===o.value) ? {...o,label:'未知卡片'} : o);
   return {
     ...publicState, events: publicState.events.map(event => event.snapshot ? { ...event, snapshot: projectPresentation(event.snapshot, viewer) } : event), you: viewer, deckCount: deck.length, discardCount: discard.length,
     reserves: reserves?.map(({ memory: _private, ...effect }) => effect),
+    // 战斗窗口与玩家状态显示的 ATK/DEF/EVD/REC/生命上限按实时结算下发，客户端不重复规则。
+    npcs: npcs.map(npc => ({ ...npc, combat: combatDisplay(s, npc.id) })),
     players: players.map(p => {
       const gifts = new Map<string, number>();
       for (const card of p.hand) {
         if (s.catalog.cards[card.definitionId]?.cardType === 'gift') gifts.set(card.definitionId, (gifts.get(card.definitionId) ?? 0) + 1);
       }
       return {
-        ...p, handCount: p.hand.length, handKeep: Number(stat(s, p.id, 'handKeep')),
+        ...p, handCount: p.hand.length, handKeep: Number(stat(s, p.id, 'handKeep')), combat: combatDisplay(s, p.id),
         hand: p.id === viewer ? p.hand.map(card => confused ? { uid: card.uid, definitionId: '__hidden' } : card) : [],
         gifts: [...gifts].map(([definitionId, count]) => ({ definitionId, count })),
       };

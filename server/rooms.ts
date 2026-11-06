@@ -54,9 +54,14 @@ export class RoomManager {
                   (group as Record<string, Definition>)[id] = upgradeStoredDefinition(definition) as Definition;
                 }
               }
-              for (const id of ['seed-rest', 'seed-trip', 'seed-hyper']) {
-                const card = catalog.cards[id];
-                if (card && legacySeedHashes.has(this.hash(card))) catalog.cards[id] = this.library.cards[id];
+              // 未编辑过的内置作品副本一律刷新为当前内置版本：既包括当年发布的原始写法，
+              // 也包括迁移过图、或因旧语句被清理而效果清空的旧副本（按哈希精确判定，用户编辑过的不受影响）。
+              const shipped = new Map(definitions(this.library).map(definition => [definition.id, definition]));
+              for (const group of [catalog.cards, catalog.characters, catalog.maps, catalog.reserves ?? {}]) {
+                for (const [id, definition] of Object.entries<Definition>(group)) {
+                  const current = shipped.get(id);
+                  if (current && (legacySeedHashes.has(this.hash(definition)) || preNativeSeedHashes.has(this.hash(definition)))) (group as Record<string, Definition>)[id] = current;
+                }
               }
             }
             if (room.game) {

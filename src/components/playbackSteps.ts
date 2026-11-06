@@ -11,7 +11,9 @@ export function playbackSteps(previous: PlayerView, next: PlayerView): PlaybackV
     // 出卡的费用扣减与出卡事件在引擎里相邻发生。把「消耗星星」并入出卡演出，
     // 战斗中两者就是同一步演出：只要出卡被演出，费用一定同时可见，也不会单独丢掉卡名。
     const payCost = data?.type === 'card' && before?.type === 'resource' && before.resource === 'stars' && before.delta < 0 && before.actor === data.actor;
-    const merge = payCost || hit || before?.type === 'resource' && data?.type === 'resource' && before.actor === data.actor && before.resource === data.resource && Math.sign(before.delta) === Math.sign(data.delta)
+    // 效果一次弃多张时逐张发事件；同角色的相邻弃牌并成一步演出，卡面同屏，日志仍逐条保留。
+    const discardRun = data?.type === 'discard' && before?.type === 'discard' && before.actor === data.actor;
+    const merge = payCost || hit || discardRun || before?.type === 'resource' && data?.type === 'resource' && before.actor === data.actor && before.resource === data.resource && Math.sign(before.delta) === Math.sign(data.delta)
       || before?.type === 'move' && data?.type === 'move' && before.method === 'walk' && data.method === 'walk' && before.actor === data.actor && before.path.at(-1) === data.path[0];
     if (merge && group) group.push(event); else groups.push([event]);
   }
@@ -22,7 +24,8 @@ export function playbackSteps(previous: PlayerView, next: PlayerView): PlaybackV
     const action = first.presentation;
     const combatResult = action && ['attack', 'defend', 'evade'].includes(action.type) && group.some(item => item.presentation?.type === 'resource');
     const playCost = data?.type === 'card' ? -group.reduce((sum, item) => sum + (item.presentation?.type === 'resource' && item.presentation.resource === 'stars' && item.presentation.delta < 0 ? item.presentation.delta : 0), 0) : 0;
-    const merged = combatResult ? { ...action, damage: { target: group.find(item => item.presentation?.type === 'resource')!.presentation!.actor, amount: -group.reduce((sum, item) => sum + (item.presentation?.type === 'resource' ? item.presentation.delta : 0), 0) } } : data?.type === 'card' && playCost > 0 ? { ...data, cost: playCost } : data?.type === 'resource' ? { ...data, delta: group.reduce((sum, item) => sum + (item.presentation?.type === 'resource' ? item.presentation.delta : 0), 0) }
+    const discarded = data?.type === 'discard' ? group.reduce((sum, item) => sum + (item.presentation?.type === 'discard' ? item.presentation.count : 0), 0) : 0;
+    const merged = combatResult ? { ...action, damage: { target: group.find(item => item.presentation?.type === 'resource')!.presentation!.actor, amount: -group.reduce((sum, item) => sum + (item.presentation?.type === 'resource' ? item.presentation.delta : 0), 0) } } : data?.type === 'card' && playCost > 0 ? { ...data, cost: playCost } : data?.type === 'discard' && discarded > 1 ? { ...data, count: discarded } : data?.type === 'resource' ? { ...data, delta: group.reduce((sum, item) => sum + (item.presentation?.type === 'resource' ? item.presentation.delta : 0), 0) }
       : data?.type === 'move' && data.method === 'walk' ? { ...data, path: group.flatMap((item, index) => item.presentation?.type === 'move' ? item.presentation.path.slice(index ? 1 : 0) : []) } : data;
     const grouped = new Set(group.slice(0, -1).map(item => item.seq));
     const events = next.events.filter(item => item.seq <= event.seq).map(({ snapshot: _, ...item }) =>

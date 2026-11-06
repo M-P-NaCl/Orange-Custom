@@ -1,18 +1,38 @@
-import type { GameState, PlayerView } from './types';
+import type { CharacterDefinition, EffectNumber, GameState, PlayerView, Status, UnitCombat } from './types';
 import { DEFAULT_HAND_KEEP } from './types';
+import { addNumbers, asNumber, storeNumber } from './effectValues';
 export const presentationFields = ['chapter', 'turn', 'players', 'npcs', 'battle', 'bossActive', 'bossDefeated', 'bossScheduled', 'movement', 'movementSteps', 'panelOverrides', 'chapterOverrides', 'activeFieldEvents', 'bombs', 'pickups', 'banners', 'reserves', 'winner', 'ended', 'deckCount', 'discardCount'] as const;
 export type PresentationSnapshot = Pick<PlayerView, typeof presentationFields[number]>;
+const statusTotal = (statuses: Status[], key: string, disabled: string[]) => statuses.filter(status => status.stat === key && !disabled.includes(status.sourceId)).reduce((total, status) => total + status.amount, 0);
+/**
+ * 演出快照里的当前属性：与快照里的 handKeep 一样按角色基础值加状态修正近似，
+ * 常驻修正只在服务端下发的实时视图里给出，因此逐帧回放时数值会稍偏、追上后归位。
+ */
+export function snapshotCombat(character: CharacterDefinition | undefined, statuses: Status[], disabled: string[]): UnitCombat {
+  const combatStat = (base: EffectNumber, key: 'atk' | 'def' | 'evd' | 'rec') => {
+    const value = addNumbers(asNumber(base), statusTotal(statuses, key, disabled));
+    if (Number.isFinite(value)) return key === 'rec' ? Math.max(1, Math.min(1_000_000, Math.trunc(value))) : Math.max(-1_000_000, Math.min(9, Math.trunc(value)));
+    return storeNumber(value);
+  };
+  return {
+    maxHp: Math.max(1, Math.min(1_000_000, Math.trunc((character?.hp ?? 0) + statusTotal(statuses, 'maxHp', disabled)))),
+    atk: combatStat(character?.atk ?? 0, 'atk'), def: combatStat(character?.def ?? 0, 'def'),
+    evd: combatStat(character?.evd ?? 0, 'evd'), rec: combatStat(character?.rec ?? 1, 'rec'),
+  };
+}
 export function capturePresentation(s: GameState): PresentationSnapshot {
   const fields = Object.fromEntries(presentationFields.map(key => [key, key in s ? s[key as keyof GameState] : undefined]));
   return structuredClone({ ...fields, deckCount: s.deck.length, discardCount: s.discard.length,
     reserves: s.reserves?.map(({ memory: _, ...reserve }) => reserve),
+    npcs: s.npcs.map(npc => ({ ...npc, combat: snapshotCombat(s.catalog.characters[npc.characterId], npc.statuses, s.disabled) })),
     players: s.players.map(p => {
       const gifts = new Map<string, number>();
       for (const card of p.hand) if (s.catalog.cards[card.definitionId]?.cardType === 'gift') gifts.set(card.definitionId, (gifts.get(card.definitionId) ?? 0) + 1);
-      // 快照只带角色属性与状态修正后的手牌上限；常驻修正在实时视图中提供。
+      // 快照只带角色属性与状态修正后的手牌上限与战斗属性；常驻修正在实时视图中提供。
       const handKeep = Math.max(1, (s.catalog.characters[p.characterId]?.handKeep ?? DEFAULT_HAND_KEEP)
         + p.statuses.filter(status => status.stat === 'handKeep' && !s.disabled.includes(status.sourceId)).reduce((total, status) => total + status.amount, 0));
-      return { ...p, handCount: p.hand.length, handKeep, gifts: [...gifts].map(([definitionId, count]) => ({ definitionId, count })) };
+      return { ...p, handCount: p.hand.length, handKeep, combat: snapshotCombat(s.catalog.characters[p.characterId], p.statuses, s.disabled),
+        gifts: [...gifts].map(([definitionId, count]) => ({ definitionId, count })) };
     }),
   }) as PresentationSnapshot;
 }

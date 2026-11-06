@@ -79,6 +79,17 @@ test('match cues show real values, release choices, and retain the winning board
   await expect(page.locator('.cue-card-cost')).toHaveText('消耗 5 星星');
   await expect(page.locator('.presentation-resource')).toHaveCount(0);
   await page.clock.runFor(2250);
+  // 弃牌同样有弹窗，但与抽牌一样是暗牌：只见牌背与张数，不公开弃掉了哪张卡。
+  emitBatch([
+    { type: 'discard', actor: 'u0', count: 1 },
+    { type: 'discard', actor: 'u0', count: 1 },
+  ]);
+  await expect(page.locator('.presentation-discard')).toBeVisible();
+  await expect(page.locator('.presentation-discard')).toContainText('演出测试玩家 · 弃掉 2 张卡片');
+  await expect(page.locator('.presentation-discard .cue-discard-back')).toHaveCount(1);
+  await expect(page.locator('.presentation-discard')).not.toContainText(view.catalog.cards['seed-pocket'].name);
+  await page.clock.runFor(2250);
+  await expect(move).toBeEnabled();
   for (const type of ['battle', 'attack', 'defend', 'evade'] as const) {
     emit({ type, actor: 'u0', target: 'cpu-2', raw: 4, total: 5 });
     await expect(page.locator(`.presentation-${type} .cue-participant`)).toHaveCount(2);
@@ -402,7 +413,7 @@ test('animations visibly progress in real frames, including manual dice and the 
   await expect(page.locator('.cue-result')).toBeVisible();
   await expect(page.locator('.cue-participant[data-side="left"]')).toHaveAttribute('data-unit', 'u0');
   await expect(page.locator('.cue-participant[data-side="right"]')).toHaveAttribute('data-unit', 'cpu-2');
-  const evadeFrames = await samples('.cue-participant.is-acting .character-card', 800);
+  const evadeFrames = await samples('.cue-participant.is-acting .battle-character', 800);
   expect(new Set(evadeFrames.map(frame => frame.transform)).size).toBeGreaterThan(5);
   await test.info().attach('actual-animation-frames', { body: JSON.stringify({ cardFrames, exitFrames, diceFrames, evadeFrames }), contentType: 'application/json' });
 });
@@ -738,14 +749,19 @@ test('duel cards reveal action, dice and damage together and show KO independent
   const { view, emitBatch, emit } = await match(page, false);
   const pair = { attacker: 'cpu-2', defender: 'u0' };
   view.battle = { ...pair, choices: {}, revealed: true, strike: 0 };
+  // 战斗窗口显示当前属性而不是卡面数值：两侧都改成与卡面不同的战斗属性。
+  for (const seat of view.players) seat.combat = { maxHp: 5, atk: 4, def: 2, evd: 1, rec: 5 };
   const before = structuredClone(Object.fromEntries(presentationFields.map(key => [key, view[key]]))) as PresentationSnapshot;
   view.players[0].hp = 1;
   const after = structuredClone(Object.fromEntries(presentationFields.map(key => [key, view[key]]))) as PresentationSnapshot;
   emitBatch([{ type: 'defend', actor: 'u0', target: 'cpu-2', raw: 2, total: 2, battle: pair }, { type: 'resource', actor: 'u0', resource: 'hp', delta: -4 }], [before, after]);
   const window = page.locator('.battle-window');
-  await expect(window.locator('.character-card')).toHaveCount(2);
+  await expect(window.locator('.battle-character')).toHaveCount(2);
   await expect(window.locator('[data-side="left"]')).toHaveAttribute('data-unit', 'cpu-2');
   await expect(window.locator('[data-side="right"] .battle-live-hp')).toContainText('HP 5');
+  await expect(window.locator('[data-side="right"] .battle-character')).toContainText('基础角色');
+  await expect(window.locator('[data-side="right"] .battle-character-stats')).toContainText('ATK 4');
+  await expect(window.locator('[data-side="right"] .battle-character-stats')).toContainText('EVD 1');
   await expect(window.locator('.cue-eyebrow')).toHaveText('掷骰');
   await page.getByRole('button', { name: '点击掷骰' }).click();
   await page.clock.runFor(250);

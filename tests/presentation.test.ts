@@ -2,9 +2,9 @@ import { playbackSteps } from '../src/components/playbackSteps';
 import { describe, expect, it } from 'vitest';
 import { enqueuePresentation, blocksChoice, presentationDuration, presentationBattleSides } from '../src/components/presentationQueue';
 import { createGame, applyCommand, getPlayerView, advance } from '../src/engine/game';
-import { changeStars, damageHp, drawCards, healHp, moveUnit, log, type HookEvent } from '../src/engine/helpers';
+import { changeStars, context, damageHp, drawCards, healHp, logDiscard, log, moveUnit, stat, type HookEvent } from '../src/engine/helpers';
 import { executeEffect } from '../src/engine/effects';
-import { defaultDeck, samplePack, toCatalog } from '../src/shared/sample';
+import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
 import type { GameEvent, PresentationData } from '../src/shared/types';
 
 const event = (seq: number, presentation?: PresentationData): GameEvent => ({ seq, kind: 'info', chapter: 1, text: 'test', presentation });
@@ -68,6 +68,35 @@ describe('presentation queue', () => {
     const plain = playbackSteps(other, getPlayerView(s, 'u0'))[0].events.at(-1)!.presentation;
     expect(plain).toEqual({ type: 'card', actor: 'u1', cardId: 'seed-trip' });
   });
+  it('announces a batch discard as one hidden cue carrying the actual count', () => {
+    const s = scene(); s.capturePresentation = true;
+    s.catalog.cards['test-discard'] = { ...s.catalog.cards['seed-pocket'], id: 'test-discard', name: '测试弃牌', cost: 0, scripts: [{ event: 'onPlay', body: [{ op: 'discard', target: self, count: literal(2) }] }] };
+    const p = s.players[0];
+    p.hand = [{ uid: 'd1', definitionId: 'seed-brave' }, { uid: 'd2', definitionId: 'seed-pocket' }, { uid: 'd3', definitionId: 'seed-rest' }];
+    const before = getPlayerView(s, 'u0');
+    const played = executeEffect(s, { sourceId: 'test-discard', hook: 'onPlay', context: context(s, p.id) }).state;
+    const fresh = played.events.filter(event => event.seq > (before.events.at(-1)?.seq ?? 0));
+    const lines = fresh.filter(event => event.presentation?.type === 'discard');
+    // 与抽牌同为暗牌：一次弃牌只发一条，只公布张数。
+    expect(lines).toHaveLength(1);
+    expect(lines[0].presentation).toEqual({ type: 'discard', actor: 'u0', count: 2 });
+    expect(lines[0].text).toContain('弃掉了 2 张卡片');
+    for (const id of ['seed-brave', 'seed-pocket']) {
+      const name = played.catalog.cards[id].name;
+      expect(fresh.some(event => (event.text ?? '').includes(name))).toBe(false);
+    }
+  });
+  it('folds adjacent discards by one seat into a single cue', () => {
+    const s = scene(); s.capturePresentation = true;
+    const before = getPlayerView(s, 'u0');
+    logDiscard(s, 'u0', 1);
+    logDiscard(s, 'u0', 2);
+    const steps = playbackSteps(before, getPlayerView(s, 'u0'));
+    expect(steps[0].events.at(-1)?.presentation).toMatchObject({ type: 'discard', actor: 'u0', count: 3 });
+    expect(steps[0].events.filter(item => item.presentation?.type === 'discard')).toHaveLength(1);
+    // 日志仍逐条保留。
+    expect(steps[0].events.filter(item => (item.text ?? '').includes('弃掉了'))).toHaveLength(2);
+  });
   it('bounds waiting cues and preserves playing cue and climaxes', () => {
     const first = event(1, { type: 'roll', actor: 'u0', purpose: '前进', raw: 4, total: 4, dice: 1 });
     const win = event(2, { type: 'victory', actor: 'u0' });
@@ -94,6 +123,36 @@ describe('presentation queue', () => {
   });
 });
 describe('public presentation facts', () => {
+  it('keeps a discarded card private, exactly like drawing cards', () => {
+    const s = scene(); s.capturePresentation = true;
+    const p = s.players[0];
+    p.hand = [{ uid: 'keep1', definitionId: 'seed-brave' }, { uid: 'keep2', definitionId: 'seed-pocket' }];
+    s.pending = { id: 'choice-1', actor: 'u0', kind: 'discard', label: '手牌 2/1，选择一张弃掉', options: [{ value: 'keep1', label: s.catalog.cards['seed-brave'].name }, { value: 'keep2', label: s.catalog.cards['seed-pocket'].name }] };
+    const next = applyCommand(s, 'u0', { id: 'cmd-1', choiceId: 'choice-1', value: 'keep1' });
+    const cue = next.events.filter(event => event.presentation?.type === 'discard').at(-1);
+    expect(cue?.presentation).toEqual({ type: 'discard', actor: 'u0', count: 1 });
+    expect(cue?.card).toBeUndefined();
+    // 别的席位只看得到「弃了几张」，事件文本里不含卡名。
+    const other = getPlayerView(next, 'cpu-2').events.filter(event => event.presentation?.type === 'discard').at(-1);
+    expect(other?.presentation).toEqual({ type: 'discard', actor: 'u0', count: 1 });
+    expect(other?.text).toContain('弃掉了 1 张卡片');
+    for (const id of ['seed-brave', 'seed-pocket']) expect((other?.text ?? '').includes(next.catalog.cards[id].name)).toBe(false);
+  });
+  it('sends current combat values to the duel panel and keeps the snapshot approximate', () => {
+    const s = scene();
+    const p = s.players[0]; const character = s.catalog.characters[p.characterId];
+    const fresh = getPlayerView(s, 'u0');
+    expect(fresh.players[0].combat).toEqual({ maxHp: character.hp, atk: character.atk, def: character.def, evd: character.evd, rec: character.rec });
+    expect(fresh.npcs[0].combat?.atk).toBe(stat(s, fresh.npcs[0].id, 'atk'));
+    // 状态修正与常驻修正都只由服务端结算后下发。
+    p.statuses.push({ id: 'st-1', sourceId: 'any', sourcePlayer: p.id, stat: 'atk', amount: 2, remaining: 2, unit: 'turn' });
+    character.passive = { def: 1 };
+    expect(getPlayerView(s, 'u0').players[0].combat).toMatchObject({ atk: 2, def: 1 });
+    // 演出快照与快照里的 handKeep 同一做法：按角色基础值加状态修正，不含常驻修正。
+    s.capturePresentation = true;
+    log(s, '快照', 'info');
+    expect(s.events.at(-1)!.snapshot!.players[0].combat).toMatchObject({ atk: 2, def: 0, maxHp: 5 });
+  });
   it('attributes a trap activation cue to the player who stepped on it, not the owner', () => {
     const catalog = toCatalog(samplePack());
     const s = createGame(catalog, 'seed-orbit', [

@@ -99,6 +99,12 @@ export interface Player {
 export interface Npc { id: string; characterId: string; hp: EffectNumber; stars: EffectNumber; statuses: Status[]; boss: boolean; defeats: number }
 export interface Trap { card: CardInstance; owner: string; panel: string; hidden: boolean }
 export interface ReserveInstance { id: string; definitionId: string; owner: string; remaining: number | 'permanent'; layers: number; memory?: Record<string, Value> }
+/**
+ * 随视图下发的当前属性。实时视图由服务端按角色基础值、状态修正与常驻修正结算；
+ * 演出快照只按角色基础值加状态修正近似（与 handKeep 同一做法），旧快照缺省时界面回退到卡面数值。
+ */
+export interface UnitCombat { maxHp: number; atk: EffectNumber; def: EffectNumber; evd: EffectNumber; rec: EffectNumber }
+
 export type PresentationData =
   | { type: 'move'; actor: string; path: string[]; method: 'walk' | 'warp' }
   | { type: 'roll'; actor: string; target?: string; purpose: string; raw: number; total: EffectNumber; dice: number }
@@ -106,6 +112,8 @@ export type PresentationData =
   | { type: 'battle' | 'battleEnd' | 'attack' | 'defend' | 'evade'; damage?: { target: string; amount: number }; actor: string; target: string; battle?: { attacker: string; defender: string }; raw?: number; total?: EffectNumber }
   | { type: 'resource'; actor: string; resource: 'hp' | 'stars'; delta: number }
   | { type: 'draw'; actor: string; count: number }
+  /** 弃牌与抽牌同为暗牌：只显示张数，不公开是哪张卡（视图里也只有弃牌堆张数，没有堆内容）。 */
+  | { type: 'discard'; actor: string; count: number }
   | { type: 'turn' | 'ko' | 'revive' | 'norma' | 'victory' | 'boss'; actor: string; level?: number };
 export interface GameEvent { snapshot?: import('./presentationState').PresentationSnapshot; presentation?: PresentationData; seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'hp' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string; card?: { id: string; name: string }; visual?: 'attack' | 'defend' | 'evade'; die?: number }
 export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: EffectNumber; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
@@ -138,7 +146,8 @@ export interface PlayerSetup { id: string; name: string; characterId: string; de
 export interface PlayerCommand { id: string; choiceId: string; value: string }
 export interface PlayerView extends Omit<GameState, 'capturePresentation' | 'rng' | 'deck' | 'discard' | 'players' | 'tasks' | 'effect' | 'nextId' | 'traps' | 'battle' | 'memory' | 'chainSteps' | 'reserves'> {
   reserves?: Omit<ReserveInstance, 'memory'>[];
-  players: (Omit<Player, 'hand'> & { hand: CardInstance[]; handCount: number; handKeep: number; gifts: { definitionId: string; count: number }[] })[];
+  players: (Omit<Player, 'hand'> & { hand: CardInstance[]; handCount: number; handKeep: number; gifts: { definitionId: string; count: number }[]; combat?: UnitCombat })[];
+  npcs: (Npc & { combat?: UnitCombat })[];
   deckCount: number; discardCount: number; traps: { panel: string; owner?: string; card?: CardInstance }[];
   battle?: Omit<Battle, 'choices'> & { choices: Record<string, string | null> };
   you: string;

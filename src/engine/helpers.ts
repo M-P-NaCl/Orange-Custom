@@ -1,6 +1,6 @@
 import { capturePresentation } from '../shared/presentationState';
 import { integer, shuffle } from '../shared/random';
-import type { CardInstance, Definition, EffectContext, EffectNumber, EventData, GameState, Hook, Npc, PassiveStat, Player, Stat } from '../shared/types';
+import type { CardInstance, Definition, EffectContext, EffectNumber, EventData, GameState, Hook, Npc, PassiveStat, Player, Stat, UnitCombat } from '../shared/types';
 import { DEFAULT_HAND_KEEP } from '../shared/types';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { findReserve } from './reserves';
@@ -107,6 +107,18 @@ export function cardEvent(card: CardInstance) {
 export function discardCard(s: GameState, card: CardInstance) {
   if (s.disabled.includes(card.definitionId) || card.generated) return;
   s.discard.push(card.blank ? { uid: card.uid, definitionId: '__hyper', blank: true } : card);
+}
+/**
+ * 弃牌演出。使用卡片与触发陷阱的弃牌由各自的出卡演出呈现，不走这里；
+ * 与抽牌一样是暗牌：只公布张数，不公布弃掉了哪张卡（视图里也只有弃牌堆的张数）。
+ */
+export function logDiscard(s: GameState, id: string, count: number) {
+  if (count <= 0) return;
+  log(s, `${unitName(s, id)} 弃掉了 ${count} 张卡片`, 'card', { player: id, presentation: { type: 'discard', actor: id, count } });
+}
+/** 战斗窗口与玩家状态里显示的当前属性：角色基础值加状态修正与常驻修正，只由服务端结算。 */
+export function combatDisplay(s: GameState, id: string): UnitCombat {
+  return { maxHp: Number(stat(s, id, 'maxHp')), atk: stat(s, id, 'atk'), def: stat(s, id, 'def'), evd: stat(s, id, 'evd'), rec: stat(s, id, 'rec') };
 }
 export function drawCards(s: GameState, id: string, count: number, mode: 'draw' | 'take', hooks: HookEvent[], actor = id) {
   const p = player(s, id);

@@ -1,13 +1,15 @@
 import { upgradePackGraphs } from '../src/shared/content';
-import type { ContentPack } from '../src/shared/types';
+import type { CardDefinition, ContentPack } from '../src/shared/types';
 import oldSeeds from './fixtures/legacy-seeds.json';
 import { existsSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RoomManager, type Connection } from '../server/rooms';
 import { APP_VERSION, BUILD_ID, PROTOCOL_VERSION, RULE_VERSION, type ServerMessage } from '../src/shared/types';
-import { stat } from '../src/engine/helpers';
-import { defaultDeck, literal, samplePack, self } from '../src/shared/sample';
+import { context, stat } from '../src/engine/helpers';
+import { createGame } from '../src/engine/game';
+import { executeEffect } from '../src/engine/effects';
+import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
 
 function manager(){mkdirSync('.cache',{recursive:true});return new RoomManager(mkdtempSync(join('.cache','room-test-')));}
 function client(m:RoomManager,name:string,admin=false,token?:string,guest=false){const messages:ServerMessage[]=[];const c:Connection={guest,hashes:new Set(),alive:true,send:msg=>messages.push(structuredClone(msg))};m.handle(c,{type:'hello',name,protocol:PROTOCOL_VERSION,rules:RULE_VERSION,build:BUILD_ID,hostKey:admin?m.hostKey:undefined,token});return {c,messages};}
@@ -177,7 +179,35 @@ describe('host rooms, content sync and durable seats',()=>{
     expect(resumed.pending?.options.map(o=>o.value)).toEqual(['def','evd']);
     expect(stat(resumed,actor,'evd')).toBe(3);expect(stat(resumed,actor,'handKeep')).toBe(3);
   });
+  it('refreshes an unedited built-in whose legacy status statement was stripped to nothing',()=>{
+    // 旧内置「攻击提升」修订 2：唯一语句是被 stripLegacyEffects 移除的旧 status，副本里效果因此为空、节点图只剩入口。
+    const staleBrave: CardDefinition={ id:'seed-brave', kind:'card', name:'攻击提升', description:'这次战斗中攻击 +1。', author:'内置', revision:2,
+      cardType:'battle', cost:5, level:1, maxCopies:3, hyper:false, scripts:[{ event:'onPlay', body:[], id:'m-1' }],
+      effectGraph:{ version:2, graphs:[{ id:'m-1', name:'使用此卡或踩中此陷阱时', kind:'event', hook:'onPlay',
+        nodes:[{ id:'m-2', type:'entry', position:{ x:20, y:80 }, config:{}, values:{} }], edges:[], inputs:[], outputs:[] }], variables:[], records:[] } };
+    const pack={ ...samplePack(), complete:true, definitions:samplePack().definitions.map(item=>item.id==='seed-brave'?staleBrave:item) };
+    const directory=mkdtempSync(join('.cache','room-seed-repair-'));
+    writeFileSync(join(directory,'library.json'),JSON.stringify(pack));
+    const loaded=new RoomManager(directory);
+    expect(loaded.migrationIssues).toEqual([]);
+    expect(loaded.library.cards['seed-brave']).toEqual(toCatalog(samplePack()).cards['seed-brave']);
+    // 效果回来了：战斗中使用后战斗攻击 +1。
+    const state=createGame(loaded.library,'seed-orbit',[{ id:'u0', name:'玩家', characterId:'seed-wanderer', deck:defaultDeck(loaded.library) }],42);
+    state.battle={ attacker:'u0', defender:state.npcs[0].id, choices:{}, revealed:true, strike:0 };
+    const played=executeEffect(state,{ sourceId:'seed-brave', hook:'onPlay', context:context(state,'u0',state.npcs[0].id) },[]).state;
+    expect(Number(stat(played,'u0','atk'))).toBe(Number(stat(state,'u0','atk'))+1);
+    // 已保存房间里冻结的同一副本也刷新，续局里的这张卡不再是空效果；编辑过的副本不会被覆盖。
+    const m=manager();const h=create(m);const room=m.rooms.get(roomId(h.messages))!;
+    m.handle(h.c,{type:'configure',characterId:'seed-wanderer',deck:defaultDeck(room.catalog),ready:true});m.handle(h.c,{type:'start'});
+    const saved=structuredClone(room); saved.catalog.cards['seed-brave']=structuredClone(staleBrave);
+    const game=structuredClone(room.game!); game.catalog.cards['seed-brave']=structuredClone(staleBrave);
+    writeFileSync(join(m.directory,'rooms.json'),JSON.stringify({ version:APP_VERSION, rules:RULE_VERSION, sessions:[], rooms:[{ ...saved, game }] }));
+    const restored=new RoomManager(m.directory);const resumed=restored.rooms.get(room.id)!;
+    expect(resumed.catalog.cards['seed-brave']).toEqual(toCatalog(samplePack()).cards['seed-brave']);
+    expect(resumed.game!.catalog.cards['seed-brave']).toEqual(toCatalog(samplePack()).cards['seed-brave']);
+  });
   it('deduplicates successful commands and freezes live content',()=>{
+
     const m=manager();const h=create(m);const room=m.rooms.get(roomId(h.messages))!;
     m.handle(h.c,{type:'configure',characterId:'seed-wanderer',deck:defaultDeck(room.catalog),ready:true});m.handle(h.c,{type:'start'});
     const cmd={id:'once-only',choiceId:room.game!.pending!.id,value:'move'};m.handle(h.c,{type:'command',command:cmd});const revision=room.game!.revision;m.handle(h.c,{type:'command',command:cmd});expect(room.game!.revision).toBe(revision);

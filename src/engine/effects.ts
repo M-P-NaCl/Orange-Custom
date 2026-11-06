@@ -3,7 +3,7 @@ import { integer } from '../shared/random';
 import { consumeReserves, endReserves, findReserve, grantReserve } from './reserves';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, passiveRecipient } from '../shared/effectRoots';
-import { bounded, cardEvent, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, moveUnit, log, player, reconcileMaxHp, removeDisabled, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
+import { bounded, cardEvent, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, logDiscard, moveUnit, log, player, reconcileMaxHp, removeDisabled, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
 import { executeGraph, type GraphTraceData } from './graphRuntime';
 import { findCard, objectId } from './graphObjects';
 import { isReference } from '../shared/graph/types';
@@ -179,7 +179,7 @@ function effectRunner(
                   owner.hand = owner.hand.filter(c => c.uid !== found.card.uid); recipient.hand.push(found.card);
                   hooks.push({ hook: 'onTake', context: context(s, recipient.id, recipient.id, 0, { ...cardEvent(found.card), eventActor: owner.id, eventMethod: 'transfer' }) });
                 } else {
-                  owner.hand = owner.hand.filter(c => c.uid !== found.card.uid); discardCard(s, found.card);
+                  owner.hand = owner.hand.filter(c => c.uid !== found.card.uid); discardCard(s, found.card); logDiscard(s, owner.id, 1);
                   hooks.push({ hook: 'onDiscard', context: context(s, owner.id, owner.id, 0, { ...cardEvent(found.card), eventActor: ctx.self }) });
                 }
                 return null;
@@ -297,11 +297,15 @@ function effectRunner(
         }
         case 'discard': {
           const p = player(s, textId(ev(node.target))); const count = bounded(numeric(ev(node.count)), 0, 256);
+          let discarded = 0;
           for (let i = 0; i < count && p.hand.length; i++) {
             const card = p.hand.shift()!;
             discardCard(s, card);
+            discarded++;
             hooks.push({ hook: 'onDiscard', context: context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self }) });
           }
+          // 与抽牌同样只发一条暗牌演出：公布张数，不公布弃掉了哪张卡。
+          logDiscard(s, p.id, discarded);
           break;
         }
         case 'move': {
