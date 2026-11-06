@@ -363,6 +363,7 @@ test('unsaved character and map drafts open in the shared sandbox', async ({ pag
   await workshop.click();
   await page.getByRole('button', { name: '新角色', exact: true }).click();
   await page.getByLabel('作品名称').fill('自制战斗对手');
+  await expect(page.getByRole('spinbutton', { name: '手牌上限', exact: true })).toHaveValue('3');
   await page.getByLabel('角色用途').selectOption('wild');
   const attack = page.getByRole('spinbutton', { name: '攻击', exact: true });
   const positiveAttack = page.getByRole('checkbox', { name: '攻击∞' });

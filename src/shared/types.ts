@@ -6,6 +6,8 @@ declare const __BUILD_ID__: string;
 export const BUILD_ID = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'development';
 export const EFFECT_LIMIT = 10_000;
 export const COMMAND_VALUE_LIMIT = 160;
+/** 角色手牌上限的默认值：回合结束时可保留的手牌数，不是同时持有的容量（容量只受 256 张安全上限约束）。旧作品与旧存档缺字段时按此结算。 */
+export const DEFAULT_HAND_KEEP = 3;
 
 export type ContentKind = 'card' | 'character' | 'map' | 'reserve';
 export type CardType = 'boost' | 'battle' | 'trap' | 'event' | 'gift' | 'banner';
@@ -13,9 +15,9 @@ export type PanelType = 'neutral' | 'bonus' | 'drop' | 'draw' | 'warp' | 'encoun
 export type Hook = 'onPlay' | 'chapterStart' | 'chapterEnd' | 'turnStart' | 'turnEnd' | 'onDraw' | 'onTake' | 'onDiscard' | 'beforeMove' | 'afterMove' | 'onLand' | 'beforeBattle' | 'afterBattle' | 'onDamage' | 'onKO' | 'onRecover' | 'onNorma' | 'onCardPlayed' | 'onTrap' | 'onEffectRoll';
 export type TurnScope = 'all' | 'others' | 'self';
 export type DurationUnit = 'turn' | 'chapter' | 'battle';
-export type PassiveStat = 'atk' | 'def' | 'eva' | 'rec' | 'move';
+export type PassiveStat = 'atk' | 'def' | 'evd' | 'rec' | 'move' | 'handKeep';
 export type PassiveTarget = { kind: 'self' } | { kind: 'all' } | { kind: 'seat'; seat: number };
-export type Stat = 'hp' | 'maxHp' | 'stars' | 'wins' | 'atk' | 'def' | 'eva' | 'rec' | 'level' | 'position' | 'handSize' | 'move';
+export type Stat = 'hp' | 'maxHp' | 'stars' | 'wins' | 'atk' | 'def' | 'evd' | 'rec' | 'handKeep' | 'level' | 'position' | 'handSize' | 'move';
 export type InfiniteValue = { infinity: 1 | -1 };
 export type EffectNumber = number | InfiniteValue;
 export type Value = number | string | boolean | InfiniteValue | Value[] | null | import('./graph/types').ObjectReference | import('./graph/types').RecordValue;
@@ -45,7 +47,7 @@ export type Statement =
   | { op: 'knockOut'; target: Expr; id?: string }
   | { op: 'battle'; target: Expr; id?: string }
   | { op: 'transferCard'; target: Expr; card: Expr; id?: string }
-  | { op: 'change'; target: Expr; stat: 'hp' | 'stars' | 'wins' | 'maxHp'; amount: Expr; id?: string }
+  | { op: 'change'; target: Expr; stat: 'hp' | 'stars' | 'wins' | 'maxHp' | 'handKeep'; amount: Expr; id?: string }
   | { op: 'heal'; target: Expr; amount: Expr; id?: string }
   | { op: 'damage'; target: Expr; amount: Expr; id?: string }
   | { op: 'draw'; target: Expr; count: Expr; mode: 'draw' | 'take'; id?: string }
@@ -74,7 +76,7 @@ export interface CardDefinition extends ContentBase {
   inlineReserves?: ReserveDefinition[];
 }
 export interface CharacterDefinition extends ContentBase {
-  kind: 'character'; role: 'player' | 'wild' | 'boss'; hp: number; atk: EffectNumber; def: EffectNumber; eva: EffectNumber; rec: EffectNumber; hyperId?: string; stars: number;
+  kind: 'character'; role: 'player' | 'wild' | 'boss'; hp: number; handKeep: number; atk: EffectNumber; def: EffectNumber; evd: EffectNumber; rec: EffectNumber; hyperId?: string; stars: number;
 }
 export interface Panel { id: string; x: number; y: number; type: PanelType; exits: string[]; label?: string; warpGroup?: number; multiplier?: number }
 export type FieldEvent = 'regeneration' | 'charity' | 'randomWarp' | 'miracle' | 'airRaid' | 'battlefield' | 'mineLayer' | 'sprint' | 'homeRoulette' | 'freeze' | 'goo' | 'amplify' | 'backtrack' | 'bomber' | 'confusion' | 'mystery' | 'treasure' | 'spores';
@@ -136,7 +138,7 @@ export interface PlayerSetup { id: string; name: string; characterId: string; de
 export interface PlayerCommand { id: string; choiceId: string; value: string }
 export interface PlayerView extends Omit<GameState, 'capturePresentation' | 'rng' | 'deck' | 'discard' | 'players' | 'tasks' | 'effect' | 'nextId' | 'traps' | 'battle' | 'memory' | 'chainSteps' | 'reserves'> {
   reserves?: Omit<ReserveInstance, 'memory'>[];
-  players: (Omit<Player, 'hand'> & { hand: CardInstance[]; handCount: number; gifts: { definitionId: string; count: number }[] })[];
+  players: (Omit<Player, 'hand'> & { hand: CardInstance[]; handCount: number; handKeep: number; gifts: { definitionId: string; count: number }[] })[];
   deckCount: number; discardCount: number; traps: { panel: string; owner?: string; card?: CardInstance }[];
   battle?: Omit<Battle, 'choices'> & { choices: Record<string, string | null> };
   you: string;

@@ -3,7 +3,8 @@ import { randomBytes, createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { APP_VERSION, BUILD_ID, CONTENT_VERSION, PROTOCOL_VERSION, RULE_VERSION, type Catalog, type ClientMessage, type ContentPack, type Definition, type GameState, type LobbySeat, type RoomView, type ServerMessage } from '../src/shared/types';
-import { canonical, mergePack, stripLegacyEffects, unavailableCardIds, upgradePackGraphs, validatePack, validateReferences } from '../src/shared/content';
+import { canonical, mergePack, upgradeStoredDefinition, unavailableCardIds, upgradePackGraphs, validatePack, validateReferences } from '../src/shared/content';
+import { EVASION_STAT, LEGACY_EVASION_STAT } from '../src/shared/legacyStats';
 import { defaultDeck, definitions, samplePack, toCatalog } from '../src/shared/sample';
 import { advance, applyCommand, cpuCommand, createGame, getPlayerView, validateDeck } from '../src/engine/game';
 import { normalizeSavedResources, reconcileMaxHp, removeDisabled, stat } from '../src/engine/helpers';
@@ -50,7 +51,7 @@ export class RoomManager {
               if (!catalog) continue;
               for (const group of [catalog.cards, catalog.characters, catalog.maps, catalog.reserves ?? {}]) {
                 for (const [id, definition] of Object.entries<Definition>(group)) {
-                  (group as Record<string, Definition>)[id] = stripLegacyEffects(definition) as Definition;
+                  (group as Record<string, Definition>)[id] = upgradeStoredDefinition(definition) as Definition;
                 }
               }
               for (const id of ['seed-rest', 'seed-trip', 'seed-hyper']) {
@@ -61,6 +62,8 @@ export class RoomManager {
             if (room.game) {
               delete (room.game as GameState & { activeEffects?: unknown }).activeEffects;
               for (const unit of [...room.game.players, ...room.game.npcs]) {
+                // 旧房间的闪避修正仍写作 eva，续局前统一到 evd。
+                unit.statuses = unit.statuses.map(status => status.stat === LEGACY_EVASION_STAT ? { ...status, stat: EVASION_STAT } : status);
                 const previousMax = Number(stat(room.game, unit.id, 'maxHp'));
                 unit.statuses = unit.statuses.filter(status => !/^s\d+$/.test(status.id));
                 reconcileMaxHp(room.game, unit, previousMax);
@@ -73,6 +76,7 @@ export class RoomManager {
                 }
               }
               const pending = room.game.pending;
+              if (pending?.kind === 'defense') pending.options = pending.options.map(option => option.value === LEGACY_EVASION_STAT ? { ...option, value: EVASION_STAT } : option);
               if (pending && ['standby', 'battleCard', 'discard'].includes(pending.kind)) {
                 const hand = room.game.players.find(p => p.id === pending.actor)?.hand ?? [];
                 pending.options = pending.options.filter(option => option.value === 'move' || option.value === 'skip' || hand.some(card => card.uid === option.value));
@@ -80,7 +84,7 @@ export class RoomManager {
               }
             }
             for (const submission of room.submissions) {
-              submission.pack.definitions = submission.pack.definitions.map(definition => stripLegacyEffects(definition) as Definition);
+              submission.pack.definitions = submission.pack.definitions.map(definition => upgradeStoredDefinition(definition) as Definition);
             }
             this.checkRoomCards(room);
             room.game?.players.forEach(p => { if (!p.cpu) p.disconnected = true; }); this.rooms.set(room.id, room);

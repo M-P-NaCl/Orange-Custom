@@ -599,10 +599,10 @@ test('battle choices live in the battle window and never appear on a queued olde
   await expect.poll(() => commands.at(-1)?.value).toBe('battle-card');
   await expect(page.getByRole('button', { name: '使用卡片', exact: true })).toHaveCount(1);
   view.battle.attackRoll = 7;
-  view.pending = { id: 'ui-defense', actor: 'u0', kind: 'defense', label: '防御或闪避', options: [{ value: 'def', label: '防御' }, { value: 'eva', label: '闪避' }] }; update();
+  view.pending = { id: 'ui-defense', actor: 'u0', kind: 'defense', label: '防御或闪避', options: [{ value: 'def', label: '防御' }, { value: 'evd', label: '闪避' }] }; update();
   await expect(battle.locator('.battle-attack-value')).toHaveText('攻击值 7');
   await battle.getByRole('button', { name: '闪避', exact: true }).click();
-  await expect.poll(() => commands.at(-1)?.value).toBe('eva');
+  await expect.poll(() => commands.at(-1)?.value).toBe('evd');
   emit({ type: 'battle', actor: 'cpu-1', target: 'cpu-3' });
   await expect(page.locator('.battle-actions')).toHaveCount(0);
   await expect(page.locator('.hand-card')).toHaveAttribute('aria-disabled', 'true');
@@ -642,7 +642,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
     await page.getByRole('button', { name: '展开', exact: true }).click();
     await checkLayout();
     view.battle = { attacker: 'u0', defender: 'cpu-2', choices: {}, revealed: false, strike: 0, attackRoll: 6 };
-    view.pending = { id: 'ui-defense-layout', actor: 'u0', kind: 'defense', label: '选择防御或闪避', options: [{ value: 'def', label: '防御 · 至少受 1 伤害' }, { value: 'eva', label: '闪避 · 必须大于攻击值' }] };
+    view.pending = { id: 'ui-defense-layout', actor: 'u0', kind: 'defense', label: '选择防御或闪避', options: [{ value: 'def', label: '防御 · 至少受 1 伤害' }, { value: 'evd', label: '闪避 · 必须大于攻击值' }] };
     update();
     await expect(page.locator('.battle-actions')).toBeVisible();
     await checkLayout();

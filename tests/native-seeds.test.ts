@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import oldSeeds from './fixtures/legacy-seeds.json';
 import { samplePack, toCatalog, defaultDeck } from '../src/shared/sample';
 import { validatePack } from '../src/shared/content';
+import { upgradeLegacyStats } from '../src/shared/legacyStats';
 import { createGame } from '../src/engine/game';
 import { context, stat } from '../src/engine/helpers';
 import { executeEffect } from '../src/engine/effects';
-import type { ContentPack } from '../src/shared/types';
+import type { CharacterDefinition, ContentPack } from '../src/shared/types';
 
 describe('native built-in effects',()=>{
   it('ships deterministic native documents for every built-in and inline reserve',()=>{
@@ -26,9 +27,20 @@ describe('native built-in effects',()=>{
       if(waiting.trace.waiting)expect(waiting.state.players).toEqual(state.players);
       return {result,options:waiting.state.pending?.options.map(o=>o.label),waiting:waiting.trace.waiting};
     };
-    const old=run(oldSeeds as ContentPack),native=run(samplePack());
+    // 旧内置作品先按载入规则升级（eva→evd、补默认手牌上限），再与当前内置内容对比。
+    const old=run(upgradeLegacyStats(oldSeeds as ContentPack)),native=run(samplePack());
     expect(native.waiting).toBe(old.waiting);expect(native.options).toEqual(old.options);
     expect(native.result.state.players).toEqual(old.result.state.players);expect(native.result.state.reserves).toEqual(old.result.state.reserves);expect(native.result.state.events).toEqual(old.result.state.events);expect(native.result.state.rng).toBe(old.result.state.rng);
     if(id==='seed-brave')expect(stat(native.result.state,'u0','atk')).toBe(stat(old.result.state,'u0','atk'));
+  });
+  it('upgrades legacy built-ins to the unified evade name and the default hand cap',()=>{
+    const upgraded=upgradeLegacyStats(oldSeeds as ContentPack);
+    const characters=upgraded.definitions.filter(d=>d.kind==='character') as CharacterDefinition[];
+    const current=toCatalog(samplePack()).characters;
+    expect(characters.length).toBeGreaterThan(0);
+    for(const character of characters){
+      expect(character.handKeep).toBe(3);expect(Object.hasOwn(character,'eva')).toBe(false);
+      expect(character.evd).toEqual(current[character.id]?.evd);
+    }
   });
 });

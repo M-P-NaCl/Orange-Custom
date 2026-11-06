@@ -58,7 +58,7 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
       case 'transferCard': return [line`从拥有者的手牌中，将实例 ID 为 ${e(node.card)} 的卡转交给 ${e(node.target)}。`];
       case 'change': {
         if (node.stat === 'hp') return [line`直接将 ${e(node.target)} 的 HP 加上 ${e(node.amount)}。正值可超过生命上限，负值不触发伤害事件。`];
-        const cap = node.stat === 'maxHp' ? '，修正持续 1,000,000 轮' : '';
+        const cap = node.stat === 'maxHp' || node.stat === 'handKeep' ? '，修正持续 1,000,000 轮' : '';
         return [line`将 ${e(node.target)} 的${STAT_LABELS[node.stat]}加上 ${e(node.amount)}（负值为减少）${cap}。`];
       }
       case 'heal': return [line`为 ${e(node.target)} 恢复 ${e(node.amount)} HP，最多恢复至生命上限。`];

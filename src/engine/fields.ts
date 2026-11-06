@@ -23,7 +23,7 @@ export function chapterEvents(s: GameState): HookEvent[] {
     if (event === 'charity') for (const p of s.players) drawCards(s, p.id, 1, 'draw', hooks);
     if (event === 'randomWarp') for (const p of s.players) if (!p.ko) moveUnit(s, p, map.panels[integer(s, 0, map.panels.length - 1)].id, 'warp');
     if (event === 'battlefield') for (const panel of map.panels) if (['bonus','drop'].includes(s.panelOverrides[panel.id] ?? panel.type)) s.chapterOverrides[panel.id] = 'encounter';
-    if (event === 'amplify') for (const p of s.players) p.statuses.push({ id: uid(s), sourceId: map.id, sourcePlayer: p.id, stat: ['atk','def','eva'][integer(s,0,2)], amount: 1, remaining: 2, unit: 'chapter' });
+    if (event === 'amplify') for (const p of s.players) p.statuses.push({ id: uid(s), sourceId: map.id, sourcePlayer: p.id, stat: ['atk','def','evd'][integer(s,0,2)], amount: 1, remaining: 2, unit: 'chapter' });
     if (event === 'freeze' || event === 'goo') {
       const eligible = shuffle(s, map.panels.filter(p => !homes.has(p.id) && !['ice','slide'].includes(s.chapterOverrides[p.id] ?? s.panelOverrides[p.id] ?? p.type)));
       for (const p of eligible.slice(0,Math.floor(map.panels.length / 3))) s.chapterOverrides[p.id] = event === 'freeze' ? 'ice' : 'goo';

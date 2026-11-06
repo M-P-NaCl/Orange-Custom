@@ -304,13 +304,15 @@ export function advance(initial: GameState): GameState {
         const b = s.battle;
         if (!b || b.currentDefender !== id || b.currentAttacker !== task.target) break;
         if (asNumber(unit(s, id).hp) <= 0 || asNumber(unit(s, b.currentAttacker!).hp) <= 0) { finishBattle(s); break; }
-        choose(s, id, 'defense', `攻击值 ${displayValue(b.attackRoll!)}，选择防御或闪避`, [{ value: 'def', label: `防御 ${signedAttribute(stat(s, id, 'def'))} · 至少受 1 伤害` }, { value: 'eva', label: `闪避 ${signedAttribute(stat(s, id, 'eva'))} · 必须大于攻击值` }]); break;
+        choose(s, id, 'defense', `攻击值 ${displayValue(b.attackRoll!)}，选择防御或闪避`, [{ value: 'def', label: `防御 ${signedAttribute(stat(s, id, 'def'))} · 至少受 1 伤害` }, { value: 'evd', label: `闪避 ${signedAttribute(stat(s, id, 'evd'))} · 必须大于攻击值` }]); break;
       }
       case 'endTurn': {
         if (s.battle) finishBattle(s);
-        if (!current.ko && current.hand.length > 3) {
+        // 手牌上限来自角色属性与卡片修正，只用于回合结束整理；抽牌与转交仍可超过它，只受 256 张安全上限约束。
+        const handKeep = Number(stat(s, current.id, 'handKeep'));
+        if (!current.ko && current.hand.length > handKeep) {
           prepend(s, { type: 'endTurn' });
-          choose(s, current.id, 'discard', `手牌 ${current.hand.length}/3，选择一张弃掉`, current.hand.map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId]?.name ?? '未知卡片' }))); break;
+          choose(s, current.id, 'discard', `手牌 ${current.hand.length}/${handKeep}，选择一张弃掉`, current.hand.map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId]?.name ?? '未知卡片' }))); break;
         }
         prepend(s, hookTask('turnEnd', current.id), { type: 'nextTurn' }); break;
       }
@@ -371,7 +373,7 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
     case 'defense': {
       const b = s.battle; if (!b) throw new Error('战斗状态丢失');
       const hooks: HookEvent[] = [];
-      const r = roll(s, actor, value as 'def' | 'eva', hooks, 1, b.currentAttacker); const attack = asNumber(b.attackRoll!);
+      const r = roll(s, actor, value as 'def' | 'evd', hooks, 1, b.currentAttacker); const attack = asNumber(b.attackRoll!);
       const damage = combatDamage(attack, r.result, value === 'def');
       log(s, `${unitName(s, actor)} ${value === 'def' ? '防御' : '闪避'}掷骰 ${displayValue(storeNumber(r.result))}${damage === 0 ? '，未受伤' : ''}`, 'battle', { visual: value === 'def' ? 'defend' : 'evade', presentation: { type: value === 'def' ? 'defend' : 'evade', actor, target: b.currentAttacker!, battle: { attacker: b.attacker, defender: b.defender }, raw: r.raw, total: storeNumber(r.result) } });
       damageHp(s, actor, damage, b.currentAttacker!, hooks, true); b.strike++;
@@ -394,7 +396,7 @@ export function getPlayerView(s: GameState, viewer: string): PlayerView {
         if (s.catalog.cards[card.definitionId]?.cardType === 'gift') gifts.set(card.definitionId, (gifts.get(card.definitionId) ?? 0) + 1);
       }
       return {
-        ...p, handCount: p.hand.length,
+        ...p, handCount: p.hand.length, handKeep: Number(stat(s, p.id, 'handKeep')),
         hand: p.id === viewer ? p.hand.map(card => confused ? { uid: card.uid, definitionId: '__hidden' } : card) : [],
         gifts: [...gifts].map(([definitionId, count]) => ({ definitionId, count })),
       };
@@ -410,7 +412,7 @@ function expectedDamage(attack: number, defense: number, evade: number) {
     d += combatDamage(attack, Math.max(1, r + defense), true);
     e += combatDamage(attack, Math.max(1, r + evade), false);
   }
-  return { def: d / 6, eva: e / 6 };
+  return { def: d / 6, evd: e / 6 };
 }
 export function cpuCommand(s: GameState): PlayerCommand | undefined {
   const choice = s.pending; if (!choice) return;
@@ -421,8 +423,8 @@ export function cpuCommand(s: GameState): PlayerCommand | undefined {
   let value = choice.options[0]?.value;
   if (value === undefined) return;
   if (choice.kind === 'defense' && view.battle?.attackRoll !== undefined) {
-    const damage = expectedDamage(asNumber(view.battle.attackRoll), asNumber(stat(s, choice.actor, 'def')), asNumber(stat(s, choice.actor, 'eva')));
-    value = damage.eva < damage.def ? 'eva' : 'def';
+    const damage = expectedDamage(asNumber(view.battle.attackRoll), asNumber(stat(s, choice.actor, 'def')), asNumber(stat(s, choice.actor, 'evd')));
+    value = damage.evd < damage.def ? 'evd' : 'def';
   }
   if (choice.kind === 'home') value = 'stop';
   if (choice.kind === 'challenge' && me) {

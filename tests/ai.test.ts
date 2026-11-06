@@ -57,8 +57,10 @@ describe('AI effect authoring',()=>{
   });
   it('compacts the catalog and candidate history without dropping user requirements',()=>{
     const d=fixture(),prompt=aiSystemPrompt(d,[]);
-    expect(prompt.length).toBeLessThan(40000);
+    // 规范正文改成编号说明书后变长，上限只用来兜住节点目录与当前快照这些数据块膨胀。
+    expect(prompt.length).toBeLessThan(52000);
     expect(prompt).toContain('optional<');expect(prompt).toContain('action:change');expect(prompt).not.toContain('undefined');
+    expect(prompt).toContain('config 与 values 的分工');expect(prompt).toContain('返回前自查');
     const messages=[{role:'user' as const,content:'保持原条件'}, {role:'assistant' as const,content:JSON.stringify({kind:'candidate',message:'修改摘要',effects:encodeAiEffects(d).effects})}, {role:'assistant' as const,content:'目标是谁？'}];
     const compact=compactAiMessages(messages);expect(compact[0]).toEqual(messages[0]);expect(compact[2]).toEqual(messages[2]);expect(compact[1].content).toContain('修改摘要');expect(compact[1].content).not.toContain('graphs');
   });
@@ -68,7 +70,7 @@ describe('AI effect authoring',()=>{
   });
   it('exports and imports manually without API profiles or outgoing requests',async()=>{
     const d=fixture(),ai=service(),req=request(d),document=ai.manualDocument(req).document;
-    expect(document).toContain('使用时获得3星星');expect(document).toContain('sourcePort');expect(document).toContain('允许外部引用：[]');expect(document).not.toContain('chat/completions');
+    expect(document).toContain('使用时获得3星星');expect(document).toContain('sourcePort');expect(document).toContain('### 允许外部引用');expect(document).toContain('创作者用法');expect(document).not.toContain('chat/completions');
     const result=await done(ai,ai.importManual({request:req,response:JSON.stringify({kind:'candidate',message:'手动生成',effects:encodeAiEffects(d).effects})}).id);
     expect(result.result?.candidate?.effectGraph).toBeDefined();expect(result.status).toBe('done');
     const question=await done(ai,ai.importManual({request:req,response:'{"kind":"clarify","message":"持续多久？"}'}).id);expect(question.result?.kind).toBe('clarify');

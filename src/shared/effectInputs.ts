@@ -45,7 +45,7 @@ export function validateEffectInputs(definition: Definition, body: Statement[], 
       case 'context': return expr.key === 'self' ? selfKind : contextKinds[expr.key] ?? 'unknown';
       case 'read':
         if (expr.stat === 'position') return 'panel';
-        return ['atk', 'def', 'eva', 'rec'].includes(expr.stat) ? 'number' : 'finite';
+        return ['atk', 'def', 'evd', 'rec'].includes(expr.stat) ? 'number' : 'finite';
       case 'binary': return comparison.has(expr.operator) ? 'boolean' : 'number';
       case 'not': return 'boolean';
       case 'length': case 'random': case 'rollDie': case 'reserveLayers': return 'finite';

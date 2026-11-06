@@ -274,6 +274,10 @@ function effectRunner(
             p.statuses.push({ id: uid(s), sourceId: currentSource, sourcePlayer: ctx.self, stat: 'maxHp', amount, remaining: 1_000_000, unit: 'chapter' });
             reconcileMaxHp(s, p, previousMax);
           }
+          else if (node.stat === 'handKeep') {
+            // 手牌上限与生命上限同类：修正长期有效，来源作品失效时一并清除。
+            p.statuses.push({ id: uid(s), sourceId: currentSource, sourcePlayer: ctx.self, stat: 'handKeep', amount, remaining: 1_000_000, unit: 'chapter' });
+          }
           else if (node.stat === 'stars') changeStars(p, amount, s);
           else { const winner = player(s, id); winner.wins = bounded(winner.wins + amount); }
           break;

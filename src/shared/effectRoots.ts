@@ -25,7 +25,7 @@ export function acceptsEffectHook(definition: Definition, hook: Hook) {
   return hook === 'onPlay' ? roots.activation : roots.event;
 }
 
-export const passiveStats = ['atk', 'def', 'eva', 'rec', 'move'] as const;
+export const passiveStats = ['atk', 'def', 'evd', 'rec', 'move', 'handKeep'] as const;
 
 export function passiveRecipient(target?: PassiveTarget): Expr | 'all' {
   if (target?.kind === 'all') return 'all';

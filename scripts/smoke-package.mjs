@@ -18,17 +18,34 @@ try{
   const page=await fetch('http://127.0.0.1:24766/').then(r=>r.text());assert.match(page,/Orange Custom/);
   const pack=await fetch('http://127.0.0.1:24766/api/library').then(r=>r.json());assert.equal(pack.definitions.length,10);
   const denied=await fetch('http://127.0.0.1:24766/api/library',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});assert.equal(denied.status,403);
-  const literal = value => ({ op: 'literal', value });
   const sample = pack.definitions.find(definition => definition.id === 'seed-rest');
-  const consume = { op: 'consumeReserve', target: { op: 'context', key: 'self' }, reserveId: 'seed-brave-reserve', mode: 'layers', amount: literal(1) };
-  const branch = body => ({ op: 'if', condition: literal(true), then: body, else: [] });
+  // 修改原生节点图：接上消耗储备与二次治疗，保存后必须从图重建脚本。
+  const graph = structuredClone(sample.effectGraph);
+  const eventGraph = graph.graphs[0];
+  const entry = eventGraph.nodes.find(node => node.type === 'entry');
+  const first = eventGraph.nodes.find(node => node.type === 'action:heal');
+  const consume = { id: 'smoke-consume-node', type: 'action:consumeReserve', position: { x: first.position.x, y: first.position.y + 150 }, values: { definition: { $ref: 'reserveDefinition', id: 'seed-brave-reserve' }, amount: 1 }, config: { mode: 'layers' } };
+  const second = { id: 'smoke-heal-node', type: 'action:heal', position: { x: first.position.x, y: first.position.y + 300 }, values: { amount: 1 }, config: {} };
+  eventGraph.nodes.push(consume, second);
+  eventGraph.edges.push(
+    { id: 'smoke-edge-exec-1', source: first.id, sourcePort: 'next', target: consume.id, targetPort: 'in', kind: 'exec' },
+    { id: 'smoke-edge-data-1', source: entry.id, sourcePort: 'self', target: consume.id, targetPort: 'target', kind: 'data' },
+    { id: 'smoke-edge-exec-2', source: consume.id, sourcePort: 'next', target: second.id, targetPort: 'in', kind: 'exec' },
+    { id: 'smoke-edge-data-2', source: entry.id, sourcePort: 'self', target: second.id, targetPort: 'target', kind: 'data' },
+  );
   const saved = await fetch('http://127.0.0.1:24766/api/library', { method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Forge-Key': config.hostKey },
-    body: JSON.stringify({ ...pack, definitions: [{ ...sample, id: 'smoke-consume', scripts: [
-      ...sample.scripts, { event: 'onPlay', body: [branch([branch([consume])])] },
-    ] }] }),
+    body: JSON.stringify({ ...pack, definitions: pack.definitions.map(definition => definition === sample
+      ? { ...sample, id: 'smoke-graph-roundtrip', effectGraph: graph, scripts: [] }
+      : definition) }),
   });
   assert.equal(saved.status, 200, await saved.text());
+  const stored = await fetch('http://127.0.0.1:24766/api/library').then(r => r.json());
+  const roundtrip = stored.definitions.find(definition => definition.id === 'smoke-graph-roundtrip');
+  assert.ok(roundtrip?.effectGraph.graphs[0].nodes.some(node => node.id === 'smoke-consume-node' && node.values.definition.id === 'seed-brave-reserve'), 'saved effect graph lost the added node');
+  const script = roundtrip?.scripts?.find(entry => entry.event === 'onPlay');
+  assert.ok(script, 'no onPlay script was rebuilt from the saved graph');
+  assert.deepEqual(script.body, [{ op: 'graph', graphId: roundtrip.effectGraph.graphs[0].id, id: roundtrip.effectGraph.graphs[0].id }]);
   const host=await fetch('http://127.0.0.1:24766/api/host',{method:'POST',headers:{'X-Forge-Key':config.hostKey}});assert.equal(host.status,200);
   const health=await fetch('http://127.0.0.1:24767/health').then(r=>r.json());assert.equal(health.service,'Orange Custom room server');
   const guestPage=await fetch('http://127.0.0.1:24767/join');assert.equal(guestPage.status,200);assert.match(await guestPage.text(),/assets\/guest-/);
@@ -38,4 +55,9 @@ try{
   await new Promise((resolve,reject)=>{if(child.exitCode!==null)return resolve();child.once('exit',resolve);setTimeout(()=>reject(new Error('packaged service did not exit')),5000).unref();});
   assert.equal(child.exitCode, 0);
   console.log('独立运行包验证通过：PATH 为空，使用包内 node.exe 启动；网页、内容、离线图标、房主端口、权限与退出均正常。');
-}catch(error){child.kill();throw error;}
+}catch(error){
+  // 失败路径同样要终止整棵进程树，否则包内 node.exe 会残留并占用 24766/24767。
+  const killer = spawn(cmd, ['/d', '/c', 'taskkill', '/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+  await new Promise(done => killer.once('exit', done));
+  throw error;
+}

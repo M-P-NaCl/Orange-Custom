@@ -23,18 +23,19 @@ test('node configuration dropdowns share inspector updates, undo and dynamic por
   const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: reserve.name, definitions: [reserve] } }); expect(save.ok(), await save.text()).toBe(true);
   await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: reserve.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
   const modNode = page.locator(`.react-flow__node[data-id="${modifier.id}"]`), literalNode = page.locator(`.react-flow__node[data-id="${literal.id}"]`), queryNode = page.locator(`.react-flow__node[data-id="${collection.id}"]`), variableNode = page.locator(`.react-flow__node[data-id="${variable.id}"]`), inspector = page.locator('.graph-inspector');
-  await expect(modNode.getByLabel('属性', { exact: true }).locator('option')).toHaveCount(6);
+  // 常驻修正的属性菜单：攻击、防御、闪避、恢复、移动、手牌上限，外加未选择项。
+  await expect(modNode.getByLabel('属性', { exact: true }).locator('option')).toHaveCount(7);
   await modNode.getByLabel('属性', { exact: true }).selectOption('def');
   await modNode.locator('header').click(); await expect(inspector.getByLabel('属性', { exact: true })).toHaveValue('def');
-  await inspector.getByLabel('属性', { exact: true }).selectOption('eva'); await expect(modNode.getByLabel('属性', { exact: true })).toHaveValue('eva');
+  await inspector.getByLabel('属性', { exact: true }).selectOption('evd'); await expect(modNode.getByLabel('属性', { exact: true })).toHaveValue('evd');
   await page.getByRole('button', { name: '撤销', exact: true }).click(); await expect(modNode.getByLabel('属性', { exact: true })).toHaveValue('def');
-  await page.getByRole('button', { name: '重做', exact: true }).click(); await expect(modNode.getByLabel('属性', { exact: true })).toHaveValue('eva');
+  await page.getByRole('button', { name: '重做', exact: true }).click(); await expect(modNode.getByLabel('属性', { exact: true })).toHaveValue('evd');
   await literalNode.getByLabel('常量类型', { exact: true }).selectOption('boolean'); await expect(literalNode.getByLabel('布尔值', { exact: true })).not.toBeChecked();
   await queryNode.getByLabel('查询方式', { exact: true }).selectOption('contains'); await expect(queryNode.locator('.target[data-handleid="value"]')).toHaveCount(1);
   await expect(variableNode.getByLabel('变量', { exact: true })).toHaveValue(''); await expect(variableNode.getByLabel('变量', { exact: true })).toContainText('暂无可选项');
   await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
   const library = await (await request.get('/api/library')).json();
-  expect(library.definitions.find((d: { id: string }) => d.id === reserve.id).effectGraph.graphs[0].nodes.find((n: { id: string }) => n.id === modifier.id).config.stat).toBe('eva');
+  expect(library.definitions.find((d: { id: string }) => d.id === reserve.id).effectGraph.graphs[0].nodes.find((n: { id: string }) => n.id === modifier.id).config.stat).toBe('evd');
 });
 
 test('inline content selectors and infinity controls persist, and deletion does not strand the inspector', async ({ page, request }) => {

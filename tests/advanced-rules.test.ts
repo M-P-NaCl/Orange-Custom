@@ -152,10 +152,10 @@ describe('modern mechanics and creative content',()=>{
     if (stat === 'hp') expect(applied.state.players[0].ko).toBe(true);
   });
   it('preserves infinite attributes and resolves equal infinite attack and defense or evade', () => {
-    for (const response of ['def', 'eva'] as const) {
+    for (const response of ['def', 'evd'] as const) {
       const s = game();
       const character = s.catalog.characters['seed-wanderer'];
-      Object.assign(character, { atk: { infinity: 1 }, def: { infinity: 1 }, eva: { infinity: 1 }, rec: { infinity: -1 } });
+      Object.assign(character, { atk: { infinity: 1 }, def: { infinity: 1 }, evd: { infinity: 1 }, rec: { infinity: -1 } });
       expect(stat(s, 'u0', 'rec')).toEqual({ infinity: -1 });
       expect(recoveryTarget(stat(s, 'u0', 'rec'))).toBe(1);
       expect(recoveryTarget({ infinity: 1 })).toBe(6);
@@ -326,9 +326,9 @@ describe('modern mechanics and creative content',()=>{
     expect(damage.players[1].stars).toBe(asNumber(s.players[1].stars) + 2);
   });
   it('uses strict evade comparison and minimum defend damage',()=>{
-    for(const mode of ['def','eva']){
+    for(const mode of ['def','evd']){
       let s=game();s.battle={attacker:'u0',defender:'u1',choices:{},revealed:true,strike:1,currentAttacker:'u0',currentDefender:'u1',attackRoll:1};s.tasks=[];s.pending={id:'defense',actor:'u1',kind:'defense',label:'选择',options:[{value:mode,label:mode}]};
-      if(mode==='eva')s.catalog.characters['seed-wanderer'].eva=-100;
+      if(mode==='evd')s.catalog.characters['seed-wanderer'].evd=-100;
       s=choose(s,mode);expect(s.players[1].hp).toBe(4);expect(s.battle).toBeUndefined();
     }
   });

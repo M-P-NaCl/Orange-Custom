@@ -43,7 +43,7 @@ export function objectProperty(s: GameState, value: Value, key: string, ctx: Eff
   if (!object) throw new Error('对象已失效，请先判断存在');
   const reference = (type: ObjectKind, target: unknown) => typeof target === 'string' ? lookupObject(s, type, target, ctx) : null;
   if (['unit', 'player', 'npc'].includes(kind)) {
-    if (['hp', 'maxHp', 'stars', 'atk', 'def', 'eva', 'rec', 'move'].includes(key)) return stat(s, id, key as Stat, !passive);
+    if (['hp', 'maxHp', 'stars', 'atk', 'def', 'evd', 'rec', 'handKeep', 'move'].includes(key)) return stat(s, id, key as Stat, !passive);
     if (key.startsWith('base_')) return (s.catalog.characters[String(object.characterId)] as unknown as Record<string, Value>)[key.slice(5)];
     if (key === 'name') return String(object.name ?? s.catalog.characters[String(object.characterId)]?.name ?? id);
     if (key === 'character') return ref('character', String(object.characterId));

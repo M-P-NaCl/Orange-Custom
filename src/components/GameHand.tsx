@@ -25,7 +25,7 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
   }, [choice?.id, needsHand]);
 
   return <section className={`hand-section hand-${mode}`} aria-label="你的手牌">
-    <div className="hand-heading"><h3>你的手牌 <span>{me.handCount} 张</span></h3>
+    <div className="hand-heading"><h3>你的手牌 <span>{me.handCount} 张 · 回合结束保留 {me.handKeep} 张</span></h3>
       <div className="hand-actions" role="group" aria-label="手牌显示方式">
         {([['collapsed', '收起'], ['compact', '紧凑'], ['expanded', '展开']] as const).map(([value, label]) =>
           <button key={value} type="button" className="button secondary" aria-pressed={mode === value}

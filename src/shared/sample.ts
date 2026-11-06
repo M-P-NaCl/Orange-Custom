@@ -41,9 +41,9 @@ export function samplePack(): ContentPack {
     },{hyper:true,cost:10,level:2,maxCopies:0}),
   ];
   const characters: CharacterDefinition[] = [
-    { ...base, id: 'seed-wanderer', kind: 'character', name: '基础角色', description: 'Hyper 卡：目标恢复。', role: 'player', hp: 5, atk: 0, def: 0, eva: 0, rec: 5, stars: 0, hyperId: 'seed-hyper' },
-    { ...base, id: 'seed-wild', kind: 'character', name: '野怪', description: '', role: 'wild', hp: 3, atk: -1, def: -1, eva: 1, rec: 1, stars: 3 },
-    { ...base, id: 'seed-boss', kind: 'character', name: 'Boss', description: '', role: 'boss', hp: 10, atk: 2, def: 1, eva: -1, rec: 1, stars: 20 },
+    { ...base, id: 'seed-wanderer', kind: 'character', name: '基础角色', description: 'Hyper 卡：目标恢复。', role: 'player', hp: 5, handKeep: 3, atk: 0, def: 0, evd: 0, rec: 5, stars: 0, hyperId: 'seed-hyper' },
+    { ...base, id: 'seed-wild', kind: 'character', name: '野怪', description: '', role: 'wild', hp: 3, handKeep: 3, atk: -1, def: -1, evd: 1, rec: 1, stars: 3 },
+    { ...base, id: 'seed-boss', kind: 'character', name: 'Boss', description: '', role: 'boss', hp: 10, handKeep: 3, atk: 2, def: 1, evd: -1, rec: 1, stars: 20 },
   ];
   const panelTypes = ['bonus', 'draw', 'neutral', 'drop', 'encounter', 'bonus', 'warp', 'draw'] as const;
   const panels = Array.from({ length: 48 }, (_, i) => {

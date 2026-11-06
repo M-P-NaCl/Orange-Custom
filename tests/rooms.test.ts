@@ -5,7 +5,8 @@ import { existsSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RoomManager, type Connection } from '../server/rooms';
-import { BUILD_ID, PROTOCOL_VERSION, RULE_VERSION, type ServerMessage } from '../src/shared/types';
+import { APP_VERSION, BUILD_ID, PROTOCOL_VERSION, RULE_VERSION, type ServerMessage } from '../src/shared/types';
+import { stat } from '../src/engine/helpers';
 import { defaultDeck, literal, samplePack, self } from '../src/shared/sample';
 
 function manager(){mkdirSync('.cache',{recursive:true});return new RoomManager(mkdtempSync(join('.cache','room-test-')));}
@@ -159,6 +160,22 @@ describe('host rooms, content sync and durable seats',()=>{
     restored.handle(resumed.c, { type: 'join', roomId: room.id });
     expect(restored.rooms.get(room.id)!.seats).toHaveLength(2);
     expect(restored.rooms.get(room.id)!.seats[1]).toMatchObject({ ready: true, connected: true });
+  });
+  it('upgrades legacy evade names and fills the hand cap when resuming a saved match',()=>{
+    const m=manager();const h=create(m);const room=m.rooms.get(roomId(h.messages))!;
+    m.handle(h.c,{type:'configure',characterId:'seed-wanderer',deck:defaultDeck(room.catalog),ready:true});m.handle(h.c,{type:'start'});
+    // 把存档改成升级前的写法：角色 eva 字段、eva 状态修正、缺失的手牌上限与等待中的 eva 选项。
+    const game=structuredClone(room.game!);const actor=game.players[0].id;
+    const hero=game.catalog.characters['seed-wanderer'] as unknown as Record<string, unknown>;
+    hero.eva=1; delete hero.evd; delete hero.handKeep;
+    game.players[0].statuses.push({ id:'st-legacy', sourceId:'seed-orbit', sourcePlayer:actor, stat:'eva', amount:2, remaining:1, unit:'chapter' });
+    game.pending={ id:'q-legacy', actor, kind:'defense', label:'攻击值 5，选择防御或闪避', options:[{ value:'def', label:'防御' },{ value:'eva', label:'闪避' }] };
+    writeFileSync(join(m.directory,'rooms.json'),JSON.stringify({ version:APP_VERSION, rules:RULE_VERSION, sessions:[], rooms:[{ ...structuredClone(room), game }] }));
+    const restored=new RoomManager(m.directory);const resumed=restored.rooms.get(room.id)!.game!;
+    expect(resumed.catalog.characters['seed-wanderer']).toMatchObject({ evd:1, handKeep:3 });
+    expect(resumed.players[0].statuses[0].stat).toBe('evd');
+    expect(resumed.pending?.options.map(o=>o.value)).toEqual(['def','evd']);
+    expect(stat(resumed,actor,'evd')).toBe(3);expect(stat(resumed,actor,'handKeep')).toBe(3);
   });
   it('deduplicates successful commands and freezes live content',()=>{
     const m=manager();const h=create(m);const room=m.rooms.get(roomId(h.messages))!;

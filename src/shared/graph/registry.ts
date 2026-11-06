@@ -14,16 +14,16 @@ export interface ObjectProperty { id: string; label: string; type: TypeDescripto
 const props = (items: [string, string, TypeDescriptor][]): ObjectProperty[] => items.map(([id, label, type]) => ({ id, label, type }));
 const identity: [string, string, TypeDescriptor][] = [['id', 'ID', t.text], ['name', '名称', t.text]];
 const unitProperties: [string, string, TypeDescriptor][] = [
-  ...identity, ['hp', '生命', t.number], ['maxHp', '生命上限', t.finite], ['stars', '星星', t.number],
-  ...(['atk', 'def', 'eva', 'rec', 'move'] as const).map(key => [key, STAT_LABELS[key], t.number] as [string, string, TypeDescriptor]),
-  ...(['atk', 'def', 'eva', 'rec'] as const).map(key => [`base_${key}`, `基础${STAT_LABELS[key]}`, t.number] as [string, string, TypeDescriptor]),
+  ...identity, ['hp', '生命', t.number], ['maxHp', '生命上限', t.finite], ['handKeep', STAT_LABELS.handKeep, t.finite], ['stars', '星星', t.number],
+  ...(['atk', 'def', 'evd', 'rec', 'move'] as const).map(key => [key, STAT_LABELS[key], t.number] as [string, string, TypeDescriptor]),
+  ...(['atk', 'def', 'evd', 'rec'] as const).map(key => [`base_${key}`, `基础${STAT_LABELS[key]}`, t.number] as [string, string, TypeDescriptor]),
   ['character', '角色定义', t.object('character')], ['reserves', '储备实例', t.list(t.object('reserve'))],
 ];
 export const objectProperties: Record<ObjectKind, ObjectProperty[]> = {
   unit: props(unitProperties),
   player: props([...unitProperties, ['level', '等级', t.finite], ['wins', '胜利数', t.finite], ['norma', 'Norma', { kind: 'enum', values: ['stars', 'wins'] }], ['ko', '已倒地', t.boolean], ['recovery', '恢复值', t.number], ['position', '所在格子', t.object('panel')], ['home', '基地', t.object('panel')], ['hand', '手牌', t.list(t.object('card'))], ['seat', '席位（从 0 开始）', t.finite], ['turns', '回合数', t.finite], ['usedCard', '本回合已用卡', t.boolean]]),
   npc: props([...unitProperties, ['boss', '是 Boss', t.boolean], ['defeats', '被击败次数', t.finite]]),
-  character: props([...identity, ['role', '角色类型', { kind: 'enum', values: ['player', 'wild', 'boss'] }], ['hp', '基础生命上限', t.finite], ...(['atk', 'def', 'eva', 'rec'] as const).map(key => [key, STAT_LABELS[key], t.number] as [string, string, TypeDescriptor]), ['hyper', 'Hyper 定义', t.optional(t.object('cardDefinition'))]]),
+  character: props([...identity, ['role', '角色类型', { kind: 'enum', values: ['player', 'wild', 'boss'] }], ['hp', '基础生命上限', t.finite], ['handKeep', STAT_LABELS.handKeep, t.finite], ...(['atk', 'def', 'evd', 'rec'] as const).map(key => [key, STAT_LABELS[key], t.number] as [string, string, TypeDescriptor]), ['hyper', 'Hyper 定义', t.optional(t.object('cardDefinition'))]]),
   card: props([['id', '实例 ID', t.text], ['definition', '卡片定义', t.object('cardDefinition')], ['owner', '持有者', t.optional(player)], ['location', '所在区域', { kind: 'enum', values: ['hand', 'deck', 'discard', 'trap', 'banner'] }], ['panel', '所在格子', t.optional(t.object('panel'))], ['generated', '效果生成', t.boolean], ['blank', '空白 Hyper', t.boolean]]),
   cardDefinition: props([...identity, ['cardType', '卡片类型', { kind: 'enum', values: ['boost', 'battle', 'trap', 'event', 'gift', 'banner'] }], ['cost', '费用', t.finite], ['level', '等级', t.finite], ['hyper', '是 Hyper', t.boolean], ['maxCopies', '携带上限', t.finite], ['inlineReserves', '卡内储备定义', t.list(t.object('reserveDefinition'))]]),
   panel: props([['id', 'ID', t.text], ['label', '名称', t.text], ['type', '当前类型', t.text], ['baseType', '基础类型', t.text], ['exits', '出口', t.list(t.object('panel'))], ['players', '所在玩家', t.list(player)], ['owners', '基地归属玩家', t.list(player)], ['multiplier', '倍率', t.finite], ['warpGroup', '传送组', t.optional(t.finite)], ['x', '横坐标', t.finite], ['y', '纵坐标', t.finite]]),

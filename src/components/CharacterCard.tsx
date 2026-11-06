@@ -10,7 +10,7 @@ export function CharacterCard({ character }: { character: CharacterDefinition })
     <div className="character-card-info">
       <span className="small-label">{roleLabel[character.role]}</span>
       <strong>{character.name}</strong>
-      <span className="character-card-stats">HP {character.hp} · ATK {displayValue(character.atk)} · DEF {displayValue(character.def)} · EVD {displayValue(character.eva)} · REC {displayValue(character.rec)}</span>
+      <span className="character-card-stats">HP {character.hp} · ATK {displayValue(character.atk)} · DEF {displayValue(character.def)} · EVD {displayValue(character.evd)} · REC {displayValue(character.rec)}{character.role === 'player' && <> · 手牌上限 {character.handKeep}</>}</span>
       {character.description && <p>{character.description}</p>}
     </div>
   </div>;

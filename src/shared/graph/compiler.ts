@@ -1,7 +1,7 @@
 import { kitBranches, predicateKits } from './convenience';
 import { z } from 'zod';
-import type { Definition, Value } from '../types';
-import { acceptsEffectHook, effectRoots, validateEffectProgram } from '../effectRoots';
+import type { Definition, PassiveStat, Value } from '../types';
+import { acceptsEffectHook, effectRoots, passiveStats, validateEffectProgram } from '../effectRoots';
 import { HOOK_LABELS } from '../labels';
 import { lowerLegacyGraph } from './migration';
 import { EffectLocationError } from '../effectErrors';
@@ -148,8 +148,8 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
           }
         }
         if (['function', 'procedure'].includes(graph.kind) && node.type === 'context') issue('子图上下文必须通过输入参数传入', graph.id, node.id);
-        if (node.type === 'action:change' && !['hp', 'maxHp', 'stars', 'wins'].includes(String(node.config.stat))) issue('此属性不能直接调整', graph.id, node.id);
-        if (node.type === 'action:passiveModifier' && !['atk', 'def', 'eva', 'rec', 'move'].includes(String(node.config.stat))) issue('此属性不支持常驻修正', graph.id, node.id);
+        if (node.type === 'action:change' && !['hp', 'maxHp', 'handKeep', 'stars', 'wins'].includes(String(node.config.stat))) issue('此属性不能直接调整', graph.id, node.id);
+        if (node.type === 'action:passiveModifier' && !passiveStats.includes(String(node.config.stat) as PassiveStat)) issue('此属性不支持常驻修正', graph.id, node.id);
       } catch (error) { issue(error instanceof Error ? error.message : '节点配置错误', graph.id, node.id, undefined, inactive); }
     }
     if (['function', 'procedure'].includes(graph.kind) && graph.outputs.length) {

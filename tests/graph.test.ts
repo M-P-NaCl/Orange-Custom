@@ -2,7 +2,9 @@ import legacySeeds from './fixtures/legacy-seeds.json';
 import type { ContentPack } from '../src/shared/types';
 import { describe, expect, it } from 'vitest';
 import { createGraph, createNode, t, type EffectGraphDocument, type EffectGraph, type GraphNode } from '../src/shared/graph/types';
-import { nodeDefinition, nodeDefinitions, propertyInputType } from '../src/shared/graph/registry';
+import { nodeDefinition, nodeDefinitions, objectProperties, propertyInputType } from '../src/shared/graph/registry';
+import { nodeConfigFields } from '../src/shared/graph/configuration';
+import { STAT_LABELS } from '../src/shared/labels';
 import { compileEffectGraph, requireCompiledGraph, validValue } from '../src/shared/graph/compiler';
 import { migrateLegacyEffects } from '../src/shared/graph/migration';
 import { cloneGraphDocument, extractSubgraph, importGraphTemplate, reconcilePropertyConnections, connectGraphPorts } from '../src/shared/graph/editing';
@@ -13,6 +15,7 @@ import { context, stat } from '../src/engine/helpers';
 import { executeEffect } from '../src/engine/effects';
 import { defaultDeck, samplePack, toCatalog, literal, self } from '../src/shared/sample';
 import { decodePack, encodePack, upgradePackGraphs, validatePack } from '../src/shared/content';
+import { upgradeLegacyStats } from '../src/shared/legacyStats';
 import { lookupObject, objectProperty, ref } from '../src/engine/graphObjects';
 import type { CardDefinition, Definition, Statement, Value } from '../src/shared/types';
 
@@ -34,6 +37,19 @@ function setup() {
 }
 
 describe('typed graph compiler and runtime', () => {
+  it('raises and reads the hand cap with the unified stat names', () => {
+    const s = setup();
+    const raise = s.node('action:change', { stat: 'handKeep' }, { amount: 2 });
+    s.edge(s.graph.nodes[0], 'next', raise, 'in', 'exec');
+    s.edge(s.graph.nodes[0], 'self', raise, 'target');
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    expect(nodeConfigFields(raise, s.graph, s.document).options.stat.map(([id]) => id)).toContain('handKeep');
+    const result = s.run();
+    expect(result.trace.error).toBeUndefined();
+    expect(stat(result.state, 'u0', 'handKeep')).toBe(5);
+    expect(objectProperties.unit.some(p => p.id === 'handKeep' && p.label === STAT_LABELS.handKeep)).toBe(true);
+    expect(objectProperty(result.state, ref('unit', 'u0'), 'handKeep', context(result.state, 'u0'), false)).toBe(5);
+  });
   it('renders unconfigured variable nodes without relaxing compile validation', () => {
     const s = setup(), read = s.node('variable'), write = s.node('setVariable');
     expect(nodePresentation(read, s.graph, s.document)).toMatchObject({ issue: '请选择变量', spec: { label: '读取变量', outputs: [{ id: 'value' }] } });
@@ -243,7 +259,8 @@ describe('typed graph compiler and runtime', () => {
 describe('legacy migration', () => {
   it('round trips sample nodes, preserves rules and produces repeatable documents', () => {
     const original = structuredClone(legacySeeds) as ContentPack, upgraded = upgradePackGraphs(original);
-    expect(decodePack(encodePack(upgraded))).toEqual(upgraded);
+    // 编解码还会把旧作品的 eva 升级为 evd 并补上默认手牌上限，因此按升级后的结果比较。
+    expect(decodePack(encodePack(upgraded))).toEqual(upgradeLegacyStats(upgraded));
     for (const definition of original.definitions) expect(migrateLegacyEffects(definition).document).toEqual(migrateLegacyEffects(definition).document);
     const s = setup(); const oldCard = original.definitions.find(d => d.id === 'seed-pocket')!;
     const oldState = structuredClone(s.state), newState = structuredClone(s.state);oldState.catalog.cards[oldCard.id]=oldCard as CardDefinition;

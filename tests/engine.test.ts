@@ -128,6 +128,39 @@ describe('normal rules and deterministic games', () => {
     expect(stat(s, 'u0', 'maxHp')).toBe(5);
   });
 
+  it('discards down to the character hand limit and lets cards change it', () => {
+    const finish = (state: GameState) => { state.pending = undefined; state.tasks = [{ type: 'endTurn' }]; return advance(state); };
+    const s = game();
+    s.catalog.characters['seed-wanderer'].handKeep = 1;
+    expect(stat(s, 'u0', 'handKeep')).toBe(1);
+    let after = finish(s);
+    expect(after.pending?.kind).toBe('discard');
+    expect(after.pending?.label).toBe('手牌 3/1，选择一张弃掉');
+    // 每回合只弃一张，直到手牌数降回上限。
+    for (let discarded = 1; discarded < 3; discarded++) {
+      expect(after.pending?.kind).toBe('discard');
+      expect(after.pending?.label).toBe(`手牌 ${4 - discarded}/1，选择一张弃掉`);
+      after = choose(after, after.players[0].hand[0].uid);
+    }
+    expect(after.players[0].hand).toHaveLength(1);
+    expect(after.pending?.kind).not.toBe('discard');
+
+    // 「调整属性」的手牌上限修正长期有效，与其他上限同类。
+    const boosted = game();
+    boosted.catalog.characters['seed-wanderer'].handKeep = 1;
+    const played = executeEffect(boosted, card(boosted, [{ op: 'change', stat: 'handKeep', target: self, amount: literal(2) }])).state;
+    expect(stat(played, 'u0', 'handKeep')).toBe(3);
+    expect(finish(played).pending?.kind).not.toBe('discard');
+
+    // 常驻修正同样可以改手牌上限，视图中给出结算后的上限。
+    const gifted = game();
+    gifted.catalog.characters['seed-wanderer'].handKeep = 2;
+    gifted.catalog.cards['test-gift'] = { ...gifted.catalog.cards['seed-pocket'], id: 'test-gift', name: '测试礼物', cardType: 'gift', passive: { handKeep: 1 }, scripts: [] };
+    gifted.players[0].hand.push({ uid: 'gift-1', definitionId: 'test-gift' });
+    expect(stat(gifted, 'u0', 'handKeep')).toBe(3);
+    expect(getPlayerView(gifted, 'u0').players.find(p => p.id === 'u0')?.handKeep).toBe(3);
+  });
+
   it('responds to actual damage but not direct HP loss, and both can cause KO', () => {
     const s = game();
     s.players[0].hp = 8;

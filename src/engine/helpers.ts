@@ -1,6 +1,7 @@
 import { capturePresentation } from '../shared/presentationState';
 import { integer, shuffle } from '../shared/random';
 import type { CardInstance, Definition, EffectContext, EffectNumber, EventData, GameState, Hook, Npc, PassiveStat, Player, Stat } from '../shared/types';
+import { DEFAULT_HAND_KEEP } from '../shared/types';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { findReserve } from './reserves';
 import { evaluatePassiveModifier } from './effects';
@@ -67,17 +68,19 @@ function passiveModifier(s: GameState, recipient: Player | Npc, key: PassiveStat
   return total;
 }
 
-type CombatStat = 'atk' | 'def' | 'eva' | 'rec';
+type CombatStat = 'atk' | 'def' | 'evd' | 'rec';
 export function stat(s: GameState, id: string, key: CombatStat): EffectNumber;
 export function stat(s: GameState, id: string, key: Stat, includePassive?: boolean): EffectNumber | string;
 export function stat(s: GameState, id: string, key: Stat, includePassive = true): EffectNumber | string {
   const p = unit(s, id); const c = s.catalog.characters[p.characterId];
   let modifier = p.statuses.filter(v => v.stat === key && !s.disabled.includes(v.sourceId)).reduce((n, v) => n + v.amount, 0);
-  if (includePassive && (key === 'atk' || key === 'def' || key === 'eva' || key === 'rec' || key === 'move')) {
+  if (includePassive && (key === 'atk' || key === 'def' || key === 'evd' || key === 'rec' || key === 'move' || key === 'handKeep')) {
     modifier += passiveModifier(s, p, key);
   }
   if (key === 'maxHp') return bounded(c.hp + modifier, 1);
-  if (key === 'atk' || key === 'def' || key === 'eva' || key === 'rec') {
+  // 手牌上限 = 回合结束时可保留的张数（不是同时持有的容量）：角色属性加上状态与常驻修正，至少保留一张。旧作品缺字段时按默认三张结算。
+  if (key === 'handKeep') return bounded((typeof c.handKeep === 'number' ? c.handKeep : DEFAULT_HAND_KEEP) + modifier, 1);
+  if (key === 'atk' || key === 'def' || key === 'evd' || key === 'rec') {
     const value = addNumbers(asNumber(c[key]), modifier);
     return Number.isFinite(value) ? (key === 'rec' ? bounded(value, 1) : bounded(value, -1_000_000, 9)) : storeNumber(value);
   }
@@ -123,13 +126,13 @@ export function drawCards(s: GameState, id: string, count: number, mode: 'draw' 
   }
   report();
 }
-export function roll(s: GameState, id: string, kind: 'atk' | 'def' | 'eva' | 'move' | 'none', hooks: HookEvent[], dice = 1, target = id, method: string = kind) {
+export function roll(s: GameState, id: string, kind: 'atk' | 'def' | 'evd' | 'move' | 'none', hooks: HookEvent[], dice = 1, target = id, method: string = kind) {
   const raw = Array.from({ length: dice }, () => integer(s, 1, 6)).reduce((a, b) => a + b, 0);
   const modifier = kind === 'none' ? 0 : kind === 'move' ? Number(stat(s, id, kind)) : asNumber(stat(s, id, kind));
   const value = raw + modifier;
   const result = value === Infinity ? value : bounded(value, 1);
   hooks.push({ hook: 'onEffectRoll', context: context(s, id, target, raw, {
-    eventTarget: kind === 'atk' || kind === 'def' || kind === 'eva' ? target : '',
+    eventTarget: kind === 'atk' || kind === 'def' || kind === 'evd' ? target : '',
     eventMethod: method, eventDiceCount: dice, eventRollTotal: storeNumber(result),
   }) });
   return { raw, result, modifier };

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
-import { CONTENT_VERSION, EVENT_FIELD_DEFAULTS, type Catalog, type ContentPack, type Definition, type EventField, type Expr, type Statement, type Value } from './types';
+import { CONTENT_VERSION, DEFAULT_HAND_KEEP, EVENT_FIELD_DEFAULTS, type Catalog, type ContentPack, type Definition, type EventField, type Expr, type Statement, type Value } from './types';
 import { definitions, toCatalog } from './sample';
 import { findReserve } from '../engine/reserves';
 import { walkEffectNodes } from './effectNodes';
@@ -8,6 +8,7 @@ import { blockIdAtPath, EffectLocationError, type EffectPath, valueAtPath } from
 import { passiveStats, validateEffectRoots } from './effectRoots';
 import { graphDocumentSchema, requireCompiledGraph } from './graph/compiler';
 import { migrateLegacyEffects } from './graph/migration';
+import { upgradeLegacyStats } from './legacyStats';
 import type { EffectGraphDocument } from './graph/types';
 
 export const MAX_PACK_BYTES = 8 * 1024 * 1024;
@@ -16,7 +17,7 @@ const name = z.string().min(1).max(80);
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/).refine(v=>!v.startsWith('__')&&!['constructor','prototype'].includes(v),'此 ID 由引擎保留');
 const number = z.number().finite().int().min(-1_000_000).max(1_000_000);
 const nodeId = z.string().max(100).optional();
-const stats = z.enum(['hp', 'maxHp', 'stars', 'wins', 'atk', 'def', 'eva', 'rec', 'level', 'position', 'handSize', 'move']);
+const stats = z.enum(['hp', 'maxHp', 'stars', 'wins', 'atk', 'def', 'evd', 'rec', 'handKeep', 'level', 'position', 'handSize', 'move']);
 export const panelTypes = ['neutral', 'bonus', 'drop', 'draw', 'warp', 'encounter', 'home', 'boss', 'move', 'moveBonus', 'moveDrop', 'slide', 'ice', 'warpMove', 'warpNode', 'goo', 'heal', 'damage'] as const;
 export const fieldEvents = ['regeneration', 'charity', 'randomWarp', 'miracle', 'airRaid', 'battlefield', 'mineLayer', 'sprint', 'homeRoulette', 'freeze', 'goo', 'amplify', 'backtrack', 'bomber', 'confusion', 'mystery', 'treasure', 'spores'] as const;
 export const hookNames = ['onPlay', 'chapterStart', 'chapterEnd', 'turnStart', 'turnEnd', 'onDraw', 'onTake', 'onDiscard', 'beforeMove', 'afterMove', 'onLand', 'beforeBattle', 'afterBattle', 'onDamage', 'onKO', 'onRecover', 'onNorma', 'onCardPlayed', 'onTrap', 'onEffectRoll'] as const;
@@ -60,7 +61,7 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', 
   z.object({ op: z.literal('knockOut'), target: expression, id: nodeId }),
   z.object({ op: z.literal('battle'), target: expression, id: nodeId }),
   z.object({ op: z.literal('transferCard'), target: expression, card: expression, id: nodeId }),
-  z.object({ op: z.literal('change'), target: expression, stat: z.enum(['hp', 'stars', 'wins', 'maxHp']), amount: expression, id: nodeId }),
+  z.object({ op: z.literal('change'), target: expression, stat: z.enum(['hp', 'stars', 'wins', 'maxHp', 'handKeep']), amount: expression, id: nodeId }),
   z.object({ op: z.literal('heal'), target: expression, amount: expression, id: nodeId }),
   z.object({ op: z.literal('damage'), target: expression, amount: expression, id: nodeId }),
   z.object({ op: z.literal('draw'), target: expression, count: expression, mode: z.enum(['draw', 'take']), id: nodeId }),
@@ -89,7 +90,7 @@ function validImage(value: string) {
   }catch{return false;}
 }
 const image = z.string().max(100_000).refine(validImage, '仅允许不超过 512 × 512 的有效压缩 WebP 图片').optional();
-const passive = z.object({ atk: number.optional(), def: number.optional(), eva: number.optional(), rec: number.optional(), move: number.optional() }).strict().optional();
+const passive = z.object({ atk: number.optional(), def: number.optional(), evd: number.optional(), rec: number.optional(), move: number.optional(), handKeep: number.optional() }).strict().optional();
 const passiveTarget = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('self') }),
   z.object({ kind: z.literal('all') }),
@@ -103,7 +104,7 @@ const cardSchema = z.object({ ...base, kind: z.literal('card'), cardType: z.enum
 export const definitionSchema = z.discriminatedUnion('kind', [
   reserveSchema,
   cardSchema,
-  z.object({ ...base, kind: z.literal('character'), role: z.enum(['player', 'wild', 'boss']), hp: number.min(1), atk: combatAttribute, def: combatAttribute, eva: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0) }),
+  z.object({ ...base, kind: z.literal('character'), role: z.enum(['player', 'wild', 'boss']), hp: number.min(1), handKeep: number.min(1).max(256).default(DEFAULT_HAND_KEEP), atk: combatAttribute, def: combatAttribute, evd: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0) }),
   z.object({ ...base, kind: z.literal('map'), panels: z.array(z.object({ id, x: z.number().finite().min(0).max(2000), y: z.number().finite().min(0).max(1600), type: z.enum(panelTypes), exits: z.array(id).min(1).max(8), label: z.string().max(40).optional(), warpGroup: z.number().int().min(0).max(3).optional(), multiplier: z.number().int().min(1).max(2).optional() })).min(4).max(256), spawns: z.record(z.array(id).min(4).max(8)), wildIds: z.array(id).min(1).max(16), bossId: id, events: z.array(z.enum(fieldEvents)).max(18), mineCardId: id.optional(), sporeCardIds: z.array(id).max(32).optional() }),
 ]);
 const packSchema = z.object({ format: z.literal('orange-forge'), version: z.union([z.literal(1), z.literal(CONTENT_VERSION)]), name, definitions: z.array(definitionSchema).min(1).max(512) });
@@ -149,11 +150,18 @@ export function stripLegacyEffects(input: unknown): unknown {
   return { ...clean, scripts, ...(inlineReserves ? { inlineReserves } : {}) };
 }
 
+/** 旧房间与旧提案里冻结的作品：先升级属性名与手牌上限，再移除已废弃的旧操作。 */
+export function upgradeStoredDefinition(input: unknown): unknown {
+  return stripLegacyEffects(upgradeLegacyStats(input));
+}
+
 export function validatePack(input: unknown, allowStoredCardScripts = false): ContentPack {
-  const json = JSON.stringify(input);
+  // 旧作品的 eva 属性名与缺失的手牌上限在检查前升级，旧导出与旧内容库因此仍可载入。
+  const upgraded = upgradeLegacyStats(input);
+  const json = JSON.stringify(upgraded);
   if (new TextEncoder().encode(json).length > MAX_JSON_BYTES) throw new Error('内容包展开后不能超过 16 MiB');
-  checkDepth(input);
-  const packInput = input as { definitions?: unknown[] } | undefined;
+  checkDepth(upgraded);
+  const packInput = upgraded as { definitions?: unknown[] } | undefined;
   const prepare = (raw: unknown): unknown => {
     if (!raw || typeof raw !== 'object') return raw;
     const item = raw as Definition;
