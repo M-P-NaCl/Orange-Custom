@@ -19,9 +19,9 @@ test('event graphs expose typed event ports and searchable object properties', a
   await expect(editor.locator('.effect-node.entry')).toContainText('受伤单位');
   await expect(editor.locator('.effect-node.entry')).not.toContainText('骰子数量');
   await editor.getByRole('button', { name: '节点', exact: true }).click();
-  await editor.getByLabel('搜索节点和属性').fill('玩家 · 手牌');
-  await editor.getByRole('button', { name: '玩家 · 手牌', exact: true }).click();
-  await expect(editor.locator('.effect-node').filter({ hasText: '玩家 · 手牌' })).toBeVisible();
+  await editor.getByLabel('搜索节点和属性').fill('获取属性');
+  await editor.getByRole('button', { name: '获取属性', exact: true }).click();
+  await expect(editor.locator('.effect-node').filter({ hasText: '获取属性' })).toBeVisible();
   await page.getByRole('button', { name: '保存作品', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('作品已保存');
   const library = await (await request.get('/api/library')).json();
@@ -154,7 +154,7 @@ test('the workshop saves standalone and inline reserve node documents', async ({
   await page.getByLabel('重复获得').selectOption('stack');
   await page.getByRole('button', { name: /效果节点/ }).click();
   await page.getByLabel('新建图').selectOption('passive');
-  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/library') && response.request().method() === 'POST' && response.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
   await expect(page.getByRole('status')).toContainText('作品已保存');
   await page.getByRole('button', { name: '返回作品库', exact: true }).click();
   await page.getByRole('button', { name: '新卡片', exact: true }).click();
@@ -165,7 +165,7 @@ test('the workshop saves standalone and inline reserve node documents', async ({
   await page.getByLabel('计时单位').selectOption('battle');
   await page.getByLabel('新建图').selectOption('turnStart');
   await page.getByLabel('节点页面').selectOption({ label: '卡片效果' });
-  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/library') && response.request().method() === 'POST' && response.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
   await expect(page.getByRole('status')).toContainText('作品已保存');
   const library = await (await request.get('/api/library')).json();
   const card = library.definitions.find((d: {name: string}) => d.name === '储备测试卡');

@@ -1,3 +1,4 @@
+import { runConvenience, type ConvenienceHost } from './graphConvenience';
 import type { Definition, EffectContext, Expr, GameState, Statement, Value } from '../shared/types';
 import type { EffectGraph, EffectGraphDocument, GraphNode, ObjectKind } from '../shared/graph/types';
 import { isReference } from '../shared/graph/types';
@@ -64,9 +65,22 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
       const key = `${host.definition.id}:${host.context.self}`;
       return { store: host.state.memory[key] ?? (write ? host.state.memory[key] = Object.create(null) : Object.create(null)), variable };
     }
+    function convenience(node: GraphNode, values: Record<string, Value>) {
+      const spec = nodeDefinition(node, currentGraph, document);
+      const adapter: ConvenienceHost = {
+        state: host.state, context: host.context, passive: host.passive, tick: () => tick(node),
+        random: (min, max) => number(host.evaluate({ op: 'random', min: literal(min), max: literal(max) }, legacyVars)),
+        roll: target => host.evaluate({ op: 'rollDie', target: literal(isReference(target) ? target.id : target) }, legacyVars),
+        choose: (options, label) => { const temp: Record<string, Value> = {}; host.execute({ op: 'choose', name: '__answer', label, options: literal(options), id: node.id }, temp); return temp.__answer; },
+        predicate: (id, value) => { const fn = document.graphs.find(g => g.id === id); if (!fn) throw new Error('子图不存在'); return call(id, { [fn.inputs[0].id]: value }, callPath, Object.create(null))[fn.outputs[0].id]; },
+        readVariable: id => { const { store, variable } = memory(id); return structuredClone(Object.hasOwn(store, id) ? store[id] : variable.default); },
+        writeVariable: (id, value) => { const { store, variable } = memory(id, true); if ((host.passive || currentGraph.kind === 'function') && variable.scope !== 'local') throw new Error('只读图不能写入存储'); if (!validValue(value, variable.type, document)) throw new Error('变量值类型不匹配'); store[id] = structuredClone(value); },
+      };
+      return runConvenience({ ...node, config: { ...spec.config, ...node.config } }, values, adapter);
+    }
     function input(node: GraphNode, portId: string, cache: Map<string, Record<string, Value>>): Value {
       const edge = graph!.edges.find(e => e.kind === 'data' && e.target === node.id && e.targetPort === portId);
-      if (edge) return data(edge.source, edge.sourcePort, cache);
+      if (edge) { const value = data(edge.source, edge.sourcePort, cache); const port = nodeDefinition(node, currentGraph, document).inputs.find(p => p.id === portId); if (value === null && port && !['optional', 'any'].includes(port.type.kind)) throw new Error(`必填输入为空：${port.label}`); return value; }
       const value = Object.hasOwn(node.values, portId) ? node.values[portId] : nodeDefinition(node, currentGraph, document).inputs.find(p => p.id === portId)?.default;
       if (value === undefined) throw new Error(`缺少输入 ${portId}`);
       return structuredClone(value);
@@ -89,6 +103,16 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
       const node = nodes.get(nodeId); if (!node) throw new Error('数据节点不存在');
       const ready = produced.get(nodeId);
       if (ready) { if (!Object.hasOwn(ready, portId)) throw new Error('子图没有返回此输出'); return ready[portId]; }
+      if (node.type === 'properties') {
+        const values = cache.get(nodeId) ?? {};
+        if (Object.hasOwn(values, portId)) return values[portId];
+        tick(node);
+        if (!nodeDefinition(node, currentGraph, document).outputs.some(p => p.id === portId)) throw new Error('此类型没有该属性');
+        const object = input(node, 'object', cache);
+        if (object === null) throw new Error('必填输入为空：类型实例');
+        const value = object && typeof object === 'object' && '$record' in object ? structuredClone(object.fields[portId]) : objectProperty(host.state, object, portId, host.context, host.passive);
+        values[portId] = value; cache.set(nodeId, values); tick(node, { object }, { [portId]: value }); return value;
+      }
       if (cache.has(nodeId)) return cache.get(nodeId)![portId];
       if (node.type.startsWith('legacy:')) return host.evaluate(legacyExpr(node, cache), legacyVars);
       const spec = nodeDefinition(node, currentGraph, document);
@@ -107,7 +131,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
         case 'lookup': value = lookupObject(host.state, node.config.object as ObjectKind, String(inputs.id), host.context); break;
         case 'cast': value = isReference(inputs.object) ? lookupObject(host.state, node.config.object as ObjectKind, inputs.object.id, host.context) : null; break;
         case 'exists': value = inputs.value !== null && (!isReference(inputs.value) || !!lookupObject(host.state, inputs.value.$ref, inputs.value.id, host.context)); break;
-        case 'unwrap': if (inputs.value === null) throw new Error('可选值为空'); value = inputs.value; break;
+        case 'unwrap': if (inputs.value === null) { tick(node, inputs); throw new Error('可选值为空：取出可选值失败，可使用缺省值或存在判断处理'); } value = inputs.value; break;
         case 'coalesce': value = inputs.value ?? inputs.fallback; break;
         case 'reroute': value = inputs.value; break;
         case 'not': value = !inputs.value; break;
@@ -148,7 +172,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
           break;
         }
         case 'call': outputs = call(String(node.config.graphId), inputs, callPath, Object.create(null)); break;
-        default: throw new Error(`不能求值 ${node.type}`);
+        default: if (node.type.startsWith('kit:')) outputs = convenience(node, inputs).outputs; else throw new Error(`不能求值 ${node.type}`);
       }
       outputs ??= { value }; cache.set(nodeId, outputs); tick(node, inputs, outputs); return outputs[portId];
     }
@@ -188,7 +212,8 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
           const values = Object.fromEntries(spec.inputs.filter(p => p.type.kind !== 'exec').map(p => [p.id, input(node, p.id, cache)]));
           for (const port of spec.inputs.filter(p => p.type.kind !== 'exec')) if (!validValue(values[port.id], port.type, document)) throw new Error(`输入类型错误：${port.label}`);
           let outputs: Record<string, Value> = {};
-          if (node.type === 'capture') outputs = { value: structuredClone(values.value) };
+          if (node.type.startsWith('kit:')) { const result = convenience(node, values); outputs = result.outputs; produced.set(node.id, outputs); tick(node, values, outputs); if (result.branch) { const returned = chain(next(node, result.branch), depth + 1); if (returned) return returned; } }
+          else if (node.type === 'capture') outputs = { value: structuredClone(values.value) };
           else if (node.type === 'setVariable') {
             const { store, variable } = memory(String(node.config.variableId), true);
             if (!validValue(values.value, variable.type, document)) throw new Error('变量值类型不匹配');

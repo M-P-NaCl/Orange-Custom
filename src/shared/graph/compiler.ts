@@ -1,10 +1,11 @@
+import { kitBranches, predicateKits } from './convenience';
 import { z } from 'zod';
 import type { Definition, Value } from '../types';
 import { acceptsEffectHook, effectRoots, validateEffectProgram } from '../effectRoots';
 import { HOOK_LABELS } from '../labels';
 import { lowerLegacyGraph } from './migration';
 import { EffectLocationError } from '../effectErrors';
-import { nodeDefinition } from './registry';
+import { nodeDefinition, outputType, propertyInputType } from './registry';
 import { assignable, t, valueType, type EffectGraphDocument, type EffectGraph, type GraphNode, type GraphCompilation, type TypeDescriptor } from './types';
 
 const identifier = z.string().min(1).max(100).refine(v => !['__proto__', 'constructor', 'prototype'].includes(v));
@@ -24,26 +25,7 @@ export const graphDocumentSchema = z.object({
   records: z.array(z.object({ id: identifier, name: z.string().min(1).max(80), fields: z.array(graphPort).max(64) })).max(64),
 });
 
-export function outputType(node: GraphNode, output: string, graph: EffectGraph, document: EffectGraphDocument, visited = new Set<string>()): TypeDescriptor {
-  if (visited.has(node.id)) return t.any;
-  visited.add(node.id);
-  const inputType = (key: string): TypeDescriptor => {
-    const edge = graph.edges.find(e => e.target === node.id && e.targetPort === key && e.kind === 'data');
-    const source = edge && graph.nodes.find(n => n.id === edge.source);
-    const value = Object.hasOwn(node.values, key) ? node.values[key] : nodeDefinition(node, graph, document).inputs.find(p => p.id === key)?.default;
-    return source && edge ? outputType(source, edge.sourcePort, graph, document, visited) : value !== undefined ? valueType(value) : t.any;
-  };
-  if (['capture', 'reroute'].includes(node.type)) return inputType('value');
-  if (node.type === 'unwrap' || node.type === 'coalesce') { const type = inputType('value'); return type.kind === 'optional' ? type.item : type; }
-  if (node.type === 'list') return t.list(inputType('item0'));
-  if (node.type === 'forEach' && output === 'item' || node.type === 'choose' && output === 'value') { const type = inputType(node.type === 'choose' ? 'options' : 'list'); return type.kind === 'list' ? type.item : t.any; }
-  if (node.type === 'collection') {
-    const type = inputType('list'), item = type.kind === 'list' ? type.item : t.any;
-    if (['at', 'find'].includes(String(node.config.operation))) return t.optional(item);
-    if (['filter', 'sort', 'unique'].includes(String(node.config.operation))) return t.list(item);
-  }
-  return nodeDefinition(node, graph, document).outputs.find(p => p.id === output)?.type ?? t.any;
-}
+export { outputType } from './registry';
 
 export function compileEffectGraph(document: EffectGraphDocument, definition: Definition): GraphCompilation {
   const compilation: GraphCompilation = { scripts: [], program: document, diagnostics: [], sourceMap: {} };
@@ -101,22 +83,23 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
         let check = outgoing(id, 'condition'); const seen = new Set<string>();
         while (check && !seen.has(check)) { seen.add(check); dataAvailable.add(check); check = outgoing(check, 'next'); }
       }
-      for (const edge of graph.edges.filter(e => e.kind === 'data' && e.target === id)) data(edge.source, new Set(), dataAvailable);
-      const branches = node.type.endsWith(':if') || node.type === 'if' ? ['then', 'else'] : ['repeat', 'forEach', 'while', 'legacy:repeat', 'legacy:forEach', 'legacy:while', 'legacy:scope'].includes(node.type) ? ['condition', 'body'] : [];
+      for (const edge of graph.edges.filter(e => e.kind === 'data' && e.target === id)) data(edge.source, new Set(), dataAvailable, new Set(), edge.sourcePort, region);
+      const branches = node.type.startsWith('kit:') ? kitBranches(node) : node.type.endsWith(':if') || node.type === 'if' ? ['then', 'else'] : ['repeat', 'forEach', 'while', 'legacy:repeat', 'legacy:forEach', 'legacy:while', 'legacy:scope'].includes(node.type) ? ['condition', 'body'] : [];
       for (const port of branches) execution(outgoing(id, port), `${region}/${id}/${port}`, available);
       execution(outgoing(id, 'next'), region, available);
       visiting.delete(id);
     }
-    function data(id: string, stack: Set<string>, available: Set<string>, checked = new Set<string>()) {
+    function data(id: string, stack: Set<string>, available: Set<string>, checked = new Set<string>(), output = '', region = '') {
       if (stack.has(id)) { issue('数据线不能形成循环', graph.id, id); return; }
       if (checked.has(id)) return;
       const node = nodes.get(id); if (!node) return;
       reachable.add(id);
       try {
         const spec = nodeDefinition(node, graph, document);
-        if (spec.mode === 'action' || node.type === 'forEach') { if (!available.has(id)) issue('此结果在当前路径尚未产生，请使用变量或分支结果', graph.id, id); return; }
+        if (spec.outputRegions?.[output] && !spec.outputRegions[output].some(branch => (region + '/').includes('/' + id + '/' + branch + '/'))) issue('此输出仅在有值分支内可用', graph.id, id, output);
+        if (spec.mode === 'action' || spec.mode === 'control') { if (!available.has(id)) issue('此结果在当前路径尚未产生，请使用变量或分支结果', graph.id, id); return; }
       } catch { return; }
-      stack.add(id); for (const edge of graph.edges.filter(e => e.kind === 'data' && e.target === id)) data(edge.source, new Set(stack), available, checked);
+      stack.add(id); for (const edge of graph.edges.filter(e => e.kind === 'data' && e.target === id)) data(edge.source, new Set(stack), available, checked, edge.sourcePort, region);
       checked.add(id);
     }
     execution(entries[0]?.id, graph.id, new Set());
@@ -141,6 +124,7 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
       try {
         const spec = nodeDefinition(node, graph, document);
         if (inactive) continue;
+        if (node.type === 'properties') { const type = propertyInputType(node, graph, document); if (!['object', 'record'].includes(type.kind)) issue('获取属性需要对象或结构实例', graph.id, node.id, 'object'); }
         if (node.type === 'literal' && Object.hasOwn(node.values, 'value') && !validValue(node.values.value, spec.outputs[0].type, document)) issue('常量与声明类型不一致', graph.id, node.id, 'value');
         if ((graph.kind === 'passive' || graph.kind === 'function') && !spec.passive) issue('只读图不能执行此操作', graph.id, node.id);
         if (graph.kind !== 'passive' && node.type === 'action:passiveModifier') issue('常驻修正只能用于常驻图', graph.id, node.id);
@@ -173,6 +157,7 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
         if (!start || visited.has(start)) return false; visited.add(start);
         const node = nodes.get(start); if (!node) return false;
         if (node.type === 'return') return true;
+        if (node.type.startsWith('kit:') && kitBranches(node).length && kitBranches(node).every(port => returns(outgoing(start, port), new Set(visited)))) return true;
         if (node.type === 'if' && returns(outgoing(start, 'then'), new Set(visited)) && returns(outgoing(start, 'else'), new Set(visited))) return true;
         return returns(outgoing(start, 'next'), visited);
       };
@@ -184,7 +169,7 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
     if (stack.includes(graphId)) { issue('子图调用形成递归', graphId); return; }
     if (checkedCalls.has(graphId)) return;
     const graph = document.graphs.find(g => g.id === graphId);
-    for (const node of graph?.nodes ?? []) if (node.type === 'call' || node.type === 'collection' && node.config.functionId) calls(String(node.config.graphId ?? node.config.functionId), [...stack, graphId]);
+    for (const node of graph?.nodes ?? []) if (node.type === 'call' || (node.type === 'collection' || predicateKits.has(node.type)) && node.config.functionId) calls(String(node.config.graphId ?? node.config.functionId), [...stack, graphId]);
     checkedCalls.add(graphId);
   }
   document.graphs.forEach(g => calls(g.id, []));
@@ -204,6 +189,7 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
 
 export function validValue(value: Value, type: TypeDescriptor, document: EffectGraphDocument, depth = 0): boolean {
   if (depth > 16) return false;
+  if (value === null && !['optional', 'any'].includes(type.kind)) return false;
   if (type.kind === 'optional') return value === null || validValue(value, type.item, document, depth + 1);
   if (type.kind === 'list') return Array.isArray(value) && value.length <= 256 && value.every(v => validValue(v, type.item, document, depth + 1));
   if (type.kind === 'record') {

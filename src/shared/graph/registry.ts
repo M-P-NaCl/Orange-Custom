@@ -1,7 +1,9 @@
+import { enrichNodeDefinition } from './nodeHelp';
+import { convenienceNodes, variableKits, propertyKits, predicateKits } from './convenience';
 import { HOOK_LABELS, PANEL_LABELS, STAT_LABELS, EVENT_FIELD_LABELS } from '../labels';
 import { contexts, effectEventParameters, effectContextLabel } from '../effectContext';
 import type { EffectGraph, EffectGraphDocument, GraphNode, GraphPort, NodeDefinition, ObjectKind, TypeDescriptor } from './types';
-import { t, objectLabels } from './types';
+import { t, objectLabels, valueType, requiredType } from './types';
 import { displayValue } from '../effectValues';
 import type { Value } from '../types';
 
@@ -45,11 +47,12 @@ define('while', '条件循环', '流程', 'control', [port('condition', '继续�
 define('forEach', '逐项遍历', '流程', 'control', [port('list', '列表', t.list(t.any))], [port('body', '循环体', t.exec), next, port('item', '当前项', t.any), port('index', '索引', t.finite)], {}, true);
 define('literal', '常量', '数据', 'pure', [], [result()], { valueType: 'finite' });
 define('context', '上下文对象', '对象', 'pure', [], [result(unit)], { key: 'self' });
+define('properties', '获取属性', '对象', 'pure', [port('object', '类型实例', t.any)], [], {}, true, '连接对象或结构实例后显示其全部属性。连接可选实例时自动插入取值节点，为空时执行报错；输入类型变化会断开旧输出连线。');
 define('property', '读取对象属性', '对象', 'pure', [port('object', '对象', unit)], [result(t.number)], { object: 'unit', property: 'hp' });
 define('lookup', '按 ID 查找对象', '对象', 'pure', [port('id', 'ID', t.text, '')], [result(t.optional(unit))], { object: 'unit' });
 define('cast', '判断 / 转换对象类型', '对象', 'pure', [port('object', '对象', unit)], [result(t.optional(player))], { object: 'player' });
 define('exists', '存在', '数据', 'pure', [port('value', '可选值', t.any)], [result(t.boolean)]);
-define('unwrap', '使用可选值', '数据', 'pure', [port('value', '可选值', t.any)], [result()], {}, true, '值不存在时停止此效果；请先通过存在判断或使用缺省值。');
+define('unwrap', '取出可选值（为空时报错）', '数据', 'pure', [port('value', '可选值', t.any)], [result()], {}, true, '将可选值转换为必需值：有值时原样输出；为空时报告错误并回滚本次效果，不会自动跳过或提供默认值。希望空值走其他逻辑时，先使用「存在」和条件分支；需要备用值时使用「缺省值」。可选输出连接必填输入时会自动插入此节点。');
 define('coalesce', '缺省值', '数据', 'pure', [port('value', '可选值', t.any), port('fallback', '缺省值', t.any, 0)], [result()]);
 define('binary', '计算 / 比较', '数据', 'pure', [port('left', '左值', t.number, 0), port('right', '右值', t.number, 0)], [result(t.number)], { operator: '+' });
 define('not', '取反', '数据', 'pure', [port('value', '条件', t.boolean, false)], [result(t.boolean)]);
@@ -57,8 +60,8 @@ define('capture', '保存值', '变量', 'action', [port('value', '值', t.any, 
 define('random', '随机整数', '操作', 'action', [port('min', '下限', t.finite, 1), port('max', '上限', t.finite, 6)], [result(t.finite)]);
 define('rollDie', '投掷一枚骰子', '操作', 'action', [port('target', '掷骰单位', unit)], [result(t.finite)]);
 define('choose', '玩家选择', '操作', 'action', [port('options', '选项', t.list(t.any))], [result()], { label: '请选择' });
-define('variable', '读取变量', '变量', 'pure', [], [result()], { variableId: '' });
-define('setVariable', '写入变量', '变量', 'action', [port('value', '值', t.any, 0)], [], { variableId: '' }, true);
+define('variable', '读取变量', '变量', 'pure', [], [result()], { variableId: '' }, true, '读取所选变量的当前值。在右侧选择变量；尚无变量时，先在左侧「变量」面板新建。');
+define('setVariable', '写入变量', '变量', 'action', [port('value', '值', t.any, 0)], [], { variableId: '' }, true, '沿执行线将输入值写入所选变量。先在左侧「变量」面板创建变量，再在右侧选择；输入类型跟随变量类型。');
 define('record', '构造结构', '结构', 'pure', [], [result()], { recordId: '' });
 define('field', '读取结构字段', '结构', 'pure', [port('record', '结构', t.any)], [result()], { recordId: '', field: '' });
 define('updateField', '更新结构字段', '结构', 'pure', [port('record', '结构', t.any), port('value', '新值', t.any)], [result()], { recordId: '', field: '' });
@@ -88,6 +91,8 @@ const actions: [string, string, GraphPort[], Record<string, unknown>?][] = [
   ['log', '记录消息', [port('text', '文字', t.text, '')]],
 ];
 for (const [op, label, inputs, config] of actions) define(`action:${op}`, label, '游戏操作', 'action', inputs, [], config, op === 'passiveModifier', `${label}。按游戏规则结算，事件顺序与同名规则操作一致。`);
+nodes.push(...convenienceNodes);
+nodes.forEach(enrichNodeDefinition);
 export const nodeDefinitions = nodes;
 
 // Old expressions stay explicit, editable nodes. Their evaluation order is preserved by the migration compiler.
@@ -118,6 +123,7 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
   if (node.type === 'context' && node.config.key === 'event' && graph.kind !== 'event') throw new Error('本次事件仅在事件图中可用');
   if (node.type === 'action:change' && node.config.stat === 'wins') definition.inputs = definition.inputs.map(p => p.id === 'target' ? { ...p, type: player } : p);
 
+  if (node.type === 'properties') { const type = propertyInputType(node, graph, document); definition.outputs = propertyPorts(type, document); definition.label = `获取属性${type.kind === 'object' ? ` · ${objectLabels[type.object]}` : type.kind === 'record' ? ` · ${document.records.find(r => r.id === type.id)?.name ?? '结构'}` : ''}`; }
   if (node.type === 'entry') definition.outputs = [next, ...graph.inputs, ...(['event', 'passive'].includes(graph.kind) ? [port('self', '效果拥有者', unit), port('game', '对局', t.object('game'))] : []), ...(graph.kind === 'event' && graph.hook ? [port('event', '本次事件', t.object('event')), ...effectEventParameters(graph.hook).map(([key]) => port(key, effectContextLabel(key, graph.hook), objectProperties.event.find(p => p.id === key)?.type ?? t.any))] : [])];
   if (node.type === 'return') definition.inputs = [execIn, ...graph.outputs];
   if (node.type === 'literal') definition.outputs = [result(({ number: t.number, finite: t.finite, boolean: t.boolean, text: t.text } as Record<string, TypeDescriptor>)[String(node.config.valueType)] ?? t.any)];
@@ -144,7 +150,7 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
   }
   if (node.type === 'variable' || node.type === 'setVariable') {
     const variable = document.variables.find(v => v.id === node.config.variableId);
-    if (!variable) throw new Error('请选择变量');
+    if (!variable) throw new Error(node.config.variableId ? '所选变量已不存在，请重新选择变量' : '请选择变量');
     definition.label = `${node.type === 'variable' ? '读取' : '写入'} · ${variable.name}`;
     definition.passive = node.type === 'variable' || variable.scope === 'local';
     if (node.type === 'variable') definition.outputs = [result(variable.type)];
@@ -176,6 +182,73 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
     definition.inputs = [...(fn.kind === 'procedure' ? [execIn] : []), ...fn.inputs];
     definition.outputs = [...(fn.kind === 'procedure' ? [next] : []), ...fn.outputs]; definition.label = `调用 · ${fn.name}`;
   }
+  if (node.type.startsWith('kit:')) {
+    const config = { ...definition.config, ...node.config };
+    for (const [key, options] of Object.entries(definition.configOptions ?? {})) if (!options.some(([id]) => id === config[key])) throw new Error('节点选项无效');
+    for (const [key, value] of Object.entries(definition.config ?? {})) if (typeof value === 'boolean' && typeof config[key] !== 'boolean') throw new Error('开关配置必须为布尔值');
+    if (node.type === 'kit:compareUnits' && !objectProperties.unit.some(p => p.id === config.property && ['number','finite'].includes(p.type.kind))) throw new Error('请选择单位的数值属性');
+    if (variableKits.has(node.type)) {
+      const variable = document.variables.find(v => v.id === config.variableId);
+      if (!variable) throw new Error('请选择变量');
+      if (node.type === 'kit:firstTime' ? variable.type.kind !== 'boolean' : !['number', 'finite'].includes(variable.type.kind)) throw new Error('变量类型不适用于此节点');
+      definition.passive = variable.scope === 'local';
+    }
+    if (propertyKits.has(node.type)) {
+      const kind = String(config.object) as ObjectKind;
+      const property = objectProperties[kind]?.find(p => p.id === config.property);
+      if (!property) throw new Error('请选择有效属性');
+      if ((node.type === 'kit:sortProperty' || node.type === 'kit:filterProperty' && !['==', '!='].includes(String(config.operator))) && !['number','finite','text','enum'].includes(property.type.kind)) throw new Error('排序和大小比较需要数值或文本属性');
+      if (['kit:aggregateProperty', 'kit:extremeProperty'].includes(node.type) && !['number','finite'].includes(property.type.kind)) throw new Error('请选择数值属性');
+      definition.inputs = definition.inputs.map(p => p.id === 'list' ? { ...p, type: t.list(t.object(kind)) } : p.id === 'compare' ? { ...p, type: property.type, default: property.type.kind === 'boolean' ? false : property.type.kind === 'text' ? '' : property.type.kind === 'enum' ? property.type.values[0] : property.type.kind === 'optional' ? null : property.type.kind === 'list' ? [] : property.type.kind === 'object' ? undefined : 0 } : p);
+    }
+    if (predicateKits.has(node.type)) {
+      const fn = document.graphs.find(g => g.id === config.functionId);
+      if (!fn || fn.kind !== 'function' || fn.inputs.length !== 1 || fn.outputs.length !== 1 || fn.outputs[0].type.kind !== 'boolean') throw new Error('请选择一个输入、一个布尔输出的计算子图');
+      definition.inputs = definition.inputs.map(p => p.id === 'list' ? { ...p, type: t.list(fn.inputs[0].type) } : p);
+    }
+    if (['kit:whenPresent', 'kit:chooseOrOnly'].includes(node.type)) definition.outputRegions = { value: ['then'] };
+    if (['kit:rangeSwitch', 'kit:enumSwitch'].includes(node.type)) {
+      const values = config[node.type === 'kit:rangeSwitch' ? 'ranges' : 'cases'];
+      if (!Array.isArray(values) || values.length > 16 || values.some(v => node.type === 'kit:rangeSwitch' ? !v || !Number.isFinite(v.min) || !Number.isFinite(v.max) || v.min > v.max : typeof v !== 'string') || node.type === 'kit:enumSwitch' && new Set(values).size !== values.length) throw new Error('最多 16 个有效且不重复的分支');
+      definition.outputs = [...values.map((v, i) => port(`case${i}`, node.type === 'kit:rangeSwitch' ? String(v.label || `${v.min}–${v.max}`) : v, t.exec)), port('otherwise', '其他', t.exec), next];
+    }
+  }
   return definition;
 }
 export function graphTitle(graph: EffectGraph) { return graph.name || (graph.hook ? HOOK_LABELS[graph.hook] : graph.kind === 'passive' ? '常驻生效' : '子图'); }
+
+export function outputType(node: GraphNode, output: string, graph: EffectGraph, document: EffectGraphDocument, visited = new Set<string>()): TypeDescriptor {
+  if (visited.has(node.id)) return t.any;
+  visited.add(node.id);
+  const inputType = (key: string): TypeDescriptor => {
+    const edge = graph.edges.find(e => e.target === node.id && e.targetPort === key && e.kind === 'data');
+    const source = edge && graph.nodes.find(n => n.id === edge.source);
+    if (source && edge) return outputType(source, edge.sourcePort, graph, document, visited);
+    const value = Object.hasOwn(node.values, key) ? node.values[key] : nodeDefinition(node, graph, document).inputs.find(p => p.id === key)?.default;
+    return value !== undefined ? valueType(value) : t.any;
+  };
+  if (node.type === 'kit:whenPresent' && output === 'value') return requiredType(inputType('value'));
+  if (['kit:randomItem','kit:weightedChoice','kit:chooseOrOnly'].includes(node.type) && output === 'value') { const list = inputType('list'); const item = list.kind === 'list' ? list.item : t.any; return node.type === 'kit:chooseOrOnly' ? item : t.optional(item); }
+  if (['kit:filterProperty','kit:sortProperty','kit:extremeProperty','kit:exclude','kit:slice','kit:partition','kit:uniqueProperty'].includes(node.type) && ['value','items','matching','remaining'].includes(output)) return inputType('list');
+  if (node.type === 'properties') { const type = propertyInputType(node, graph, document, visited); return propertyPorts(type, document).find(p => p.id === output)?.type ?? t.any; }
+  if (['capture', 'reroute'].includes(node.type)) return inputType('value');
+  if (node.type === 'unwrap' || node.type === 'coalesce') { const type = inputType('value'); return type.kind === 'optional' ? type.item : type; }
+  if (node.type === 'list') return t.list(inputType('item0'));
+  if (node.type === 'forEach' && output === 'item' || node.type === 'choose' && output === 'value') { const type = inputType(node.type === 'choose' ? 'options' : 'list'); return type.kind === 'list' ? type.item : t.any; }
+  if (node.type === 'collection') {
+    const type = inputType('list'), item = type.kind === 'list' ? type.item : t.any;
+    if (['at', 'find'].includes(String(node.config.operation))) return t.optional(item);
+    if (['filter', 'sort', 'unique'].includes(String(node.config.operation))) return t.list(item);
+  }
+  return nodeDefinition(node, graph, document).outputs.find(p => p.id === output)?.type ?? t.any;
+}
+
+/** Infer from the connection, never from a cached author-selected type. */
+export function propertyInputType(node: GraphNode, graph: EffectGraph, document: EffectGraphDocument, visited = new Set<string>()): TypeDescriptor {
+  const edge = graph.edges.find(e => e.kind === 'data' && e.target === node.id && e.targetPort === 'object');
+  const source = edge && graph.nodes.find(n => n.id === edge.source);
+  try { return requiredType(source && edge ? outputType(source, edge.sourcePort, graph, document, new Set([...visited, node.id])) : Object.hasOwn(node.values, 'object') ? valueType(node.values.object) : t.any); } catch { return t.any; }
+}
+export function propertyPorts(type: TypeDescriptor, document: EffectGraphDocument): GraphPort[] {
+  return type.kind === 'object' ? objectProperties[type.object] ?? [] : type.kind === 'record' ? document.records.find(r => r.id === type.id)?.fields ?? [] : [];
+}

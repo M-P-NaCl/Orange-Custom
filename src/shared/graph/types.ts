@@ -33,6 +33,9 @@ export interface NodeDefinition {
   type: string; label: string; category: string; description: string;
   mode: 'pure' | 'action' | 'control' | 'entry'; passive: boolean;
   inputs: GraphPort[]; outputs: GraphPort[]; config?: Record<string, unknown>;
+  help?: { example: string; notes: string[] };
+  configOptions?: Record<string, [string, string][]>;
+  outputRegions?: Record<string, string[]>;
 }
 export const t = {
   any: { kind: 'any' } as TypeDescriptor, exec: { kind: 'exec' } as TypeDescriptor,
@@ -53,8 +56,9 @@ export function typeLabel(type: TypeDescriptor): string {
 export const objectLabels: Record<ObjectKind, string> = { unit: '单位', player: '玩家', npc: '野怪 / Boss', character: '角色定义', card: '卡片实例', cardDefinition: '卡片定义', panel: '格子', map: '地图', reserve: '储备实例', reserveDefinition: '储备定义', game: '对局', event: '事件', battle: '战斗' };
 export function assignable(from: TypeDescriptor, to: TypeDescriptor): boolean {
   if (to.kind === 'any') return from.kind !== 'exec';
+  if (from.kind === 'optional') return assignable(from.item, to);
   if (from.kind === 'any') return false;
-  if (to.kind === 'optional') return assignable(from.kind === 'optional' ? from.item : from, to.item);
+  if (to.kind === 'optional') return assignable(from, to.item);
   if (from.kind === 'finite' && to.kind === 'number') return true;
   if (from.kind === 'enum' && to.kind === 'text') return true;
   if (from.kind !== to.kind) return false;
@@ -81,3 +85,5 @@ export function createGraph(kind: EffectGraph['kind'], name: string, hook?: Hook
   const entry = createNode('entry', { x: 40, y: 100 });
   return { id: graphId('g'), name, kind, hook, nodes: [entry], edges: [], inputs: [], outputs: [] };
 }
+
+export function requiredType(type: TypeDescriptor): TypeDescriptor { return type.kind === 'optional' ? requiredType(type.item) : type; }

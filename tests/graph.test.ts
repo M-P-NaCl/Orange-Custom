@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createGraph, createNode, t, type EffectGraphDocument, type EffectGraph, type GraphNode } from '../src/shared/graph/types';
-import { nodeDefinitions } from '../src/shared/graph/registry';
+import { nodeDefinition, nodeDefinitions, propertyInputType } from '../src/shared/graph/registry';
 import { compileEffectGraph, requireCompiledGraph, validValue } from '../src/shared/graph/compiler';
 import { migrateLegacyEffects } from '../src/shared/graph/migration';
-import { cloneGraphDocument, extractSubgraph, importGraphTemplate } from '../src/shared/graph/editing';
+import { cloneGraphDocument, extractSubgraph, importGraphTemplate, reconcilePropertyConnections, connectGraphPorts } from '../src/shared/graph/editing';
 import { synchronizeCardLibrary } from '../src/shared/graph/library';
+import { nodePresentation } from '../src/workshop/nodePresentation';
 import { createGame } from '../src/engine/game';
 import { context, stat } from '../src/engine/helpers';
 import { executeEffect } from '../src/engine/effects';
@@ -31,6 +32,82 @@ function setup() {
 }
 
 describe('typed graph compiler and runtime', () => {
+  it('renders unconfigured variable nodes without relaxing compile validation', () => {
+    const s = setup(), read = s.node('variable'), write = s.node('setVariable');
+    expect(nodePresentation(read, s.graph, s.document)).toMatchObject({ issue: '请选择变量', spec: { label: '读取变量', outputs: [{ id: 'value' }] } });
+    expect(nodePresentation(write, s.graph, s.document).spec.inputs.map(p => p.id)).toEqual(['in', 'value']);
+    expect(nodePresentation(write, s.graph, s.document).spec.outputs.map(p => p.id)).toEqual(['next']);
+    s.edge(s.graph.nodes[0], 'next', write, 'in', 'exec');
+    expect(() => s.run()).toThrow(/请选择变量/);
+    s.document.variables.push({ id: 'counter', name: '计数', type: t.number, scope: 'local', default: 0 });
+    read.config.variableId = write.config.variableId = 'counter';
+    expect(nodePresentation(read, s.graph, s.document).issue).toBeUndefined();
+    expect(nodePresentation(read, s.graph, s.document).spec.label).toContain('计数');
+    expect(s.run().trace.error).toBeUndefined();
+    s.document.variables = [];
+    expect(nodePresentation(write, s.graph, s.document).issue).toContain('已不存在');
+    expect(nodePresentation(write, s.graph, s.document).spec.inputs).toHaveLength(2);
+  });
+  it('inserts an explicit optional-value node at required inputs and reports its null failure', () => {
+    const s = setup(); s.document.variables.push({ id: 'amount', name: '数值', type: t.optional(t.number), scope: 'local', default: 2 });
+    const read = s.node('variable', { variableId: 'amount' }), action = s.node('action:change', { stat: 'stars' }, { target: ref('player', 'u0') });
+    s.edge(s.graph.nodes[0], 'next', action, 'in', 'exec');
+    const inserted = connectGraphPorts(s.document, s.graph, read.id, 'value', action.id, 'amount');
+    expect(inserted).toHaveLength(1); expect(s.graph.nodes.find(n => n.id === inserted[0])?.type).toBe('unwrap');
+    expect(s.graph.edges.filter(e => e.source === inserted[0] || e.target === inserted[0])).toHaveLength(2);
+    expect(s.run().trace.error).toBeUndefined(); s.document.variables[0].default = null;
+    const failed = s.run(); expect(failed.trace.error).toMatch(/可选值为空/); expect(failed.trace.blockId).toBe(inserted[0]);
+    expect(failed.state.players[0].stars).toBe(s.state.players[0].stars);
+    const fallback = s.node('coalesce'), capture = s.node('capture');
+    expect(connectGraphPorts(s.document, s.graph, read.id, 'value', fallback.id, 'value')).toHaveLength(0);
+    expect(connectGraphPorts(s.document, s.graph, read.id, 'value', capture.id, 'value')).toHaveLength(0);
+    const plain = s.node('literal', { valueType: 'finite' }, { value: 1 });
+    expect(connectGraphPorts(s.document, s.graph, plain.id, 'value', action.id, 'amount')).toHaveLength(0);
+  });
+  it('allows optional values at required inputs and rolls back on null', () => {
+    const s = setup();
+    s.document.variables.push({ id: 'optionalAmount', name: '可选数值', type: t.optional(t.number), scope: 'local', default: 3 });
+    const read = s.node('variable', { variableId: 'optionalAmount' }), change = s.node('action:change', { stat: 'stars' }, { target: ref('player', 'u0') });
+    s.edge(s.graph.nodes[0], 'next', change, 'in', 'exec'); s.edge(read, 'value', change, 'amount');
+    expect(s.run().trace.error).toBeUndefined();
+    s.document.variables[0].default = null;
+    const result = s.run(); expect(result.trace.error).toMatch(/必填输入为空/); expect(result.state.players[0].stars).toEqual(s.state.players[0].stars);
+    expect(validValue(null, t.number, s.document)).toBe(false);
+    expect(validValue(null, t.optional(t.number), s.document)).toBe(true);
+    expect(nodeDefinitions.some(n => n.type === 'unwrap')).toBe(true);
+  });
+  it('exposes all inferred object properties and reads several outputs lazily', () => {
+    const s = setup(), properties = s.node('properties'), hp = s.node('capture'), stars = s.node('capture');
+    s.edge(s.graph.nodes[0], 'self', properties, 'object');
+    s.edge(s.graph.nodes[0], 'next', hp, 'in', 'exec'); s.edge(hp, 'next', stars, 'in', 'exec');
+    s.edge(properties, 'hp', hp, 'value'); s.edge(properties, 'stars', stars, 'value');
+    const ports = nodeDefinition(properties, s.graph, s.document).outputs;
+    expect(ports.map(p => p.id)).toEqual(expect.arrayContaining(['hp', 'stars', 'character', 'reserves']));
+    const result = s.run(); expect(result.trace.error).toBeUndefined();
+    expect(result.trace.steps.find(step => step.graph?.nodeId === hp.id && step.graph.outputs)?.graph?.outputs?.value).toBe(s.state.players[0].hp);
+    expect(result.trace.steps.find(step => step.graph?.nodeId === stars.id && step.graph.outputs)?.graph?.outputs?.value).toBe(s.state.players[0].stars);
+  });
+  it('clears outputs transitively after changing type but retains same-type rewires', () => {
+    const s = setup(), first = s.node('properties'), second = s.node('properties'), captured = s.node('capture');
+    s.edge(s.graph.nodes[0], 'self', first, 'object'); s.edge(first, 'character', second, 'object'); s.edge(second, 'hp', captured, 'value');
+    const original = structuredClone(s.document), same = s.node('context');
+    s.graph.edges[0].source = same.id; s.graph.edges[0].sourcePort = 'value'; reconcilePropertyConnections(original, s.document);
+    expect(s.graph.edges).toHaveLength(3);
+    const previous = structuredClone(s.document); same.config.key = 'game'; reconcilePropertyConnections(previous, s.document);
+    expect(s.graph.edges).toHaveLength(1); expect(propertyInputType(first, s.graph, s.document)).toEqual(t.object('game'));
+    expect(nodeDefinition(second, s.graph, s.document).outputs).toEqual([]);
+  });
+  it('supports custom structures and optional object inputs', () => {
+    const s = setup(); s.document.records.push({ id: 'stats', name: '统计', fields: [{ id: 'count', label: '次数', type: t.finite, default: 5 }] });
+    const record = s.node('record', { recordId: 'stats' }), properties = s.node('properties'), captured = s.node('capture');
+    s.edge(record, 'value', properties, 'object'); s.edge(properties, 'count', captured, 'value'); s.edge(s.graph.nodes[0], 'next', captured, 'in', 'exec');
+    expect(s.run().trace.error).toBeUndefined();
+    record.type = 'cast'; record.config = { object: 'player' }; record.values.object = { $ref: 'unit', id: 'u0' };
+    const edge = s.graph.edges.find(e => e.source === properties.id)!; edge.sourcePort = 'hp';
+    expect(s.run().trace.error).toBeUndefined();
+    record.values.object = { $ref: 'unit', id: s.state.npcs[0].id };
+    expect(s.run().trace.error).toMatch(/必填输入为空/);
+  });
   it('shares one executed die result across consumers and preserves choice replay', () => {
     const { node, graph, edge, run, document, state } = setup();
     const owner = node('context'), roll = node('rollDie'), first = node('setVariable', { variableId: 'first' }), second = node('setVariable', { variableId: 'second' });
@@ -188,5 +265,59 @@ describe('legacy migration', () => {
     const s = setup(); s.definition.effectGraph = s.document; s.definition.scripts = [{ event: 'onPlay', body: [{ op: 'log', text: 'forged' }] }];
     const pack = validatePack({ format: 'orange-forge', version: 2, name: 'test', definitions: [s.definition] });
     expect(JSON.stringify(pack.definitions[0].scripts)).not.toContain('forged');
+  });
+});
+
+
+describe('convenience graph integration', () => {
+  it('shares random outputs, repeats only on execution and replays waiting choices', () => {
+    const s = setup();
+    s.document.variables.push({ id: 'sum', name: 'sum', type: t.number, scope: 'memory', default: 0 });
+    const repeat = s.node('repeat', {}, { count: 2 }), random = s.node('kit:randomItem', {}, { list: [1, 2, 3] });
+    const increment = s.node('kit:increment', { variableId: 'sum' }), second = s.node('kit:increment', { variableId: 'sum' });
+    s.edge(s.graph.nodes[0], 'next', repeat, 'in', 'exec'); s.edge(repeat, 'body', random, 'in', 'exec');
+    s.edge(random, 'next', increment, 'in', 'exec'); s.edge(increment, 'next', second, 'in', 'exec');
+    s.edge(random, 'value', increment, 'amount'); s.edge(random, 'value', second, 'amount');
+    const baseline = s.run(); expect(baseline.trace.error).toBeUndefined();
+    const choice = s.node('kit:chooseOrOnly', {}, { list: [10, 20] }); s.edge(repeat, 'next', choice, 'in', 'exec');
+    const waiting = s.run(); expect(waiting.trace.waiting).toBe(true); expect(waiting.state.rng).toBe(s.state.rng); expect(waiting.state.memory).toEqual(s.state.memory);
+    const resumed = s.run([waiting.state.pending!.options[0].value]); expect(resumed.trace.error).toBeUndefined(); expect(resumed.state.rng).toBe(baseline.state.rng); expect(resumed.state.memory).toEqual(baseline.state.memory);
+    const other = setup();
+    const randomOnce = other.node('random', {}, { min: 0, max: 2 }), randomTwice = other.node('random', {}, { min: 0, max: 2 });
+    other.edge(other.graph.nodes[0], 'next', randomOnce, 'in', 'exec'); other.edge(randomOnce, 'next', randomTwice, 'in', 'exec');
+    expect(baseline.state.rng).toBe(other.run().state.rng);
+  });
+  it('restricts guarded payloads to their successful branch, including indirect consumers', () => {
+    const s = setup(), guard = s.node('kit:whenPresent', {}, { value: ref('player', 'u0') }), damage = s.node('action:damage', {}, { amount: 1 });
+    s.edge(s.graph.nodes[0], 'next', guard, 'in', 'exec'); s.edge(guard, 'then', damage, 'in', 'exec');
+    s.edge(guard, 'value', damage, 'target'); expect(s.run().trace.error).toBeUndefined();
+    s.graph.edges.find(e => e.kind === 'exec' && e.source === guard.id)!.sourcePort = 'next';
+    expect(() => s.run()).toThrow(/有值分支/);
+    const reroute = s.node('reroute'); s.graph.edges.find(e => e.kind === 'data' && e.source === guard.id)!.target = reroute.id;
+    s.graph.edges.find(e => e.kind === 'data' && e.source === guard.id)!.targetPort = 'value'; s.edge(reroute, 'value', damage, 'target');
+    expect(() => s.run()).toThrow(/有值分支/);
+  });
+  it('executes multiway branches and completion in sequence with bounded loops', () => {
+    const s = setup(), branch = s.node('kit:rangeSwitch', {}, { value: 4 });
+    const reward = s.node('action:change', { stat: 'stars' }, { target: ref('player', 'u0'), amount: 3 });
+    const after = s.node('action:change', { stat: 'stars' }, { target: ref('player', 'u0'), amount: 2 });
+    s.edge(s.graph.nodes[0], 'next', branch, 'in', 'exec'); s.edge(branch, 'case1', reward, 'in', 'exec'); s.edge(branch, 'next', after, 'in', 'exec');
+    const result = s.run(); expect(result.trace.error).toBeUndefined(); expect(result.state.players[0].stars).toBe(Number(s.state.players[0].stars) + 5);
+    branch.config.ranges = 'invalid'; expect(() => s.run()).toThrow(/分支/);
+    branch.config.ranges = []; s.graph.edges = s.graph.edges.filter(e => e.source !== branch.id || e.sourcePort === 'next'); expect(s.run().trace.error).toBeUndefined();
+    const repeat = s.node('repeat', {}, { count: 10001 }), counter = s.node('kit:increment', { variableId: 'n' });
+    s.document.variables.push({ id: 'n', name: 'n', type: t.number, scope: 'local', default: 0 });
+    s.edge(after, 'next', repeat, 'in', 'exec'); s.edge(repeat, 'body', counter, 'in', 'exec');
+    expect(s.run().trace.error).toMatch(/预算|步|10000|10,000/);
+  });
+  it('calls typed predicates and detects recursive predicate graphs', () => {
+    const s = setup(), fn = createGraph('function', '大于一'); fn.inputs = [{ id: 'item', label: '项目', type: t.number }]; fn.outputs = [{ id: 'yes', label: '满足', type: t.boolean }]; s.document.graphs.push(fn);
+    const test = createNode('binary'); test.config.operator = '>'; test.values.right = 1;
+    const ret = createNode('return'); fn.nodes.push(test, ret);
+    s.edge(fn.nodes[0], 'next', ret, 'in', 'exec', fn); s.edge(fn.nodes[0], 'item', test, 'left', 'data', fn); s.edge(test, 'value', ret, 'yes', 'data', fn);
+    const partition = s.node('kit:partition', { functionId: fn.id }, { list: [1, 2, 3] }), capture = s.node('capture');
+    s.edge(s.graph.nodes[0], 'next', capture, 'in', 'exec'); s.edge(partition, 'matching', capture, 'value'); expect(s.run().trace.error).toBeUndefined();
+    const recursion = createNode('kit:quantify'); recursion.config.functionId = fn.id; recursion.values.list = [1]; fn.nodes.push(recursion);
+    expect(() => s.run()).toThrow(/递归/);
   });
 });

@@ -10,6 +10,97 @@ async function connect(page: Page, from: string, output: string, to: string, inp
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 }); await page.mouse.up();
 }
 
+test('node configuration dropdowns share inspector updates, undo and dynamic ports', async ({ page, request }) => {
+  const graph = createGraph('passive', '常驻效果');
+  const modifier = createNode('action:passiveModifier', { x: 400, y: 60 }); modifier.config.stat = 'atk';
+  const literal = createNode('literal', { x: 400, y: 330 }); literal.config.valueType = 'finite'; literal.values.value = 5;
+  const collection = createNode('collection', { x: 760, y: 60 }); collection.config = { operation: 'length', functionId: '' };
+  const variable = createNode('variable', { x: 760, y: 370 }); variable.config.variableId = '';
+  graph.nodes.push(modifier, literal, collection, variable);
+  graph.edges.push({ id: 'start-modifier', source: graph.nodes[0].id, sourcePort: 'next', target: modifier.id, targetPort: 'in', kind: 'exec' }, { id: 'modifier-unit', source: graph.nodes[0].id, sourcePort: 'self', target: modifier.id, targetPort: 'target', kind: 'data' });
+  const reserve = { id: 'inline-config-test', kind: 'reserve', name: '节点内配置', description: '', author: '', revision: 1, unit: 'turn', stacking: 'stack', scripts: [], effectGraph: { version: 2, graphs: [graph], records: [], variables: [] } };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: reserve.name, definitions: [reserve] } }); expect(save.ok(), await save.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: reserve.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  const modNode = page.locator(`.react-flow__node[data-id="${modifier.id}"]`), literalNode = page.locator(`.react-flow__node[data-id="${literal.id}"]`), queryNode = page.locator(`.react-flow__node[data-id="${collection.id}"]`), variableNode = page.locator(`.react-flow__node[data-id="${variable.id}"]`), inspector = page.locator('.graph-inspector');
+  await expect(modNode.getByLabel('属性', { exact: true }).locator('option')).toHaveCount(6);
+  await modNode.getByLabel('属性', { exact: true }).selectOption('def');
+  await modNode.locator('header').click(); await expect(inspector.getByLabel('属性', { exact: true })).toHaveValue('def');
+  await inspector.getByLabel('属性', { exact: true }).selectOption('eva'); await expect(modNode.getByLabel('属性', { exact: true })).toHaveValue('eva');
+  await page.getByRole('button', { name: '撤销', exact: true }).click(); await expect(modNode.getByLabel('属性', { exact: true })).toHaveValue('def');
+  await page.getByRole('button', { name: '重做', exact: true }).click(); await expect(modNode.getByLabel('属性', { exact: true })).toHaveValue('eva');
+  await literalNode.getByLabel('常量类型', { exact: true }).selectOption('boolean'); await expect(literalNode.getByLabel('布尔值', { exact: true })).not.toBeChecked();
+  await queryNode.getByLabel('查询方式', { exact: true }).selectOption('contains'); await expect(queryNode.locator('.target[data-handleid="value"]')).toHaveCount(1);
+  await expect(variableNode.getByLabel('变量', { exact: true })).toHaveValue(''); await expect(variableNode.getByLabel('变量', { exact: true })).toContainText('暂无可选项');
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  const library = await (await request.get('/api/library')).json();
+  expect(library.definitions.find((d: { id: string }) => d.id === reserve.id).effectGraph.graphs[0].nodes.find((n: { id: string }) => n.id === modifier.id).config.stat).toBe('eva');
+});
+
+test('inline content selectors and infinity controls persist, and deletion does not strand the inspector', async ({ page, request }) => {
+  const graph = createGraph('event', '内联输入', 'onPlay');
+  const record = createNode('record', { x: 380, y: 50 }); record.config.recordId = 'refs';
+  const damage = createNode('action:damage', { x: 740, y: 50 }); damage.values.amount = 7;
+  const random = createNode('random', { x: 740, y: 350 }); random.values.min = 1; random.values.max = 6;
+  graph.nodes.push(record, damage, random);
+  const card = { id: 'inline-inputs-test', kind: 'card', name: '内联作品与无穷', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, hyper: false, maxCopies: 1, scripts: [], effectGraph: { version: 2, graphs: [graph], variables: [], records: [{ id: 'refs', name: '作品引用', fields: ['cardDefinition', 'character', 'reserveDefinition', 'map'].map(object => ({ id: object, label: object, type: { kind: 'optional', item: { kind: 'object', object } }, default: null })) }] } };
+  const reserve = { id: 'inline-picker-reserve', kind: 'reserve', name: '下拉储备', description: '', author: '', revision: 1, stacking: 'stack', unit: 'turn', scripts: [] };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card, reserve] } }); expect(save.ok(), await save.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: card.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  const recordNode = page.locator(`.react-flow__node[data-id="${record.id}"]`), damageNode = page.locator(`.react-flow__node[data-id="${damage.id}"]`), randomNode = page.locator(`.react-flow__node[data-id="${random.id}"]`), inspector = page.locator('.graph-inspector');
+  for (const object of ['cardDefinition', 'character', 'reserveDefinition', 'map']) await recordNode.getByLabel(object, { exact: true }).selectOption({ index: 1 });
+  const chosenCard = await recordNode.getByLabel('cardDefinition', { exact: true }).inputValue();
+  await recordNode.locator('header').click(); await expect(inspector.getByLabel('cardDefinition', { exact: true })).toHaveValue(chosenCard);
+  await inspector.getByLabel('cardDefinition', { exact: true }).selectOption(''); await expect(recordNode.getByLabel('cardDefinition', { exact: true })).toHaveValue('');
+  await recordNode.getByLabel('cardDefinition', { exact: true }).selectOption(chosenCard);
+  await damageNode.getByLabel('正无穷', { exact: true }).check(); await expect(damageNode.getByLabel('输入值', { exact: true })).toBeDisabled();
+  await damageNode.getByLabel('负无穷', { exact: true }).check(); await expect(damageNode.getByLabel('正无穷', { exact: true })).not.toBeChecked();
+  await damageNode.getByLabel('负无穷', { exact: true }).uncheck(); await expect(damageNode.getByLabel('输入值', { exact: true })).toHaveValue('7');
+  await damageNode.getByLabel('输入值', { exact: true }).fill('-12');
+  await damageNode.locator('header').click(); await expect(inspector.getByLabel('输入值', { exact: true })).toHaveValue('-12');
+  await inspector.getByLabel('负无穷', { exact: true }).check(); await expect(damageNode.getByLabel('负无穷', { exact: true })).toBeChecked();
+  await expect(randomNode.getByLabel('正无穷', { exact: true })).toHaveCount(0);
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  const library = await (await request.get('/api/library')).json(), saved = library.definitions.find((d: { id: string }) => d.id === card.id).effectGraph.graphs[0];
+  expect(saved.nodes.find((n: { id: string }) => n.id === damage.id).values.amount).toEqual({ infinity: -1 });
+  expect(saved.nodes.find((n: { id: string }) => n.id === record.id).values.cardDefinition).toEqual({ $ref: 'cardDefinition', id: chosenCard });
+  await randomNode.locator('header').click(); await page.keyboard.press('Backspace'); await expect(randomNode).toHaveCount(0);
+  await damageNode.locator('header').click(); await expect(inspector.getByLabel('节点说明')).toContainText('伤害');
+  await recordNode.locator('header').click(); await expect(inspector.getByLabel('节点说明')).toContainText('构造');
+  await page.keyboard.press('Delete'); await expect(recordNode).toHaveCount(0);
+  await damageNode.locator('header').click(); await expect(inspector.getByLabel('负无穷', { exact: true })).toBeChecked();
+  await page.getByRole('button', { name: '撤销', exact: true }).click(); await expect(recordNode).toHaveCount(1);
+  await recordNode.locator('header').click(); await expect(inspector.getByLabel('cardDefinition', { exact: true })).toHaveValue(chosenCard);
+  await page.screenshot({ path: '.cache/screenshots/inline-inputs.png', fullPage: true });
+});
+
+test('folders organize existing and convenience nodes, search opens matches and the inspector explains both', async ({ page }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  const library = page.locator('.graph-navigation .node-library'), inspector = page.locator('.graph-inspector');
+  await expect(library.locator('.node-library-item')).toHaveCount(0);
+  await library.getByRole('button', { name: /▸ 储备/ }).click();
+  await library.getByRole('button', { name: /▸ 查询与统计/ }).click();
+  await library.getByRole('button', { name: '获取储备总层数', exact: true }).click();
+  await expect(inspector.getByLabel('节点说明')).toContainText('交叉型实例合并统计');
+  await expect(inspector.getByLabel('节点说明')).toContainText('计算中毒总层数作为伤害');
+  await inspector.getByText('端口与默认值', { exact: true }).click(); await expect(inspector.getByLabel('节点说明')).toContainText('储备定义');
+  const search = page.getByLabel('搜索节点和属性'); await search.fill('保存值');
+  await library.getByRole('button', { name: '保存值', exact: true }).click();
+  await expect(inspector.getByLabel('节点说明')).toContainText('读取并复制输入');
+  await search.fill('数值多路分支'); await library.getByRole('button', { name: '数值多路分支', exact: true }).click();
+  await inspector.getByRole('button', { name: '＋ 分支', exact: true }).click();
+  await expect(inspector.getByLabel('区间 3 名称', { exact: true })).toBeVisible();
+  await inspector.getByLabel('区间 3 名称', { exact: true }).fill('大奖');
+  await expect(page.locator('.effect-node').filter({ has: page.locator('header', { hasText: '数值多路分支' }) })).toContainText('大奖');
+  await search.fill(''); await expect(library.getByRole('button', { name: '获取储备总层数', exact: true })).toBeVisible();
+  await expect(library.getByRole('button', { name: '保存值', exact: true })).toHaveCount(0);
+  await page.screenshot({ path: '.cache/screenshots/node-folders-help.png', fullPage: true });
+  expect(errors).toEqual([]);
+});
+
 test('connects execution and object ports, undoes changes, saves and reloads the graph', async ({ page, request }) => {
   const graph = createGraph('event', '使用此卡时', 'onPlay'), action = createNode('action:damage', { x: 540, y: 100 }); action.values.amount = 1; graph.nodes.push(action);
   const document: EffectGraphDocument = { version: 2, graphs: [graph], variables: [], records: [] };
@@ -27,9 +118,90 @@ test('connects execution and object ports, undoes changes, saves and reloads the
   await expect(page.locator('.react-flow__edge')).toHaveCount(2);
   await page.getByRole('button', { name: '撤销', exact: true }).click(); await expect(page.locator('.react-flow__edge')).toHaveCount(1);
   await page.getByRole('button', { name: '重做', exact: true }).click(); await expect(page.locator('.react-flow__edge')).toHaveCount(2);
+  const actionElement = page.locator(`.react-flow__node[data-id="${action.id}"]`);
+  const header = (await actionElement.locator('header').boundingBox())!;
+  const beforeDrag = await actionElement.boundingBox();
+  const viewport = await page.locator('.react-flow__viewport').getAttribute('style');
+  await page.evaluate(() => {
+    const root = window.document.querySelector('.react-flow__viewport')!;
+    (window as unknown as { removedGraphNodes: number }).removedGraphNodes = 0;
+    new MutationObserver(records => { for (const record of records) for (const removed of record.removedNodes) if (removed instanceof Element && (removed.matches('.react-flow__node') || removed.querySelector('.react-flow__node'))) (window as unknown as { removedGraphNodes: number }).removedGraphNodes++; }).observe(root, { childList: true, subtree: true });
+  });
+  await page.mouse.move(header.x + header.width / 2, header.y + header.height / 2); await page.mouse.down();
+  for (let i = 1; i <= 12; i++) {
+    await page.mouse.move(header.x + header.width / 2 - i * 3, header.y + header.height / 2 + i * 3);
+    await expect(actionElement).toBeVisible();
+    expect(await page.locator('.react-flow__viewport').getAttribute('style')).toBe(viewport);
+  }
+  const lastDragX = (await actionElement.boundingBox())!.x;
+  await page.mouse.up();
+  expect(await page.evaluate(() => (window as unknown as { removedGraphNodes: number }).removedGraphNodes)).toBe(0);
+  expect(beforeDrag!.x - lastDragX).toBeGreaterThan(30);
+  expect((await actionElement.boundingBox())!.x).toBeCloseTo(lastDragX, 1);
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  expect((await actionElement.boundingBox())!.x).toBeCloseTo(beforeDrag!.x, 0);
+  await page.getByRole('button', { name: '重做', exact: true }).click();
   await page.getByRole('button', { name: '保存作品', exact: true }).click(); await expect(page.getByRole('status')).toContainText('作品已保存');
   await page.getByRole('button', { name: '调试节点', exact: true }).click(); await expect(page.getByText('效果执行完成', { exact: true })).toBeVisible();
   const library = await (await request.get('/api/library')).json(); expect(library.definitions.find((d: {id: string}) => d.id === card.id).effectGraph.graphs[0].edges).toHaveLength(2);
+});
+
+test('a single property node refreshes all ports and clears old outputs on type changes', async ({ page, request }) => {
+  const graph = createGraph('event', '属性验收', 'onPlay');
+  const properties = createNode('properties', { x: 390, y: 80 }), consumer = createNode('capture', { x: 740, y: 80 });
+  graph.nodes.push(properties, consumer);
+  graph.edges.push({ id: 'exec-properties-test', source: graph.nodes[0].id, sourcePort: 'next', target: consumer.id, targetPort: 'in', kind: 'exec' });
+  const card = { id: 'property-ports', kind: 'card', name: '自动属性端口', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, hyper: false, maxCopies: 1, scripts: [], effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } }); expect(save.ok(), await save.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: card.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  const propertyNode = page.locator(`.react-flow__node[data-id="${properties.id}"]`);
+  await expect(propertyNode.locator('.source')).toHaveCount(0);
+  await page.getByLabel('搜索节点和属性').fill('取出可选值');
+  await expect(page.getByRole('button', { name: '取出可选值（为空时报错）', exact: true })).toBeVisible();
+  await connect(page, graph.nodes[0].id, 'eventActor', properties.id, 'object');
+  const adapter = page.locator('.effect-node').filter({ hasText: '取出可选值（为空时报错）' });
+  await expect(adapter).toHaveCount(1);
+  await adapter.locator('header').click();
+  await expect(page.locator('.graph-inspector')).toContainText('不会自动跳过或提供默认值');
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  await expect(adapter).toHaveCount(0); await expect(propertyNode.locator('.source')).toHaveCount(0);
+  await page.getByRole('button', { name: '重做', exact: true }).click();
+  await expect(adapter).toHaveCount(1);
+  await expect(propertyNode).toContainText('获取属性 · 单位'); await expect(propertyNode.locator('.source[data-handleid="hp"]')).toHaveCount(1);
+  await connect(page, properties.id, 'hp', consumer.id, 'value'); await expect(page.locator('.react-flow__edge')).toHaveCount(4);
+  await connect(page, graph.nodes[0].id, 'game', properties.id, 'object');
+  await expect(propertyNode).toContainText('获取属性 · 对局'); await expect(propertyNode.locator('.source[data-handleid="hp"]')).toHaveCount(0);
+  await expect(propertyNode.locator('.source[data-handleid="players"]')).toHaveCount(1); await expect(page.locator('.react-flow__edge')).toHaveCount(3);
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  await expect(propertyNode).toContainText('获取属性 · 单位'); await expect(page.locator('.react-flow__edge')).toHaveCount(4);
+  await page.getByRole('button', { name: '保存作品', exact: true }).click(); await expect(page.getByRole('status')).toContainText('作品已保存');
+});
+
+test('variable nodes retain their ports before configuration and after deletion', async ({ page, request }) => {
+  const graph = createGraph('event', '变量测试', 'onPlay');
+  const card = { id: 'variable-node-ui', kind: 'card', name: '变量节点显示', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, hyper: false, maxCopies: 1, scripts: [], effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } }); expect(save.ok(), await save.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: card.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  await page.getByLabel('搜索节点和属性').fill('变量');
+  await page.getByRole('button', { name: '读取变量', exact: true }).click();
+  const read = page.locator('.effect-node').filter({ has: page.locator('header', { hasText: '读取变量' }) });
+  await expect(read).toContainText('请选择变量'); await expect(read.locator('.source[data-handleid="value"]')).toHaveCount(1);
+  await expect(page.locator('.graph-inspector')).toContainText('尚无变量');
+  await expect(page.locator('.graph-inspector').getByLabel('变量', { exact: true })).toHaveJSProperty('tagName', 'SELECT');
+  await page.getByRole('button', { name: '写入变量', exact: true }).click();
+  const write = page.locator('.effect-node').filter({ has: page.locator('header', { hasText: /写入变量|写入 ·/ }) });
+  await expect(write.locator('.target')).toHaveCount(2); await expect(write.locator('.source')).toHaveCount(1);
+  await page.getByRole('button', { name: '自动布局', exact: true }).click(); await expect(page.getByRole('button', { name: '自动布局', exact: true })).toBeEnabled();
+  await page.locator('.graph-nav-tabs').getByRole('button', { name: '变量', exact: true }).click();
+  await page.getByRole('button', { name: '＋ 新建变量', exact: true }).click();
+  await page.locator('.graph-inspector').getByLabel('变量', { exact: true }).selectOption({ label: '新变量' });
+  await expect(write).toContainText('写入 · 新变量'); await expect(write).not.toContainText('请选择变量');
+  await page.getByLabel('变量名称').fill('计数'); await expect(write).toContainText('写入 · 计数');
+  await page.locator('.schema-field').getByRole('button', { name: '删除', exact: true }).click();
+  await expect(write).toContainText('所选变量已不存在'); await expect(write.locator('.target')).toHaveCount(2);
+  await page.getByRole('button', { name: '撤销', exact: true }).click(); await expect(write).toContainText('写入 · 计数');
 });
 
 test('large graphs remain navigable and are read-only on phones', async ({ page, request }) => {

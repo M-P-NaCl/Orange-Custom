@@ -1,5 +1,54 @@
-import { createGraph, createNode, graphId, type EffectGraphDocument, type EffectGraph, type GraphNode } from './types';
+import { assignable, requiredType, createGraph, createNode, graphId, type EffectGraphDocument, type EffectGraph, type GraphNode } from './types';
 import { outputType } from './compiler';
+import { nodeDefinition, propertyInputType, propertyPorts } from './registry';
+
+/** One edit/undo transaction for a connection, including explicit optional-value adapters. */
+export function connectGraphPorts(document: EffectGraphDocument, graph: EffectGraph, sourceId: string, sourcePort: string, targetId: string, targetPort: string, replacedEdgeId?: string): string[] {
+  const source = graph.nodes.find(n => n.id === sourceId), target = graph.nodes.find(n => n.id === targetId);
+  if (!source || !target) throw new Error('连接节点不存在');
+  const from = nodeDefinition(source, graph, document).outputs.find(p => p.id === sourcePort);
+  const to = nodeDefinition(target, graph, document).inputs.find(p => p.id === targetPort);
+  if (!from || !to || (from.type.kind === 'exec') !== (to.type.kind === 'exec')) throw new Error('执行与数据端口不能混接');
+  const kind = from.type.kind === 'exec' ? 'exec' : 'data';
+  let type = outputType(source, sourcePort, graph, document);
+  if (target.type === 'properties' && !['object', 'record'].includes(requiredType(type).kind)) throw new Error('请连接对象或结构实例');
+  if (kind === 'data' && !source.type.startsWith('legacy:') && !target.type.startsWith('legacy:') && !assignable(type, to.type)) throw new Error('端口类型不兼容');
+  graph.edges = graph.edges.filter(e => e.id !== replacedEdgeId && (kind === 'data' ? e.target !== targetId || e.targetPort !== targetPort : e.source !== sourceId || e.sourcePort !== sourcePort));
+  const inserted: string[] = [];
+  let previous = sourceId, previousPort = sourcePort;
+  if (kind === 'data' && (target.type === 'properties' || !['optional', 'any'].includes(to.type.kind))) {
+    while (type.kind === 'optional') {
+      const adapter = createNode('unwrap', { x: (source.position.x + target.position.x) / 2, y: Math.max(source.position.y, target.position.y) + 150 + inserted.length * 160 });
+      graph.nodes.push(adapter); inserted.push(adapter.id);
+      graph.edges.push({ id: graphId('e'), source: previous, sourcePort: previousPort, target: adapter.id, targetPort: 'value', kind: 'data' });
+      previous = adapter.id; previousPort = 'value'; type = type.item;
+    }
+  }
+  graph.edges.push({ id: graphId('e'), source: previous, sourcePort: previousPort, target: targetId, targetPort, kind });
+  return inserted;
+}
+
+/** Keep same-type rewires intact; invalidate all old results when the source type changes. */
+export function reconcilePropertyConnections(previous: EffectGraphDocument, next: EffectGraphDocument): void {
+  for (const graph of next.graphs) {
+    const old = previous.graphs.find(g => g.id === graph.id);
+    if (!old) continue;
+    let removed: boolean;
+    do {
+      removed = false;
+      for (const node of graph.nodes.filter(n => n.type === 'properties')) {
+        const before = old.nodes.find(n => n.id === node.id);
+        if (!before) continue;
+        const type = propertyInputType(node, graph, next);
+        const changed = JSON.stringify(propertyInputType(before, old, previous)) !== JSON.stringify(type);
+        const ports = propertyPorts(type, next);
+        const count = graph.edges.length;
+        graph.edges = graph.edges.filter(e => e.source !== node.id || !changed && ports.some(p => p.id === e.sourcePort));
+        removed ||= graph.edges.length !== count;
+      }
+    } while (removed);
+  }
+}
 
 export function cloneGraphDocument(document: EffectGraphDocument): EffectGraphDocument {
   const ids = new Map<string, string>();
