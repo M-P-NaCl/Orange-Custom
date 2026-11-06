@@ -100,7 +100,7 @@ const base = { id, name, passive, passiveTarget, passiveEffect, description: z.s
 export const hasValidEffectScripts = (scripts: unknown) => base.scripts.safeParse(scripts).success;
 const reserveSchema = z.object({ ...base, kind: z.literal('reserve'), stacking: z.enum(['cross', 'stack']), unit: durationUnit });
 const cardSchema = z.object({ ...base, kind: z.literal('card'), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), inlineReserves: z.array(reserveSchema).max(16).optional() });
-const definitionSchema = z.discriminatedUnion('kind', [
+export const definitionSchema = z.discriminatedUnion('kind', [
   reserveSchema,
   cardSchema,
   z.object({ ...base, kind: z.literal('character'), role: z.enum(['player', 'wild', 'boss']), hp: number.min(1), atk: combatAttribute, def: combatAttribute, eva: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0) }),

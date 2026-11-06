@@ -1,5 +1,6 @@
+import { AiSettings } from './components/AiSettings';
 import { useCallback, useEffect, useState } from 'react';
-import { BookOpen, Gamepad2, Hammer, Home, X } from 'lucide-react';
+import { BookOpen, Gamepad2, Hammer, Home, Settings, X } from 'lucide-react';
 import type { ContentPack, Definition } from './shared/types';
 import { APP_VERSION, BUILD_ID, PROTOCOL_VERSION, RULE_VERSION } from './shared/types';
 import { definitions, samplePack, toCatalog } from './shared/sample';
@@ -9,7 +10,7 @@ import { CREATE_AFTER_RELOAD, useRoom, type LocalConfig } from './client/useRoom
 import { Play } from './components/Play';
 import { Workshop } from './workshop/Workshop';
 
-type Page = 'home' | 'play' | 'workshop' | 'help';
+type Page = 'home' | 'play' | 'workshop' | 'help' | 'settings';
 export function App() {
   const [page, setPage] = useState<Page>(() => sessionStorage.getItem(CREATE_AFTER_RELOAD) ? 'play' : 'home'); const [library, setLibrary] = useState<ContentPack>(samplePack());
   const [config, setConfig] = useState<LocalConfig>(); const [toast, setToast] = useState(''); const [editing, setEditing] = useState<Definition>();
@@ -44,7 +45,7 @@ export function App() {
     <aside className="sidebar">
       <button className="brand" onClick={() => setPage('home')} aria-label="Orange Custom 首页">Orange Custom</button>
       <nav>{([
-        ['home', Home, '概览'], ['play', Gamepad2, '开始游戏'], ['workshop', Hammer, '内容工坊'], ['help', BookOpen, '规则与指南'],
+        ['home', Home, '概览'], ['play', Gamepad2, '开始游戏'], ['workshop', Hammer, '内容工坊'], ['help', BookOpen, '规则与指南'], ['settings', Settings, '设置'],
       ] as const).map(([id, Icon, label]) => <button key={id} aria-label={label} title={label} className={`nav-item ${page === id ? 'active' : ''}`} onClick={() => { setPage(id); if (id === 'workshop') setEditing(undefined); }}><Icon size={19} /><span>{label}</span>{id === 'play' && room.room && <span className="live-dot" />}</button>)}</nav>
       <div className="sidebar-footer">v{APP_VERSION}</div>
     </aside>
@@ -58,6 +59,7 @@ export function App() {
       </section>}
       {page === 'play' && <Play network={room} config={config} library={library} savePack={savePack} notify={notify} onInspectFault={(id,blockId)=>{const source=definitions(room.room?.catalog??catalog).find(d=>d.id===id);if(source){setEditing(source);setInspection(blockId);setPage('workshop');}}} />}
       {page === 'workshop' && <Workshop library={library} initial={editing} faultBlockId={inspection} savePack={savePack} deleteWorks={deleteWorks} notify={notify} />}
+      {page === 'settings' && <AiSettings />}
       {page === 'help' && <Help />}
     </main>
     {toast && <div className="toast" role="status"><span>{toast}</span><button onClick={() => setToast('')} aria-label="关闭消息"><X size={16} /></button></div>}
@@ -65,7 +67,7 @@ export function App() {
 }
 
 function Help() {
-  return <div className="page-inner help-page"><h1>规则与指南</h1><p className="lead">所有创作与游戏数据都保存在本机。联网只发生在你与房主之间。</p><div className="help-grid">
+  return <div className="page-inner help-page"><h1>规则与指南</h1><p className="lead">所有创作与游戏数据都保存在本机。对局联网发生在你与房主之间；使用 AI 编写时，选定的创作内容会发送至你配置的 API 服务。</p><div className="help-grid">
     <article><h2>创建与加入房间</h2><p>在“开始游戏”中填写昵称并创建房间。选择角色与 10 张普通卡片，准备后由房主开始。少于四人会自动补充 CPU，最多八席。</p><p>房主可在房间生成“网页邀请”链接，朋友用手机或电脑浏览器打开即可加入，也可以用同版游戏包填写房主地址和房间码。异地联机需要房主自行配置 TCP 24567 转发或支持 WebSocket 的内网穿透。</p></article>
     <article><h2>移动与胜利条件</h2><p>掷骰移动，在分岔选择方向。路过自己的家园时可以提前停下；落在其他人的家园也能检查 Norma。</p><p>依次满足星星目标 10 / 30 / 70 / 120 / 200，或从第二阶段选择胜利数目标 2 / 5 / 9 / 14，并在家园完成检查。完成最终 Norma 即获胜。</p></article>
     <article><h2>战斗与恢复</h2><p>双方秘密选择战斗卡后同时公开。攻击掷骰加攻击属性；防御减少伤害但至少承受 1 点，闪避必须严格大于攻击值才成功。</p><p>战斗最多一攻一反击。倒地后，下次回合掷恢复骰，失败会降低恢复目标。成功恢复后进入手牌整理。</p></article>

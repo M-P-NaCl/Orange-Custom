@@ -86,7 +86,11 @@ test('folders organize existing and convenience nodes, search opens matches and 
   await library.getByRole('button', { name: '获取储备总层数', exact: true }).click();
   await expect(inspector.getByLabel('节点说明')).toContainText('交叉型实例合并统计');
   await expect(inspector.getByLabel('节点说明')).toContainText('计算中毒总层数作为伤害');
-  await inspector.getByText('端口与默认值', { exact: true }).click(); await expect(inspector.getByLabel('节点说明')).toContainText('储备定义');
+  const portDetails = inspector.getByLabel('节点说明').locator('details');
+  await portDetails.getByText('端口与默认值', { exact: true }).click();
+  await expect(portDetails.getByText('只统计属于此定义的储备实例。')).toBeVisible();
+  await expect(portDetails.getByText('匹配的储备实例层数之和。')).toBeVisible();
+  await expect(inspector.locator('.inspector-input').getByText('只统计属于此定义的储备实例。')).toHaveCount(0);
   const search = page.getByLabel('搜索节点和属性'); await search.fill('保存值');
   await library.getByRole('button', { name: '保存值', exact: true }).click();
   await expect(inspector.getByLabel('节点说明')).toContainText('读取并复制输入');
@@ -95,6 +99,8 @@ test('folders organize existing and convenience nodes, search opens matches and 
   await expect(inspector.getByLabel('区间 3 名称', { exact: true })).toBeVisible();
   await inspector.getByLabel('区间 3 名称', { exact: true }).fill('大奖');
   await expect(page.locator('.effect-node').filter({ has: page.locator('header', { hasText: '数值多路分支' }) })).toContainText('大奖');
+  if (!(await portDetails.evaluate(details => (details as HTMLDetailsElement).open))) await portDetails.getByText('端口与默认值', { exact: true }).click();
+  await expect(portDetails.getByText('「大奖」是首个匹配区间时执行。')).toBeVisible();
   await search.fill(''); await expect(library.getByRole('button', { name: '获取储备总层数', exact: true })).toBeVisible();
   await expect(library.getByRole('button', { name: '保存值', exact: true })).toHaveCount(0);
   await page.screenshot({ path: '.cache/screenshots/node-folders-help.png', fullPage: true });

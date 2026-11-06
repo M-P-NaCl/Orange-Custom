@@ -1,3 +1,4 @@
+import { AiService } from './ai';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
@@ -27,6 +28,7 @@ const root = process.cwd();
 const dataDir = resolve(process.env.FORGE_DATA_DIR ?? join(root, 'data'));
 mkdirSync(dataDir, { recursive: true });
 const manager = new RoomManager(dataDir);
+const ai = new AiService(dataDir, () => definitions(manager.library));
 const localPort = Number(process.env.FORGE_PORT ?? 24566);
 const roomPort = Number(process.env.FORGE_ROOM_PORT ?? 24567);
 const dev = process.argv.includes('--dev');
@@ -123,6 +125,11 @@ const local = createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/')) {
       if (req.headers.origin && new URL(req.headers.origin).origin !== url.origin) { json(res, 403, { error: '来源不匹配' }); return; }
       if (req.method !== 'GET' && req.headers['x-forge-key'] !== manager.hostKey) { json(res, 403, { error: '本机操作凭证无效' }); return; }
+      if (url.pathname === '/api/ai/settings' && req.method === 'GET') { json(res, 200, ai.readSettings()); return; }
+      if (url.pathname === '/api/ai/settings' && req.method === 'POST') { json(res, 200, ai.saveSettings(await body(req))); return; }
+      if (url.pathname === '/api/ai/test' && req.method === 'POST') { const input = z.object({ profileId: z.string() }).parse(await body(req)); json(res, 202, ai.test(input.profileId)); return; }
+      if (url.pathname === '/api/ai/jobs' && req.method === 'POST') { json(res, 202, ai.start(await body(req))); return; }
+      if (url.pathname.startsWith('/api/ai/jobs/')) { const id = url.pathname.slice('/api/ai/jobs/'.length); if (req.method === 'GET') { json(res, 200, ai.get(id)); return; } if (req.method === 'DELETE') { json(res, 200, ai.cancel(id)); return; } }
       if (url.pathname === '/api/config' && req.method === 'GET') { json(res, 200, { hostKey: manager.hostKey, networkListening, localPort, roomPort, build: BUILD_ID, protocol: PROTOCOL_VERSION, rules: RULE_VERSION }); return; }
       if (url.pathname === '/api/library' && req.method === 'GET') { json(res, 200, { format: 'orange-forge', version: CONTENT_VERSION, name: '我的工坊', definitions: definitions(manager.library), migrationIssues: manager.migrationIssues }); return; }
       if (url.pathname === '/api/library' && req.method === 'POST') { manager.saveLibrary(await body(req) as import('../src/shared/types').ContentPack); json(res, 200, { ok: true }); return; }
