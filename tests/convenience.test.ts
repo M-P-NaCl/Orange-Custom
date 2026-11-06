@@ -29,8 +29,8 @@ function setup() {
 const a = ref('player', 'a'), b = ref('player', 'b'), c = ref('player', 'c'), reserve = { target: a, definition: ref('reserveDefinition', 'r') };
 
 describe('convenience nodes', () => {
-  it('registers all 40 nodes with folders and actionable documentation', () => {
-    expect(convenienceNodes).toHaveLength(40);
+  it('registers all 41 nodes with folders and actionable documentation', () => {
+    expect(convenienceNodes).toHaveLength(41);
     for (const n of convenienceNodes) { expect(n.help?.example).toBeTruthy(); expect(n.help?.notes.length).toBeGreaterThan(0); }
     for (const n of nodeDefinitions) { expect(n.category).toContain('/'); expect(n.description.length).toBeGreaterThan(n.label.length); }
   });
@@ -104,6 +104,11 @@ describe('convenience nodes', () => {
     expect(run('inRange', { value: 0 }, { includeMin: false }).outputs.value).toBe(false);
     expect(run('scale', { base: 3 }).outputs.value).toBe(1);
     expect(run('shortfall', { current: 5, target: 3 }).outputs.value).toBe(0);
+    expect(run('toFinite', { value: { infinity: 1 } }).outputs.value).toBe(1000000);
+    expect(run('toFinite', { value: { infinity: 1 }, posInf: 9 }).outputs.value).toBe(9);
+    expect(run('toFinite', { value: { infinity: -1 }, negInf: -9 }).outputs.value).toBe(-9);
+    expect(run('toFinite', { value: 4 }).outputs.value).toBe(4);
+    expect(() => run('toFinite', { value: { infinity: 1 }, posInf: { infinity: 1 } })).toThrow('有限数值');
     expect(() => run('scale', { base: { infinity: 1 }, percent: 0 })).toThrow('没有定义');
     expect(() => run('rollMany', { target: a, count: 257 })).toThrow('整数');
   });

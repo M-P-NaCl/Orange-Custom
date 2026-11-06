@@ -1,6 +1,6 @@
 import { asNumber, displayValue } from '../shared/effectValues';
 import { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, CheckCheck, ChevronRight, Circle, Copy, Dice5, Download, Flag, Heart, LogOut, Radio, Star, Swords, Upload, Users, Wifi, WifiOff } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CheckCheck, ChevronRight, Circle, Copy, Dice5, Download, Flag, Heart, LogOut, Radio, Star, Swords, Trash2, Upload, Users, Wifi, WifiOff } from 'lucide-react';
 import type { ContentPack, PlayerView } from '../shared/types';
 import { definitions, toCatalog } from '../shared/sample';
 import { unavailableCardIds } from '../shared/content';
@@ -8,7 +8,7 @@ import { CARD_LABELS, DURATION_LABELS, FIELD_LABELS, SEAT_COLORS } from '../shar
 import { recoveryTarget, STAR_GOALS, WIN_GOALS } from '../engine/game';
 import { findReserve } from '../engine/reserves';
 import { CREATE_AFTER_RELOAD, socketAddress, type LocalConfig, type useRoom } from '../client/useRoom';
-import { savedHostRooms } from '../client/storage';
+import { clearHostRooms, hostRoomTokens, savedHostRooms, type SavedHostRoom } from '../client/storage';
 import { BUILD_ID, PROTOCOL_VERSION, RULE_VERSION } from '../shared/types';
 import { Board } from './Board';
 import { MatchLog } from './MatchLog';
@@ -32,12 +32,15 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
   const [name, setName] = useState(localStorage.getItem('forge-name') ?? '玩家');
   const [address, setAddress] = useState(localStorage.getItem('forge-address') ?? ''); const [code, setCode] = useState(guest?.inviteCode ?? ''); const [busy, setBusy] = useState(false);
   const [resumeId, setResumeId] = useState<string>();
+  const [hostRooms, setHostRooms] = useState<SavedHostRoom[]>([]);
   const me = room?.seats.find(s => s.id === playerId);
-  const hostRooms = !room && config ? savedHostRooms(socketAddress(`ws://127.0.0.1:${config.localPort}`)) : [];
+  const localUrl = config ? socketAddress(`ws://127.0.0.1:${config.localPort}`) : '';
   const selectedRoom = hostRooms.find(saved => saved.id === resumeId) ?? hostRooms[0];
   const guestScreen = guest && (room?.game && !room.game.ended ? 'game' : room ? 'lobby' : 'join');
   useEffect(() => { localStorage.setItem('forge-name', name); }, [name]);
   useEffect(() => { if (guestScreen) window.scrollTo(0, 0); }, [guestScreen]);
+  // 已保存房间只在本机未进房时列出；进入/离开房间、连接失败（凭证失效会抹掉记录）时重新读取。
+  useEffect(() => { setHostRooms(config && !room ? savedHostRooms(localUrl) : []); }, [config, room, localUrl, network.connected]);
   async function openHostRoom(resumeToken?: string, afterReload = false) {
     if (!config) { notify('本机服务尚未准备完成'); return; } setBusy(true);
     try {
@@ -74,6 +77,20 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
     try { await navigator.clipboard.writeText(roomId); notify('房间码已复制'); }
     catch { notify(roomId); }
   }
+  // 清空「已保存房间」：先让服务端按席位凭证删除对应房间，再抹掉本机记录，避免旧房间只增不减。
+  async function clearSavedRooms() {
+    if (!config) { notify('本机服务尚未准备完成'); return; }
+    if (!confirm(`清空已保存的 ${hostRooms.length} 个房间？本机不再记住这些房间码，其中尚未结束的对局也会一并删除。`)) return;
+    setBusy(true);
+    try {
+      const tokens = hostRoomTokens(localUrl);
+      const response = await fetch('/api/rooms', { method: 'DELETE', headers: { 'X-Forge-Key': config.hostKey, 'Content-Type': 'application/json' }, body: JSON.stringify({ tokens }) });
+      if (!response.ok) throw new Error((await response.json()).error);
+      clearHostRooms(localUrl);
+      setHostRooms([]); setResumeId(undefined);
+      notify('已保存房间已清空');
+    } catch (error) { notify(error instanceof Error ? error.message : '清空已保存房间失败'); } finally { setBusy(false); }
+  }
   if (room?.game && (!room.game.ended || dismissedGame !== room.game.id)) return <Game key={room.game.id} onPresentation={network.reportPresentation} onFinish={() => setDismissedGame(room.game!.id)} game={room.game} sendChoice={value => {
     const pending = room.game?.pending;
     if (!pending) return;
@@ -94,6 +111,7 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
         {hostRooms.map(saved => <option key={saved.id} value={saved.id}>{saved.id ? `${saved.name} · ${saved.id}` : saved.name}</option>)}
       </select></label>
       <button className="button secondary wide" disabled={busy || !name.trim()} onClick={() => void openHostRoom(selectedRoom.token)}>继续房间</button>
+      <button className="text-button clear-rooms" disabled={busy} onClick={() => void clearSavedRooms()}><Trash2 size={13} />清空已保存房间（{hostRooms.length}）</button>
     </>}
     <div className="connect-divider" /><h3>加入房间</h3><label>房主地址<input value={address} onChange={e => setAddress(e.target.value)} placeholder="例如 192.168.1.8:24567 或 https://…" /></label><label>房间码<input value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="6 位房间码" maxLength={6} /></label><button className="button secondary wide" disabled={!address || !code || !name.trim()} onClick={join}><Users size={17} />加入房间<ArrowRight size={17} /></button>{network.status !== '尚未连接' && <p className="connection-message">{network.status}</p>}</div></div></div>;
   const isHost = !guest && playerId === room.hostId; const catalog = room.catalog;

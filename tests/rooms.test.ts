@@ -188,5 +188,24 @@ describe('host rooms, content sync and durable seats',()=>{
     const token=h.c.session!.token;m.disconnect(h.c);const restored=new RoomManager(m.directory);const r=restored.rooms.get(room.id)!;expect(r.suspended).toBe(true);expect(r.game!.players[0].disconnected).toBe(true);
     const resumed=client(restored,'房主',true,token);expect(resumed.c.session!.id).toBe(h.c.session!.id);expect(resumed.messages[0]).toMatchObject({type:'welcome',roomId:r.id});expect(r.suspended).toBe(false);expect(r.game!.players[0].disconnected).toBe(false);expect(JSON.stringify(resumed.messages.filter(m=>m.type==='room'))).not.toContain(token);
   });
+  it('clears only the rooms behind the saved host credentials and releases their seats',()=>{
+    const m=manager();const h=create(m);const room=m.rooms.get(roomId(h.messages))!;
+    const other=client(m,'另一个房主',true);m.handle(other.c,{type:'create',name:'保留的房间'});const kept=roomId(other.messages);
+    const visitor=client(m,'访客');m.handle(visitor.c,{type:'join',roomId:room.id});
+    m.handle(visitor.c,{type:'configure',characterId:'seed-wanderer',deck:defaultDeck(room.catalog),ready:true});
+    m.handle(h.c,{type:'configure',characterId:'seed-wanderer',deck:defaultDeck(room.catalog),ready:true});
+    m.handle(h.c,{type:'start'});
+    const hostToken=h.c.session!.token,visitorToken=visitor.c.session!.token;
+    expect(m.clearRooms([hostToken,'no-such-credential'])).toBe(1);
+    expect([...m.rooms.keys()]).toEqual([kept]);expect(m.rooms.get(room.id)).toBeUndefined();
+    // 同房间的访客席位只是失去房间归属，凭证仍归访客自己，可用于其他房间。
+    expect(visitor.c.session!.roomId).toBeUndefined();expect(m.sessions.has(visitorToken)).toBe(true);expect(m.sessions.has(hostToken)).toBe(false);
+    expect(visitor.messages.at(-1)).toMatchObject({type:'error',message:/清空/});
+    expect(()=>m.handle(visitor.c,{type:'map',mapId:room.mapId})).toThrow(/请先创建或加入房间/);
+    expect(m.clearRooms([hostToken])).toBe(0);
+    const reopened=new RoomManager(m.directory);
+    expect([...reopened.rooms.keys()]).toEqual([kept]);expect(reopened.sessions.has(hostToken)).toBe(false);
+    expect(client(reopened,'房主',true,hostToken).messages[0]).toMatchObject({type:'welcome',roomId:undefined,rooms:[{id:kept}]});
+  });
   it('replaces an old socket when the same seat reconnects',()=>{const m=manager();const h=create(m);const token=h.c.session!.token;const second=client(m,'房主',true,token);expect(h.c.session).toBeUndefined();expect(second.c.session!.token).toBe(token);m.disconnect(h.c);expect(m.connections.has(second.c.session!.id)).toBe(true);});
 });

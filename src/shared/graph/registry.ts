@@ -19,10 +19,18 @@ const unitProperties: [string, string, TypeDescriptor][] = [
   ...(['atk', 'def', 'evd', 'rec'] as const).map(key => [`base_${key}`, `基础${STAT_LABELS[key]}`, t.number] as [string, string, TypeDescriptor]),
   ['character', '角色定义', t.object('character')], ['reserves', '储备实例', t.list(t.object('reserve'))],
 ];
+// Unit, player and npc are one merged creature type: every creature reference exposes the same ports,
+// fields that do not apply to the actual kind read as null, and the isPlayer / isWild / boss flags mark the difference.
+const creatureProperties: [string, string, TypeDescriptor][] = [
+  ...unitProperties,
+  ['level', '等级', t.finite], ['wins', '胜利数', t.finite], ['norma', 'Norma', { kind: 'enum', values: ['stars', 'wins'] }], ['ko', '已倒地', t.boolean], ['recovery', '恢复值', t.number], ['position', '所在格子', t.object('panel')], ['home', '基地', t.object('panel')], ['hand', '手牌', t.list(t.object('card'))], ['seat', '席位（从 0 开始）', t.finite], ['turns', '回合数', t.finite], ['usedCard', '本回合已用卡', t.boolean],
+  ['boss', '是 Boss', t.boolean], ['defeats', '被击败次数', t.finite],
+  ['isPlayer', '是玩家', t.boolean], ['isWild', '是野怪（不含 Boss）', t.boolean],
+];
 export const objectProperties: Record<ObjectKind, ObjectProperty[]> = {
-  unit: props(unitProperties),
-  player: props([...unitProperties, ['level', '等级', t.finite], ['wins', '胜利数', t.finite], ['norma', 'Norma', { kind: 'enum', values: ['stars', 'wins'] }], ['ko', '已倒地', t.boolean], ['recovery', '恢复值', t.number], ['position', '所在格子', t.object('panel')], ['home', '基地', t.object('panel')], ['hand', '手牌', t.list(t.object('card'))], ['seat', '席位（从 0 开始）', t.finite], ['turns', '回合数', t.finite], ['usedCard', '本回合已用卡', t.boolean]]),
-  npc: props([...unitProperties, ['boss', '是 Boss', t.boolean], ['defeats', '被击败次数', t.finite]]),
+  unit: props(creatureProperties),
+  player: props(creatureProperties),
+  npc: props(creatureProperties),
   character: props([...identity, ['role', '角色类型', { kind: 'enum', values: ['player', 'wild', 'boss'] }], ['hp', '基础生命上限', t.finite], ['handKeep', STAT_LABELS.handKeep, t.finite], ...(['atk', 'def', 'evd', 'rec'] as const).map(key => [key, STAT_LABELS[key], t.number] as [string, string, TypeDescriptor]), ['hyper', 'Hyper 定义', t.optional(t.object('cardDefinition'))]]),
   card: props([['id', '实例 ID', t.text], ['definition', '卡片定义', t.object('cardDefinition')], ['owner', '持有者', t.optional(player)], ['location', '所在区域', { kind: 'enum', values: ['hand', 'deck', 'discard', 'trap', 'banner'] }], ['panel', '所在格子', t.optional(t.object('panel'))], ['generated', '效果生成', t.boolean], ['blank', '空白 Hyper', t.boolean]]),
   cardDefinition: props([...identity, ['cardType', '卡片类型', { kind: 'enum', values: ['boost', 'battle', 'trap', 'event', 'gift', 'banner'] }], ['cost', '费用', t.finite], ['level', '等级', t.finite], ['hyper', '是 Hyper', t.boolean], ['maxCopies', '携带上限', t.finite], ['inlineReserves', '卡内储备定义', t.list(t.object('reserveDefinition'))]]),
@@ -47,7 +55,7 @@ define('while', '条件循环', '流程', 'control', [port('condition', '继续�
 define('forEach', '逐项遍历', '流程', 'control', [port('list', '列表', t.list(t.any))], [port('body', '循环体', t.exec), next, port('item', '当前项', t.any), port('index', '索引', t.finite)], {}, true);
 define('literal', '常量', '数据', 'pure', [], [result()], { valueType: 'finite' });
 define('context', '上下文对象', '对象', 'pure', [], [result(unit)], { key: 'self' });
-define('properties', '获取属性', '对象', 'pure', [port('object', '类型实例', t.any)], [], {}, true, '连接对象或结构实例后显示其全部属性。连接可选实例时自动插入取值节点，为空时执行报错；输入类型变化会断开旧输出连线。');
+define('properties', '获取属性', '对象', 'pure', [port('object', '类型实例', t.any)], [], {}, true, '连接对象或结构实例后显示其全部属性。连接可选实例时自动插入取值节点，为空时执行报错；输入类型变化会断开旧输出连线。单位、玩家与野怪已统合为同一套属性端口：不适用的属性读为空值，需要按类型分支时使用「是玩家」「是野怪」「是 Boss」或「判断 / 转换对象类型」。');
 define('property', '读取对象属性', '对象', 'pure', [port('object', '对象', unit)], [result(t.number)], { object: 'unit', property: 'hp' });
 define('lookup', '按 ID 查找对象', '对象', 'pure', [port('id', 'ID', t.text, '')], [result(t.optional(unit))], { object: 'unit' });
 define('cast', '判断 / 转换对象类型', '对象', 'pure', [port('object', '对象', unit)], [result(t.optional(player))], { object: 'player' });

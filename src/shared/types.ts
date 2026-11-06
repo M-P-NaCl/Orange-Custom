@@ -102,7 +102,7 @@ export interface ReserveInstance { id: string; definitionId: string; owner: stri
 export type PresentationData =
   | { type: 'move'; actor: string; path: string[]; method: 'walk' | 'warp' }
   | { type: 'roll'; actor: string; target?: string; purpose: string; raw: number; total: EffectNumber; dice: number }
-  | { type: 'card'; actor: string; cardId: string }
+  | { type: 'card'; actor: string; cardId: string; cost?: number }
   | { type: 'battle' | 'battleEnd' | 'attack' | 'defend' | 'evade'; damage?: { target: string; amount: number }; actor: string; target: string; battle?: { attacker: string; defender: string }; raw?: number; total?: EffectNumber }
   | { type: 'resource'; actor: string; resource: 'hp' | 'stars'; delta: number }
   | { type: 'draw'; actor: string; count: number }

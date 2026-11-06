@@ -48,7 +48,9 @@ export function objectProperty(s: GameState, value: Value, key: string, ctx: Eff
     if (key === 'name') return String(object.name ?? s.catalog.characters[String(object.characterId)]?.name ?? id);
     if (key === 'character') return ref('character', String(object.characterId));
     if (key === 'reserves') return (s.reserves ?? []).filter(r => r.owner === id).map(r => ref('reserve', r.id));
-    if (key === 'hand') return (object.hand as CardInstance[]).map(c => ref('card', c.uid));
+    if (key === 'isPlayer') return s.players.some(p => p.id === id);
+    if (key === 'isWild' || key === 'boss') { const npc = s.npcs.find(n => n.id === id); return key === 'isWild' ? !!npc && !npc.boss : !!npc?.boss; }
+    if (key === 'hand') return Array.isArray(object.hand) ? (object.hand as CardInstance[]).map(c => ref('card', c.uid)) : null;
     if (key === 'position' || key === 'home') return reference('panel', object[key]);
   }
   if (kind === 'character' && key === 'hyper') return reference('cardDefinition', object.hyperId);

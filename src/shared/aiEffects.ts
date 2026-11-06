@@ -191,7 +191,7 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 
 适用于 values 里的值、变量 default、结构字段 default。
 
-- 有限数值写 JSON 数字，不要写成字符串数字，也不要写 Infinity 或 NaN。正负无穷写 {"infinity":1} / {"infinity":-1}，而且只有 number 类型接受，finite 类型会按类型错误拒绝。生命与星星不能被设成正无穷。
+- 有限数值写 JSON 数字，不要写成字符串数字，也不要写 Infinity 或 NaN。正负无穷写 {"infinity":1} / {"infinity":-1}，而且只有 number 类型接受，finite 类型会按类型错误拒绝。生命与星星不能被设成正无穷。number 结果要接 finite 输入时用 kit:toFinite 转换，并给 posInf / negInf 端口写有限常量或连线。
 - 布尔写 true / false，文本写字符串。null 只有对 optional 或 any 类型的端口 / 字段合法。
 - 列表常量最多 256 项，嵌套深度不超过 16。
 - enum 常量必须是同处 type 的 values 里出现过的字符串，区分大小写。
@@ -254,7 +254,7 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 2. 每张图恰好一个 entry；事件图的 hook 在允许列表内且同种事件只有一张图；常驻图至多一张且本作品支持常驻。
 3. 执行线不回连、不被多条线进入；数据线不成环。
 4. 边两端的节点与端口都存在；exec 与 data 没有混接；每个数据输入只有一个来源。
-5. 端口类型兼容：optional 输出没有直接接同类型的必填输入（该用 unwrap、whenPresent 或 coalesce）；number 与 finite 没有互换；player / npc 可以接 unit。
+5. 端口类型兼容：optional 输出没有直接接同类型的必填输入（该用 unwrap、whenPresent 或 coalesce）；number 输出没有直接接 finite 输入（该用 kit:toFinite，把 ∞ 换成指定数值，编辑器的自动插入不代替这一步）；finite 接 number 可以直接连；unit、player、npc（单位 / 玩家 / 野怪）已统合为一种对象，可任意互连，不需要 cast 转换；需要按类型走不同逻辑时用 kit:unitKind、cast 或 isPlayer / isWild / boss 属性判断，属性目录对不适用的字段输出空值。
 6. 必填输入都有值；values 里的常量类型与端口一致；结构常量给全字段。
 7. 只读图里只有 readonly 节点；常驻修正只出现在常驻图。
 8. 没有从 entry 连不到的孤立节点。

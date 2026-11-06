@@ -1,6 +1,6 @@
 import type { EffectGraphDocument, EffectGraph, GraphNode } from './types';
 import { nodeDefinition } from './registry';
-import { reserveLinkMarkup } from '../reserveLinks';
+import { contentLinkMarkup } from '../contentLinks';
 import { displayValue } from '../effectValues';
 
 export function graphEffectText(document: EffectGraphDocument, graphId: string): string {
@@ -21,7 +21,7 @@ export function graphEffectText(document: EffectGraphDocument, graphId: string):
     }
     const input = nodeDefinition(node, graph!, document).inputs.find(p => p.id === port);
     const constant = Object.hasOwn(node.values, port) ? node.values[port] : input?.default;
-    if (constant && typeof constant === 'object' && '$ref' in constant && constant.$ref === 'reserveDefinition') return reserveLinkMarkup(constant.id, constant.id);
+    if (constant && typeof constant === 'object' && '$ref' in constant && (constant.$ref === 'reserveDefinition' || constant.$ref === 'cardDefinition')) return contentLinkMarkup(constant.$ref === 'cardDefinition' ? 'card' : 'reserve', constant.id, constant.id);
     return constant === undefined ? '未连接' : displayValue(constant);
   }
   const lines: string[] = [], visited = new Set<string>();

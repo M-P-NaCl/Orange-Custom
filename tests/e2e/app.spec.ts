@@ -203,6 +203,41 @@ test('card details open reserve references in authored text, generated text and 
   await dialog.getByRole('region', { name: '相关储备效果' }).getByRole('link', { name: internal.name }).click();
   await expect(dialog.getByRole('heading', { name: internal.name })).toBeVisible();
 });
+test('card and character details cross-link hyper cards and referenced cards', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const base = { author: '', revision: 1, scripts: [] };
+  const target = { ...base, kind: 'card', id: 'xlink-target', name: '关联目标卡', description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false };
+  const hyper = { ...base, kind: 'card', id: 'xlink-hyper', name: '关联Hyper卡', description: '必带[目标卡](card:xlink-target)。', cardType: 'boost', cost: 0, level: 1, maxCopies: 0, hyper: true };
+  const owner = { ...base, kind: 'character', id: 'xlink-hero', name: '关联角色', description: '', role: 'player', hp: 5, handKeep: 3, atk: 0, def: 0, evd: 0, rec: 5, stars: 0, hyperId: 'xlink-hyper' };
+
+  const giver = { ...base, kind: 'card', id: 'xlink-giver', name: '关联发放卡', description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 3, hyper: false,
+    scripts: [{ event: 'onPlay', body: [{ op: 'giveCard', target: { op: 'context', key: 'self' }, cardId: 'xlink-target' }] }] };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: '互链测试', definitions: [target, hyper, giver, owner] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await playPage(page);
+  await page.getByRole('button', { name: '创建房间', exact: true }).click();
+  // Card effects referencing another card list it under related cards.
+  await page.locator('.deck-row').filter({ hasText: /^关联发放卡/ }).click({ button: 'right' });
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: giver.name })).toBeVisible();
+  await dialog.getByRole('region', { name: '关联卡片' }).getByRole('link', { name: target.name }).click();
+  await expect(dialog.getByRole('heading', { name: target.name })).toBeVisible();
+  // Hyper cards link back to their owners, and characters link to their hyper card.
+  await dialog.getByRole('button', { name: '返回上一项' }).click();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await page.getByLabel('你的角色').selectOption(owner.id);
+  await page.locator('.character-card-button').click();
+  await expect(dialog.getByRole('heading', { name: owner.name })).toBeVisible();
+  await dialog.getByRole('region', { name: '关联卡片' }).getByRole('link', { name: hyper.name }).click();
+  await expect(dialog.getByRole('heading', { name: hyper.name })).toBeVisible();
+  await dialog.getByRole('region', { name: '关联卡片' }).getByRole('link', { name: owner.name }).click();
+  await expect(dialog.getByRole('heading', { name: owner.name })).toBeVisible();
+  await dialog.getByRole('region', { name: '关联卡片' }).getByRole('link', { name: hyper.name }).click();
+  // Authored card markup in the description renders as a link into the referenced card.
+  await dialog.locator('.description-text').getByRole('link', { name: '目标卡' }).click();
+  await expect(dialog.getByRole('heading', { name: target.name })).toBeVisible();
+});
 test('creating a local room refreshes an older client and retries once', async ({ page, request }) => {
   const { build } = await (await request.get('/api/config')).json();
   let servedStaleBuild = false;
@@ -221,7 +256,7 @@ test('creating a local room refreshes an older client and retries once', async (
   await expect(page.locator('.room-info-strip')).toBeVisible();
   await page.getByRole('button', { name: '离开房间', exact: true }).click();
 });
-test('a host can create a fresh room or explicitly resume a saved match', async ({ page }) => {
+test('a host can create a fresh room or explicitly resume a saved match', async ({ page, browser }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await playPage(page);
   const create = page.getByRole('button', { name: '创建房间', exact: true });
@@ -267,6 +302,23 @@ test('a host can create a fresh room or explicitly resume a saved match', async 
   await page.getByLabel('已保存房间').selectOption(newCode);
   await resume.click();
   await expect(page.locator('.game-page')).toBeVisible();
+
+  // 清空已保存房间：列表与继续入口消失，服务端的两个房间也一并删除。
+  await page.getByTitle('离开连接，CPU 接管席位').click();
+  await expect(page.getByLabel('已保存房间').locator('option')).toHaveCount(2);
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: /清空已保存房间/ }).click();
+  await expect(page.getByRole('status')).toContainText('已保存房间已清空');
+  await expect(page.getByLabel('已保存房间')).toHaveCount(0);
+  await expect(resume).toHaveCount(0);
+  await expect(create).toBeEnabled();
+  const orphan = await (await browser.newContext()).newPage();
+  await playPage(orphan);
+  await orphan.getByLabel('房主地址').fill('127.0.0.1:24667');
+  await orphan.getByLabel('房间码', { exact: true }).fill(newCode);
+  await orphan.getByRole('button', { name: '加入房间', exact: true }).click();
+  await expect(orphan.getByRole('status')).toContainText('房间不存在');
+  await orphan.context().close();
 });
 test('home, node editor, simulation, draft recovery and persistent save work offline', async ({ page }) => {
   const title = `自动化节点测试-${Date.now()}`, errors: string[] = [], external: string[] = [];

@@ -389,7 +389,9 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
         if (source.kind === 'card' && activation.place !== 'trap') {
           const actor = unitName(s, activation.context.self);
           const text = source.cardType === 'trap' ? `${actor} 放置的陷阱已触发` : `${actor} 使用了`;
-          log(s, text, 'card', { player: activation.context.self, card: { id: source.id, name: source.name }, presentation: { type: 'card', actor: activation.context.self, cardId: source.id } });
+          // 陷阱触发的演出主角是踩中陷阱的玩家（触发时 target 即踩中者），日志仍记放置者的陷阱被触发。
+          const cueActor = source.cardType === 'trap' ? activation.context.target : activation.context.self;
+          log(s, text, 'card', { player: activation.context.self, card: { id: source.id, name: source.name }, presentation: { type: 'card', actor: cueActor, cardId: source.id } });
         }
         if (source.kind === 'card' && (source.cardType !== 'trap' || activation.place === 'trap')) {
           hooks.push({ hook: 'onCardPlayed', context: activationContext });

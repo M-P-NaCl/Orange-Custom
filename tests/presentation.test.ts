@@ -47,6 +47,27 @@ describe('presentation queue', () => {
     expect(enqueuePresentation([], [{ ...event(3), kind: 'roll' }])).toHaveLength(1);
     expect(enqueuePresentation([], [{ ...event(4), kind: 'card', sourceId: 'private' }])).toHaveLength(0);
   });
+  it('folds a card activation cue together with its star cost into one step', () => {
+    const s = scene(); s.capturePresentation = true;
+    const p = s.players[0];
+    p.stars = 20;
+    const before = getPlayerView(s, 'u0');
+    changeStars(p, -5, s);
+    const costSeq = s.events.at(-1)!.seq;
+    log(s, '使用了', 'card', { presentation: { type: 'card', actor: p.id, cardId: 'seed-brave' } });
+    const steps = playbackSteps(before, getPlayerView(s, 'u0'));
+    expect(steps).toHaveLength(2);
+    expect(steps[0].events.at(-1)?.presentation).toMatchObject({ type: 'card', cardId: 'seed-brave', cost: 5 });
+    // 日志仍逐条保留，只是星星消耗不再作为独立演出出现。
+    const cost = steps[0].events.find(item => item.seq === costSeq)!;
+    expect(cost.text).toContain('星星');
+    expect(cost.presentation).toBeUndefined();
+    // 没有费用（或费用为 0）的出卡与陷阱触发保持原样。
+    const other = getPlayerView(s, 'u0');
+    log(s, '放置的陷阱已触发', 'card', { presentation: { type: 'card', actor: 'u1', cardId: 'seed-trip' } });
+    const plain = playbackSteps(other, getPlayerView(s, 'u0'))[0].events.at(-1)!.presentation;
+    expect(plain).toEqual({ type: 'card', actor: 'u1', cardId: 'seed-trip' });
+  });
   it('bounds waiting cues and preserves playing cue and climaxes', () => {
     const first = event(1, { type: 'roll', actor: 'u0', purpose: '前进', raw: 4, total: 4, dice: 1 });
     const win = event(2, { type: 'victory', actor: 'u0' });
@@ -73,6 +94,20 @@ describe('presentation queue', () => {
   });
 });
 describe('public presentation facts', () => {
+  it('attributes a trap activation cue to the player who stepped on it, not the owner', () => {
+    const catalog = toCatalog(samplePack());
+    const s = createGame(catalog, 'seed-orbit', [
+      { id: 'u0', name: '埋设者', characterId: 'seed-wanderer', deck: defaultDeck(catalog) },
+      { id: 'u1', name: '踩中者', characterId: 'seed-wanderer', deck: defaultDeck(catalog) },
+    ], 42);
+    s.traps = [{ card: { uid: 'tr0', definitionId: 'seed-trip' }, panel: s.players[1].position, owner: 'u0', hidden: true }];
+    s.pending = undefined; s.turn = 1; s.tasks = [{ type: 'land' }];
+    const next = advance(s);
+    const cue = next.events.filter(event => event.presentation?.type === 'card').at(-1);
+    expect(cue?.presentation).toMatchObject({ type: 'card', actor: 'u1', cardId: 'seed-trip' });
+    // 日志文字仍说明是谁放置的陷阱被触发；演出与高亮归踩中者。
+    expect(cue?.text).toContain('埋设者 放置的陷阱已触发');
+  });
   it('combines a combat roll and damage while deferring HP until reveal and retaining KO separately', () => {
     const s = scene(); s.capturePresentation = true;
     s.battle = { attacker: 'cpu-2', defender: 'u0', choices: {}, revealed: true, strike: 0 };

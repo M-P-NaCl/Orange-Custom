@@ -127,6 +127,26 @@ export class RoomManager {
     writeFileSync(`${path}.tmp`, JSON.stringify({ version: APP_VERSION, rules: RULE_VERSION, sessions: [...this.sessions.values()], rooms: [...this.rooms.values()] }));
     renameSync(`${path}.tmp`, path);
   }
+  // 清空「已保存房间」：按本机记住的席位凭证删除对应房间，未结束的对局一并中止。
+  clearRooms(tokens: string[]) {
+    const ids = new Set<string>();
+    for (const token of tokens) { const roomId = this.sessions.get(token)?.roomId; if (roomId) ids.add(roomId); }
+    let deleted = 0;
+    for (const id of ids) {
+      const room = this.rooms.get(id); if (!room) continue;
+      for (const seat of room.seats) {
+        const connection = this.connections.get(seat.id); if (!connection?.session) continue;
+        delete connection.session.roomId;
+        connection.send({ type: 'error', message: '房主已清空该房间，本房间已关闭' });
+      }
+      for (const session of this.sessions.values()) if (session.roomId === id) delete session.roomId;
+      this.rooms.delete(id); deleted++;
+    }
+    // 客户端不再记住这些凭证，对应会话也随之失效，避免 rooms.json 只增不减。
+    for (const token of tokens) this.sessions.delete(token);
+    this.save();
+    return deleted;
+  }
   saveLibrary(pack: ContentPack) {
     this.persistLibrary(mergePack(this.library, validatePack(upgradePackGraphs(validatePack(pack))), true));
     this.migrationIssues = this.migrationIssues.filter(issue => !pack.definitions.some(d => d.id === issue.id));

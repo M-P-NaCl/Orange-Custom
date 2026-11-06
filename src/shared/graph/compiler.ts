@@ -114,7 +114,10 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
         const from = nodeDefinition(source, graph, document).outputs.find(p => p.id === edge.sourcePort), to = nodeDefinition(target, graph, document).inputs.find(p => p.id === edge.targetPort);
         if (!from || !to) { issue('连接使用了不存在的端口', graph.id, target.id, edge.targetPort); continue; }
         if ((from.type.kind === 'exec') !== (edge.kind === 'exec') || (to.type.kind === 'exec') !== (edge.kind === 'exec')) issue('执行线与数据线不能混接', graph.id, target.id, edge.targetPort);
-        else if (edge.kind === 'data' && !source.type.startsWith('legacy:') && !target.type.startsWith('legacy:') && !assignable(outputType(source, edge.sourcePort, graph, document), to.type)) issue('连接类型不兼容', graph.id, target.id, edge.targetPort);
+        else if (edge.kind === 'data' && !source.type.startsWith('legacy:') && !target.type.startsWith('legacy:')) {
+          const fromType = outputType(source, edge.sourcePort, graph, document);
+          if (!assignable(fromType, to.type)) issue(fromType.kind === 'number' && to.type.kind === 'finite' ? '端口类型不兼容：数值接入有限数值输入请使用「数值转换为有限数」节点' : '端口类型不兼容', graph.id, target.id, edge.targetPort);
+        }
       } catch { /* reported on the node */ }
     }
     for (const node of graph.nodes) {

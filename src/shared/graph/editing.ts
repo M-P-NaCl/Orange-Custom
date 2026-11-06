@@ -2,7 +2,7 @@ import { assignable, requiredType, createGraph, createNode, graphId, type Effect
 import { outputType } from './compiler';
 import { nodeDefinition, propertyInputType, propertyPorts } from './registry';
 
-/** One edit/undo transaction for a connection, including explicit optional-value adapters. */
+/** One edit/undo transaction for a connection, including automatic optional-value and finite-value adapters. */
 export function connectGraphPorts(document: EffectGraphDocument, graph: EffectGraph, sourceId: string, sourcePort: string, targetId: string, targetPort: string, replacedEdgeId?: string): string[] {
   const source = graph.nodes.find(n => n.id === sourceId), target = graph.nodes.find(n => n.id === targetId);
   if (!source || !target) throw new Error('连接节点不存在');
@@ -12,7 +12,9 @@ export function connectGraphPorts(document: EffectGraphDocument, graph: EffectGr
   const kind = from.type.kind === 'exec' ? 'exec' : 'data';
   let type = outputType(source, sourcePort, graph, document);
   if (target.type === 'properties' && !['object', 'record'].includes(requiredType(type).kind)) throw new Error('请连接对象或结构实例');
-  if (kind === 'data' && !source.type.startsWith('legacy:') && !target.type.startsWith('legacy:') && !assignable(type, to.type)) throw new Error('端口类型不兼容');
+  const legacyEdge = source.type.startsWith('legacy:') || target.type.startsWith('legacy:');
+  const finiteAdapter = kind === 'data' && !legacyEdge && to.type.kind === 'finite' && requiredType(type).kind === 'number';
+  if (kind === 'data' && !legacyEdge && !assignable(type, to.type) && !finiteAdapter) throw new Error('端口类型不兼容');
   graph.edges = graph.edges.filter(e => e.id !== replacedEdgeId && (kind === 'data' ? e.target !== targetId || e.targetPort !== targetPort : e.source !== sourceId || e.sourcePort !== sourcePort));
   const inserted: string[] = [];
   let previous = sourceId, previousPort = sourcePort;
@@ -22,6 +24,12 @@ export function connectGraphPorts(document: EffectGraphDocument, graph: EffectGr
       graph.nodes.push(adapter); inserted.push(adapter.id);
       graph.edges.push({ id: graphId('e'), source: previous, sourcePort: previousPort, target: adapter.id, targetPort: 'value', kind: 'data' });
       previous = adapter.id; previousPort = 'value'; type = type.item;
+    }
+    if (finiteAdapter && type.kind === 'number') {
+      const adapter = createNode('kit:toFinite', { x: (source.position.x + target.position.x) / 2, y: Math.max(source.position.y, target.position.y) + 150 + inserted.length * 160 });
+      graph.nodes.push(adapter); inserted.push(adapter.id);
+      graph.edges.push({ id: graphId('e'), source: previous, sourcePort: previousPort, target: adapter.id, targetPort: 'value', kind: 'data' });
+      previous = adapter.id; previousPort = 'value';
     }
   }
   graph.edges.push({ id: graphId('e'), source: previous, sourcePort: previousPort, target: targetId, targetPort, kind });

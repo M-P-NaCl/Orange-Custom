@@ -112,6 +112,16 @@ export function runConvenience(node: GraphNode, input: Record<string, Value>, ho
     case 'firstTime': { const variable = String(cfg.variableId), value = host.readVariable(variable); if (typeof value !== 'boolean') throw new Error('首次发生标记需要布尔变量'); if (!value) host.writeVariable(variable, true); return branch(!value, { first: !value }); }
     case 'clamp': case 'inRange': { const value = num(input.value), min = num(input.min), max = num(input.max); if (min > max) throw new Error('下限不能大于上限'); return result(id === 'clamp' ? saved(Math.max(min, Math.min(max, value))) : (cfg.includeMin ? value >= min : value > min) && (cfg.includeMax ? value <= max : value < max)); }
     case 'safeDivide': { const denominator = num(input.denominator); return result(denominator === 0 ? input.fallback : saved(Math.trunc(num(input.numerator) / denominator))); }
+    case 'toFinite': {
+      const value = input.value;
+      if (isInfinite(value)) {
+        const replacement = value.infinity === 1 ? input.posInf : input.negInf;
+        if (isInfinite(replacement) || typeof replacement !== 'number' || !Number.isFinite(replacement)) throw new Error('无穷替代值必须是有限数值');
+        return result(replacement);
+      }
+      if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('需要数值');
+      return result(value);
+    }
     case 'scale': { const value = num(input.base) * num(input.percent) / 100; const round = { floor: Math.floor, ceil: Math.ceil, trunc: Math.trunc, round: Math.round }[String(cfg.rounding)]; if (!round) throw new Error('取整方式无效'); return result(saved(round(value))); }
     case 'shortfall': { const current = num(input.current), target = num(input.target); return result(current === target ? 0 : saved(Math.max(0, target - current))); }
     case 'nonempty': { const count = list().length; return branch(count > 0, { count }); }

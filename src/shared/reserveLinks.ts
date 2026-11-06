@@ -1,16 +1,12 @@
-export type ReserveTextPart = string | { label: string; reserveId: string };
+import { authoredContentLinks, contentLinkMarkup, type ContentLinkPart } from './contentLinks';
+
+/** Legacy aliases kept for reserve-only call sites; see contentLinks for the shared card + reserve link format. */
+export type ReserveTextPart = ContentLinkPart;
 
 export function authoredReserveLinks(text: string): ReserveTextPart[] {
-  const parts: ReserveTextPart[] = [];
-  let cursor = 0;
-  for (const match of text.matchAll(/\[([^\]\r\n]+)\]\(reserve:([A-Za-z0-9_-]{1,80})\)/g)) {
-    parts.push(text.slice(cursor, match.index), { label: match[1], reserveId: match[2] });
-    cursor = match.index + match[0].length;
-  }
-  parts.push(text.slice(cursor));
-  return parts;
+  return authoredContentLinks(text);
 }
 
 export function reserveLinkMarkup(name: string, id: string) {
-  return `[${name.replace(/[\]\r\n]/g, ' ')}](reserve:${id})`;
+  return contentLinkMarkup('reserve', name, id);
 }

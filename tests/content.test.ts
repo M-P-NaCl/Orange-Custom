@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { encodePack, decodePack, validatePack, mergePack, contentHash, upgradePackGraphs } from '../src/shared/content';
 import { upgradeLegacyStats } from '../src/shared/legacyStats';
+import { authoredContentLinks, collectDefinitionReferences } from '../src/shared/contentLinks';
+import { effectTextParts } from '../src/shared/effectText';
+import { graphEffectText } from '../src/shared/graph/text';
+import type { EffectGraphDocument } from '../src/shared/graph/types';
 import { samplePack, toCatalog } from '../src/shared/sample';
 import type { CharacterDefinition, Definition, MapDefinition } from '../src/shared/types';
 
@@ -55,4 +59,44 @@ describe('portable, validated content',()=>{
     const pack=samplePack();let nested:unknown={op:'literal',value:1};for(let i=0;i<70;i++)nested={op:'not',value:nested};pack.definitions[0].scripts=[{event:'onPlay',body:[{op:'set',name:'x',value:nested as never}]}];expect(()=>validatePack(pack)).toThrow(/过深/);
   });
   it('rejects image URL scripts and invalid or oversized WebP payloads',()=>{const pack=samplePack();pack.definitions[0].image='javascript:alert(1)';expect(()=>validatePack(pack)).toThrow(/WebP/);pack.definitions[0].image='data:image/webp;base64,AAAA';expect(()=>validatePack(pack)).toThrow(/WebP/);});
+});
+describe('content links into other definitions',()=>{
+  it('parses reserve and card link markup without touching other brackets',()=>{
+    const parts=authoredContentLinks('参阅[外部说明](reserve:link-external)与[目标卡](card:link-target)，[普通文字]保留。');
+    expect(parts.filter(part=>typeof part!=='string')).toEqual([{label:'外部说明',reserveId:'link-external'},{label:'目标卡',cardId:'link-target'}]);
+    expect(authoredContentLinks('示例[方括号]文本（reserve:not-markup）').every(part=>typeof part==='string')).toBe(true);
+  });
+  it('collects references from authored text, legacy scripts and the whole graph document',()=>{
+    const into={reserve:new Set<string>(),card:new Set<string>()};
+    const definition={kind:'card',id:'c',name:'c',author:'',revision:1,description:'见[卡](card:other-card)。',cardType:'boost',cost:0,level:1,maxCopies:1,hyper:false,
+      scripts:[{event:'onPlay',body:[{op:'giveCard',target:{op:'context',key:'self'},cardId:'given-card'},{op:'grantReserve',target:{op:'context',key:'self'},duration:{op:'literal',value:1},layers:{op:'literal',value:1},reserveId:'given-reserve'}]}],
+      effectGraph:{version:2,graphs:[{id:'g',name:'g',kind:'event',hook:'onPlay',nodes:[
+        {id:'n1',type:'action:giveCard',position:{x:0,y:0},config:{},values:{definition:{$ref:'cardDefinition',id:'graph-card'}}},
+        {id:'n2',type:'legacy:read',position:{x:0,y:0},config:{reserveId:'legacy-reserve'},values:{}},
+        {id:'n3',type:'lookup',position:{x:0,y:0},config:{object:'cardDefinition'},values:{id:'found-card'}},
+      ],edges:[],inputs:[],outputs:[]}],variables:[{id:'v',name:'v',type:{kind:'text'},scope:'local',default:'{$ref:cardDefinition,id:nope}'}],records:[]}} as unknown as Definition;
+    collectDefinitionReferences(definition,into);
+    expect([...into.card].sort()).toEqual(['found-card','given-card','graph-card','other-card']);
+    expect([...into.reserve].sort()).toEqual(['given-reserve','legacy-reserve']);
+  });
+  it('renders fixed card and reserve constants in generated graph text as link markup',()=>{
+    const document={version:2,graphs:[{id:'g',name:'g',kind:'event',hook:'onPlay',nodes:[
+      {id:'e',type:'entry',position:{x:0,y:0},config:{},values:{}},
+      {id:'give',type:'action:giveCard',position:{x:0,y:0},config:{},values:{target:{$ref:'player',id:'p1'},definition:{$ref:'cardDefinition',id:'link-target'}}},
+      {id:'grant',type:'action:grantReserve',position:{x:0,y:0},config:{},values:{target:{$ref:'player',id:'p1'},definition:{$ref:'reserveDefinition',id:'link-external'},duration:1,layers:1}},
+    ],edges:[
+      {id:'x',source:'e',sourcePort:'next',target:'give',targetPort:'in',kind:'exec'},
+      {id:'y',source:'give',sourcePort:'next',target:'grant',targetPort:'in',kind:'exec'},
+    ],inputs:[],outputs:[]}],variables:[],records:[]} as EffectGraphDocument;
+    expect(graphEffectText(document,'g')).toContain('[link-target](card:link-target)');
+    expect(graphEffectText(document,'g')).toContain('[link-external](reserve:link-external)');
+    const parts=effectTextParts([{event:'onPlay',body:[{op:'graph',graphId:'g'}]}],'boost',undefined,document);
+    expect(parts.some(part=>typeof part!=='string'&&'cardId' in part&&part.cardId==='link-target')).toBe(true);
+    expect(parts.some(part=>typeof part!=='string'&&'reserveId' in part&&part.reserveId==='link-external')).toBe(true);
+  });
+  it('keeps legacy giveCard script text as a resolvable card link',()=>{
+    const parts=effectTextParts([{event:'onPlay',body:[{op:'giveCard',target:{op:'context',key:'self'},cardId:'legacy-target'}]}],'boost');
+    expect(parts.some(part=>typeof part!=='string'&&'cardId' in part&&part.cardId==='legacy-target')).toBe(true);
+    expect(effectTextParts([{event:'onPlay',body:[{op:'giveCard',target:{op:'context',key:'self'},cardId:'legacy-target'}]}],'boost').map(part=>typeof part==='string'?part:part.label).join('')).toContain('legacy-target');
+  });
 });

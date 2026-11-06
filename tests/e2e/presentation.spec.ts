@@ -48,7 +48,7 @@ async function match(page: Page, autoRoll = true, freezeTime = true) {
 test('match cues show real values, release choices, and retain the winning board', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  const { view, room, emit } = await match(page);
+  const { view, room, emit, emitBatch } = await match(page);
   const move = page.getByRole('button', { name: '掷骰前进', exact: true });
   await expect(page.locator('.presentation-cue')).toHaveCount(0);
   emit({ type: 'roll', actor: 'u0', purpose: '前进', raw: 9, total: 11, dice: 2 });
@@ -65,6 +65,19 @@ test('match cues show real values, release choices, and retain the winning board
   await expect(move).toBeEnabled();
   emit({ type: 'card', actor: 'u0', cardId: 'seed-pocket' });
   await expect(page.locator('.cue-card-face')).toContainText(view.catalog.cards['seed-pocket'].name);
+  await expect(page.locator('.cue-eyebrow')).toHaveText('演出测试玩家 使用卡片');
+  await page.clock.runFor(2250);
+  // 陷阱触发的出卡演出改说「触发陷阱」；战斗出卡的星星消耗并入同一步演出。
+  emit({ type: 'card', actor: 'u0', cardId: 'seed-trip' });
+  await expect(page.locator('.cue-eyebrow')).toHaveText('演出测试玩家 触发陷阱');
+  await page.clock.runFor(2250);
+  emitBatch([
+    { type: 'resource', actor: 'u0', resource: 'stars', delta: -5 },
+    { type: 'card', actor: 'u0', cardId: 'seed-brave' },
+  ]);
+  await expect(page.locator('.presentation-card .cue-eyebrow')).toHaveText('演出测试玩家 使用卡片');
+  await expect(page.locator('.cue-card-cost')).toHaveText('消耗 5 星星');
+  await expect(page.locator('.presentation-resource')).toHaveCount(0);
   await page.clock.runFor(2250);
   for (const type of ['battle', 'attack', 'defend', 'evade'] as const) {
     emit({ type, actor: 'u0', target: 'cpu-2', raw: 4, total: 5 });

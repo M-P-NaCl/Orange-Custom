@@ -10,10 +10,10 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
 | --- | --- |
 | Git 基线 | 本地 `master`，HEAD 为 `f310ffc`（AI优化、对局优化），已包含移除 AI API 直连模式与陷阱内容隐藏两轮改动。文案盘点与发布包的改动、闪避简称统一为 evd 与角色手牌上限的改动、以及本轮 AI 生成文档的规范重排均未提交。 |
 | 已提交里程碑 | `09109d7` 节点版初版 → `2a1a130` 节点图优化 → `cd111e2` AI 编写首版 → `aab62ab` AI 无 API 流程、旧内置作品兼容、原生节点示例与模板 → `f310ffc` 移除 API 直连模式、陷阱放置隐藏与棋盘存在标记。 |
-| 工作树 | 未提交改动分两批。上一轮：`src/App.tsx` 帮助页新增陷阱隐藏说明、`试玩说明.md` 体验重点同步、`scripts/smoke-package.mjs` 改为修改原生节点图并读回断言、失败路径改用进程树终止。本轮：新增 `src/shared/legacyStats.ts` 统一升级旧属性名与缺失字段，`src/shared/`、`src/engine/`、`src/shared/graph/`、`src/components/`、`src/workshop/`、`server/rooms.ts`、`src/client/graphDrafts.ts` 完成 eva→evd 改名与角色手牌上限 `handKeep`，`src/App.tsx` 帮助页补手牌整理说明，规则与创作文档同步，测试与本页交接记录更新。上一轮（API 模式移除、陷阱隐藏）的源码、测试与专题文档改动已入库为 `f310ffc`。本机 `data/ai-settings.json` 此前已按用户确认删除。本轮：`src/shared/aiEffects.ts` 把交给外部 AI 的规范正文重写为 `AUTHORING_GUIDE` 编号小节，并把事件目录、对象属性、节点目录改为逐行 JSON；`server/ai.ts` 的 `manualDocument` 文档头改成「任务说明 + 创作者用法」，不再重复响应契约；`tests/ai.test.ts` 同步断言，`docs/CREATION.md` 同步说明。候选校验规则、草稿快照与整体撤销逻辑未动。 |
+| 工作树 | 未提交改动分两批。上一轮：`src/App.tsx` 帮助页新增陷阱隐藏说明、`试玩说明.md` 体验重点同步、`scripts/smoke-package.mjs` 改为修改原生节点图并读回断言、失败路径改用进程树终止。本轮：新增 `src/shared/legacyStats.ts` 统一升级旧属性名与缺失字段，`src/shared/`、`src/engine/`、`src/shared/graph/`、`src/components/`、`src/workshop/`、`server/rooms.ts`、`src/client/graphDrafts.ts` 完成 eva→evd 改名与角色手牌上限 `handKeep`，`src/App.tsx` 帮助页补手牌整理说明，规则与创作文档同步，测试与本页交接记录更新。上一轮（API 模式移除、陷阱隐藏）的源码、测试与专题文档改动已入库为 `f310ffc`。本机 `data/ai-settings.json` 此前已按用户确认删除。本轮：`src/shared/aiEffects.ts` 把交给外部 AI 的规范正文重写为 `AUTHORING_GUIDE` 编号小节，并把事件目录、对象属性、节点目录改为逐行 JSON；`server/ai.ts` 的 `manualDocument` 文档头改成「任务说明 + 创作者用法」，不再重复响应契约；`tests/ai.test.ts` 同步断言，`docs/CREATION.md` 同步说明。候选校验规则、草稿快照与整体撤销逻辑未动。此后三轮（转换节点、对象类型统合、明细互链）与本轮「清空已保存房间」的源码、测试与文档改动均未提交：本轮涉及 `src/components/Play.tsx`、`src/client/storage.ts`、`server/rooms.ts`、`server/index.ts`、`src/styles.css`、`tests/rooms.test.ts`、`tests/e2e/app.spec.ts`、`README.md`、`试玩说明.md` 与本页。再后一轮「陷阱触发出卡演出」涉及 `src/engine/effects.ts`、`src/components/GamePresentation.tsx`、`src/components/playbackSteps.ts`、`src/components/game-presentation.css`、`src/shared/types.ts`、`tests/presentation.test.ts`、`tests/e2e/presentation.spec.ts` 与本页。 |
 | 版本标识 | `package.json` 的发行版本为 `0.1.1-preview.1`。`src/shared/types.ts` 的存档版本 `APP_VERSION` 为 `0.1.0`，协议为 `1`，内容格式为 `2`，规则为 `oj-normal-3.30.1-forge-1`，本轮均未上调。内容字段有两处变化：闪避属性名 `eva`→`evd`，角色新增 `handKeep`（回合结束可保留的手牌数，默认 3）。旧作品、旧 `.ojpack`、`library.json`、旧房间存档与浏览器草稿在载入时由 `src/shared/legacyStats.ts` 自动升级，因此旧存档仍可续局；升级不会写回旧文件，保存时才落地新字段。涉及兼容时分别核对。 |
-| 本地构建 | 当前源码构建标识为 `3f0d87d810d48323`（AI 生成文档规范重排后由 `npm.cmd run build` 重新计算），与本地 `dist/build-id.txt` 一致；上一轮改名与手牌上限改动的标识为 `ff93ab3383adcdf1`。 |
-| Windows 预览包 | 本地 `release/OrangeCustom-0.1.1-preview.1-win-x64.zip` 仍是文案盘点那一轮重打的包，`VERSION.txt` 的构建标识为 `aa311c8799e0ddab`，早于当前源码 `3f0d87d810d48323`；包内启动冒烟（含原生节点图改后读回）通过，`.sha256` 校验文件随该包重算。有发行需求时按 DEV-03 用当前源码重打。 |
+| 本地构建 | 当前源码构建标识为 `4e9ccb45cd6ec94c`（AI 编写文案去掉「网页端」限定后由 `npm.cmd run build` 重新计算），与本地 `dist/build-id.txt` 一致；此前几轮依次为 `1194510fc540de28`（「陷阱触发出卡演出」两轮改动）、`f72b5f226753db11`（清空已保存房间）、`ff93ab3383adcdf1`（改名与手牌上限）、`3f0d87d810d48323`（AI 文档重排）、`db12730297b19534`（转换节点）、`73c51f780686d1a1`（对象类型统合）、`76ba69cf6f5c7ddd`（明细互链）。 |
+| Windows 预览包 | 本地 `release/OrangeCustom-0.1.1-preview.1-win-x64.zip` 仍是文案盘点那一轮重打的包，`VERSION.txt` 的构建标识为 `aa311c8799e0ddab`，早于当前源码 `4e9ccb45cd6ec94c`；包内启动冒烟（含原生节点图改后读回）通过，`.sha256` 校验文件随该包重算。有发行需求时按 DEV-03 用当前源码重打。 |
 
 ## 已具备的能力与代码入口
 
@@ -34,16 +34,17 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
 
 ## 最近一次验证
 
-下表针对当前工作树源码（移除 API 模式、陷阱隐藏、文案盘点、闪避简称统一为 evd 与角色手牌上限，以及本轮 AI 生成文档规范重排），2026-11-06 复核。源码或环境变化后，按改动范围重新验证。
+下表针对当前工作树源码（移除 API 模式、陷阱隐藏、文案盘点、闪避简称统一为 evd 与角色手牌上限、AI 生成文档规范重排、转换节点、对象类型统合、明细互链、清空已保存房间，以及本轮陷阱触发出卡演出文案与费用合并），2026-11-06 复核。源码或环境变化后，按改动范围重新验证。
 
 | 检查 | 结果与范围 |
 | --- | --- |
-| `npm.cmd run check` | AI 生成文档规范重排后重跑，通过（exit 0）。 |
-| `npm.cmd test` | AI 生成文档规范重排后重跑，通过，9 个文件、159 项（用例数不变）。本轮只改 `tests/ai.test.ts` 的规范断言：新增要求文档含「config 与 values 的分工」「返回前自查」两节，导出文档改判 `### 允许外部引用` 与「创作者用法」两个标记，规范总长上限从 40 000 放宽到 52 000（数据块才是大头）。上轮新增用例保持不变：手牌上限的回合结束整理与「调整属性」、常驻修正两种改法（`tests/engine.test.ts`）；节点图调整并读取手牌上限、`获取属性` 暴露该属性（`tests/graph.test.ts`）；旧 `eva` 字段、常驻数值、脚本、节点配置与「获取属性」连线端口升级到 `evd`，且作者的变量名与结构字段名不被误改（`tests/content.test.ts` 两项）；旧内置作品升级后与当前内置内容结算一致（`tests/native-seeds.test.ts`）；旧 `rooms.json` 续局时角色字段、状态修正与待答防御选项一起升级（`tests/rooms.test.ts`）。含 AI、原生内置作品、旧库兼容、房间和完整 CPU 对局。 |
-| `npm.cmd run build` | AI 生成文档规范重排后重跑，通过（桌面端网页、访客网页、房主服务），`dist/build-id.txt` 为 `3f0d87d810d48323`。 |
-| `npm.cmd run test:e2e` | AI 生成文档规范重排后重跑，通过，50 项（exit 0，用例数不变）。`tests/e2e/ai.spec.ts` 只断言导出文档含需求原文与 `sourcePort`，两处都仍在文档内，无需改。注意：本轮首次 e2e 与后台 `npm run build` 并发，13 项在 45 秒超时内未跑完；单独重跑两次均 50 项通过。e2e 请独占机器跑，取码问题见下方说明。使用 24666 / 24667 与隔离的 `.cache/e2e-data-*`。 |
-| Windows 包 | 本轮未重打。`release/OrangeCustom-0.1.1-preview.1-win-x64.zip` 的 `VERSION.txt` 构建标识为 `aa311c8799e0ddab`，早于当前源码 `3f0d87d810d48323`；该包的上轮冒烟（含原生节点图改后读回）与 `.sha256` 记录仍有效，发行前需按 DEV-03 用当前源码重打。 |
-| 真人试玩与真实网页端 AI | 待验证。自动化覆盖的测试场景见 `tests/e2e/` 和 `tests/ai.test.ts`。本机 `data/` 中真实工坊作品与旧对局在新版下的载入升级（`eva`→`evd`、补 `handKeep`）属人工验收范围，与 DEV-01 一并确认。 |
+| `npm.cmd run check` | 陷阱触发出卡演出改动后重跑，通过（exit 0）。 |
+| `npm.cmd test` | 陷阱触发出卡演出改动后重跑，通过，9 个文件、170 项（本轮 +2）。本轮新增：星星扣减与出卡事件合并为同一步演出并带 `cost`、日志逐条保留、无费用出卡与陷阱触发不加 `cost`；真实 `land` 落地触发陷阱时演出 actor 为踩中者而非放置者（`tests/presentation.test.ts`）。此前一轮：`RoomManager.clearRooms` 只删除席位凭证对应的房间、保留其他浏览器记住的房间、解除同房间其他席位的归属并收到关闭提示、凭证会话一并从存档删除、重复清空返回 0、重启后房间不再出现（`tests/rooms.test.ts`）。含 AI、原生内置作品、旧库兼容、房间和完整 CPU 对局。 |
+| `npm.cmd run build` | 陷阱触发出卡演出改动后重跑，通过（桌面端网页、访客网页、房主服务），`dist/build-id.txt` 为 `1194510fc540de28`。 |
+| `npm.cmd test` | 清空已保存房间改动后重跑，通过，9 个文件、168 项（本轮 +1）。本轮新增：`RoomManager.clearRooms` 只删除席位凭证对应的房间、保留其他浏览器记住的房间、解除同房间其他席位的归属并收到关闭提示、凭证会话一并从存档删除、重复清空返回 0、重启后房间不再出现（`tests/rooms.test.ts`）。此前几轮用例保持不变：手牌上限的回合结束整理与「调整属性」、常驻修正两种改法（`tests/engine.test.ts`）；节点图调整并读取手牌上限、`获取属性` 暴露该属性（`tests/graph.test.ts`）；旧 `eva` 字段、常驻数值、脚本、节点配置与「获取属性」连线端口升级到 `evd`，且作者的变量名与结构字段名不被误改（`tests/content.test.ts` 两项）；旧内置作品升级后与当前内置内容结算一致（`tests/native-seeds.test.ts`）；旧 `rooms.json` 续局时角色字段、状态修正与待答防御选项一起升级（`tests/rooms.test.ts`）。含 AI、原生内置作品、旧库兼容、房间和完整 CPU 对局。 |
+| `npm.cmd run test:e2e` | 清空已保存房间改动后共跑 4 次整套（52 项）：最后一次 52 项全通过，前三次都恰好是 `tests/e2e/graph.spec.ts:41`「inline content selectors…」在 45 秒超时内没跑完；本轮扩展的「a host can create a fresh room or explicitly resume a saved match」四次都通过（新增清空段：清空后列表与「继续房间」消失、提示「已保存房间已清空」，另开浏览器用旧房间码加入被拒）。该失败项单跑该用例通过、单跑整个文件一次通过一次失败，且不含本轮改动的构建上整个文件 9 项通过——判为既有用例的时序不稳定，与本轮无关，见 DEV-04。陷阱触发出卡演出改动后只重跑了受影响的 `tests/e2e/presentation.spec.ts` 全套 25 项（通过，含新增的「触发陷阱」标题与「消耗 N 星星」合并徽章断言；本轮只加断言未加用例，整套仍为 52 项），整套待下次独占机器重跑。e2e 请独占机器跑，取码问题见下方说明。使用 24666 / 24667 与隔离的 `.cache/e2e-data-*`。 |
+| Windows 包 | 本轮未重打。`release/OrangeCustom-0.1.1-preview.1-win-x64.zip` 的 `VERSION.txt` 构建标识为 `aa311c8799e0ddab`，早于当前源码 `4e9ccb45cd6ec94c`；该包的上轮冒烟（含原生节点图改后读回）与 `.sha256` 记录仍有效，发行前需按 DEV-03 用当前源码重打。 |
+| 真人试玩与真实 AI 往返 | 待验证。自动化覆盖的测试场景见 `tests/e2e/` 和 `tests/ai.test.ts`。本机 `data/` 中真实工坊作品与旧对局在新版下的载入升级（`eva`→`evd`、补 `handKeep`）属人工验收范围，与 DEV-01 一并确认。 |
 
 受限 Windows 会话中，Vite 和 Vitest 曾在文件解析时遇到 Node.js `realpath` 的 `EPERM`。重跑时使用了有文件访问权限的会话。遇到同类错误时应分别记录环境失败与实际运行的检查结果。本轮首次以后台任务运行的 e2e 也是 50 项全部通过，但命令经管道后回传 exit 1；前台重跑确认 exit 0，属会话取码差异而非用例失败。
 
@@ -54,8 +55,9 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
 | 编号 | 状态 | 工作 | 完成条件 |
 | --- | --- | --- | --- |
 | DEV-01 | 待开始 | 实际试玩工坊 → 分享 → 房主接纳 → 联机开局 → 断线重连。 | 用房主和实际访客设备走完流程；若有问题，记录设备、步骤、预期和实际结果，优先处理阻断存档、同步或对局的问题。 |
-| DEV-02 | 待开始 | 用网页端 AI 走一遍「下载生成文档 → 上传回复 JSON → 应用到草稿」的完整流程。API 直连模式已移除，不再需要实测模型提供方；本轮已把规范从压缩短句改为编号说明书，需在真实模型上确认返工率确实下降。 | 记录所用模型及复现条件，验证澄清对话、候选校验、草稿应用与对局实际效果；顺带记录一轮生成里 clarify 与校验失败的次数，与压缩版文档对比。 |
-| DEV-03 | 待开始 | 有发行需求时用当前源码重做 Windows x64 预览包。改名与手牌上限改动后，本机 `release/` 里的 ZIP 已落后于源码（包内 `aa311c8799e0ddab`，源码 `ff93ab3383adcdf1`）。 | 运行 `npm.cmd run package:win` 和 `node scripts/smoke-package.mjs`，确认包内运行时能启动、节点变更能保存并读回，核对 `VERSION.txt` 与源码构建标识，更新试玩说明及 ZIP 校验和。 |
+| DEV-02 | 待开始 | 用 AI 走一遍「下载生成文档 → 上传回复 JSON → 应用到草稿」的完整流程。API 直连模式已移除，不再需要实测模型提供方；本轮已把规范从压缩短句改为编号说明书，需在真实模型上确认返工率确实下降。 | 记录所用模型及复现条件，验证澄清对话、候选校验、草稿应用与对局实际效果；顺带记录一轮生成里 clarify 与校验失败的次数，与压缩版文档对比。 |
+| DEV-03 | 待开始 | 有发行需求时用当前源码重做 Windows x64 预览包。改名与手牌上限改动后，本机 `release/` 里的 ZIP 已落后于源码（包内 `aa311c8799e0ddab`，源码 `f72b5f226753db11`）。 | 运行 `npm.cmd run package:win` 和 `node scripts/smoke-package.mjs`，确认包内运行时能启动、节点变更能保存并读回，核对 `VERSION.txt` 与源码构建标识，更新试玩说明及 ZIP 校验和。 |
+| DEV-04 | 待开始 | 排查 `tests/e2e/graph.spec.ts:41`「inline content selectors and infinity controls persist…」的偶发 45 秒超时（本轮 4 次整套里失败 3 次）：断言 Backspace 删除 `random` 节点未生效，单跑该用例通过，单跑该文件时好时坏。 | 连续两次整套 `npm.cmd run test:e2e` 全绿；手段可为等待节点选中态后再按键、拆开该用例或提高该用例超时，并确认不是节点删除的真实回归。修好之前，整套结果按「偶发 1 项」记录，不要据此改动引擎或节点编辑代码。 |
 
 原 DEV-03 冒烟覆盖缺口已关闭：`scripts/smoke-package.mjs` 现改为在 `seed-rest` 的 `effectGraph` 上追加节点后整包保存，再 GET 读回，断言服务端存储的图包含新节点、`scripts` 被重建为指向该图的 `graph` 语句，实际覆盖 `src/shared/content.ts` 从图重建脚本的分支。冒烟失败路径同时改用 `taskkill /T /F` 终止整棵进程树，避免残留的包内 node.exe 占用 24766/24767 干扰重跑。
 
@@ -77,6 +79,19 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
 ```
 
 ## 交接记录
+
+### 2026-11-06 · 陷阱触发出卡演出的文案与费用合并
+
+- 基线：本地 `master`，HEAD 为 `6b74d23`；工作树含前四轮（转换节点、对象类型统合、明细互链、清空已保存房间）与本轮改动，均未提交。
+- 背景：按用户反馈，出卡演出有三处不对。其一，踩中陷阱触发的演出与从手牌出卡共用 `presentation.type === 'card'`，标题一律写「使用卡片」，看不出是陷阱被触发。其二，战斗中使用战斗卡时只见「星星 −N」的消耗演出、见不到「使用卡片」：引擎在 `src/engine/effects.ts` 里先扣费（`changeStars` 发 resource 事件）再发出卡事件，两者是各自独立的演出步；扣费演出播完（800ms）时出卡演出还排在等待队列里，战斗揭示批次里战斗/攻击/掷骰类演出的优先级都高于出卡（`presentationQueue.ts` 按优先级裁剪、正在播放的首项不受裁剪），消耗星星因此单独可见。其三（用户追加），陷阱触发演出原先以放置者为主角，应改为踩中陷阱的玩家。
+- 进展：
+  - `src/engine/effects.ts`：陷阱触发（`cardType === 'trap'` 且非放置激活）的 `card` 演出 actor 由 `context.self`（放置者）改为 `context.target`（踩中者，`land` 任务构造激活上下文时 target 即落格玩家）；日志文字仍是「X 放置的陷阱已触发」标注归属，棋盘棋子高亮与演出标题随 actor 变为踩中者。放置者视角、旧存档事件与触发公开规则不变。
+  - `src/components/GamePresentation.tsx`：出卡演出按卡面定义区分标题——`cardType === 'trap'` 显示「X 触发陷阱」（X 即演出 actor，现为踩中者），其余仍显示「X 使用卡片」（陷阱放置本就不发出卡演出，只有触发才会，判定不会误伤）。出卡演增加成本徽章：卡名下方显示「消耗 N 星星」（`data.cost > 0` 时）。
+  - `src/components/playbackSteps.ts`：新增「出卡费用并入出卡演出」的分步规则——与出卡事件相邻、同角色、星星扣减的 resource 事件并进同一步演出（沿用在演出层合并的既有做法，与攻击合并伤害、同向资源合并同类），日志里「星星 −N」与「使用了」两行文字保持不变，只是不再作为独立演出；合并后的演出带 `cost`。扣费与出卡在引擎里总是同一快照的相邻事件（费用先于卡事件，无中间日志），旧存档与旧房间事件因此也能正常合并；同角色同向的更早星星变动会被一并计入徽章数字，属演出层的近似，日志逐条仍准确。
+  - `src/shared/types.ts`：`PresentationData` 的 card 变体加可选 `cost?: number`；只在演出投影里出现，引擎事件本体、存档与协议版本均未改，旧客户端读新事件、新客户端读旧事件都兼容。
+  - `src/components/game-presentation.css`：新增 `.cue-card-cost` 徽章样式（卡名下方居中胶囊，窄屏战斗窗口内不破版）。
+- 验证：`npm.cmd run check` 通过（exit 0）；`npm.cmd test` 通过（9 文件、170 项，本轮 +2：`tests/presentation.test.ts` 星星扣减与出卡事件合并为同一步演出并带 `cost`、日志逐条保留、无费用出卡与陷阱触发不加 `cost`；真实 `land` 落地触发陷阱时演出 actor 为踩中者而非放置者，日志仍写「埋设者 放置的陷阱已触发」）；`npm.cmd run build` 通过，`dist/build-id.txt` 为 `1194510fc540de28`；`npm.cmd run test:e2e` 本轮只跑受影响的 `tests/e2e/presentation.spec.ts` 全套 25 项（通过，含新增断言：陷阱触发显示「触发陷阱」、费用徽章与出卡同步出现在同一步且不再出现独立星星演出；本轮只加断言未加用例，整套仍为 52 项）。另用对局沙盒「开始战斗」局面（真引擎 + 真客户端）复现并确认：修复前揭示批次为「星星 −5」与「使用卡片」两个分离演出，修复后只剩一个合并演出，战斗窗口内卡面、卡名与「消耗 5 星星」徽章同屏。整套 e2e 与真人联机实玩（含陷阱触发时棋子高亮与标题为踩中者的实际观感）待并入 DEV-01 一并确认。
+- 下一步：与前几轮一并提交；真人试玩时确认「陷阱触发=踩中者 触发陷阱」「战斗出卡=使用卡片+消耗徽章」的实际观感，若仍见不到出卡演出需收集对局快照复查队列裁剪；有发行需求时按 DEV-03 以 `1194510fc540de28` 源码重打 Windows 包。
 
 ### 2026-11-06 · 初始盘点
 
@@ -136,3 +151,64 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
   - 未改动：`aiRequestSchema`、`exchangeSchema` 等校验结构，`decodeAiEffects` 的 ID 映射与引用检查，候选校验、草稿快照、整体撤销，以及 `compactAiMessages` 的历史压缩。
 - 验证：`npm.cmd run check` 通过（exit 0）；`npm.cmd test` 通过（9 文件、159 项）；`npm.cmd run build` 通过，`dist/build-id.txt` 为 `3f0d87d810d48323`；`npm.cmd run test:e2e` 通过（50 项，exit 0）。首轮 e2e 与后台构建并发导致 13 项 45 秒超时，单独重跑两次均全通过。真实模型上的效果未测，见 DEV-02。
 - 下一步：DEV-02 用真实网页端 AI 跑一轮，记录 clarify 与校验失败次数并与压缩版对比；若仍偏高，优先补第 11 节自查清单和第 7 节的动态端口说明，而不是再加压缩短句。本轮改动与前几轮一起提交。
+
+### 2026-11-06 · 数值与有限数值的转换节点
+
+- 基线：本地 `master`，HEAD 为 `6b74d23`（前几轮改动已全部入库）；工作树只有本轮源码、测试与文档改动，均未提交。
+- 背景：端口类型 `number`（数值，可为 ±∞）与 `finite`（有限数值）只有能否取无穷的差别，`assignable` 只允许 finite→number 单向兼容。数值结果接不进「重复次数」「抽牌数量」「常驻修正」等有限输入，创作时大量连线被「端口类型不兼容」挡住，只能靠绕路。按用户要求补一个显式转换节点，并在连线时自动接上。
+- 进展：
+  - 新节点 `kit:toFinite`「数值转换为有限数」（`src/shared/graph/convenience.ts`，分类「数值与逻辑/数值」，pure 且只读图可用）：输入 `value`（数值，可含 ∞）与 `posInf` / `negInf` 两个有限替代值（默认 ±1,000,000，与结算边界一致），输出有限数值。运行时在 `src/engine/graphConvenience.ts`：有限值原样透传，+∞ 取 `posInf`、−∞ 取 `negInf`，替代值本身不有限时报错回滚。端口说明补进 `src/workshop/portHelp.ts`。
+  - 自动接线：`src/shared/graph/editing.ts` 的 `connectGraphPorts` 在数据连线中检测到「来源类型（去掉 optional 后）为 number、目标输入为 finite」时不再报「端口类型不兼容」，改为按「取出可选值」同样的方式在两点之间插入转换器节点；可选数值接有限输入会自动串「取出可选值」＋转换器两个节点。插入与两段新线在同一次编辑事务内，撤销一次整体回退。旧作 `legacy:` 连线不参与。
+  - 校验：编译端仍拒绝未转换的 number→finite 直连（AI 候选、导入模板与手改 JSON 走这条路），`src/shared/graph/compiler.ts` 对这一组合给出带节点名的定向提示「端口类型不兼容：数值接入有限数值输入请使用『数值转换为有限数』节点」，其余类型对保持原文案。
+  - 文档与 AI 规范：`docs/CREATION.md` 的两处无穷说明改为「自动插入转换器、替代值可改可连线」；`docs/ARCHITECTURE.md` 节点语言一节记录 editing.ts 的两类自动适配器；`src/shared/aiEffects.ts` 第 6 节补 kit:toFinite 的写法、第 11 节自查第 5 条改为「number 输出不得直连 finite 输入，自动插入不代替这一步」。
+  - 未改动：`assignable` 矩阵、变量与结构类型、存档与内容版本、旧内容升级路径；节点库计数 40→41。
+- 验证：`npm.cmd run check` 通过（exit 0）；`npm.cmd test` 通过（9 文件、161 项，+2）；`npm.cmd run build` 通过，`dist/build-id.txt` 为 `db12730297b19534`；`npm.cmd run test:e2e` 通过（51 项，+1）。首轮整套 e2e 有 1 项（与本轮无关的「inline content selectors…」）失败一次，单独重跑与整套第二次均通过，判为并发偶发；经管道命令回传 exit 1 属既有取码差异，以「51 passed」为准。手工在画布拖线验证的体验（含手机端只读图）仍并入 DEV-01 确认。
+- 下一步：提交本轮改动；有发行需求时按 DEV-03 以 `db12730297b19534` 源码重打 Windows 包。
+
+### 2026-11-06 · 单位与玩家对象类型统合
+
+- 基线：本地 `master`，HEAD 为 `6b74d23`；工作树含上一轮（转换节点）与本轮改动，均未提交。
+- 背景：`unit` / `player`（以及 `npc`）三种对象端口类型只有微小结合差异（旧 `assignable` 仅允许 player / npc → unit 单向），而属性目录九成重合，创作时事件单位接玩家操作、玩家列表接单位端口都要先摆一个「判断 / 转换对象类型」。按用户要求统合，类型区分改用属性标记。
+- 进展：
+  - 兼容矩阵：`src/shared/graph/types.ts` 导出 `creatureKinds`，`assignable` 对 unit / player / npc 之间任意方向放行；其余对象种类仍要求一致。`validValue`、连线检查、子图参数与变量赋值全部经由 `assignable`，一并放宽。
+  - 属性目录：`src/shared/graph/registry.ts` 把 unit / player / npc 三份目录合并成同一份 `creatureProperties`（原 unit 列表 + 玩家专属 level / wins / norma / ko / recovery / position / home / hand / seat / turns / usedCard + 野怪专属 boss / defeats），并新增「是玩家 `isPlayer`」「是野怪 `isWild`（不含 Boss）」两个布尔标记；「是 Boss」沿用既有 `boss` 属性，避免重复端口。
+  - 运行时：`src/engine/graphObjects.ts` 对三种引用按 ID 实际归属判定 isPlayer / isWild / boss；野怪读 `hand` 返回空值而不是崩溃；不适用的玩家字段（level / wins 等）走原有 `object[key] ?? null` 回退为空值。此前对不含该字段的引用读取会报「对象没有属性」，现在统一为端口存在、值可为空。
+  - 语义边界：端口上仍显示「玩家 / 野怪」标签、引用 `$ref` 与存档里的类型不变，只是不再拦连线；只属于玩家的操作（抽牌、弃牌、移动、复活等）接到非玩家引用时结算仍按 `找不到玩家` 报错回滚（`src/engine/helpers.ts` 的 `player()`），需要作者自行用标记属性分支。`cast` 与 `kit:unitKind` 保留，用于精确收窄与分支。
+  - 说明文档：`src/shared/graph/nodeHelp.ts`（cast）、registry 的「获取属性」描述、`docs/CREATION.md`「从对象开始」段、`docs/ARCHITECTURE.md` 节点语言段与 `src/shared/aiEffects.ts` 自查第 5 条同步；对象属性目录导出随 registry 自动更新。
+- 验证：`npm.cmd run check` 通过（exit 0）；`npm.cmd test` 通过（9 文件、163 项，本轮 +2：类型互认与目录一致、标记与空值回退＋玩家操作运行时兜底）；`npm.cmd run build` 通过，`dist/build-id.txt` 为 `73c51f780686d1a1`；`npm.cmd run test:e2e` 通过（51 项，本轮未新增用例，既有「获取属性」用例在合并目录后行为不变）。旧作品、旧房间与浏览器草稿未做迁移：兼容只放宽不收紧，历史连线全部仍可编译。
+- 下一步：两轮改动一并提交；DEV-01 人工试玩时顺带确认「事件单位直连玩家端口、用属性标记分支」的实际创作体验。
+
+### 2026-11-06 · 卡片与角色明细互链、关联卡片区
+
+- 基线：本地 `master`，HEAD 为 `6b74d23`；工作树含前两轮（转换节点、对象类型统合）与本轮改动，均未提交。
+- 背景：按用户要求，角色明细要能跳到其 Hyper 卡、Hyper 卡明细跳回角色；效果中引用的其他卡片也要像「相关储备效果」那样汇总成「关联卡片」区并支持点击跳明细。
+- 进展：
+  - 统一链接层：`src/shared/contentLinks.ts` 新增 `authoredContentLinks` / `contentLinkMarkup`，同时解析 `[文字](reserve:id)` 与 `[文字](card:id)`（旧标记格式不变）；`collectContentReferences` 递归收集任意结构里的固定引用（`$ref: cardDefinition` / `reserveDefinition` 常量、`config.cardId` / `reserveId`、lookup 固定 ID），`collectDefinitionReferences` 汇总一个作品的说明、脚本与整份节点图文档。`src/shared/reserveLinks.ts` 保留旧导出名改为转发，调用方不受影响。
+  - 文本生成：`src/shared/graph/text.ts` 的 `value()` 对卡片定义常量输出 `[id](card:id)`（储备常量沿用 reserve 标记）；`src/shared/effectText.ts` 里 giveCard 的「生成一张卡片「ID」」改成带 cardId 的链接片段，`ReserveTextPart` 类型改用 `ContentLinkPart`。手牌卡面（`HandCard`）仍只取 label 纯文本，不受影响。
+  - 明细弹窗：`src/components/ContentDetails.tsx` 的浏览栈从 `ReserveDefinition[]` 泛化为 `Definition[]`，可在卡片、角色、储备之间多级跳转并「返回上一项」；链接渲染按 kind 解析（含跨作品引用他卡卡内储备）；生成的「相关储备效果」之外新增「关联卡片」区，收录效果引用的其他卡片，并在角色明细里列出其 Hyper 卡、在 Hyper 卡明细里列回所有绑定该卡的角色（带小标签）。跳转排除当前展示作品自身。
+  - 只读节点图：`src/workshop/GraphEditor.tsx` `onReference` 签名改为 `(kind, id)`，双击写死卡片定义常量的节点（含 `config.cardId`）也能跳对应卡片明细；工坊编辑器不传该回调，行为不变。
+  - 创作侧：复制作品时 `copyDefinitions` 现在同时重映射 card 链接与 reserve 链接；「查找作品 ID」对卡片也提供「复制卡文链接」；基本信息页在作者说明下补一行链接语法提示。
+  - 文档：`docs/CREATION.md` 的子图/详情一段改写为同时说明 reserve 与 card 标记、关联卡片与角色↔Hyper 互链、只读图双击跳转；`docs/ARCHITECTURE.md` 内容接口一节新增互链机制段落。`src/shared/aiEffects.ts` 未动。
+  - 兼容：不改内容 schema、版本与升级路径；旧作品没有 card 标记时明细展示与原来一致（此前未匹配的 `[x](card:y)` 文本本来就原样显示）。
+- 验证：`npm.cmd run check` 通过（exit 0）；`npm.cmd test` 通过（9 文件、167 项，本轮 +4）；`npm.cmd run build` 通过，`dist/build-id.txt` 为 `76ba69cf6f5c7ddd`；`npm.cmd run test:e2e` 通过（52 项，本轮 +1，前台 exit 0）。e2e 新增用例覆盖「发放卡明细→关联卡片区跳目标卡」「角色↔Hyper 卡双向互跳」「作者说明 card 标记跳卡片」。真人界面体验（含手机端只读图双击）仍并入 DEV-01 确认。
+- 下一步：与前两轮一并提交；有发行需求时按 DEV-03 以 `76ba69cf6f5c7ddd` 源码重打 Windows 包。
+
+### 2026-11-06 · 清空已保存房间
+
+- 基线：本地 `master`，HEAD 为 `6b74d23`；工作树含前三轮（转换节点、对象类型统合、明细互链）与本轮改动，均未提交。
+- 背景：房主「开始游戏」页只有「继续房间」，没有清空入口。浏览器记住的凭证一旦失效（换浏览器、清站点数据、房间已被房主离开），`data/rooms.json` 里的房间就再也无人认领：房间码仍可能被别人加入、最多 16 间的额度被占、对局仍在被 CPU 代打。
+- 进展：
+  - `src/components/Play.tsx`：「已保存房间」区在「继续房间」下加一行「清空已保存房间（N）」文字按钮，点击先 `confirm` 再执行。房间列表从每次渲染直接读 localStorage 改为 `hostRooms` state，仅在未进房时随 `config`/`room`/连接状态重新读取（凭证失效那条路径会翻转 `connected`，因此列表也会刷新），清空成功后本地立即置空、下拉与「继续房间」一并隐藏。
+  - `src/client/storage.ts`：导出 `SavedHostRoom`，新增 `hostRoomTokens(url)`（列出本机记住的全部席位凭证，含旧版 `forge-token:<url>` 单房间记录）与 `clearHostRooms(url)`（只删 `forge-host-rooms:<url>` 与 `forge-token:<url>` 两个键；访客按房间码存的 `forge-token:<url>:<roomId>` 不受影响）。
+  - `server/rooms.ts` 新增 `clearRooms(tokens)`：按凭证解析出其归属房间并删除，未结束的对局一并中止；同房间其他席位只解除 `roomId` 并收到「房主已清空该房间，本房间已关闭」提示，其凭证仍归各自浏览器；本次交回的凭证对应会话一并丢弃，避免房间与席位只增不减；最后落盘并返回删除数。凭证只映射自己的房间，所以同一服务上其他浏览器记住的房间保留。
+  - `server/index.ts` 新增 `DELETE /api/rooms`（body `{ tokens: string[] }`，zod 限 64 项、8–128 字符），沿用非 GET 请求需 `X-Forge-Key` 的本机鉴权。走本机 HTTP 而非 WebSocket，因此 `ClientMessage`/`ServerMessage`、`PROTOCOL_VERSION`、`APP_VERSION`、`CONTENT_VERSION`、`RULE_VERSION` 均未上调，旧存档、旧客户端与已保存房间续局路径不变。
+  - 文案与文档：`README.md` 与 `试玩说明.md` 补清空说明和 localStorage 条目；`docs/ARCHITECTURE.md` 存档一节记录该接口、删除范围与对局中止语义。
+- 验证：`npm.cmd run check` 通过（exit 0）；`npm.cmd test` 通过（9 文件、168 项，本轮 +1：`tests/rooms.test.ts` 覆盖只删凭证对应房间、保留其他房间、解除同房间席位归属与关闭提示、重复清空返回 0、重启后房间不再出现）；`npm.cmd run build` 通过，`dist/build-id.txt` 为 `f72b5f226753db11`；`npm.cmd run test:e2e` 共跑 4 次整套（52 项）：最后一次 52 项全通过，前三次各有 1 项 `tests/e2e/graph.spec.ts:41` 既有时序失败（见 DEV-04）；本轮扩展的用例四次都通过（清空后列表与入口消失、提示「已保存房间已清空」，另开浏览器用旧房间码加入被拒「房间不存在，请检查房间码」）。真机双击发布包后的清空体验仍并入 DEV-01。
+- 下一步：与前几轮一并提交；DEV-01 试玩时走一遍「继续房间 → 清空 → 旧房间码失效」并确认多浏览器场景下只有本浏览器的列表被清；有发行需求时按 DEV-03 以 `f72b5f226753db11` 源码重打 Windows 包。
+
+### 2026-11-07 · AI 编写说明去掉「网页端」限定
+
+- 基线：本地 `master`，HEAD 为 `6b74d23`（AI优化&新属性）；工作树含其他会话的未提交改动，本轮只改文案。
+- 进展：AI 编写只剩手动导出与上传一条路径，文案不再限定模型形态。`src/workshop/AiComposer.tsx` 面板开头改为「下载生成文档，手动交给 AI，再上传它返回的 JSON 文件……」；`server/ai.ts` 的 `manualDocument`「创作者用法」第 1 步改为「……全部内容交给 AI。」；`docs/CREATION.md`「AI 编写效果」改为「把整段内容交给 AI 即可。」；本页「最近一次验证」的一行标题与 DEV-02 同步去掉「网页端」。历史交接记录保留当时措辞。接口、生成文档结构、候选校验与撤销逻辑未变，测试用例未改。
+- 验证：`npm.cmd run check` 通过（exit 0）；`npm.cmd test` 通过（9 文件、170 项）；`npm.cmd run build` 通过，`dist/build-id.txt` 为 `4e9ccb45cd6ec94c`；按改动范围只重跑 `npx.cmd playwright test tests/e2e/ai.spec.ts`（1 项通过，该用例断言不依赖改动的句子）。整套 e2e 未重跑，按 DEV-04 的偶发项约定留给独占机器。
+- 下一步：与其他未提交改动一并提交；DEV-02 实跑一轮时顺带确认新文案在真人手上无歧义。

@@ -185,6 +185,29 @@ test('a single property node refreshes all ports and clears old outputs on type 
   await page.getByRole('button', { name: '保存作品', exact: true }).click(); await expect(page.getByRole('status')).toContainText('作品已保存');
 });
 
+test('connecting a number output to a finite input drops in the infinity-replacement converter', async ({ page, request }) => {
+  const graph = createGraph('event', '无穷转换', 'onPlay');
+  const source = createNode('variable', { x: 380, y: 320 }); source.config.variableId = 'atk';
+  const draw = createNode('action:draw', { x: 760, y: 80 }); draw.config = { mode: 'draw' }; draw.values = { target: { $ref: 'player', id: 'u0' } };
+  graph.nodes.push(source, draw);
+  graph.edges.push({ id: 'exec-finite-adapter', source: graph.nodes[0].id, sourcePort: 'next', target: draw.id, targetPort: 'in', kind: 'exec' });
+  const document = { version: 2, graphs: [graph], variables: [{ id: 'atk', name: '攻击数值', type: { kind: 'number' }, scope: 'local', default: 0 }], records: [] };
+  const card = { id: 'finite-adapter', kind: 'card', name: '数值转有限数连线', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, hyper: false, maxCopies: 1, scripts: [], effectGraph: document };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } }); expect(save.ok(), await save.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: card.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  await connect(page, source.id, 'value', draw.id, 'count');
+  const adapter = page.locator('.effect-node').filter({ hasText: '数值转换为有限数' });
+  await expect(adapter).toHaveCount(1);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(3);
+  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+  await expect(adapter.locator('input[aria-label="输入值"]').nth(0)).toHaveValue('1000000');
+  await expect(adapter.locator('input[aria-label="输入值"]').nth(1)).toHaveValue('-1000000');
+  await adapter.locator('header').click();
+  await expect(page.locator('.graph-inspector')).toContainText('分别替换为指定的替代数值');
+  await page.getByRole('button', { name: '保存作品', exact: true }).click(); await expect(page.getByRole('status')).toContainText('作品已保存');
+});
+
 test('variable nodes retain their ports before configuration and after deletion', async ({ page, request }) => {
   const graph = createGraph('event', '变量测试', 'onPlay');
   const card = { id: 'variable-node-ui', kind: 'card', name: '变量节点显示', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, hyper: false, maxCopies: 1, scripts: [], effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };

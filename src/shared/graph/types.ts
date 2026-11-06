@@ -54,6 +54,8 @@ export function typeLabel(type: TypeDescriptor): string {
   return ({ any: '任意值', number: '数值', finite: '有限数值', boolean: '布尔', text: '文本', exec: '执行' })[type.kind];
 }
 export const objectLabels: Record<ObjectKind, string> = { unit: '单位', player: '玩家', npc: '野怪 / Boss', character: '角色定义', card: '卡片实例', cardDefinition: '卡片定义', panel: '格子', map: '地图', reserve: '储备实例', reserveDefinition: '储备定义', game: '对局', event: '事件', battle: '战斗' };
+/** Unit, player and npc share one interchangeable creature type; the kind is marked by properties instead of port types. */
+export const creatureKinds: ObjectKind[] = ['unit', 'player', 'npc'];
 export function assignable(from: TypeDescriptor, to: TypeDescriptor): boolean {
   if (to.kind === 'any') return from.kind !== 'exec';
   if (from.kind === 'optional') return assignable(from.item, to);
@@ -62,7 +64,7 @@ export function assignable(from: TypeDescriptor, to: TypeDescriptor): boolean {
   if (from.kind === 'finite' && to.kind === 'number') return true;
   if (from.kind === 'enum' && to.kind === 'text') return true;
   if (from.kind !== to.kind) return false;
-  if (from.kind === 'object' && to.kind === 'object') return from.object === to.object || to.object === 'unit' && ['player', 'npc'].includes(from.object);
+  if (from.kind === 'object' && to.kind === 'object') return creatureKinds.includes(from.object) && creatureKinds.includes(to.object) || from.object === to.object;
   if (from.kind === 'record' && to.kind === 'record') return from.id === to.id;
   if (from.kind === 'list' && to.kind === 'list') return assignable(from.item, to.item);
   if (from.kind === 'enum' && to.kind === 'enum') return from.values.every(v => to.values.includes(v));

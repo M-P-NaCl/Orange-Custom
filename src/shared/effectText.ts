@@ -2,20 +2,20 @@ import { HOOK_LABELS, PANEL_LABELS, RESPONSE_EVENT_LABELS, STAT_LABELS, TURN_SCO
 import type { CardType, Expr, Hook, PassiveEffect, Script, Statement } from './types';
 import { displayValue, isInfinite } from './effectValues';
 import { cardActivationLabel } from './effectRoots';
-import type { ReserveTextPart } from './reserveLinks';
+import type { ContentLinkPart } from './contentLinks';
 
 import { effectContextLabel } from './effectContext';
-import { authoredReserveLinks } from './reserveLinks';
+import { authoredContentLinks } from './contentLinks';
 import type { EffectGraphDocument } from './graph/types';
 import { graphEffectText } from './graph/text';
 
-type TextInput = ReserveTextPart | ReserveTextPart[];
+type TextInput = ContentLinkPart | ContentLinkPart[];
 
-function text(strings: TemplateStringsArray, ...items: TextInput[]): ReserveTextPart[] {
+function text(strings: TemplateStringsArray, ...items: TextInput[]): ContentLinkPart[] {
   return strings.flatMap((chunk, index) => index < items.length ? [chunk, items[index]].flat() : [chunk]);
 }
 
-function expression(expr: Expr, hook?: Hook, cardType?: CardType): ReserveTextPart[] {
+function expression(expr: Expr, hook?: Hook, cardType?: CardType): ContentLinkPart[] {
   const e = (value: Expr) => expression(value, hook, cardType);
   switch (expr.op) {
     case 'literal': return [isInfinite(expr.value) || Array.isArray(expr.value) ? displayValue(expr.value)
@@ -38,14 +38,14 @@ function expression(expr: Expr, hook?: Hook, cardType?: CardType): ReserveTextPa
   }
 }
 
-function statements(body: Statement[], depth: number, hook?: Hook, cardType?: CardType, graph?: EffectGraphDocument): ReserveTextPart[][] {
+function statements(body: Statement[], depth: number, hook?: Hook, cardType?: CardType, graph?: EffectGraphDocument): ContentLinkPart[][] {
   const prefix = '　'.repeat(depth);
   const nested = (nodes: Statement[]) => statements(nodes, depth + 1, hook, cardType, graph);
   const e = (value: Expr) => expression(value, hook, cardType);
-  return body.flatMap<ReserveTextPart[]>(node => {
+  return body.flatMap<ContentLinkPart[]>(node => {
     const line = (strings: TemplateStringsArray, ...items: TextInput[]) => [prefix, ...text(strings, ...items)];
     switch (node.op) {
-      case 'graph': return [[prefix, ...authoredReserveLinks(graph ? graphEffectText(graph, node.graphId) : '节点能力（打开节点图查看对象、条件与操作）')]];
+      case 'graph': return [[prefix, ...authoredContentLinks(graph ? graphEffectText(graph, node.graphId) : '节点能力（打开节点图查看对象、条件与操作）')]];
       case 'passiveModifier': return [line`将 ${node.target === 'all' ? '所有玩家' : e(node.target ?? { op: 'context', key: 'self' })} 的${STAT_LABELS[node.stat]}常驻加上 ${e(node.amount)}。`];
       case 'grantReserve': return [line`使 ${e(node.target)} 获得储备效果「${{ label: node.reserveId, reserveId: node.reserveId }}」，持续 ${e(node.duration)} 个该效果的计时单位，增加 ${e(node.layers)} 层。`];
       case 'endReserve': return [line`结束 ${e(node.target)} 身上所有「${{ label: node.reserveId, reserveId: node.reserveId }}」储备效果实例。`];
@@ -64,7 +64,7 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
       case 'heal': return [line`为 ${e(node.target)} 恢复 ${e(node.amount)} HP，最多恢复至生命上限。`];
       case 'damage': return [line`对 ${e(node.target)} 造成 ${e(node.amount)} 点伤害。实际扣除 HP 时触发伤害事件。`];
       case 'draw': return [line`让 ${e(node.target)} ${node.mode === 'draw' ? '从牌堆顶抽取' : '从牌堆顶直接取得（只触发获得卡片事件）'} ${e(node.count)} 张卡。`];
-      case 'giveCard': return [line`为 ${e(node.target)} 生成一张卡片「${node.cardId}」。`];
+      case 'giveCard': return [line`为 ${e(node.target)} 生成一张卡片「${{ label: node.cardId, cardId: node.cardId }}」。`];
       case 'discard': return [line`让 ${e(node.target)} 弃掉手牌前 ${e(node.count)} 张。`];
       case 'move': return [line`将 ${e(node.target)} 移到格子 ${e(node.panel)}，触发移动结算事件。`];
       case 'panel': return [line`将格子 ${e(node.panel)} 的类型改为「${PANEL_LABELS[node.panelType]}」。`];
@@ -78,10 +78,10 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
   });
 }
 
-export function effectTextParts(scripts: Script[], cardType?: CardType, passive?: PassiveEffect, graph?: EffectGraphDocument): ReserveTextPart[] {
+export function effectTextParts(scripts: Script[], cardType?: CardType, passive?: PassiveEffect, graph?: EffectGraphDocument): ContentLinkPart[] {
   const playLabel = cardActivationLabel(cardType);
   if (!scripts.length && !passive) return ['没有效果节点。'];
-  const parts = scripts.flatMap((script, index): ReserveTextPart[] => {
+  const parts = scripts.flatMap((script, index): ContentLinkPart[] => {
     let heading = playLabel;
     if (script.event !== 'onPlay') {
       const event = RESPONSE_EVENT_LABELS[script.event];

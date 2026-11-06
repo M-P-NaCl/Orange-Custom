@@ -1,7 +1,7 @@
 import legacySeeds from './fixtures/legacy-seeds.json';
 import type { ContentPack } from '../src/shared/types';
 import { describe, expect, it } from 'vitest';
-import { createGraph, createNode, t, type EffectGraphDocument, type EffectGraph, type GraphNode } from '../src/shared/graph/types';
+import { assignable, createGraph, createNode, t, type EffectGraphDocument, type EffectGraph, type GraphNode } from '../src/shared/graph/types';
 import { nodeDefinition, nodeDefinitions, objectProperties, propertyInputType } from '../src/shared/graph/registry';
 import { nodeConfigFields } from '../src/shared/graph/configuration';
 import { STAT_LABELS } from '../src/shared/labels';
@@ -50,6 +50,54 @@ describe('typed graph compiler and runtime', () => {
     expect(objectProperties.unit.some(p => p.id === 'handKeep' && p.label === STAT_LABELS.handKeep)).toBe(true);
     expect(objectProperty(result.state, ref('unit', 'u0'), 'handKeep', context(result.state, 'u0'), false)).toBe(5);
   });
+  it('treats unit, player and npc as one interchangeable creature type', () => {
+    const s = setup();
+    expect(assignable(t.object('unit'), t.object('player'))).toBe(true);
+    expect(assignable(t.object('npc'), t.object('player'))).toBe(true);
+    expect(assignable(t.object('player'), t.object('npc'))).toBe(true);
+    expect(assignable(t.object('unit'), t.object('panel'))).toBe(false);
+    const ports = objectProperties.unit.map(p => p.id);
+    expect(ports).toEqual(expect.arrayContaining(['hand', 'wins', 'level', 'isPlayer', 'isWild', 'boss', 'defeats']));
+    expect(objectProperties.player.map(p => p.id)).toEqual(ports);
+    expect(objectProperties.npc.map(p => p.id)).toEqual(ports);
+    // The unit-typed effect owner plugs straight into the player-typed draw target, and merged ports read live.
+    const draw = s.node('action:draw', { mode: 'draw' }, { count: 1 });
+    const properties = s.node('properties'), isPlayer = s.node('capture'), hand = s.node('capture'), wins = s.node('capture');
+    s.edge(s.graph.nodes[0], 'next', draw, 'in', 'exec'); s.edge(draw, 'next', isPlayer, 'in', 'exec');
+    s.edge(isPlayer, 'next', hand, 'in', 'exec'); s.edge(hand, 'next', wins, 'in', 'exec');
+    s.edge(s.graph.nodes[0], 'self', draw, 'target');
+    s.edge(s.graph.nodes[0], 'self', properties, 'object');
+    s.edge(properties, 'isPlayer', isPlayer, 'value'); s.edge(properties, 'hand', hand, 'value'); s.edge(properties, 'wins', wins, 'value');
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    const before = s.state.players[0].hand.length;
+    const result = s.run(); expect(result.trace.error).toBeUndefined();
+    expect(result.state.players[0].hand.length).toBe(before + 1);
+    expect(result.trace.steps.find(st => st.graph?.nodeId === isPlayer.id && st.graph.outputs)?.graph?.outputs?.value).toBe(true);
+    expect(result.trace.steps.find(st => st.graph?.nodeId === hand.id && st.graph.outputs)?.graph?.outputs?.value).toHaveLength(before + 1);
+    expect(result.trace.steps.find(st => st.graph?.nodeId === wins.id && st.graph.outputs)?.graph?.outputs?.value).toBe(result.state.players[0].wins);
+  });
+  it('marks creature kinds with properties and reads null where a property does not apply', () => {
+    const s = setup();
+    const ctx = context(s.state, 'u0');
+    const wild = s.state.npcs.find(n => !n.boss)!, boss = s.state.npcs.find(n => n.boss)!;
+    expect(objectProperty(s.state, ref('unit', 'u0'), 'isPlayer', ctx, false)).toBe(true);
+    expect(objectProperty(s.state, ref('unit', 'u0'), 'isWild', ctx, false)).toBe(false);
+    expect(objectProperty(s.state, ref('unit', 'u0'), 'boss', ctx, false)).toBe(false);
+    expect(objectProperty(s.state, ref('unit', wild.id), 'isWild', ctx, false)).toBe(true);
+    expect(objectProperty(s.state, ref('npc', wild.id), 'isPlayer', ctx, false)).toBe(false);
+    expect(objectProperty(s.state, ref('npc', boss.id), 'boss', ctx, false)).toBe(true);
+    expect(objectProperty(s.state, ref('npc', boss.id), 'isWild', ctx, false)).toBe(false);
+    // Creature-kind fields fall back to null instead of the former "object has no property" failure.
+    expect(objectProperty(s.state, ref('unit', wild.id), 'hand', ctx, false)).toBe(null);
+    expect(objectProperty(s.state, ref('player', 'u0'), 'defeats', ctx, false)).toBe(null);
+    expect(objectProperty(s.state, ref('npc', wild.id), 'level', ctx, false)).toBe(null);
+    expect(objectProperty(s.state, ref('unit', wild.id), 'defeats', ctx, false)).toBe(0);
+    // A player-only action fed with a unit reference still fails loudly at settlement.
+    const draw = s.node('action:draw', { mode: 'draw' }, { count: 1, target: ref('unit', wild.id) });
+    s.edge(s.graph.nodes[0], 'next', draw, 'in', 'exec');
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    const failed = s.run(); expect(failed.trace.error).toMatch(/找不到玩家/);
+  });
   it('renders unconfigured variable nodes without relaxing compile validation', () => {
     const s = setup(), read = s.node('variable'), write = s.node('setVariable');
     expect(nodePresentation(read, s.graph, s.document)).toMatchObject({ issue: '请选择变量', spec: { label: '读取变量', outputs: [{ id: 'value' }] } });
@@ -81,6 +129,43 @@ describe('typed graph compiler and runtime', () => {
     expect(connectGraphPorts(s.document, s.graph, read.id, 'value', capture.id, 'value')).toHaveLength(0);
     const plain = s.node('literal', { valueType: 'finite' }, { value: 1 });
     expect(connectGraphPorts(s.document, s.graph, plain.id, 'value', action.id, 'amount')).toHaveLength(0);
+  });
+  it('auto-inserts the finite-value converter for number inputs and maps ±∞ to the chosen amounts', () => {
+    const s = setup(); s.document.variables.push({ id: 'boost', name: '加成', type: t.number, scope: 'local', default: { infinity: 1 } });
+    const read = s.node('variable', { variableId: 'boost' }), draw = s.node('action:draw', { mode: 'draw' }, { target: ref('player', 'u0') });
+    s.edge(s.graph.nodes[0], 'next', draw, 'in', 'exec');
+    const inserted = connectGraphPorts(s.document, s.graph, read.id, 'value', draw.id, 'count');
+    expect(inserted).toHaveLength(1);
+    const adapter = s.graph.nodes.find(n => n.id === inserted[0]);
+    expect(adapter?.type).toBe('kit:toFinite');
+    expect(s.graph.edges.filter(e => e.source === adapter?.id || e.target === adapter?.id)).toHaveLength(2);
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    adapter!.values.posInf = 2; adapter!.values.negInf = 1;
+    let before = s.state.players[0].hand.length;
+    const positive = s.run(); expect(positive.trace.error).toBeUndefined();
+    expect(positive.state.players[0].hand.length).toBe(before + 2);
+    s.document.variables[0].default = 3;
+    before = s.state.players[0].hand.length;
+    const finite = s.run(); expect(finite.trace.error).toBeUndefined();
+    expect(finite.state.players[0].hand.length).toBe(before + 3);
+    s.document.variables[0].default = { infinity: -1 };
+    before = s.state.players[0].hand.length;
+    const negative = s.run(); expect(negative.trace.error).toBeUndefined();
+    expect(negative.state.players[0].hand.length).toBe(before + 1);
+    const bare = s.node('literal', { valueType: 'number' }, { value: { infinity: 1 } }), bareDraw = s.node('action:draw', { mode: 'draw' }, { target: ref('player', 'u0') });
+    s.edge(bare, 'value', bareDraw, 'count');
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.some(d => d.severity === 'error' && d.message.includes('数值转换为有限数'))).toBe(true);
+  });
+  it('chains the unwrap and finite converters when an optional number meets a finite input', () => {
+    const s = setup(); s.document.variables.push({ id: 'maybe', name: '可选加成', type: t.optional(t.number), scope: 'local', default: 2 });
+    const read = s.node('variable', { variableId: 'maybe' }), draw = s.node('action:draw', { mode: 'draw' }, { target: ref('player', 'u0') });
+    s.edge(s.graph.nodes[0], 'next', draw, 'in', 'exec');
+    const inserted = connectGraphPorts(s.document, s.graph, read.id, 'value', draw.id, 'count');
+    expect(inserted.map(id => s.graph.nodes.find(n => n.id === id)?.type)).toEqual(['unwrap', 'kit:toFinite']);
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    const before = s.state.players[0].hand.length;
+    const result = s.run(); expect(result.trace.error).toBeUndefined();
+    expect(result.state.players[0].hand.length).toBe(before + 2);
   });
   it('allows optional values at required inputs and rolls back on null', () => {
     const s = setup();

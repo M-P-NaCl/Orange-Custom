@@ -136,6 +136,10 @@ const local = createServer(async (req, res) => {
         manager.deleteLibrary(ids);
         json(res, 200, { ok: true }); return;
       }
+      if (url.pathname === '/api/rooms' && req.method === 'DELETE') {
+        const { tokens } = z.object({ tokens: z.array(z.string().min(8).max(128)).max(64) }).parse(await body(req));
+        json(res, 200, { ok: true, rooms: manager.clearRooms(tokens) }); return;
+      }
       if (url.pathname === '/api/quit' && req.method === 'POST') {
         manager.save();
         json(res, 200, { ok: true });
