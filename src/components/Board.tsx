@@ -67,6 +67,7 @@ export function Board({ selectablePanels = [], cue, positions, map, game, small,
         {(p.multiplier===2 || (game?.activeFieldEvents.includes('miracle')&&['bonus','drop','draw','move','warpMove','encounter','heal','damage'].includes(panel)))&&<text x="12" y="-12" fontSize="9" fill="#665d39" fontWeight="700">×2</text>}
         {panel==='warpNode'&&<text x="12" y="-12" fontSize="9" fill="#665d79">{(p.warpGroup??0)+1}</text>}
         {game?.banners.some(b=>b.panel===p.id)&&<text x="18" y="9" fontSize="15" fill="#6b8f55">⚑</text>}
+        {game?.traps.some(b=>b.panel===p.id)&&<text x="-25" y="9" fontSize="13" fill="#8a4b3f">▲</text>}
         {game?.bombs.some(b=>b.panel===p.id)&&<text x="-25" y="-12" fontSize="14">●</text>}
         {game?.pickups.some(b=>b.panel===p.id)&&<text x="19" y="-13" fontSize="13" fill="#b29243">◆</text>}
         {(showIds || selected === p.id) && <text textAnchor="middle" y="32" fontSize="12" fill="#6a7466">{p.id}</text>}

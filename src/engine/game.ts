@@ -399,7 +399,7 @@ export function getPlayerView(s: GameState, viewer: string): PlayerView {
         gifts: [...gifts].map(([definitionId, count]) => ({ definitionId, count })),
       };
     }),
-    traps: traps.map(t => t.owner === viewer ? { panel: t.panel, owner: t.owner, card: t.card } : { panel: t.panel }),
+    traps: traps.map(t => t.hidden ? { panel: t.panel } : { panel: t.panel, owner: t.owner, card: t.card }),
     battle: battle ? { ...battle, choices: Object.fromEntries(Object.entries(battle.choices).filter(([id]) => battle.revealed || id === viewer)) } : undefined,
   };
 }

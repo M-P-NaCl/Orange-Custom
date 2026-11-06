@@ -182,5 +182,7 @@ describe('public presentation facts', () => {
     const placed = executeEffect(s, { sourceId: trap.id, hook: 'onPlay', context: { self: p.id, target: p.id, eventPlayer: p.id, amount: 0, panel: p.position }, cardUid: 'test-trap', place: 'trap' }).state;
     expect(placed.events.filter(e => e.seq > s.events.at(-1)!.seq).some(e => e.presentation?.type === 'card')).toBe(false);
     expect(getPlayerView(placed, 'cpu-2').traps.at(-1)).toEqual({ panel: p.position });
+    expect(getPlayerView(placed, p.id).traps.at(-1)).toEqual({ panel: p.position });
+    expect(placed.events.filter(e => e.seq > s.events.at(-1)!.seq).every(e => !e.card && !(e.text ?? '').includes(trap.name))).toBe(true);
   });
 });

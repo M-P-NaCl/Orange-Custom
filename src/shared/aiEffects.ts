@@ -11,12 +11,10 @@ import { nodeDefinitions, objectProperties, propertyInputType } from './graph/re
 import { nodeConfigFields } from './graph/configuration';
 import { HOOK_LABELS } from './labels';
 
-export interface AiProfile { id: string; name: string; baseUrl: string; model: string; hasKey: boolean; timeoutSeconds?: number }
-export interface AiSettings { profiles: AiProfile[]; defaultId: string }
 export interface AiMessage { role: 'user' | 'assistant'; content: string }
 export interface AiResult { kind: 'clarify' | 'unsupported' | 'candidate'; message: string; candidate?: Definition; diagnostics?: { message:string; graphId?:string; nodeId?:string; portId?:string; path?:string }[] }
-export interface AiJob { id: string; status: 'running' | 'done' | 'error' | 'cancelled'; attempt: number; phase?: 'waiting' | 'receiving' | 'validating' | 'layout'; attemptStartedAt?: number; timeoutSeconds?: number; inputCharacters?: number; responseBytes?: number; result?: AiResult; error?: string }
-export const aiRequestSchema = z.object({ profileId: z.string().max(100), definition: z.unknown(), referenceIds: z.array(z.string().max(100)).max(128), messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(1000000) })).min(1).max(40) });
+export interface AiJob { id: string; status: 'running' | 'done' | 'error' | 'cancelled'; phase?: 'validating' | 'layout'; result?: AiResult; error?: string }
+export const aiRequestSchema = z.object({ definition: z.unknown(), referenceIds: z.array(z.string().max(100)).max(128), messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(1000000) })).min(1).max(40) });
 const documentSchema = graphDocumentSchema.extend({ graphs: z.array(graphDocumentSchema.shape.graphs.element.extend({ nodes: z.array(graphDocumentSchema.shape.graphs.element.shape.nodes.element.omit({ position: true }).extend({ position: z.object({ x: z.number(), y: z.number() }).optional() })).max(2048) })).max(128) });
 const exchangeSchema = z.object({ version: z.literal(1), effect: documentSchema, reserves: z.array(z.object({ id: z.string().min(1).max(100), name: z.string().min(1).max(80), description: z.string().max(4000), unit: z.enum(['turn','chapter','battle']), stacking: z.enum(['cross','stack']), effect: documentSchema })).max(16) });
 const responseSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('clarify'), message: z.string().min(1).max(10000) }), z.object({ kind: z.literal('unsupported'), message: z.string().min(1).max(10000) }), z.object({ kind: z.literal('candidate'), message: z.string().max(10000), effects: exchangeSchema })]);
