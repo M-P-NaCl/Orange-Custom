@@ -1,6 +1,6 @@
 import { asNumber, displayValue } from '../shared/effectValues';
-import { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, CheckCheck, ChevronRight, Circle, Copy, Dice5, Download, Flag, Heart, LogOut, Radio, Star, Swords, Trash2, Upload, Users, Wifi, WifiOff } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, Check, CheckCheck, ChevronRight, Circle, Copy, Dice5, Download, Eye, Flag, Heart, LogOut, Radio, Star, Swords, Timer, Trash2, Upload, UserMinus, Users, Wifi, WifiOff } from 'lucide-react';
 import type { ContentPack, PlayerView } from '../shared/types';
 import { definitions, toCatalog } from '../shared/sample';
 import { unavailableCardIds } from '../shared/content';
@@ -67,10 +67,10 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
     sessionStorage.removeItem(CREATE_AFTER_RELOAD);
     void openHostRoom(retry === '1' ? undefined : retry, true);
   }, [config]);
-  function join() {
+  function join(watchMode = false) {
     try {
       if (!guest) localStorage.setItem('forge-address', address);
-      network.connect(guest ? location.origin : address, name, { type: 'join', roomId: code });
+      network.connect(guest ? location.origin : address, name, watchMode ? { type: 'watch', roomId: code } : { type: 'join', roomId: code });
     } catch (error) { notify(error instanceof Error ? error.message : '地址无效'); }
   }
   async function copyRoomCode(roomId: string) {
@@ -96,12 +96,14 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
     if (!pending) return;
     const id = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
     send({ type: 'command', command: { id, choiceId: pending.id, value } });
-  }} connected={network.connected} onDisconnect={network.disconnect} onInspectFault={onInspectFault} />;
+  }} connected={network.connected} onDisconnect={network.disconnect} onInspectFault={onInspectFault} notify={notify} spectator={!!room.spectator && !!room.game && !room.game.ended} turnTimer={room.turnTimer} pendingTimer={room.pendingTimer} />;
   if (!room && guest) return <div className="page-inner play-page"><form className="connect-form panel" onSubmit={event => { event.preventDefault(); join(); }}>
     <h1>加入房间</h1>
     <label>玩家昵称<input value={name} maxLength={24} onChange={event => setName(event.target.value)} required /></label>
     <label>房间码<input value={code} maxLength={6} autoCapitalize="characters" spellCheck={false} onChange={event => setCode(event.target.value.toUpperCase())} required /></label>
     <button className="button primary wide" disabled={!/^[A-F0-9]{6}$/.test(code) || !name.trim()}>加入房间</button>
+    <button type="button" className="button secondary wide" disabled={!/^[A-F0-9]{6}$/.test(code) || !name.trim()} onClick={() => join(true)}><Eye size={16} />观战</button>
+    <p className="subtle">不想落席位、或对局已经开始时，可选择观战跟随本局。</p>
     {network.status !== '尚未连接' && <p className="connection-message" aria-live="polite">{network.status}</p>}
   </form></div>;
   if (!room) return <div className="page-inner play-page"><h1>联机游戏</h1><div className="connect-layout"><div className="connect-form panel"><h2>玩家信息</h2><label>玩家昵称<input value={name} maxLength={24} onChange={e => setName(e.target.value)} placeholder="你的名字" /></label><div className="connect-divider" /><h3>创建房间</h3><p>在这台电脑开启房间，也可以与 CPU 直接开始。</p><button className="button primary wide" disabled={busy || !config || !name.trim()} onClick={() => void openHostRoom()}><Radio size={17} />创建房间<ArrowRight size={17} /></button>
@@ -113,7 +115,7 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
       <button className="button secondary wide" disabled={busy || !name.trim()} onClick={() => void openHostRoom(selectedRoom.token)}>继续房间</button>
       <button className="text-button clear-rooms" disabled={busy} onClick={() => void clearSavedRooms()}><Trash2 size={13} />清空已保存房间（{hostRooms.length}）</button>
     </>}
-    <div className="connect-divider" /><h3>加入房间</h3><label>房主地址<input value={address} onChange={e => setAddress(e.target.value)} placeholder="例如 192.168.1.8:24567 或 https://…" /></label><label>房间码<input value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="6 位房间码" maxLength={6} /></label><button className="button secondary wide" disabled={!address || !code || !name.trim()} onClick={join}><Users size={17} />加入房间<ArrowRight size={17} /></button>{network.status !== '尚未连接' && <p className="connection-message">{network.status}</p>}</div></div></div>;
+    <div className="connect-divider" /><h3>加入房间</h3><label>房主地址<input value={address} onChange={e => setAddress(e.target.value)} placeholder="例如 192.168.1.8:24567 或 https://…" /></label><label>房间码<input value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="6 位房间码" maxLength={6} /></label><button className="button secondary wide" disabled={!address || !code || !name.trim()} onClick={() => join()}><Users size={17} />加入房间<ArrowRight size={17} /></button><button className="button secondary wide" disabled={!address || !code || !name.trim()} onClick={() => join(true)}><Eye size={16} />观战本局<ArrowRight size={16} /></button>{network.status !== '尚未连接' && <p className="connection-message">{network.status}</p>}</div></div></div>;
   const isHost = !guest && playerId === room.hostId; const catalog = room.catalog;
   const unavailableCards = room.unavailableCards ?? [];
   function submitLibrary() {
@@ -134,11 +136,13 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
   return <div className="page-inner lobby-page"><div className="lobby-heading"><div><h1>{room.name}</h1></div><button className="button secondary" onClick={network.disconnect}><LogOut size={16} />离开房间</button></div>
     {room.game?.ended && <div className="winner-banner"><Flag size={24} /><span><strong>{room.game.players.find(p => p.id === room.game!.winner)?.name} 获胜</strong></span></div>}
     {room.game?.ended && <MatchLog events={room.game.events} open={false} onInspectFault={onInspectFault} onInspectCard={id => { const card = room.game?.catalog.cards[id]; if (card) setInspection(inspectDefinition(card)); }} />}
-    <div className="room-info-strip"><span className="live-dot" /><strong>房间码 {room.id}</strong><button className="icon-button" aria-label="复制房间码" onClick={() => void copyRoomCode(room.id)}><Copy size={15} /></button><span className="strip-separator" /><span>{room.seats.length} / 8 位真人</span><span>{Math.max(0, 4 - room.seats.length)} 位 CPU 将加入</span><span className="room-connection"><Wifi size={15} />{network.status}</span></div>
+    <div className="room-info-strip"><span className="live-dot" /><strong>房间码 {room.id}</strong><button className="icon-button" aria-label="复制房间码" onClick={() => void copyRoomCode(room.id)}><Copy size={15} /></button><span className="strip-separator" /><span>{room.seats.length} / 8 位真人</span>{!room.running && <span>{Math.max(0, 4 - room.seats.length)} 位 CPU 将加入</span>}{room.spectators?.length ? <><span className="strip-separator" /><span className="spectator-chip"><Eye size={13} />{room.spectators.length} 位观众</span></> : null}{room.spectator ? <span className="spectator-flag">观战模式 · 只读</span> : null}{room.turnTimer ? <span className="timer-chip"><Timer size={13} />思考限时 {room.turnTimer} 秒</span> : null}<span className="room-connection"><Wifi size={15} />{network.status}</span></div>
     <div className="lobby-grid"><section className="panel lobby-setup"><div className="section-heading"><h2>对局配置</h2></div><label>你的角色<select value={me?.characterId ?? ''} onChange={e => update({ characterId: e.target.value })}>{Object.values(catalog.characters).filter(c => c.role === 'player').map(c => <option value={c.id} key={c.id}>{c.name}</option>)}</select></label>{character && <button className="character-card-button" onClick={() => setInspection(inspectDefinition(character))}><CharacterCard character={character} /></button>}
       {unavailableCards.length > 0 && <p className="subtle">以下卡片的脚本无效，无法投入使用：{unavailableCards.map(id => catalog.cards[id]?.name ?? id).join("、")}</p>}
       <div className="deck-heading"><h3>携带卡组</h3><span className={me?.deck.length === 10 ? 'good' : ''}>{me?.deck.length ?? 0} / 10 张</span></div><div className="deck-list">{Object.values(catalog.cards).filter(c => !c.hyper && !unavailableCards.includes(c.id)).map(c => { const count = me?.deck.filter(id => id === c.id).length ?? 0; return <div key={c.id} className="deck-row" tabIndex={0} {...pressRow(() => setInspection(inspectDefinition(c)))}><span className={`card-type-dot type-${c.cardType}`} /><div><strong>{c.name}</strong><small>{CARD_LABELS[c.cardType]} · 最多 {c.maxCopies} 张</small></div><button className="step-button" disabled={!count} onPointerDown={event => event.stopPropagation()} onClick={() => changeCard(c.id, -1)} aria-label={`减少${c.name}`}>−</button><span>{count}</span><button className="step-button" disabled={count >= c.maxCopies || (me?.deck.length ?? 0) >= 10} onPointerDown={event => event.stopPropagation()} onClick={() => changeCard(c.id, 1)} aria-label={`增加${c.name}`}>+</button></div>; })}</div><button className={`button wide ${me?.ready ? 'ready-button' : 'primary'}`} disabled={me?.deck.length !== 10} onClick={() => update({ ready: !me?.ready })}><Check size={18} />{me?.ready ? '已准备 · 点击取消' : '我准备好了'}</button></section>
-      <div className="lobby-side"><section className="panel"><div className="section-heading"><h2>玩家</h2><Users size={18} /></div><div className="seat-list">{room.seats.map((seat, index) => <div className="seat-row" key={seat.id}><span className="seat-avatar" style={{ background: SEAT_COLORS[index] }}>{index + 1}</span><div><strong>{seat.name}{seat.id === room.hostId && <small>房主</small>}{seat.id === playerId && <small>你</small>}</strong><span>{catalog.characters[seat.characterId]?.name}</span></div>{seat.ready ? <CheckCheck size={18} className="good" /> : <Circle size={16} className="muted" />}{!seat.connected && <WifiOff size={15} />}</div>)}{Array.from({ length: Math.max(0, 4 - room.seats.length) }, (_, i) => <div className="seat-row cpu-seat" key={i}><span className="seat-avatar">{room.seats.length + i + 1}</span><div><strong>CPU 玩家</strong><span>CPU · 开局时加入</span></div></div>)}</div></section>
+      <div className="lobby-side"><section className="panel"><div className="section-heading"><h2>玩家</h2><Users size={18} /></div><div className="seat-list">{room.seats.map((seat, index) => <div className="seat-row" key={seat.id}><span className="seat-avatar" style={{ background: SEAT_COLORS[index] }}>{index + 1}</span><div><strong>{seat.name}{seat.id === room.hostId && <small>房主</small>}{seat.id === playerId && <small>你</small>}</strong><span>{catalog.characters[seat.characterId]?.name}</span></div>{seat.ready ? <CheckCheck size={18} className="good" /> : <Circle size={16} className="muted" />}{!seat.connected && <span className="seat-offline"><WifiOff size={13} />离线</span>}{isHost && !room.running && seat.id !== room.hostId && <button className="text-button seat-kick" title="移出房间" onClick={() => send({ type: 'kick', playerId: seat.id })}><UserMinus size={13} />移出</button>}</div>)}{Array.from({ length: Math.max(0, 4 - room.seats.length) }, (_, i) => <div className="seat-row cpu-seat" key={i}><span className="seat-avatar">{room.seats.length + i + 1}</span><div><strong>CPU 玩家</strong><span>CPU · 开局时加入</span></div></div>)}</div>
+        {room.spectators?.length ? <div className="spectator-strip"><Eye size={13} /><span>{room.spectators.length} 位观众：{room.spectators.map(s => s.name).join('、')}</span>{isHost && room.spectators.map(s => <button className="text-button" key={s.id} title={`移出观众 ${s.name}`} onClick={() => send({ type: 'kick', playerId: s.id })}><UserMinus size={12} />移出</button>)}</div> : null}
+        {isHost ? <label className="turn-timer-setting"><span>思考限时（超时的待操作本回合由 CPU 接管）</span><select value={room.turnTimer ?? 0} onChange={e => send({ type: 'timer', seconds: Number(e.target.value) })}><option value="0">不限时</option>{[15, 30, 45, 60, 90, 120].map(v => <option key={v} value={v}>{v} 秒</option>)}</select></label> : room.turnTimer ? <p className="subtle">房主设置了 {room.turnTimer} 秒思考限时。</p> : null}</section>
       <section className="panel lobby-map"><div className="section-heading"><h2>地图</h2><span className="subtle">{isHost ? '由你选择' : '由房主选择'}</span></div><select disabled={!isHost} value={room.mapId} onChange={e => send({ type: 'map', mapId: e.target.value })}>{Object.values(catalog.maps).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select></section>
       {isHost && config && <WebInvite roomId={room.id} port={config.roomPort} notify={notify} />}
       {!guest && library && savePack && <section className="panel"><div className="section-heading"><h2>共享作品</h2></div><p className="subtle">提交你的本地作品，房主确认后供全体玩家使用。</p><div className="inline-actions"><button className="button secondary" onClick={submitLibrary}><Upload size={15} />提交本地工坊</button><button className="button secondary" onClick={() => savePack({ format: 'orange-forge', version: 1, name: '房间作品', definitions: definitions(catalog).filter(item => !unavailableCards.includes(item.id)) }).then(() => notify('已保存到本地工坊')).catch(e => notify(e.message))}><Download size={15} />保存房间作品</button></div>{room.submissions.map(s => <div className="submission" key={s.id}><div><strong>{s.name}</strong><small>{s.author} · {s.count} 项内容</small></div>{isHost ? <><button onClick={() => send({ type: 'approve', submissionId: s.id, accept: true })} className="text-button good">接纳</button><button onClick={() => send({ type: 'approve', submissionId: s.id, accept: false })} className="text-button">拒绝</button></> : <small>待确认</small>}</div>)}</section>}
@@ -146,19 +150,41 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
       </div></div>{inspection && <ContentDetails item={inspection} catalog={catalog} close={() => setInspection(undefined)} />}</div>;
 }
 
-export function Game({ game: incoming, sendChoice: submitChoice, connected: online, onDisconnect, onInspectFault, sandbox = false, onFinish, onPresentation }: { onPresentation?: (game: PlayerView, ready: boolean, watching: boolean) => void; onFinish?: () => void; sandbox?: boolean; game: PlayerView; sendChoice: (value: string) => void; connected: boolean; onDisconnect: () => void; onInspectFault?: (sourceId:string, blockId?:string)=>void }) {
+export function Game({ game: incoming, sendChoice: submitChoice, connected: online, onDisconnect, onInspectFault, sandbox = false, onFinish, onPresentation, notify, spectator: spectatorSeat = false, turnTimer, pendingTimer }: { onPresentation?: (game: PlayerView, ready: boolean, watching: boolean) => void; onFinish?: () => void; sandbox?: boolean; game: PlayerView; sendChoice: (value: string) => void; connected: boolean; onDisconnect: () => void; onInspectFault?: (sourceId:string, blockId?:string)=>void; notify?: (message: string) => void; spectator?: boolean; turnTimer?: number; pendingTimer?: { deadline: number } }) {
   const [detail, setDetail] = useState<string>();
   const playback = useSynchronizedPresentation(incoming, online);
   const { game, presentation } = playback;
+  const notifyRef = useRef(notify); notifyRef.current = notify;
   useEffect(() => {
     onPresentation?.(incoming, false, true);
     return () => onPresentation?.(incoming, false, false);
   }, [incoming.id, onPresentation]);
   useEffect(() => { onPresentation?.(incoming, playback.ready, !playback.hidden); }, [incoming, playback.ready, playback.hidden, onPresentation]);
   const { cue } = presentation;
-  const connected = online && playback.ready && !game.ended;
+  // FB-008：观战席位没有自己的玩家；you 缺失即只读跟随，所有操作入口隐藏。
+  const you = game.players.find(p => p.id === game.you);
+  const spectator = spectatorSeat || !you;
+  const connected = online && playback.ready && !game.ended && !spectator;
   const sendChoice = (value: string) => { if (connected) submitChoice(value); };
-  const me = game.players.find(p => p.id === game.you)!; const current = game.players[game.turn]; const choice = game.pending; const myChoice = choice?.actor === me.id;
+  const me = you ?? game.players[game.turn]; const current = game.players[game.turn]; const choice = game.pending; const myChoice = !!you && choice?.actor === me.id;
+  // FB-005：真人席位掉线要有显眼提示；CPU 正在替其代打，重连后可继续。
+  const dropped = game.players.filter(p => !p.cpu && p.disconnected);
+  const droppedKey = dropped.map(p => p.id).join(',');
+  const lastDropped = useRef(droppedKey);
+  useEffect(() => {
+    if (!online || game.ended) { lastDropped.current = droppedKey; return; }
+    const before = new Set(lastDropped.current ? lastDropped.current.split(',') : []);
+    const now = new Set(droppedKey ? droppedKey.split(',') : []);
+    for (const id of now) if (!before.has(id)) {
+      const p = game.players.find(player => player.id === id);
+      if (p) notifyRef.current?.(`${p.name} 已断线，CPU 正替其操作，等待重连`);
+    }
+    for (const id of before) if (!now.has(id)) {
+      const p = game.players.find(player => player.id === id);
+      if (p) notifyRef.current?.(`${p.name} 已重新连接`);
+    }
+    lastDropped.current = droppedKey;
+  }, [droppedKey, online, game.ended]);
   const [cardSelection, setCardSelection] = useState<{ choiceId: string; uid: string }>();
   const canSelectCard = myChoice && (choice.kind === 'standby' || choice.kind === 'battleCard');
   const selectedCard = canSelectCard && cardSelection?.choiceId === choice.id
@@ -180,6 +206,20 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
   };
   useEffect(() => { setCardSelection(undefined); }, [choice?.id]);
   const battleChoice = !!game.battle && !!choice && ['battleCard', 'defense'].includes(choice.kind);
+  // FB-012：一方倒地后到「战斗结束」演出出现之前的空窗，文案说结算而不是等待。
+  const battleDecided = !!game.battle && online && !game.ended && [game.battle.attacker, game.battle.defender].some(id => {
+    const participant = game.players.find(p => p.id === id) ?? game.npcs.find(n => n.id === id);
+    return !!participant && asNumber(participant.hp) <= 0;
+  });
+  // FB-009：思考限时倒计时（服务器下发截止时间，本地每秒刷新显示）。
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    if (!pendingTimer || game.ended) return;
+    setClock(Date.now());
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [pendingTimer?.deadline, game.ended]);
+  const timerLeft = pendingTimer && !game.ended ? Math.max(0, Math.ceil((pendingTimer.deadline - clock) / 1000)) : undefined;
   // Live choices must never be attached to a queued or outgoing battle scene.
   const battleWindow = presentation.battleWindow ?? (!cue && game.battle ? {
     id: `${game.id}:live`, attacker: game.battle.attacker, defender: game.battle.defender,
@@ -187,10 +227,12 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
   const currentBattle = battleWindow && game.battle
     && battleWindow.attacker === game.battle.attacker && battleWindow.defender === game.battle.defender;
   const showBattleActions = battleChoice && currentBattle && playback.ready;
-  const actionLabel = game.ended ? '对局结束' : !online ? '重连中 · CPU 已接管'
+  const actionLabel = game.ended ? '对局结束' : spectator ? '观战中' : !online ? '重连中 · CPU 已接管'
+    : battleDecided && battleChoice && !playback.ready ? '战斗结算中…'
     : !playback.ready || (battleChoice && !showBattleActions) ? '等待中…'
+    : myChoice && timerLeft !== undefined ? `${choice.label} · 思考剩 ${timerLeft} 秒`
     : myChoice ? choice.label : `${game.players.find(p => p.id === choice?.actor)?.name ?? 'CPU'} 正在选择…`;
-  const turnHint = game.ended ? '对局结束' : !online ? '正在重连' : !playback.ready ? '等待中…'
+  const turnHint = game.ended ? '对局结束' : spectator ? '观战模式 · 只读跟随' : !online ? '正在重连' : battleDecided ? '战斗结算中…' : !playback.ready ? '等待中…'
     : myChoice ? '轮到你操作' : '等待其他玩家';
   const actionOptions = myChoice ? choice.options.filter(option =>
     !me.hand.some(card => card.uid === option.value) || !['standby', 'battleCard', 'discard'].includes(choice.kind)) : [];
@@ -199,13 +241,13 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
     confirmCard={canSelectCard ? confirmCard : undefined} sendChoice={sendChoice} />;
   const selectablePanels = myChoice && connected && (choice.kind === 'path' || choice.kind === 'warpNode')
     ? choice.options.map(option => option.value) : [];
-  return <div aria-busy={!playback.ready} className={`game-page ${presentation.reduceMotion ? 'motion-reduced' : 'full-motion'}`}><div className="game-toolbar"><div><span className="live-dot" /><strong>{map.name}</strong><span className="subtle">第 {game.chapter} 轮</span></div><div className="game-controls"><label className="motion-toggle"><input type="checkbox" role="switch" checked={presentation.autoRoll} onChange={event => presentation.setAutoRoll(event.target.checked)} />自动掷骰</label><label className="motion-toggle"><input type="checkbox" role="switch" checked={presentation.reduceMotion} onChange={event => presentation.setReduced(event.target.checked)} />减少动画</label>{presentation.systemReduced && presentation.motionPreference === 'system' && <small className="animation-setting-note">跟随系统 · 可取消减少动画</small>}<span className="status-pill">{online ? <Wifi size={13} /> : <WifiOff size={13} />}{sandbox ? '本地测试' : online ? '实时同步' : '重连中 · CPU 已接管'}</span><button className="icon-button" onClick={onDisconnect} title={sandbox ? '返回编辑' : '离开连接，CPU 接管席位'}><LogOut size={17} /></button></div></div><div className="game-layout"><section className="board-area"><div className="board-stage"><div className="turn-label"><span className="seat-avatar" style={{ background: SEAT_COLORS[current.seat] }}>{current.seat + 1}</span><div><small>当前回合</small><strong>{current.name}{current.cpu || current.disconnected ? ' · CPU' : ''}</strong><small className="turn-hint" aria-live="polite">{turnHint}</small></div>{game.bossActive && <span className="boss-alert">Boss 出现</span>}</div><Board cue={cue} positions={presentation.boardPositions} map={map} game={game} selectablePanels={selectablePanels} onInspect={(panel, type) => setInspection(inspectPanel(map, panel, type, panel.multiplier === 2 || game.activeFieldEvents.includes('miracle')))} onSelect={panel => { if (selectablePanels.includes(panel)) sendChoice(panel); }} /><GamePresentation battleWindow={battleWindow} battleActions={showBattleActions ? actions : undefined} onInspectCharacter={inspectCharacter} game={game} cue={cue} exiting={presentation.exiting} reduced={presentation.reduceMotion} waitingForRoll={presentation.waitingForRoll} rolling={presentation.rolling} onRoll={presentation.roll} onExitComplete={presentation.finishExit} onFinish={onFinish ?? (sandbox ? onDisconnect : undefined)} />
-      {!battleChoice && !game.ended && <div className="board-action-dock">{actions}</div>}
-      <GameHand game={game} enabled={connected && (!battleChoice || !!showBattleActions)} selectedCard={selectedCard}
+  return <div aria-busy={!playback.ready} className={`game-page ${presentation.reduceMotion ? 'motion-reduced' : 'full-motion'}`}><div className="game-toolbar"><div><span className="live-dot" /><strong>{map.name}</strong><span className="subtle">第 {game.chapter} 轮</span></div><div className="game-controls"><label className="motion-toggle"><input type="checkbox" role="switch" checked={presentation.autoRoll} onChange={event => presentation.setAutoRoll(event.target.checked)} />自动掷骰</label><label className="motion-toggle"><input type="checkbox" role="switch" checked={presentation.reduceMotion} onChange={event => presentation.setReduced(event.target.checked)} />减少动画</label>{presentation.systemReduced && presentation.motionPreference === 'system' && <small className="animation-setting-note">跟随系统 · 可取消减少动画</small>}<span className="status-pill">{online ? <Wifi size={13} /> : <WifiOff size={13} />}{sandbox ? '本地测试' : spectator ? '观战中' : online ? '实时同步' : '重连中 · CPU 已接管'}</span><button className="icon-button" onClick={onDisconnect} title={spectator ? '退出观战' : sandbox ? '返回编辑' : '离开连接，CPU 接管席位'}><LogOut size={17} /></button></div></div>{online && dropped.length > 0 && <div className="offline-banner" role="status"><WifiOff size={14} /><span><strong>{dropped.map(p => p.name).join('、')}</strong> 已断线 · CPU 正替其操作，重连后交还</span></div>}<div className="game-layout"><section className="board-area"><div className="board-stage"><div className="turn-label"><span className="seat-avatar" style={{ background: SEAT_COLORS[current.seat] }}>{current.seat + 1}</span><div><small>当前回合</small><strong>{current.name}{current.cpu || current.disconnected ? ' · CPU' : ''}</strong><small className="turn-hint" aria-live="polite">{turnHint}</small>{timerLeft !== undefined && <small className={`turn-timer ${timerLeft <= 10 ? 'urgent' : ''}`} aria-live="polite">思考限时 · 剩 {timerLeft} 秒</small>}</div>{game.bossActive && <span className="boss-alert">Boss 出现</span>}</div><Board cue={cue} positions={presentation.boardPositions} map={map} game={game} selectablePanels={selectablePanels} onInspect={(panel, type) => setInspection(inspectPanel(map, panel, type, panel.multiplier === 2 || game.activeFieldEvents.includes('miracle')))} onSelect={panel => { if (selectablePanels.includes(panel)) sendChoice(panel); }} /><GamePresentation battleWindow={battleWindow} battleActions={showBattleActions ? actions : undefined} onInspectCharacter={inspectCharacter} game={game} cue={cue} exiting={presentation.exiting} reduced={presentation.reduceMotion} waitingForRoll={presentation.waitingForRoll} rolling={presentation.rolling} onRoll={presentation.roll} onExitComplete={presentation.finishExit} onFinish={onFinish ?? (sandbox ? onDisconnect : undefined)} />
+      {!spectator && !battleChoice && !game.ended && <div className="board-action-dock">{actions}</div>}
+      {!spectator && <GameHand game={game} enabled={connected && (!battleChoice || !!showBattleActions)} selectedCard={selectedCard}
         onInspect={card => setInspection(inspectDefinition(card))} onSelect={uid => {
           if (canSelectCard) setCardSelection(selectedCard === uid ? undefined : { choiceId: choice.id, uid });
           else sendChoice(uid);
-        }} />
+        }} />}
       <details className="board-legend"><summary>地图图例</summary><div>
         <span><i style={{ background: '#f2d993' }} />奖励</span><span><i style={{ background: '#a9c4df' }} />损失</span>
         <span><i style={{ background: '#bcd1b1' }} />抽卡</span><span><i style={{ background: '#dfb0aa' }} />遭遇</span>

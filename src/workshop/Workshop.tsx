@@ -352,6 +352,11 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       <button className="button secondary" disabled={managingBusy || !filtered.length} onClick={() => toggleSelection(filtered.map(item => item.id), !allVisibleSelected)}>{allVisibleSelected ? '取消选择当前结果' : '选择当前结果'}</button>
       <span aria-live="polite">已选 {selectedWorks.length} 项</span>
       <button className="button secondary" disabled={managingBusy || !selectedWorks.length} onClick={() => setSelection(new Set())}>清空选择</button>
+      <button className="button secondary" disabled={managingBusy || !selectedWorks.length} onClick={() => {
+        // FB-011：把选中的作品打包成单个 .ojpack 文件，导入端可直接读取（按编号合并进内容库）。
+        try { download(encodePack({ format: 'orange-forge', version: CONTENT_VERSION, name: `作品导出（${selectedWorks.length} 项）`, definitions: selectedWorks }), `作品导出（${selectedWorks.length} 项）.ojpack`); notify(`已导出所选 ${selectedWorks.length} 项作品，可在任意端用「导入内容包」读取`); }
+        catch (error) { notify(error instanceof Error ? error.message : '导出失败'); }
+      }}><Download size={16} />导出所选</button>
       <button className="button secondary" disabled={managingBusy || !selectedWorks.length} onClick={() => void manageWorks('copy')}><Copy size={16} />复制所选</button>
       <button className="button secondary danger" disabled={managingBusy || !selectedWorks.length} onClick={() => void manageWorks('delete')}><Trash2 size={16} />删除所选</button>
     </section>}

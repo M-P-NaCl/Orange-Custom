@@ -2,7 +2,8 @@ import { playbackSteps } from '../src/components/playbackSteps';
 import { describe, expect, it } from 'vitest';
 import { enqueuePresentation, blocksChoice, presentationDuration, presentationBattleSides } from '../src/components/presentationQueue';
 import { createGame, applyCommand, getPlayerView, advance } from '../src/engine/game';
-import { changeStars, context, damageHp, drawCards, healHp, logDiscard, log, moveUnit, stat, type HookEvent } from '../src/engine/helpers';
+import { changeStars, context, damageHp, drawCards, healHp, logDiscard, log, moveUnit, presentationOrigin, stat, type HookEvent } from '../src/engine/helpers';
+import { capturePresentation } from '../src/shared/presentationState';
 import { executeEffect } from '../src/engine/effects';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
 import type { GameEvent, PresentationData } from '../src/shared/types';
@@ -105,6 +106,19 @@ describe('presentation queue', () => {
     expect(queue[0]).toBe(first);
     expect(queue).toContain(win);
   });
+  it('never trims dice cues out of an overflowing queue (FB-002)', () => {
+    // 事件密集时队列按优先级裁剪，但掷骰弹窗不能被丢掉——
+    // 之前骰子弹窗被裁后状态直接结算，表现为「骰子没弹窗却自动投出」。
+    const head = event(1, { type: 'move', actor: 'u0', path: ['a', 'b'], method: 'walk' });
+    const dice = event(200, { type: 'roll', actor: 'u0', purpose: '前进', raw: 4, total: 4, dice: 1 });
+    const battleDice = event(201, { type: 'attack', actor: 'u0', target: 'npc-wild', raw: 5, total: 6, battle: { attacker: 'u0', defender: 'npc-wild' } });
+    const crowd = Array.from({ length: 14 }, (_, i) => event(i + 20, { type: 'card', actor: 'u0', cardId: `bulk-${i}` }));
+    const queue = enqueuePresentation([head], [...crowd, dice, battleDice]);
+    expect(queue.length).toBeLessThanOrEqual(7);
+    expect(queue[0]).toBe(head);
+    expect(queue.some(item => item.seq === 200)).toBe(true);
+    expect(queue.some(item => item.seq === 201)).toBe(true);
+  });
   it('merges pending resource changes, using their actual bounded deltas', () => {
     const queue = enqueuePresentation([], [event(1, { type: 'turn', actor: 'u0' }),
       event(2, { type: 'resource', actor: 'u0', resource: 'stars', delta: -2 }),
@@ -138,7 +152,7 @@ describe('public presentation facts', () => {
     expect(other?.text).toContain('弃掉了 1 张卡片');
     for (const id of ['seed-brave', 'seed-pocket']) expect((other?.text ?? '').includes(next.catalog.cards[id].name)).toBe(false);
   });
-  it('sends current combat values to the duel panel and keeps the snapshot approximate', () => {
+  it('sends current combat values to the duel panel and into every presentation snapshot', () => {
     const s = scene();
     const p = s.players[0]; const character = s.catalog.characters[p.characterId];
     const fresh = getPlayerView(s, 'u0');
@@ -148,10 +162,41 @@ describe('public presentation facts', () => {
     p.statuses.push({ id: 'st-1', sourceId: 'any', sourcePlayer: p.id, stat: 'atk', amount: 2, remaining: 2, unit: 'turn' });
     character.passive = { def: 1 };
     expect(getPlayerView(s, 'u0').players[0].combat).toMatchObject({ atk: 2, def: 1 });
-    // 演出快照与快照里的 handKeep 同一做法：按角色基础值加状态修正，不含常驻修正。
+    // FB-013：事件快照里的战斗属性与实时视图一致（含常驻修正），战斗窗口逐帧演出时数值随能力变化。
     s.capturePresentation = true;
     log(s, '快照', 'info');
-    expect(s.events.at(-1)!.snapshot!.players[0].combat).toMatchObject({ atk: 2, def: 0, maxHp: 5 });
+    expect(s.events.at(-1)!.snapshot!.players[0].combat).toMatchObject({ atk: 2, def: 1, maxHp: 5 });
+    // 战斗卡通过战斗期储备生效：战斗中打出的快照要反映 +1 攻击。
+    s.catalog.reserves ??= {};
+    s.catalog.reserves['fb13-reserve'] = { id: 'fb13-reserve', kind: 'reserve', name: '战斗攻击', description: '', author: '', revision: 1, stacking: 'stack', unit: 'battle', scripts: [], passive: { atk: 1 } };
+    s.reserves = [...(s.reserves ?? []), { id: 'fb13-instance', definitionId: 'fb13-reserve', owner: p.id, remaining: 1, layers: 1 }];
+    log(s, '战斗内', 'info');
+    expect(s.events.at(-1)!.snapshot!.players[0].combat?.atk).toBe(3);
+    // 不传战斗结算回调的旧调用方仍退回「基础值 + 状态修正」近似。
+    expect(capturePresentation(s).players[0].combat?.atk).toBe(2);
+  });
+  it('labels resource and draw cues with their origin (FB-004)', () => {
+    const s = scene();
+    const p = s.players[0];
+    changeStars(p, 3, s, '场地事件「空袭」');
+    expect(s.events.at(-1)!.presentation).toMatchObject({ type: 'resource', resource: 'stars', delta: 3, source: '场地事件「空袭」' });
+    p.hp = 3;
+    healHp(s, p.id, 1, '格子「治疗」');
+    expect(s.events.at(-1)!.presentation).toMatchObject({ type: 'resource', resource: 'hp', delta: 1, source: '格子「治疗」' });
+    damageHp(s, p.id, 1, p.id, [], false, '场地事件「炸弹」');
+    expect(s.events.at(-1)!.presentation).toMatchObject({ type: 'resource', resource: 'hp', delta: -1, source: '场地事件「炸弹」' });
+    expect(s.events.at(-1)!.text).toContain('（场地事件「炸弹」）');
+    drawCards(s, p.id, 1, 'draw', [], p.id, '场地事件「慈善」');
+    expect(s.events.at(-1)!.presentation).toMatchObject({ type: 'draw', count: 1, source: '场地事件「慈善」' });
+    // 卡片 / 储备等作品来源由 presentationOrigin 统一命名；事件钩子与未知 ID 不产出标签。
+    expect(presentationOrigin(s, 'seed-brave')).toBe(`卡片「${s.catalog.cards['seed-brave'].name}」`);
+    expect(presentationOrigin(s, p.characterId)).toBe(`玩家角色「${s.catalog.characters[p.characterId].name}」`);
+    expect(presentationOrigin(s, s.mapId)).toBe(`地图「${s.catalog.maps[s.mapId].name}」`);
+    expect(presentationOrigin(s, '__hook')).toBeUndefined();
+    expect(presentationOrigin(s, 'missing-id')).toBeUndefined();
+    // 不带来源的旧路径（战斗伤害、出卡费用）保持原样。
+    changeStars(p, -2, s);
+    expect(s.events.at(-1)!.presentation).not.toHaveProperty('source');
   });
   it('attributes a trap activation cue to the player who stepped on it, not the owner', () => {
     const catalog = toCatalog(samplePack());

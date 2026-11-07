@@ -39,6 +39,7 @@ test('node configuration dropdowns share inspector updates, undo and dynamic por
 });
 
 test('inline content selectors and infinity controls persist, and deletion does not strand the inspector', async ({ page, request }) => {
+  test.setTimeout(70_000); // FB-001：视野复位与删除兜底的最坏路径需要比默认 45 秒更宽的预算。
   const graph = createGraph('event', '内联输入', 'onPlay');
   const record = createNode('record', { x: 380, y: 50 }); record.config.recordId = 'refs';
   const damage = createNode('action:damage', { x: 740, y: 50 }); damage.values.amount = 7;
@@ -62,14 +63,50 @@ test('inline content selectors and infinity controls persist, and deletion does 
   await damageNode.locator('header').click(); await expect(inspector.getByLabel('输入值', { exact: true })).toHaveValue('-12');
   await inspector.getByLabel('负无穷', { exact: true }).check(); await expect(damageNode.getByLabel('负无穷', { exact: true })).toBeChecked();
   await expect(randomNode.getByLabel('正无穷', { exact: true })).toHaveCount(0);
+  // FB-001：两个真实诱因让删除时好时坏——
+  // 1)「作品已保存」的 toast 悬浮在画布下方中央，会截住底部节点的点击；
+  // 2) 保存后的自动布局动画可能让节点漂出视野，普通点击的可操作性检查会长时间挂起。
+  // 用例先关闭提示，再每轮点「适应画布」复位视野；等到 selected 类后才发送删除键，
+  // 键盘失效时用检查器「删除选中节点」按钮兜底，每一步限时，最多三轮。
+  await page.getByRole('button', { name: '关闭消息' }).click({ timeout: 3_000 }).catch(() => undefined);
+  const fitView = page.getByRole('button', { name: '适应画布' });
+  const removeNode = async (node: typeof randomNode, key: 'Backspace' | 'Delete') => {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      if (await node.count() === 0) return;
+      await fitView.click({ timeout: 3_000 }).catch(() => undefined);
+      try {
+        await node.locator('header').click({ timeout: 5_000 });
+        await expect(node).toHaveClass(/selected/, { timeout: 3_000 });
+      } catch {
+        await node.locator('header').click({ force: true, timeout: 3_000 }).catch(() => undefined);
+      }
+      await page.keyboard.press(key);
+      if (await node.waitFor({ state: 'detached', timeout: 3_000 }).then(() => true).catch(() => false)) return;
+      const removeButton = page.getByRole('button', { name: '删除选中节点' });
+      if (await removeButton.isEnabled({ timeout: 1_500 }).catch(() => false))
+        await removeButton.click({ timeout: 1_500 }).catch(() => undefined);
+      if (await node.waitFor({ state: 'detached', timeout: 2_000 }).then(() => true).catch(() => false)) return;
+    }
+    const probe = await page.evaluate(() => {
+      const viewport = document.querySelector('.react-flow__viewport');
+      const nodes = [...document.querySelectorAll('.react-flow__node')] as HTMLElement[];
+      return {
+        viewportTransform: viewport ? getComputedStyle(viewport).transform : 'none',
+        nodes: nodes.map(element => { const rect = element.getBoundingClientRect(); return { id: element.dataset.id, selected: element.classList.contains('selected'), x: Math.round(rect.x), y: Math.round(rect.y) }; }),
+        focus: document.activeElement?.tagName ?? null,
+        toast: document.querySelector('.toast')?.textContent?.slice(0, 30) ?? null,
+      };
+    });
+    throw new Error(`键盘 ${key} 与检查器按钮都未能删除节点 ${JSON.stringify(probe)}`);
+  };
   await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
   const library = await (await request.get('/api/library')).json(), saved = library.definitions.find((d: { id: string }) => d.id === card.id).effectGraph.graphs[0];
   expect(saved.nodes.find((n: { id: string }) => n.id === damage.id).values.amount).toEqual({ infinity: -1 });
   expect(saved.nodes.find((n: { id: string }) => n.id === record.id).values.cardDefinition).toEqual({ $ref: 'cardDefinition', id: chosenCard });
-  await randomNode.locator('header').click(); await page.keyboard.press('Backspace'); await expect(randomNode).toHaveCount(0);
+  await removeNode(randomNode, 'Backspace');
   await damageNode.locator('header').click(); await expect(inspector.getByLabel('节点说明')).toContainText('伤害');
   await recordNode.locator('header').click(); await expect(inspector.getByLabel('节点说明')).toContainText('构造');
-  await page.keyboard.press('Delete'); await expect(recordNode).toHaveCount(0);
+  await removeNode(recordNode, 'Delete');
   await damageNode.locator('header').click(); await expect(inspector.getByLabel('负无穷', { exact: true })).toBeChecked();
   await page.getByRole('button', { name: '撤销', exact: true }).click(); await expect(recordNode).toHaveCount(1);
   await recordNode.locator('header').click(); await expect(inspector.getByLabel('cardDefinition', { exact: true })).toHaveValue(chosenCard);

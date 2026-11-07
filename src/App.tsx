@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BookOpen, Gamepad2, Hammer, Home, X } from 'lucide-react';
+import { BookOpen, Gamepad2, Hammer, Home, Moon, Sun, X } from 'lucide-react';
 import type { ContentPack, Definition } from './shared/types';
 import { APP_VERSION, BUILD_ID, PROTOCOL_VERSION, RULE_VERSION } from './shared/types';
 import { definitions, samplePack, toCatalog } from './shared/sample';
 import { validatePack } from './shared/content';
 import { EffectLocationError } from './shared/effectErrors';
 import { CREATE_AFTER_RELOAD, useRoom, type LocalConfig } from './client/useRoom';
+import { useTheme } from './client/theme';
 import { Play } from './components/Play';
 import { Workshop } from './workshop/Workshop';
 
@@ -14,6 +15,7 @@ export function App() {
   const [page, setPage] = useState<Page>(() => sessionStorage.getItem(CREATE_AFTER_RELOAD) ? 'play' : 'home'); const [library, setLibrary] = useState<ContentPack>(samplePack());
   const [config, setConfig] = useState<LocalConfig>(); const [toast, setToast] = useState(''); const [editing, setEditing] = useState<Definition>();
   const [inspection, setInspection] = useState<string>();
+  const { theme, toggle: toggleTheme } = useTheme();
   const notify = useCallback((message: string) => setToast(message), []);
   const room = useRoom(config, notify);
   useEffect(() => { let active = true; Promise.all([fetch('/api/config').then(r => r.json()), fetch('/api/library').then(r => r.json())]).then(([cfg, pack]) => { if (active) { setConfig(cfg); setLibrary(validatePack(pack, true)); } }).catch(() => notify('无法连接本地数据服务，请通过启动脚本打开游戏')); return () => { active = false; }; }, [notify]);
@@ -46,7 +48,7 @@ export function App() {
       <nav>{([
         ['home', Home, '概览'], ['play', Gamepad2, '开始游戏'], ['workshop', Hammer, '内容工坊'], ['help', BookOpen, '规则与指南'],
       ] as const).map(([id, Icon, label]) => <button key={id} aria-label={label} title={label} className={`nav-item ${page === id ? 'active' : ''}`} onClick={() => { setPage(id); if (id === 'workshop') setEditing(undefined); }}><Icon size={19} /><span>{label}</span>{id === 'play' && room.room && <span className="live-dot" />}</button>)}</nav>
-      <div className="sidebar-footer">v{APP_VERSION}</div>
+      <div className="sidebar-footer">v{APP_VERSION}<button className="text-button theme-toggle" onClick={toggleTheme} title={theme === 'dark' ? '切换到浅色模式' : '切换到黑夜模式'}>{theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}{theme === 'dark' ? '浅色模式' : '黑夜模式'}</button></div>
     </aside>
     <main className={`main-content page-${page}`}>
       {page === 'home' && <section className="page-inner home-page">

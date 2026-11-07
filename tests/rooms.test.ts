@@ -3,9 +3,9 @@ import type { CardDefinition, ContentPack } from '../src/shared/types';
 import oldSeeds from './fixtures/legacy-seeds.json';
 import { existsSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { RoomManager, type Connection } from '../server/rooms';
-import { APP_VERSION, BUILD_ID, PROTOCOL_VERSION, RULE_VERSION, type ServerMessage } from '../src/shared/types';
+import { APP_VERSION, BUILD_ID, KICKED_MESSAGE, PROTOCOL_VERSION, RULE_VERSION, type ServerMessage } from '../src/shared/types';
 import { context, stat } from '../src/engine/helpers';
 import { createGame } from '../src/engine/game';
 import { executeEffect } from '../src/engine/effects';
@@ -52,6 +52,92 @@ describe('host rooms, content sync and durable seats',()=>{
     m.disconnect(host.c); m.tick(); expect(room.game!.revision).toBe(advanced);
     m.handle(visitor.c, ack()); m.tick();
     expect(room.game!.revision).toBeGreaterThan(advanced);
+  });
+
+  it('kicks lobby seats for the host, with a clear notice and seat cleanup (FB-007)', () => {
+    const m = manager(); const host = create(m); const id = roomId(host.messages);
+    const guest = client(m, '访客'); m.handle(guest.c, { type: 'join', roomId: id });
+    expect(m.rooms.get(id)!.seats).toHaveLength(2);
+    expect(() => m.handle(guest.c, { type: 'kick', playerId: host.c.session!.id })).toThrow('只有房主可以执行此操作');
+    m.handle(host.c, { type: 'kick', playerId: guest.c.session!.id });
+    expect(m.rooms.get(id)!.seats).toHaveLength(1);
+    expect(guest.c.session?.roomId).toBeUndefined();
+    expect(guest.messages.some(msg => msg.type === 'error' && msg.message === KICKED_MESSAGE)).toBe(true);
+    // 对局进行中不能移出玩家席位；房主也不能移出他自己。
+    const second = client(m, '二号位'); m.handle(second.c, { type: 'join', roomId: id });
+    const room = m.rooms.get(id)!;
+    for (const seat of [host, second]) m.handle(seat.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
+    m.handle(host.c, { type: 'start' });
+    expect(() => m.handle(host.c, { type: 'kick', playerId: second.c.session!.id })).toThrow('对局已经开始');
+    expect(() => m.handle(host.c, { type: 'kick', playerId: host.c.session!.id })).toThrow('房主不能移出你自己');
+  });
+
+  it('lets browsers follow a running match as spectators without taking a seat (FB-008)', () => {
+    const m = manager(); const host = create(m); const id = roomId(host.messages); const room = m.rooms.get(id)!;
+    const mate = client(m, '队友'); m.handle(mate.c, { type: 'join', roomId: id });
+    for (const seat of [host, mate]) m.handle(seat.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
+    m.handle(host.c, { type: 'start' });
+    const watcher = client(m, '观众', false, undefined, true);
+    m.handle(watcher.c, { type: 'watch', roomId: id });
+    const view = watcher.messages.filter(msg => msg.type === 'room').at(-1)!.room;
+    expect(view.spectator).toBe(true);
+    expect(view.running).toBe(true);
+    expect(room.spectators).toHaveLength(1);
+    // 观战视图只含公开信息：看不到任何人的手牌，也没有私有选项与卡组。
+    for (const player of view.game!.players) expect(player.hand).toHaveLength(0);
+    expect(view.game!.pending?.options ?? []).toHaveLength(0);
+    expect(view.seats.every(seat => seat.deck.length === 0)).toBe(true);
+    // 房主的房间视图带上观战名单。
+    const hostView = host.messages.filter(msg => msg.type === 'room').at(-1)!.room;
+    expect(hostView.spectators?.map(spectator => spectator.name)).toEqual(['观众']);
+    // 对局开始后新来者拿不到席位，但仍能进观战。
+    expect(() => m.handle(client(m, '路人').c, { type: 'join', roomId: id })).toThrow('对局已经开始');
+    // 退出观战只摘名单，不碰席位与对局。
+    m.handle(watcher.c, { type: 'leave' });
+    expect(room.spectators ?? []).toHaveLength(0);
+    expect(room.seats).toHaveLength(2);
+  });
+
+  it('hands a timed-out human turn to the CPU until the turn pointer moves (FB-009)', () => {
+    vi.useFakeTimers();
+    try {
+      const m = manager(); const host = create(m); const id = roomId(host.messages); const room = m.rooms.get(id)!;
+      const other = client(m, '另一席'); m.handle(other.c, { type: 'join', roomId: id });
+      expect(() => m.handle(other.c, { type: 'timer', seconds: 30 })).toThrow('只有房主可以执行此操作');
+      m.handle(host.c, { type: 'kick', playerId: other.c.session!.id }); // 用完即踢，开局不需要其准备
+      m.handle(host.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
+      m.handle(host.c, { type: 'start' });
+      const me = room.game!.players.find(player => player.id === host.c.session!.id)!;
+      expect(room.game!.pending?.actor).toBe(me.id);
+      // 未设置限时时 tick 不做任何接管。
+      m.tick();
+      expect(room.takeover).toBeUndefined();
+      m.handle(host.c, { type: 'timer', seconds: 30 });
+      expect(room.turnTimer).toBe(30);
+      m.tick();
+      expect(room.pendingTimer?.choiceId).toBe(room.game!.pending!.id);
+      const timerView = host.messages.filter(msg => msg.type === 'room').at(-1)!.room;
+      expect(timerView.turnTimer).toBe(30);
+      expect(timerView.pendingTimer?.deadline).toBeGreaterThan(Date.now() - 1_000);
+      const revisionBefore = room.game!.revision;
+      vi.advanceTimersByTime(31_000);
+      m.tick();
+      expect(room.takeover?.playerId).toBe(me.id);
+      expect(me.cpu).toBe(true);
+      expect(room.game!.events.some(event => event.text.includes('超过思考时间'))).toBe(true);
+      m.tick(); // CPU 代打一次操作
+      expect(room.game!.revision).toBeGreaterThan(revisionBefore);
+      // 回合指针移到别人后交还控制权，席位恢复正常（applyCommand 会整体克隆，必须重新查引用）。
+      room.game!.turn = (room.game!.turn + 1) % room.game!.players.length;
+      m.tick();
+      expect(room.takeover).toBeUndefined();
+      expect(room.game!.players.find(player => player.id === me.id)!.cpu).toBe(false);
+      // 关闭限时后不再产生新的接管。
+      m.handle(host.c, { type: 'timer', seconds: 0 });
+      expect(room.turnTimer).toBeUndefined();
+      m.tick();
+      expect(room.takeover).toBeUndefined();
+    } finally { vi.useRealTimers(); }
   });
 
   it('quarantines cards with removed context fields or incomplete scripts on create and join', () => {

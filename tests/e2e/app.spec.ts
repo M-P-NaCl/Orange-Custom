@@ -502,6 +502,47 @@ test('two players connect, synchronize custom content, start and reconnect', asy
   await guest.getByLabel('房主地址').fill('127.0.0.1:24667');await guest.getByLabel('房间码', { exact: true }).fill(code);await guest.getByRole('button', { name: '加入房间', exact: true }).click();await expect(guest.locator('.game-page')).toBeVisible();await expect(guest.locator('.hand-heading')).toContainText('你的手牌');
   await hostContext.close();await guestContext.close();
 });
+test('kicks, spectating, the turn timer and the offline banner behave end to end (FB-005, FB-007, FB-008, FB-009)', async ({ browser }) => {
+  const hostContext = await browser.newContext(); const host = await hostContext.newPage();
+  await playPage(host); await host.getByLabel('玩家昵称').fill('房主旅人'); await host.getByRole('button', { name: '创建房间', exact: true }).click();
+  await expect(host.locator('.room-info-strip')).toBeVisible();
+  const code = (await host.locator('.room-info-strip strong').textContent())!.replace('房间码 ', '').trim();
+
+  // FB-007：房主移出等待室的玩家，被移出的网页退回加入页并得到明确提示。
+  const kickContext = await browser.newContext(); const kicked = await kickContext.newPage();
+  await playPage(kicked); await kicked.getByLabel('玩家昵称').fill('被踢旅人'); await kicked.getByLabel('房主地址').fill('127.0.0.1:24667'); await kicked.getByLabel('房间码', { exact: true }).fill(code); await kicked.getByRole('button', { name: '加入房间', exact: true }).click();
+  await expect(host.locator('.seat-row').filter({ hasText: '被踢旅人' })).toBeVisible();
+  await host.getByRole('button', { name: '移出', exact: true }).click();
+  await expect(host.locator('.seat-row').filter({ hasText: '被踢旅人' })).toHaveCount(0);
+  await expect(kicked.locator('.connect-form')).toBeVisible();
+  await expect(kicked.getByRole('status')).toContainText('你已被房主移出房间');
+  await kickContext.close();
+
+  // FB-009：房主设置思考限时，房间信息条即时同步。
+  await host.locator('.turn-timer-setting select').selectOption('15');
+  await expect(host.locator('.timer-chip')).toContainText('思考限时 15 秒');
+
+  // FB-008：浏览器不占席位也能进房；开局后自动进入只读观战。访客页走公网端口。
+  const viewerContext = await browser.newContext(); const viewer = await viewerContext.newPage();
+  await viewer.goto(`http://127.0.0.1:24667/join?room=${code}`);
+  await viewer.getByLabel('玩家昵称').fill('云端观众');
+  await viewer.getByRole('button', { name: '观战', exact: true }).click();
+  await expect(viewer.locator('.spectator-flag')).toBeVisible();
+  await expect(host.locator('.spectator-strip')).toContainText('云端观众');
+  await host.getByRole('button', { name: '我准备好了', exact: true }).click();
+  await expect(host.getByRole('button', { name: /开始对局/ })).toBeEnabled();
+  await host.getByRole('button', { name: /开始对局/ }).click();
+  await expect(viewer.locator('.game-page')).toBeVisible();
+  await expect(viewer.locator('.status-pill')).toContainText('观战中');
+  await expect(viewer.locator('.hand-heading')).toHaveCount(0);
+  await expect(viewer.getByLabel('对局日志，最新记录在前')).toContainText('对局开始');
+  // FB-009：待操作一方看到倒计时。
+  await expect(host.locator('.turn-timer')).toContainText('剩');
+  // FB-005：房主掉线后，观战端出现醒目的断线横幅（随后 CPU 代打）。
+  await hostContext.close();
+  await expect(viewer.locator('.offline-banner')).toContainText('房主旅人');
+  await viewerContext.close();
+});
 test('a phone opens a room invite, builds from room content, plays and rejoins', async ({ browser, page: host, request }) => {
   await playPage(host);
   await host.getByRole('button', { name: '创建房间', exact: true }).click();
@@ -584,4 +625,40 @@ test('a phone opens a room invite, builds from room content, plays and rejoins',
 test('small-screen navigation and map editor are usable', async ({ page }) => {
   await page.setViewportSize({ width: 750, height: 1050 });await page.goto('/');await page.getByRole('button', { name: '内容工坊', exact: true }).click();await page.getByRole('button', { name: '新地图', exact: true }).click();await expect(page.locator('.map-editor')).toBeVisible();
   await page.getByRole('button', { name: '添加格子', exact: true }).click();await expect(page.getByLabel('当前格子')).toHaveValue(/^tile-/);await page.screenshot({ path: '.cache/screenshots/map-editor.png', fullPage: true });
+});
+test('the night mode switch restyles the shell and survives reloads (FB-010)', async ({ page }) => {
+  await page.goto('/');
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('data-theme', 'light');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  const lightShell = await page.locator('.workshop-page').evaluate(node => getComputedStyle(node).color);
+  await page.getByRole('button', { name: '黑夜模式', exact: true }).click();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('.workshop-page')).not.toHaveCSS('color', lightShell);
+  await page.reload();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await page.getByRole('button', { name: '浅色模式', exact: true }).click();
+  await expect(html).toHaveAttribute('data-theme', 'light');
+});
+test('work management exports the selected works as one re-importable pack (FB-011)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '管理作品', exact: true }).click();
+  await page.getByRole('button', { name: /选择当前结果/ }).click();
+  await expect(page.getByText(/已选 \d+ 项/)).toBeVisible();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: '导出所选', exact: true }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/\.ojpack$/);
+  const stream = await download.createReadStream();
+  const chunks: Buffer[] = await new Promise((resolve, reject) => {
+    const data: Buffer[] = [];
+    stream.on('data', (chunk: Buffer) => data.push(chunk));
+    stream.on('end', () => resolve(data));
+    stream.on('error', reject);
+  });
+  const bytes = Buffer.concat(chunks);
+  // .ojpack 是 zip 容器：PK 头 + 非空文件。
+  expect(bytes.subarray(0, 2).toString('hex')).toBe('504b');
+  expect(bytes.length).toBeGreaterThan(100);
 });

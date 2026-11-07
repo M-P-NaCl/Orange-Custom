@@ -4,6 +4,7 @@ import { addNumbers, asNumber, displayValue, storeNumber } from '../shared/effec
 import { defaultDeck } from '../shared/sample';
 import { unavailableCardIds, validateReferences } from '../shared/content';
 import { integer, shuffle } from '../shared/random';
+import { PANEL_LABELS } from '../shared/labels';
 import { executeEffect } from './effects';
 import { chapterEvents } from './fields';
 import { bounded, cardEvent, changeStars, combatDisplay, context, damageHp, discardCard, drawCards, expire, expireReserves, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
@@ -198,7 +199,7 @@ export function advance(initial: GameState): GameState {
         s.traps = s.traps.filter(t => t.panel !== current.position);
         const hooks:HookEvent[]=[];
         for(const pickup of s.pickups.filter(p=>p.panel===current.position)) {
-          if(pickup.kind==='stars')changeStars(current, s.chapter, s);
+          if(pickup.kind==='stars')changeStars(current, s.chapter, s, '宝藏');
           else {
             const hypers = Object.values(s.catalog.cards).filter(c => c.hyper && !s.disabled.includes(c.id));
             const cardId = pickup.cardId ?? hypers[integer(s, 0, hypers.length - 1)]?.id;
@@ -228,18 +229,20 @@ export function advance(initial: GameState): GameState {
       case 'panel': {
         if (current.ko || (task.panel && task.panel !== current.position)) break;
         const type = panelType(s, current.position); const hooks: HookEvent[] = [];
+        // FB-004：格子产生的星星 / HP 变动在弹窗里标注格子来源。
+        const panelOrigin = `格子「${PANEL_LABELS[type] ?? type}」`;
         const miracle = s.activeFieldEvents.includes('miracle') || s.catalog.maps[s.mapId].panels.find(p=>p.id===current.position)?.multiplier===2;
         if (type === 'bonus' || type === 'drop') {
           const r = roll(s, current.id, 'none', hooks, miracle ? 2 : 1, current.id, type);
           const value = r.result * current.level;
           log(s, `${current.name} ${type === 'bonus' ? '获得' : '失去'} ${value} 颗星星`, 'roll', { presentation: { type: 'roll', actor: current.id, purpose: type === 'bonus' ? '奖励' : '损失', raw: r.raw, total: storeNumber(r.result), dice: miracle ? 2 : 1 } });
-          changeStars(current, type === 'bonus' ? value : -value, s);
+          changeStars(current, type === 'bonus' ? value : -value, s, panelOrigin);
         }
-        if (type === 'draw') { drawCards(s, current.id, miracle ? 2 : 1, 'draw', hooks); log(s, `${current.name} 抽取了卡片`, 'card'); }
-        if (type === 'heal') healHp(s, current.id, miracle ? 2 : 1);
-        if (type === 'damage') damageHp(s, current.id, miracle ? 2 : 1, current.id, hooks);
+        if (type === 'draw') { drawCards(s, current.id, miracle ? 2 : 1, 'draw', hooks, current.id, panelOrigin); log(s, `${current.name} 抽取了卡片`, 'card'); }
+        if (type === 'heal') healHp(s, current.id, miracle ? 2 : 1, panelOrigin);
+        if (type === 'damage') damageHp(s, current.id, miracle ? 2 : 1, current.id, hooks, false, panelOrigin);
         if (type === 'home') {
-          healHp(s, current.id, 1);
+          healHp(s, current.id, 1, panelOrigin);
           const goal = current.norma === 'stars' ? STAR_GOALS[current.level - 1] : WIN_GOALS[current.level - 1];
           if ((current.norma === 'stars' ? asNumber(current.stars) : current.wins) >= goal) {
             if (current.level === 5) { s.winner = current.id; s.ended = true; log(s, `${current.name} 获胜`, 'norma', { presentation: { type: 'victory', actor: current.id } }); break; }

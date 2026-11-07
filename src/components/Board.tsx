@@ -17,7 +17,11 @@ export function Board({ selectablePanels = [], cue, positions, map, game, small,
   const movement = cue?.presentation?.type === 'move' ? cue.presentation : undefined;
   const active = game?.players[game.turn];
   const turn = active ? `${map.id}:${game?.chapter}:${active.id}` : undefined;
-  const camera = useBoardCamera(maxX, maxY, turn, map.panels.find(panel => panel.id === (active && positionOf(active))));
+  // FB-006：落脚点（含演出分步位置）变化即驱动镜头全程跟随回合玩家。
+  const camera = useBoardCamera(maxX, maxY, turn,
+    map.panels.find(panel => panel.id === (active && positionOf(active))),
+    active ? `${turn}:${positionOf(active)}` : undefined,
+    movement ? movementStepMs(movement) : undefined);
   const { svg } = camera;
   function move(event: React.PointerEvent) {
     if (!drag || !onMove || !svg.current) return;

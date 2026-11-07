@@ -4,10 +4,12 @@ import type { PointerEvent } from 'react';
 type Point = { x: number; y: number };
 type Camera = Point & { zoom: number };
 
-export function useBoardCamera(width: number, height: number, turn?: string, target?: Point) {
+export function useBoardCamera(width: number, height: number, turn?: string, target?: Point, followKey?: string, followMs = 380) {
   const svg = useRef<SVGSVGElement>(null);
   const center = { x: width / 2, y: height / 2 };
   const [camera, setCamera] = useState<Camera>({ ...center, zoom: 1 });
+  const cameraRef = useRef(camera);
+  cameraRef.current = camera;
   const points = useRef(new Map<number, Point>());
   const dragged = useRef(false);
   const focus = useRef(target);
@@ -17,6 +19,24 @@ export function useBoardCamera(width: number, height: number, turn?: string, tar
     const point = focus.current;
     if (turn && point) setCamera(previous => ({ ...point, zoom: Math.max(previous.zoom, 1.55) }));
   }, [turn]);
+
+  // FB-006：回合玩家移动期间（followKey 随落脚点变化）全程重新居中，
+  // 只移动视野、保留玩家自己调整的缩放；镜头用短时缓动跟上棋子的分步移动。
+  useEffect(() => {
+    const point = focus.current;
+    if (!turn || !followKey || !point) return;
+    const from = { ...cameraRef.current };
+    if (Math.abs(from.x - point.x) < 1 && Math.abs(from.y - point.y) < 1) return;
+    const duration = Math.max(80, followMs);
+    const started = Date.now();
+    const timer = setInterval(() => {
+      const ratio = Math.min(1, (Date.now() - started) / duration);
+      const ease = 1 - (1 - ratio) ** 2;
+      setCamera(previous => ({ ...previous, x: from.x + (point.x - from.x) * ease, y: from.y + (point.y - from.y) * ease }));
+      if (ratio >= 1) clearInterval(timer);
+    }, 25);
+    return () => clearInterval(timer);
+  }, [followKey, followMs]);
 
   function scale(factor: number, anchor?: Point) {
     setCamera(previous => {

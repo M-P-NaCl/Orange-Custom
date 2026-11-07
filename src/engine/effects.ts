@@ -3,7 +3,7 @@ import { integer } from '../shared/random';
 import { consumeReserves, endReserves, findReserve, grantReserve } from './reserves';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, passiveRecipient } from '../shared/effectRoots';
-import { bounded, cardEvent, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, logDiscard, moveUnit, log, player, reconcileMaxHp, removeDisabled, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
+import { bounded, cardEvent, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, logDiscard, moveUnit, log, player, reconcileMaxHp, removeDisabled, roll, stat, presentationOrigin, uid, unit, unitName, type HookEvent } from './helpers';
 import { executeGraph, type GraphTraceData } from './graphRuntime';
 import { findCard, objectId } from './graphObjects';
 import { isReference } from '../shared/graph/types';
@@ -249,7 +249,7 @@ function effectRunner(
         }
         case 'knockOut': {
           const id = textId(ev(node.target));
-          changeHp(s, id, -asNumber(unit(s, id).hp), ctx.self, hooks);
+          changeHp(s, id, -asNumber(unit(s, id).hp), ctx.self, hooks, presentationOrigin(s, currentSource));
           break;
         }
         case 'battle': {
@@ -268,7 +268,7 @@ function effectRunner(
         case 'change': {
           const id = textId(ev(node.target)); const value = ev(node.amount); const p = unit(s, id);
           const amount = node.stat === 'hp' || node.stat === 'stars' ? ordered(value) : numeric(value);
-          if (node.stat === 'hp') changeHp(s, id, amount, ctx.self, hooks);
+          if (node.stat === 'hp') changeHp(s, id, amount, ctx.self, hooks, presentationOrigin(s, currentSource));
           else if (node.stat === 'maxHp') {
             const previousMax = Number(stat(s, id, 'maxHp'));
             p.statuses.push({ id: uid(s), sourceId: currentSource, sourcePlayer: ctx.self, stat: 'maxHp', amount, remaining: 1_000_000, unit: 'chapter' });
@@ -278,13 +278,13 @@ function effectRunner(
             // 手牌上限与生命上限同类：修正长期有效，来源作品失效时一并清除。
             p.statuses.push({ id: uid(s), sourceId: currentSource, sourcePlayer: ctx.self, stat: 'handKeep', amount, remaining: 1_000_000, unit: 'chapter' });
           }
-          else if (node.stat === 'stars') changeStars(p, amount, s);
+          else if (node.stat === 'stars') changeStars(p, amount, s, presentationOrigin(s, currentSource));
           else { const winner = player(s, id); winner.wins = bounded(winner.wins + amount); }
           break;
         }
-        case 'heal': healHp(s, textId(ev(node.target)), ordered(ev(node.amount))); break;
-        case 'damage': damageHp(s, textId(ev(node.target)), ordered(ev(node.amount)), ctx.self, hooks); break;
-        case 'draw': drawCards(s, textId(ev(node.target)), numeric(ev(node.count)), node.mode, hooks, ctx.self); break;
+        case 'heal': healHp(s, textId(ev(node.target)), ordered(ev(node.amount)), presentationOrigin(s, currentSource)); break;
+        case 'damage': damageHp(s, textId(ev(node.target)), ordered(ev(node.amount)), ctx.self, hooks, false, presentationOrigin(s, currentSource)); break;
+        case 'draw': drawCards(s, textId(ev(node.target)), numeric(ev(node.count)), node.mode, hooks, ctx.self, presentationOrigin(s, currentSource)); break;
         case 'giveCard': {
           const p = player(s, textId(ev(node.target))); if (!s.catalog.cards[node.cardId]) throw new Error(`卡片 ${node.cardId} 不存在`);
           if (p.hand.length >= 256) throw new Error('手牌数量超过限制');

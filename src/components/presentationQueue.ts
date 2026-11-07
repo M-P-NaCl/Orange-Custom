@@ -6,8 +6,12 @@ export function isPresentationEvent(event: GameEvent) {
 const priority = (event: GameEvent) => {
   const type = event.presentation?.type;
   return type === 'victory' ? 4 : type === 'norma' || type === 'boss' || type === 'battleEnd' ? 3
-    : ['battle', 'attack', 'defend', 'evade', 'ko', 'move'].includes(type ?? '') ? 2 : type === 'resource' || type === 'draw' ? 0 : 1;
+    // 掷骰弹窗必须排在资源/抽牌之类小弹窗之前：队列被裁剪时先牺牲后者，
+    // 否则会出现「骰子没弹窗却已经自动投出并结算」。
+    : ['battle', 'attack', 'defend', 'evade', 'ko', 'move', 'roll'].includes(type ?? '') ? 2 : type === 'resource' || type === 'draw' ? 0 : 1;
 };
+// 掷骰与结算级弹窗不会因为队列裁剪被丢掉，保证每个骰子弹窗都能出现。
+const unprioritized = (event: GameEvent) => hasPresentationRoll(event) || ['norma', 'boss', 'battleEnd', 'victory'].includes(event.presentation?.type ?? '');
 
 // Keep the playing cue stable; compact only the waiting portion in chronological order.
 export function enqueuePresentation(queue: GameEvent[], incoming: GameEvent[]) {
@@ -25,11 +29,18 @@ export function enqueuePresentation(queue: GameEvent[], incoming: GameEvent[]) {
       && item.presentation?.type === 'resource' && item.presentation.actor === data.actor && item.presentation.resource === data.resource);
     if (merge >= 0 && data?.type === 'resource') {
       const previous = next[merge].presentation;
-      if (previous?.type === 'resource') next[merge] = { ...event, presentation: { ...data, delta: previous.delta + data.delta } };
+      // 两条不同来源的同类变动合并成一条弹窗时，不再断言单一来源。
+      const source = previous?.type === 'resource' && previous.source === data.source ? data.source : undefined;
+      if (previous?.type === 'resource') next[merge] = { ...event, presentation: { ...data, delta: previous.delta + data.delta, ...(source && { source }) } };
     } else next.push(event);
     while (next.length > 7) {
-      let lowest = 1;
-      for (let i = 2; i < next.length; i++) if (priority(next[i]) < priority(next[lowest])) lowest = i;
+      // 只裁剪可牺牲的弹窗（跳过正在播放的第 0 项）；掷骰与结算级弹窗保留到最后。
+      let lowest = -1;
+      for (let i = 1; i < next.length; i++) {
+        if (unprioritized(next[i])) continue;
+        if (lowest < 0 || priority(next[i]) < priority(next[lowest])) lowest = i;
+      }
+      if (lowest < 0) break;
       next.splice(lowest, 1);
     }
   }

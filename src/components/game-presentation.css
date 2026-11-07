@@ -38,9 +38,13 @@
 .cue-die { display: grid; place-items: center; width: 100px; min-height: 100px; padding: 8px; background: #fff; border: 2px solid #dfc785; border-radius: 22px; box-shadow: 0 7px 0 #e6ddbf; color: #557151; animation: die-reveal 500ms cubic-bezier(.2,.7,.3,1) both; }
 .cue-die > span { font-size: 42px; font-weight: 750; line-height: 1; }
 .cue-die > small { font-size: 12px; }
-.cue-result { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 12px; font-size: 18px; }
-.cue-result span { border-radius: 30px; background: #e9efdd; padding: 5px 12px; font-size: 14px; }
+.cue-result { display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: 10px; }
+/* FB-014：修正后的最终值占大头，原始骰点只是小字注记。 */
+.cue-result-final { border-radius: 30px; background: #efe6c8; color: #6d5312; padding: 7px 18px; font-size: 24px; font-weight: 750; }
+.cue-result-raw { border-radius: 30px; background: #e9efdd; color: #66735c; padding: 5px 12px; font-size: 13px; }
 .cue-card-face { width: 164px; padding: 8px; background: #fff; border: 2px solid #e5c67c; border-radius: 14px; box-shadow: 0 6px 16px #927b4d20; animation: card-reveal 650ms ease-out 180ms both; }
+/* FB-004：星星 / HP 增减与抽牌弹窗的来源行（场地事件、卡片效果等）。 */
+.cue-resource-source { display: block; margin-top: 7px; padding: 3px 12px; border-radius: 20px; background: #eef0e4; color: #6f7d63; font-size: 12px; font-weight: 600; letter-spacing: .02em; }
 .cue-card-face .card-art { height: 140px; border-radius: 8px; }
 .cue-card-face .card-art img { width: 100%; height: 100%; object-fit: contain; }
 .cue-card-face > strong { display: block; padding: 10px 4px 6px; font-size: 16px; }
@@ -189,8 +193,9 @@
   .fixed-dice .cue-die { width: 40px; height: 40px; }
   .fixed-dice .cue-die svg { width: 40px; height: 40px; }
   .fixed-dice .cue-die b { font-size: 28px; }
-  .fixed-dice .cue-result { font-size: 13px; gap: 6px; }
-  .fixed-dice .cue-result span { font-size: 12px; }
+  .fixed-dice .cue-result { gap: 6px; }
+  .fixed-dice .cue-result-final { font-size: 17px; padding: 4px 12px; }
+  .fixed-dice .cue-result-raw { font-size: 11px; padding: 3px 9px; }
 }
 .battle-window { min-height: 350px; }
 .battle-window .cue-card-face { width: 230px; display: flex; align-items: center; gap: 12px; }

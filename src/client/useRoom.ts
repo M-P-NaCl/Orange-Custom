@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { BUILD_ID, PROTOCOL_VERSION, RULE_VERSION, type ClientMessage, type Definition, type PlayerView, type RoomView, type ServerMessage } from '../shared/types';
+import { BUILD_ID, KICKED_MESSAGE, PROTOCOL_VERSION, ROOM_CLEARED_MESSAGE, RULE_VERSION, type ClientMessage, type Definition, type PlayerView, type RoomView, type ServerMessage } from '../shared/types';
 import { contentHash } from '../shared/content';
 import { toCatalog } from '../shared/sample';
 import { forgetHostRoom, readCache, rememberHostRoom, writeCache } from './storage';
@@ -27,7 +27,7 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
   const connect = useCallback((address: string, name: string, after?: ClientMessage, localConfig = config, resumeToken?: string) => {
     if (!guest && !localConfig) throw new Error('本机服务尚未准备完成');
     const url = socketAddress(address, guest);
-    const tokenKey = guest && after?.type === 'join' ? `forge-token:${url}:${after.roomId.trim().toUpperCase()}` : `forge-token:${url}`;
+    const tokenKey = guest && after?.type === 'join' ? `forge-token:${url}:${after.roomId.trim().toUpperCase()}` : guest && after?.type === 'watch' ? `forge-watch:${url}:${after.roomId.trim().toUpperCase()}` : `forge-token:${url}`;
     const hosting = after?.type === 'create' || resumeToken !== undefined;
     desired.current = { url, name, after, tokenKey, hosting, token: hosting ? resumeToken : localStorage.getItem(tokenKey) ?? undefined };
     function open() {
@@ -84,6 +84,15 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
         }
         if (message.type === 'error') {
           notifyRef.current(message.message);
+          // 被房主踢出 / 房间被清空：本机退回未进房状态，不再自动重连回原房间。
+          if (message.message === KICKED_MESSAGE || message.message === ROOM_CLEARED_MESSAGE) {
+            if (socket.current !== ws || desired.current !== goal) return;
+            desired.current = undefined;
+            clearTimeout(reconnect.current);
+            ws.close();
+            setRoom(undefined); setConnected(false); setStatus(message.message);
+            return;
+          }
           if (message.message.includes('版本不一致') || (goal.hosting && goal.after?.type === 'create')) { desired.current = undefined; ws.close(); }
         }
       }).catch(error => notifyRef.current(error instanceof Error ? error.message : '同步失败')); };

@@ -24,6 +24,7 @@ export function PresentationDice({ waiting, rolling, raw, total, dice = 1, onRol
       <span className="cue-die" data-face={waiting ? '?' : value} aria-hidden="true">{waiting ? <b>?</b> : dice === 1 ? <Face size={64} strokeWidth={1.5} /> : <b>{rolling ? value * dice : raw}</b>}</span>
       <strong>{waiting ? '点击掷骰' : rolling ? '投掷中…' : dice > 1 ? `${dice} 骰合计` : '掷骰结果'}</strong>
     </button>
-    <div className="dice-result-slot">{!waiting && !rolling && <strong className="cue-result">{dice === 1 ? `骰点 ${raw}` : `合计 ${raw}`}<span>最终值 {displayValue(total)}</span></strong>}</div>
+    {/* FB-014：修正后的最终值是主角（大号），原始骰点降为小字注记。 */}
+    <div className="dice-result-slot">{!waiting && !rolling && <strong className="cue-result"><span className="cue-result-final">最终值 {displayValue(total)}</span><span className="cue-result-raw">{dice === 1 ? `骰点 ${raw}` : `骰子合计 ${raw}`}</span></strong>}</div>
   </div>;
 }

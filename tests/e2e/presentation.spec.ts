@@ -780,4 +780,64 @@ test('duel cards reveal action, dice and damage together and show KO independent
   await expect(page.locator('.ko-overlay .presentation-ko')).toContainText('倒地');
   await expect(window).toBeVisible();
   await expect(window.locator('.presentation-ko')).toHaveCount(0);
+  // FB-012：倒地演出放完、「战斗结束」还没出现的空窗里，战斗窗口和提示条都不许闪现「等待」。
+  await page.clock.runFor(1800);
+  await expect(window).toBeVisible();
+  await expect(window.locator('.battle-waiting')).toHaveCount(0);
+  await expect(page.locator('.turn-hint')).toHaveText('战斗结算中…');
+});
+
+test('resource and draw popups name the field event or card effect behind them (FB-004)', async ({ page }) => {
+  const { emit } = await match(page);
+  emit({ type: 'resource', actor: 'u0', resource: 'stars', delta: 4, source: '场地事件「宝藏」' });
+  await expect(page.locator('.presentation-resource .cue-resource-source')).toHaveText('来源 · 场地事件「宝藏」');
+  await page.clock.runFor(1100);
+  emit({ type: 'draw', actor: 'u0', count: 2, source: '卡片「搜索」' });
+  await expect(page.locator('.presentation-draw')).toBeVisible();
+  await expect(page.locator('.presentation-draw .cue-resource-source')).toHaveText('来源 · 卡片「搜索」');
+  await page.clock.runFor(1100);
+  // 不带来源的旧演出保持原样，不显示来源行。
+  emit({ type: 'resource', actor: 'u0', resource: 'hp', delta: 1 });
+  await expect(page.locator('.presentation-resource')).toBeVisible();
+  await expect(page.locator('.cue-resource-source')).toHaveCount(0);
+});
+
+test('the dice popup makes the modified total the headline (FB-014)', async ({ page }) => {
+  const { emit } = await match(page);
+  emit({ type: 'roll', actor: 'u0', purpose: '前进', raw: 2, total: 9, dice: 1 });
+  await page.clock.runFor(1050);
+  await expect(page.locator('.cue-result-final')).toHaveText('最终值 9');
+  await expect(page.locator('.cue-result-raw')).toHaveText('骰点 2');
+  const sizes = await page.locator('.cue-result').first().evaluate(node => {
+    const size = (selector: string) => parseFloat(getComputedStyle(node.querySelector(selector)!).fontSize);
+    return { final: size('.cue-result-final'), raw: size('.cue-result-raw') };
+  });
+  expect(sizes.final).toBeGreaterThan(sizes.raw);
+});
+
+test('the camera keeps following the current seat across every step of its move (FB-006)', async ({ page }) => {
+  const { view, emit } = await match(page);
+  const board = page.locator('.game-board');
+  const orbit = toCatalog(samplePack()).maps['seed-orbit'];
+  const panelOf = (id: string) => orbit.panels.find(panel => panel.id === id)!;
+  const center = async () => {
+    const box = (await board.getAttribute('viewBox'))!.split(/\s+/).map(Number);
+    return { x: box[0] + box[2] / 2, y: box[1] + box[3] / 2 };
+  };
+  const homeId = view.players[0].position;
+  const home = panelOf(homeId);
+  const start = await center();
+  expect(Math.abs(start.x - home.x)).toBeLessThan(6);
+  // 快照里直接把落脚点写成终点（演出期间的分步位置由前端补间），避免演出结束后棋子回落原位。
+  view.players[0].position = 'p3';
+  emit({ type: 'move', actor: 'u0', path: [homeId, 'p1', 'p2', 'p3'], method: 'walk' });
+  await page.clock.runFor(120); // 第一跳的落点定时已生效
+  await page.clock.runFor(300); // 镜头跟随动画再推进一段（动画按虚拟时间步进）
+  const first = await center();
+  expect(Math.hypot(first.x - start.x, first.y - start.y)).toBeGreaterThan(2);
+  await page.clock.runFor(1700); // 走完三步落点与最后一段跟随动画
+  const done = await center();
+  const p3 = panelOf('p3');
+  expect(Math.abs(done.x - p3.x)).toBeLessThan(6);
+  expect(Math.abs(done.y - p3.y)).toBeLessThan(6);
 });

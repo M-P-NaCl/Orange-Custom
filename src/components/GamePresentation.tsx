@@ -1,6 +1,6 @@
 import { ArrowRight, Copy, Crown, Flag, Heart, Shield, Sparkles, Star, Swords, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { displayValue } from '../shared/effectValues';
+import { displayValue, asNumber } from '../shared/effectValues';
 import { useInspectPress } from './useInspectPress';
 import type { GameEvent, PlayerView } from '../shared/types';
 import { SEAT_COLORS } from '../shared/labels';
@@ -37,6 +37,10 @@ export function GamePresentation({ game, cue, reduced, onFinish, exiting = false
   };
   const battle = data && ['battle', 'attack', 'defend', 'evade'].includes(data.type) && 'target' in data;
   const sides = battleWindow ?? presentationBattleSides(game, cue);
+  // FB-012：一方已倒地时，「战斗结束」演出到达前的空窗不再回落成「等待战斗选择…」。
+  const battleSettled = !!battleWindow && [battleWindow.attacker, battleWindow.defender].some(id => {
+    const participant = unit(id); return !!participant && asNumber(participant.hp) <= 0;
+  });
   const card = data?.type === 'card' ? game.catalog.cards[data.cardId] : undefined;
   const roll = data?.type === 'roll' ? data : undefined;
 
@@ -50,13 +54,13 @@ export function GamePresentation({ game, cue, reduced, onFinish, exiting = false
       <div key={cue?.seq ?? 'idle'} className="cue-stage">{isolatedKO ? null : roll ? <><span className="cue-eyebrow">{name(roll.actor)} · {roll.purpose}掷骰</span></>
         : card && data?.type === 'card' ? <><span className="cue-eyebrow">{name(data.actor)} {card.cardType === 'trap' ? '触发陷阱' : '使用卡片'}</span><div className="cue-card-face"><CardArt item={card} /><strong>{card.name}{data.cost ? <span className="cue-card-cost"><Star size={12} />消耗 {data.cost} 星星</span> : null}</strong></div></>
         : battle && data && 'target' in data ? <><span className="cue-eyebrow">{type === 'battle' ? '战斗开始' : waitingForRoll || rolling ? '掷骰' : `${name(data.actor)} · ${type === 'attack' ? data.actor === sides?.defender ? '反击' : '攻击' : type === 'defend' ? '防御' : '闪避'}`}</span>{!battleWindow && <div className="cue-versus">{portrait(sides!.attacker, 'left')}<Icon className="cue-impact" size={38} />{portrait(sides!.defender, 'right')}</div>}</>
-        : data?.type === 'resource' && damage ? <span className="battle-impact-label">伤害结算</span>
-        : data?.type === 'resource' ? <><span className="cue-eyebrow">{name(data.actor)}</span><strong className="cue-resource">{data.resource === 'hp' ? <Heart /> : <Star />}{data.delta > 0 ? '+' : ''}{data.delta}<small>{data.resource === 'hp' ? 'HP' : '星星'}</small></strong></>
-        : data?.type === 'draw' ? <><div className="cue-card-back"><Copy size={40} /><Sparkles size={20} /></div><strong>{name(data.actor)} · 获得 {data.count} 张卡片</strong></>
+        : data?.type === 'resource' && damage ? <span className="battle-impact-label">伤害结算{data.source ? ` · ${data.source}` : ''}</span>
+        : data?.type === 'resource' ? <><span className="cue-eyebrow">{name(data.actor)}</span><strong className="cue-resource">{data.resource === 'hp' ? <Heart /> : <Star />}{data.delta > 0 ? '+' : ''}{data.delta}<small>{data.resource === 'hp' ? 'HP' : '星星'}</small></strong>{data.source && <small className="cue-resource-source">来源 · {data.source}</small>}</>
+        : data?.type === 'draw' ? <><div className="cue-card-back"><Copy size={40} /><Sparkles size={20} /></div><strong>{name(data.actor)} · 获得 {data.count} 张卡片</strong>{data.source && <small className="cue-resource-source">来源 · {data.source}</small>}</>
         : data?.type === 'discard' ? <><div className="cue-card-back cue-discard-back"><Copy size={40} /><Trash2 size={20} /></div><strong>{name(data.actor)} · 弃掉 {data.count} 张卡片</strong></>
         : data?.type === 'battleEnd' ? <strong>战斗结束</strong>
         : data ? <>{portrait(data.actor)}<strong className="cue-title">{data.type === 'turn' ? '回合开始' : data.type === 'ko' ? '倒地' : data.type === 'revive' ? '重新出发' : data.type === 'boss' ? 'Boss 登场' : data.type === 'norma' ? `Norma 达成 · LV.${data.level}` : '获得胜利'}</strong>{['norma', 'victory'].includes(type) && <><Icon size={40} /><div className="cue-confetti" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <i key={i} style={{ '--i': i } as React.CSSProperties} />)}</div></>}</>
-        : battleWindow ? battleActions ? null : <span className="battle-waiting">等待战斗选择…</span> : <><Icon size={32} /><strong>{cue?.text}{cue?.card && ` ${cue.card.name}`}</strong></>}</div>
+        : battleWindow ? battleActions ? null : battleSettled ? null : <span className="battle-waiting">等待战斗选择…</span> : <><Icon size={32} /><strong>{cue?.text}{cue?.card && ` ${cue.card.name}`}</strong></>}</div>
       <div key="dice-slot" className="dice-slot">{diceData && <PresentationDice rollId={cue?.seq} waiting={waitingForRoll} rolling={rolling} raw={diceData.raw} total={diceData.total} dice={diceData.dice} onRoll={onRoll} />}</div>
       {battleActions && <div key="battle-actions" className="battle-actions">
         {game.battle?.attackRoll !== undefined && <strong className="battle-attack-value">攻击值 {displayValue(game.battle.attackRoll)}</strong>}

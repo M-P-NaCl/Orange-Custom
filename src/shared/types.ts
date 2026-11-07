@@ -110,8 +110,8 @@ export type PresentationData =
   | { type: 'roll'; actor: string; target?: string; purpose: string; raw: number; total: EffectNumber; dice: number }
   | { type: 'card'; actor: string; cardId: string; cost?: number }
   | { type: 'battle' | 'battleEnd' | 'attack' | 'defend' | 'evade'; damage?: { target: string; amount: number }; actor: string; target: string; battle?: { attacker: string; defender: string }; raw?: number; total?: EffectNumber }
-  | { type: 'resource'; actor: string; resource: 'hp' | 'stars'; delta: number }
-  | { type: 'draw'; actor: string; count: number }
+  | { type: 'resource'; actor: string; resource: 'hp' | 'stars'; delta: number; source?: string }
+  | { type: 'draw'; actor: string; count: number; source?: string }
   /** 弃牌与抽牌同为暗牌：只显示张数，不公开是哪张卡（视图里也只有弃牌堆张数，没有堆内容）。 */
   | { type: 'discard'; actor: string; count: number }
   | { type: 'turn' | 'ko' | 'revive' | 'norma' | 'victory' | 'boss'; actor: string; level?: number };
@@ -153,11 +153,26 @@ export interface PlayerView extends Omit<GameState, 'capturePresentation' | 'rng
   you: string;
 }
 export interface LobbySeat { id: string; name: string; characterId: string; deck: string[]; connected: boolean; ready: boolean }
-export interface RoomView { id: string; name: string; hostId: string; seats: LobbySeat[]; mapId: string; catalog: Catalog; unavailableCards?: string[]; submissions: { id: string; name: string; author: string; count: number }[]; game?: PlayerView; running: boolean }
+/** 被房主踢出或被清空房间时下发给当事人的提示，客户端据此退出房间界面。 */
+export const KICKED_MESSAGE = '你已被房主移出房间';
+export const ROOM_CLEARED_MESSAGE = '房主已清空该房间，本房间已关闭';
+export interface RoomView {
+  id: string; name: string; hostId: string; seats: LobbySeat[]; mapId: string; catalog: Catalog; unavailableCards?: string[];
+  submissions: { id: string; name: string; author: string; count: number }[]; game?: PlayerView; running: boolean;
+  /** 当前连接是观战席位（无游戏席位，只读跟随对局）。 */
+  spectator?: boolean;
+  /** 观战名单，供房间与对局界面提示「N 位观众」，房主可据此移出观众。 */
+  spectators?: { id: string; name: string }[];
+  /** 房主设置的思考限时（秒），0 / 缺省为不限时。 */
+  turnTimer?: number;
+  /** 当前待操作的思考截止时间（服务器毫秒时间戳），仅在限时开启且有真人待操作时下发。 */
+  pendingTimer?: { deadline: number };
+}
 export type ClientMessage =
   | { type: 'hello'; protocol: number; rules: string; build: string; name: string; token?: string; hostKey?: string }
   | { type: 'create'; name: string }
   | { type: 'join'; roomId: string }
+  | { type: 'watch'; roomId: string }
   | { type: 'configure'; characterId: string; deck: string[]; ready: boolean }
   | { type: 'map'; mapId: string }
   | { type: 'submit'; pack: ContentPack }
@@ -165,6 +180,8 @@ export type ClientMessage =
   | { type: 'start' }
   | { type: 'command'; command: PlayerCommand }
   | { type: 'catalog'; hashes: string[] }
+  | { type: 'kick'; playerId: string }
+  | { type: 'timer'; seconds: number }
   | { type: 'leave' }
   | { type: 'presented'; gameId: string; revision: number; seq: number; watching: boolean }
   | { type: 'ping' };

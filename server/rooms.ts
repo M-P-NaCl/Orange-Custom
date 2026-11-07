@@ -2,15 +2,24 @@ import { preNativeSeedHashes } from '../src/shared/legacySeedHashes';
 import { randomBytes, createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { APP_VERSION, BUILD_ID, CONTENT_VERSION, PROTOCOL_VERSION, RULE_VERSION, type Catalog, type ClientMessage, type ContentPack, type Definition, type GameState, type LobbySeat, type RoomView, type ServerMessage } from '../src/shared/types';
+import { APP_VERSION, BUILD_ID, CONTENT_VERSION, KICKED_MESSAGE, PROTOCOL_VERSION, ROOM_CLEARED_MESSAGE, RULE_VERSION, type Catalog, type ClientMessage, type ContentPack, type Definition, type GameState, type LobbySeat, type RoomView, type ServerMessage } from '../src/shared/types';
 import { canonical, mergePack, upgradeStoredDefinition, unavailableCardIds, upgradePackGraphs, validatePack, validateReferences } from '../src/shared/content';
 import { EVASION_STAT, LEGACY_EVASION_STAT } from '../src/shared/legacyStats';
 import { defaultDeck, definitions, samplePack, toCatalog } from '../src/shared/sample';
 import { advance, applyCommand, cpuCommand, createGame, getPlayerView, validateDeck } from '../src/engine/game';
-import { normalizeSavedResources, reconcileMaxHp, removeDisabled, stat } from '../src/engine/helpers';
+import { log, normalizeSavedResources, reconcileMaxHp, removeDisabled, stat } from '../src/engine/helpers';
 
 interface Session { token: string; id: string; name: string; roomId?: string; admin: boolean; guest?: boolean; recentCommands: string[] }
-interface Room { id: string; name: string; hostId: string; seats: LobbySeat[]; mapId: string; catalog: Catalog; unavailableCards?: string[]; submissions: { id: string; name: string; author: string; pack: ContentPack }[]; game?: GameState; suspended?: boolean }
+interface Room {
+  id: string; name: string; hostId: string; seats: LobbySeat[]; mapId: string; catalog: Catalog; unavailableCards?: string[];
+  submissions: { id: string; name: string; author: string; pack: ContentPack }[]; game?: GameState; suspended?: boolean;
+  /** 观战席位（浏览器无需占位即可跟随对局），只留会话 ID，重连凭证自动恢复。 */
+  spectators?: { id: string; name: string }[];
+  /** 房主设置的思考限时（秒）；超时的待操作由 CPU 接管到本回合结束。 */
+  turnTimer?: number;
+  pendingTimer?: { choiceId: string; deadline: number };
+  takeover?: { playerId: string; chapter: number; turn: number; currentId: string };
+}
 export interface Connection { presenting?: boolean; presented?: { gameId: string; revision: number; seq: number }; send(message: ServerMessage): void; session?: Session; hashes: Set<string>; alive: boolean; guest?: boolean }
 
 // Match the original shipped definitions exactly so edited or imported variants survive upgrades.
@@ -91,6 +100,9 @@ export class RoomManager {
             for (const submission of room.submissions) {
               submission.pack.definitions = submission.pack.definitions.map(definition => upgradeStoredDefinition(definition) as Definition);
             }
+            // 载入时清理未交还的思考限时接管：有席位的真人恢复为自己操作（纯 CPU 席位 id 不在 seats 里，保持不变）。
+            room.takeover = undefined; room.pendingTimer = undefined;
+            if (room.game) room.game.players.forEach(p => { if (p.cpu && room.seats.some(seat => seat.id === p.id)) p.cpu = false; });
             this.checkRoomCards(room);
             room.game?.players.forEach(p => { if (!p.cpu) p.disconnected = true; }); this.rooms.set(room.id, room);
           }
@@ -142,7 +154,7 @@ export class RoomManager {
       for (const seat of room.seats) {
         const connection = this.connections.get(seat.id); if (!connection?.session) continue;
         delete connection.session.roomId;
-        connection.send({ type: 'error', message: '房主已清空该房间，本房间已关闭' });
+        connection.send({ type: 'error', message: ROOM_CLEARED_MESSAGE });
       }
       for (const session of this.sessions.values()) if (session.roomId === id) delete session.roomId;
       this.rooms.delete(id); deleted++;
@@ -200,7 +212,7 @@ export class RoomManager {
       this.save(); return;
     }
     const session = connection.session; if (!session) throw new Error('请先连接游戏服务');
-    if (session.guest && !['catalog', 'join', 'leave', 'configure', 'command', 'presented'].includes(message.type)) throw new Error('网页访客仅可使用房间已有内容构筑和游戏');
+    if (session.guest && !['catalog', 'join', 'watch', 'leave', 'configure', 'command', 'presented'].includes(message.type)) throw new Error('网页访客仅可使用房间已有内容构筑和游戏');
     if (message.type === 'catalog') { connection.hashes = new Set(message.hashes.slice(0, 2048)); const room = this.rooms.get(session.roomId ?? ''); if (room) this.broadcast(room); return; }
     if (message.type === 'create') {
       if (!session.admin) throw new Error('只有本机房主可以创建房间');
@@ -215,9 +227,23 @@ export class RoomManager {
       if (session.roomId === id) return;
       if (session.roomId) throw new Error('请先离开当前房间');
       const room = this.rooms.get(id); if (!room) throw new Error('房间不存在，请检查房间码');
-      if (room.game && !room.game.ended) throw new Error('对局已经开始，仅原玩家可重连');
+      if (room.game && !room.game.ended) throw new Error('对局已经开始，仅原玩家可重连；也可以改用「观战」跟随本局');
       if (room.seats.length >= 8) throw new Error('房间已满');
       this.join(session, room); this.broadcast(room); this.save(); return;
+    }
+    if (message.type === 'watch') {
+      // FB-008：观战不占席位；对局开始前后都能进入，界面只读跟随。
+      const id = message.roomId.trim().toUpperCase();
+      const room = this.rooms.get(id); if (!room) throw new Error('房间不存在，请检查房间码');
+      if (session.roomId && session.roomId !== id) throw new Error('请先离开当前房间');
+      if (room.seats.some(seat => seat.id === session.id)) { session.roomId = id; this.broadcast(room); return; }
+      room.spectators ??= [];
+      if (!room.spectators.some(spectator => spectator.id === session.id)) {
+        if (room.spectators.length >= 16) throw new Error('观战人数已达上限（16 位）');
+        room.spectators.push({ id: session.id, name: session.name });
+      }
+      session.roomId = room.id;
+      this.broadcast(room); this.save(); return;
     }
     const room = this.rooms.get(session.roomId ?? ''); if (!room) throw new Error('请先创建或加入房间');
     if (message.type === 'presented') {
@@ -227,12 +253,44 @@ export class RoomManager {
       return;
     }
     if (message.type === 'leave') {
+      // 观战席位离开：不碰席位与对局，只摘掉观战记录。
+      if (!room.seats.some(seat => seat.id === session.id) && room.spectators?.some(spectator => spectator.id === session.id)) {
+        room.spectators = room.spectators.filter(spectator => spectator.id !== session.id);
+        delete session.roomId;
+        this.broadcast(room); this.save(); return;
+      }
       if (room.game && !room.game.ended) { const p = room.game.players.find(p => p.id === session.id); if (p) p.disconnected = true; }
       else room.seats = room.seats.filter(p => p.id !== session.id);
       if (!room.game || room.game.ended) {
         delete session.roomId;
-        if (room.hostId === session.id) { for (const seat of room.seats) { const other = [...this.sessions.values()].find(v => v.id === seat.id); if (other) delete other.roomId; } this.rooms.delete(room.id); }
+        if (room.hostId === session.id) { for (const other of [...this.sessions.values()]) if (other.roomId === room.id) delete other.roomId; this.rooms.delete(room.id); }
       }
+      this.broadcast(room); this.save(); return;
+    }
+    if (message.type === 'kick') {
+      // FB-007：房主踢出房间内玩家 / 观众；对局进行中不能移出玩家席位。
+      this.requireHost(session, room);
+      if (message.playerId === room.hostId) throw new Error('房主不能移出你自己');
+      const seat = room.seats.find(s => s.id === message.playerId);
+      if (seat) {
+        if (room.game && !room.game.ended) throw new Error('对局已经开始，不能移出玩家席位');
+        room.seats = room.seats.filter(s => s.id !== seat.id);
+      } else {
+        if (!room.spectators?.some(spectator => spectator.id === message.playerId)) throw new Error('该玩家已不在房间中');
+        room.spectators = room.spectators.filter(spectator => spectator.id !== message.playerId);
+      }
+      for (const other of this.sessions.values()) if (other.id === message.playerId && other.roomId === room.id) delete other.roomId;
+      const target = this.connections.get(message.playerId);
+      if (target?.session?.id === message.playerId) target.send({ type: 'error', message: KICKED_MESSAGE });
+      this.broadcast(room); this.save(); return;
+    }
+    if (message.type === 'timer') {
+      // FB-009：房主设置房间思考限时（秒，0 关闭）；对局中改设置立即生效。
+      this.requireHost(session, room);
+      const seconds = Math.max(0, Math.min(120, Math.trunc(message.seconds)));
+      room.turnTimer = seconds > 0 ? seconds : undefined;
+      this.restoreTakeover(room);
+      delete room.pendingTimer;
       this.broadcast(room); this.save(); return;
     }
     if (message.type === 'command') {
@@ -284,13 +342,37 @@ export class RoomManager {
   }
   broadcast(room: Room) {
     const defs = definitions(room.catalog); const hashes = defs.map(d => this.hash(d));
+    const seatIds = new Set(room.seats.map(seat => seat.id));
+    const audience: { connection: Connection; viewer: string; seat?: LobbySeat }[] = [];
     for (const seat of room.seats) {
-      const connection = this.connections.get(seat.id); if (!connection?.session) continue;
+      const connection = this.connections.get(seat.id);
+      if (connection?.session && connection.session.id === seat.id) audience.push({ connection, viewer: seat.id, seat });
+    }
+    // FB-008：观战连接同样收房间快照；对局视图按公共信息投影（看不到手牌与私有选项）。
+    for (const spectator of room.spectators ?? []) {
+      if (seatIds.has(spectator.id)) continue;
+      const connection = this.connections.get(spectator.id);
+      if (connection?.session && connection.session.id === spectator.id) audience.push({ connection, viewer: '' });
+    }
+    const empty: Catalog = { cards: {}, characters: {}, maps: {} };
+    const pending = room.game?.pending;
+    const pendingActor = pending ? room.game!.players.find(p => p.id === pending.actor) : undefined;
+    const timedPending = !!room.turnTimer && !!pending && !!pendingActor && !pendingActor.cpu && !pendingActor.disconnected;
+    for (const { connection, viewer, seat } of audience) {
       const missing = defs.map((definition, i) => ({ hash: hashes[i], definition })).filter(e => !connection.hashes.has(e.hash));
       if (missing.length) { connection.send({ type: 'content', entries: missing }); missing.forEach(e => connection.hashes.add(e.hash)); }
-      const empty: Catalog = { cards: {}, characters: {}, maps: {} };
-      const game = room.game ? getPlayerView(room.game, seat.id) : undefined; if (game) game.catalog = empty;
-      const view: RoomView = { id: room.id, name: room.name, hostId: room.hostId, seats: room.seats.map(s => ({ ...s, deck: s.id === seat.id ? s.deck : [] })), mapId: room.mapId, catalog: empty, unavailableCards: room.unavailableCards, submissions: connection.session.guest ? [] : room.submissions.map(s => ({ id: s.id, name: s.name, author: s.author, count: s.pack.definitions.length })), game, running: !!room.game && !room.game.ended };
+      const game = room.game ? getPlayerView(room.game, viewer) : undefined; if (game) game.catalog = empty;
+      const view: RoomView = {
+        id: room.id, name: room.name, hostId: room.hostId,
+        seats: room.seats.map(s => ({ ...s, deck: s.id === seat?.id ? s.deck : [] })),
+        mapId: room.mapId, catalog: empty, unavailableCards: room.unavailableCards,
+        submissions: !seat || connection.session!.guest ? [] : room.submissions.map(s => ({ id: s.id, name: s.name, author: s.author, count: s.pack.definitions.length })),
+        game, running: !!room.game && !room.game.ended,
+        spectator: !seat,
+        ...(room.spectators?.length ? { spectators: room.spectators.map(s => ({ id: s.id, name: s.name })) } : {}),
+        ...(room.turnTimer ? { turnTimer: room.turnTimer } : {}),
+        ...(timedPending && room.pendingTimer?.choiceId === pending!.id ? { pendingTimer: { deadline: room.pendingTimer.deadline } } : {}),
+      };
       connection.send({ type: 'room', room: view, catalogHashes: hashes });
     }
   }
@@ -302,17 +384,48 @@ export class RoomManager {
     const p = room.game?.players.find(p => p.id === session.id); if (p) p.disconnected = true;
     this.broadcast(room); this.save();
   }
+  private restoreTakeover(room: Room) {
+    const takeover = room.takeover; room.takeover = undefined; delete room.pendingTimer;
+    if (!takeover || !room.game) return;
+    const p = room.game.players.find(player => player.id === takeover.playerId);
+    // 有席位的真人是接管时被置为 CPU 的，交还给本人；纯 CPU 席位不受接管逻辑影响。
+    if (p && room.seats.some(seat => seat.id === p.id)) p.cpu = false;
+  }
   tick() {
     for (const room of this.rooms.values()) {
       if (!room.game || room.game.ended || room.suspended) continue;
+      const game = room.game;
+      // FB-009：超时接管的有效期只到「超时发生的那个回合」结束，回合指针一动就交还控制权。
+      if (room.takeover && (game.chapter !== room.takeover.chapter || game.turn !== room.takeover.turn || game.players[game.turn]?.id !== room.takeover.currentId)) {
+        this.restoreTakeover(room);
+        this.broadcast(room); this.save();
+      }
+      const pending = game.pending;
+      if (!pending) { delete room.pendingTimer; continue; }
+      const actor = game.players.find(p => p.id === pending.actor);
+      if (room.turnTimer && actor && !actor.cpu && !actor.disconnected) {
+        if (room.pendingTimer?.choiceId !== pending.id) {
+          room.pendingTimer = { choiceId: pending.id, deadline: Date.now() + room.turnTimer * 1000 };
+          // 把截止时间随房间快照下发，界面才能显示一致的倒计时。
+          this.broadcast(room);
+        }
+        else if (Date.now() >= room.pendingTimer.deadline) {
+          actor.cpu = true;
+          room.takeover = { playerId: actor.id, chapter: game.chapter, turn: game.turn, currentId: game.players[game.turn]?.id ?? actor.id };
+          delete room.pendingTimer;
+          log(game, `${actor.name} 超过思考时间，本回合剩余操作由 CPU 接管`, 'info');
+          this.broadcast(room); this.save();
+          continue;
+        }
+      } else if (room.pendingTimer) delete room.pendingTimer;
       const pendingPresentation = room.seats.some(seat => {
         const connection = this.connections.get(seat.id);
         const ack = connection?.presented;
-        return connection?.presenting && seat.connected && (!ack || ack.gameId !== room.game!.id || ack.revision !== room.game!.revision || ack.seq !== (room.game!.events.at(-1)?.seq ?? 0));
+        return connection?.presenting && seat.connected && (!ack || ack.gameId !== game.id || ack.revision !== game.revision || ack.seq !== (game.events.at(-1)?.seq ?? 0));
       });
       if (pendingPresentation) continue;
-      const cmd = cpuCommand(room.game); if (!cmd) continue;
-      try { room.game = applyCommand(room.game, room.game.pending!.actor, cmd); this.broadcast(room); this.save(); }
+      const cmd = cpuCommand(game); if (!cmd) continue;
+      try { room.game = applyCommand(game, game.pending!.actor, cmd); this.broadcast(room); this.save(); }
       catch (error) { console.error('CPU 操作失败：', error); }
     }
   }
