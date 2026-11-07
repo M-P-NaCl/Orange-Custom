@@ -8,6 +8,8 @@ export const EFFECT_LIMIT = 10_000;
 export const COMMAND_VALUE_LIMIT = 160;
 /** 角色手牌上限的默认值：回合结束时可保留的手牌数，不是同时持有的容量（容量只受 256 张安全上限约束）。旧作品与旧存档缺字段时按此结算。 */
 export const DEFAULT_HAND_KEEP = 3;
+/** FB-020：角色每回合移动前可使用卡片的次数默认值。旧作品缺字段时按此结算；战斗内每窗口仍限一张，不受该属性影响。 */
+export const DEFAULT_CARD_USES = 1;
 
 export type ContentKind = 'card' | 'character' | 'map' | 'reserve';
 export type CardType = 'boost' | 'battle' | 'trap' | 'event' | 'gift' | 'banner';
@@ -15,9 +17,9 @@ export type PanelType = 'neutral' | 'bonus' | 'drop' | 'draw' | 'warp' | 'encoun
 export type Hook = 'onPlay' | 'chapterStart' | 'chapterEnd' | 'turnStart' | 'turnEnd' | 'onDraw' | 'onTake' | 'onDiscard' | 'beforeMove' | 'afterMove' | 'onLand' | 'beforeBattle' | 'afterBattle' | 'onDamage' | 'onKO' | 'onRecover' | 'onNorma' | 'onCardPlayed' | 'onTrap' | 'onEffectRoll';
 export type TurnScope = 'all' | 'others' | 'self';
 export type DurationUnit = 'turn' | 'chapter' | 'battle';
-export type PassiveStat = 'atk' | 'def' | 'evd' | 'rec' | 'move' | 'handKeep';
+export type PassiveStat = 'atk' | 'def' | 'evd' | 'rec' | 'move' | 'handKeep' | 'cardUses';
 export type PassiveTarget = { kind: 'self' } | { kind: 'all' } | { kind: 'seat'; seat: number };
-export type Stat = 'hp' | 'maxHp' | 'stars' | 'wins' | 'atk' | 'def' | 'evd' | 'rec' | 'handKeep' | 'level' | 'position' | 'handSize' | 'move';
+export type Stat = 'hp' | 'maxHp' | 'stars' | 'wins' | 'atk' | 'def' | 'evd' | 'rec' | 'handKeep' | 'cardUses' | 'level' | 'position' | 'handSize' | 'move';
 export type InfiniteValue = { infinity: 1 | -1 };
 export type EffectNumber = number | InfiniteValue;
 export type Value = number | string | boolean | InfiniteValue | Value[] | null | import('./graph/types').ObjectReference | import('./graph/types').RecordValue;
@@ -27,7 +29,7 @@ export type Expr =
   | { op: 'memory'; name: string; id?: string }
   | { op: 'read'; target: Expr; stat: Stat; id?: string }
   | { op: 'context'; key: 'self' | 'amount' | 'chapter' | 'players' | 'opponents' | 'panel' | 'panels' | 'hand' | 'battleOpponent' | 'layers' | EventField; id?: string }
-  | { op: 'binary'; operator: '+' | '-' | '*' | '/' | '%' | '==' | '!=' | '<' | '<=' | '>' | '>=' | 'and' | 'or'; left: Expr; right: Expr; id?: string }
+  | { op: 'binary'; operator: '+' | '-' | '*' | '/' | '%' | '==' | '!=' | '<' | '<=' | '>' | '>=' | 'and' | 'or' | 'contains'; left: Expr; right: Expr; id?: string }
   | { op: 'not'; value: Expr; id?: string }
   | { op: 'random'; min: Expr; max: Expr; id?: string }
   | { op: 'rollDie'; target: Expr; id?: string }
@@ -67,6 +69,8 @@ export interface ContentBase {
   effectGraph?: import('./graph/types').EffectGraphDocument;
   id: string; kind: ContentKind; name: string; description: string; author: string; revision: number;
   image?: string; scripts: Script[]; workspace?: Record<string, unknown>;
+  /** FB-019：作品标签。规则上没有额外含义，只供判断节点（属性包含）与列表筛选使用；旧作品缺省即无标签。 */
+  tags?: string[];
   passiveEffect?: PassiveEffect;
   passive?: Partial<Record<PassiveStat, number>>;
   passiveTarget?: PassiveTarget;
@@ -76,7 +80,7 @@ export interface CardDefinition extends ContentBase {
   inlineReserves?: ReserveDefinition[];
 }
 export interface CharacterDefinition extends ContentBase {
-  kind: 'character'; role: 'player' | 'wild' | 'boss'; hp: number; handKeep: number; atk: EffectNumber; def: EffectNumber; evd: EffectNumber; rec: EffectNumber; hyperId?: string; stars: number;
+  kind: 'character'; role: 'player' | 'wild' | 'boss'; hp: number; handKeep: number; cardUses: number; atk: EffectNumber; def: EffectNumber; evd: EffectNumber; rec: EffectNumber; hyperId?: string; stars: number;
 }
 export interface Panel { id: string; x: number; y: number; type: PanelType; exits: string[]; label?: string; warpGroup?: number; multiplier?: number }
 export type FieldEvent = 'regeneration' | 'charity' | 'randomWarp' | 'miracle' | 'airRaid' | 'battlefield' | 'mineLayer' | 'sprint' | 'homeRoulette' | 'freeze' | 'goo' | 'amplify' | 'backtrack' | 'bomber' | 'confusion' | 'mystery' | 'treasure' | 'spores';
@@ -94,7 +98,7 @@ export interface Status { id: string; sourceId: string; sourcePlayer: string; st
 export interface Player {
   id: string; name: string; characterId: string; seat: number; cpu: boolean; disconnected: boolean;
   hp: EffectNumber; stars: EffectNumber; wins: number; level: number; norma: 'stars' | 'wins'; position: string; home: string;
-  hand: CardInstance[]; statuses: Status[]; ko: boolean; recovery: EffectNumber; usedCard: boolean; turns: number;
+  hand: CardInstance[]; statuses: Status[]; ko: boolean; recovery: EffectNumber; cardsPlayed: number; turns: number;
 }
 export interface Npc { id: string; characterId: string; hp: EffectNumber; stars: EffectNumber; statuses: Status[]; boss: boolean; defeats: number }
 export interface Trap { card: CardInstance; owner: string; panel: string; hidden: boolean }
@@ -146,7 +150,7 @@ export interface PlayerSetup { id: string; name: string; characterId: string; de
 export interface PlayerCommand { id: string; choiceId: string; value: string }
 export interface PlayerView extends Omit<GameState, 'capturePresentation' | 'rng' | 'deck' | 'discard' | 'players' | 'tasks' | 'effect' | 'nextId' | 'traps' | 'battle' | 'memory' | 'chainSteps' | 'reserves'> {
   reserves?: Omit<ReserveInstance, 'memory'>[];
-  players: (Omit<Player, 'hand'> & { hand: CardInstance[]; handCount: number; handKeep: number; gifts: { definitionId: string; count: number }[]; combat?: UnitCombat })[];
+  players: (Omit<Player, 'hand'> & { hand: CardInstance[]; handCount: number; handKeep: number; cardUses: number; gifts: { definitionId: string; count: number }[]; combat?: UnitCombat })[];
   npcs: (Npc & { combat?: UnitCombat })[];
   deckCount: number; discardCount: number; traps: { panel: string; owner?: string; card?: CardInstance }[];
   battle?: Omit<Battle, 'choices'> & { choices: Record<string, string | null> };

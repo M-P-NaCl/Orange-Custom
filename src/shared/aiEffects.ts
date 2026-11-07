@@ -260,7 +260,7 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 8. 没有从 entry 连不到的孤立节点。
 9. 子图不递归；function 每条路径都 return 且给全输出；列表查询与条件子图满足第 7 节的输入输出要求。
 10. 变量 default 与 type 一致；事件 / 战斗对象没有存进存储变量；结构字段不递归、id 不重复。
-11. action:change 的 stat 只取 hp / maxHp / handKeep / stars / wins（选 wins 时目标必须是玩家）；常驻修正的 stat 只取 atk / def / evd / rec / move / handKeep。
+11. action:change 的 stat 只取 hp / maxHp / handKeep / stars / wins（选 wins 时目标必须是玩家）；常驻修正的 stat 只取 atk / def / evd / rec / move / handKeep / cardUses（cardUses 只影响自己回合移动前可使用卡片的次数，默认 1）。
 12. 所有作品引用都在清单内，并且没有写死运行时实例的 id。
 
 ## 12 示例

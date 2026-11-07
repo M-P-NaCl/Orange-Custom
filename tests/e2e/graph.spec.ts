@@ -23,8 +23,8 @@ test('node configuration dropdowns share inspector updates, undo and dynamic por
   const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: reserve.name, definitions: [reserve] } }); expect(save.ok(), await save.text()).toBe(true);
   await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: reserve.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
   const modNode = page.locator(`.react-flow__node[data-id="${modifier.id}"]`), literalNode = page.locator(`.react-flow__node[data-id="${literal.id}"]`), queryNode = page.locator(`.react-flow__node[data-id="${collection.id}"]`), variableNode = page.locator(`.react-flow__node[data-id="${variable.id}"]`), inspector = page.locator('.graph-inspector');
-  // 常驻修正的属性菜单：攻击、防御、闪避、恢复、移动、手牌上限，外加未选择项。
-  await expect(modNode.getByLabel('属性', { exact: true }).locator('option')).toHaveCount(7);
+  // 常驻修正的属性菜单：攻击、防御、闪避、恢复、移动、手牌上限、可用卡片次数，外加未选择项（FB-020）。
+  await expect(modNode.getByLabel('属性', { exact: true }).locator('option')).toHaveCount(8);
   await modNode.getByLabel('属性', { exact: true }).selectOption('def');
   await modNode.locator('header').click(); await expect(inspector.getByLabel('属性', { exact: true })).toHaveValue('def');
   await inspector.getByLabel('属性', { exact: true }).selectOption('evd'); await expect(modNode.getByLabel('属性', { exact: true })).toHaveValue('evd');

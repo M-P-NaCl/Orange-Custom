@@ -39,6 +39,29 @@ export function Board({ selectablePanels = [], cue, positions, map, game, small,
   const trailStart = map.panels.find(panel => panel.id === (trailPanels.at(-1)?.id ?? (active && positionOf(active))));
   const forkPanels = game?.pending && active && game.pending.actor === active.id && game.pending.kind === 'path'
     ? game.pending.options.map(option => map.panels.find(panel => panel.id === option.value)).filter((panel): panel is Panel => !!panel) : [];
+  // FB-016 返工：中断的不只是「走过的路」——还要按剩余步数（view.movement）枚举从落脚点出发
+  // 的所有可能继续路线，把每条边的并集画成更淡的虚线，玩家在「是否停留 / 选路线」时看得见未来。
+  const futureSegments = (() => {
+    const steps = game?.movement ?? 0;
+    if (!interrupted || game?.pending?.kind === 'warpNode' || steps < 1 || !trailStart) return [];
+    const depth = Math.min(steps, 8);
+    const byId = new Map(map.panels.map(panel => [panel.id, panel]));
+    const edges = new Set<string>();
+    const walk = (panel: Panel, left: number, visited: Set<string>) => {
+      if (left <= 0) return;
+      for (const exitId of panel.exits) {
+        const next = byId.get(exitId);
+        if (!next || visited.has(exitId)) continue;
+        edges.add([panel.id, exitId].sort().join('>'));
+        walk(next, left - 1, new Set([...visited, exitId]));
+      }
+    };
+    walk(trailStart, depth, new Set([...(trailPath ?? []), trailStart.id]));
+    return [...edges].flatMap(edge => {
+      const [a, b] = edge.split('>').map(id => byId.get(id));
+      return a && b ? [[a, b] as const] : [];
+    });
+  })();
   const turn = active ? `${map.id}:${game?.chapter}:${active.id}` : undefined;
   // FB-006：落脚点（含演出分步位置）变化即驱动镜头全程跟随回合玩家。
   const camera = useBoardCamera(maxX, maxY, turn,
@@ -102,6 +125,7 @@ export function Board({ selectablePanels = [], cue, positions, map, game, small,
     })}
     {trailPanels.length > 1 && <polyline className={`movement-trail ${liveWalk ? '' : 'movement-trail-held'}`} points={trailPanels.map(panel => `${panel.x},${panel.y}`).join(' ')} />}
     {trailStart && forkPanels.map(panel => <polyline key={`fork-${panel.id}`} className="movement-trail movement-trail-fork" points={`${trailStart.x},${trailStart.y} ${panel.x},${panel.y}`} />)}
+    {futureSegments.map(([from, to]) => <line key={`future-${from.id}-${to.id}`} className="movement-trail movement-trail-future" x1={from.x} y1={from.y} x2={to.x} y2={to.y} />)}
     {game?.players.map(player => {
       const position = positionOf(player);
       const panel = map.panels.find(p => p.id === position);

@@ -1,5 +1,5 @@
 import type { CharacterDefinition, EffectNumber, GameState, PlayerView, Status, UnitCombat } from './types';
-import { DEFAULT_HAND_KEEP } from './types';
+import { DEFAULT_CARD_USES, DEFAULT_HAND_KEEP } from './types';
 import { addNumbers, asNumber, storeNumber } from './effectValues';
 export const presentationFields = ['chapter', 'turn', 'players', 'npcs', 'battle', 'bossActive', 'bossDefeated', 'bossScheduled', 'movement', 'movementSteps', 'panelOverrides', 'chapterOverrides', 'activeFieldEvents', 'bombs', 'pickups', 'banners', 'reserves', 'winner', 'ended', 'deckCount', 'discardCount'] as const;
 export type PresentationSnapshot = Pick<PlayerView, typeof presentationFields[number]>;
@@ -33,10 +33,12 @@ export function capturePresentation(s: GameState, combatOf?: (id: string) => Uni
     players: s.players.map(p => {
       const gifts = new Map<string, number>();
       for (const card of p.hand) if (s.catalog.cards[card.definitionId]?.cardType === 'gift') gifts.set(card.definitionId, (gifts.get(card.definitionId) ?? 0) + 1);
-      // 快照里的战斗属性优先取引擎实时结算；手牌上限仍按角色属性加状态与常驻近似。
+      // 快照里的战斗属性优先取引擎实时结算；手牌上限与可用卡片次数仍按角色属性加状态与常驻近似。
       const handKeep = Math.max(1, (s.catalog.characters[p.characterId]?.handKeep ?? DEFAULT_HAND_KEEP)
         + p.statuses.filter(status => status.stat === 'handKeep' && !s.disabled.includes(status.sourceId)).reduce((total, status) => total + status.amount, 0));
-      return { ...p, handCount: p.hand.length, handKeep, combat: combatOf?.(p.id) ?? snapshotCombat(s.catalog.characters[p.characterId], p.statuses, s.disabled),
+      const cardUses = Math.max(0, Math.min(64, (s.catalog.characters[p.characterId]?.cardUses ?? DEFAULT_CARD_USES)
+        + p.statuses.filter(status => status.stat === 'cardUses' && !s.disabled.includes(status.sourceId)).reduce((total, status) => total + status.amount, 0)));
+      return { ...p, handCount: p.hand.length, handKeep, cardUses, combat: combatOf?.(p.id) ?? snapshotCombat(s.catalog.characters[p.characterId], p.statuses, s.disabled),
         gifts: [...gifts].map(([definitionId, count]) => ({ definitionId, count })) };
     }),
   }) as PresentationSnapshot;

@@ -11,7 +11,7 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
     variableId: document.variables.map(v => [v.id, v.name]), recordId: document.records.map(r => [r.id, r.name]),
     graphId: document.graphs.filter(g => ['function', 'procedure'].includes(g.kind) && g.id !== graph.id).map(g => [g.id, g.name]), functionId: document.graphs.filter(g => g.kind === 'function' && g.id !== graph.id).map(g => [g.id, g.name]),
     operation: [['length', '长度'], ['at', '索引项'], ['contains', '包含'], ['unique', '去重'], ['filter', '筛选'], ['map', '映射'], ['find', '查找'], ['count', '条件计数'], ['sum', '求和'], ['sort', '稳定排序']],
-    stat: (node.type.endsWith(':passiveModifier') ? ['atk', 'def', 'evd', 'rec', 'move', 'handKeep'] : node.type.endsWith(':change') ? ['hp', 'maxHp', 'handKeep', 'stars', 'wins'] : ['hp', 'maxHp', 'handKeep', 'stars', 'wins', 'atk', 'def', 'evd', 'rec', 'move']).map(v => [v, STAT_LABELS[v as keyof typeof STAT_LABELS] ?? v]),
+    stat: (node.type.endsWith(':passiveModifier') ? ['atk', 'def', 'evd', 'rec', 'move', 'handKeep', 'cardUses'] : node.type.endsWith(':change') ? ['hp', 'maxHp', 'handKeep', 'stars', 'wins'] : ['hp', 'maxHp', 'handKeep', 'cardUses', 'stars', 'wins', 'atk', 'def', 'evd', 'rec', 'move']).map(v => [v, STAT_LABELS[v as keyof typeof STAT_LABELS] ?? v]),
     mode: node.type.includes('draw') ? [['draw', '抽牌'], ['take', '取牌']] : [['layers', '层数'], ['duration', '时间']],
     property: (objectProperties[String(node.config.object ?? 'unit') as ObjectKind] ?? []).map(p => [p.id, p.label]),
     field: document.records.find(r => r.id === node.config.recordId)?.fields.map(f => [f.id, f.label]) ?? [],

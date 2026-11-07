@@ -38,7 +38,7 @@ describe('modern mechanics and creative content',()=>{
     expect(played.memory['watcher:u2'].用卡).toEqual(['u2', 'u0', 'seed-pocket', 'played-card']);
     expect(played.memory['watcher:u2'].陷阱).toBeUndefined();
 
-    played.players[0].usedCard = false;
+    played.players[0].cardsPlayed = 0;
     played.pending = undefined;
     played.tasks = [{ type: 'standby' }];
     const placed = choose(advance(played), 'placed-trap');

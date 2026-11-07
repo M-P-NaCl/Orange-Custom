@@ -158,6 +158,8 @@
 /* FB-016：选择打断移动后轨迹保留（淡一档），分叉口的每条可选路线从落脚点画出去。 */
 .movement-trail-held { opacity: .28; }
 .movement-trail-fork { opacity: .4; stroke-dasharray: 3 10; }
+/* FB-016 返工：中断选择时按剩余步数枚举出的「所有可能继续路线」的并集，比走过的路更淡。 */
+.movement-trail-future { opacity: .18; stroke-dasharray: 2 12; stroke-width: 4; }
 .pawn-cue-move .pawn-body { animation-duration: var(--pawn-step, 240ms); }
 .pawn-cue-move .pawn-landing { animation-duration: var(--pawn-step, 240ms); }
 .board-pawn[data-motion="warp"] { transition: none; }

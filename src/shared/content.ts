@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
-import { CONTENT_VERSION, DEFAULT_HAND_KEEP, EVENT_FIELD_DEFAULTS, type Catalog, type ContentPack, type Definition, type EventField, type Expr, type Statement, type Value } from './types';
+import { CONTENT_VERSION, DEFAULT_HAND_KEEP, DEFAULT_CARD_USES, EVENT_FIELD_DEFAULTS, type Catalog, type ContentPack, type Definition, type EventField, type Expr, type Statement, type Value } from './types';
 import { definitions, toCatalog } from './sample';
 import { findReserve } from '../engine/reserves';
 import { walkEffectNodes } from './effectNodes';
@@ -17,7 +17,7 @@ const name = z.string().min(1).max(80);
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/).refine(v=>!v.startsWith('__')&&!['constructor','prototype'].includes(v),'此 ID 由引擎保留');
 const number = z.number().finite().int().min(-1_000_000).max(1_000_000);
 const nodeId = z.string().max(100).optional();
-const stats = z.enum(['hp', 'maxHp', 'stars', 'wins', 'atk', 'def', 'evd', 'rec', 'handKeep', 'level', 'position', 'handSize', 'move']);
+const stats = z.enum(['hp', 'maxHp', 'stars', 'wins', 'atk', 'def', 'evd', 'rec', 'handKeep', 'cardUses', 'level', 'position', 'handSize', 'move']);
 export const panelTypes = ['neutral', 'bonus', 'drop', 'draw', 'warp', 'encounter', 'home', 'boss', 'move', 'moveBonus', 'moveDrop', 'slide', 'ice', 'warpMove', 'warpNode', 'goo', 'heal', 'damage'] as const;
 export const fieldEvents = ['regeneration', 'charity', 'randomWarp', 'miracle', 'airRaid', 'battlefield', 'mineLayer', 'sprint', 'homeRoulette', 'freeze', 'goo', 'amplify', 'backtrack', 'bomber', 'confusion', 'mystery', 'treasure', 'spores'] as const;
 export const hookNames = ['onPlay', 'chapterStart', 'chapterEnd', 'turnStart', 'turnEnd', 'onDraw', 'onTake', 'onDiscard', 'beforeMove', 'afterMove', 'onLand', 'beforeBattle', 'afterBattle', 'onDamage', 'onKO', 'onRecover', 'onNorma', 'onCardPlayed', 'onTrap', 'onEffectRoll'] as const;
@@ -39,7 +39,7 @@ const expression: z.ZodType<Expr> = z.lazy(() => z.discriminatedUnion('op', [
   z.object({ op: z.literal('memory'), name: safeVariable, id: nodeId }),
   z.object({ op: z.literal('read'), target: expression, stat: stats, id: nodeId }),
   z.object({ op: z.literal('context'), key: z.enum(['self', 'amount', 'chapter', 'players', 'opponents', 'panel', 'panels', 'hand', 'battleOpponent', 'layers', ...Object.keys(EVENT_FIELD_DEFAULTS) as EventField[]]), id: nodeId }),
-  z.object({ op: z.literal('binary'), operator: z.enum(['+', '-', '*', '/', '%', '==', '!=', '<', '<=', '>', '>=', 'and', 'or']), left: expression, right: expression, id: nodeId }),
+  z.object({ op: z.literal('binary'), operator: z.enum(['+', '-', '*', '/', '%', '==', '!=', '<', '<=', '>', '>=', 'and', 'or', 'contains']), left: expression, right: expression, id: nodeId }),
   z.object({ op: z.literal('not'), value: expression, id: nodeId }),
   z.object({ op: z.literal('random'), min: expression, max: expression, id: nodeId }),
   z.object({ op: z.literal('rollDie'), target: expression, id: nodeId }),
@@ -90,21 +90,21 @@ function validImage(value: string) {
   }catch{return false;}
 }
 const image = z.string().max(100_000).refine(validImage, '仅允许不超过 512 × 512 的有效压缩 WebP 图片').optional();
-const passive = z.object({ atk: number.optional(), def: number.optional(), evd: number.optional(), rec: number.optional(), move: number.optional(), handKeep: number.optional() }).strict().optional();
+const passive = z.object({ atk: number.optional(), def: number.optional(), evd: number.optional(), rec: number.optional(), move: number.optional(), handKeep: number.optional(), cardUses: number.optional() }).strict().optional();
 const passiveTarget = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('self') }),
   z.object({ kind: z.literal('all') }),
   z.object({ kind: z.literal('seat'), seat: z.number().int().min(1).max(8) }),
 ]).optional();
 const passiveEffect = z.object({ target: passiveTarget, body: statements, id: nodeId }).optional();
-const base = { id, name, passive, passiveTarget, passiveEffect, description: z.string().max(2000), author: z.string().max(80), revision: z.number().int().min(1).max(1_000_000), image, scripts: z.array(z.object({ event: z.enum(hookNames), body: statements, turnScope: z.enum(['all', 'others', 'self']).optional(), id: nodeId })).max(32).default([]), workspace: z.record(z.unknown()).optional(), effectGraph: graphDocumentSchema.optional() };
+const base = { id, name, passive, passiveTarget, passiveEffect, description: z.string().max(2000), author: z.string().max(80), revision: z.number().int().min(1).max(1_000_000), image, tags: z.array(z.string().min(1).max(24)).max(16).optional(), scripts: z.array(z.object({ event: z.enum(hookNames), body: statements, turnScope: z.enum(['all', 'others', 'self']).optional(), id: nodeId })).max(32).default([]), workspace: z.record(z.unknown()).optional(), effectGraph: graphDocumentSchema.optional() };
 export const hasValidEffectScripts = (scripts: unknown) => base.scripts.safeParse(scripts).success;
 const reserveSchema = z.object({ ...base, kind: z.literal('reserve'), stacking: z.enum(['cross', 'stack']), unit: durationUnit });
 const cardSchema = z.object({ ...base, kind: z.literal('card'), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), inlineReserves: z.array(reserveSchema).max(16).optional() });
 export const definitionSchema = z.discriminatedUnion('kind', [
   reserveSchema,
   cardSchema,
-  z.object({ ...base, kind: z.literal('character'), role: z.enum(['player', 'wild', 'boss']), hp: number.min(1), handKeep: number.min(1).max(256).default(DEFAULT_HAND_KEEP), atk: combatAttribute, def: combatAttribute, evd: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0) }),
+  z.object({ ...base, kind: z.literal('character'), role: z.enum(['player', 'wild', 'boss']), hp: number.min(1), handKeep: number.min(1).max(256).default(DEFAULT_HAND_KEEP), cardUses: number.min(1).max(64).default(DEFAULT_CARD_USES), atk: combatAttribute, def: combatAttribute, evd: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0) }),
   z.object({ ...base, kind: z.literal('map'), panels: z.array(z.object({ id, x: z.number().finite().min(0).max(2000), y: z.number().finite().min(0).max(1600), type: z.enum(panelTypes), exits: z.array(id).min(1).max(8), label: z.string().max(40).optional(), warpGroup: z.number().int().min(0).max(3).optional(), multiplier: z.number().int().min(1).max(2).optional() })).min(4).max(256), spawns: z.record(z.array(id).min(4).max(8)), wildIds: z.array(id).min(1).max(16), bossId: id, events: z.array(z.enum(fieldEvents)).max(18), mineCardId: id.optional(), sporeCardIds: z.array(id).max(32).optional() }),
 ]);
 const packSchema = z.object({ format: z.literal('orange-forge'), version: z.union([z.literal(1), z.literal(CONTENT_VERSION)]), name, definitions: z.array(definitionSchema).min(1).max(512) });

@@ -30,6 +30,11 @@ function compare(a: Value, b: Value): number {
 }
 function matches(a: Value, b: Value, op: string): boolean {
   if (op === '==') return key(a) === key(b); if (op === '!=') return key(a) !== key(b);
+  // FB-019：「包含/不包含」用于标签判断（列表是否含某文本）与文本筛选（是否含子串）；属性为空视为不含。
+  if (op === 'contains' || op === 'notContains') {
+    const has = Array.isArray(a) ? a.some(item => key(item) === key(b)) : typeof a === 'string' && typeof b === 'string' && b.length > 0 && a.includes(b);
+    return op === 'contains' ? has : !has;
+  }
   const c = compare(a, b); return op === '<' ? c < 0 : op === '<=' ? c <= 0 : op === '>' ? c > 0 : c >= 0;
 }
 

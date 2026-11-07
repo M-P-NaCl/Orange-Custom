@@ -29,3 +29,5 @@
 .guest-shell .topbar span{display:inline-flex;align-items:center;gap:8px}
 .guest-shell .topbar .theme-toggle{font-size:12px}
 @keyframes timer-pulse{50%{opacity:.55}}
+/* FB-019 作品标签：列表卡片与明细共用的淡色胶囊。 */
+.tag-chips{display:inline-flex;flex-wrap:wrap;gap:4px;margin:2px 0}.tag-chips em{font-style:normal;font-size:10px;padding:1px 7px;border-radius:8px;background:#e7ecdd;color:#54644b;border:1px solid #d5ddc7;letter-spacing:.3px}

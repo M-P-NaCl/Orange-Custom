@@ -6,9 +6,19 @@ import { effectTextParts } from '../src/shared/effectText';
 import { graphEffectText } from '../src/shared/graph/text';
 import type { EffectGraphDocument } from '../src/shared/graph/types';
 import { samplePack, toCatalog } from '../src/shared/sample';
-import type { CharacterDefinition, Definition, MapDefinition } from '../src/shared/types';
+import type { CardDefinition, CharacterDefinition, Definition, MapDefinition } from '../src/shared/types';
 
 describe('portable, validated content',()=>{
+  it('keeps optional work tags on round trip and accepts works without them (FB-019)',()=>{
+    const pack=structuredClone(samplePack());
+    const card=pack.definitions.find(d=>d.kind==='card')! as CardDefinition;
+    card.tags=['近战','范围','标签二'];
+    const validated=validatePack(pack);
+    expect((validated.definitions.find(d=>d.id===card.id) as CardDefinition).tags).toEqual(['近战','范围','标签二']);
+    // 旧作品没有 tags 字段照常通过校验。
+    const legacy=structuredClone(samplePack()); (legacy.definitions.find(d=>d.kind==='card') as CardDefinition).tags=undefined;
+    expect((validatePack(legacy).definitions.find(d=>d.kind==='card') as CardDefinition).tags).toBeUndefined();
+  });
   it('upgrades the legacy evade spelling and the missing hand cap before validating',()=>{
     const pack=structuredClone(samplePack());
     const hero=pack.definitions.find(d=>d.kind==='character'&&d.role==='player')! as unknown as Record<string,unknown>;

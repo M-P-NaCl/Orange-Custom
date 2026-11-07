@@ -43,7 +43,10 @@ export function objectProperty(s: GameState, value: Value, key: string, ctx: Eff
   if (!object) throw new Error('对象已失效，请先判断存在');
   const reference = (type: ObjectKind, target: unknown) => typeof target === 'string' ? lookupObject(s, type, target, ctx) : null;
   if (['unit', 'player', 'npc'].includes(kind)) {
-    if (['hp', 'maxHp', 'stars', 'atk', 'def', 'evd', 'rec', 'handKeep', 'move'].includes(key)) return stat(s, id, key as Stat, !passive);
+    if (['hp', 'maxHp', 'stars', 'atk', 'def', 'evd', 'rec', 'handKeep', 'cardUses', 'move'].includes(key)) return stat(s, id, key as Stat, !passive);
+    // FB-020：usedCard 保留为「是否已用卡」派生值，新口径读 cardsPlayed / cardUses。
+    if (key === 'usedCard') return Number((object as { cardsPlayed?: number }).cardsPlayed ?? 0) > 0;
+    if (key === 'cardsPlayed') return Number((object as { cardsPlayed?: number }).cardsPlayed ?? 0);
     if (key.startsWith('base_')) return (s.catalog.characters[String(object.characterId)] as unknown as Record<string, Value>)[key.slice(5)];
     if (key === 'name') return String(object.name ?? s.catalog.characters[String(object.characterId)]?.name ?? id);
     if (key === 'character') return ref('character', String(object.characterId));
@@ -61,6 +64,8 @@ export function objectProperty(s: GameState, value: Value, key: string, ctx: Eff
     if (key === 'owner') return found.owner ? ref('player', found.owner.id) : null;
     if (key === 'location') return found.location;
     if (key === 'panel') return reference('panel', found.panel);
+    // 卡片实例本身不存标签，读 tags 时回落到其卡片定义（FB-019）。
+    if (key === 'tags') return s.catalog.cards[found.card.definitionId]?.tags ?? [];
     return !!found.card[key as 'blank' | 'generated'];
   }
   if (kind === 'cardDefinition' && key === 'inlineReserves') return ((object.inlineReserves ?? []) as { id: string }[]).map(r => ref('reserveDefinition', r.id));

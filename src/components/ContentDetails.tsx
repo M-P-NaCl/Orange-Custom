@@ -129,6 +129,8 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
     <header><h2 id={heading}>{current.title}</h2><button className="button secondary" onClick={requestClose} disabled={closing}>关闭明细</button></header>
     {view && <button className="button secondary" onClick={() => { setHistory(previous => previous.slice(0, -1)); setShowBlocks(false); }}>返回上一项</button>}
     {current.facts && <p>{current.facts}</p>}
+    {/* FB-019：明细里展示作品标签（仅信息展示，规则无额外含义）。 */}
+    {!!(currentDefinition && 'tags' in currentDefinition && (currentDefinition.tags as string[] | undefined)?.length) && <p className="tag-chips">{(currentDefinition.tags as string[]).map(tag => <em key={tag}>#{tag}</em>)}</p>}
     {current.character && <CharacterCard character={current.character} withDescription={false} />}
     <h3>作者说明</h3><p className="description-text">{renderParts(authorParts)}</p>
     <h3>{current.scriptLabel ?? '节点生成的效果文本'}</h3>

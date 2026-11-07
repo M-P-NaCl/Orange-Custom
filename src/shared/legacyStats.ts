@@ -2,7 +2,7 @@
 // 载入时按下面的规则升级旧数据，因此旧 `.ojpack`、`library.json`、旧房间的冻结内容和本机草稿
 // 都能继续读取，且升级前的默认手牌数与原规则一致（三张）。
 // 升级只认这些固定位置，作者自定义的变量名、结构字段名和作品 ID 不受影响。
-import { DEFAULT_HAND_KEEP, type Definition } from './types';
+import { DEFAULT_CARD_USES, DEFAULT_HAND_KEEP, type Definition } from './types';
 import { propertyKits } from './graph/convenience';
 
 export const EVASION_STAT = 'evd';
@@ -90,6 +90,8 @@ function upgradeDefinition(definition: unknown): unknown {
     }
     // 旧角色没有手牌上限字段，补上原规则的三张上限。
     if (typeof result.handKeep !== 'number') { result.handKeep = DEFAULT_HAND_KEEP; changed = true; }
+    // FB-020：旧角色也没有「可用卡片次数」字段，补上默认一次（行为与旧规则完全一致）。
+    if (typeof result.cardUses !== 'number') { result.cardUses = DEFAULT_CARD_USES; changed = true; }
   }
   if (isRecord(definition.passive) && Object.hasOwn(definition.passive, LEGACY_EVASION_STAT)) {
     const passive = { ...definition.passive };

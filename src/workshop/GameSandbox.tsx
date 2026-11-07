@@ -59,7 +59,7 @@ function startScene(scene: GameState, actor: string, phase: Phase, opponent: str
   state.ended = false;
   state.winner = undefined;
   state.movement = state.movementSteps = state.chainSteps = 0;
-  state.players[index].usedCard = false;
+  state.players[index].cardsPlayed = 0;
   const entry: Task = phase === 'battle' ? { type: 'beginBattle', player: actor, target: opponent } : { type: phase };
   state.tasks = [entry];
   if (phase === 'chapterStart') state.tasks.push({ type: 'turnStart' });

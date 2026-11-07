@@ -29,7 +29,7 @@ export const HOOK_LABELS: Record<Hook, string> = {
   onTrap: '有玩家踩中陷阱后', onEffectRoll: '有单位掷骰后',
 };
 export const FIELD_LABELS: Record<FieldEvent, string> = { regeneration: '再生', charity: '慈善', randomWarp: '随机传送', miracle: '奇迹', airRaid: '空袭', battlefield: '战场', mineLayer: '布雷', sprint: '疾行', homeRoulette: '家园轮换', freeze: '冰冻', goo: '黏液', amplify: '强化', backtrack: '逆行', bomber: '炸弹', confusion: '混乱', mystery: '神秘', treasure: '宝藏', spores: '孢子' };
-export const STAT_LABELS: Record<string, string> = { hp: '生命', maxHp: '生命上限', stars: '星星', wins: '胜利数', atk: '攻击', def: '防御', evd: '闪避', rec: '恢复', handKeep: '手牌上限', level: '等级', position: '所在格子', handSize: '手牌数', move: '移动' };
+export const STAT_LABELS: Record<string, string> = { hp: '生命', maxHp: '生命上限', stars: '星星', wins: '胜利数', atk: '攻击', def: '防御', evd: '闪避', rec: '恢复', handKeep: '手牌上限', cardUses: '可用卡片次数', level: '等级', position: '所在格子', handSize: '手牌数', move: '移动' };
 export const SEAT_COLORS = ['#e98349', '#608db1', '#6e9c78', '#bb85aa', '#ccab4c', '#7d83bd', '#52a9a1', '#b37965'];
 export const TURN_SCOPE_LABELS = { all: '不限回合', others: '仅其他玩家回合', self: '仅拥有者回合' };
 export const RESPONSE_EVENT_LABELS = Object.fromEntries(

@@ -859,17 +859,21 @@ test('the walked route stays visible through an interrupting choice and forks sh
   view.players[0].position = 'p3';
   const snapshot = structuredClone(Object.fromEntries(presentationFields.map(key => [key, view[key]]))) as PresentationSnapshot;
   view.events.push({ seq, chapter: view.chapter, kind: 'info', text: '演出测试', presentation: { type: 'move', actor: 'u0', path: [home, 'p1', 'p2', 'p3'], method: 'walk' }, snapshot });
-  // 移动走完、被「是否停留」这类中断性选择挡住：走过的轨迹应淡一档留在棋盘上，而不是消失。
+  // 移动走完、被「是否停留」这类中断性选择挡住：走过的轨迹应淡一档留在棋盘上，而不是消失；
+  // FB-016 返工——剩余步数内所有可能的继续路线也要以（更淡的）虚线并集显示出来。
+  view.movement = 2;
   view.pending = { id: 'home-1', actor: 'u0', kind: 'home', label: '已到达家园，是否停留？', options: [{ value: 'stay', label: '停留结束回合' }, { value: 'go', label: '继续前进' }] };
   view.revision++;
   update();
   await page.clock.runFor(1800); // 走完移动演出，进入选择等待
   await expect(page.locator('.presentation-cue')).toHaveCount(0);
   await expect(page.locator('.movement-trail-held')).toHaveCount(1);
-  // 分叉：路径选择挂起时，从落脚点画出每条可行路线。
+  await expect.poll(async () => await page.locator('.movement-trail-future').count()).toBeGreaterThan(0);
+  // 分叉：路径选择挂起时，从落脚点画出每条可选路线，剩余步数的可能路线继续可见。
   view.pending = { id: 'fork-1', actor: 'u0', kind: 'path', label: `还有 2 步，选择前进路线`, options: [{ value: 'p4', label: 'p4 · move' }, { value: 'p47', label: 'p47 · move' }] };
   update();
   await expect(page.locator('.movement-trail-fork')).toHaveCount(2);
+  await expect.poll(async () => await page.locator('.movement-trail-future').count()).toBeGreaterThan(0);
 });
 
 test('the camera keeps following the current seat across every step of its move (FB-006)', async ({ page }) => {

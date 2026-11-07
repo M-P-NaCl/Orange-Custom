@@ -58,6 +58,16 @@ describe('convenience nodes', () => {
     expect(run('health', { target: a }).outputs).toMatchObject({ hp: 2, missing: state.catalog.characters['seed-wanderer'].hp - 2, full: false });
     expect(run('compareUnits', { left: a, right: b }).outputs).toEqual({ difference: -4, greater: false, equal: false, less: true });
   });
+  it('filters lists by tag membership with contains and notContains (FB-019)', () => {
+    const { run, state } = setup();
+    state.catalog.cards['seed-pocket']!.tags = ['近战', '星纹'];
+    const other = Object.keys(state.catalog.cards).find(id => id !== 'seed-pocket')!;
+    const list = [ref('cardDefinition', 'seed-pocket'), ref('cardDefinition', other)];
+    expect(run('filterProperty', { list, compare: '星纹' }, { object: 'cardDefinition', property: 'tags', operator: 'contains' }).outputs.value).toEqual([ref('cardDefinition', 'seed-pocket')]);
+    expect(run('filterProperty', { list, compare: '星纹' }, { object: 'cardDefinition', property: 'tags', operator: 'notContains' }).outputs.value).toEqual([ref('cardDefinition', other)]);
+    // 无标签旧作品读到空值，「不包含」照常成立（FB-019 兼容口径）。
+    expect(run('filterProperty', { list, compare: '任意' }, { object: 'cardDefinition', property: 'tags', operator: 'notContains' }).outputs.value).toEqual(list);
+  });
   it('filters, stably sorts, aggregates, excludes and deduplicates objects', () => {
     const { run } = setup(), list = [c, a, b];
     expect(run('filterProperty', { list, compare: 8 }).outputs.value).toEqual([c, b]);

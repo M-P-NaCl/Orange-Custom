@@ -129,6 +129,8 @@ function effectRunner(
           case '==': return isInfinite(left) && isInfinite(right) ? left.infinity === right.infinity : left === right;
           case '!=': return isInfinite(left) && isInfinite(right) ? left.infinity !== right.infinity : left !== right;
           case 'and': return !!left && !!right; case 'or': return !!left || !!right;
+          // FB-019：「包含」让条件分支直接判断标签列表是否含某文本，或文本是否含子串。
+          case 'contains': return Array.isArray(left) ? left.some(item => JSON.stringify(item) === JSON.stringify(right)) : typeof left === 'string' && typeof right === 'string' && right.length > 0 && left.includes(right);
           case '+': return resultNumber(addNumbers(ordered(left), ordered(right)));
           case '-': return resultNumber(addNumbers(ordered(left), -ordered(right)));
           case '*': {

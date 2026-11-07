@@ -35,6 +35,40 @@ describe('normal rules and deterministic games', () => {
     expect(longAnswer.length).toBeLessThanOrEqual(160);
     expect(executeEffect(s, activation, [longAnswer]).state.memory['test-effect:u0'].结果).toBe(longText);
   });
+  it('limits pre-movement card plays to the cardUses attribute and honors modifiers (FB-020)', () => {
+    let s = game(2, true);
+    // 引擎命令按不可变方式返回新状态，每步都要从当前 s 上重新取玩家引用。
+    const u0 = () => s.players.find(pl => pl.id === 'u0')!;
+    u0().level = 5; u0().stars = 99;
+    u0().hand = [{ uid: 'k1', definitionId: 'seed-rest' }, { uid: 'k2', definitionId: 'seed-rest' }, { uid: 'k3', definitionId: 'seed-rest' }];
+    const standby = () => { s.pending = undefined; s.tasks = [{ type: 'standby' }]; s = advance(s); };
+    s.turn = 0; standby();
+    // 默认 1 次：第一次待机能出卡。
+    expect(s.pending?.kind).toBe('standby');
+    expect(s.pending?.options.some(o => o.value === 'k1')).toBe(true);
+    s = choose(s, 'k1'); standby();
+    // 用完次数：只剩掷骰。
+    expect(s.pending?.label).toBe('掷骰移动');
+    expect(s.pending?.options.map(o => o.value)).toEqual(['move']);
+    // 属性升到 2：可用两张，第三张不再提供。
+    s.catalog.characters['seed-wanderer'].cardUses = 2;
+    u0().cardsPlayed = 0; standby();
+    expect(s.pending?.options.some(o => o.value === 'k2')).toBe(true);
+    s = choose(s, 'k2'); standby();
+    expect(s.pending?.options.some(o => o.value === 'k3')).toBe(true);
+    s = choose(s, 'k3'); standby();
+    expect(s.pending?.options.map(o => o.value)).toEqual(['move']);
+    // 直接指令越界也会被引擎拒绝（不弹选项硬闯）。
+    u0().cardsPlayed = 1; s.catalog.characters['seed-wanderer'].cardUses = 1; u0().stars = 99;
+    u0().hand.push({ uid: 'k4', definitionId: 'seed-rest' });
+    s.pending = { id: 'stale-1', actor: 'u0', kind: 'standby', label: '', options: [{ value: 'k4', label: '恢复' }] };
+    expect(() => applyCommand(s, 'u0', { id: 'x', choiceId: 'stale-1', value: 'k4' })).toThrow('本回合移动前可用卡片次数已用完');
+    // 常驻修正把 1 压到 0：完全不给出卡项（战斗内每窗口一张不受影响）。
+    const q = u0(); q.cardsPlayed = 0; q.stars = 99;
+    q.statuses.push({ id: 'st-cu', sourceId: 'test-lock', sourcePlayer: 'u0', stat: 'cardUses', amount: -1, remaining: 3, unit: 'turn' });
+    standby();
+    expect(s.pending?.options.map(o => o.value)).toEqual(['move']);
+  });
   it('uses the last seat for the end of a chapter and the first for the next start', () => {
     let s = game(4);
     s.catalog.characters['seed-wanderer'].scripts = (['chapterStart', 'chapterEnd'] as const).map(event => ({

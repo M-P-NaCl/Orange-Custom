@@ -23,7 +23,7 @@ const unitProperties: [string, string, TypeDescriptor][] = [
 // fields that do not apply to the actual kind read as null, and the isPlayer / isWild / boss flags mark the difference.
 const creatureProperties: [string, string, TypeDescriptor][] = [
   ...unitProperties,
-  ['level', '等级', t.finite], ['wins', '胜利数', t.finite], ['norma', 'Norma', { kind: 'enum', values: ['stars', 'wins'] }], ['ko', '已倒地', t.boolean], ['recovery', '恢复值', t.number], ['position', '所在格子', t.object('panel')], ['home', '基地', t.object('panel')], ['hand', '手牌', t.list(t.object('card'))], ['seat', '席位（从 0 开始）', t.finite], ['turns', '回合数', t.finite], ['usedCard', '本回合已用卡', t.boolean],
+  ['level', '等级', t.finite], ['wins', '胜利数', t.finite], ['norma', 'Norma', { kind: 'enum', values: ['stars', 'wins'] }], ['ko', '已倒地', t.boolean], ['recovery', '恢复值', t.number], ['position', '所在格子', t.object('panel')], ['home', '基地', t.object('panel')], ['hand', '手牌', t.list(t.object('card'))], ['seat', '席位（从 0 开始）', t.finite], ['turns', '回合数', t.finite], ['usedCard', '本回合已用卡', t.boolean], ['cardsPlayed', '本回合已用卡次数', t.finite], ['cardUses', '可用卡片次数（当前上限）', t.finite],
   ['boss', '是 Boss', t.boolean], ['defeats', '被击败次数', t.finite],
   ['isPlayer', '是玩家', t.boolean], ['isWild', '是野怪（不含 Boss）', t.boolean],
 ];
@@ -31,9 +31,9 @@ export const objectProperties: Record<ObjectKind, ObjectProperty[]> = {
   unit: props(creatureProperties),
   player: props(creatureProperties),
   npc: props(creatureProperties),
-  character: props([...identity, ['role', '角色类型', { kind: 'enum', values: ['player', 'wild', 'boss'] }], ['hp', '基础生命上限', t.finite], ['handKeep', STAT_LABELS.handKeep, t.finite], ...(['atk', 'def', 'evd', 'rec'] as const).map(key => [key, STAT_LABELS[key], t.number] as [string, string, TypeDescriptor]), ['hyper', 'Hyper 定义', t.optional(t.object('cardDefinition'))]]),
-  card: props([['id', '实例 ID', t.text], ['definition', '卡片定义', t.object('cardDefinition')], ['owner', '持有者', t.optional(player)], ['location', '所在区域', { kind: 'enum', values: ['hand', 'deck', 'discard', 'trap', 'banner'] }], ['panel', '所在格子', t.optional(t.object('panel'))], ['generated', '效果生成', t.boolean], ['blank', '空白 Hyper', t.boolean]]),
-  cardDefinition: props([...identity, ['cardType', '卡片类型', { kind: 'enum', values: ['boost', 'battle', 'trap', 'event', 'gift', 'banner'] }], ['cost', '费用', t.finite], ['level', '等级', t.finite], ['hyper', '是 Hyper', t.boolean], ['maxCopies', '携带上限', t.finite], ['inlineReserves', '卡内储备定义', t.list(t.object('reserveDefinition'))]]),
+  character: props([...identity, ['role', '角色类型', { kind: 'enum', values: ['player', 'wild', 'boss'] }], ['hp', '基础生命上限', t.finite], ['handKeep', STAT_LABELS.handKeep, t.finite], ...(['atk', 'def', 'evd', 'rec'] as const).map(key => [key, STAT_LABELS[key], t.number] as [string, string, TypeDescriptor]), ['hyper', 'Hyper 定义', t.optional(t.object('cardDefinition'))], ['cardUses', '可用卡片次数', t.finite], ['tags', '标签', t.list(t.text)]]),
+  card: props([['id', '实例 ID', t.text], ['definition', '卡片定义', t.object('cardDefinition')], ['owner', '持有者', t.optional(player)], ['location', '所在区域', { kind: 'enum', values: ['hand', 'deck', 'discard', 'trap', 'banner'] }], ['panel', '所在格子', t.optional(t.object('panel'))], ['generated', '效果生成', t.boolean], ['blank', '空白 Hyper', t.boolean], ['tags', '标签（取自定义）', t.list(t.text)]]),
+  cardDefinition: props([...identity, ['cardType', '卡片类型', { kind: 'enum', values: ['boost', 'battle', 'trap', 'event', 'gift', 'banner'] }], ['cost', '费用', t.finite], ['level', '等级', t.finite], ['hyper', '是 Hyper', t.boolean], ['maxCopies', '携带上限', t.finite], ['inlineReserves', '卡内储备定义', t.list(t.object('reserveDefinition'))], ['tags', '标签', t.list(t.text)]]),
   panel: props([['id', 'ID', t.text], ['label', '名称', t.text], ['type', '当前类型', t.text], ['baseType', '基础类型', t.text], ['exits', '出口', t.list(t.object('panel'))], ['players', '所在玩家', t.list(player)], ['owners', '基地归属玩家', t.list(player)], ['multiplier', '倍率', t.finite], ['warpGroup', '传送组', t.optional(t.finite)], ['x', '横坐标', t.finite], ['y', '纵坐标', t.finite]]),
   map: props([...identity, ['panels', '全部格子', t.list(t.object('panel'))], ['wilds', '野怪定义', t.list(t.object('character'))], ['boss', 'Boss 定义', t.object('character')]]),
   reserve: props([['id', '实例 ID', t.text], ['owner', '拥有者', unit], ['definition', '储备定义', t.object('reserveDefinition')], ['layers', '层数', t.finite], ['remaining', '剩余时间', t.number], ['permanent', '永久', t.boolean]]),
@@ -119,7 +119,7 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
   if (!original) throw new Error(`未知节点：${node.type}`);
   const definition = structuredClone(original);
   const choices: Record<string, [string, readonly string[]]> = {
-    binary: ['operator', ['+', '-', '*', '/', '%', '==', '!=', '<', '<=', '>', '>=', 'and', 'or']],
+    binary: ['operator', ['+', '-', '*', '/', '%', '==', '!=', '<', '<=', '>', '>=', 'and', 'or', 'contains']],
     literal: ['valueType', ['finite', 'number', 'boolean', 'text']],
     context: ['key', ['self', 'game', 'event', 'reserve', 'battle']],
     collection: ['operation', ['length', 'at', 'contains', 'unique', 'filter', 'map', 'find', 'count', 'sum', 'sort']],
@@ -151,10 +151,10 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
   }
   if (node.type === 'binary') {
     const operator = String(node.config.operator ?? '+');
-    const inputType = ['==', '!='].includes(operator) ? t.any : ['and', 'or'].includes(operator) ? t.boolean : t.number;
+    const inputType = ['==', '!=', 'contains'].includes(operator) ? t.any : ['and', 'or'].includes(operator) ? t.boolean : t.number;
     definition.inputs = [port('left', '左值', inputType, 0), port('right', '右值', inputType, 0)];
-    definition.outputs = [result(['==', '!=', '>', '<', '>=', '<=', 'and', 'or'].includes(operator) ? t.boolean : t.number)];
-    definition.label = `计算 ${operator}`;
+    definition.outputs = [result(['==', '!=', '>', '<', '>=', '<=', 'and', 'or', 'contains'].includes(operator) ? t.boolean : t.number)];
+    definition.label = operator === 'contains' ? '包含？（列表含值 / 文本含子串）' : `计算 ${operator}`;
   }
   if (node.type === 'variable' || node.type === 'setVariable') {
     const variable = document.variables.find(v => v.id === node.config.variableId);
@@ -205,8 +205,11 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
       const kind = String(config.object) as ObjectKind;
       const property = objectProperties[kind]?.find(p => p.id === config.property);
       if (!property) throw new Error('请选择有效属性');
-      if ((node.type === 'kit:sortProperty' || node.type === 'kit:filterProperty' && !['==', '!='].includes(String(config.operator))) && !['number','finite','text','enum'].includes(property.type.kind)) throw new Error('排序和大小比较需要数值或文本属性');
+      if ((node.type === 'kit:sortProperty' || node.type === 'kit:filterProperty' && !['==', '!=', 'contains', 'notContains'].includes(String(config.operator))) && !['number','finite','text','enum'].includes(property.type.kind)) throw new Error('排序和大小比较需要数值或文本属性');
+      if (node.type === 'kit:filterProperty' && ['contains', 'notContains'].includes(String(config.operator)) && !['list','text'].includes(property.type.kind)) throw new Error('「包含」筛选需要列表或文本属性');
       if (['kit:aggregateProperty', 'kit:extremeProperty'].includes(node.type) && !['number','finite'].includes(property.type.kind)) throw new Error('请选择数值属性');
+      if (node.type === 'kit:filterProperty' && ['contains','notContains'].includes(String(config.operator))) definition.inputs = definition.inputs.map(p => p.id === 'compare' ? { ...p, type: t.text, default: '' } : p);
+      else
       definition.inputs = definition.inputs.map(p => p.id === 'list' ? { ...p, type: t.list(t.object(kind)) } : p.id === 'compare' ? { ...p, type: property.type, default: property.type.kind === 'boolean' ? false : property.type.kind === 'text' ? '' : property.type.kind === 'enum' ? property.type.values[0] : property.type.kind === 'optional' ? null : property.type.kind === 'list' ? [] : property.type.kind === 'object' ? undefined : 0 } : p);
     }
     if (predicateKits.has(node.type)) {

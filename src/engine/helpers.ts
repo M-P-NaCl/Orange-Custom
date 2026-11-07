@@ -1,7 +1,7 @@
 import { capturePresentation } from '../shared/presentationState';
 import { integer, shuffle } from '../shared/random';
 import type { CardInstance, Definition, EffectContext, EffectNumber, EventData, GameState, Hook, Npc, PassiveStat, Player, Stat, UnitCombat } from '../shared/types';
-import { DEFAULT_HAND_KEEP } from '../shared/types';
+import { DEFAULT_CARD_USES, DEFAULT_HAND_KEEP } from '../shared/types';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { contentWorkLabel } from '../shared/labels';
 import { findReserve } from './reserves';
@@ -29,6 +29,9 @@ export function moveUnit(s: GameState, target: Player, destination: string, meth
   });
 }
 export function normalizeSavedResources(target: Player | Npc) {
+  // FB-020：旧存档的玩家只有 usedCard 布尔，续局前换算成新版每回合计数字段。
+  const legacy = target as Player & { usedCard?: boolean; cardsPlayed?: number };
+  if (typeof legacy.cardsPlayed !== 'number') legacy.cardsPlayed = legacy.usedCard ? 1 : 0;
   if (ALLOW_INFINITE_HP_AND_STARS) return;
   if (isInfinite(target.hp)) target.hp = bounded(asNumber(target.hp));
   if (isInfinite(target.stars)) target.stars = bounded(asNumber(target.stars));
@@ -75,12 +78,14 @@ export function stat(s: GameState, id: string, key: Stat, includePassive?: boole
 export function stat(s: GameState, id: string, key: Stat, includePassive = true): EffectNumber | string {
   const p = unit(s, id); const c = s.catalog.characters[p.characterId];
   let modifier = p.statuses.filter(v => v.stat === key && !s.disabled.includes(v.sourceId)).reduce((n, v) => n + v.amount, 0);
-  if (includePassive && (key === 'atk' || key === 'def' || key === 'evd' || key === 'rec' || key === 'move' || key === 'handKeep')) {
+  if (includePassive && (key === 'atk' || key === 'def' || key === 'evd' || key === 'rec' || key === 'move' || key === 'handKeep' || key === 'cardUses')) {
     modifier += passiveModifier(s, p, key);
   }
   if (key === 'maxHp') return bounded(c.hp + modifier, 1);
   // 手牌上限 = 回合结束时可保留的张数（不是同时持有的容量）：角色属性加上状态与常驻修正，至少保留一张。旧作品缺字段时按默认三张结算。
   if (key === 'handKeep') return bounded((typeof c.handKeep === 'number' ? c.handKeep : DEFAULT_HAND_KEEP) + modifier, 1);
+  // FB-020：每回合移动前可用卡次数 = 角色属性 + 状态/常驻修正，最少 0（禁用出卡）最多 64。旧作品缺字段时按默认一次结算。
+  if (key === 'cardUses') return bounded((typeof c.cardUses === 'number' ? c.cardUses : DEFAULT_CARD_USES) + modifier, 0, 64);
   if (key === 'atk' || key === 'def' || key === 'evd' || key === 'rec') {
     const value = addNumbers(asNumber(c[key]), modifier);
     return Number.isFinite(value) ? (key === 'rec' ? bounded(value, 1) : bounded(value, -1_000_000, 9)) : storeNumber(value);

@@ -50,7 +50,7 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
   };
   seats.forEach((setup, seat) => {
     const c = catalog.characters[setup.characterId]; const home = map.spawns[seats.length][seat];
-    s.players.push({ id: setup.id, name: setup.name, characterId: c.id, seat, cpu: !!setup.cpu, disconnected: false, hp: c.hp, stars: c.stars, wins: 0, level: 1, norma: 'stars', position: home, home, hand: [], statuses: [], ko: false, recovery: c.rec, usedCard: false, turns: 0 });
+    s.players.push({ id: setup.id, name: setup.name, characterId: c.id, seat, cpu: !!setup.cpu, disconnected: false, hp: c.hp, stars: c.stars, wins: 0, level: 1, norma: 'stars', position: home, home, hand: [], statuses: [], ko: false, recovery: c.rec, cardsPlayed: 0, turns: 0 });
     for (const id of setup.deck) s.deck.push({ uid: uid(s, 'c'), definitionId: id });
     for (let i = 0; i < 2; i++) s.deck.push({ uid: uid(s, 'h'), definitionId: '__hyper', blank: true });
   });
@@ -135,14 +135,16 @@ export function advance(initial: GameState): GameState {
       case 'expireBattleReserves': expireReserves(s, 'battle'); break;
       case 'chapterStart': chapterStart(s); break;
       case 'turnStart': {
-        current.usedCard = false; current.turns++; s.movement = 0; s.movementSteps = 0; delete s.movementOrigin; s.chainSteps=0;
+        current.cardsPlayed = 0; current.turns++; s.movement = 0; s.movementSteps = 0; delete s.movementOrigin; s.chainSteps=0;
         log(s, `轮到 ${current.name}`, 'info', { player: current.id, presentation: { type: 'turn', actor: current.id } });
         prepend(s, hookTask('turnStart', current.id), { type: current.ko ? 'recover' : 'standby' }); break;
       }
       case 'recover': choose(s, current.id, 'recover', '掷骰尝试恢复', [{ value: 'roll', label: `恢复掷骰 · 目标 ${recoveryTarget(current.recovery)}+` }]); break;
       case 'standby': {
         if (current.ko) { prepend(s, { type: 'endTurn' }); break; }
-        choose(s, current.id, 'standby', current.usedCard ? '掷骰移动' : '出卡或掷骰移动', [{ value: 'move', label: '掷骰前进' }, ...(!current.usedCard ? usableCards(s, current.id).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name })) : [])]); break;
+        // FB-020：移动前的出卡机会由角色「可用卡片次数」属性控制（默认 1，可被效果修正）。
+        const canPlayCard = current.cardsPlayed < Number(stat(s, current.id, 'cardUses'));
+        choose(s, current.id, 'standby', canPlayCard ? '出卡或掷骰移动' : '掷骰移动', [{ value: 'move', label: '掷骰前进' }, ...(canPlayCard ? usableCards(s, current.id).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name })) : [])]); break;
       }
       case 'rollMove': {
         if (current.ko) { prepend(s, { type: 'endTurn' }); break; }
@@ -347,7 +349,8 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
       s.chainSteps=0;
       if (value === 'move') prepend(s, eventTask('beforeMove', context(s, p.id, p.id, 0, { eventFromPanel: p.position, eventMethod: 'move' })), { type: 'rollMove' });
       else {
-        const c = p.hand.find(c => c.uid === value)!; const def = s.catalog.cards[c.definitionId]; p.usedCard = true;
+        if (p.cardsPlayed >= Number(stat(s, p.id, 'cardUses'))) throw new Error('本回合移动前可用卡片次数已用完');
+        const c = p.hand.find(c => c.uid === value)!; const def = s.catalog.cards[c.definitionId]; p.cardsPlayed++;
         prepend(s, { type: 'standby' });
         s = executeEffect(s, activation(s, p.id, value)).state;
       }
@@ -402,7 +405,7 @@ export function getPlayerView(s: GameState, viewer: string): PlayerView {
         if (s.catalog.cards[card.definitionId]?.cardType === 'gift') gifts.set(card.definitionId, (gifts.get(card.definitionId) ?? 0) + 1);
       }
       return {
-        ...p, handCount: p.hand.length, handKeep: Number(stat(s, p.id, 'handKeep')), combat: combatDisplay(s, p.id),
+        ...p, handCount: p.hand.length, handKeep: Number(stat(s, p.id, 'handKeep')), cardUses: Number(stat(s, p.id, 'cardUses')), combat: combatDisplay(s, p.id),
         hand: p.id === viewer ? p.hand.map(card => confused ? { uid: card.uid, definitionId: '__hidden' } : card) : [],
         gifts: [...gifts].map(([definitionId, count]) => ({ definitionId, count })),
       };
