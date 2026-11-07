@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Orange Custom · 优化项与 Bug 反馈表</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">
+    <h1>优化项与 Bug 反馈表</h1>
+    <p class="sub">记录试玩反馈与想做的优化；agent 在这里确认条目并更新状态。<span class="path">数据文件：<code id="data-path">…</code></span></p>
+  </div>
+  <div class="actions">
+    <span id="save-state" class="state saved">已保存</span>
+    <button id="btn-refresh" type="button" title="重新读取磁盘上的记录">刷新</button>
+    <button id="btn-import" type="button" title="按编号合并导入 CSV">导入 CSV</button>
+    <a id="btn-export" class="btn" href="/api/export.csv">导出 CSV</a>
+    <button id="btn-add" class="primary" type="button" title="Ctrl+Enter">＋ 新增记录</button>
+  </div>
+</header>
+
+<div id="offline" class="banner offline" hidden>
+  读不到反馈服务。在项目目录运行 <code>node tools/feedback/serve.mjs</code>，或双击 <code>tools/feedback/打开反馈表.cmd</code> 后刷新本页。
+</div>
+<div id="notice" class="banner" hidden></div>
+
+<section class="filters">
+  <div class="chips" id="status-chips"></div>
+  <div class="pills">
+    <label>类别 <select id="f-kind"></select></label>
+    <label>严重度 <select id="f-severity"></select></label>
+    <label>模块 <select id="f-area"></select></label>
+    <label>报告人 <select id="f-reporter"></select></label>
+    <label>署名 <input id="f-sign" type="text" placeholder="写入处理记录的姓名/agent" autocomplete="off" size="14"></label>
+    <input id="f-search" type="search" placeholder="搜索标题、说明、处理记录…" autocomplete="off">
+    <label class="toggle"><input type="checkbox" id="f-open" checked> 只看未处理完</label>
+    <span class="counts" id="counts"></span>
+  </div>
+</section>
+
+<main>
+  <div class="sheet-wrap">
+    <table class="sheet" id="sheet">
+      <thead id="sheet-head"></thead>
+      <tbody id="sheet-body"></tbody>
+    </table>
+  </div>
+  <p class="hint">
+    单元格直接编辑：回车或移出即保存到 <code>data/feedback.json</code>，Esc 取消。行首「详」看完整说明与处理记录，「✕」删除该行。
+    状态改成「已完成」前请补上「修复标识」（提交号或构建标识）与「验证方式与结果」；随发布包出去才用「已发布」。
+  </p>
+</main>
+
+<aside id="drawer" class="drawer" hidden>
+  <div class="drawer-head">
+    <h2 id="drawer-title">—</h2>
+    <button id="drawer-close" type="button" title="Esc">✕</button>
+  </div>
+  <div class="drawer-body" id="drawer-body"></div>
+</aside>
+
+<input type="file" id="file-import" accept=".csv,text/csv" hidden>
+<div id="toast" class="toast" hidden></div>
+<datalist id="dl-area"></datalist>
+<datalist id="dl-source"></datalist>
+<datalist id="dl-env"></datalist>
+<script src="/app.js"></script>
+</body>
+</html>

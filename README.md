@@ -56,6 +56,8 @@ npm.cmd run package:win # Windows x64 独立运行包及 ZIP
 
 环境变量：`FORGE_PORT`（本机网页端口，默认 24566）、`FORGE_ROOM_PORT`（联机端口，默认 24567）、`FORGE_DATA_DIR`（数据目录，默认 `data`）、`FORGE_CPU_MS`（CPU 决策间隔，默认 800 毫秒）。
 
+优化项与 Bug 反馈记录用独立的本地表格工具，不参与上面的构建与打包：`node tools/feedback/serve.mjs --open`（双击 `tools/feedback/打开反馈表.cmd` 效果相同），命令行读写见 [反馈表说明](tools/feedback/README.md)。
+
 ## 本地文件
 
 - `data/library.json`：作品库，含压缩图片与节点文档。

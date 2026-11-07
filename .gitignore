@@ -7,3 +7,5 @@ playwright-report/
 *.log
 .env
 .cache/
+# 优化项与 Bug 反馈表的数据只留本机（工具代码入库，记录不入库）：tools/feedback/data/
+tools/feedback/data/
