@@ -12,11 +12,12 @@ import { acceptsEffectHook, effectRoots } from '../shared/effectRoots';
 import { HOOK_LABELS } from '../shared/labels';
 import type { Catalog, Definition, Hook, Value } from '../shared/types';
 import type { EffectLocation } from '../shared/effectErrors';
+import { definitionReferenceKind, type ContentLinkKind } from '../shared/contentLinks';
 import { nodePresentation } from './nodePresentation';
 import { InlineValue, NodeConfig, SchemaPanel, ObjectConstant, isContentType, NodeConfigSelects, nodeConfigFields } from './GraphFields';
 
 export interface GraphEditorHandle { highlight(id?: string): void }
-interface Props { definition: Definition; catalog?: Catalog; readOnly?: boolean; onReference?: (kind: 'reserve' | 'card', id: string) => void; onChange?: (patch: Partial<Definition>) => void; onError?: (message: string, nodeId?: string) => void; saveLocation?: EffectLocation; errorMessage?: string }
+interface Props { definition: Definition; catalog?: Catalog; readOnly?: boolean; onReference?: (kind: ContentLinkKind, id: string) => void; onChange?: (patch: Partial<Definition>) => void; onError?: (message: string, nodeId?: string) => void; saveLocation?: EffectLocation; errorMessage?: string }
 type NodeData = { catalog?: Catalog; node: GraphNode; graph: EffectGraph; document: EffectGraphDocument; highlight?: boolean; invalid?: boolean; readonly?: boolean; onConfig?: (id: string, key: string, value: unknown) => void; onValue?: (id: string, port: string, value: Value) => void; [key: string]: unknown };
 const EffectNode = memo(function EffectNode({ data, selected }: NodeProps<FlowNode<NodeData>>) {
   const { spec, issue } = nodePresentation(data.node, data.graph, data.document);
@@ -181,11 +182,12 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, Props>(function GraphEdit
       return nodeDefinition({ ...createNode(item.type), config: item.config ?? {} }, graph, document).inputs.some(p => from.type.kind === 'exec' ? p.type.kind === 'exec' : p.type.kind !== 'exec' && assignable(outputType(source, menu.port!, graph, document), p.type));
     } catch { return false; }
   });
-  // In the read-only viewer, double-clicking a node that pins a fixed reserve or card definition opens that work's details.
+  // In the read-only viewer, double-clicking a node that pins a fixed work (card, character, map or reserve) opens that work's details.
   const referenceTarget = (node: GraphNode) => {
     for (const value of Object.values(node.values)) {
-      if (value && typeof value === 'object' && '$ref' in value && (value.$ref === 'reserveDefinition' || value.$ref === 'cardDefinition') && typeof value.id === 'string') {
-        return { kind: value.$ref === 'cardDefinition' ? 'card' as const : 'reserve' as const, id: value.id };
+      if (value && typeof value === 'object' && '$ref' in value && typeof value.id === 'string') {
+        const kind = definitionReferenceKind(value.$ref);
+        if (kind) return { kind, id: value.id };
       }
     }
     for (const key of ['reserveId', 'cardId'] as const) {

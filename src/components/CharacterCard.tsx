@@ -1,17 +1,17 @@
 import type { CharacterDefinition } from '../shared/types';
 import { displayValue } from '../shared/effectValues';
+import { CHARACTER_ROLE_LABELS } from '../shared/labels';
 import { CardArt } from './CardArt';
 
-const roleLabel = { player: '玩家角色', wild: '野怪', boss: 'Boss' };
-
-export function CharacterCard({ character }: { character: CharacterDefinition }) {
+/** `withDescription` is off inside the details dialog, which renders the same text with jump links. */
+export function CharacterCard({ character, withDescription = true }: { character: CharacterDefinition; withDescription?: boolean }) {
   return <div className="character-card">
     <CardArt item={character} />
     <div className="character-card-info">
-      <span className="small-label">{roleLabel[character.role]}</span>
+      <span className="small-label">{CHARACTER_ROLE_LABELS[character.role]}</span>
       <strong>{character.name}</strong>
       <span className="character-card-stats">HP {character.hp} · ATK {displayValue(character.atk)} · DEF {displayValue(character.def)} · EVD {displayValue(character.evd)} · REC {displayValue(character.rec)}{character.role === 'player' && <> · 手牌上限 {character.handKeep}</>}</span>
-      {character.description && <p>{character.description}</p>}
+      {withDescription && character.description && <p>{character.description}</p>}
     </div>
   </div>;
 }

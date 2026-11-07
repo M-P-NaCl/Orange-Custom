@@ -16,7 +16,7 @@ UI 使用 React、SVG、React Flow 和 ELK，依赖均随游戏包提供，没�
 
 每个作品按键排序的规范 JSON 计算 SHA-256，图片也属于其哈希的一部分。浏览器在安全上下文中验证内容并在 IndexedDB 按哈希缓存。局域网 HTTP 等非安全上下文使用页面内存缓存。房主仅发送缺少的作品，状态快照不重复包含整个内容库。
 
-卡文互链的统一语法 `[显示文字](reserve:id)`、`[显示文字](card:id)` 由 `src/shared/contentLinks.ts` 解析与生成，`reserveLinks.ts` 保留旧储备名导出；`graphEffectText` 与 `effectTextParts` 把节点图与脚本里写死的储备 / 卡片定义常量输出成同一标记，明细弹窗 `src/components/ContentDetails.tsx` 据此渲染链接并支持多级跳转与「返回上一项」，把说明、脚本和节点图中引用的定义汇总为「相关储备效果」「关联卡片」区域，角色与其 Hyper 卡在两个方向都互相列出。
+卡文互链的统一语法 `[显示文字](kind:id)`，`kind` 取四种作品之一（`card` / `character` / `map` / `reserve`），由 `src/shared/contentLinks.ts` 解析与生成，链接片段统一为 `{ label, kind, id }`，`reserveLinks.ts` 保留旧储备名导出；`graphEffectText` 与 `effectTextParts` 把节点图与脚本里写死的定义常量（`$ref` 为 `cardDefinition` / `character` / `map` / `reserveDefinition`）输出成同一标记，`collectDefinitionReferences` 另收集作品字段里钉住的其他作品（角色的 `hyperId`，地图的 `wildIds` / `bossId` / `mineCardId` / `sporeCardIds`）。明细弹窗 `src/components/ContentDetails.tsx` 按 kind 从房间或库目录解析、渲染链接，支持跨四种作品的多级跳转与「返回上一项」，把引用汇总为「相关储备效果」与「关联作品」两区并标注每条是什么作品，角色与其 Hyper 卡在两个方向都互相列出。链接只是展示层标记，不改内容 schema、版本或结算；未识别的标记仍原样显示。
 
 ## 房间通信
 

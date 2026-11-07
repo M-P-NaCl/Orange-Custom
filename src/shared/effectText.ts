@@ -2,7 +2,7 @@ import { HOOK_LABELS, PANEL_LABELS, RESPONSE_EVENT_LABELS, STAT_LABELS, TURN_SCO
 import type { CardType, Expr, Hook, PassiveEffect, Script, Statement } from './types';
 import { displayValue, isInfinite } from './effectValues';
 import { cardActivationLabel } from './effectRoots';
-import type { ContentLinkPart } from './contentLinks';
+import type { ContentLink, ContentLinkKind, ContentLinkPart } from './contentLinks';
 
 import { effectContextLabel } from './effectContext';
 import { authoredContentLinks } from './contentLinks';
@@ -10,6 +10,11 @@ import type { EffectGraphDocument } from './graph/types';
 import { graphEffectText } from './graph/text';
 
 type TextInput = ContentLinkPart | ContentLinkPart[];
+
+/** Legacy statements pin a stored card or reserve by id; show that id as a link into its details. */
+function workLink(kind: ContentLinkKind, id: string): ContentLink {
+  return { label: id, kind, id };
+}
 
 function text(strings: TemplateStringsArray, ...items: TextInput[]): ContentLinkPart[] {
   return strings.flatMap((chunk, index) => index < items.length ? [chunk, items[index]].flat() : [chunk]);
@@ -30,7 +35,7 @@ function expression(expr: Expr, hook?: Hook, cardType?: CardType): ContentLinkPa
     }
     case 'not': return text`非（${e(expr.value)}）`;
     case 'random': return text`从 ${e(expr.min)} 至 ${e(expr.max)} 随机取整数（含两端）`;
-    case 'reserveLayers': return text`${e(expr.target)} 持有的储备效果「${{ label: expr.reserveId, reserveId: expr.reserveId }}」的总层数（未持有时为 0）`;
+    case 'reserveLayers': return text`${e(expr.target)} 持有的储备效果「${workLink('reserve', expr.reserveId)}」的总层数（未持有时为 0）`;
     case 'rollDie': return text`让 ${e(expr.target)} 投掷一枚骰子，返回 1–6 的点数，并触发「${HOOK_LABELS.onEffectRoll}」`;
     case 'list': return text`列表［${expr.items.flatMap((item, index) => index ? ['\u3001', ...e(item)] : e(item))}］`;
     case 'length': return text`${e(expr.list)}的长度`;
@@ -47,9 +52,9 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
     switch (node.op) {
       case 'graph': return [[prefix, ...authoredContentLinks(graph ? graphEffectText(graph, node.graphId) : '节点能力（打开节点图查看对象、条件与操作）')]];
       case 'passiveModifier': return [line`将 ${node.target === 'all' ? '所有玩家' : e(node.target ?? { op: 'context', key: 'self' })} 的${STAT_LABELS[node.stat]}常驻加上 ${e(node.amount)}。`];
-      case 'grantReserve': return [line`使 ${e(node.target)} 获得储备效果「${{ label: node.reserveId, reserveId: node.reserveId }}」，持续 ${e(node.duration)} 个该效果的计时单位，增加 ${e(node.layers)} 层。`];
-      case 'endReserve': return [line`结束 ${e(node.target)} 身上所有「${{ label: node.reserveId, reserveId: node.reserveId }}」储备效果实例。`];
-      case 'consumeReserve': return [line`消耗 ${e(node.target)} 的「${{ label: node.reserveId, reserveId: node.reserveId }}」储备效果 ${e(node.amount)} ${node.mode === 'layers' ? '层' : '个计时单位（跳过永久实例）'}，从最早获得的实例开始扣除；没有可消耗的实例时跳过。`];
+      case 'grantReserve': return [line`使 ${e(node.target)} 获得储备效果「${workLink('reserve', node.reserveId)}」，持续 ${e(node.duration)} 个该效果的计时单位，增加 ${e(node.layers)} 层。`];
+      case 'endReserve': return [line`结束 ${e(node.target)} 身上所有「${workLink('reserve', node.reserveId)}」储备效果实例。`];
+      case 'consumeReserve': return [line`消耗 ${e(node.target)} 的「${workLink('reserve', node.reserveId)}」储备效果 ${e(node.amount)} ${node.mode === 'layers' ? '层' : '个计时单位（跳过永久实例）'}，从最早获得的实例开始扣除；没有可消耗的实例时跳过。`];
       case 'set': return [line`将变量「${node.name}」设为 ${e(node.value)}。`];
       case 'remember': return [line`将 ${e(node.value)} 写入存储变量「${node.name}」。`];
       case 'revive': return [line`若 ${e(node.target)} 已倒地，将其复活并设为 ${e(node.hp)} HP（受生命上限约束）。`];
@@ -64,7 +69,7 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
       case 'heal': return [line`为 ${e(node.target)} 恢复 ${e(node.amount)} HP，最多恢复至生命上限。`];
       case 'damage': return [line`对 ${e(node.target)} 造成 ${e(node.amount)} 点伤害。实际扣除 HP 时触发伤害事件。`];
       case 'draw': return [line`让 ${e(node.target)} ${node.mode === 'draw' ? '从牌堆顶抽取' : '从牌堆顶直接取得（只触发获得卡片事件）'} ${e(node.count)} 张卡。`];
-      case 'giveCard': return [line`为 ${e(node.target)} 生成一张卡片「${{ label: node.cardId, cardId: node.cardId }}」。`];
+      case 'giveCard': return [line`为 ${e(node.target)} 生成一张卡片「${workLink('card', node.cardId)}」。`];
       case 'discard': return [line`让 ${e(node.target)} 弃掉手牌前 ${e(node.count)} 张。`];
       case 'move': return [line`将 ${e(node.target)} 移到格子 ${e(node.panel)}，触发移动结算事件。`];
       case 'panel': return [line`将格子 ${e(node.panel)} 的类型改为「${PANEL_LABELS[node.panelType]}」。`];

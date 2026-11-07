@@ -1,19 +1,24 @@
 import { useState } from 'react';
-import type { CardDefinition, Catalog, Definition } from '../shared/types';
-import { reserveLinkMarkup } from '../shared/reserveLinks';
+import type { CardDefinition, Catalog, CharacterDefinition, Definition, MapDefinition, ReserveDefinition } from '../shared/types';
+import { CONTENT_KIND_LABELS, contentWorkLabel } from '../shared/labels';
 import { contentLinkMarkup } from '../shared/contentLinks';
 
+/** Every kind of work can be cited by id and linked from the 作者说明 of any other work. */
 export function ReferenceBrowser({ catalog, draft, notify }: { catalog: Catalog; draft: Definition; notify: (message: string) => void }) {
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(false);
-  const cards = Object.values(catalog.cards).filter(card => card.id !== draft.id);
-  if (draft.kind === 'card') cards.push(draft);
-  const reserves = Object.values(catalog.reserves ?? {}).filter(reserve => reserve.id !== draft.id);
-  if (draft.kind === 'reserve') reserves.push(draft);
+  // The work being edited is listed once, using its live draft rather than the stored copy.
+  const others = <T extends Definition>(list: T[]) => list.filter(item => item.id !== draft.id);
+  const cards: CardDefinition[] = [...others(Object.values(catalog.cards)), ...(draft.kind === 'card' ? [draft] : [])];
+  const reserves: ReserveDefinition[] = [...others(Object.values(catalog.reserves ?? {})), ...(draft.kind === 'reserve' ? [draft] : [])];
+  const characters: CharacterDefinition[] = [...others(Object.values(catalog.characters)), ...(draft.kind === 'character' ? [draft] : [])];
+  const maps: MapDefinition[] = [...others(Object.values(catalog.maps)), ...(draft.kind === 'map' ? [draft] : [])];
   const inlineEntries = (card: CardDefinition) => (card.inlineReserves ?? []).map(item => ({ item, kind: '卡内储备效果', owner: card.name }));
   const entries = [
-    ...cards.map(item => ({ item, kind: '卡片', owner: '' })),
-    ...reserves.map(item => ({ item, kind: '储备效果', owner: '' })),
+    ...cards.map(item => ({ item, kind: CONTENT_KIND_LABELS.card, owner: '' })),
+    ...characters.map(item => ({ item, kind: contentWorkLabel(item), owner: '' })),
+    ...maps.map(item => ({ item, kind: CONTENT_KIND_LABELS.map, owner: '' })),
+    ...reserves.map(item => ({ item, kind: CONTENT_KIND_LABELS.reserve, owner: '' })),
     ...cards.flatMap(inlineEntries),
   ];
   const query = search.trim().toLowerCase();
@@ -34,15 +39,15 @@ export function ReferenceBrowser({ catalog, draft, notify }: { catalog: Catalog;
     {open && <>
     <label>搜索作品 ID<input type="search" placeholder="名称、ID 或类型" value={search} onChange={event => setSearch(event.target.value)} /></label>
     {matches.length ? <ul className="reference-results" aria-label="可引用作品">
-      {matches.map(({ item, kind, owner }) => <li key={item.id} className="reference-row">
+      {matches.map(({ item, kind, owner }) => <li key={`${kind}:${owner}:${item.id}`} className="reference-row">
         <div><strong>{item.name}</strong><small>{kind}{owner && ` · ${owner}`}</small></div>
         <input aria-label={`${item.name}的 ID`} readOnly value={item.id} onFocus={event => event.target.select()} />
         <button type="button" className="button secondary" onClick={event => {
           void copy(item.id, '已复制作品 ID', event.currentTarget.parentElement?.querySelector('input') ?? null);
         }}>复制 ID</button>
-        {(item.kind === 'reserve' || item.kind === 'card') && <button type="button" className="text-button" onClick={() => void copy(item.kind === 'card' ? contentLinkMarkup('card', item.name, item.id) : reserveLinkMarkup(item.name, item.id), '已复制卡文链接', null)}>复制卡文链接</button>}
+        <button type="button" className="text-button" onClick={() => void copy(contentLinkMarkup(item.kind, item.name, item.id), '已复制卡文链接', null)}>复制卡文链接</button>
       </li>)}
-    </ul> : <p>没有匹配的卡片或储备效果。</p>}
+    </ul> : <p>没有匹配的作品。</p>}
     <small>其他卡片的卡内储备效果可查询、消耗或结束，只有所属卡片可以授予。</small>
     </>}
   </details>;

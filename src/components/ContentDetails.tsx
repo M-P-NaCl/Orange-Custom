@@ -4,9 +4,9 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { effectTextParts } from '../shared/effectText';
 import { passiveProgram } from '../shared/effectRoots';
 import { hasValidEffectScripts } from '../shared/content';
-import { cardTypeLabel, DURATION_LABELS, PANEL_LABELS, passiveTargetLabel, STAT_LABELS } from '../shared/labels';
+import { cardTypeLabel, contentWorkLabel, DURATION_LABELS, PANEL_LABELS, passiveTargetLabel, STAT_LABELS } from '../shared/labels';
 import type { CardType, Catalog, CharacterDefinition, Definition, MapDefinition, Panel, PanelType, Script } from '../shared/types';
-import { authoredContentLinks, collectDefinitionReferences, type ContentLinkKind, type ContentLinkPart } from '../shared/contentLinks';
+import { authoredContentLinks, collectDefinitionReferences, emptyContentReferences, isContentLinkPart, type ContentLinkKind, type ContentLinkPart } from '../shared/contentLinks';
 import { CharacterCard } from './CharacterCard';
 
 export interface Inspection { title: string; description: string; facts?: string; scripts: Script[]; scriptLabel?: string; cardType?: CardType; character?: CharacterDefinition; definition?: Definition }
@@ -65,7 +65,7 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
   const currentDefinition = current.definition;
   const rootDefinition = item.definition;
   const resolve = useCallback((kind: ContentLinkKind, id: string): Definition | undefined => {
-    // Card-internal reserves and card links only exist inside the work being inspected.
+    // Card-internal reserves only exist inside the work being inspected.
     if (kind === 'reserve' && rootDefinition?.kind === 'card' && id !== rootDefinition.id) {
       const inline = rootDefinition.inlineReserves?.find(effect => effect.id === id);
       if (inline) return inline;
@@ -81,7 +81,8 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
       }
       return undefined;
     }
-    return catalog.cards[id] ?? undefined;
+    // Any other kind of work — card, character or map — resolves straight from the room or library catalog.
+    return (kind === 'card' ? catalog.cards[id] : kind === 'character' ? catalog.characters[id] : catalog.maps[id]) ?? undefined;
   }, [catalog, rootDefinition]);
   const open = useCallback((definition: Definition) => {
     setHistory(previous => previous.at(-1)?.id === definition.id ? previous : [...previous, definition]);
@@ -92,18 +93,13 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
   const scriptsValid = hasValidEffectScripts(current.scripts);
   const passive = current.definition && passiveProgram(current.definition);
   const generatedParts = scriptsValid ? effectTextParts(current.scripts, current.cardType, passive, current.definition?.effectGraph) : ['效果脚本含失效参数或节点。'];
-  const references: Record<ContentLinkKind, Set<string>> = { reserve: new Set(), card: new Set() };
+  const references = emptyContentReferences();
   if (current.definition) collectDefinitionReferences(current.definition, references);
-  for (const part of [...authorParts, ...generatedParts]) {
-    if (typeof part === 'string') continue;
-    if ('reserveId' in part) references.reserve.add(part.reserveId);
-    else references.card.add(part.cardId);
-  }
+  for (const part of [...authorParts, ...generatedParts]) if (isContentLinkPart(part)) references[part.kind].add(part.id);
   // Only the work being displayed is hidden from its own related lists; the dialog's entry item may differ once you navigate.
   const exclude = new Set([currentDefinition?.id ?? rootDefinition?.id].filter((id): id is string => !!id));
   const resolveList = (kind: ContentLinkKind, ids: Iterable<string>) => [...new Set(ids)].map(id => resolve(kind, id)).filter((definition): definition is Definition => !!definition && !exclude.has(definition.id));
   const relatedReserves = resolveList('reserve', references.reserve);
-  const relatedCards = resolveList('card', references.card);
   // Characters and their Hyper cards link to each other both ways.
   const hyperCards: Definition[] = [];
   if (currentDefinition?.kind === 'character' && currentDefinition.hyperId) {
@@ -112,18 +108,18 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
   }
   const hyperUsers: Definition[] = currentDefinition?.kind === 'card' && currentDefinition.hyper
     ? Object.values(catalog?.characters ?? {}).filter(character => character.hyperId === currentDefinition.id && !exclude.has(character.id)) : [];
-  const relatedCardList = [...new Map([...relatedCards, ...hyperCards, ...hyperUsers].map(definition => [definition.id, definition])).values()];
-  function definitionName(part: Extract<ContentLinkPart, object>) {
-    if ('reserveId' in part) return resolve('reserve', part.reserveId)?.name ?? part.label;
-    return resolve('card', part.cardId)?.name ?? part.label;
-  }
+  // Every other kind of work shares one list, each entry labelled with the kind its link opens.
+  const relatedEntries = [...resolveList('card', references.card), ...hyperCards, ...hyperUsers,
+    ...resolveList('character', references.character), ...resolveList('map', references.map)];
+  const relatedWorks = [...new Map<string, Definition>(
+    relatedEntries.map((definition): [string, Definition] => [`${definition.kind}:${definition.id}`, definition])).values()];
   function renderParts(parts: ContentLinkPart[], useDefinitionName = false) {
     return parts.map((part, index) => {
       if (typeof part === 'string') return part;
-      const target = 'reserveId' in part ? resolve('reserve', part.reserveId) : resolve('card', part.cardId);
-      if (!target) return 'label' in part ? part.label : (part as { reserveId: string }).reserveId;
+      const target = resolve(part.kind, part.id);
+      if (!target) return part.label;
       return <a key={index} className="reserve-link" href={`#${target.kind}-${target.id}`} onClick={event => { event.preventDefault(); open(target); }}>
-        {useDefinitionName ? target.name : 'label' in part ? part.label : (part as { reserveId: string }).reserveId}
+        {useDefinitionName ? target.name : part.label}
       </a>;
     });
   }
@@ -133,13 +129,14 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
     <header><h2 id={heading}>{current.title}</h2><button className="button secondary" onClick={requestClose} disabled={closing}>关闭明细</button></header>
     {view && <button className="button secondary" onClick={() => { setHistory(previous => previous.slice(0, -1)); setShowBlocks(false); }}>返回上一项</button>}
     {current.facts && <p>{current.facts}</p>}
-    {current.character ? <CharacterCard character={current.character} /> : <><h3>作者说明</h3><p className="description-text">{renderParts(authorParts)}</p></>}
+    {current.character && <CharacterCard character={current.character} withDescription={false} />}
+    <h3>作者说明</h3><p className="description-text">{renderParts(authorParts)}</p>
     <h3>{current.scriptLabel ?? '节点生成的效果文本'}</h3>
     <pre className="generated-effect">{renderParts(generatedParts, true)}</pre>
     {relatedReserves.length > 0 && <section aria-label="相关储备效果"><h3>相关储备效果</h3><ul>{relatedReserves.map(effect =>
       <li key={effect.id}><a className="reserve-link" href={`#reserve-${effect.id}`} onClick={event => { event.preventDefault(); openReserve(effect); }}>{effect.name}</a></li>)}</ul></section>}
-    {relatedCardList.length > 0 && <section aria-label="关联卡片"><h3>关联卡片</h3><ul>{relatedCardList.map(card =>
-      <li key={card.id}><a className="reserve-link" href={`#${card.kind}-${card.id}`} onClick={event => { event.preventDefault(); open(card); }}>{card.name}</a>{card.kind === 'character' && <small>　角色</small>}{hyperCards.includes(card) && <small>　Hyper 卡</small>}{hyperUsers.includes(card) && <small>　使用此 Hyper 卡</small>}</li>)}</ul></section>}
+    {relatedWorks.length > 0 && <section aria-label="关联作品"><h3>关联作品</h3><ul>{relatedWorks.map(work =>
+      <li key={`${work.kind}:${work.id}`}><a className="reserve-link" href={`#${work.kind}-${work.id}`} onClick={event => { event.preventDefault(); open(work); }}>{work.name}</a><small>　{contentWorkLabel(work)}</small>{hyperCards.includes(work) && <small>　Hyper 卡</small>}{hyperUsers.includes(work) && <small>　使用此 Hyper 卡</small>}</li>)}</ul></section>}
     {scriptsValid && (current.scripts.length > 0 || passive) && <>
       <button className="button secondary" aria-expanded={showBlocks} onClick={() => setShowBlocks(!showBlocks)}>{showBlocks ? '收起效果节点' : '查看效果节点'}</button>
       {showBlocks && <Suspense fallback={<p>载入节点图…</p>}><GraphEditor key={current.definition?.id ?? current.title} readOnly definition={current.definition ?? { id: "inspection", kind: "card", cardType: current.cardType ?? "boost", name: current.title, description: current.description, author: "", revision: 1, scripts: current.scripts, cost: 0, level: 1, maxCopies: 1, hyper: false }} catalog={catalog} onReference={(kind, id) => { const found = resolve(kind, id); if (found) open(found); }} /></Suspense>}

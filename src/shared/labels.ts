@@ -1,4 +1,4 @@
-import type { CardDefinition, CardType, EventField, FieldEvent, Hook, PanelType, PassiveTarget } from './types';
+import type { CardDefinition, CardType, CharacterDefinition, ContentKind, EventField, FieldEvent, Hook, PanelType, PassiveTarget } from './types';
 export const EVENT_FIELD_LABELS: Record<EventField, string> = {
   eventActor: '事件操作者', eventTarget: '事件作用对象',
   eventCard: '事件卡片 ID', eventCardUid: '事件卡片实例 ID',
@@ -9,6 +9,12 @@ export const EVENT_FIELD_LABELS: Record<EventField, string> = {
 export const CARD_LABELS: Record<CardType, string> = { boost: '增益', battle: '战斗', trap: '陷阱', event: '事件', gift: '礼物', banner: '旗帜' };
 export function cardTypeLabel({ cardType, hyper }: Pick<CardDefinition, 'cardType' | 'hyper'>) {
   return hyper ? `Hyper · ${CARD_LABELS[cardType]}` : CARD_LABELS[cardType];
+}
+export const CONTENT_KIND_LABELS: Record<ContentKind, string> = { card: '卡片', character: '角色', map: '地图', reserve: '储备效果' };
+export const CHARACTER_ROLE_LABELS: Record<CharacterDefinition['role'], string> = { player: '玩家角色', wild: '野怪', boss: 'Boss' };
+/** Label used when a link or list entry names another work. */
+export function contentWorkLabel(definition: { kind: ContentKind; role?: CharacterDefinition['role'] }) {
+  return definition.kind === 'character' && definition.role ? CHARACTER_ROLE_LABELS[definition.role] : CONTENT_KIND_LABELS[definition.kind];
 }
 export const PANEL_LABELS: Record<PanelType, string> = { neutral: '空白', bonus: '奖励', drop: '损失', draw: '抽卡', warp: '传送', encounter: '遭遇', home: '家园', boss: 'Boss', move: '再移动', moveBonus: '奖励移动', moveDrop: '损失移动', slide: '滑行', ice: '冰面', warpMove: '传送移动', warpNode: '传送节点', goo: '黏液', heal: '治疗', damage: '伤害' };
 export const HOOK_LABELS: Record<Hook, string> = {

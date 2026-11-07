@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodePack, decodePack, validatePack, mergePack, contentHash, upgradePackGraphs } from '../src/shared/content';
 import { upgradeLegacyStats } from '../src/shared/legacyStats';
-import { authoredContentLinks, collectDefinitionReferences } from '../src/shared/contentLinks';
+import { authoredContentLinks, collectDefinitionReferences, emptyContentReferences } from '../src/shared/contentLinks';
 import { effectTextParts } from '../src/shared/effectText';
 import { graphEffectText } from '../src/shared/graph/text';
 import type { EffectGraphDocument } from '../src/shared/graph/types';
@@ -61,42 +61,72 @@ describe('portable, validated content',()=>{
   it('rejects image URL scripts and invalid or oversized WebP payloads',()=>{const pack=samplePack();pack.definitions[0].image='javascript:alert(1)';expect(()=>validatePack(pack)).toThrow(/WebP/);pack.definitions[0].image='data:image/webp;base64,AAAA';expect(()=>validatePack(pack)).toThrow(/WebP/);});
 });
 describe('content links into other definitions',()=>{
-  it('parses reserve and card link markup without touching other brackets',()=>{
-    const parts=authoredContentLinks('参阅[外部说明](reserve:link-external)与[目标卡](card:link-target)，[普通文字]保留。');
-    expect(parts.filter(part=>typeof part!=='string')).toEqual([{label:'外部说明',reserveId:'link-external'},{label:'目标卡',cardId:'link-target'}]);
+  it('parses link markup for every kind of work without touching other brackets',()=>{
+    const parts=authoredContentLinks('参阅[外部说明](reserve:link-external)与[目标卡](card:link-target)，还有[队友](character:link-hero)、[场地](map:link-board)，[普通文字]保留。');
+    expect(parts.filter(part=>typeof part!=='string')).toEqual([
+      {label:'外部说明',kind:'reserve',id:'link-external'},
+      {label:'目标卡',kind:'card',id:'link-target'},
+      {label:'队友',kind:'character',id:'link-hero'},
+      {label:'场地',kind:'map',id:'link-board'},
+    ]);
     expect(authoredContentLinks('示例[方括号]文本（reserve:not-markup）').every(part=>typeof part==='string')).toBe(true);
+    expect(authoredContentLinks('未支持的对象类型[标注](thing:link-x)').every(part=>typeof part==='string')).toBe(true);
   });
   it('collects references from authored text, legacy scripts and the whole graph document',()=>{
-    const into={reserve:new Set<string>(),card:new Set<string>()};
-    const definition={kind:'card',id:'c',name:'c',author:'',revision:1,description:'见[卡](card:other-card)。',cardType:'boost',cost:0,level:1,maxCopies:1,hyper:false,
+    const into=emptyContentReferences();
+    const definition={kind:'card',id:'c',name:'c',author:'',revision:1,description:'见[卡](card:other-card)与[同伴](character:described-character)。',cardType:'boost',cost:0,level:1,maxCopies:1,hyper:false,
       scripts:[{event:'onPlay',body:[{op:'giveCard',target:{op:'context',key:'self'},cardId:'given-card'},{op:'grantReserve',target:{op:'context',key:'self'},duration:{op:'literal',value:1},layers:{op:'literal',value:1},reserveId:'given-reserve'}]}],
       effectGraph:{version:2,graphs:[{id:'g',name:'g',kind:'event',hook:'onPlay',nodes:[
         {id:'n1',type:'action:giveCard',position:{x:0,y:0},config:{},values:{definition:{$ref:'cardDefinition',id:'graph-card'}}},
         {id:'n2',type:'legacy:read',position:{x:0,y:0},config:{reserveId:'legacy-reserve'},values:{}},
         {id:'n3',type:'lookup',position:{x:0,y:0},config:{object:'cardDefinition'},values:{id:'found-card'}},
+        {id:'n4',type:'lookup',position:{x:0,y:0},config:{object:'character'},values:{id:'found-character'}},
+        {id:'n5',type:'action:giveCard',position:{x:0,y:0},config:{},values:{target:{$ref:'player',id:'runtime-player'},hero:{$ref:'character',id:'graph-character'},board:{$ref:'map',id:'graph-map'}}},
       ],edges:[],inputs:[],outputs:[]}],variables:[{id:'v',name:'v',type:{kind:'text'},scope:'local',default:'{$ref:cardDefinition,id:nope}'}],records:[]}} as unknown as Definition;
     collectDefinitionReferences(definition,into);
     expect([...into.card].sort()).toEqual(['found-card','given-card','graph-card','other-card']);
     expect([...into.reserve].sort()).toEqual(['given-reserve','legacy-reserve']);
+    expect([...into.character].sort()).toEqual(['described-character','found-character','graph-character']);
+    expect([...into.map].sort()).toEqual(['graph-map']);
   });
-  it('renders fixed card and reserve constants in generated graph text as link markup',()=>{
+  it('collects the works a map or character pins outside the effect layer',()=>{
+    const into=emptyContentReferences();
+    const map={kind:'map',id:'m',name:'m',author:'',revision:1,description:'',panels:[],spawns:{},wildIds:['map-wild-b','map-wild-a'],bossId:'map-boss',events:[],mineCardId:'map-mine',sporeCardIds:['map-spore'],scripts:[]} as unknown as Definition;
+    collectDefinitionReferences(map,into);
+    expect([...into.character].sort()).toEqual(['map-boss','map-wild-a','map-wild-b']);
+    expect([...into.card].sort()).toEqual(['map-mine','map-spore']);
+    const hero={kind:'character',id:'h',name:'h',author:'',revision:1,description:'',role:'player',hp:1,handKeep:3,atk:0,def:0,evd:0,rec:0,stars:0,hyperId:'hyper-card',scripts:[]} as unknown as Definition;
+    collectDefinitionReferences(hero,into);
+    expect([...into.card].sort()).toEqual(['hyper-card','map-mine','map-spore']);
+  });
+  it('renders fixed constants of every kind in generated graph text as link markup',()=>{
     const document={version:2,graphs:[{id:'g',name:'g',kind:'event',hook:'onPlay',nodes:[
       {id:'e',type:'entry',position:{x:0,y:0},config:{},values:{}},
       {id:'give',type:'action:giveCard',position:{x:0,y:0},config:{},values:{target:{$ref:'player',id:'p1'},definition:{$ref:'cardDefinition',id:'link-target'}}},
       {id:'grant',type:'action:grantReserve',position:{x:0,y:0},config:{},values:{target:{$ref:'player',id:'p1'},definition:{$ref:'reserveDefinition',id:'link-external'},duration:1,layers:1}},
+      {id:'hero',type:'action:giveCard',position:{x:0,y:0},config:{},values:{target:{$ref:'player',id:'p1'},definition:{$ref:'character',id:'link-hero'}}},
+      {id:'board',type:'action:giveCard',position:{x:0,y:0},config:{},values:{target:{$ref:'player',id:'p1'},definition:{$ref:'map',id:'link-board'}}},
     ],edges:[
       {id:'x',source:'e',sourcePort:'next',target:'give',targetPort:'in',kind:'exec'},
       {id:'y',source:'give',sourcePort:'next',target:'grant',targetPort:'in',kind:'exec'},
+      {id:'z',source:'grant',sourcePort:'next',target:'hero',targetPort:'in',kind:'exec'},
+      {id:'w',source:'hero',sourcePort:'next',target:'board',targetPort:'in',kind:'exec'},
     ],inputs:[],outputs:[]}],variables:[],records:[]} as EffectGraphDocument;
-    expect(graphEffectText(document,'g')).toContain('[link-target](card:link-target)');
-    expect(graphEffectText(document,'g')).toContain('[link-external](reserve:link-external)');
+    const rendered=graphEffectText(document,'g');
+    expect(rendered).toContain('[link-target](card:link-target)');
+    expect(rendered).toContain('[link-external](reserve:link-external)');
+    expect(rendered).toContain('[link-hero](character:link-hero)');
+    expect(rendered).toContain('[link-board](map:link-board)');
+    // Runtime instance references are not works, so they stay plain text.
+    expect(rendered).not.toContain('(player:p1)');
     const parts=effectTextParts([{event:'onPlay',body:[{op:'graph',graphId:'g'}]}],'boost',undefined,document);
-    expect(parts.some(part=>typeof part!=='string'&&'cardId' in part&&part.cardId==='link-target')).toBe(true);
-    expect(parts.some(part=>typeof part!=='string'&&'reserveId' in part&&part.reserveId==='link-external')).toBe(true);
+    expect(parts.some(part=>typeof part!=='string'&&part.kind==='card'&&part.id==='link-target')).toBe(true);
+    expect(parts.some(part=>typeof part!=='string'&&part.kind==='reserve'&&part.id==='link-external')).toBe(true);
+    expect(parts.some(part=>typeof part!=='string'&&part.kind==='character'&&part.id==='link-hero')).toBe(true);
   });
   it('keeps legacy giveCard script text as a resolvable card link',()=>{
     const parts=effectTextParts([{event:'onPlay',body:[{op:'giveCard',target:{op:'context',key:'self'},cardId:'legacy-target'}]}],'boost');
-    expect(parts.some(part=>typeof part!=='string'&&'cardId' in part&&part.cardId==='legacy-target')).toBe(true);
+    expect(parts.some(part=>typeof part!=='string'&&part.kind==='card'&&part.id==='legacy-target')).toBe(true);
     expect(effectTextParts([{event:'onPlay',body:[{op:'giveCard',target:{op:'context',key:'self'},cardId:'legacy-target'}]}],'boost').map(part=>typeof part==='string'?part:part.label).join('')).toContain('legacy-target');
   });
 });

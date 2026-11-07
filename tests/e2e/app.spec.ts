@@ -208,7 +208,7 @@ test('card and character details cross-link hyper cards and referenced cards', a
   const base = { author: '', revision: 1, scripts: [] };
   const target = { ...base, kind: 'card', id: 'xlink-target', name: '关联目标卡', description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false };
   const hyper = { ...base, kind: 'card', id: 'xlink-hyper', name: '关联Hyper卡', description: '必带[目标卡](card:xlink-target)。', cardType: 'boost', cost: 0, level: 1, maxCopies: 0, hyper: true };
-  const owner = { ...base, kind: 'character', id: 'xlink-hero', name: '关联角色', description: '', role: 'player', hp: 5, handKeep: 3, atk: 0, def: 0, evd: 0, rec: 5, stars: 0, hyperId: 'xlink-hyper' };
+  const owner = { ...base, kind: 'character', id: 'xlink-hero', name: '关联角色', description: '角色说明也要跳明细：[目标卡](card:xlink-target)。', role: 'player', hp: 5, handKeep: 3, atk: 0, def: 0, evd: 0, rec: 5, stars: 0, hyperId: 'xlink-hyper' };
 
   const giver = { ...base, kind: 'card', id: 'xlink-giver', name: '关联发放卡', description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 3, hyper: false,
     scripts: [{ event: 'onPlay', body: [{ op: 'giveCard', target: { op: 'context', key: 'self' }, cardId: 'xlink-target' }] }] };
@@ -216,11 +216,11 @@ test('card and character details cross-link hyper cards and referenced cards', a
   expect(saved.ok(), await saved.text()).toBe(true);
   await playPage(page);
   await page.getByRole('button', { name: '创建房间', exact: true }).click();
-  // Card effects referencing another card list it under related cards.
+  // Card effects referencing another card list it under related works.
   await page.locator('.deck-row').filter({ hasText: /^关联发放卡/ }).click({ button: 'right' });
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('heading', { name: giver.name })).toBeVisible();
-  await dialog.getByRole('region', { name: '关联卡片' }).getByRole('link', { name: target.name }).click();
+  await dialog.getByRole('region', { name: '关联作品' }).getByRole('link', { name: target.name }).click();
   await expect(dialog.getByRole('heading', { name: target.name })).toBeVisible();
   // Hyper cards link back to their owners, and characters link to their hyper card.
   await dialog.getByRole('button', { name: '返回上一项' }).click();
@@ -229,14 +229,47 @@ test('card and character details cross-link hyper cards and referenced cards', a
   await page.getByLabel('你的角色').selectOption(owner.id);
   await page.locator('.character-card-button').click();
   await expect(dialog.getByRole('heading', { name: owner.name })).toBeVisible();
-  await dialog.getByRole('region', { name: '关联卡片' }).getByRole('link', { name: hyper.name }).click();
+  // The character details keep showing its author notes, now with working links of its own.
+  await expect(dialog.locator('.description-text')).toContainText('角色说明也要跳明细');
+  await dialog.getByRole('region', { name: '关联作品' }).getByRole('link', { name: hyper.name }).click();
   await expect(dialog.getByRole('heading', { name: hyper.name })).toBeVisible();
-  await dialog.getByRole('region', { name: '关联卡片' }).getByRole('link', { name: owner.name }).click();
+  await dialog.getByRole('region', { name: '关联作品' }).getByRole('link', { name: owner.name }).click();
   await expect(dialog.getByRole('heading', { name: owner.name })).toBeVisible();
-  await dialog.getByRole('region', { name: '关联卡片' }).getByRole('link', { name: hyper.name }).click();
+  await dialog.getByRole('region', { name: '关联作品' }).getByRole('link', { name: hyper.name }).click();
   // Authored card markup in the description renders as a link into the referenced card.
   await dialog.locator('.description-text').getByRole('link', { name: '目标卡' }).click();
   await expect(dialog.getByRole('heading', { name: target.name })).toBeVisible();
+});
+test('every kind of work links to every other kind from its details', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const base = { author: '', revision: 1, scripts: [] };
+  const target = { ...base, kind: 'card', id: 'allk-target', name: '全链目标卡', description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false };
+  const hyper = { ...base, kind: 'card', id: 'allk-hyper', name: '全链Hyper卡', description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 0, hyper: true };
+  const hero = { ...base, kind: 'character', id: 'allk-hero', name: '全链角色', role: 'player', hp: 5, handKeep: 3, atk: 0, def: 0, evd: 0, rec: 5, stars: 0, hyperId: 'allk-hyper',
+    description: '参阅[目标卡](card:allk-target)、[野怪](character:seed-wild)与[地图](map:seed-orbit)。' };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: '全类型互链', definitions: [target, hyper, hero] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await playPage(page);
+  await page.getByRole('button', { name: '创建房间', exact: true }).click();
+  await page.getByLabel('你的角色').selectOption(hero.id);
+  await page.locator('.character-card-button').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: hero.name })).toBeVisible();
+  // A character's notes reach a card, another character and a map, each with a link back.
+  await dialog.locator('.description-text').getByRole('link', { name: '目标卡' }).click();
+  await expect(dialog.getByRole('heading', { name: target.name })).toBeVisible();
+  await dialog.getByRole('button', { name: '返回上一项' }).click();
+  await dialog.locator('.description-text').getByRole('link', { name: '野怪' }).click();
+  await expect(dialog.getByRole('heading', { name: '野怪' })).toBeVisible();
+  await dialog.getByRole('button', { name: '返回上一项' }).click();
+  await dialog.locator('.description-text').getByRole('link', { name: '地图' }).click();
+  await expect(dialog.getByRole('heading', { name: '环形地图' })).toBeVisible();
+  // A map lists the works it pins by field alone: its wilds, Boss, mine and spore cards.
+  const related = dialog.getByRole('region', { name: '关联作品' });
+  await expect(related.getByRole('link', { name: '野怪' })).toBeVisible();
+  await expect(related.getByRole('link', { name: 'Boss' })).toBeVisible();
+  await related.getByRole('link', { name: 'Boss' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Boss' })).toBeVisible();
 });
 test('creating a local room refreshes an older client and retries once', async ({ page, request }) => {
   const { build } = await (await request.get('/api/config')).json();
