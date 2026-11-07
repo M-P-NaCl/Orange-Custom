@@ -155,6 +155,9 @@
 }
 .board-pawn { transition: transform var(--pawn-step, 420ms) cubic-bezier(.35, 0, .3, 1), opacity 650ms ease; }
 .movement-trail { fill: none; stroke: #7e9e65; stroke-width: 5; stroke-dasharray: 5 8; stroke-linecap: round; opacity: .45; pointer-events: none; }
+/* FB-016：选择打断移动后轨迹保留（淡一档），分叉口的每条可选路线从落脚点画出去。 */
+.movement-trail-held { opacity: .28; }
+.movement-trail-fork { opacity: .4; stroke-dasharray: 3 10; }
 .pawn-cue-move .pawn-body { animation-duration: var(--pawn-step, 240ms); }
 .pawn-cue-move .pawn-landing { animation-duration: var(--pawn-step, 240ms); }
 .board-pawn[data-motion="warp"] { transition: none; }

@@ -11,12 +11,32 @@ export function useSynchronizedPresentation(incoming: PlayerView, online: boolea
   const pending = useRef<PlaybackView[]>([]);
   const [generation, setGeneration] = useState(0);
   const wasOnline = useRef(online);
-  const presentation = useGamePresentation(game, online && !hidden);
+  const presentation = useGamePresentation(game, online, hidden);
   useLayoutEffect(() => {
     const change = () => setHidden(document.hidden);
     document.addEventListener('visibilitychange', change);
     return () => document.removeEventListener('visibilitychange', change);
   }, []);
+  // FB-002/FB-008：切走标签页（或最小化）期间事件仍会到达，但当时不做演出；
+  // 旧行为是切回后完全静默，直到下一次行动才恢复——观战端看起来像「信息不刷新」。
+  // 现在切回前台时补播切走期间最近的几步演出（最多 8 条事件），随后照常追上实时。
+  const hiddenRef = useRef(hidden);
+  const hiddenAt = useRef<{ id: string; seq: number } | undefined>(undefined);
+  useLayoutEffect(() => {
+    const wasHidden = hiddenRef.current;
+    hiddenRef.current = hidden;
+    if (!wasHidden && hidden) { hiddenAt.current = { id: incoming.id, seq: incoming.events.at(-1)?.seq ?? 0 }; return; }
+    if (wasHidden && !hidden) {
+      const mark = hiddenAt.current; hiddenAt.current = undefined;
+      if (!mark || !online || mark.id !== incoming.id) return;
+      const missed = incoming.events.filter(event => event.seq > mark.seq).slice(-8);
+      if (!missed.length) return;
+      const from = (missed[0]?.seq ?? 1) - 1;
+      const base = { ...incoming, events: incoming.events.filter(event => event.seq <= from) } as PlaybackView;
+      pending.current = playbackSteps(base, incoming);
+      setGame(base); setGeneration(value => value + 1);
+    }
+  }, [hidden, incoming, online]);
   useLayoutEffect(() => {
     const previous = received.current;
     const reset = !online || !wasOnline.current || hidden || previous.id !== incoming.id

@@ -78,9 +78,9 @@ describe('presentation queue', () => {
     const played = executeEffect(s, { sourceId: 'test-discard', hook: 'onPlay', context: context(s, p.id) }).state;
     const fresh = played.events.filter(event => event.seq > (before.events.at(-1)?.seq ?? 0));
     const lines = fresh.filter(event => event.presentation?.type === 'discard');
-    // 与抽牌同为暗牌：一次弃牌只发一条，只公布张数。
+    // 与抽牌同为暗牌：一次弃牌只发一条，只公布张数；FB-004 后带上触发它的作品来源。
     expect(lines).toHaveLength(1);
-    expect(lines[0].presentation).toEqual({ type: 'discard', actor: 'u0', count: 2 });
+    expect(lines[0].presentation).toEqual({ type: 'discard', actor: 'u0', count: 2, source: '卡片「测试弃牌」' });
     expect(lines[0].text).toContain('弃掉了 2 张卡片');
     for (const id of ['seed-brave', 'seed-pocket']) {
       const name = played.catalog.cards[id].name;
@@ -144,11 +144,11 @@ describe('public presentation facts', () => {
     s.pending = { id: 'choice-1', actor: 'u0', kind: 'discard', label: '手牌 2/1，选择一张弃掉', options: [{ value: 'keep1', label: s.catalog.cards['seed-brave'].name }, { value: 'keep2', label: s.catalog.cards['seed-pocket'].name }] };
     const next = applyCommand(s, 'u0', { id: 'cmd-1', choiceId: 'choice-1', value: 'keep1' });
     const cue = next.events.filter(event => event.presentation?.type === 'discard').at(-1);
-    expect(cue?.presentation).toEqual({ type: 'discard', actor: 'u0', count: 1 });
+    expect(cue?.presentation).toEqual({ type: 'discard', actor: 'u0', count: 1, source: '回合结束弃牌' });
     expect(cue?.card).toBeUndefined();
-    // 别的席位只看得到「弃了几张」，事件文本里不含卡名。
+    // 别的席位只看得到「弃了几张」与来源类别，事件文本里不含卡名。
     const other = getPlayerView(next, 'cpu-2').events.filter(event => event.presentation?.type === 'discard').at(-1);
-    expect(other?.presentation).toEqual({ type: 'discard', actor: 'u0', count: 1 });
+    expect(other?.presentation).toEqual({ type: 'discard', actor: 'u0', count: 1, source: '回合结束弃牌' });
     expect(other?.text).toContain('弃掉了 1 张卡片');
     for (const id of ['seed-brave', 'seed-pocket']) expect((other?.text ?? '').includes(next.catalog.cards[id].name)).toBe(false);
   });

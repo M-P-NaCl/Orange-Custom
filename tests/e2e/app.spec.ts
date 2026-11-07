@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { PROTOCOL_VERSION, RULE_VERSION } from '../../src/shared/types';
 
 async function playPage(page: Page) { await page.goto('/'); await page.getByRole('button', { name: '开始游戏', exact: true }).click(); }
 test('event graphs expose typed event ports and searchable object properties', async ({ page, request }) => {
@@ -502,6 +503,32 @@ test('two players connect, synchronize custom content, start and reconnect', asy
   await guest.getByLabel('房主地址').fill('127.0.0.1:24667');await guest.getByLabel('房间码', { exact: true }).fill(code);await guest.getByRole('button', { name: '加入房间', exact: true }).click();await expect(guest.locator('.game-page')).toBeVisible();await expect(guest.locator('.hand-heading')).toContainText('你的手牌');
   await hostContext.close();await guestContext.close();
 });
+test('the live service accepts presentation reports instead of an invalid-format error (FB-015)', async ({ page }) => {
+  // 客户端每前进一步都会回报 presented；FB-015 时这条消息不在 zod 白名单里，
+  // 正式服务上一回报就弹「消息格式无效」。探针直连 /room 验证不再出现该错误。
+  await page.goto('/');
+  // 探针必须带与 dist 服务一致的构建标识（构建标识在打包时注入，不在源码常量里）。
+  const build = readFileSync('dist/build-id.txt', 'utf8').trim();
+  const errors = await page.evaluate(async ([protocol, rules, probeBuild]: [number, string, string]) => {
+    const ws = new WebSocket(`ws://${location.host}/room`);
+    const collected: string[] = [];
+    await new Promise<void>((resolve, reject) => {
+      ws.onmessage = event => {
+        const message = JSON.parse(String(event.data)) as { type: string; message?: string };
+        if (message.type === 'error') collected.push(message.message ?? '');
+        if (message.type === 'welcome') {
+          ws.send(JSON.stringify({ type: 'presented', gameId: 'probe-game', revision: 1, seq: 1, watching: true }));
+          setTimeout(resolve, 1500);
+        }
+      };
+      ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', protocol, rules, build: probeBuild, name: '格式探针' }));
+      setTimeout(() => { ws.close(); reject(new Error('welcome timeout')); }, 8000);
+    });
+    ws.close();
+    return collected;
+  }, [PROTOCOL_VERSION, RULE_VERSION, build] as [number, string, string]);
+  expect(errors).not.toContain('消息格式无效');
+});
 test('kicks, spectating, the turn timer and the offline banner behave end to end (FB-005, FB-007, FB-008, FB-009)', async ({ browser }) => {
   const hostContext = await browser.newContext(); const host = await hostContext.newPage();
   await playPage(host); await host.getByLabel('玩家昵称').fill('房主旅人'); await host.getByRole('button', { name: '创建房间', exact: true }).click();
@@ -538,6 +565,13 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
   await expect(viewer.getByLabel('对局日志，最新记录在前')).toContainText('对局开始');
   // FB-009：待操作一方看到倒计时。
   await expect(host.locator('.turn-timer')).toContainText('剩');
+  // FB-008：他人（CPU）回合里观战端也必须跟着刷新，而不是憋到轮到主视角才跳变。
+  const hostMove = host.getByRole('button', { name: '掷骰前进', exact: true });
+  if (await hostMove.isVisible()) await hostMove.click();
+  const rollDice = host.getByRole('button', { name: '点击掷骰', exact: true });
+  if (await rollDice.isVisible()) await rollDice.click();
+  await expect(viewer.locator('.turn-label strong')).not.toHaveText('房主旅人', { timeout: 20_000 });
+  await expect(viewer.getByLabel('对局日志，最新记录在前')).toContainText('轮到');
   // FB-005：房主掉线后，观战端出现醒目的断线横幅（随后 CPU 代打）。
   await hostContext.close();
   await expect(viewer.locator('.offline-banner')).toContainText('房主旅人');

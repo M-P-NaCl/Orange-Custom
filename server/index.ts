@@ -24,6 +24,9 @@ const incoming = z.discriminatedUnion('type', [
   z.object({ type: z.literal('approve'), submissionId: text, accept: z.boolean() }),
   z.object({ type: z.literal('start') }),
   z.object({ type: z.literal('command'), command: z.object({ id: text, choiceId: text, value: z.string().max(COMMAND_VALUE_LIMIT) }) }),
+  // FB-015：presented 是客户端每步演出的回报消息，早前漏加进白名单，
+  // 每次回报都被 zod 拒成「消息格式无效」，演出门控也形同虚设。
+  z.object({ type: z.literal('presented'), gameId: text, revision: z.number().int(), seq: z.number().int(), watching: z.boolean() }),
   z.object({ type: z.literal('catalog'), hashes: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(2048) }),
   z.object({ type: z.literal('leave') }), z.object({ type: z.literal('ping') }),
 ]);

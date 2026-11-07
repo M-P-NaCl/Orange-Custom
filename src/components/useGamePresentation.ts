@@ -2,9 +2,9 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { GameEvent, PlayerView } from '../shared/types';
 import { presentationBattleSides, blocksChoice, enqueuePresentation, hasPresentationRoll, movementStepMs, presentationDuration, PRESENTATION_EXIT_MS, DICE_ROLL_MS } from './presentationQueue';
 
-export function useGamePresentation(game: PlayerView, online: boolean) {
+export function useGamePresentation(game: PlayerView, online: boolean, hidden = false) {
   const latest = game.events.at(-1)?.seq ?? 0;
-  const cursor = useRef({ id: game.id, map: game.mapId, seq: latest, online, revision: game.revision, events: game.events });
+  const cursor = useRef({ id: game.id, map: game.mapId, seq: latest, online, hidden, active: online && !hidden, revision: game.revision, events: game.events });
   const [observedSeq, setObservedSeq] = useState(latest);
   const awaitingSnapshot = useRef(false);
   const [battleWindow, setBattleWindow] = useState<{ id: string; attacker: string; defender: string } | undefined>(() => game.battle ? { id: `${game.id}:live`, attacker: game.battle.attacker, defender: game.battle.defender } : undefined);
@@ -23,7 +23,10 @@ export function useGamePresentation(game: PlayerView, online: boolean) {
   const setReduced = useCallback((value: boolean) => setMotionPreference(value ? 'reduced' : 'full'), []);
   const cue = queue[0];
   const diceCue = hasPresentationRoll(cue);
-  const ownRoll = diceCue && cue?.presentation?.actor === game.you;
+  // FB-009：CPU 接管（思考超时）或掉线代打的席位，骰子演出不再等待手动点击——
+  // 服务端正替这个席位出招，停在「点击掷骰」只会把该客户端的确认卡住、连带阻塞后续 CPU 操作。
+  const cueActor = diceCue ? game.players.find(player => player.id === cue?.presentation?.actor) : undefined;
+  const ownRoll = diceCue && cue?.presentation?.actor === game.you && !cueActor?.cpu && !cueActor?.disconnected;
   const waitingForRoll = ownRoll && !autoRoll && rollStartedSeq !== cue?.seq && rolledSeq !== cue?.seq;
   const rolling = !reduceMotion && diceCue && !waitingForRoll && rolledSeq !== cue?.seq;
   useLayoutEffect(() => {
@@ -36,18 +39,20 @@ export function useGamePresentation(game: PlayerView, online: boolean) {
   useLayoutEffect(() => { localStorage.setItem('forge-auto-roll', String(autoRoll)); }, [autoRoll]);
   useLayoutEffect(() => {
     const previous = cursor.current;
-    // A welcome message may precede the first fresh room snapshot.
+    const active = online && !hidden;
+    // 只有真正的断线才需要等待重连快照；切走标签页只是暂停演出，
+    // 若也置位，切回后的第一次新事件会被当作「断线期间已解决」直接跳过弹窗（FB-002）。
     if (!online) awaitingSnapshot.current = true;
-    const reconnectSnapshot = online && awaitingSnapshot.current && previous.events !== game.events;
+    const reconnectSnapshot = active && awaitingSnapshot.current && previous.events !== game.events;
     if (reconnectSnapshot) awaitingSnapshot.current = false;
     const reset = reconnectSnapshot || previous.id !== game.id || previous.map !== game.mapId || latest < previous.seq
-      || game.revision < previous.revision || !online || previous.online !== online;
+      || game.revision < previous.revision || !active || previous.active !== active;
     setObservedSeq(latest);
-    cursor.current = { id: game.id, map: game.mapId, seq: latest, online, revision: game.revision, events: game.events };
+    cursor.current = { id: game.id, map: game.mapId, seq: latest, online, hidden, active, revision: game.revision, events: game.events };
     if (reset) { setQueue([]); setBattleWindow(game.battle ? { id: `${game.id}:live`, attacker: game.battle.attacker, defender: game.battle.defender } : undefined); setMoveProgress(undefined); setRolledSeq(undefined); setRollStartedSeq(undefined); setExitingSeq(undefined); return; }
     const fresh = game.events.filter(event => event.seq > previous.seq);
     if (fresh.length) setQueue(current => enqueuePresentation(current, fresh));
-  }, [game.id, game.mapId, game.revision, game.events, game.you, latest, online]);
+  }, [game.id, game.mapId, game.revision, game.events, game.you, latest, online, hidden]);
   useLayoutEffect(() => {
     const data = cue?.presentation;
     const pair = presentationBattleSides(game, cue);

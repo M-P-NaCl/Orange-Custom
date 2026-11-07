@@ -16,6 +16,29 @@ export function Board({ selectablePanels = [], cue, positions, map, game, small,
   const positionOf = (player: { id: string; position: string }) => positions?.[player.id] ?? player.position;
   const movement = cue?.presentation?.type === 'move' ? cue.presentation : undefined;
   const active = game?.players[game.turn];
+  // FB-016：本回合轨迹常驻棋盘——正在演出时按当前移动画，被「是否停留」这类选择打断时
+  // 走过的路不消失；遇到路径选择（分叉口）再把每条可行路线也画出来。
+  const walkedPath = (() => {
+    if (!active || !game) return null;
+    const events = game.events;
+    let start = -1;
+    for (let i = events.length - 1; i >= 0; i--) { const presentation = events[i].presentation; if (presentation?.type === 'turn' && presentation.actor === active.id) { start = i; break; } }
+    const path: string[] = [];
+    for (const event of events.slice(start + 1)) {
+      const presentation = event.presentation;
+      if (presentation?.type === 'move' && presentation.actor === active.id && presentation.method === 'walk') for (const id of presentation.path) if (id !== path.at(-1)) path.push(id);
+    }
+    return path.length > 1 ? path : null;
+  })();
+  const liveWalk = movement?.method === 'walk' && movement.actor === active?.id ? movement.path : null;
+  // 只在移动被「是否停留 / 路线选择 / 虫洞节点」这类中断性选择挡住时常驻；
+  // 回合走完回到掷骰等待（standby）时轨迹照旧收起，不误伤既有时序。
+  const interrupted = game?.pending && active && game.pending.actor === active.id && ['path', 'home', 'warpNode'].includes(game.pending.kind);
+  const trailPath = liveWalk ?? (interrupted ? walkedPath : null);
+  const trailPanels = trailPath ? trailPath.map(id => map.panels.find(panel => panel.id === id)).filter((panel): panel is Panel => !!panel) : [];
+  const trailStart = map.panels.find(panel => panel.id === (trailPanels.at(-1)?.id ?? (active && positionOf(active))));
+  const forkPanels = game?.pending && active && game.pending.actor === active.id && game.pending.kind === 'path'
+    ? game.pending.options.map(option => map.panels.find(panel => panel.id === option.value)).filter((panel): panel is Panel => !!panel) : [];
   const turn = active ? `${map.id}:${game?.chapter}:${active.id}` : undefined;
   // FB-006：落脚点（含演出分步位置）变化即驱动镜头全程跟随回合玩家。
   const camera = useBoardCamera(maxX, maxY, turn,
@@ -77,7 +100,8 @@ export function Board({ selectablePanels = [], cue, positions, map, game, small,
         {(showIds || selected === p.id) && <text textAnchor="middle" y="32" fontSize="12" fill="#6a7466">{p.id}</text>}
       </g>;
     })}
-    {movement?.method === 'walk' && <polyline className="movement-trail" points={movement.path.map(id => map.panels.find(panel => panel.id === id)).filter((panel): panel is Panel => !!panel).map(panel => `${panel.x},${panel.y}`).join(' ')} />}
+    {trailPanels.length > 1 && <polyline className={`movement-trail ${liveWalk ? '' : 'movement-trail-held'}`} points={trailPanels.map(panel => `${panel.x},${panel.y}`).join(' ')} />}
+    {trailStart && forkPanels.map(panel => <polyline key={`fork-${panel.id}`} className="movement-trail movement-trail-fork" points={`${trailStart.x},${trailStart.y} ${panel.x},${panel.y}`} />)}
     {game?.players.map(player => {
       const position = positionOf(player);
       const panel = map.panels.find(p => p.id === position);

@@ -419,6 +419,9 @@ export class RoomManager {
         }
       } else if (room.pendingTimer) delete room.pendingTimer;
       const pendingPresentation = room.seats.some(seat => {
+        // 思考超时接管的席位：他们浏览器里的演出确认（可能停在手掷骰弹窗上）不参与门控，
+        // 否则 CPU 代打会被被接管席位自己的弹窗卡死（FB-009）。
+        if (room.takeover?.playerId === seat.id) return false;
         const connection = this.connections.get(seat.id);
         const ack = connection?.presented;
         return connection?.presenting && seat.connected && (!ack || ack.gameId !== game.id || ack.revision !== game.revision || ack.seq !== (game.events.at(-1)?.seq ?? 0));

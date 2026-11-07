@@ -232,3 +232,21 @@ html[data-theme="dark"] .graph-legend{color:#a2ab98}
 html[data-theme="dark"] .subtle{color:#939d89}
 html[data-theme="dark"] .empty-hand,html[data-theme="dark"] .muted{color:#8d9784}
 html[data-theme="dark"] .good{color:#a7c69a}
+
+/* FB-010 补漏：minimal.css 在非对局页重定义控件与灰字（选择器权重更高），
+   这里以同等结构覆盖，否则联机表单、工坊编辑页与节点图里的输入框仍是白底、
+   标签与说明文字仍是浅灰蓝 #626a75，在深色背景上几乎看不清。 */
+html[data-theme="dark"] .app-shell:not(:has(.game-page)) :is(input, select, textarea):not([type=checkbox]){color:#d9e0d3;background:#232a24;border-color:#404a40}
+html[data-theme="dark"] .app-shell:not(:has(.game-page)) :is(label,.subtle,.small-label,.small-label>span,.text-button,.connect-form p,.help-grid p,.lead){color:#9ba596}
+html[data-theme="dark"] .app-shell:not(:has(.game-page)) label{color:#a9b3a1}
+html[data-theme="dark"] .app-shell:not(:has(.game-page)) .workshop-page .work-card:hover{background:#2a332c}
+html[data-theme="dark"] ::placeholder{color:#78836f;opacity:1}
+
+/* 节点图小地图与控件条：React Flow 的默认底色是白色。 */
+html[data-theme="dark"] .react-flow{--xy-minimap-background-color-default:#20261f;--xy-minimap-mask-background-color-default:rgba(8 12 9 / 62%);--xy-minimap-mask-stroke-color-default:#76977a;--xy-minimap-node-background-color-default:#3d4a3c;--xy-minimap-node-stroke-color-default:#556249}
+html[data-theme="dark"] .react-flow__minimap{background:#20261f;border:1px solid #3a443a;border-radius:8px}
+html[data-theme="dark"] .react-flow__controls{box-shadow:0 2px 8px #00000066}
+html[data-theme="dark"] .react-flow__controls-button{background:#28302a;border-bottom:1px solid #3a443a;color:#bccab4;fill:#bccab4}
+html[data-theme="dark"] .react-flow__controls-button:hover{background:#313b31}
+html[data-theme="dark"] .react-flow__edge-text{fill:#cdd6cb}
+html[data-theme="dark"] .graph-editor .xy-flow__panel,html[data-theme="dark"] .react-flow__panel{background:#28302acc;border-color:#3a443a;color:#bccab4}

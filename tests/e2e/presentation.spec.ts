@@ -790,16 +790,41 @@ test('duel cards reveal action, dice and damage together and show KO independent
 test('resource and draw popups name the field event or card effect behind them (FB-004)', async ({ page }) => {
   const { emit } = await match(page);
   emit({ type: 'resource', actor: 'u0', resource: 'stars', delta: 4, source: '场地事件「宝藏」' });
-  await expect(page.locator('.presentation-resource .cue-resource-source')).toHaveText('来源 · 场地事件「宝藏」');
+  await expect(page.locator('.presentation-resource .cue-resource-source')).toHaveText('场地事件「宝藏」');
   await page.clock.runFor(1100);
   emit({ type: 'draw', actor: 'u0', count: 2, source: '卡片「搜索」' });
   await expect(page.locator('.presentation-draw')).toBeVisible();
-  await expect(page.locator('.presentation-draw .cue-resource-source')).toHaveText('来源 · 卡片「搜索」');
+  await expect(page.locator('.presentation-draw .cue-resource-source')).toHaveText('卡片「搜索」');
+  await page.clock.runFor(1100);
+  // 弃牌弹窗同样标注来源（FB-004 复验补漏）。
+  emit({ type: 'discard', actor: 'u0', count: 2, source: '卡片「灵感枯竭」' });
+  await expect(page.locator('.presentation-discard')).toBeVisible();
+  await expect(page.locator('.presentation-discard .cue-resource-source')).toHaveText('卡片「灵感枯竭」');
   await page.clock.runFor(1100);
   // 不带来源的旧演出保持原样，不显示来源行。
   emit({ type: 'resource', actor: 'u0', resource: 'hp', delta: 1 });
   await expect(page.locator('.presentation-resource')).toBeVisible();
   await expect(page.locator('.cue-resource-source')).toHaveCount(0);
+});
+
+test('the popup of the next action still appears after switching tabs away and back (FB-002)', async ({ page }) => {
+  const { emit } = await match(page);
+  const setHidden = (value: boolean) => page.evaluate(next => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => next });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, value);
+  // 切走期间到达的事件直接落到最终状态，不补播弹窗。
+  await setHidden(true);
+  emit({ type: 'resource', actor: 'u0', resource: 'stars', delta: 3 });
+  await page.clock.runFor(900);
+  await expect(page.locator('.presentation-cue')).toHaveCount(0);
+  // 切回前台：补播切走期间发生的那一步弹窗（FB-008 观战端此前表现为「信息一直不刷新」）。
+  await setHidden(false);
+  await expect(page.locator('.presentation-resource')).toBeVisible();
+  await page.clock.runFor(1100);
+  // 补播结束后立刻恢复实时：下一次行动的弹窗照常出现（FB-002 旧 bug 会把这一个吞掉）。
+  emit({ type: 'roll', actor: 'u0', purpose: '前进', raw: 4, total: 4, dice: 1 });
+  await expect(page.locator('.presentation-roll')).toBeVisible();
 });
 
 test('the dice popup makes the modified total the headline (FB-014)', async ({ page }) => {
@@ -813,6 +838,38 @@ test('the dice popup makes the modified total the headline (FB-014)', async ({ p
     return { final: size('.cue-result-final'), raw: size('.cue-result-raw') };
   });
   expect(sizes.final).toBeGreaterThan(sizes.raw);
+});
+
+test('a CPU-driven seat rolls its dice popup by itself even with manual dice on (FB-009)', async ({ page }) => {
+  // 房主设了思考限时、CPU 已接管本回合：该席位的骰子不该再停在「点击掷骰」上，
+  // 否则被接管玩家的确认被卡住，服务端代打也被连带阻塞。
+  const { view, update, emit } = await match(page, false);
+  view.players[0].cpu = true;
+  update();
+  emit({ type: 'roll', actor: 'u0', purpose: '前进', raw: 4, total: 4, dice: 1 });
+  await expect(page.getByRole('button', { name: '点击掷骰' })).toHaveCount(0);
+  await page.clock.runFor(700);
+  await expect(page.locator('.cue-result')).toContainText('骰点 4');
+});
+
+test('the walked route stays visible through an interrupting choice and forks show every option (FB-016)', async ({ page }) => {
+  const { view, update } = await match(page);
+  const home = view.players[0].position;
+  const seq = (view.events.at(-1)?.seq ?? 0) + 1;
+  view.players[0].position = 'p3';
+  const snapshot = structuredClone(Object.fromEntries(presentationFields.map(key => [key, view[key]]))) as PresentationSnapshot;
+  view.events.push({ seq, chapter: view.chapter, kind: 'info', text: '演出测试', presentation: { type: 'move', actor: 'u0', path: [home, 'p1', 'p2', 'p3'], method: 'walk' }, snapshot });
+  // 移动走完、被「是否停留」这类中断性选择挡住：走过的轨迹应淡一档留在棋盘上，而不是消失。
+  view.pending = { id: 'home-1', actor: 'u0', kind: 'home', label: '已到达家园，是否停留？', options: [{ value: 'stay', label: '停留结束回合' }, { value: 'go', label: '继续前进' }] };
+  view.revision++;
+  update();
+  await page.clock.runFor(1800); // 走完移动演出，进入选择等待
+  await expect(page.locator('.presentation-cue')).toHaveCount(0);
+  await expect(page.locator('.movement-trail-held')).toHaveCount(1);
+  // 分叉：路径选择挂起时，从落脚点画出每条可行路线。
+  view.pending = { id: 'fork-1', actor: 'u0', kind: 'path', label: `还有 2 步，选择前进路线`, options: [{ value: 'p4', label: 'p4 · move' }, { value: 'p47', label: 'p47 · move' }] };
+  update();
+  await expect(page.locator('.movement-trail-fork')).toHaveCount(2);
 });
 
 test('the camera keeps following the current seat across every step of its move (FB-006)', async ({ page }) => {

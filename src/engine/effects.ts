@@ -179,7 +179,7 @@ function effectRunner(
                   owner.hand = owner.hand.filter(c => c.uid !== found.card.uid); recipient.hand.push(found.card);
                   hooks.push({ hook: 'onTake', context: context(s, recipient.id, recipient.id, 0, { ...cardEvent(found.card), eventActor: owner.id, eventMethod: 'transfer' }) });
                 } else {
-                  owner.hand = owner.hand.filter(c => c.uid !== found.card.uid); discardCard(s, found.card); logDiscard(s, owner.id, 1);
+                  owner.hand = owner.hand.filter(c => c.uid !== found.card.uid); discardCard(s, found.card); logDiscard(s, owner.id, 1, presentationOrigin(s, currentSource));
                   hooks.push({ hook: 'onDiscard', context: context(s, owner.id, owner.id, 0, { ...cardEvent(found.card), eventActor: ctx.self }) });
                 }
                 return null;
@@ -305,7 +305,7 @@ function effectRunner(
             hooks.push({ hook: 'onDiscard', context: context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self }) });
           }
           // 与抽牌同样只发一条暗牌演出：公布张数，不公布弃掉了哪张卡。
-          logDiscard(s, p.id, discarded);
+          logDiscard(s, p.id, discarded, presentationOrigin(s, currentSource));
           break;
         }
         case 'move': {

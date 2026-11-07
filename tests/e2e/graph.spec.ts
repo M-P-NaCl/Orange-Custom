@@ -74,6 +74,19 @@ test('inline content selectors and infinity controls persist, and deletion does 
     for (let attempt = 1; attempt <= 3; attempt++) {
       if (await node.count() === 0) return;
       await fitView.click({ timeout: 3_000 }).catch(() => undefined);
+      // 探针实测的失败形态：React Flow 偶发漏掉节点尺寸测量，节点被留在 visibility:hidden——
+      // 看不见、点击全部落到画布背景，选中态永远建立不起来。这里把节点盒撑动 1px 再收回，
+      // 唤醒它的 ResizeObserver 让 React Flow 重新测量（等价于用户拖动窗口大小的恢复路径）。
+      if (!await node.isVisible().catch(() => false)) {
+        await page.evaluate((nodeId: string) => {
+          const element = document.querySelector(`.react-flow__node[data-id="${nodeId}"]`) as HTMLElement | null;
+          if (!element) return;
+          const height = Math.max(1, element.getBoundingClientRect().height);
+          element.style.height = `${height + 1}px`;
+          requestAnimationFrame(() => { element.style.height = ''; });
+        }, (await node.getAttribute('data-id')) ?? '');
+        await expect(node).toBeVisible({ timeout: 3_000 }).catch(() => undefined);
+      }
       try {
         await node.locator('header').click({ timeout: 5_000 });
         await expect(node).toHaveClass(/selected/, { timeout: 3_000 });
@@ -87,16 +100,41 @@ test('inline content selectors and infinity controls persist, and deletion does 
         await removeButton.click({ timeout: 1_500 }).catch(() => undefined);
       if (await node.waitFor({ state: 'detached', timeout: 2_000 }).then(() => true).catch(() => false)) return;
     }
-    const probe = await page.evaluate(() => {
+    const probe = await page.evaluate((nodeId: string) => {
       const viewport = document.querySelector('.react-flow__viewport');
       const nodes = [...document.querySelectorAll('.react-flow__node')] as HTMLElement[];
+      const chain = (element: Element | null) => {
+        const out: string[] = [];
+        let current = element;
+        while (current && out.length < 4) {
+          const el = current as HTMLElement;
+          out.push(`${el.tagName}.${String(el.className && typeof el.className === 'string' ? el.className : '').split(/\s+/).filter(Boolean).slice(0, 3).join('.')}`);
+          current = current.parentElement;
+        }
+        return out;
+      };
+      const target = nodes.find(element => element.dataset.id === nodeId);
+      const rect = target?.getBoundingClientRect();
+      const cover = rect ? chain(document.elementFromPoint(rect.x + rect.width / 2, rect.y + 14)) : null;
+      const canvas = document.querySelector('.graph-canvas')?.getBoundingClientRect();
+      const canvasCover = canvas ? chain(document.elementFromPoint(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2)) : null;
+      const layer = document.querySelector('.react-flow__nodes');
+      const layerStyle = layer ? {
+        opacity: getComputedStyle(layer).opacity,
+        visibility: getComputedStyle(layer).visibility,
+        pointerEvents: getComputedStyle(layer).pointerEvents,
+      } : null;
       return {
         viewportTransform: viewport ? getComputedStyle(viewport).transform : 'none',
-        nodes: nodes.map(element => { const rect = element.getBoundingClientRect(); return { id: element.dataset.id, selected: element.classList.contains('selected'), x: Math.round(rect.x), y: Math.round(rect.y) }; }),
+        layerStyle,
+        targetHidden: target ? { opacity: getComputedStyle(target).opacity, visibility: getComputedStyle(target).visibility, inline: target.getAttribute('style')?.slice(0, 120) ?? null } : null,
+        nodes: nodes.map(element => { const box = element.getBoundingClientRect(); return { id: element.dataset.id, selected: element.classList.contains('selected'), x: Math.round(box.x), y: Math.round(box.y), opacity: getComputedStyle(element).opacity }; }),
+        targetCover: cover,
+        canvasCover,
         focus: document.activeElement?.tagName ?? null,
         toast: document.querySelector('.toast')?.textContent?.slice(0, 30) ?? null,
       };
-    });
+    }, (await node.getAttribute('data-id')) ?? '');
     throw new Error(`键盘 ${key} 与检查器按钮都未能删除节点 ${JSON.stringify(probe)}`);
   };
   await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);

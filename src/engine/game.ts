@@ -370,7 +370,7 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
       const card = p.hand.find(c => c.uid === value)!;
       p.hand = p.hand.filter(c => c.uid !== value);
       discardCard(s, card);
-      logDiscard(s, p.id, 1);
+      logDiscard(s, p.id, 1, '回合结束弃牌');
       prepend(s, eventTask('onDiscard', context(s, p.id, p.id, 0, cardEvent(card))));
     } break;
     case 'battleCard': if (s.battle) s.battle.choices[actor] = value === 'skip' ? null : value; break;

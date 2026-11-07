@@ -92,6 +92,11 @@ describe('host rooms, content sync and durable seats',()=>{
     expect(hostView.spectators?.map(spectator => spectator.name)).toEqual(['观众']);
     // 对局开始后新来者拿不到席位，但仍能进观战。
     expect(() => m.handle(client(m, '路人').c, { type: 'join', roomId: id })).toThrow('对局已经开始');
+    // FB-005：房主掉线时，观战端的快照里该席位玩家必须带 disconnected 标记。
+    m.disconnect(host.c);
+    const offlineView = watcher.messages.filter(msg => msg.type === 'room').at(-1)!.room;
+    expect(offlineView.game!.players.find(player => player.id === host.c.session!.id)!.disconnected).toBe(true);
+    expect(offlineView.seats.find(seat => seat.id === host.c.session!.id)!.connected).toBe(false);
     // 退出观战只摘名单，不碰席位与对局。
     m.handle(watcher.c, { type: 'leave' });
     expect(room.spectators ?? []).toHaveLength(0);
@@ -125,6 +130,8 @@ describe('host rooms, content sync and durable seats',()=>{
       expect(room.takeover?.playerId).toBe(me.id);
       expect(me.cpu).toBe(true);
       expect(room.game!.events.some(event => event.text.includes('超过思考时间'))).toBe(true);
+      // 被接管席位的浏览器可能停在自己的手动掷骰弹窗上，确认落后于当前局面也不阻塞 CPU 代打（FB-009）。
+      m.handle(host.c, { type: 'presented', gameId: room.game!.id, revision: -1, seq: 0, watching: true });
       m.tick(); // CPU 代打一次操作
       expect(room.game!.revision).toBeGreaterThan(revisionBefore);
       // 回合指针移到别人后交还控制权，席位恢复正常（applyCommand 会整体克隆，必须重新查引用）。

@@ -167,6 +167,16 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, Props>(function GraphEdit
   const hidden = new Set(graph?.nodes.filter(n => n.group && graph.nodes.find(g => g.id === n.group)?.collapsed && !expandedGroups.has(n.group)).map(n => n.id));
   const baseNodes = useMemo(() => (graph?.nodes ?? []).filter(n => !hidden.has(n.id)).map(node => ({ id: node.id, type: 'effect', position: node.position, selected: selection.includes(node.id), data: { catalog, node, graph: graph!, document, readonly: readOnly, onValue: setValue, onConfig: setConfig, highlight: node.id === highlight, invalid: compiled.diagnostics.some(d => d.nodeId === node.id && d.severity === 'error') } })), [graph, document, catalog, readOnly, setValue, setConfig, selection, highlight, compiled, expandedGroups]);
   const visibleNodes = baseNodes.map(node => dragPositions[node.id] ? { ...node, position: dragPositions[node.id], dragging: true } : node);
+  // FB-001：React Flow 12 偶发漏掉节点尺寸/端口测量，节点会被留在 visibility:hidden 的未初始化态——
+  // 看不见也点不中，保存或切换图之后更容易撞上。挂载与内容变化后补一轮 updateNodeInternals 自愈
+  // （等价于用户拖动窗口触发的重新测量），只刷新测量，不改画布数据。
+  const reflowInternals = useUpdateNodeInternals();
+  useEffect(() => {
+    const ids = (graph?.nodes ?? []).filter(node => !node.group || !graph.nodes.find(group => group.id === node.group)?.collapsed || expandedGroups.has(node.group)).map(node => node.id);
+    if (!ids.length) return;
+    const timer = setTimeout(() => { for (const id of ids) reflowInternals(id); }, 250);
+    return () => clearTimeout(timer);
+  }, [graph, activeId, expandedGroups, reflowInternals]);
   const visibleEdges = (graph?.edges ?? []).filter(e => !hidden.has(e.source) && !hidden.has(e.target)).map(e => ({ id: e.id, source: e.source, sourceHandle: e.sourcePort, selected: selectedEdges.includes(e.id), target: e.target, targetHandle: e.targetPort, className: `graph-wire ${e.kind}`, style: { stroke: e.kind === 'exec' ? '#aa713d' : '#4a8986', strokeWidth: e.kind === 'exec' ? 3 : 1.7, opacity: !selection.length || selection.includes(e.source) || selection.includes(e.target) ? 1 : .25 } }));
   const selected = selection.map(id => graph?.nodes.find(n => n.id === id)).find(Boolean);
   const catalogNodes = useMemo(() => [
