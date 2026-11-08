@@ -298,3 +298,10 @@ html[data-theme="dark"] .tag-editor-chip button{color:#9a9a9a}
 html[data-theme="dark"] .tag-editor-chip button:hover{background:#3a3a3a;color:#e2e2e2}
 html[data-theme="dark"] .tag-editor-add{border-color:#454545;color:#a8b9aa}
 html[data-theme="dark"] .tag-editor-add:hover:not(:disabled){background:#2f2f2f}
+
+/* FB-039 的黑夜配色：提示环保留橙色语义，边框改用较亮的橙以免在纯灰画布上看不见。 */
+html[data-theme="dark"] .graph-canvas .react-flow__handle.port-linked{border-color:#df8b58;box-shadow:0 0 0 3px rgba(223,139,88,.18)}
+
+/* FB-039 的黑夜配色：输入端点的圆环改用较亮的橙，白心在纯灰画布上也能看清。 */
+html[data-theme="dark"] .graph-canvas .react-flow__edgeupdater-target{fill:#242424;stroke:#df8b58}
+html[data-theme="dark"] .graph-canvas .react-flow__edgeupdater-target:hover{fill:#df8b58}

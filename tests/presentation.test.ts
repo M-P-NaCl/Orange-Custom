@@ -212,7 +212,10 @@ describe('public presentation facts', () => {
     expect(s.events.at(-1)!.presentation).toMatchObject({ type: 'resource', resource: 'hp', delta: 1, source: '格子「治疗」' });
     damageHp(s, p.id, 1, p.id, [], false, '场地事件「炸弹」');
     expect(s.events.at(-1)!.presentation).toMatchObject({ type: 'resource', resource: 'hp', delta: -1, source: '场地事件「炸弹」' });
-    expect(s.events.at(-1)!.text).toContain('（场地事件「炸弹」）');
+    // FB-033 复验返工：伤害的来源只在 presentation.source 里给一份，日志下面那条来源胶囊用它，
+    // 正文里不再重复一遍，否则同一条日志会出现两处来源。
+    expect(s.events.at(-1)!.text).toBe('测试玩家 受到 1 点伤害');
+    expect(s.events.at(-1)!.text).not.toContain('场地事件');
     drawCards(s, p.id, 1, 'draw', [], p.id, '场地事件「慈善」');
     expect(s.events.at(-1)!.presentation).toMatchObject({ type: 'draw', count: 1, source: '场地事件「慈善」' });
     // 卡片 / 储备等作品来源由 presentationOrigin 统一命名；事件钩子与未知 ID 不产出标签。

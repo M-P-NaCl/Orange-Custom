@@ -846,6 +846,71 @@ test('the night mode switch restyles the shell and survives reloads (FB-010)', a
   await page.getByRole('button', { name: '浅色模式', exact: true }).click();
   await expect(html).toHaveAttribute('data-theme', 'light');
 });
+test('a connected node input can be dragged to reroute or delete its wire (FB-039)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  const canvas = page.locator('.graph-canvas');
+  const center = async (target: { boundingBox: () => Promise<{ x: number; y: number; width: number; height: number } | null> }) => {
+    const rect = await target.boundingBox();
+    if (!rect) throw new Error('端点没有位置');
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  };
+  // React Flow 的重连是从「连线自己那一头」起拖：那颗端点在 FB-039 里被画成可见的圆环，
+  // 位置就在它连接的输入端口外侧，所以按「离哪个端口最近」找出该拖哪一颗。
+  const anchorNear = async (handle: { boundingBox: () => Promise<{ x: number; y: number; width: number; height: number } | null> }) => {
+    const port = await center(handle);
+    const anchors = canvas.locator('.react-flow__edgeupdater-target');
+    let best: { x: number; y: number } | undefined;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (let i = 0, count = await anchors.count(); i < count; i++) {
+      const point = await center(anchors.nth(i));
+      const distance = Math.hypot(point.x - port.x, point.y - port.y);
+      if (distance < bestDistance) { bestDistance = distance; best = point; }
+    }
+    if (!best || bestDistance > 40) throw new Error(`离输入端口 ${Math.round(bestDistance)}px 内没有可拖的连线端点`);
+    return best;
+  };
+  const heal = canvas.locator('.react-flow__node').filter({ hasText: '治疗' }).first();
+  const execIn = heal.locator('.react-flow__handle[data-handleid="in"]');
+  // 新建卡片的默认图是「入口 → 治疗」：两条连线都在，执行入口是可拖的已连接状态。
+  await expect(canvas.locator('.react-flow__edge')).toHaveCount(2);
+  await expect(execIn).toHaveClass(/port-linked/);
+  // 1) 拖到画布空白处松手 → 这条执行连线被删掉
+  const pane = await canvas.boundingBox();
+  const start = await anchorNear(execIn);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(pane!.x + 30, pane!.y + 30, { steps: 14 });
+  await page.mouse.up();
+  await expect(canvas.locator('.react-flow__edge')).toHaveCount(1);
+  await expect(execIn).not.toHaveClass(/port-linked/);
+  // 2) 撤销把删掉的连线找回来
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  await expect(canvas.locator('.react-flow__edge')).toHaveCount(2);
+  await expect(execIn).toHaveClass(/port-linked/);
+  // 3) 同一次拖动里改接：把「治疗」的执行入口挪到「造成伤害」的执行入口
+  await page.getByLabel('搜索节点和属性').fill('造成伤害');
+  await page.locator('.node-library').getByRole('button', { name: '造成伤害', exact: true }).first().click();
+  const damage = canvas.locator('.react-flow__node').filter({ hasText: '造成伤害' }).first();
+  await expect(damage).toBeVisible();
+  // 新节点落在画布正中，可能压住旧节点，先自动布局把图整理开再拖端点。
+  await page.getByRole('button', { name: /自动布局|布局中/ }).click();
+  await expect(page.getByRole('button', { name: '自动布局' })).toHaveText('自动布局');
+  const from = await anchorNear(execIn);
+  const to = await center(damage.locator('.react-flow__handle[data-handleid="in"]'));
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 8 });
+  await page.mouse.move(to.x, to.y, { steps: 8 });
+  await page.mouse.up();
+  await expect(damage.locator('.react-flow__handle[data-handleid="in"]')).toHaveClass(/port-linked/);
+  await expect(execIn).not.toHaveClass(/port-linked/);
+  // 改接不是丢线：总数仍是两条（执行线换了落点，数据线没动）
+  await expect(canvas.locator('.react-flow__edge')).toHaveCount(2);
+});
+
 test('the home page showcases one local work at random and opens it from there (FB-037)', async ({ page }) => {
   await page.goto('/');
   await page.waitForLoadState('networkidle');   // 作品库是读进来的，读名字要等它稳定，否则随即会被换掉的随机作品干扰

@@ -12,3 +12,12 @@
 
 /* FB-021 骰子常驻修正的场合 / 点数勾选框（节点内与属性面板共用） */
 .dice-checks{border:none;margin:6px 0;padding:0 0 6px;display:grid;gap:6px;font-size:12px;color:#3d4d3a}.graph-editor .dice-checks label{display:inline-flex;grid-template-columns:none;gap:3px;align-items:center;margin:0;padding:2px 7px;border:1px solid #c8d6c2;border-radius:999px;background:#f2f6ee;cursor:pointer}.dice-checks label input{margin:0;accent-color:#4d7f43}.dice-check-group{display:flex;flex-wrap:wrap;gap:4px;align-items:center}.dice-check-group>span{color:#61745e;font-size:11px;margin-right:2px}.dice-checks.compact{padding:2px 10px 6px;font-size:10px}.dice-checks.compact .dice-check-group>span{font-size:10px}.dice-checks.compact label{padding:1px 5px}
+/* FB-039：已连接的输入端点要看着能拖——外圈提示环 + 抓取手型；拖开后可改接或落在空白处删除这条连线。 */
+.graph-canvas .react-flow__handle.port-linked{border-color:#df6f3a;box-shadow:0 0 0 3px rgba(223,111,58,.2);pointer-events:none}
+.graph-canvas .react-flow__handle.port-linked:active{cursor:grabbing}
+
+/* FB-039：连线在输入端那一头的可拖端点要看得见。拖动它=改接到别的输入端，
+   落在完全没有端口的地方松手=删除这条连线（见 GraphEditor 的 onReconnectEnd）。 */
+.graph-canvas .react-flow__edgeupdater-target{fill:#fff;stroke:#df6f3a;stroke-width:2;cursor:grab;opacity:.92}
+.graph-canvas .react-flow__edgeupdater-target:hover{fill:#df6f3a}
+.graph-canvas .react-flow__edgeupdater-target:active{cursor:grabbing}

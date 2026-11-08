@@ -203,7 +203,10 @@ function adjustHp(s: GameState, id: string, amount: number, source: string, hook
   const after = asNumber(p.hp);
   if (damage && after < before) {
     const loss = storeNumber(before - after);
-    log(s, `${unitName(s, id)} 受到 ${displayValue(loss)} 点伤害${origin ? `（${origin}）` : ''}`, 'hp', { player: id, presentation: { type: 'resource', actor: id, resource: 'hp', delta: after - before, ...(origin && { source: origin }) } });
+    // FB-033 复验返工：以前来源在正文里还要再写一遍（「受到 N 点伤害（卡片「X」）」），
+    // 现在统一交给日志下面的来源胶囊，正文只留事件本身，同一条日志不再出现两次来源。
+    // presentation.source 照旧下发（弹窗与胶囊都读它），旧存档与旧回放读不到胶囊也只是没有那一行。
+    log(s, `${unitName(s, id)} 受到 ${displayValue(loss)} 点伤害`, 'hp', { player: id, presentation: { type: 'resource', actor: id, resource: 'hp', delta: after - before, ...(origin && { source: origin }) } });
     hooks.push({ hook: 'onDamage', context: context(s, id, source, loss, { eventActor: source, eventTarget: id, eventHp: p.hp }) });
   } else if (!damage && after !== before) {
     const difference = displayValue(storeNumber(Math.abs(after - before)));
