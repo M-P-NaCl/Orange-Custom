@@ -495,16 +495,20 @@ function effectRunner(
           if (!choices.length) throw new Error('没有可选择的目标');
           if (answerIndex >= 64) throw new Error('单个效果的选择次数超过 64');
           const answer = answers[answerIndex++];
-          // FB-025：全部选项都是选择者手牌实例时标注为卡片选择，界面改用手牌卡面拾取（长按可查明细），标签换成卡名。
-          const owner = s.players.find(candidate => candidate.id === ctx.self);
-          // 选项既可能是手牌实例 ID 文本，也可能是「卡片」对象引用（例如来自「查看卡组顶 / 按属性筛选对象」的列表）。
-          const cardOf = (value: Exclude<Value, Value[]>) => {
+          // FB-025：全部选项都能解析成卡片时标注为卡片选择——界面改用卡片专用弹窗（显示卡面、长按查明细）。
+          // 卡片可以在任何区域（手牌 / 牌堆顶 / 弃牌堆 / 陷阱 / 横幅），也可以是卡片定义本身，
+          // 所以不能要求「必须从选择者手牌里挑」（真人复验第三轮打回的原因）。
+          const cardDefinitionOf = (value: Exclude<Value, Value[]>): string | undefined => {
             const id = typeof value === 'string' ? value : isReference(value) ? value.id : '';
-            return id ? owner?.hand.find(card => card.uid === id) : undefined;
+            if (!id) return undefined;
+            const found = find(s, id);
+            if (found) return found.card.definitionId;
+            return isReference(value) && value.$ref === 'cardDefinition' && s.catalog.cards[id] ? id : undefined;
           };
-          const allCards = choices.length > 0 && choices.every(choice => cardOf(choice.value) !== undefined);
-          if (answer === undefined) throw new NeedChoice(ctx.self, choices.map(choice => allCards
-            ? { ...choice.option, label: s.catalog.cards[cardOf(choice.value)!.definitionId]?.name ?? choice.option.label, card: true }
+          const picked = choices.map(choice => cardDefinitionOf(choice.value));
+          const allCards = choices.length > 0 && picked.every(id => id !== undefined);
+          if (answer === undefined) throw new NeedChoice(ctx.self, choices.map((choice, index) => allCards
+            ? { ...choice.option, label: s.catalog.cards[picked[index]!]?.name ?? choice.option.label, card: true, cardId: picked[index] }
             : choice.option), node.label);
           const chosen = choices.find(choice => choice.option.value === answer)
             ?? (answer.length > COMMAND_VALUE_LIMIT ? choices.find(choice => displayValue(choice.value) === answer) : undefined);

@@ -157,6 +157,48 @@ test('a card-scope record still resolves while the card is being played in the s
   await expect(log).not.toContainText('卡片实例已失效');
   await expect(log).not.toContainText('已禁用');
 });
+test('the sandbox offers a dedicated card popup when 玩家选择 picks cards (FB-025)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  // 「获取属性 → 手牌」的输出直接接进「玩家选择」：这是真人复验时最顺手的接法，
+  // 选项因此是卡片对象引用（而不是实例 ID 文本），必须走卡片专用弹窗。
+  const properties = { id: 'fb25-props', type: 'properties', position: { x: 380, y: 300 }, config: {}, values: {} };
+  const chooser = { id: 'fb25-chooser', type: 'choose', position: { x: 720, y: 80 }, config: { label: '挑一张手牌' }, values: {} };
+  const graph = {
+    id: 'fb25-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay',
+    nodes: [{ id: 'fb25-entry', type: 'entry', position: { x: 60, y: 80 }, config: {}, values: {} }, properties, chooser],
+    edges: [
+      { id: 'fb25-e1', source: 'fb25-entry', sourcePort: 'next', target: chooser.id, targetPort: 'in', kind: 'exec' },
+      { id: 'fb25-e2', source: 'fb25-entry', sourcePort: 'self', target: properties.id, targetPort: 'object', kind: 'data' },
+      { id: 'fb25-e3', source: properties.id, sourcePort: 'hand', target: chooser.id, targetPort: 'options', kind: 'data' },
+    ],
+    inputs: [], outputs: [],
+  };
+  const card = { kind: 'card', id: 'fb25-card', name: '手牌挑选测试', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
+    effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await page.locator('.hand-card', { hasText: card.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  // 引擎把这一组选项标注成卡片选择 → 弹出卡片专用弹窗（不是通用按钮，也不要求从手牌栏挑）。
+  const picker = page.locator('.card-choice');
+  await expect(picker).toBeVisible();
+  await expect(picker.locator('.hand-card')).not.toHaveCount(0);
+  await expect(picker.getByRole('button', { name: '确认选择' })).toBeDisabled();
+  await picker.locator('.hand-card').first().click();
+  await expect(picker.getByRole('button', { name: '确认选择' })).toBeEnabled();
+  await picker.getByRole('button', { name: '确认选择' }).click();
+  await expect(page.locator('.card-choice')).toHaveCount(0);
+  const log = page.getByLabel('对局日志，最新记录在前');
+  await expect(log).toContainText('使用了');
+  await expect(log).not.toContainText('已禁用');
+});
 test('the sandbox error log entry jumps back to the failing node in the editor (FB-026)', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
   // 「玩家选择」的选项列表为空 → 使用这张卡时引擎报「没有可选择的目标」，错误落在玩家选择节点上。

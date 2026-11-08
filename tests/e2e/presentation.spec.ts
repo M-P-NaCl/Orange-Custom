@@ -605,24 +605,39 @@ test('hand modes retain inspection and confirmation, reopen on a new choice and 
   await expect(confirm).toHaveCount(0);
   await card.click();
   await expect.poll(() => commands.at(-1)?.choiceId).toBe('ui-discard');
-  // FB-025：「玩家选择」全部选项都是手牌卡片时改走卡片专用拾取——不再列通用按钮，
-  // 手牌高亮可选卡、点卡面选中、按「确认选择」提交。
+  // FB-025（真人复验第三轮）：「玩家选择」的选项全是卡片时改用卡片专用弹窗——待选卡片不在手牌栏里
+  // 也有卡面可点（这里第二张是牌堆顶那张卡的定义），长按卡面照常看明细，按「确认选择」提交。
   view.pending = { id: 'ui-effect-cards', actor: 'u0', kind: 'effect', label: '挑一张牌', options: [
-    { value: 'ui-card', label: '拾取卡片', card: true },
+    { value: 'ui-card', label: '在手卡片', card: true, cardId: 'seed-pocket' },
+    { value: 'ui-deck', label: '牌堆顶卡片', card: true, cardId: 'seed-rest' },
   ] }; update();
-  await expect(page.locator('.action-options button')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: '确认选择' })).toBeDisabled();
-  await expect(page.locator('.hand-hint')).toHaveText('从手牌中选择一张卡片，再按「确认选择」');
-  await expect(page.locator('.hand-card.usable')).toHaveCount(1);
-  await card.click();
-  await expect(page.locator('.hand-card[aria-pressed="true"]')).toHaveCount(1);
-  await page.getByRole('button', { name: '确认选择' }).click();
+  const picker = page.locator('.card-choice');
+  await expect(picker).toBeVisible();
+  await expect(picker.locator('.hand-card')).toHaveCount(2);
+  const confirmPick = picker.getByRole('button', { name: '确认选择' });
+  await expect(confirmPick).toBeDisabled();
+  await picker.locator('.hand-card').nth(1).click({ button: 'right' });
+  await expect(page.locator('.content-details')).toBeVisible();
+  await page.locator('.content-details').getByRole('button', { name: '关闭明细' }).click();
+  await page.clock.runFor(400);
+  await expect(page.locator('.content-details')).toHaveCount(0);
+  await picker.locator('.hand-card').nth(1).click();
+  await expect(picker.locator('.hand-card[aria-pressed="true"]')).toHaveCount(1);
+  await confirmPick.click();
   await expect.poll(() => commands.at(-1)?.choiceId).toBe('ui-effect-cards');
-  await expect.poll(() => commands.at(-1)?.value).toBe('ui-card');
+  await expect.poll(() => commands.at(-1)?.value).toBe('ui-deck');
+  // 「稍后再选」收起弹窗后，操作坞留下「选择卡片」入口，可以再打开。
+  view.pending = { id: 'ui-effect-later', actor: 'u0', kind: 'effect', label: '挑一种卡', options: [{ value: 'ui-one', label: '甲', card: true, cardId: 'seed-rest' }] }; update();
+  await expect(picker).toBeVisible();
+  await page.getByRole('button', { name: '稍后再选' }).click();
+  await expect(page.locator('.card-choice')).toHaveCount(0);
+  await page.getByRole('button', { name: '选择卡片' }).click();
+  await expect(page.locator('.card-choice')).toBeVisible();
   // 选项不是卡片时维持原通用按钮弹窗。
   view.pending = { id: 'ui-effect-text', actor: 'u0', kind: 'effect', label: '选一个', options: [{ value: 'a', label: '甲' }, { value: 'b', label: '乙' }] }; update();
+  await expect(page.locator('.card-choice')).toHaveCount(0);
   await expect(page.locator('.action-options button', { hasText: '甲' })).toBeVisible();
-  await expect(page.getByRole('button', { name: '确认选择' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '选择卡片' })).toHaveCount(0);
   view.players[0].hand[0].definitionId = '__hidden'; update();
   await expect(card).toContainText('未知卡片');
   await expect(card).not.toHaveAttribute('title');

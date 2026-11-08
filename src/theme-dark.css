@@ -186,6 +186,11 @@ html[data-theme="dark"] .editor-tabs>button span{background:#313c30}
 html[data-theme="dark"] .preview-card{background:#252c26;border-color:#3a443a}
 html[data-theme="dark"] .content-details{background:#232a24;border-color:#3a433b;color:#d9e0d3}
 html[data-theme="dark"] .content-details::backdrop{background:rgb(6 9 7 / 62%)}
+/* FB-025：卡片专用弹窗的黑夜配色（与明细弹窗同口径，避免深色文字压浅底）。 */
+html[data-theme="dark"] .card-choice{background:#232a24;border-color:#3a433b;color:#d9e0d3}
+html[data-theme="dark"] .card-choice::backdrop{background:rgb(6 9 7 / 62%)}
+html[data-theme="dark"] .card-choice-hint{color:#9aa79b}
+html[data-theme="dark"] .card-choice .hand-card p{color:#b7c1b2}
 html[data-theme="dark"] .generated-effect{background:#262e26;color:#bcc7b3}
 html[data-theme="dark"] .active-tool{background:#2f3a2f;color:#bcd0ae;border-color:#4b5844}
 html[data-theme="dark"] .map-editor-canvas{background:#242a24}

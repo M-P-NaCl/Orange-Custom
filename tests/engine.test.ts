@@ -398,7 +398,7 @@ describe('normal rules and deterministic games', () => {
     const waiting=executeEffect(s,act).state;const restored=JSON.parse(JSON.stringify(waiting)) as GameState;
     const next=choose(restored,'u0');expect(next.players[0].stars).toBe(10);expect(next.effect).toBeUndefined();
   });
-  it('marks choose options drawn from the chooser hand as card picks (FB-025)', () => {
+  it('marks choose options that resolve to cards as card picks (FB-025)', () => {
     const s = game(1);
     const uids = s.players[0].hand.map(c => c.uid);
     const names = s.players[0].hand.map(c => s.catalog.cards[c.definitionId]?.name);
@@ -408,14 +408,15 @@ describe('normal rules and deterministic games', () => {
     expect(waiting.pending?.kind).toBe('effect');
     const options = waiting.pending!.options;
     expect(options.every(option => option.card === true)).toBe(true);
-    // 标签换成卡片名而不是实例 ID，配合手牌卡面与长按明细构成卡片专用选择。
+    // 标签换成卡片名而不是实例 ID，并带上卡片定义 ID 供弹窗渲染卡面。
     expect(options.map(option => option.label)).toEqual(names);
-    // 选项不是手牌实例（玩家 ID）时整组不标注，仍走通用按钮。
+    expect(options.map(option => option.cardId)).toEqual(s.players[0].hand.map(c => c.definitionId));
+    // 选项不是卡片（玩家 ID）时整组不标注，仍走通用按钮。
     const s2 = game(1);
     const act2 = card(s2, [{ op: 'choose', options: { op: 'context', key: 'players' }, name: 'x', label: '选一个' }]);
     expect(executeEffect(s2, act2).state.pending!.options.every(option => option.card === undefined)).toBe(true);
-    // FB-025 复验返工：选项是「卡片」对象引用（来自「获取属性 → 手牌」「查看卡组顶」这类列表）时同样要标注，
-    // 选项值回落成实例 ID 文本，界面才会改走卡片专用拾取，而不是只显示一串实例 ID 的通用按钮。
+    // 复验返工：选项是「卡片」对象引用（来自「获取属性 → 手牌」这类列表）时同样要标注，
+    // 选项值回落成实例 ID 文本，界面才会改走卡片专用弹窗，而不是只显示一串实例 ID 的通用按钮。
     const s3 = game(1);
     const refs = s3.players[0].hand.map(c => ref('card', c.uid));
     const act3 = card(s3, [{ op: 'choose', options: { op: 'literal', value: refs }, name: '卡', label: '挑一张牌' }]);
@@ -423,6 +424,26 @@ describe('normal rules and deterministic games', () => {
     expect(waiting3.pending!.options.every(option => option.card === true)).toBe(true);
     expect(waiting3.pending!.options.map(option => option.label)).toEqual(names);
     expect(waiting3.pending!.options.map(option => option.value)).toEqual(uids);
+    // 真人复验第三轮：待选卡片不在手牌里（例如「查看卡组顶」取到的牌堆顶实例）也要走卡片弹窗，
+    // 弹窗按 cardId 渲染卡面，不再要求从手牌栏挑。
+    const s4 = game(1);
+    const top = s4.deck.slice(0, 2);
+    const act4 = card(s4, [{ op: 'choose', options: { op: 'literal', value: top.map(c => ref('card', c.uid)) }, name: '卡', label: '挑一张牌堆顶的牌' }]);
+    const waiting4 = executeEffect(s4, act4).state;
+    expect(waiting4.pending!.options.every(option => option.card === true)).toBe(true);
+    expect(waiting4.pending!.options.map(option => option.cardId)).toEqual(top.map(c => c.definitionId));
+    expect(waiting4.pending!.options.map(option => option.label)).toEqual(top.map(c => s4.catalog.cards[c.definitionId]?.name));
+    // 「寻找特定卡片」这类流程给出的是卡片定义引用，同样按卡片弹窗展示。
+    const s5 = game(1);
+    const act5 = card(s5, [{ op: 'choose', options: { op: 'literal', value: [ref('cardDefinition', 'seed-rest'), ref('cardDefinition', 'seed-pocket')] }, name: '卡', label: '挑一种卡' }]);
+    const waiting5 = executeEffect(s5, act5).state;
+    expect(waiting5.pending!.options.every(option => option.card === true)).toBe(true);
+    expect(waiting5.pending!.options.map(option => option.cardId)).toEqual(['seed-rest', 'seed-pocket']);
+    // 卡片与非卡片混在一起时整组不标注（弹窗放不下玩家项）。
+    const s6 = game(1);
+    const mixed = [ref('card', s6.players[0].hand[0].uid), ...s6.players.map(p => p.id)];
+    const act6 = card(s6, [{ op: 'choose', options: { op: 'literal', value: mixed }, name: 'x', label: '选一个' }]);
+    expect(executeEffect(s6, act6).state.pending!.options.every(option => option.card === undefined)).toBe(true);
   });
 });
 

@@ -14,6 +14,7 @@ import { Board } from './Board';
 import { MatchLog } from './MatchLog';
 import { GameActions } from './GameActions';
 import { GameHand } from './GameHand';
+import { CardChoice } from './CardChoice';
 import { CharacterCard } from './CharacterCard';
 import { ContentDetails, inspectDefinition, inspectPanel, type Inspection } from './ContentDetails';
 import { useInspectPress } from './useInspectPress';
@@ -191,9 +192,13 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
     lastDropped.current = droppedKey;
   }, [droppedKey, online, game.ended]);
   const [cardSelection, setCardSelection] = useState<{ choiceId: string; uid: string }>();
-  // FB-025：引擎把「玩家选择」全部标注为卡片时，改用卡片专用选择（复用底部手牌卡面与长按明细）。
-  const cardChoice = myChoice && (choice.kind === 'standby' || choice.kind === 'battleCard'
-    || (choice.kind === 'effect' && choice.options.length > 0 && choice.options.every(option => option.card)));
+  // FB-025（真人复验第三轮）：「玩家选择」的选项全是卡片时改用卡片专用弹窗——卡片可能在手牌、牌堆顶、
+  // 弃牌堆、陷阱甚至别人的区域里，不该要求从手牌栏挑。待机出卡与战斗卡仍是手牌拾取。
+  const cardChoiceDialog = !!myChoice && choice.kind === 'effect' && choice.options.length > 0 && choice.options.every(option => option.card);
+  // 关掉弹窗（Esc / 「稍后再选」）记在 dismissed 里；换一条选择或点坞里的「选择卡片」会重新打开。
+  const [cardChoiceDismissed, setCardChoiceDismissed] = useState<string>();
+  const cardChoiceOpen = cardChoiceDialog && connected && cardChoiceDismissed !== choice?.id;
+  const cardChoice = myChoice && (choice.kind === 'standby' || choice.kind === 'battleCard');
   const canSelectCard = !!cardChoice;
   const selectedCard = canSelectCard && cardSelection?.choiceId === choice.id
     && choice.options.some(option => option.value === cardSelection.uid)
@@ -242,12 +247,14 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
     : myChoice ? choice.label : `${game.players.find(p => p.id === choice?.actor)?.name ?? 'CPU'} 正在选择…`;
   const turnHint = game.ended ? '对局结束' : spectator ? '观战模式 · 只读跟随' : !online ? '正在重连' : battleDecided ? '战斗结算中…' : !playback.ready ? '等待中…'
     : myChoice ? '轮到你操作' : '等待其他玩家';
-  const actionOptions = myChoice ? choice.options.filter(option =>
-    !me.hand.some(card => card.uid === option.value) || (!option.card && !['standby', 'battleCard', 'discard'].includes(choice.kind))) : [];
+  // 卡片专用选择（弹窗）时不在操作坞重复列选项；坞里只留「选择卡片」重新打开的入口。
+  const actionOptions = myChoice && !cardChoiceDialog ? choice.options.filter(option =>
+    !me.hand.some(card => card.uid === option.value) || !['standby', 'battleCard', 'discard'].includes(choice.kind)) : [];
   const actions = <GameActions label={actionLabel} own={myChoice && !game.ended}
     options={actionOptions} enabled={connected} selectedCard={selectedCard}
-    confirmLabel={choice?.kind === 'effect' ? '确认选择' : undefined}
-    confirmCard={canSelectCard ? confirmCard : undefined} sendChoice={sendChoice} />;
+    confirmCard={canSelectCard ? confirmCard : undefined}
+    openCardPicker={cardChoiceDialog && !cardChoiceOpen ? () => setCardChoiceDismissed(undefined) : undefined}
+    sendChoice={sendChoice} />;
   const selectablePanels = myChoice && connected && (choice.kind === 'path' || choice.kind === 'warpNode')
     ? choice.options.map(option => option.value) : [];
   return <div aria-busy={!playback.ready} className={`game-page ${presentation.reduceMotion ? 'motion-reduced' : 'full-motion'}`}><div className="game-toolbar"><div><span className="live-dot" /><strong>{map.name}</strong><span className="subtle">第 {game.chapter} 轮</span></div><div className="game-controls"><label className="motion-toggle"><input type="checkbox" role="switch" checked={presentation.autoRoll} onChange={event => presentation.setAutoRoll(event.target.checked)} />自动掷骰</label><label className="motion-toggle"><input type="checkbox" role="switch" checked={presentation.reduceMotion} onChange={event => presentation.setReduced(event.target.checked)} />减少动画</label>{presentation.systemReduced && presentation.motionPreference === 'system' && <small className="animation-setting-note">跟随系统 · 可取消减少动画</small>}<span className="status-pill">{online ? <Wifi size={13} /> : <WifiOff size={13} />}{sandbox ? '本地测试' : spectator ? '观战中' : online ? '实时同步' : '重连中 · CPU 已接管'}</span><button className="icon-button" onClick={onDisconnect} title={spectator ? '退出观战' : sandbox ? '返回编辑' : '离开连接，CPU 接管席位'}><LogOut size={17} /></button></div></div>{online && dropped.length > 0 && <div className="offline-banner" role="status"><WifiOff size={14} /><span><strong>{dropped.map(p => p.name).join('、')}</strong> 已断线 · CPU 正替其操作，重连后交还</span></div>}<div className="game-layout"><section className="board-area"><div className="board-stage"><div className="turn-label"><span className="seat-avatar" style={{ background: SEAT_COLORS[current.seat] }}>{current.seat + 1}</span><div><small>当前回合</small><strong>{current.name}{current.cpu || current.disconnected ? ' · CPU' : ''}</strong><small className="turn-hint" aria-live="polite">{turnHint}</small>{timerLeft !== undefined && <small className={`turn-timer ${timerLeft <= 10 ? 'urgent' : ''}`} aria-live="polite">思考限时 · 剩 {timerLeft} 秒</small>}</div>{game.bossActive && <span className="boss-alert">Boss 出现</span>}</div><Board cue={cue} positions={presentation.boardPositions} map={map} game={game} selectablePanels={selectablePanels} onInspect={(panel, type) => setInspection(inspectPanel(map, panel, type, panel.multiplier === 2 || game.activeFieldEvents.includes('miracle')))} onSelect={panel => { if (selectablePanels.includes(panel)) sendChoice(panel); }} /><GamePresentation battleWindow={battleWindow} battleActions={showBattleActions ? actions : undefined} onInspectCharacter={inspectCharacter} game={game} cue={cue} exiting={presentation.exiting} reduced={presentation.reduceMotion} waitingForRoll={presentation.waitingForRoll} rolling={presentation.rolling} onRoll={presentation.roll} onExitComplete={presentation.finishExit} onFinish={onFinish ?? (sandbox ? onDisconnect : undefined)} />
@@ -265,5 +272,9 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
     </div></section>
     <aside className="game-sidebar"><section className="game-side panel"><h3 className="game-side-title">玩家 {game.players.length}</h3><div className="player-list">{game.players.map(p => <button key={p.id} {...pressItem(() => inspectCharacter(p.characterId))} title="长按查看角色明细" className={`player-status ${p.id === current.id ? 'current' : ''} ${p.ko ? 'is-ko' : ''} ${cue?.presentation?.actor === p.id ? `status-cue-${cue.presentation.type}` : ''}`} onClick={() => setDetail(detail === p.id ? undefined : p.id)}><div className="player-status-top"><span className="seat-avatar" style={{ background: SEAT_COLORS[p.seat] }}>{p.seat + 1}</span><div><strong>{p.name}{p.id === me.id && <small>你</small>}</strong><span>{p.ko ? `倒地 · 恢复目标 ${recoveryTarget(p.recovery)}` : liveDropped.has(p.id) ? '已断线 · CPU 代打' : liveCpu.has(p.id) || p.cpu || p.disconnected ? 'CPU 控制' : game.catalog.characters[p.characterId]?.name}</span></div><span className="level-badge">LV.{p.level}</span></div><div className="player-stats"><span><Heart size={13} />{displayValue(p.hp)}/{p.combat?.maxHp ?? (game.catalog.characters[p.characterId]?.hp ?? 0) + p.statuses.filter(s => s.stat === 'maxHp').reduce((n,s) => n+s.amount,0)}</span><span><Star size={13} />{displayValue(p.stars)}</span><span><Swords size={13} />{p.wins}</span><span>▤ {p.handCount}/{p.handKeep}</span><span title="本回合已用 / 可用的移动前出卡次数（FB-020）">🎴 {p.cardsPlayed}/{p.cardUses}</span></div><div className="norma-progress"><span style={{ width: `${Math.min(100, (p.norma === 'stars' ? asNumber(p.stars) / STAR_GOALS[p.level-1] : p.wins / WIN_GOALS[p.level-1]) * 100)}%`, background: SEAT_COLORS[p.seat] }} /></div><small className="norma-caption">下一项 Norma · {p.norma === 'stars' ? `${STAR_GOALS[p.level-1]} 颗星星` : `${WIN_GOALS[p.level-1]} 胜利数`}</small>{detail === p.id && <div className="status-details">ATK {displayValue(p.combat?.atk ?? game.catalog.characters[p.characterId]?.atk ?? 0)} · DEF {displayValue(p.combat?.def ?? game.catalog.characters[p.characterId]?.def ?? 0)} · EVD {displayValue(p.combat?.evd ?? game.catalog.characters[p.characterId]?.evd ?? 0)} · REC {displayValue(p.combat?.rec ?? game.catalog.characters[p.characterId]?.rec ?? 0)} · 手牌上限 {p.handKeep}<br />家园 {p.home} · 位置 {p.position}{p.gifts.map(gift => <p key={gift.definitionId}>GIFT · {game.catalog.cards[gift.definitionId]?.name ?? gift.definitionId}{gift.count > 1 ? ' ×' + gift.count : ''}</p>)}{game.reserves?.filter(effect => effect.owner === p.id).map(effect => { const definition = findReserve(game.catalog, effect.definitionId); return <p key={effect.id}>{definition?.name ?? effect.definitionId} · {effect.layers} 层 · {effect.remaining === 'permanent' ? '永久' : '剩余 ' + effect.remaining + ' ' + (definition ? DURATION_LABELS[definition.unit] : '')}</p>; })}{p.statuses.map(s => <p key={s.id}>{s.stat} {s.amount >= 0 ? '+' : ''}{s.amount} · 剩余 {s.remaining} {s.unit}</p>)}</div>}</button>)}<div className="field-events"><h4>场地事件</h4>{map.events.map(e => <span key={e}>{FIELD_LABELS[e]}</span>)}</div></div></section><MatchLog events={playback.logEvents} onInspectFault={onInspectFault} onInspectCard={id => { const card = game.catalog.cards[id]; if (card) setInspection(inspectDefinition(card)); }} /></aside></div>
     {inspection && <ContentDetails item={inspection} catalog={game.catalog} close={() => setInspection(undefined)} />}
+    {/* FB-025：「玩家选择」的选项全是卡片时的卡片专用弹窗（卡面 + 长按明细 + 确认选择）。 */}
+    {cardChoiceOpen && choice && <CardChoice choice={choice} cards={game.catalog.cards} enabled={connected}
+      onInspect={card => setInspection(inspectDefinition(card))} onConfirm={value => sendChoice(value)}
+      onClose={() => setCardChoiceDismissed(choice.id)} />}
   </div>;
 }

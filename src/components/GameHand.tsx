@@ -4,6 +4,9 @@ import { HandCard } from './HandCard';
 import { useInspectPress } from './useInspectPress';
 
 type HandMode = 'collapsed' | 'compact' | 'expanded';
+// FB-025：只有这三类系统选择是「从手牌里挑」；「玩家选择」节点的卡片选项走卡片专用弹窗（CardChoice），
+// 因为要选的卡片可能在牌堆顶 / 弃牌堆 / 陷阱 / 其它玩家的区域，不在手牌栏里。
+const HAND_PICK_KINDS: readonly string[] = ['standby', 'battleCard', 'discard'];
 const hiddenCard: CardDefinition = {
   id: '__hidden', kind: 'card', name: '未知卡片', description: '混乱：卡片内容隐藏。',
   author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
@@ -16,7 +19,8 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
   const me = game.players.find(player => player.id === game.you)!;
   const choice = game.pending;
   const own = choice?.actor === me.id;
-  const needsHand = own && choice.options.some(option => me.hand.some(card => card.uid === option.value));
+  const handPick = !!own && !!choice && HAND_PICK_KINDS.includes(choice.kind);
+  const needsHand = !!handPick && !!choice && choice.options.some(option => me.hand.some(card => card.uid === option.value));
   const [mode, setMode] = useState<HandMode>('compact');
   const cardsId = useId();
   const press = useInspectPress<HTMLButtonElement>();
@@ -33,16 +37,15 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
       </div>
     </div>
     {own && choice.kind === 'discard' && <p className="hand-hint">选择一张弃掉</p>}
-    {own && choice.kind === 'effect' && choice.options.length > 0 && choice.options.every(option => option.card) && <p className="hand-hint">从手牌中选择一张卡片，再按「确认选择」</p>}
     <div id={cardsId} className="hand-cards" hidden={mode === 'collapsed'}>
       {me.hand.map(item => {
         const known = game.catalog.cards[item.definitionId];
         const card = known ?? hiddenCard;
-        const usable = own && choice.options.some(option => option.value === item.uid);
+        const usable = !!handPick && choice!.options.some(option => option.value === item.uid);
         return <HandCard key={item.uid} card={card} selected={selectedCard === item.uid}
           marker={known && typeof item.memory?.__marker === 'string' && item.memory.__marker ? item.memory.__marker : undefined}
           className={usable ? 'usable' : ''} aria-disabled={!usable || !enabled}
-          aria-pressed={own && (['standby', 'battleCard'].includes(choice.kind) || (choice.kind === 'effect' && choice.options.every(option => option.card))) && usable ? selectedCard === item.uid : undefined}
+          aria-pressed={!!handPick && ['standby', 'battleCard'].includes(choice!.kind) && usable ? selectedCard === item.uid : undefined}
           title={known ? '长按查看卡片明细' : undefined}
           {...press(known ? () => onInspect(card) : undefined)}
           onClick={() => { if (usable && enabled) onSelect(item.uid); }} />;

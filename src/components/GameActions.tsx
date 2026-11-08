@@ -1,7 +1,7 @@
 import { Dice5 } from 'lucide-react';
 import type { PendingChoice } from '../shared/types';
 
-export function GameActions({ label, own, options, enabled, selectedCard, confirmCard, confirmLabel = '使用卡片', sendChoice }: {
+export function GameActions({ label, own, options, enabled, selectedCard, confirmCard, confirmLabel = '使用卡片', openCardPicker, sendChoice }: {
   label: string;
   own: boolean;
   options: PendingChoice['options'];
@@ -9,6 +9,8 @@ export function GameActions({ label, own, options, enabled, selectedCard, confir
   selectedCard?: string;
   confirmCard?: () => void;
   confirmLabel?: string;
+  /** FB-025：卡片专用选择弹窗被「稍后再选」收起后，操作坞用它重新打开。 */
+  openCardPicker?: () => void;
   sendChoice: (value: string) => void;
 }) {
   return <section className={`action-panel ${own ? 'your-action' : ''}`} aria-label="当前操作">
@@ -17,6 +19,7 @@ export function GameActions({ label, own, options, enabled, selectedCard, confir
     </div>
     {own && <div className="action-options">
       {confirmCard && <button type="button" className="button primary" disabled={!selectedCard || !enabled} onClick={confirmCard}>{confirmLabel}</button>}
+      {openCardPicker && <button type="button" className="button primary" disabled={!enabled} onClick={openCardPicker}>选择卡片</button>}
       {options.map((option) => <button type="button" key={option.value}
         className={`button ${option.primary && !selectedCard ? 'primary' : 'secondary'}`}
         disabled={!enabled} onClick={() => sendChoice(option.value)}>
