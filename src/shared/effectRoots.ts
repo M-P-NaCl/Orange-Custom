@@ -3,20 +3,20 @@ import { walkEffectNodes } from './effectNodes';
 import { EffectLocationError, type EffectPath } from './effectErrors';
 import { validateEffectInputs } from './effectInputs';
 
-// FB-020：六个在手记录事件（卡片在自己手牌期间监听；执行时只允许记录 / 标记 / 日志类操作）。
-export const handTriggerHooks = ['onHandTookDamage', 'onHandDealtDamage', 'onHandDrewCard', 'onHandBattleWon', 'onHandBattleLost', 'onHandTurnEnded'] as const;
-export type HandTriggerHook = typeof handTriggerHooks[number];
-export function isHandTriggerHook(hook: Hook): hook is HandTriggerHook { return (handTriggerHooks as readonly string[]).includes(hook); }
-
 export function effectRoots(definition: Definition) {
   const sustainedCard = definition.kind === 'card' && (definition.cardType === 'gift' || definition.cardType === 'banner');
   return {
     activation: definition.kind === 'card',
-    event: definition.kind !== 'card' || sustainedCard,
-    // FB-020：在手记录事件对所有卡片开放（普通卡正是这条反馈要补的口子）。
-    handEvent: definition.kind === 'card',
+    // FB-020（第三轮返工）：标准事件入口对所有作品开放。普通卡片的事件图只在手牌期间以「只读记录」模式
+    // 执行（写卡片实例记录 / 设置标记 / 日志，不能改变游戏状态），GIFT / BANNER 与其余作品照常全功率。
+    event: true,
     passive: definition.kind === 'character' || definition.kind === 'reserve' || sustainedCard,
   };
+}
+
+/** FB-020：该作品的标准事件订阅是否为「在手只读记录」模式（普通卡片，非 GIFT / BANNER）。 */
+export function isRecordOnlyCard(definition: Definition) {
+  return definition.kind === 'card' && definition.cardType !== 'gift' && definition.cardType !== 'banner';
 }
 
 export function cardActivationLabel(cardType?: CardType) {
@@ -29,7 +29,6 @@ export function hasOwnTurn(definition: Definition) {
 
 export function acceptsEffectHook(definition: Definition, hook: Hook) {
   const roots = effectRoots(definition);
-  if (isHandTriggerHook(hook)) return roots.handEvent;
   return hook === 'onPlay' ? roots.activation : roots.event;
 }
 

@@ -19,25 +19,26 @@ describe('portable, validated content',()=>{
     const legacy=structuredClone(samplePack()); (legacy.definitions.find(d=>d.kind==='card') as CardDefinition).tags=undefined;
     expect((validatePack(legacy).definitions.find(d=>d.kind==='card') as CardDefinition).tags).toBeUndefined();
   });
-  it('validates restricted hand triggers on cards and rejects game-state operations (FB-020)',()=>{
+  it('lets ordinary cards subscribe standard events and ignores the retired triggers field (FB-020)',()=>{
     const pack=structuredClone(samplePack());
-    const card=pack.definitions.find(d=>d.kind==='card')! as CardDefinition;
-    card.triggers=[{id:'scar-count',event:'tookDamage',body:[
+    const card=pack.definitions.find(d=>d.kind==='card'&&(d as CardDefinition).cardType!=='gift'&&(d as CardDefinition).cardType!=='banner')! as CardDefinition;
+    card.effectGraph=undefined; // validatePack 会按 effectGraph 重建 scripts，本例只想看手写 scripts 的校验口径。
+    card.scripts=[...(card.scripts??[]),{event:'onDamage',id:'scar-count',body:[
       {op:'remember',scope:'card',name:'受伤次数',value:{op:'binary',operator:'+',left:{op:'memory',scope:'card',name:'受伤次数'},right:{op:'literal',value:1}}},
       {op:'setMarker',value:{op:'literal',value:'累计受伤'}},
     ]}];
     const validated=validatePack(pack);
-    const saved=(validated.definitions.find(d=>d.id===card.id) as CardDefinition).triggers;
-    expect(saved?.[0]?.event).toBe('tookDamage');
-    expect(saved?.[0]?.body.map(node=>node.op)).toEqual(['remember','setMarker']);
-    // 触发体里出现改变状态的操作（抽牌）：校验拒绝。
-    const broken=structuredClone(validated);
-    (broken.definitions.find(d=>d.id===card.id) as CardDefinition).triggers![0].body.push({op:'draw',target:{op:'context',key:'self'},count:{op:'literal',value:1},mode:'draw'});
-    expect(()=>validatePack(broken)).toThrow();
-    // 未知触发事件同样被拒。
+    const saved=(validated.definitions.find(d=>d.id===card.id) as CardDefinition).scripts;
+    expect(saved.some(script=>script.event==='onDamage')).toBe(true);
+    // 未知事件入口仍被内容校验拒绝。
     const unknownEvent=structuredClone(validated);
-    (unknownEvent.definitions.find(d=>d.id===card.id) as CardDefinition).triggers![0].event='onBigThing' as never;
+    (unknownEvent.definitions.find(d=>d.id===card.id) as CardDefinition).scripts=[{event:'onBigThing',body:[{op:'log',text:'x'}]} as never];
     expect(()=>validatePack(unknownEvent)).toThrow();
+    // 第四波短暂引入过的 `triggers` 简写：从未随发布包分发，导入时直接忽略、不再校验。
+    const legacy=structuredClone(validated) as any;
+    legacy.definitions.find((d:{id:string})=>d.id===card.id).triggers=[{event:'tookDamage',body:[{op:'draw',target:{op:'context',key:'self'},count:{op:'literal',value:1},mode:'draw'}]}];
+    const migrated=validatePack(legacy) as any;
+    expect(migrated.definitions.find((d:{id:string})=>d.id===card.id).triggers).toBeUndefined();
   });
   it('upgrades the legacy evade spelling and the missing hand cap before validating',()=>{
     const pack=structuredClone(samplePack());

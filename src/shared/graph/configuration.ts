@@ -6,7 +6,7 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
   const options: Record<string, [string, string][]> = {
     panelType: Object.entries(PANEL_LABELS),
     object: Object.entries(objectLabels), operator: ['+', '-', '*', '/', '%', '==', '!=', '<', '<=', '>', '>=', 'and', 'or'].map(v => [v, v]),
-    key: node.type === 'context' ? [['self', '效果拥有者'], ['game', '对局'], ['event', '本次事件'], ['reserve', '当前储备实例'], ['battle', '当前战斗']] : [],
+    key: node.type === 'context' ? [['self', '效果拥有者'], ['game', '对局'], ['event', '本次事件'], ['reserve', '当前储备实例'], ['battle', '当前战斗'], ['cardInstance', '这张卡片实例 ID']] : [],
     valueType: [['number', '数值（支持 ∞）'], ['finite', '有限数值'], ['boolean', '布尔'], ['text', '文本']],
     variableId: document.variables.map(v => [v.id, v.name]), recordId: document.records.map(r => [r.id, r.name]),
     graphId: document.graphs.filter(g => ['function', 'procedure'].includes(g.kind) && g.id !== graph.id).map(g => [g.id, g.name]), functionId: document.graphs.filter(g => g.kind === 'function' && g.id !== graph.id).map(g => [g.id, g.name]),

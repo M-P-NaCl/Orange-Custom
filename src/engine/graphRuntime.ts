@@ -82,7 +82,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
         choose: (options, label) => { const temp: Record<string, Value> = {}; host.execute({ op: 'choose', name: '__answer', label, options: literal(options), id: node.id }, temp); return temp.__answer; },
         predicate: (id, value) => { const fn = document.graphs.find(g => g.id === id); if (!fn) throw new Error('子图不存在'); return call(id, { [fn.inputs[0].id]: value }, callPath, Object.create(null))[fn.outputs[0].id]; },
         readVariable: id => { const { store, variable } = memory(id); return structuredClone(Object.hasOwn(store, id) ? store[id] : variable.default); },
-        writeVariable: (id, value) => { const { store, variable } = memory(id, true); if ((host.passive || currentGraph.kind === 'function') && variable.scope !== 'local') throw new Error('只读图不能写入存储'); if (!validValue(value, variable.type, document)) throw new Error('变量值类型不匹配'); store[id] = structuredClone(value); },
+        writeVariable: (id, value) => { const { store, variable } = memory(id, true); if ((host.passive || currentGraph.kind === 'function') && variable.scope !== 'local') throw new Error('只读图不能写入存储'); if (variable.scope === 'card' && !Object.hasOwn(store, id) && Object.keys(store).length >= 64) throw new Error('卡片记录超过 64 项'); if (!validValue(value, variable.type, document)) throw new Error('变量值类型不匹配'); store[id] = structuredClone(value); },
       };
       return runConvenience({ ...node, config: { ...spec.config, ...node.config } }, values, adapter);
     }
@@ -133,7 +133,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
         case 'literal': value = node.values.value ?? (node.config.valueType === 'text' ? '' : node.config.valueType === 'boolean' ? false : 0); break;
         case 'context': {
           const key = String(node.config.key ?? 'self');
-          value = key === 'self' ? lookupObject(host.state, 'unit', host.context.self, host.context) : key === 'game' ? ref('game', host.state.id) : key === 'event' ? ref('event', '__event') : key === 'reserve' ? lookupObject(host.state, 'reserve', host.context.reserveInstanceId ?? '', host.context) : lookupObject(host.state, 'battle', '__battle', host.context); break;
+          value = key === 'self' ? lookupObject(host.state, 'unit', host.context.self, host.context) : key === 'game' ? ref('game', host.state.id) : key === 'event' ? ref('event', '__event') : key === 'reserve' ? lookupObject(host.state, 'reserve', host.context.reserveInstanceId ?? '', host.context) : key === 'cardInstance' ? host.context.cardInstanceId ?? '' : lookupObject(host.state, 'battle', '__battle', host.context); break;
         }
         case 'property': value = objectProperty(host.state, inputs.object, String(node.config.property), host.context, host.passive); break;
         case 'lookup': value = lookupObject(host.state, node.config.object as ObjectKind, String(inputs.id), host.context); break;

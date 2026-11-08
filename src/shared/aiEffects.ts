@@ -309,7 +309,7 @@ ${JSON.stringify(references.map(referenceSummary))}
 
 ### 事件目录
 
-每行一个事件；hook 写进事件图的 hook 字段，parameters 按 [端口id, 中文名] 列出该事件在 entry 上额外的参数端口（端口类型见「对象属性」里 event 对象同名的属性）。可用范围由上一节的 roots / hooks 与卡内储备规则决定。
+每行一个事件；hook 写进事件图的 hook 字段，parameters 按 [端口id, 中文名] 列出该事件在 entry 上额外的参数端口（端口类型见「对象属性」里 event 对象同名的属性）。可用范围由上一节的 roots / hooks 与卡内储备规则决定。非 GIFT / BANNER 的普通卡片也能订阅这些事件，但它在手牌期间只能「只读记录」：事件图里只能用变量（本地 / 卡片记录）、设置手牌标记、记录日志、条件分支与纯计算节点，任何改变游戏状态的节点都会被校验拒绝（这些记录可在该卡 onPlay 使用时用「卡片记录」变量读取）。
 
 \`\`\`json
 ${events.map(item => JSON.stringify(item)).join('\n')}

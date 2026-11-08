@@ -28,6 +28,23 @@ test('event graphs expose typed event ports and searchable object properties', a
   const library = await (await request.get('/api/library')).json();
   expect(library.definitions.find((d: {id: string}) => d.id === card.id).effectGraph.version).toBe(2);
 });
+test('ordinary cards may add standard-event record graphs in the workshop (FB-020)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const card = { kind: 'card', id: 'ordinary-event-card', name: '普通事件订阅卡', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [{ event: 'onPlay', body: [{ op: 'log', text: '使用' }] }] };
+  const response = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: card.name, definitions: [card] } });
+  expect(response.ok(), await response.text()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  const editor = page.getByLabel('能力节点编辑器');
+  await expect(editor.locator('.react-flow__node').first()).toBeVisible();
+  // 复验口径：boost 这类普通卡片此前只能挂「使用卡片」，现在「新建图」里能看到标准受伤事件（在手记录）。
+  const createGraph = editor.getByLabel('新建图');
+  await expect(createGraph.locator('option[value="onDamage"]')).toHaveCount(1);
+  await createGraph.selectOption('onDamage');
+  await expect(editor.locator('.effect-node.entry').filter({ hasText: '入口' }).first()).toBeVisible();
+});
 test('card and character uploads fit their entire artwork into a square', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '内容工坊', exact: true }).click();

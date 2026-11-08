@@ -1,10 +1,5 @@
 import { HOOK_LABELS, PANEL_LABELS, RESPONSE_EVENT_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from './labels';
-import type { CardTrigger, CardType, Expr, Hook, PassiveEffect, Script, Statement } from './types';
-// FB-020：在手触发事件的中文标签（明细文本用）。
-export const CARD_TRIGGER_EVENT_LABELS: Record<CardTrigger['event'], string> = {
-  tookDamage: '受到伤害后', dealtDamage: '造成伤害后', drewCard: '抽到这张卡后',
-  battleWon: '战斗胜利后', battleLost: '战斗失败后', turnEnded: '回合结束整理后',
-};
+import type { CardType, Expr, Hook, PassiveEffect, Script, Statement } from './types';
 import { displayValue, isInfinite } from './effectValues';
 import { cardActivationLabel } from './effectRoots';
 import type { ContentLink, ContentLinkKind, ContentLinkPart } from './contentLinks';
@@ -110,14 +105,17 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
   });
 }
 
-export function effectTextParts(scripts: Script[], cardType?: CardType, passive?: PassiveEffect, graph?: EffectGraphDocument, triggers?: CardTrigger[]): ContentLinkPart[] {
+export function effectTextParts(scripts: Script[], cardType?: CardType, passive?: PassiveEffect, graph?: EffectGraphDocument): ContentLinkPart[] {
   const playLabel = cardActivationLabel(cardType);
-  if (!scripts.length && !passive && !triggers?.length) return ['没有效果节点。'];
+  // FB-020（第三轮）：普通卡片（非 GIFT / BANNER）的标准事件只在其处于手牌期间以只读记录模式执行，明细里逐段标注。
+  const handOnly = cardType !== undefined && cardType !== 'gift' && cardType !== 'banner';
+  if (!scripts.length && !passive) return ['没有效果节点。'];
   const parts = scripts.flatMap((script, index): ContentLinkPart[] => {
     let heading = playLabel;
     if (script.event !== 'onPlay') {
       const event = RESPONSE_EVENT_LABELS[script.event];
-      heading = script.turnScope && script.turnScope !== 'all' ? `${event}（${TURN_SCOPE_LABELS[script.turnScope]}）` : event;
+      const scope = script.turnScope && script.turnScope !== 'all' ? `（${TURN_SCOPE_LABELS[script.turnScope]}）` : '';
+      heading = handOnly ? `${event}（在手期间只记录，不改变游戏状态）${scope}` : `${event}${scope}`;
     }
     return [
       index ? '\n\n' : '',
@@ -130,17 +128,9 @@ export function effectTextParts(scripts: Script[], cardType?: CardType, passive?
     '常驻生效',
     ...(passive.body.length ? statements(passive.body, 1, undefined, undefined, graph).flatMap(line => ['\n', ...line]) : ['\n　无操作。']),
   );
-  // FB-020：在手触发段——只读记录，不能改变游戏状态；记录写入卡片实例，使用时可读取。
-  for (const [index, trigger] of (triggers ?? []).entries()) {
-    parts.push(
-      parts.length ? '\n\n' : '',
-      `在手期间：${CARD_TRIGGER_EVENT_LABELS[trigger.event]}（只记录，不改变游戏状态）`,
-      ...(trigger.body.length ? statements(trigger.body, 1, undefined, cardType, graph).flatMap(line => ['\n', ...line]) : ['\n　无操作。']),
-    );
-  }
   return parts;
 }
 
-export function effectText(scripts: Script[], cardType?: CardType, passive?: PassiveEffect, graph?: EffectGraphDocument, triggers?: CardTrigger[]): string {
-  return effectTextParts(scripts, cardType, passive, graph, triggers).map(part => typeof part === 'string' ? part : part.label).join('');
+export function effectText(scripts: Script[], cardType?: CardType, passive?: PassiveEffect, graph?: EffectGraphDocument): string {
+  return effectTextParts(scripts, cardType, passive, graph).map(part => typeof part === 'string' ? part : part.label).join('');
 }

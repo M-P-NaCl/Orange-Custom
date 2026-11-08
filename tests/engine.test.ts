@@ -69,47 +69,58 @@ describe('normal rules and deterministic games', () => {
     standby();
     expect(s.pending?.options.map(o => o.value)).toEqual(['move']);
   });
-  it('records hand triggers on the card instance and settles them when played (FB-020)', () => {
-    const s = game(1);
-    // 起手随机：挑一张真正在手的普通卡作为触发载体。
-    const instance = s.players[0].hand.find(c => !c.blank && s.catalog.cards[c.definitionId])!;
-    expect(instance).toBeTruthy();
+  it('records standard-event subscriptions on ordinary cards while in hand (FB-020)', () => {
+    let s = game(1);
+    // 起手随机：挑一张真正在手的普通卡（非 GIFT / BANNER）作为记录载体。
+    const instance = s.players[0].hand.find(c => !c.blank && s.catalog.cards[c.definitionId] && !['gift', 'banner'].includes(s.catalog.cards[c.definitionId]!.cardType))!;
     const def = s.catalog.cards[instance.definitionId];
-    def.triggers = [{
-      id: 'scar-count', event: 'tookDamage',
+    def.scripts = [{
+      event: 'onDamage',
       body: [
         { op: 'remember', scope: 'card', name: '受伤次数', value: { op: 'binary', operator: '+', left: { op: 'memory', scope: 'card', name: '受伤次数' }, right: { op: 'literal', value: 1 } } },
-        { op: 'setMarker', value: { op: 'literal', value: '累计受伤' } },
+        { op: 'setMarker', value: { op: 'context', key: 'cardInstance' } },
       ],
     }];
-    const hooks: HookEvent[] = [];
-    damageHp(s, 'u0', 1, '', hooks);
-    expect(instance.memory?.['受伤次数']).toBe(1);
-    expect(instance.memory?.__marker).toBe('累计受伤');
-    damageHp(s, 'u0', 1, '', hooks);
-    damageHp(s, 'u0', 1, '', hooks);
-    expect(instance.memory?.['受伤次数']).toBe(3);
+    // 与 GIFT / BANNER 同一条通道：受伤产生标准 onDamage 钩子队列，由 executeEffect 派发。
+    const fire = (state: GameState) => {
+      const hooks: HookEvent[] = [];
+      damageHp(state, 'u0', 1, '', hooks);
+      for (const h of hooks) state = executeEffect(state, { sourceId: '__hook', hook: h.hook, context: h.context }, [], true).state;
+      return state;
+    };
+    s = fire(s);
+    const held = () => s.players[0].hand.find(c => c.uid === instance.uid)!;
+    expect(held().memory?.['受伤次数']).toBe(1);
+    // 「这张卡片实例」上下文让作者能判断事件是否与这张牌自身相关。
+    expect(held().memory?.__marker).toBe(instance.uid);
+    s = fire(s); s = fire(s);
+    expect(held().memory?.['受伤次数']).toBe(3);
     // 使用这张卡：onPlay 脚本读取同一份卡片记录，≥3 次则恢复 3 HP。
-    def.scripts = [{ event: 'onPlay', body: [{ op: 'if', condition: { op: 'binary', operator: '>=', left: { op: 'memory', scope: 'card', name: '受伤次数' }, right: { op: 'literal', value: 3 } }, then: [{ op: 'heal', target: { op: 'context', key: 'self' }, amount: { op: 'literal', value: 3 } }], else: [] }] }];
+    // 注意：executeEffect 返回克隆新状态，跨步必须从当前 s 重新取定义引用（旧 def 引用已失效）。
+    const defNow = s.catalog.cards[instance.definitionId]!;
+    defNow.scripts = [...defNow.scripts, { event: 'onPlay', body: [{ op: 'if', condition: { op: 'binary', operator: '>=', left: { op: 'memory', scope: 'card', name: '受伤次数' }, right: { op: 'literal', value: 3 } }, then: [{ op: 'heal', target: { op: 'context', key: 'self' }, amount: { op: 'literal', value: 3 } }], else: [] }] }];
     const before = asNumber(s.players[0].hp);
-    const playedEffect = executeEffect(s, { sourceId: def.id, hook: 'onPlay', context: context(s, 'u0'), cardUid: instance.uid }, [], true);
+    const playedEffect = executeEffect(s, { sourceId: defNow.id, hook: 'onPlay', context: context(s, 'u0'), cardUid: instance.uid }, [], true);
     expect(playedEffect.trace.error).toBeUndefined();
     const played = playedEffect.state;
     expect(asNumber(played.players[0].hp)).toBe(before + 3);
-    // 触发体越权（抽牌）被拦截：白名单外操作静默跳过，不改状态。
-    def.triggers = [{ id: 'greedy', event: 'tookDamage', body: [{ op: 'draw', target: { op: 'context', key: 'self' }, count: { op: 'literal', value: 1 }, mode: 'draw' }] }];
-    const deckBefore = played.deck.length;
-    damageHp(played, 'u0', 1, '', hooks);
-    expect(played.deck.length).toBe(deckBefore);
-    // 工坊产物路径：在手事件编译成 scripts 的 onHandXxx 入口，同样能派发记录。
-    const s2 = game(1);
+    // 记录体越权（恢复）被白名单拦截：静默跳过，不改状态、不禁用来源、也不拖垮同事件的其他响应。
+    played.catalog.cards[defNow.id]!.scripts = [{ event: 'onDamage', body: [{ op: 'remember', scope: 'card', name: '记到了', value: { op: 'literal', value: 1 } }, { op: 'heal', target: { op: 'context', key: 'self' }, amount: { op: 'literal', value: 2 } }] }];
+    s = played;
+    const hpBefore = asNumber(s.players[0].hp);
+    s = fire(s);
+    expect(held().memory?.['记到了']).toBe(1);
+    expect(asNumber(s.players[0].hp)).toBe(hpBefore - 1); // 伤害照常扣，越权的 heal 没执行
+    expect(s.disabled).not.toContain(def.id);
+    // 换成 GIFT：同一个 onDamage 脚本恢复全功率生效（回 2 点，封顶 maxHp）。
+    let s2 = game(1);
     const carrier = s2.players[0].hand.find(c => !c.blank && s2.catalog.cards[c.definitionId])!;
-    const carrierDef = s2.catalog.cards[carrier.definitionId];
-    carrierDef.triggers = [];
-    carrierDef.scripts = [{ event: 'onHandTookDamage', body: [{ op: 'remember', scope: 'card', name: '受伤', value: { op: 'literal', value: 7 } }, { op: 'setMarker', value: { op: 'literal', value: '已记录' } }] }];
-    damageHp(s2, 'u0', 1, '', hooks);
-    expect(carrier.memory?.['受伤']).toBe(7);
-    expect(carrier.memory?.__marker).toBe('已记录');
+    const giftDef = s2.catalog.cards[carrier.definitionId];
+    giftDef.cardType = 'gift';
+    giftDef.scripts = [{ event: 'onDamage', body: [{ op: 'heal', target: { op: 'context', key: 'self' }, amount: { op: 'literal', value: 2 } }] }];
+    s2 = fire(s2);
+    expect(asNumber(s2.players[0].hp)).toBe(5); // 5 - 1 伤害 + 2 恢复，封顶 5
+    expect(s2.disabled).not.toContain(giftDef.id);
   });
   it('marks only the fixed system actions as primary options (FB-023)', () => {
     let s = game(2, true);

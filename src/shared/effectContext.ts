@@ -2,7 +2,7 @@ import { EVENT_FIELD_LABELS } from './labels';
 import type { CardType, Definition, EventField, Expr, Hook } from './types';
 
 export const commonContexts = { self: '效果拥有者', chapter: '当前轮次', players: '所有玩家列表', opponents: '其他玩家列表', panels: '所有格子 ID 列表', hand: '效果拥有者的手牌 ID 列表' };
-export const contexts = { ...commonContexts, battleOpponent: '效果拥有者的战斗对手', amount: '事件数值', panel: '触发格子 ID', ...EVENT_FIELD_LABELS };
+export const contexts = { ...commonContexts, battleOpponent: '效果拥有者的战斗对手', amount: '事件数值', panel: '触发格子 ID', cardInstance: '这张卡片实例的 ID', ...EVENT_FIELD_LABELS };
 
 export type ContextKey = Extract<Expr, { op: 'context' }>['key'];
 export type EventParameter = readonly [EventField | 'panel' | 'amount', string];
@@ -107,29 +107,6 @@ const eventParameters: Record<Hook, readonly EventParameter[]> = {
     ['eventDiceCount', '本次投掷的骰子枚数'],
     ['eventMethod', '移动、战斗、恢复、格子或节点掷骰'],
   ],
-  // FB-020：在手记录事件的入口参数（拥有者即记录者本人，卡片参数是这张在手卡）。
-  onHandTookDamage: [
-    ['amount', '本次实际扣除的生命'],
-    ['eventHp', '扣血后剩余的生命'],
-    ...cardParameters,
-  ],
-  onHandDealtDamage: [
-    ['amount', '本次实际扣除的生命'],
-    ...cardParameters,
-  ],
-  onHandDrewCard: cardParameters,
-  onHandBattleWon: [
-    ['eventTarget', '这场战斗的对手'],
-    ...cardParameters,
-  ],
-  onHandBattleLost: [
-    ['eventTarget', '这场战斗的对手'],
-    ...cardParameters,
-  ],
-  onHandTurnEnded: [
-    ['eventActor', '刚结束回合的玩家'],
-    ...cardParameters,
-  ],
 };
 const eventOptionLabels: Partial<Record<Hook | 'trap' | 'battleCard', Partial<Record<keyof typeof contexts, string>>>> = {
   battleCard: { eventTarget: '用卡者的战斗对手' },
@@ -172,6 +149,8 @@ export function allowsBattleOpponent(hook?: Hook, cardType?: CardType) {
 export function acceptsEffectContext(key: ContextKey, definition: Definition, hook?: Hook) {
   const cardType = definition.kind === 'card' ? definition.cardType : undefined;
   if (key === 'layers') return definition.kind === 'reserve';
+  // FB-020：卡片记录图 / onPlay 用「这张卡片实例」与事件参数（如被抽到的卡实例 ID）比对相关性。
+  if (key === 'cardInstance') return definition.kind === 'card';
   if (key === 'battleOpponent') return allowsBattleOpponent(hook, cardType);
   return Object.hasOwn(commonContexts, key) || !!hook && effectEventParameters(hook, cardType).some(([parameter]) => parameter === key);
 }

@@ -1,8 +1,8 @@
-import { COMMAND_VALUE_LIMIT, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type CardTriggerEvent, type Definition, type EffectContext, type EffectNumber, type EventField, type Expr, type GameState, type Hook, type PassiveEffect, type PassiveStat, type Statement, type Value } from '../shared/types';
+import { COMMAND_VALUE_LIMIT, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type Definition, type EffectContext, type EffectNumber, type EventField, type Expr, type GameState, type Hook, type PassiveEffect, type PassiveStat, type Statement, type Value } from '../shared/types';
 import { integer, shuffle } from '../shared/random';
 import { consumeReserves, endReserves, findReserve, grantReserve } from './reserves';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
-import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, passiveRecipient } from '../shared/effectRoots';
+import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, isRecordOnlyCard, passiveRecipient } from '../shared/effectRoots';
 import { bounded, cardEvent, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, logDiscard, moveUnit, log, player, reconcileMaxHp, removeDisabled, roll, stat, presentationOrigin, uid, unit, unitName, type HookEvent } from './helpers';
 import { executeGraph, type GraphTraceData } from './graphRuntime';
 import { DURATION_LABELS } from '../shared/labels';
@@ -49,13 +49,18 @@ function effectChoices(s: GameState, values: Exclude<Value, Value[]>[]) {
 
 function listeners(s: GameState, event: HookEvent): Job[] {
   const jobs: Job[] = [];
-  const add = (id: string, self: string, reserveInstanceId?: string) => {
+  const add = (id: string, self: string, reserveInstanceId?: string, cardInstanceId?: string) => {
     const source = findDefinition(s, id);
-    if (source && !s.disabled.includes(id) && acceptsEffectHook(source, event.hook) && source.scripts.some(v => v.event === event.hook)) jobs.push({ source, hook: event.hook, context: { ...event.context, self, reserveInstanceId } });
+    if (source && !s.disabled.includes(id) && acceptsEffectHook(source, event.hook) && source.scripts.some(v => v.event === event.hook)) {
+      // FB-020（第三轮返工）：手牌里的普通卡片（非 GIFT / BANNER）也订阅标准事件，但以「只读记录」模式执行：
+      // 绑定这张实例（卡片记录写它自己），triggerRecord 门控禁一切改变游戏状态的操作。GIFT 一并绑定实例便于记录。
+      const bind = cardInstanceId !== undefined && (source.kind === 'card');
+      jobs.push({ source, hook: event.hook, context: { ...event.context, self, reserveInstanceId, ...(bind ? { cardInstanceId } : {}), ...(bind && isRecordOnlyCard(source) ? { triggerRecord: true } : {}) } });
+    }
   };
   for (const p of s.players) {
     add(p.characterId, p.id);
-    for (const c of p.hand) if (s.catalog.cards[c.definitionId]?.cardType === 'gift') add(c.definitionId, p.id);
+    for (const c of p.hand) add(c.definitionId, p.id, undefined, c.uid);
   }
   for (const n of s.npcs) if ((s.battle && [s.battle.attacker, s.battle.defender].includes(n.id)) || (event.hook==='afterBattle'&&[event.context.eventPlayer,event.context.target].includes(n.id))) add(n.characterId, n.id);
   add(s.mapId, event.context.eventPlayer);
@@ -102,6 +107,7 @@ function effectRunner(
       case 'context':
         if (expr.key === 'chapter') return s.chapter;
         if (expr.key === 'layers') return reserveFor(ctx)?.layers ?? 0;
+        if (expr.key === 'cardInstance') return ctx.cardInstanceId ?? '';
         if (expr.key === 'players') return s.players.map(p => p.id);
         if (expr.key === 'opponents') return s.players.filter(p => p.id !== ctx.self).map(p => p.id);
         if (expr.key === 'panels') return s.catalog.maps[s.mapId].panels.map(p => p.id);
@@ -500,34 +506,6 @@ function effectRunner(
   return { run, reserveFor };
 }
 
-// FB-020：在手触发派发——扫描该玩家手牌，把匹配事件的受限语句（JSON `triggers` 字段）与「在手记录」事件子图
-// （scripts 里的 onHandXxx 入口，工坊产物）逐张执行成卡片实例记录；记录随实例在牌堆间流转，
-// 执行失败静默隔离该来源，不打断对局流程。
-const handTriggerScriptEvents: Record<string, Hook> = {
-  tookDamage: 'onHandTookDamage', dealtDamage: 'onHandDealtDamage', drewCard: 'onHandDrewCard',
-  battleWon: 'onHandBattleWon', battleLost: 'onHandBattleLost', turnEnded: 'onHandTurnEnded',
-};
-export function runCardTriggers(s: GameState, event: CardTriggerEvent, unitId: string, onlyCardUid?: string, amount: EffectNumber = 0, extra?: Partial<import('../shared/types').EventData>) {
-  const p = s.players.find(candidate => candidate.id === unitId); if (!p) return;
-  const scriptEvent = handTriggerScriptEvents[event];
-  for (const item of [...p.hand]) {
-    if (onlyCardUid && item.uid !== onlyCardUid) continue;
-    const definition = s.catalog.cards[item.definitionId];
-    if (!definition || s.disabled.includes(definition.id)) continue;
-    const bodies: Statement[][] = [
-      ...(definition.triggers ?? []).filter(trigger => trigger.event === event).map(trigger => trigger.body),
-      ...(definition.scripts ?? []).filter(script => script.event === scriptEvent).map(script => script.body),
-    ];
-    if (!bodies.length) continue;
-    const ctx: EffectContext = { ...context(s, p.id, p.id, amount, { ...cardEvent(item), eventActor: p.id, eventTarget: p.id, ...extra }), cardInstanceId: item.uid, triggerRecord: true };
-    let operations = 0;
-    const { run } = effectRunner(s, () => definition.id, () => { if (++operations > EFFECT_LIMIT) throw new Error('在手触发超过执行预算'); }, [], [], []);
-    for (const body of bodies) {
-      try { run(body, ctx, Object.create(null), 0); } catch { /* 记录失败只影响这张卡的记录，不阻断游戏。 */ }
-    }
-  }
-}
-
 export function evaluatePassiveModifier(s: GameState, sourceId: string, program: PassiveEffect, ctx: EffectContext, stat: PassiveStat, recipient: string, isPlayer: boolean, purpose?: string) {
   const passive = { stat, recipient, isPlayer, purpose, defaultTarget: passiveRecipient(program.target), total: stat === 'diceMultiply' ? 1 : 0 };
   let operations = 0;
@@ -601,7 +579,11 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
           const ownTurn = hasOwnTurn(job.source) && job.context.self === s.players[s.turn]?.id;
           if ((script.turnScope === 'self') !== ownTurn) continue;
         }
-        run(script.body, job.context, vars);
+        // FB-020（第三轮）：在手只读记录的失败只影响这张卡的这份记录，不回滚也不禁用同事件的其他响应。
+        try { run(script.body, job.context, vars); } catch (error) {
+          if (!job.context.triggerRecord) throw error;
+          log(s, `跳过在手记录：${error instanceof Error ? error.message : String(error)}`, 'card', { sourceId: job.source.id });
+        }
       }
     }
     if (activation.place === 'trap') {

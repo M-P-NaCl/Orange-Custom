@@ -146,8 +146,8 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
   if (node.type === 'literal') definition.outputs = [result(({ number: t.number, finite: t.finite, boolean: t.boolean, text: t.text } as Record<string, TypeDescriptor>)[String(node.config.valueType)] ?? t.any)];
   if (node.type === 'context') {
     const key = String(node.config.key ?? 'self');
-    definition.label = ({ self: '效果拥有者', game: '对局', event: '本次事件', reserve: '当前储备实例', battle: '当前战斗' } as Record<string, string>)[key] ?? contexts[key as keyof typeof contexts] ?? key;
-    definition.outputs = [result(key === 'game' || key === 'event' ? t.object(key) : key === 'reserve' || key === 'battle' ? t.optional(t.object(key)) : unit)];
+    definition.label = ({ self: '效果拥有者', game: '对局', event: '本次事件', reserve: '当前储备实例', battle: '当前战斗', cardInstance: '这张卡片实例 ID' } as Record<string, string>)[key] ?? contexts[key as keyof typeof contexts] ?? key;
+    definition.outputs = [result(key === 'game' || key === 'event' ? t.object(key) : key === 'reserve' || key === 'battle' ? t.optional(t.object(key)) : key === 'cardInstance' ? t.text : unit)];
   }
   if (['property', 'lookup', 'cast'].includes(node.type)) {
     const kind = String(node.config.object ?? 'unit') as ObjectKind;

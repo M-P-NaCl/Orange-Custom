@@ -5,7 +5,7 @@ import { defaultDeck } from '../shared/sample';
 import { unavailableCardIds, validateReferences } from '../shared/content';
 import { integer, shuffle } from '../shared/random';
 import { PANEL_LABELS } from '../shared/labels';
-import { executeEffect, runCardTriggers } from './effects';
+import { executeEffect } from './effects';
 import { chapterEvents } from './fields';
 import { bounded, cardEvent, changeStars, combatDisplay, context, damageHp, discardCard, drawCards, expire, expireReserves, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
 
@@ -103,12 +103,6 @@ function finishBattle(s: GameState) {
   for (const n of s.npcs) if (asNumber(n.hp) <= 0 && !n.boss) { const c = s.catalog.characters[n.characterId]; n.defeats++; n.hp = c.hp; n.stars = bounded(c.stars * (n.defeats + 1)); n.statuses = []; }
   const endContext = context(s, b.attacker, b.defender, 0, { eventWinner });
   log(s, '战斗结束', 'battle', { presentation: { type: 'battleEnd', actor: b.attacker, target: b.defender, battle: { attacker: b.attacker, defender: b.defender } } });
-  // FB-020：胜负双方各自在手牌上触发记录胜负（野怪没有手牌，自然跳过）。
-  if (eventWinner) {
-    const loser = eventWinner === b.attacker ? b.defender : b.attacker;
-    runCardTriggers(s, 'battleWon', eventWinner, undefined, 0, { eventTarget: loser, eventWinner });
-    runCardTriggers(s, 'battleLost', loser, undefined, 0, { eventTarget: eventWinner, eventWinner: '' });
-  }
   delete s.battle;
   prepend(s, eventTask('afterBattle', endContext), { type: 'expireBattleReserves' });
 }
@@ -325,8 +319,6 @@ export function advance(initial: GameState): GameState {
           prepend(s, { type: 'endTurn' });
           choose(s, current.id, 'discard', `手牌 ${current.hand.length}/${handKeep}，选择一张弃掉`, current.hand.map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId]?.name ?? '未知卡片' }))); break;
         }
-        // FB-020：回合结束整理完成后、结束回合事件之前，触发在手记录。
-        runCardTriggers(s, 'turnEnded', current.id);
         prepend(s, hookTask('turnEnd', current.id), { type: 'nextTurn' }); break;
       }
       case 'nextTurn': {

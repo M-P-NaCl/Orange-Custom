@@ -20,7 +20,7 @@ const nodeId = z.string().max(100).optional();
 const stats = z.enum(['hp', 'maxHp', 'stars', 'wins', 'atk', 'def', 'evd', 'rec', 'handKeep', 'cardUses', 'level', 'position', 'handSize', 'move']);
 export const panelTypes = ['neutral', 'bonus', 'drop', 'draw', 'warp', 'encounter', 'home', 'boss', 'move', 'moveBonus', 'moveDrop', 'slide', 'ice', 'warpMove', 'warpNode', 'goo', 'heal', 'damage'] as const;
 export const fieldEvents = ['regeneration', 'charity', 'randomWarp', 'miracle', 'airRaid', 'battlefield', 'mineLayer', 'sprint', 'homeRoulette', 'freeze', 'goo', 'amplify', 'backtrack', 'bomber', 'confusion', 'mystery', 'treasure', 'spores'] as const;
-export const hookNames = ['onPlay', 'chapterStart', 'chapterEnd', 'turnStart', 'turnEnd', 'onDraw', 'onTake', 'onDiscard', 'beforeMove', 'afterMove', 'onLand', 'beforeBattle', 'afterBattle', 'onDamage', 'onKO', 'onRecover', 'onNorma', 'onCardPlayed', 'onTrap', 'onEffectRoll', 'onHandTookDamage', 'onHandDealtDamage', 'onHandDrewCard', 'onHandBattleWon', 'onHandBattleLost', 'onHandTurnEnded'] as const;
+export const hookNames = ['onPlay', 'chapterStart', 'chapterEnd', 'turnStart', 'turnEnd', 'onDraw', 'onTake', 'onDiscard', 'beforeMove', 'afterMove', 'onLand', 'beforeBattle', 'afterBattle', 'onDamage', 'onKO', 'onRecover', 'onNorma', 'onCardPlayed', 'onTrap', 'onEffectRoll'] as const;
 const durationUnit = z.enum(['turn', 'chapter', 'battle']);
 const safeVariable = z.string().min(1).max(80).refine(v => !['__proto__', 'prototype', 'constructor'].includes(v), '变量名称无效');
 const infinite = z.object({ infinity: z.union([z.literal(1), z.literal(-1)]) }).strict();
@@ -106,17 +106,7 @@ const passiveEffect = z.object({ target: passiveTarget, body: statements, id: no
 const base = { id, name, passive, passiveTarget, passiveEffect, description: z.string().max(2000), author: z.string().max(80), revision: z.number().int().min(1).max(1_000_000), image, tags: z.array(z.string().min(1).max(24)).max(16).optional(), scripts: z.array(z.object({ event: z.enum(hookNames), body: statements, turnScope: z.enum(['all', 'others', 'self']).optional(), id: nodeId })).max(32).default([]), workspace: z.record(z.unknown()).optional(), effectGraph: graphDocumentSchema.optional() };
 export const hasValidEffectScripts = (scripts: unknown) => base.scripts.safeParse(scripts).success;
 const reserveSchema = z.object({ ...base, kind: z.literal('reserve'), stacking: z.enum(['cross', 'stack']), unit: durationUnit });
-// FB-020：在手触发只允许「记录 / 分支 / 标记」类受限语句，禁止随机、玩家选择、抽弃移动战斗等改变状态的操作。
-const cardTriggerEvents = ['tookDamage', 'dealtDamage', 'drewCard', 'battleWon', 'battleLost', 'turnEnded'] as const;
-const restrictedStatement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', [
-  z.object({ op: z.literal('remember'), name: safeVariable, value: expression, scope: z.literal('card').optional(), id: nodeId }),
-  z.object({ op: z.literal('set'), name: safeVariable, value: expression, id: nodeId }),
-  z.object({ op: z.literal('setMarker'), value: expression, id: nodeId }),
-  z.object({ op: z.literal('log'), text: z.string().max(2000), id: nodeId }),
-  z.object({ op: z.literal('if'), condition: expression, then: z.array(restrictedStatement).max(32), else: z.array(restrictedStatement).max(32), id: nodeId }),
-]));
-const cardTriggerSchema = z.object({ id: nodeId, event: z.enum(cardTriggerEvents), body: z.array(restrictedStatement).min(1).max(32) });
-const cardSchema = z.object({ ...base, kind: z.literal('card'), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), inlineReserves: z.array(reserveSchema).max(16).optional(), triggers: z.array(cardTriggerSchema).max(16).optional() });
+const cardSchema = z.object({ ...base, kind: z.literal('card'), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), inlineReserves: z.array(reserveSchema).max(16).optional() });
 export const definitionSchema = z.discriminatedUnion('kind', [
   reserveSchema,
   cardSchema,

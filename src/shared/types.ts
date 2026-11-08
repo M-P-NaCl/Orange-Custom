@@ -14,9 +14,7 @@ export const DEFAULT_CARD_USES = 1;
 export type ContentKind = 'card' | 'character' | 'map' | 'reserve';
 export type CardType = 'boost' | 'battle' | 'trap' | 'event' | 'gift' | 'banner';
 export type PanelType = 'neutral' | 'bonus' | 'drop' | 'draw' | 'warp' | 'encounter' | 'home' | 'boss' | 'move' | 'moveBonus' | 'moveDrop' | 'slide' | 'ice' | 'warpMove' | 'warpNode' | 'goo' | 'heal' | 'damage';
-export type Hook = 'onPlay' | 'chapterStart' | 'chapterEnd' | 'turnStart' | 'turnEnd' | 'onDraw' | 'onTake' | 'onDiscard' | 'beforeMove' | 'afterMove' | 'onLand' | 'beforeBattle' | 'afterBattle' | 'onDamage' | 'onKO' | 'onRecover' | 'onNorma' | 'onCardPlayed' | 'onTrap' | 'onEffectRoll'
-  // FB-020：在手记录事件——卡片在自己手牌期间的只读触发（只能记录 / 标记 / 日志），仅卡片作品可挂。
-  | 'onHandTookDamage' | 'onHandDealtDamage' | 'onHandDrewCard' | 'onHandBattleWon' | 'onHandBattleLost' | 'onHandTurnEnded';
+export type Hook = 'onPlay' | 'chapterStart' | 'chapterEnd' | 'turnStart' | 'turnEnd' | 'onDraw' | 'onTake' | 'onDiscard' | 'beforeMove' | 'afterMove' | 'onLand' | 'beforeBattle' | 'afterBattle' | 'onDamage' | 'onKO' | 'onRecover' | 'onNorma' | 'onCardPlayed' | 'onTrap' | 'onEffectRoll';
 export type TurnScope = 'all' | 'others' | 'self';
 export type DurationUnit = 'turn' | 'chapter' | 'battle';
 export type PassiveStat = 'atk' | 'def' | 'evd' | 'rec' | 'move' | 'handKeep' | 'cardUses' | 'diceCount' | 'diceMultiply' | 'diceFaces';
@@ -30,7 +28,7 @@ export type Expr =
   | { op: 'variable'; name: string; id?: string }
   | { op: 'memory'; name: string; scope?: 'card'; id?: string }
   | { op: 'read'; target: Expr; stat: Stat; id?: string }
-  | { op: 'context'; key: 'self' | 'amount' | 'chapter' | 'players' | 'opponents' | 'panel' | 'panels' | 'hand' | 'battleOpponent' | 'layers' | EventField; id?: string }
+  | { op: 'context'; key: 'self' | 'amount' | 'chapter' | 'players' | 'opponents' | 'panel' | 'panels' | 'hand' | 'battleOpponent' | 'layers' | 'cardInstance' | EventField; id?: string }
   | { op: 'binary'; operator: '+' | '-' | '*' | '/' | '%' | '==' | '!=' | '<' | '<=' | '>' | '>=' | 'and' | 'or' | 'contains'; left: Expr; right: Expr; id?: string }
   | { op: 'not'; value: Expr; id?: string }
   | { op: 'random'; min: Expr; max: Expr; id?: string }
@@ -86,13 +84,9 @@ export interface ContentBase {
   passive?: Partial<Record<PassiveStat, number>>;
   passiveTarget?: PassiveTarget;
 }
-export type CardTriggerEvent = 'tookDamage' | 'dealtDamage' | 'drewCard' | 'battleWon' | 'battleLost' | 'turnEnded';
-/** FB-020：卡片在手期间的触发记录。body 只允许记录、变量、分支与标记操作，不能改变游戏状态。 */
-export interface CardTrigger { id?: string; event: CardTriggerEvent; body: Statement[] }
 export interface CardDefinition extends ContentBase {
   kind: 'card'; cardType: CardType; cost: number; level: number; maxCopies: number; hyper: boolean;
   inlineReserves?: ReserveDefinition[];
-  triggers?: CardTrigger[];
 }
 export interface CharacterDefinition extends ContentBase {
   kind: 'character'; role: 'player' | 'wild' | 'boss'; hp: number; handKeep: number; cardUses: number; atk: EffectNumber; def: EffectNumber; evd: EffectNumber; rec: EffectNumber; hyperId?: string; stars: number;

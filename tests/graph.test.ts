@@ -424,10 +424,9 @@ describe('convenience graph integration', () => {
     const recursion = createNode('kit:quantify'); recursion.config.functionId = fn.id; recursion.values.list = [1]; fn.nodes.push(recursion);
     expect(() => s.run()).toThrow(/递归/);
   });
-  it('compiles hand-trigger record graphs into scripts and rejects state-changing nodes (FB-020)', () => {
+  it('compiles in-hand record graphs on standard events and keeps GIFT cards full-power (FB-020)', () => {
     const catalog = toCatalog(samplePack());
-    const state = createGame(catalog, 'seed-orbit', [{ id: 'u0', name: '玩家', characterId: 'seed-wanderer', deck: defaultDeck(catalog), cpu: false }], 42);
-    const graph = createGraph('event', '受伤记录', 'onHandTookDamage');
+    const graph = createGraph('event', '受伤记录', 'onDamage');
     const document: EffectGraphDocument = { version: 2, graphs: [graph], records: [{ id: 'rec1', name: '计数', fields: [{ id: 'n', label: '次数', type: t.number, default: 0 }] }], variables: [{ id: 'v-count', name: '受伤次数', type: t.number, scope: 'card', default: 0 }] };
     // 合法：读变量、写卡片记录变量、设置标记。
     const count = (() => { const n = createNode('variable'); n.config.variableId = 'v-count'; graph.nodes.push(n); return n; })();
@@ -443,18 +442,19 @@ describe('convenience graph integration', () => {
     edge(plus, 'value', write, 'value');
     edge(write, 'next', marker, 'in', 'exec');
     const definition: CardDefinition = { ...catalog.cards['seed-pocket'], id: 'test-hand', name: '在手记录', scripts: [], effectGraph: document };
+    expect(definition.cardType).not.toBe('gift');
+    expect(definition.cardType).not.toBe('banner');
     const compiled = compileEffectGraph(document, definition);
     expect(compiled.diagnostics.filter(d => d.severity === 'error').map(d => d.message)).toEqual([]);
-    expect(compiled.scripts.some(s => s.event === 'onHandTookDamage')).toBe(true);
-    // 在手图里放改变状态的节点（造成伤害）：编译期直接报错。
+    expect(compiled.scripts.some(s => s.event === 'onDamage')).toBe(true);
+    // 普通卡片的手牌记录图里放改变状态的节点（造成伤害）：编译期直接报错。
     const heal = (() => { const n = createNode('action:heal'); n.values.amount = 2; graph.nodes.push(n); return n; })();
     edge(marker, 'next', heal, 'in', 'exec');
     const strict = compileEffectGraph(document, definition);
     expect(strict.diagnostics.some(d => d.severity === 'error' && /在手记录图只能记录或标记/.test(d.message))).toBe(true);
-    // 只有卡片作品能挂在手记录事件：角色不支持该入口。
-    const character = { ...catalog.characters['seed-wanderer'], id: 'test-char' } as Definition;
-    expect(compileEffectGraph(document, character).diagnostics.some(d => d.severity === 'error' && /此作品不支持该事件入口/.test(d.message))).toBe(true);
-    void state;
+    // GIFT / BANNER 属"持续卡"，同一张带改状态节点的图不受只读限制（仍按持续光环全功率执行）。
+    const giftDefinition: CardDefinition = { ...definition, cardType: 'gift' };
+    expect(compileEffectGraph(document, giftDefinition).diagnostics.some(d => d.severity === 'error' && /在手记录图/.test(d.message))).toBe(false);
   });
   it('queries and reshuffles the shared deck with the new deck nodes (FB-018)', () => {
     const s = setup();

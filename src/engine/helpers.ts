@@ -5,7 +5,7 @@ import { DEFAULT_CARD_USES, DEFAULT_HAND_KEEP } from '../shared/types';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { contentWorkLabel } from '../shared/labels';
 import { findReserve } from './reserves';
-import { evaluatePassiveModifier, runCardTriggers } from './effects';
+import { evaluatePassiveModifier } from './effects';
 
 export interface HookEvent { hook: Hook; context: EffectContext }
 export const bounded = (n: number, min = 0, max = 1_000_000) => Math.max(min, Math.min(max, Math.trunc(n)));
@@ -155,8 +155,6 @@ export function drawCards(s: GameState, id: string, count: number, mode: 'draw' 
     const eventContext = context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: actor, eventTarget: p.id, eventMethod: mode });
     if (mode === 'draw') hooks.push({ hook: 'onDraw', context: eventContext });
     hooks.push({ hook: 'onTake', context: eventContext });
-    // FB-020：抽到的这张卡在手牌触发记录一次「抽到」。
-    runCardTriggers(s, 'drewCard', p.id, card.uid);
   }
   report();
 }
@@ -207,9 +205,6 @@ function adjustHp(s: GameState, id: string, amount: number, source: string, hook
     const loss = storeNumber(before - after);
     log(s, `${unitName(s, id)} 受到 ${displayValue(loss)} 点伤害${origin ? `（${origin}）` : ''}`, 'hp', { player: id, presentation: { type: 'resource', actor: id, resource: 'hp', delta: after - before, ...(origin && { source: origin }) } });
     hooks.push({ hook: 'onDamage', context: context(s, id, source, loss, { eventActor: source, eventTarget: id, eventHp: p.hp }) });
-    // FB-020：受伤与造伤者在手牌触发记录本次伤害。
-    runCardTriggers(s, 'tookDamage', id, undefined, loss, { eventHp: p.hp });
-    if (source && source !== id && s.players.some(candidate => candidate.id === source)) runCardTriggers(s, 'dealtDamage', source, undefined, loss, { eventTarget: id });
   } else if (!damage && after !== before) {
     const difference = displayValue(storeNumber(Math.abs(after - before)));
     log(s, `${unitName(s, id)} 的 HP ${after > before ? '增加' : '减少'} ${difference}`, 'hp', { player: id, presentation: { type: 'resource', actor: id, resource: 'hp', delta: after - before, ...(origin && { source: origin }) } });

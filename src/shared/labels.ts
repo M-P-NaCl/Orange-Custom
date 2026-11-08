@@ -27,9 +27,6 @@ export const HOOK_LABELS: Record<Hook, string> = {
   onDamage: '有单位受到伤害后', onKO: '有单位倒地后', onRecover: '有玩家复活后',
   onNorma: '有玩家达成 Norma 并升级后', onCardPlayed: '有玩家用卡或放置陷阱后',
   onTrap: '有玩家踩中陷阱后', onEffectRoll: '有单位掷骰后',
-  // FB-020：在手记录事件（卡片在自己手牌期间只做记录，不能改变游戏状态；详见创作指南）。
-  onHandTookDamage: '受到伤害后（在手记录）', onHandDealtDamage: '造成伤害后（在手记录）', onHandDrewCard: '抽到这张卡后（在手记录）',
-  onHandBattleWon: '战斗胜利后（在手记录）', onHandBattleLost: '战斗失败后（在手记录）', onHandTurnEnded: '回合结束整理后（在手记录）',
 };
 export const FIELD_LABELS: Record<FieldEvent, string> = { regeneration: '再生', charity: '慈善', randomWarp: '随机传送', miracle: '奇迹', airRaid: '空袭', battlefield: '战场', mineLayer: '布雷', sprint: '疾行', homeRoulette: '家园轮换', freeze: '冰冻', goo: '黏液', amplify: '强化', backtrack: '逆行', bomber: '炸弹', confusion: '混乱', mystery: '神秘', treasure: '宝藏', spores: '孢子' };
 export const STAT_LABELS: Record<string, string> = { hp: '生命', maxHp: '生命上限', stars: '星星', wins: '胜利数', atk: '攻击', def: '防御', evd: '闪避', rec: '恢复', handKeep: '手牌上限', cardUses: '可用卡片次数', diceCount: '骰子数量增加', diceMultiply: '骰子数量倍率', diceFaces: '可投点数限定', level: '等级', position: '所在格子', handSize: '手牌数', move: '移动' };
