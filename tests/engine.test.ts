@@ -4,6 +4,7 @@ import { applyCommand, cpuCommand, createGame, getPlayerView, advance, STAR_GOAL
 import { executeEffect, evaluatePassiveModifier } from '../src/engine/effects';
 import { damageHp, context, drawCards, discardCard, expire, expireReserves, roll, stat, type HookEvent } from '../src/engine/helpers';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
+import { ref } from '../src/engine/graphObjects';
 import { RULE_VERSION, type CardDefinition, type GameState, type Hook, type PassiveEffect, type PlayerSetup, type Statement } from '../src/shared/types';
 
 function game(count = 1, cpu = false, seed = 42) {
@@ -413,6 +414,15 @@ describe('normal rules and deterministic games', () => {
     const s2 = game(1);
     const act2 = card(s2, [{ op: 'choose', options: { op: 'context', key: 'players' }, name: 'x', label: '选一个' }]);
     expect(executeEffect(s2, act2).state.pending!.options.every(option => option.card === undefined)).toBe(true);
+    // FB-025 复验返工：选项是「卡片」对象引用（来自「获取属性 → 手牌」「查看卡组顶」这类列表）时同样要标注，
+    // 选项值回落成实例 ID 文本，界面才会改走卡片专用拾取，而不是只显示一串实例 ID 的通用按钮。
+    const s3 = game(1);
+    const refs = s3.players[0].hand.map(c => ref('card', c.uid));
+    const act3 = card(s3, [{ op: 'choose', options: { op: 'literal', value: refs }, name: '卡', label: '挑一张牌' }]);
+    const waiting3 = executeEffect(s3, act3).state;
+    expect(waiting3.pending!.options.every(option => option.card === true)).toBe(true);
+    expect(waiting3.pending!.options.map(option => option.label)).toEqual(names);
+    expect(waiting3.pending!.options.map(option => option.value)).toEqual(uids);
   });
 });
 

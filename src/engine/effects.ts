@@ -77,6 +77,8 @@ function effectRunner(
   jobs: Job[],
   answers: string[],
   passive?: { stat: PassiveStat; recipient: string; isPlayer: boolean; defaultTarget: Expr | 'all'; total: number; purpose?: string },
+  // FB-020：正在使用、已离开手牌与牌堆的卡片实例（出牌瞬间仍要能读写卡片记录）。
+  find: (state: GameState, id: string) => ReturnType<typeof findCard> = findCard,
 ) {
   let answerIndex = 0;
   const numeric = (v: Value) => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error('需要有限数值'); return bounded(v, -1_000_000); };
@@ -88,7 +90,7 @@ function effectRunner(
   // FB-020：卡片实例随行的记录存储（记忆 scope 'card'、写入与手牌标记共用）。
   const cardRecord = (ctx: EffectContext): Record<string, Value> => {
     if (!ctx.cardInstanceId) throw new Error('卡片记录只能绑定到卡片实例');
-    const found = findCard(s, ctx.cardInstanceId);
+    const found = find(s, ctx.cardInstanceId);
     if (!found) throw new Error('卡片实例已失效');
     return found.card.memory ??= Object.create(null);
   };
@@ -101,7 +103,7 @@ function effectRunner(
       case 'variable': if (!Object.hasOwn(vars, expr.name)) throw new Error(`变量「${expr.name}」尚未赋值`); return vars[expr.name];
       // FB-020：scope 'card' 读写卡片实例随行的记录；触发记录里禁用随机与投骰。
       case 'memory': {
-        if (expr.scope === 'card') return (ctx.cardInstanceId ? findCard(s, ctx.cardInstanceId)?.card.memory : undefined)?.[expr.name] ?? 0;
+        if (expr.scope === 'card') return (ctx.cardInstanceId ? find(s, ctx.cardInstanceId)?.card.memory : undefined)?.[expr.name] ?? 0;
         return (ctx.reserveInstanceId ? reserveFor(ctx)?.memory : s.memory[`${sourceId()}:${ctx.self}`])?.[expr.name] ?? 0;
       }
       case 'context':
@@ -189,6 +191,8 @@ function effectRunner(
           if (!definition?.effectGraph) throw new Error('缺少节点文档');
           executeGraph(definition.effectGraph, node.graphId, {
             state: s, context: ctx, definition, passive: !!passive,
+            // FB-020：图运行期同样解析「正在使用」的在途卡片实例。
+            findCard: find,
             tick: (entry, graph, variables, data) => tick({ id: entry.id, op: entry.type }, variables, data),
             evaluate: (expression, variables) => evaluate(expression, ctx, variables),
             execute: (statement, variables) => run([statement], ctx, variables, depth + 1),
@@ -493,7 +497,11 @@ function effectRunner(
           const answer = answers[answerIndex++];
           // FB-025：全部选项都是选择者手牌实例时标注为卡片选择，界面改用手牌卡面拾取（长按可查明细），标签换成卡名。
           const owner = s.players.find(candidate => candidate.id === ctx.self);
-          const cardOf = (value: unknown) => typeof value === 'string' ? owner?.hand.find(card => card.uid === value) : undefined;
+          // 选项既可能是手牌实例 ID 文本，也可能是「卡片」对象引用（例如来自「查看卡组顶 / 按属性筛选对象」的列表）。
+          const cardOf = (value: Exclude<Value, Value[]>) => {
+            const id = typeof value === 'string' ? value : isReference(value) ? value.id : '';
+            return id ? owner?.hand.find(card => card.uid === id) : undefined;
+          };
           const allCards = choices.length > 0 && choices.every(choice => cardOf(choice.value) !== undefined);
           if (answer === undefined) throw new NeedChoice(ctx.self, choices.map(choice => allCards
             ? { ...choice.option, label: s.catalog.cards[cardOf(choice.value)!.definitionId]?.name ?? choice.option.label, card: true }
@@ -535,12 +543,16 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
   const trace: EffectTrace = { steps: [], operations: 0 };
   let currentSource = activation.sourceId; let currentBlock: string | undefined;
   const hooks: HookEvent[] = []; const jobs: Job[] = [];
+  // FB-020：出牌会先把卡片移出手牌，生成的卡片弃牌时还不进弃牌堆——这份「在途」实例在状态里无处可寻，
+  // 于是脚本里的「卡片记录」变量会误报「卡片实例已失效」。这里留一份引用兜底（状态里找得到时仍以状态为准）。
+  let inFlight: CardInstance | undefined;
+  const findActiveCard = (state: GameState, id: string) => findCard(state, id) ?? (inFlight && inFlight.uid === id ? { card: inFlight, location: 'playing' } : undefined);
   const tick = (node?: { id?: string; op?: string }, vars?: Record<string, Value>, graph?: GraphTraceData) => {
     currentBlock = node?.id ?? currentBlock;
     if (++trace.operations + base.chainSteps > EFFECT_LIMIT) throw new ScriptFault(`效果执行超过 ${EFFECT_LIMIT} 步`, currentSource, currentBlock);
     if (traceEnabled && node?.op && trace.steps.length < 2000) trace.steps.push({ blockId: node.id, op: node.op, variables: structuredClone(vars ?? {}), step: trace.operations, sourceId: currentSource, ...(graph ? { graph: structuredClone(graph) } : {}) });
   };
-  const { run, reserveFor } = effectRunner(s, () => currentSource, tick, hooks, jobs, answers);
+  const { run, reserveFor } = effectRunner(s, () => currentSource, tick, hooks, jobs, answers, undefined, findActiveCard);
   try {
     if (activation.sourceId === '__hook') {
       jobs.push(...listeners(s, { hook: activation.hook, context: activation.context }));
@@ -552,6 +564,9 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       if ((activation.discard || activation.place) && activation.cardUid) {
         const p = player(s, activation.context.self); const i = p.hand.findIndex(c => c.uid === activation.cardUid);
         if (i < 0) throw new Error('卡片不在手中'); const [card] = p.hand.splice(i, 1);
+        // 引用移出的那张实例本身：非生成卡片会随它进弃牌堆 / 布防区，记录照常留在状态里；
+        // 生成的卡片不进弃牌堆，这份引用就作为在途载体承载本次脚本读写记录。
+        inFlight = card;
         if (activation.place) (activation.place === 'trap' ? s.traps : s.banners).push({ card, panel: p.position, owner: p.id, hidden: activation.place === 'trap' });
         else discardCard(s, card);
       }

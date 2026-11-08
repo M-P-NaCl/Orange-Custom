@@ -105,7 +105,9 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   const pressWork = useInspectPress<HTMLButtonElement>();
   const editor = useRef<EditorHandle>(null); const importRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (initial) { setDraft({ ...structuredClone(initial), id: initial.id || newId(initial.kind), revision: initial.id ? initial.revision : 1 }); setInlineId(''); setDirty(!initial.id); setTab(faultBlockId?'effects':'properties'); } }, [initial,faultBlockId]);
-  useEffect(()=>{if(faultBlockId&&tab==='effects'){const timer=setTimeout(()=>editor.current?.highlight(faultBlockId),150);return()=>clearTimeout(timer);}},[faultBlockId,tab,draft?.id]);
+  // FB-026：节点图是懒加载的，固定等 150ms 可能抓空（抓不到 ref 就等于点了「查看出错节点」什么也没选中）。
+  // 改为重试到编辑器句柄出现为止。
+  useEffect(()=>{if(faultBlockId&&tab==='effects'){let tries=0;const timer=setInterval(()=>{if(editor.current){clearInterval(timer);editor.current.highlight(faultBlockId);}},80);const stop=setTimeout(()=>clearInterval(timer),4000);return()=>{clearInterval(timer);clearTimeout(stop);};}},[faultBlockId,tab,draft?.id]);
   const catalog = toCatalog(library);
   const inlineReserves = draft?.kind === 'card' ? draft.inlineReserves ?? [] : [];
   const inline = inlineReserves.find(reserve => reserve.id === inlineId);
@@ -304,7 +306,23 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     } catch (error) { notify(error instanceof Error ? error.message : '操作失败'); }
     finally { setManagingBusy(false); }
   }
-  if (sandbox) return <GameSandbox draft={sandbox.draft} initial={sandbox.scene} close={() => setSandbox(undefined)} />;
+  if (sandbox) return <GameSandbox draft={sandbox.draft} initial={sandbox.scene} close={() => setSandbox(undefined)} onFault={(sourceId, blockId) => {
+    // FB-026：沙盒里点「查看出错节点」→ 返回编辑、切到效果页，并把位置交给节点图去选中。
+    // 走 saveLocation 而不是定时器：节点图是懒加载的，挂载时机不固定，等 ref 会偶发抓空。
+    setSandbox(undefined);
+    const inlineOwner = !!draft && draft.kind === 'card' && (draft.inlineReserves ?? []).some(reserve => reserve.id === sourceId);
+    // 出错来自别的作品（内置卡 / 地图事件 / 储备）时顺带切过去；当前有未保存改动则不切，免得吞掉草稿。
+    const other = sourceId !== draft?.id && !inlineOwner ? library.definitions.find(item => item.id === sourceId) : undefined;
+    const switched = !!other && !dirty;
+    if (switched && other) edit(other); else selectPage(inlineOwner ? sourceId : '');
+    setTab('effects');
+    setSaveLocation({ definitionId: sourceId, blockId });
+    setCompileError('');
+    if (!blockId) notify('已返回编辑，本次错误没有记录到具体节点。');
+    else if (switched && other) notify(`出错来自「${other.name}」，已切到该作品并定位出错节点 ${blockId}`);
+    else if (inlineOwner || sourceId === draft?.id) notify(`已返回编辑并定位出错节点 ${blockId}`);
+    else notify(`出错节点 ${blockId} 属于「${other?.name ?? sourceId}」，当前作品有未保存的修改，未自动切换。`);
+  }} />;
   if (draft) return <div className="workshop-editor"><div className="editor-header"><div><button className="icon-button" onClick={() => { if (dirty && !confirm('有尚未保存的修改，仍要返回作品库吗？')) return; setDraft(undefined); }} aria-label="返回作品库"><ArrowLeft size={20} /></button><div><h1>{draft.name}<span className="editor-state">{dirty ? (draftStatus || '未保存') : '已保存'}</span></h1></div></div><div className="inline-actions"><button className="button secondary" onClick={() => { edit(copyDefinitions([draft])[0]); setDirty(true); }}><Copy size={16} />复制</button><button className="button secondary" onClick={() => test()} disabled={!!compileError}><FlaskConical size={16} />调试节点</button><button className="button secondary" onClick={openSandbox} disabled={!!compileError}>对局沙盒</button><button className="button primary" disabled={saving} onClick={save}><Save size={16} />{saving ? '保存中…' : '保存作品'}</button></div></div>
     <div className="editor-tabs"><button className={tab === 'properties' ? 'active' : ''} onClick={() => setTab('properties')}>{draft.kind === 'map' ? '棋盘与属性' : '作品属性'}</button><button className={tab === 'effects' ? 'active' : ''} onClick={() => setTab('effects')}>效果节点 <span>{draft.scripts?.length ?? 0}</span></button><span className="subtle">{draft.id} · r{draft.revision}</span><button type="button" className="block-guide-button" onClick={() => setGuideOpen(true)} aria-label="节点指南" title="节点指南"><CircleHelp size={18} /></button></div>{guideOpen && <GraphGuide close={() => setGuideOpen(false)} />}
     <div className={(draft.kind === 'card' || draft.kind === 'character') ? 'card-editor-layout' : undefined}><div className="editor-main">{tab === 'properties' ? <div className={`editor-properties ${draft.kind === 'map' ? 'map-properties' : ''}`}><section className="panel property-form"><div className="section-heading"><h2>基本信息</h2></div><label>作品名称<input value={draft.name} maxLength={80} onChange={e => update({ name: e.target.value })} /></label><label>创作者<input value={draft.author} maxLength={80} onChange={e => update({ author: e.target.value })} /></label><label>作者说明<textarea rows={3} value={draft.description} maxLength={2000} onChange={e => update({ description: e.target.value })} /></label><label>标签<input key={`${draft.id}:${draft.revision}`} defaultValue={(draft.tags ?? []).join('、')} placeholder="用顿号、逗号或空格分隔，如「近战、范围」" onBlur={e => update({ tags: e.target.value.split(/[、,，\s]+/).map(tag => tag.trim().slice(0, 24)).filter(Boolean).slice(0, 16) })} /></label><small className="subtle">标签供效果节点判断（读取对象属性 → 包含）与作品库筛选使用，规则上没有额外含义。&nbsp;可用 <code>[显示文字](card:卡片ID)</code>、<code>[显示文字](character:角色ID)</code>、<code>[显示文字](map:地图ID)</code>、<code>[显示文字](reserve:储备ID)</code> 在明细里生成跳转链接；「查找作品 ID」面板可复制。</small>

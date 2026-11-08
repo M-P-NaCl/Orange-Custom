@@ -456,6 +456,42 @@ describe('convenience graph integration', () => {
     const giftDefinition: CardDefinition = { ...definition, cardType: 'gift' };
     expect(compileEffectGraph(document, giftDefinition).diagnostics.some(d => d.severity === 'error' && /在手记录图/.test(d.message))).toBe(false);
   });
+  it('keeps the card being played resolvable for card-scope records during onPlay (FB-020 复验返工)', () => {
+    // 复现真人反馈：在「使用卡片时」的流程里读写「卡片记录」变量，会提示「卡片实例已失效」。
+    // 出牌先把卡片移出手牌（生成的卡片连弃牌堆都不进），脚本执行期间这份实例在状态里无处可寻。
+    const catalog = toCatalog(samplePack());
+    const state = createGame(catalog, 'seed-orbit', [{ id: 'u0', name: '玩家', characterId: 'seed-wanderer', deck: defaultDeck(catalog), cpu: false }], 42);
+    const definition: CardDefinition = { ...catalog.cards['seed-pocket'], id: 'test-fb20-play', name: '出牌记录', scripts: [] };
+    const graph = createGraph('event', '使用此卡时', 'onPlay');
+    const document: EffectGraphDocument = { version: 2, graphs: [graph], records: [], variables: [{ id: 'v-memo', name: '卡片记录', type: t.number, scope: 'card', default: 0 }] };
+    const read = createNode('variable'); read.config.variableId = 'v-memo'; graph.nodes.push(read);
+    const one = createNode('literal'); one.config.valueType = 'number'; one.values.value = 1; graph.nodes.push(one);
+    const plus = createNode('binary'); plus.config.operator = '+'; graph.nodes.push(plus);
+    const write = createNode('setVariable'); write.config.variableId = 'v-memo'; graph.nodes.push(write);
+    const entry = graph.nodes.find(n => n.type === 'entry')!;
+    let eid = 0;
+    const edge = (from: GraphNode, fromPort: string, to: GraphNode, toPort: string, kind: 'data' | 'exec' = 'data') => graph.edges.push({ id: `e-${eid++}`, source: from.id, sourcePort: fromPort, target: to.id, targetPort: toPort, kind });
+    edge(read, 'value', plus, 'left'); edge(one, 'value', plus, 'right');
+    edge(entry, 'next', write, 'in', 'exec'); edge(plus, 'value', write, 'value');
+    expect(compileEffectGraph(document, definition).diagnostics.filter(d => d.severity === 'error').map(d => d.message)).toEqual([]);
+    state.catalog.cards[definition.id] = { ...definition, effectGraph: document, scripts: compileEffectGraph(document, definition).scripts };
+    const instance = { uid: 'fb20-card', definitionId: definition.id, generated: true };
+    state.players[0].hand.unshift(instance);
+    // 按「使用卡片」通道打出：卡片先离开手牌，脚本仍要能读写它自己那份记录。
+    const result = executeEffect(state, { sourceId: definition.id, hook: 'onPlay', context: context(state, 'u0'), cardUid: instance.uid, cost: definition.cost, discard: true }, [], true);
+    expect(result.trace.error).toBeUndefined();
+    // 记录写进这份随行实例（生成卡片不入弃牌堆，因此不要求落回牌堆，只要求脚本按同一实例结算）。
+    const written = result.trace.steps.filter(step => step.graph?.nodeId === write.id).at(-1)?.graph?.inputs;
+    expect(written?.value).toBe(1);
+    // 非生成的卡片：记录随卡片进入弃牌堆，下一次抽回时仍读得到。
+    const held = { uid: 'fb20-held', definitionId: definition.id };
+    const state2 = createGame(catalog, 'seed-orbit', [{ id: 'u0', name: '玩家', characterId: 'seed-wanderer', deck: defaultDeck(catalog), cpu: false }], 42);
+    state2.catalog.cards[definition.id] = state.catalog.cards[definition.id]!;
+    state2.players[0].hand.unshift(held);
+    const played = executeEffect(state2, { sourceId: definition.id, hook: 'onPlay', context: context(state2, 'u0'), cardUid: held.uid, cost: definition.cost, discard: true }, [], true);
+    expect(played.trace.error).toBeUndefined();
+    expect(played.state.discard.find(card => card.uid === held.uid)?.memory?.['v-memo']).toBe(1);
+  });
   it('queries and reshuffles the shared deck with the new deck nodes (FB-018)', () => {
     const s = setup();
     const deckBefore = s.state.deck.map(card => card.uid);

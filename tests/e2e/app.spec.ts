@@ -124,6 +124,65 @@ test('the workshop keeps the draft and reports a mismatched local service before
   await expect(name).toHaveValue('保留未保存的卡片');
   expect(saves).toBe(0);
 });
+test('a card-scope record still resolves while the card is being played in the sandbox (FB-020)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  // 「使用卡片时」读写卡片记录：出牌会先把卡片移出手牌，修复前这里会报「卡片实例已失效」并禁用这张卡。
+  const write = { id: 'fb20-write', type: 'setVariable', position: { x: 420, y: 80 }, config: { variableId: 'fb20-var' }, values: { value: 1 } };
+  const marker = { id: 'fb20-marker', type: 'action:setMarker', position: { x: 740, y: 80 }, config: {}, values: { value: '已记录' } };
+  const graph = {
+    id: 'fb20-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay',
+    nodes: [{ id: 'fb20-entry', type: 'entry', position: { x: 80, y: 80 }, config: {}, values: {} }, write, marker],
+    edges: [
+      { id: 'fb20-e1', source: 'fb20-entry', sourcePort: 'next', target: write.id, targetPort: 'in', kind: 'exec' },
+      { id: 'fb20-e2', source: write.id, sourcePort: 'next', target: marker.id, targetPort: 'in', kind: 'exec' },
+    ],
+    inputs: [], outputs: [],
+  };
+  const card = { kind: 'card', id: 'fb20-card', name: '出牌记录测试', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
+    effectGraph: { version: 2, graphs: [graph], variables: [{ id: 'fb20-var', name: '出牌次数', type: { kind: 'number' }, scope: 'card', default: 0 }], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  // 图检查通过＝卡片记录变量在「使用卡片时」的图里被正确编译（不只是运行期兜底）。
+  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await page.locator('.hand-card', { hasText: card.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  const log = page.getByLabel('对局日志，最新记录在前');
+  await expect(log).toContainText('使用了');
+  await expect(log).not.toContainText('卡片实例已失效');
+  await expect(log).not.toContainText('已禁用');
+});
+test('the sandbox error log entry jumps back to the failing node in the editor (FB-026)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  // 「玩家选择」的选项列表为空 → 使用这张卡时引擎报「没有可选择的目标」，错误落在玩家选择节点上。
+  const chooser = { id: 'fb26-chooser', type: 'choose', position: { x: 420, y: 80 }, config: { label: '选一张' }, values: { options: [] } };
+  const graph = { id: 'fb26-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay', nodes: [{ id: 'fb26-entry', type: 'entry', position: { x: 80, y: 80 }, config: {}, values: {} }, chooser], edges: [{ id: 'fb26-edge', source: 'fb26-entry', sourcePort: 'next', target: chooser.id, targetPort: 'in', kind: 'exec' }], inputs: [], outputs: [] };
+  const card = { kind: 'card', id: 'fb26-card', name: '沙盒定位测试', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  // 待机出卡：打出这张卡触发效果错误（牌堆里也可能摸到同名卡，取第一张）。
+  await page.locator('.hand-card', { hasText: card.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  const log = page.getByLabel('对局日志，最新记录在前');
+  await expect(log).toContainText('没有可选择的目标');
+  await page.getByRole('button', { name: '查看出错节点' }).click();
+  // 返回编辑：自动切到效果节点页并选中出错的「玩家选择」节点。
+  await expect(page.getByLabel('能力节点编辑器')).toBeVisible();
+  const traced = page.locator('.effect-node.traced');
+  await expect(traced).toHaveCount(1);
+  await expect(traced).toContainText('玩家选择');
+  await expect(page.getByRole('status')).toContainText('fb26-chooser');
+});
 test('the player panel displays held gift cards', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '内容工坊', exact: true }).click();

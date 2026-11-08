@@ -10,6 +10,8 @@ import { findCard, lookupObject, objectProperty, ref } from './graphObjects';
 export interface GraphTraceData { graphId: string; nodeId: string; callPath: string[]; inputs?: Record<string, Value>; outputs?: Record<string, Value> }
 export interface GraphHost {
   state: GameState; context: EffectContext; definition: Definition; passive: boolean;
+  /** FB-020：解析卡片实例；出牌瞬间已离开手牌的在途实例也要能解析（缺省回落全局查找）。 */
+  findCard?(state: GameState, id: string): ReturnType<typeof findCard>;
   tick(node: GraphNode, graph: EffectGraph, variables: Record<string, Value>, data: GraphTraceData): void;
   evaluate(expression: Expr, vars: Record<string, Value>): Value;
   execute(statement: Statement, vars: Record<string, Value>): void;
@@ -26,6 +28,7 @@ function temporary(value: Value): boolean {
 }
 
 export function executeGraph(document: EffectGraphDocument, graphId: string, host: GraphHost, sharedLegacyVars: Record<string, Value> = {}) {
+  const locateCard = (state: GameState, id: string) => host.findCard?.(state, id) ?? findCard(state, id);
   function call(id: string, parameters: Record<string, Value>, path: string[], legacyVars: Record<string, Value>): Record<string, Value> {
     if (path.length > 32 || path.includes(id)) throw new Error('子图递归或调用深度超过限制');
     const graph = document.graphs.find(g => g.id === id); if (!graph) throw new Error('子图不存在');
@@ -48,7 +51,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
     const tick = (node: GraphNode, inputs?: Record<string, Value>, outputs?: Record<string, Value>) => {
       const variables = { ...legacyVars, ...locals };
       for (const variable of document.variables.filter(v => v.scope !== 'local')) {
-        const card = variable.scope === 'card' && host.context.cardInstanceId ? findCard(host.state, host.context.cardInstanceId)?.card : null;
+        const card = variable.scope === 'card' && host.context.cardInstanceId ? locateCard(host.state, host.context.cardInstanceId)?.card : null;
         const store = card ? card.memory : host.context.reserveInstanceId ? host.state.reserves?.find(r => r.id === host.context.reserveInstanceId)?.memory : host.state.memory[`${host.definition.id}:${host.context.self}`];
         variables[variable.id] = structuredClone(store && Object.hasOwn(store, variable.id) ? store[variable.id] : variable.default);
       }
@@ -60,7 +63,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
       // FB-020：scope 'card' 的变量读写卡片实例随行的记录。
       if (variable.scope === 'card') {
         if (!host.context.cardInstanceId) throw new Error('卡片记录变量只能用于卡片实例');
-        const found = findCard(host.state, host.context.cardInstanceId);
+        const found = locateCard(host.state, host.context.cardInstanceId);
         if (!found) throw new Error('卡片实例已失效');
         return { store: found.card.memory ??= Object.create(null), variable };
       }

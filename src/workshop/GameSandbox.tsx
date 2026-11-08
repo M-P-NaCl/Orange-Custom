@@ -67,7 +67,7 @@ function startScene(scene: GameState, actor: string, phase: Phase, opponent: str
   return runNpcChoices(advance(state));
 }
 
-export function GameSandbox({ draft, initial, close }: { draft: Definition; initial: GameState; close: () => void }) {
+export function GameSandbox({ draft, initial, close, onFault }: { draft: Definition; initial: GameState; close: () => void; onFault?: (sourceId: string, blockId?: string) => void }) {
   const catalog = initial.catalog;
   const maps = Object.values(catalog.maps);
   const [scene, setScene] = useState(initial);
@@ -175,6 +175,6 @@ export function GameSandbox({ draft, initial, close }: { draft: Definition; init
       {error && <p role="alert">{error}</p>}
     </details>
     {state.ended && <p role="status">对局结束。可重新应用局面继续测试。</p>}
-    <Game key={sceneEpoch} game={getPlayerView(state, viewer)} connected sendChoice={choose} onDisconnect={close} onInspectFault={(_, blockId) => setError(`出错节点 ${blockId ?? '未知'}，请返回编辑检查。`)} sandbox />
+    <Game key={sceneEpoch} game={getPlayerView(state, viewer)} connected sendChoice={choose} onDisconnect={close} onInspectFault={onFault ? (sourceId, blockId) => onFault(sourceId, blockId) : (_, blockId) => setError(`出错节点 ${blockId ?? '未知'}，请返回编辑检查。`)} sandbox />
   </section>;
 }
