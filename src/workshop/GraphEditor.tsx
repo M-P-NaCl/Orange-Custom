@@ -8,7 +8,7 @@ import { migrateLegacyEffects } from '../shared/graph/migration';
 import { nodeDefinition, nodeDefinitions, graphTitle } from '../shared/graph/registry';
 import { extractSubgraph, importGraphTemplate, pasteNodes, reconcilePropertyConnections, connectGraphPorts } from '../shared/graph/editing';
 import { assignable, createGraph, createNode, graphId, requiredType, t, typeLabel, type EffectGraphDocument, type EffectGraph, type GraphNode } from '../shared/graph/types';
-import { acceptsEffectHook, effectRoots } from '../shared/effectRoots';
+import { acceptsEffectHook, effectRoots, passiveOnlyNodeTypes } from '../shared/effectRoots';
 import { HOOK_LABELS } from '../shared/labels';
 import type { Catalog, Definition, Hook, Value } from '../shared/types';
 import type { EffectLocation } from '../shared/effectErrors';
@@ -185,6 +185,8 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, Props>(function GraphEdit
     ...document.graphs.filter(g => ['function', 'procedure'].includes(g.kind) && g.id !== graph?.id).map(g => ({ key: g.id, type: 'call', label: g.name, category: '我的子图', config: { graphId: g.id } as Record<string, unknown> })),
   ], [document.graphs, graph?.id, graph?.kind]);
   const filteredNodes = catalogNodes.filter(item => {
+    // FB-024：常驻专用节点只在「常驻生效」图里提供，避免混入事件 / 子图后执行才报错。
+    if (graph && graph.kind !== 'passive' && passiveOnlyNodeTypes.includes(item.type)) return false;
     if (search && !`${item.label} ${item.category} ${nodeDefinitions.find(n => n.type === item.type)?.description ?? ''}`.toLowerCase().includes(search.toLowerCase())) return false;
     if (!menu?.source || !menu.port || !graph) return true;
     try { const source = graph.nodes.find(n => n.id === menu.source)!, from = nodeDefinition(source, graph, document).outputs.find(p => p.id === menu.port)!;

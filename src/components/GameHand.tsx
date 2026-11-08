@@ -33,6 +33,7 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
       </div>
     </div>
     {own && choice.kind === 'discard' && <p className="hand-hint">选择一张弃掉</p>}
+    {own && choice.kind === 'effect' && choice.options.length > 0 && choice.options.every(option => option.card) && <p className="hand-hint">从手牌中选择一张卡片，再按「确认选择」</p>}
     <div id={cardsId} className="hand-cards" hidden={mode === 'collapsed'}>
       {me.hand.map(item => {
         const known = game.catalog.cards[item.definitionId];
@@ -41,7 +42,7 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
         return <HandCard key={item.uid} card={card} selected={selectedCard === item.uid}
           marker={known && typeof item.memory?.__marker === 'string' && item.memory.__marker ? item.memory.__marker : undefined}
           className={usable ? 'usable' : ''} aria-disabled={!usable || !enabled}
-          aria-pressed={own && ['standby', 'battleCard'].includes(choice.kind) && usable ? selectedCard === item.uid : undefined}
+          aria-pressed={own && (['standby', 'battleCard'].includes(choice.kind) || (choice.kind === 'effect' && choice.options.every(option => option.card))) && usable ? selectedCard === item.uid : undefined}
           title={known ? '长按查看卡片明细' : undefined}
           {...press(known ? () => onInspect(card) : undefined)}
           onClick={() => { if (usable && enabled) onSelect(item.uid); }} />;

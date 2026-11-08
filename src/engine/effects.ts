@@ -491,7 +491,13 @@ function effectRunner(
           if (!choices.length) throw new Error('没有可选择的目标');
           if (answerIndex >= 64) throw new Error('单个效果的选择次数超过 64');
           const answer = answers[answerIndex++];
-          if (answer === undefined) throw new NeedChoice(ctx.self, choices.map(choice => choice.option), node.label);
+          // FB-025：全部选项都是选择者手牌实例时标注为卡片选择，界面改用手牌卡面拾取（长按可查明细），标签换成卡名。
+          const owner = s.players.find(candidate => candidate.id === ctx.self);
+          const cardOf = (value: unknown) => typeof value === 'string' ? owner?.hand.find(card => card.uid === value) : undefined;
+          const allCards = choices.length > 0 && choices.every(choice => cardOf(choice.value) !== undefined);
+          if (answer === undefined) throw new NeedChoice(ctx.self, choices.map(choice => allCards
+            ? { ...choice.option, label: s.catalog.cards[cardOf(choice.value)!.definitionId]?.name ?? choice.option.label, card: true }
+            : choice.option), node.label);
           const chosen = choices.find(choice => choice.option.value === answer)
             ?? (answer.length > COMMAND_VALUE_LIMIT ? choices.find(choice => displayValue(choice.value) === answer) : undefined);
           if (!chosen) throw new Error('效果选择不合法');

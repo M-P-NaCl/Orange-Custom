@@ -397,6 +397,23 @@ describe('normal rules and deterministic games', () => {
     const waiting=executeEffect(s,act).state;const restored=JSON.parse(JSON.stringify(waiting)) as GameState;
     const next=choose(restored,'u0');expect(next.players[0].stars).toBe(10);expect(next.effect).toBeUndefined();
   });
+  it('marks choose options drawn from the chooser hand as card picks (FB-025)', () => {
+    const s = game(1);
+    const uids = s.players[0].hand.map(c => c.uid);
+    const names = s.players[0].hand.map(c => s.catalog.cards[c.definitionId]?.name);
+    expect(uids.length).toBeGreaterThan(1);
+    const act = card(s, [{ op: 'choose', options: { op: 'literal', value: uids }, name: '卡', label: '挑一张牌' }]);
+    const waiting = executeEffect(s, act).state;
+    expect(waiting.pending?.kind).toBe('effect');
+    const options = waiting.pending!.options;
+    expect(options.every(option => option.card === true)).toBe(true);
+    // 标签换成卡片名而不是实例 ID，配合手牌卡面与长按明细构成卡片专用选择。
+    expect(options.map(option => option.label)).toEqual(names);
+    // 选项不是手牌实例（玩家 ID）时整组不标注，仍走通用按钮。
+    const s2 = game(1);
+    const act2 = card(s2, [{ op: 'choose', options: { op: 'context', key: 'players' }, name: 'x', label: '选一个' }]);
+    expect(executeEffect(s2, act2).state.pending!.options.every(option => option.card === undefined)).toBe(true);
+  });
 });
 
 describe('effect sandbox and transactional isolation', () => {

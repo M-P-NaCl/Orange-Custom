@@ -39,6 +39,10 @@ test('ordinary cards may add standard-event record graphs in the workshop (FB-02
   await page.getByRole('button', { name: /效果节点/ }).click();
   const editor = page.getByLabel('能力节点编辑器');
   await expect(editor.locator('.react-flow__node').first()).toBeVisible();
+  // FB-024：事件图不提供常驻专用节点（已归入「常驻效果」大类，只在常驻图里可选）。
+  await page.getByLabel('搜索节点和属性').fill('常驻属性修正');
+  await expect(page.locator('.node-library-item', { hasText: '常驻属性修正' })).toHaveCount(0);
+  await page.getByLabel('搜索节点和属性').fill('');
   // 复验口径：boost 这类普通卡片此前只能挂「使用卡片」，现在「新建图」里能看到标准受伤事件（在手记录）。
   const createGraph = editor.getByLabel('新建图');
   await expect(createGraph.locator('option[value="onDamage"]')).toHaveCount(1);

@@ -174,8 +174,10 @@ test('sandbox reapplying a scene clears the active cue and its timers', async ({
   await page.getByRole('button', { name: '内容工坊', exact: true }).click();
   await page.getByRole('button', { name: '新卡片', exact: true }).click();
   await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  // 沙盒页有首屏计时器，install 后抓页面钟再 pauseAt 会偶发「快进回过去」（复验第六波复现 4/8）；
+  // 该页只靠 runFor 推进，setFixedTime 直接锚定固定起点，不触发计时器、无竞态。
   await page.clock.install();
-  await page.clock.pauseAt(await page.evaluate(() => new Date()));
+  await page.clock.setFixedTime(Date.now());
   const first = page.locator('.hand-card').first();
   await first.click();
   await page.getByRole('button', { name: '使用卡片', exact: true }).click();

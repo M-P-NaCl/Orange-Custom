@@ -47,6 +47,9 @@ test('node configuration dropdowns share inspector updates, undo and dynamic por
   // 点数限定独立节点：节点库里可搜到「限制骰子点数」；画布中的实例同时给场合与点数两组勾选框，且节点内与检查器联动。
   await page.getByLabel('搜索节点和属性').fill('限制骰子点数');
   await expect(page.locator('.node-library-item', { hasText: '限制骰子点数' })).toBeVisible();
+  // FB-024：常驻专用节点在「常驻生效」图里照常提供（归入新的「常驻效果」大类）。
+  await page.getByLabel('搜索节点和属性').fill('常驻属性修正');
+  await expect(page.locator('.node-library-item', { hasText: '常驻属性修正' })).toBeVisible();
   await page.getByLabel('搜索节点和属性').fill('');
   const facesNode = page.locator(`.react-flow__node[data-id="${faces.id}"]`);
   await expect(facesNode.locator('.dice-checks .dice-check-group')).toHaveCount(2);

@@ -191,7 +191,10 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
     lastDropped.current = droppedKey;
   }, [droppedKey, online, game.ended]);
   const [cardSelection, setCardSelection] = useState<{ choiceId: string; uid: string }>();
-  const canSelectCard = myChoice && (choice.kind === 'standby' || choice.kind === 'battleCard');
+  // FB-025：引擎把「玩家选择」全部标注为卡片时，改用卡片专用选择（复用底部手牌卡面与长按明细）。
+  const cardChoice = myChoice && (choice.kind === 'standby' || choice.kind === 'battleCard'
+    || (choice.kind === 'effect' && choice.options.length > 0 && choice.options.every(option => option.card)));
+  const canSelectCard = !!cardChoice;
   const selectedCard = canSelectCard && cardSelection?.choiceId === choice.id
     && choice.options.some(option => option.value === cardSelection.uid)
     && me.hand.some(card => card.uid === cardSelection.uid) ? cardSelection.uid : undefined;
@@ -240,9 +243,10 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
   const turnHint = game.ended ? '对局结束' : spectator ? '观战模式 · 只读跟随' : !online ? '正在重连' : battleDecided ? '战斗结算中…' : !playback.ready ? '等待中…'
     : myChoice ? '轮到你操作' : '等待其他玩家';
   const actionOptions = myChoice ? choice.options.filter(option =>
-    !me.hand.some(card => card.uid === option.value) || !['standby', 'battleCard', 'discard'].includes(choice.kind)) : [];
+    !me.hand.some(card => card.uid === option.value) || (!option.card && !['standby', 'battleCard', 'discard'].includes(choice.kind))) : [];
   const actions = <GameActions label={actionLabel} own={myChoice && !game.ended}
     options={actionOptions} enabled={connected} selectedCard={selectedCard}
+    confirmLabel={choice?.kind === 'effect' ? '确认选择' : undefined}
     confirmCard={canSelectCard ? confirmCard : undefined} sendChoice={sendChoice} />;
   const selectablePanels = myChoice && connected && (choice.kind === 'path' || choice.kind === 'warpNode')
     ? choice.options.map(option => option.value) : [];

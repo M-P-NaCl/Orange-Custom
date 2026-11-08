@@ -19,6 +19,10 @@ export function isRecordOnlyCard(definition: Definition) {
   return definition.kind === 'card' && definition.cardType !== 'gift' && definition.cardType !== 'banner';
 }
 
+// FB-024：只在「常驻生效」图里有意义的专用节点（执行时要求常驻上下文，放进事件 / 子图必然报错）。
+// 注意不能用 spec.passive 判定——「保存值」等共享节点同样带 passive 标记但两类图都可用。
+export const passiveOnlyNodeTypes = ['action:passiveModifier', 'action:restrictDiceFaces'];
+
 export function cardActivationLabel(cardType?: CardType) {
   return cardType === 'trap' ? '有玩家踩中此陷阱时' : '使用此卡时';
 }

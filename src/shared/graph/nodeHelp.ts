@@ -65,6 +65,7 @@ export function enrichNodeDefinition(spec: NodeDefinition): void {
   spec.category = folders[spec.type] ?? spec.category;
   if (spec.type.startsWith('action:')) {
     const op = spec.type.slice(7);
-    spec.category = /Reserve/.test(op) ? '储备/修改与消耗' : op === 'restrictDiceFaces' ? '随机与选择/骰子' : ['deckToHand', 'deckToDiscard', 'addToDeck', 'shuffleDeck'].includes(op) ? '卡片/卡组操作' : ['draw','discard','giveCard','transferCard','discardCard','setMarker'].includes(op) ? '卡片/手牌操作' : ['move','panel'].includes(op) ? '游戏操作/移动与格子' : op === 'log' ? '调试/执行记录' : '游戏操作/单位与战斗';
+    // FB-024：常驻专用节点独立大类，不与执行节点混排。
+    spec.category = op === 'passiveModifier' ? '常驻效果/属性修正' : op === 'restrictDiceFaces' ? '常驻效果/骰子点数限定' : /Reserve/.test(op) ? '储备/修改与消耗' : ['deckToHand', 'deckToDiscard', 'addToDeck', 'shuffleDeck'].includes(op) ? '卡片/卡组操作' : ['draw','discard','giveCard','transferCard','discardCard','setMarker'].includes(op) ? '卡片/手牌操作' : ['move','panel'].includes(op) ? '游戏操作/移动与格子' : op === 'log' ? '调试/执行记录' : '游戏操作/单位与战斗';
   }
 }
