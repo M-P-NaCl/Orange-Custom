@@ -26,7 +26,7 @@ export type Value = number | string | boolean | InfiniteValue | Value[] | null |
 export type Expr =
   | { op: 'literal'; value: Value; id?: string }
   | { op: 'variable'; name: string; id?: string }
-  | { op: 'memory'; name: string; id?: string }
+  | { op: 'memory'; name: string; scope?: 'card'; id?: string }
   | { op: 'read'; target: Expr; stat: Stat; id?: string }
   | { op: 'context'; key: 'self' | 'amount' | 'chapter' | 'players' | 'opponents' | 'panel' | 'panels' | 'hand' | 'battleOpponent' | 'layers' | EventField; id?: string }
   | { op: 'binary'; operator: '+' | '-' | '*' | '/' | '%' | '==' | '!=' | '<' | '<=' | '>' | '>=' | 'and' | 'or' | 'contains'; left: Expr; right: Expr; id?: string }
@@ -44,7 +44,9 @@ export type Statement =
   | { op: 'endReserve'; target: Expr; reserveId: string; id?: string }
   | { op: 'consumeReserve'; target: Expr; reserveId: string; mode: 'layers' | 'duration'; amount: Expr; id?: string }
   | { op: 'set'; name: string; value: Expr; id?: string }
-  | { op: 'remember'; name: string; value: Expr; id?: string }
+  | { op: 'remember'; name: string; value: Expr; scope?: 'card'; id?: string }
+  // FB-020：在手触发记录与手牌标记；标记写入卡片实例的 __marker 文本。
+  | { op: 'setMarker'; value: Expr; id?: string }
   | { op: 'revive'; target: Expr; hp: Expr; id?: string }
   | { op: 'knockOut'; target: Expr; id?: string }
   | { op: 'battle'; target: Expr; id?: string }
@@ -80,9 +82,13 @@ export interface ContentBase {
   passive?: Partial<Record<PassiveStat, number>>;
   passiveTarget?: PassiveTarget;
 }
+export type CardTriggerEvent = 'tookDamage' | 'dealtDamage' | 'drewCard' | 'battleWon' | 'battleLost' | 'turnEnded';
+/** FB-020：卡片在手期间的触发记录。body 只允许记录、变量、分支与标记操作，不能改变游戏状态。 */
+export interface CardTrigger { id?: string; event: CardTriggerEvent; body: Statement[] }
 export interface CardDefinition extends ContentBase {
   kind: 'card'; cardType: CardType; cost: number; level: number; maxCopies: number; hyper: boolean;
   inlineReserves?: ReserveDefinition[];
+  triggers?: CardTrigger[];
 }
 export interface CharacterDefinition extends ContentBase {
   kind: 'character'; role: 'player' | 'wild' | 'boss'; hp: number; handKeep: number; cardUses: number; atk: EffectNumber; def: EffectNumber; evd: EffectNumber; rec: EffectNumber; hyperId?: string; stars: number;
@@ -98,7 +104,7 @@ export interface ReserveDefinition extends ContentBase {
 export type Definition = CardDefinition | CharacterDefinition | MapDefinition | ReserveDefinition;
 export interface ContentPack { format: 'orange-forge'; version: number; name: string; definitions: Definition[]; migrationIssues?: { id: string; message: string }[] }
 export interface Catalog { cards: Record<string, CardDefinition>; characters: Record<string, CharacterDefinition>; maps: Record<string, MapDefinition>; reserves?: Record<string, ReserveDefinition> }
-export interface CardInstance { uid: string; definitionId: string; blank?: boolean; generated?: boolean; originId?: string }
+export interface CardInstance { uid: string; definitionId: string; blank?: boolean; generated?: boolean; originId?: string; /** FB-020 触发系统：卡片实例随牌堆流转的内部记录（含 __marker 手牌标记），仅宿主与拥有者可见。 */ memory?: Record<string, Value> }
 export interface Status { id: string; sourceId: string; sourcePlayer: string; stat: string; amount: number; remaining: number; unit: 'turn' | 'chapter' | 'battle' }
 export interface Player {
   id: string; name: string; characterId: string; seat: number; cpu: boolean; disconnected: boolean;
@@ -123,6 +129,8 @@ export type PresentationData =
   | { type: 'draw'; actor: string; count: number; source?: string }
   /** 弃牌与抽牌同为暗牌：只显示张数，不公开是哪张卡（视图里也只有弃牌堆张数，没有堆内容）。 */
   | { type: 'discard'; actor: string; count: number; source?: string }
+  /** FB-022：储备效果的获得 / 结束 / 消耗 / 到期弹窗；name 为结算时快照的展示名。 */
+  | { type: 'reserve'; actor: string; reserveId: string; name: string; action: 'gain' | 'end' | 'consume' | 'expire'; amount?: number; detail?: string; source?: string }
   | { type: 'turn' | 'ko' | 'revive' | 'norma' | 'victory' | 'boss'; actor: string; level?: number };
 export interface GameEvent { snapshot?: import('./presentationState').PresentationSnapshot; presentation?: PresentationData; seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'hp' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string; card?: { id: string; name: string }; visual?: 'attack' | 'defend' | 'evade'; die?: number }
 export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: EffectNumber; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
@@ -136,7 +144,7 @@ export type EventField = keyof typeof EVENT_FIELD_DEFAULTS;
 export type EventData = Partial<{
   [K in EventField]: typeof EVENT_FIELD_DEFAULTS[K] extends number ? EffectNumber : string;
 }>;
-export interface EffectContext { self: string; target: string; eventPlayer: string; amount: EffectNumber; panel: string; event?: EventData; reserveInstanceId?: string; battleParticipants?: [string, string] }
+export interface EffectContext { self: string; target: string; eventPlayer: string; amount: EffectNumber; panel: string; event?: EventData; reserveInstanceId?: string; battleParticipants?: [string, string]; /** FB-020：本次激活绑定的卡片实例（读取卡片记录 / 设置手牌标记时使用）；triggerRecord 表示正在执行在手触发记录（只允许记录类操作）。 */ cardInstanceId?: string; triggerRecord?: boolean }
 export interface Activation { sourceId: string; context: EffectContext; hook: Hook; cardUid?: string; cost?: number; discard?: boolean; place?: 'trap' | 'banner' }
 export interface EffectSession { activation: Activation; answers: string[] }
 export type Task = { type: string; player?: string; target?: string; amount?: number; hookAmount?: EffectNumber; hookContext?: EffectContext; panel?: string; hook?: Hook; sourceId?: string; cardUid?: string };

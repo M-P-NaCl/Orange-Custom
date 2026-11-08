@@ -65,7 +65,9 @@
 .cue-resource { display: flex; align-items: center; gap: 9px; font-size: 36px; color: #5a854f; animation: resource-rise 600ms ease-out 180ms both; }
 .cue-resource small { font-size: 14px; }
 .resource-loss .cue-resource { color: #b35c4f; }
-.presentation-resource, .presentation-turn { padding: 16px 28px; }
+.presentation-resource, .presentation-turn, .presentation-reserve { padding: 16px 28px; }
+/* FB-022：储备效果弹窗沿用暗牌卡的堆叠视觉，图标换成星标旗。 */
+.presentation-reserve .cue-reserve-back { background: #efe7d3; }
 .presentation-ko { background: #efece8f2; color: #786f68; }
 .presentation-ko .cue-portrait { animation: ko-fade 550ms ease-out both; }
 .presentation-revive .cue-portrait { animation: revive-glow 650ms ease-out; }

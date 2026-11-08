@@ -19,6 +19,26 @@ describe('portable, validated content',()=>{
     const legacy=structuredClone(samplePack()); (legacy.definitions.find(d=>d.kind==='card') as CardDefinition).tags=undefined;
     expect((validatePack(legacy).definitions.find(d=>d.kind==='card') as CardDefinition).tags).toBeUndefined();
   });
+  it('validates restricted hand triggers on cards and rejects game-state operations (FB-020)',()=>{
+    const pack=structuredClone(samplePack());
+    const card=pack.definitions.find(d=>d.kind==='card')! as CardDefinition;
+    card.triggers=[{id:'scar-count',event:'tookDamage',body:[
+      {op:'remember',scope:'card',name:'受伤次数',value:{op:'binary',operator:'+',left:{op:'memory',scope:'card',name:'受伤次数'},right:{op:'literal',value:1}}},
+      {op:'setMarker',value:{op:'literal',value:'累计受伤'}},
+    ]}];
+    const validated=validatePack(pack);
+    const saved=(validated.definitions.find(d=>d.id===card.id) as CardDefinition).triggers;
+    expect(saved?.[0]?.event).toBe('tookDamage');
+    expect(saved?.[0]?.body.map(node=>node.op)).toEqual(['remember','setMarker']);
+    // 触发体里出现改变状态的操作（抽牌）：校验拒绝。
+    const broken=structuredClone(validated);
+    (broken.definitions.find(d=>d.id===card.id) as CardDefinition).triggers![0].body.push({op:'draw',target:{op:'context',key:'self'},count:{op:'literal',value:1},mode:'draw'});
+    expect(()=>validatePack(broken)).toThrow();
+    // 未知触发事件同样被拒。
+    const unknownEvent=structuredClone(validated);
+    (unknownEvent.definitions.find(d=>d.id===card.id) as CardDefinition).triggers![0].event='onBigThing' as never;
+    expect(()=>validatePack(unknownEvent)).toThrow();
+  });
   it('upgrades the legacy evade spelling and the missing hand cap before validating',()=>{
     const pack=structuredClone(samplePack());
     const hero=pack.definitions.find(d=>d.kind==='character'&&d.role==='player')! as unknown as Record<string,unknown>;

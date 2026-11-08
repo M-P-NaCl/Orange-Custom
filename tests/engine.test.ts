@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { asNumber } from '../src/shared/effectValues';
 import { applyCommand, cpuCommand, createGame, getPlayerView, advance, STAR_GOALS, WIN_GOALS } from '../src/engine/game';
 import { executeEffect, evaluatePassiveModifier } from '../src/engine/effects';
-import { damageHp, context, drawCards, discardCard, expire, roll, stat, type HookEvent } from '../src/engine/helpers';
+import { damageHp, context, drawCards, discardCard, expire, expireReserves, roll, stat, type HookEvent } from '../src/engine/helpers';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
 import { RULE_VERSION, type CardDefinition, type GameState, type Hook, type PassiveEffect, type PlayerSetup, type Statement } from '../src/shared/types';
 
@@ -68,6 +68,59 @@ describe('normal rules and deterministic games', () => {
     q.statuses.push({ id: 'st-cu', sourceId: 'test-lock', sourcePlayer: 'u0', stat: 'cardUses', amount: -1, remaining: 3, unit: 'turn' });
     standby();
     expect(s.pending?.options.map(o => o.value)).toEqual(['move']);
+  });
+  it('records hand triggers on the card instance and settles them when played (FB-020)', () => {
+    const s = game(1);
+    // 起手随机：挑一张真正在手的普通卡作为触发载体。
+    const instance = s.players[0].hand.find(c => !c.blank && s.catalog.cards[c.definitionId])!;
+    expect(instance).toBeTruthy();
+    const def = s.catalog.cards[instance.definitionId];
+    def.triggers = [{
+      id: 'scar-count', event: 'tookDamage',
+      body: [
+        { op: 'remember', scope: 'card', name: '受伤次数', value: { op: 'binary', operator: '+', left: { op: 'memory', scope: 'card', name: '受伤次数' }, right: { op: 'literal', value: 1 } } },
+        { op: 'setMarker', value: { op: 'literal', value: '累计受伤' } },
+      ],
+    }];
+    const hooks: HookEvent[] = [];
+    damageHp(s, 'u0', 1, '', hooks);
+    expect(instance.memory?.['受伤次数']).toBe(1);
+    expect(instance.memory?.__marker).toBe('累计受伤');
+    damageHp(s, 'u0', 1, '', hooks);
+    damageHp(s, 'u0', 1, '', hooks);
+    expect(instance.memory?.['受伤次数']).toBe(3);
+    // 使用这张卡：onPlay 脚本读取同一份卡片记录，≥3 次则恢复 3 HP。
+    def.scripts = [{ event: 'onPlay', body: [{ op: 'if', condition: { op: 'binary', operator: '>=', left: { op: 'memory', scope: 'card', name: '受伤次数' }, right: { op: 'literal', value: 3 } }, then: [{ op: 'heal', target: { op: 'context', key: 'self' }, amount: { op: 'literal', value: 3 } }], else: [] }] }];
+    const before = asNumber(s.players[0].hp);
+    const playedEffect = executeEffect(s, { sourceId: def.id, hook: 'onPlay', context: context(s, 'u0'), cardUid: instance.uid }, [], true);
+    expect(playedEffect.trace.error).toBeUndefined();
+    const played = playedEffect.state;
+    expect(asNumber(played.players[0].hp)).toBe(before + 3);
+    // 触发体越权（抽牌）被拦截：白名单外操作静默跳过，不改状态。
+    def.triggers = [{ id: 'greedy', event: 'tookDamage', body: [{ op: 'draw', target: { op: 'context', key: 'self' }, count: { op: 'literal', value: 1 }, mode: 'draw' }] }];
+    const deckBefore = played.deck.length;
+    damageHp(played, 'u0', 1, '', hooks);
+    expect(played.deck.length).toBe(deckBefore);
+  });
+  it('pops reserve gain, consume and expire presentations (FB-022)', () => {
+    let s = game(1);
+    const reserveCues = () => s.events.filter(e => (e.presentation as { type?: string } | undefined)?.type === 'reserve')
+      .map(e => (e.presentation as unknown as { action: string }).action);
+    // 「攻击提升」战斗卡的常驻图授予每场 1 层储备：使用后立即出现获得弹窗。
+    s = executeEffect(s, { sourceId: 'seed-brave', hook: 'onPlay', context: context(s, 'u0') }, [], false).state;
+    expect(s.reserves?.length).toBe(1);
+    expect(reserveCues()).toContain('gain');
+    // 消耗层数出「consume」弹窗（角色定义不吃 onPlay 激活，这里把消耗脚本挂到卡片上）。
+    s.catalog.cards['seed-brave'].scripts = [{ event: 'onPlay', body: [{ op: 'consumeReserve', target: { op: 'context', key: 'self' }, reserveId: 'seed-brave-reserve', mode: 'layers', amount: { op: 'literal', value: 1 } }] }];
+    s = executeEffect(s, { sourceId: 'seed-brave', hook: 'onPlay', context: context(s, 'u0') }, [], false).state;
+    expect(s.reserves?.length ?? 0).toBe(0);
+    expect(reserveCues()).toContain('consume');
+    // 战斗计时储备在战斗结束计时到期时出「expire」弹窗。
+    s = game(1);
+    s = executeEffect(s, { sourceId: 'seed-brave', hook: 'onPlay', context: context(s, 'u0') }, [], false).state;
+    expect(reserveCues()).toContain('gain');
+    expireReserves(s, 'battle');
+    expect(reserveCues()).toContain('expire');
   });
   it('settles passive dice modifiers per roll purpose with last-wins faces (FB-021)', () => {
     const s = game(1);

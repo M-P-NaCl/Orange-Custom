@@ -1,11 +1,11 @@
 import { capturePresentation } from '../shared/presentationState';
 import { integer, shuffle } from '../shared/random';
-import type { CardInstance, Definition, EffectContext, EffectNumber, EventData, GameState, Hook, Npc, PassiveStat, Player, Stat, UnitCombat } from '../shared/types';
+import type { CardInstance, Definition, EffectContext, EffectNumber, EventData, GameState, Hook, Npc, PassiveStat, Player, ReserveInstance, Stat, UnitCombat } from '../shared/types';
 import { DEFAULT_CARD_USES, DEFAULT_HAND_KEEP } from '../shared/types';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { contentWorkLabel } from '../shared/labels';
 import { findReserve } from './reserves';
-import { evaluatePassiveModifier } from './effects';
+import { evaluatePassiveModifier, runCardTriggers } from './effects';
 
 export interface HookEvent { hook: Hook; context: EffectContext }
 export const bounded = (n: number, min = 0, max = 1_000_000) => Math.max(min, Math.min(max, Math.trunc(n)));
@@ -155,6 +155,8 @@ export function drawCards(s: GameState, id: string, count: number, mode: 'draw' 
     const eventContext = context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: actor, eventTarget: p.id, eventMethod: mode });
     if (mode === 'draw') hooks.push({ hook: 'onDraw', context: eventContext });
     hooks.push({ hook: 'onTake', context: eventContext });
+    // FB-020：抽到的这张卡在手牌触发记录一次「抽到」。
+    runCardTriggers(s, 'drewCard', p.id, card.uid);
   }
   report();
 }
@@ -205,6 +207,9 @@ function adjustHp(s: GameState, id: string, amount: number, source: string, hook
     const loss = storeNumber(before - after);
     log(s, `${unitName(s, id)} 受到 ${displayValue(loss)} 点伤害${origin ? `（${origin}）` : ''}`, 'hp', { player: id, presentation: { type: 'resource', actor: id, resource: 'hp', delta: after - before, ...(origin && { source: origin }) } });
     hooks.push({ hook: 'onDamage', context: context(s, id, source, loss, { eventActor: source, eventTarget: id, eventHp: p.hp }) });
+    // FB-020：受伤与造伤者在手牌触发记录本次伤害。
+    runCardTriggers(s, 'tookDamage', id, undefined, loss);
+    if (source && source !== id && s.players.some(candidate => candidate.id === source)) runCardTriggers(s, 'dealtDamage', source, undefined, loss);
   } else if (!damage && after !== before) {
     const difference = displayValue(storeNumber(Math.abs(after - before)));
     log(s, `${unitName(s, id)} 的 HP ${after > before ? '增加' : '减少'} ${difference}`, 'hp', { player: id, presentation: { type: 'resource', actor: id, resource: 'hp', delta: after - before, ...(origin && { source: origin }) } });
@@ -262,8 +267,22 @@ export function expire(s: GameState, scope: 'turn' | 'chapter' | 'battle', id?: 
 }
 
 export function expireReserves(s: GameState, scope: 'turn' | 'chapter' | 'battle', id?: string) {
-  if (s.reserves) s.reserves = s.reserves.filter(effect => {
+  if (!s.reserves) return;
+  const expired: ReserveInstance[] = [];
+  s.reserves = s.reserves.filter(effect => {
     const definition = findReserve(s.catalog, effect.definitionId);
-    return definition && (effect.remaining === 'permanent' || definition.unit !== scope || (scope === 'turn' && effect.owner !== id && !s.npcs.some(npc => npc.id === effect.owner)) || --effect.remaining > 0);
+    if (!definition) return false;
+    if (effect.remaining === 'permanent' || definition.unit !== scope) return true;
+    if (scope === 'turn' && effect.owner !== id && !s.npcs.some(npc => npc.id === effect.owner)) return true;
+    effect.remaining = Number(effect.remaining) - 1;
+    if (effect.remaining > 0) return true;
+    expired.push(effect);
+    return false;
   });
+  // FB-022：持续时间自然到期也用储备效果弹窗提示玩家。
+  for (const effect of expired) {
+    const definition = findReserve(s.catalog, effect.definitionId);
+    if (!definition) continue;
+    log(s, `储备效果「${definition.name}」持续时间到期，结束了`, 'info', { player: effect.owner, presentation: { type: 'reserve', actor: effect.owner, reserveId: definition.id, name: definition.name, action: 'expire' } });
+  }
 }

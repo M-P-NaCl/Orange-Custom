@@ -1,10 +1,11 @@
-import { COMMAND_VALUE_LIMIT, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type Definition, type EffectContext, type EventField, type Expr, type GameState, type Hook, type PassiveEffect, type PassiveStat, type Statement, type Value } from '../shared/types';
+import { COMMAND_VALUE_LIMIT, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type CardTriggerEvent, type Definition, type EffectContext, type EffectNumber, type EventField, type Expr, type GameState, type Hook, type PassiveEffect, type PassiveStat, type Statement, type Value } from '../shared/types';
 import { integer, shuffle } from '../shared/random';
 import { consumeReserves, endReserves, findReserve, grantReserve } from './reserves';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, passiveRecipient } from '../shared/effectRoots';
 import { bounded, cardEvent, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, logDiscard, moveUnit, log, player, reconcileMaxHp, removeDisabled, roll, stat, presentationOrigin, uid, unit, unitName, type HookEvent } from './helpers';
 import { executeGraph, type GraphTraceData } from './graphRuntime';
+import { DURATION_LABELS } from '../shared/labels';
 import { findCard, objectId } from './graphObjects';
 import { isReference } from '../shared/graph/types';
 
@@ -77,6 +78,13 @@ function effectRunner(
   const textId = (v: Value) => { if (typeof v !== 'string') throw new Error('ID 必须是文本'); return v; };
   const list = (v: Value): Value[] => { if (!Array.isArray(v) || v.length > 256) throw new Error('需要最多包含 256 项的列表'); return v; };
   const reserveFor = (ctx: EffectContext) => s.reserves?.find(effect => effect.id === ctx.reserveInstanceId);
+  // FB-020：卡片实例随行的记录存储（记忆 scope 'card'、写入与手牌标记共用）。
+  const cardRecord = (ctx: EffectContext): Record<string, Value> => {
+    if (!ctx.cardInstanceId) throw new Error('卡片记录只能绑定到卡片实例');
+    const found = findCard(s, ctx.cardInstanceId);
+    if (!found) throw new Error('卡片实例已失效');
+    return found.card.memory ??= Object.create(null);
+  };
   function evaluate(expr: Expr, ctx: EffectContext, vars: Record<string, Value>, depth = 0): Value {
     if (passive && !acceptsPassiveNode(expr)) throw new Error('表达式不能用于常驻效果');
     tick(expr); if (depth > 48) throw new Error('表达式嵌套超过限制');
@@ -84,7 +92,11 @@ function effectRunner(
     switch (expr.op) {
       case 'literal': return expr.value;
       case 'variable': if (!Object.hasOwn(vars, expr.name)) throw new Error(`变量「${expr.name}」尚未赋值`); return vars[expr.name];
-      case 'memory': return (ctx.reserveInstanceId ? reserveFor(ctx)?.memory : s.memory[`${sourceId()}:${ctx.self}`])?.[expr.name] ?? 0;
+      // FB-020：scope 'card' 读写卡片实例随行的记录；触发记录里禁用随机与投骰。
+      case 'memory': {
+        if (expr.scope === 'card') return (ctx.cardInstanceId ? findCard(s, ctx.cardInstanceId)?.card.memory : undefined)?.[expr.name] ?? 0;
+        return (ctx.reserveInstanceId ? reserveFor(ctx)?.memory : s.memory[`${sourceId()}:${ctx.self}`])?.[expr.name] ?? 0;
+      }
       case 'context':
         if (expr.key === 'chapter') return s.chapter;
         if (expr.key === 'layers') return reserveFor(ctx)?.layers ?? 0;
@@ -110,8 +122,9 @@ function effectRunner(
         return (s.reserves ?? []).reduce((total, reserve) => reserve.owner === target.id && reserve.definitionId === expr.reserveId
           ? total + reserve.layers : total, 0);
       }
-      case 'random': { const min = numeric(ev(expr.min)); const max = numeric(ev(expr.max)); if (max < min) throw new Error('随机数上限小于下限'); return integer(s, min, max); }
+      case 'random': { if (ctx.triggerRecord) throw new Error('触发记录中不能使用随机数'); const min = numeric(ev(expr.min)); const max = numeric(ev(expr.max)); if (max < min) throw new Error('随机数上限小于下限'); return integer(s, min, max); }
       case 'rollDie': {
+        if (ctx.triggerRecord) throw new Error('触发记录中不能投掷骰子');
         const id = textId(ev(expr.target));
         const name = unitName(s, id);
         if (hooks.length + jobs.length >= 1024) throw new Error('效果事件队列超过 1024');
@@ -158,6 +171,8 @@ function effectRunner(
     const ev = (expr: Expr) => evaluate(expr, ctx, vars);
     for (const node of nodes) {
       if (passive && !acceptsPassiveNode(node)) throw new Error('操作不能用于常驻效果');
+      // FB-020：在手触发只执行记录类操作，任何改变游戏状态的行为都在此拦截。
+      if (ctx.triggerRecord && !['remember', 'set', 'if', 'log', 'setMarker'].includes(node.op)) throw new Error('在手触发只能记录、分支或标记');
       tick(node, vars);
       const currentSource = sourceId();
       switch (node.op) {
@@ -189,8 +204,24 @@ function effectRunner(
               if (op === 'endReserveInstance' || op === 'consumeReserveInstance') {
                 const reserve = s.reserves?.find(r => r.id === objectId(inputs.reserve));
                 if (!reserve) throw new Error('储备实例已失效');
+                const definition = findReserve(s.catalog, reserve.definitionId);
+                const mode = config.mode === 'duration' ? 'duration' : 'layers';
+                const before = mode === 'layers' ? reserve.layers : reserve.remaining === 'permanent' ? 0 : Number(reserve.remaining);
                 if (op === 'endReserveInstance') s.reserves = s.reserves?.filter(r => r.id !== reserve.id);
-                else consumeReserves(s, [reserve], config.mode === 'duration' ? 'duration' : 'layers', Math.max(0, numeric(inputs.amount)));
+                else consumeReserves(s, [reserve], mode, Math.max(0, numeric(inputs.amount)));
+                // FB-022：指定实例的结束与消耗同样弹窗。
+                if (definition) {
+                  const still = s.reserves?.some(item => item.id === reserve.id);
+                  const after = still ? (mode === 'layers' ? reserve.layers : reserve.remaining === 'permanent' ? 0 : Number(reserve.remaining)) : 0;
+                  const origin = presentationOrigin(s, currentSource);
+                  if (op === 'endReserveInstance' || before - after > 0) {
+                    const unitLabel = mode === 'layers' ? '层' : '计时单位';
+                    log(s, op === 'endReserveInstance'
+                      ? `${unitName(s, reserve.owner)} 的储备效果「${definition.name}」实例结束了`
+                      : `消耗 ${unitName(s, reserve.owner)} 的储备效果「${definition.name}」 ${before - after} ${unitLabel}`, 'info',
+                    { player: reserve.owner, presentation: { type: 'reserve', actor: reserve.owner, reserveId: definition.id, name: definition.name, action: op === 'endReserveInstance' ? 'end' : 'consume', ...(op === 'endReserveInstance' ? { amount: before } : { amount: before - after, detail: unitLabel }), ...(origin && { source: origin }) } });
+                  }
+                }
                 return null;
               }
               const statement: Record<string, unknown> = { ...config, op, id };
@@ -229,30 +260,64 @@ function effectRunner(
           const time = ev(node.duration);
           const duration = isInfinite(time) && time.infinity === 1 ? 'permanent' : bounded(numeric(time), 1, 9999);
           const layers = bounded(numeric(ev(node.layers)), 1, 9999);
-          if (!s.disabled.includes(definition.id)) grantReserve(s, definition, target.id, duration, layers);
+          if (!s.disabled.includes(definition.id)) {
+            grantReserve(s, definition, target.id, duration, layers);
+            // FB-022：获得储备效果时给玩家一条弹窗演出。
+            const origin = presentationOrigin(s, currentSource);
+            log(s, `${unitName(s, target.id)} 获得储备效果「${definition.name}」（${layers} 层 · ${duration === 'permanent' ? '永久' : `${duration} 个${DURATION_LABELS[definition.unit]}计时`}）`, 'info', { player: target.id, presentation: { type: 'reserve', actor: target.id, reserveId: definition.id, name: definition.name, action: 'gain', amount: layers, ...(origin && { source: origin }) } });
+          }
           break;
         }
         case 'endReserve': {
           const target = unit(s, textId(ev(node.target)));
           if (!findReserve(s.catalog, node.reserveId)) throw new Error(`储备效果 ${node.reserveId} 不存在`);
+          const removed = (s.reserves ?? []).filter(effect => effect.owner === target.id && effect.definitionId === node.reserveId).length;
           endReserves(s, target.id, node.reserveId);
+          if (removed) {
+            const definition = findReserve(s.catalog, node.reserveId)!;
+            const origin = presentationOrigin(s, currentSource);
+            log(s, `${unitName(s, target.id)} 的储备效果「${definition.name}」全部结束`, 'info', { player: target.id, presentation: { type: 'reserve', actor: target.id, reserveId: definition.id, name: definition.name, action: 'end', amount: removed, ...(origin && { source: origin }) } });
+          }
           break;
         }
         case 'consumeReserve': {
           const target = unit(s, textId(ev(node.target)));
           const matching = (s.reserves ?? []).filter(effect => effect.owner === target.id && effect.definitionId === node.reserveId &&
             (node.mode === 'layers' || effect.remaining !== 'permanent'));
+          const beforeTotal = matching.reduce((total, effect) => total + (node.mode === 'layers' ? effect.layers : Number(effect.remaining)), 0);
           if (matching.length) consumeReserves(s, matching, node.mode, numeric(ev(node.amount)));
+          const afterTotal = (s.reserves ?? []).filter(effect => effect.owner === target.id && effect.definitionId === node.reserveId)
+            .reduce((total, effect) => total + (node.mode === 'layers' ? effect.layers : effect.remaining === 'permanent' ? 0 : Number(effect.remaining)), 0);
+          const consumed = Math.max(0, beforeTotal - afterTotal);
+          if (consumed) {
+            const definition = findReserve(s.catalog, node.reserveId);
+            if (definition) {
+              const origin = presentationOrigin(s, currentSource);
+              const unitLabel = node.mode === 'layers' ? '层' : '计时单位';
+              log(s, `消耗 ${unitName(s, target.id)} 的储备效果「${definition.name}」 ${consumed} ${unitLabel}`, 'info', { player: target.id, presentation: { type: 'reserve', actor: target.id, reserveId: definition.id, name: definition.name, action: 'consume', amount: consumed, detail: unitLabel, ...(origin && { source: origin }) } });
+            }
+          }
           break;
         }
         case 'set': vars[node.name] = ev(node.value); break;
         case 'remember': {
+          if (node.scope === 'card') {
+            const cardMemory = cardRecord(ctx);
+            if (Object.keys(cardMemory).length >= 64 && !Object.hasOwn(cardMemory, node.name)) throw new Error('卡片记录超过 64 项');
+            cardMemory[node.name] = ev(node.value); break;
+          }
           const key = `${currentSource}:${ctx.self}`;
           const reserve = reserveFor(ctx);
           if (ctx.reserveInstanceId && !reserve) break;
           const memory = reserve ? (reserve.memory ??= Object.create(null)) : (s.memory[key] ??= Object.create(null));
           if (Object.keys(memory).length >= 128 && !Object.hasOwn(memory, node.name)) throw new Error('存储变量超过 128 个');
           memory[node.name] = ev(node.value); break;
+        }
+        case 'setMarker': {
+          // FB-020：把一段文本钉在持有者的手牌上（卡片实例记录 __marker）。
+          const marker = ev(node.value);
+          cardRecord(ctx).__marker = marker === null || marker === undefined ? '' : String(typeof marker === 'object' ? displayValue(marker) : marker).slice(0, 40);
+          break;
         }
         case 'revive': {
           const p = player(s, textId(ev(node.target))); if (p.ko) { p.ko = false; p.hp = bounded(ordered(ev(node.hp)), 1, Number(stat(s, p.id, 'maxHp'))); hooks.push({ hook: 'onRecover', context: context(s, p.id, p.id, 0, { eventActor: ctx.self, eventHp: p.hp, eventMethod: 'script' }) }); } break;
@@ -418,6 +483,26 @@ function effectRunner(
   return { run, reserveFor };
 }
 
+// FB-020：在手触发派发——扫描该玩家手牌，把匹配事件的受限语句逐张执行成卡片实例记录；
+// 记录随实例在牌堆间流转，执行失败静默隔离该来源，不打断对局流程。
+export function runCardTriggers(s: GameState, event: CardTriggerEvent, unitId: string, onlyCardUid?: string, amount: EffectNumber = 0) {
+  const p = s.players.find(candidate => candidate.id === unitId); if (!p) return;
+  for (const item of [...p.hand]) {
+    if (onlyCardUid && item.uid !== onlyCardUid) continue;
+    const definition = s.catalog.cards[item.definitionId];
+    if (!definition?.triggers?.length || s.disabled.includes(definition.id)) continue;
+    for (const trigger of definition.triggers) {
+      if (trigger.event !== event) continue;
+      const ctx: EffectContext = { ...context(s, p.id, p.id, amount, { ...cardEvent(item), eventActor: p.id }), cardInstanceId: item.uid, triggerRecord: true };
+      let operations = 0;
+      try {
+        const { run } = effectRunner(s, () => definition.id, () => { if (++operations > EFFECT_LIMIT) throw new Error('在手触发超过执行预算'); }, [], [], []);
+        run(trigger.body, ctx, Object.create(null), 0);
+      } catch { /* 记录失败只影响这张卡的记录，不阻断游戏。 */ }
+    }
+  }
+}
+
 export function evaluatePassiveModifier(s: GameState, sourceId: string, program: PassiveEffect, ctx: EffectContext, stat: PassiveStat, recipient: string, isPlayer: boolean, purpose?: string) {
   const passive = { stat, recipient, isPlayer, purpose, defaultTarget: passiveRecipient(program.target), total: stat === 'diceMultiply' ? 1 : 0 };
   let operations = 0;
@@ -435,6 +520,8 @@ export function evaluatePassiveModifier(s: GameState, sourceId: string, program:
 }
 
 export function executeEffect(base: GameState, activation: Activation, answers: string[] = [], traceEnabled = false): { state: GameState; trace: EffectTrace } {
+  // FB-020：卡片实例激活（出牌/陷阱/横幅）时把实例 ID 绑进上下文，脚本可按卡片记录读写。
+  if (activation.cardUid && !activation.context.cardInstanceId) activation = { ...activation, context: { ...activation.context, cardInstanceId: activation.cardUid } };
   const s = structuredClone(base); delete s.pending; delete s.effect;
   const trace: EffectTrace = { steps: [], operations: 0 };
   let currentSource = activation.sourceId; let currentBlock: string | undefined;

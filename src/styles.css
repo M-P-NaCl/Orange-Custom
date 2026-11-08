@@ -31,3 +31,5 @@
 @keyframes timer-pulse{50%{opacity:.55}}
 /* FB-019 作品标签：列表卡片与明细共用的淡色胶囊。 */
 .tag-chips{display:inline-flex;flex-wrap:wrap;gap:4px;margin:2px 0}.tag-chips em{font-style:normal;font-size:10px;padding:1px 7px;border-radius:8px;background:#e7ecdd;color:#54644b;border:1px solid #d5ddc7;letter-spacing:.3px}
+/* FB-020 手牌标记：卡片实例在手期间写入的内部记录，显示为手牌上的小徽章。 */
+.hand-card-marker{display:inline-block;margin-top:6px;font-size:10px;font-weight:600;padding:2px 8px;border-radius:8px;background:#c8792f;color:#fff;letter-spacing:.3px}.hand-card.has-marker{box-shadow:0 0 0 2px #d68b3a55}

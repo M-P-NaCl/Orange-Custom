@@ -1,5 +1,10 @@
 import { HOOK_LABELS, PANEL_LABELS, RESPONSE_EVENT_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from './labels';
-import type { CardType, Expr, Hook, PassiveEffect, Script, Statement } from './types';
+import type { CardTrigger, CardType, Expr, Hook, PassiveEffect, Script, Statement } from './types';
+// FB-020：在手触发事件的中文标签（明细文本用）。
+export const CARD_TRIGGER_EVENT_LABELS: Record<CardTrigger['event'], string> = {
+  tookDamage: '自己受到伤害后', dealtDamage: '自己造成伤害后', drewCard: '抽到这张卡后',
+  battleWon: '自己战斗胜利后', battleLost: '自己战斗失败后', turnEnded: '自己回合结束整理后',
+};
 import { displayValue, isInfinite } from './effectValues';
 import { cardActivationLabel } from './effectRoots';
 import type { ContentLink, ContentLinkKind, ContentLinkPart } from './contentLinks';
@@ -63,7 +68,8 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
       case 'endReserve': return [line`结束 ${e(node.target)} 身上所有「${workLink('reserve', node.reserveId)}」储备效果实例。`];
       case 'consumeReserve': return [line`消耗 ${e(node.target)} 的「${workLink('reserve', node.reserveId)}」储备效果 ${e(node.amount)} ${node.mode === 'layers' ? '层' : '个计时单位（跳过永久实例）'}，从最早获得的实例开始扣除；没有可消耗的实例时跳过。`];
       case 'set': return [line`将变量「${node.name}」设为 ${e(node.value)}。`];
-      case 'remember': return [line`将 ${e(node.value)} 写入存储变量「${node.name}」。`];
+      case 'remember': return [node.scope === 'card' ? line`将 ${e(node.value)} 写入这张卡的卡片记录「${node.name}」。` : line`将 ${e(node.value)} 写入存储变量「${node.name}」。`];
+      case 'setMarker': return [line`把 ${e(node.value)} 作为标记显示在持有者的这张手牌上（FB-020，随实例记录保存）。`];
       case 'revive': return [line`若 ${e(node.target)} 已倒地，将其复活并设为 ${e(node.hp)} HP（受生命上限约束）。`];
       case 'knockOut': return [line`若 ${e(node.target)} 尚未倒地，将其 HP 设为 0 并触发倒地事件。此操作无伤害事件和战斗奖励。`];
       case 'battle': return [line`安排效果拥有者与 ${e(node.target)} 战斗。`];
@@ -99,9 +105,9 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
   });
 }
 
-export function effectTextParts(scripts: Script[], cardType?: CardType, passive?: PassiveEffect, graph?: EffectGraphDocument): ContentLinkPart[] {
+export function effectTextParts(scripts: Script[], cardType?: CardType, passive?: PassiveEffect, graph?: EffectGraphDocument, triggers?: CardTrigger[]): ContentLinkPart[] {
   const playLabel = cardActivationLabel(cardType);
-  if (!scripts.length && !passive) return ['没有效果节点。'];
+  if (!scripts.length && !passive && !triggers?.length) return ['没有效果节点。'];
   const parts = scripts.flatMap((script, index): ContentLinkPart[] => {
     let heading = playLabel;
     if (script.event !== 'onPlay') {
@@ -119,9 +125,17 @@ export function effectTextParts(scripts: Script[], cardType?: CardType, passive?
     '常驻生效',
     ...(passive.body.length ? statements(passive.body, 1, undefined, undefined, graph).flatMap(line => ['\n', ...line]) : ['\n　无操作。']),
   );
+  // FB-020：在手触发段——只读记录，不能改变游戏状态；记录写入卡片实例，使用时可读取。
+  for (const [index, trigger] of (triggers ?? []).entries()) {
+    parts.push(
+      parts.length ? '\n\n' : '',
+      `在手期间：${CARD_TRIGGER_EVENT_LABELS[trigger.event]}（只记录，不改变游戏状态）`,
+      ...(trigger.body.length ? statements(trigger.body, 1, undefined, cardType, graph).flatMap(line => ['\n', ...line]) : ['\n　无操作。']),
+    );
+  }
   return parts;
 }
 
-export function effectText(scripts: Script[], cardType?: CardType, passive?: PassiveEffect, graph?: EffectGraphDocument): string {
-  return effectTextParts(scripts, cardType, passive, graph).map(part => typeof part === 'string' ? part : part.label).join('');
+export function effectText(scripts: Script[], cardType?: CardType, passive?: PassiveEffect, graph?: EffectGraphDocument, triggers?: CardTrigger[]): string {
+  return effectTextParts(scripts, cardType, passive, graph, triggers).map(part => typeof part === 'string' ? part : part.label).join('');
 }

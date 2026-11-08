@@ -92,6 +92,8 @@ const actions: [string, string, GraphPort[], Record<string, unknown>?][] = [
   ['deckToDiscard', '将卡组卡片弃置', [port('target', '目标玩家', player), port('cards', '卡组卡片列表', t.list(t.object('card')))]],
   ['addToDeck', '加入卡组', [port('cards', '卡片列表', t.optional(t.list(t.object('card'))), null), port('definition', '卡片定义', t.optional(t.object('cardDefinition')), null)], { position: 'top' }],
   ['shuffleDeck', '洗切卡组', []],
+  // FB-020：在手触发记录的手牌标记（写入卡片实例 __marker，手牌区显示）。
+  ['setMarker', '设置手牌标记', [port('value', '标记文本', t.text, '')]],
   ['move', '移动玩家', [port('target', '玩家', player), port('panel', '目的格子', t.object('panel'))]],
   ['battle', '发起战斗', [target]], ['knockOut', '直接倒地', [target]], ['revive', '复活', [port('target', '玩家', player), port('hp', '生命', t.number, 1)]],
   ['panel', '修改格子', [port('panel', '格子', t.object('panel'))], { panelType: 'neutral' }],

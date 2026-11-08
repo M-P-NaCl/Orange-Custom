@@ -16,7 +16,7 @@ export interface GraphNode {
   label?: string; comment?: string; group?: string; collapsed?: boolean;
 }
 export interface GraphEdge { id: string; source: string; sourcePort: string; target: string; targetPort: string; kind: 'exec' | 'data' }
-export interface GraphVariable { id: string; name: string; type: TypeDescriptor; scope: 'local' | 'memory' | 'reserve'; default: Value }
+export interface GraphVariable { id: string; name: string; type: TypeDescriptor; scope: 'local' | 'memory' | 'reserve' | 'card'; default: Value }
 export interface GraphRecord { id: string; name: string; fields: (GraphPort & { default: Value })[] }
 export interface EffectGraph {
   id: string; name: string; kind: 'event' | 'passive' | 'function' | 'procedure'; hook?: Hook;

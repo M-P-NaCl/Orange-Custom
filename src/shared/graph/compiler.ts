@@ -21,7 +21,7 @@ export const graphDocumentSchema = z.object({
     nodes: z.array(z.object({ id: identifier, type: z.string().max(100), position: z.object({ x: z.number().finite(), y: z.number().finite() }), config: z.record(z.unknown()), values: z.record(z.unknown()), label: z.string().max(100).optional(), comment: z.string().max(2000).optional(), group: identifier.optional(), collapsed: z.boolean().optional() })).max(2048),
     edges: z.array(z.object({ id: identifier, source: identifier, sourcePort: identifier, target: identifier, targetPort: identifier, kind: z.enum(['data', 'exec']) })).max(8192), inputs: z.array(graphPort).max(64), outputs: z.array(graphPort).max(64), viewport: z.object({ x: z.number().finite(), y: z.number().finite(), zoom: z.number().positive() }).optional(),
   })).max(128),
-  variables: z.array(z.object({ id: identifier, name: z.string().min(1).max(80), type: typeSchema, scope: z.enum(['local', 'memory', 'reserve']), default: z.unknown() })).max(128),
+  variables: z.array(z.object({ id: identifier, name: z.string().min(1).max(80), type: typeSchema, scope: z.enum(['local', 'memory', 'reserve', 'card']), default: z.unknown() })).max(128),
   records: z.array(z.object({ id: identifier, name: z.string().min(1).max(80), fields: z.array(graphPort).max(64) })).max(64),
 });
 
@@ -38,6 +38,8 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
     unique(variable.id);
     if (variable.scope !== 'local' && transient(variable.type, document)) issue(`变量「${variable.name}」不能持久保存事件或战斗上下文`);
     if (variable.scope === 'reserve' && definition.kind !== 'reserve') issue('储备实例变量只能在储备效果中使用');
+    // FB-020：卡片记录变量只在卡片作品里有效。
+    if (variable.scope === 'card' && definition.kind !== 'card') issue('卡片记录变量只能在卡片效果中使用');
     if (!validValue(variable.default, variable.type, document)) issue(`变量「${variable.name}」的默认值类型错误`);
   }
   for (const record of document.records) { unique(record.id); const seen = new Set<string>(); for (const field of record.fields) { if (seen.has(field.id)) issue('结构字段 ID 重复'); seen.add(field.id); if (!validValue(field.default, field.type, document)) issue(`结构「${record.name}」字段默认值类型错误`); } }

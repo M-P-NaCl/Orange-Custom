@@ -8,7 +8,7 @@ const priority = (event: GameEvent) => {
   return type === 'victory' ? 4 : type === 'norma' || type === 'boss' || type === 'battleEnd' ? 3
     // 掷骰弹窗必须排在资源/抽牌之类小弹窗之前：队列被裁剪时先牺牲后者，
     // 否则会出现「骰子没弹窗却已经自动投出并结算」。
-    : ['battle', 'attack', 'defend', 'evade', 'ko', 'move', 'roll'].includes(type ?? '') ? 2 : type === 'resource' || type === 'draw' ? 0 : 1;
+    : ['battle', 'attack', 'defend', 'evade', 'ko', 'move', 'roll'].includes(type ?? '') ? 2 : type === 'resource' || type === 'draw' || type === 'reserve' ? 0 : 1;
 };
 // 掷骰与结算级弹窗不会因为队列裁剪被丢掉，保证每个骰子弹窗都能出现。
 const unprioritized = (event: GameEvent) => hasPresentationRoll(event) || ['norma', 'boss', 'battleEnd', 'victory'].includes(event.presentation?.type ?? '');

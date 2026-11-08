@@ -26,7 +26,8 @@ async function match(page: Page, autoRoll = true, freezeTime = true) {
       if (input.type === 'catalog') { socket.send(JSON.stringify({ type: 'content', entries })); update(); }
     });
   });
-  if (freezeTime) { await page.clock.install(); await page.clock.pauseAt(new Date()); }
+  if (freezeTime) { await page.clock.install(); // 冻结点取页面自身的虚拟时钟：高负载下 install 后待执行计时器会把虚拟钟先推过 Node 侧真实时间，用 new Date() 会「快进到过去」。
+    await page.clock.pauseAt(await page.evaluate(() => new Date())); }
   await page.goto('/guest.html?room=ABCDEF');
   await page.getByRole('button', { name: '加入房间', exact: true }).click();
   await expect(page.locator('.game-page')).toBeVisible();
@@ -174,7 +175,7 @@ test('sandbox reapplying a scene clears the active cue and its timers', async ({
   await page.getByRole('button', { name: '新卡片', exact: true }).click();
   await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
   await page.clock.install();
-  await page.clock.pauseAt(new Date());
+  await page.clock.pauseAt(await page.evaluate(() => new Date()));
   const first = page.locator('.hand-card').first();
   await first.click();
   await page.getByRole('button', { name: '使用卡片', exact: true }).click();

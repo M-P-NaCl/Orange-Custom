@@ -92,7 +92,7 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
   const authorParts = authoredContentLinks(current.description || '无。');
   const scriptsValid = hasValidEffectScripts(current.scripts);
   const passive = current.definition && passiveProgram(current.definition);
-  const generatedParts = scriptsValid ? effectTextParts(current.scripts, current.cardType, passive, current.definition?.effectGraph) : ['效果脚本含失效参数或节点。'];
+  const generatedParts = scriptsValid ? effectTextParts(current.scripts, current.cardType, passive, current.definition?.effectGraph, current.definition?.kind === 'card' ? current.definition.triggers : undefined) : ['效果脚本含失效参数或节点。'];
   const references = emptyContentReferences();
   if (current.definition) collectDefinitionReferences(current.definition, references);
   for (const part of [...authorParts, ...generatedParts]) if (isContentLinkPart(part)) references[part.kind].add(part.id);
