@@ -27,6 +27,8 @@ const incoming = z.discriminatedUnion('type', [
   // FB-015：presented 是客户端每步演出的回报消息，早前漏加进白名单，
   // 每次回报都被 zod 拒成「消息格式无效」，演出门控也形同虚设。
   z.object({ type: z.literal('presented'), gameId: text, revision: z.number().int(), seq: z.number().int(), watching: z.boolean() }),
+  // FB-029：局内文字聊天。服务端还会再清洗一次（折行、掐长度、限流）。
+  z.object({ type: z.literal('chat'), text: z.string().max(300) }),
   z.object({ type: z.literal('catalog'), hashes: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(2048) }),
   z.object({ type: z.literal('leave') }), z.object({ type: z.literal('ping') }),
 ]);

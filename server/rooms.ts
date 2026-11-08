@@ -2,14 +2,16 @@ import { preNativeSeedHashes } from '../src/shared/legacySeedHashes';
 import { randomBytes, createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { APP_VERSION, BUILD_ID, CONTENT_VERSION, KICKED_MESSAGE, PROTOCOL_VERSION, ROOM_CLEARED_MESSAGE, RULE_VERSION, type Catalog, type ClientMessage, type ContentPack, type Definition, type GameState, type LobbySeat, type RoomView, type ServerMessage } from '../src/shared/types';
+import { APP_VERSION, BUILD_ID, CONTENT_VERSION, KICKED_MESSAGE, PROTOCOL_VERSION, ROOM_CLEARED_MESSAGE, RULE_VERSION, type Catalog, type ChatMessage, type ClientMessage, type ContentPack, type Definition, type GameState, type LobbySeat, type RoomView, type ServerMessage } from '../src/shared/types';
 import { canonical, mergePack, upgradeStoredDefinition, unavailableCardIds, upgradePackGraphs, validatePack, validateReferences } from '../src/shared/content';
 import { EVASION_STAT, LEGACY_EVASION_STAT } from '../src/shared/legacyStats';
 import { defaultDeck, definitions, samplePack, toCatalog } from '../src/shared/sample';
 import { advance, applyCommand, cpuCommand, createGame, getPlayerView, validateDeck } from '../src/engine/game';
 import { log, normalizeSavedResources, reconcileMaxHp, removeDisabled, stat } from '../src/engine/helpers';
 
-interface Session { token: string; id: string; name: string; roomId?: string; admin: boolean; guest?: boolean; recentCommands: string[] }
+interface Session { token: string; id: string; name: string; roomId?: string; admin: boolean; guest?: boolean; recentCommands: string[]; recentChats: number[] }
+/** FB-029：每个房间只保留最近这么多条局内聊天（服务端与随包存档都是这个上限）。 */
+const CHAT_KEEP = 60;
 interface Room {
   id: string; name: string; hostId: string; seats: LobbySeat[]; mapId: string; catalog: Catalog; unavailableCards?: string[];
   submissions: { id: string; name: string; author: string; pack: ContentPack }[]; game?: GameState; suspended?: boolean;
@@ -17,6 +19,8 @@ interface Room {
   spectators?: { id: string; name: string }[];
   /** 房主设置的思考限时（秒）；超时的待操作由 CPU 接管到本回合结束。 */
   turnTimer?: number;
+  /** FB-029：局内文字聊天，只保留最近 CHAT_KEEP 条（随房间存档重启后仍在）。 */
+  chat?: ChatMessage[];
   pendingTimer?: { choiceId: string; deadline: number };
   takeover?: { playerId: string; chapter: number; turn: number; currentId: string };
 }
@@ -53,7 +57,9 @@ export class RoomManager {
       try {
         const saved = JSON.parse(readFileSync(path, 'utf8'));
         if (saved.version === APP_VERSION && saved.rules === RULE_VERSION) {
-          this.sessions = new Map(saved.sessions.map((s: Session) => [s.token, { ...s, admin: false }]));
+          // FB-029：旧 rooms.json 里的会话没有 recentChats 字段（存档版本号没动），读回来补一个空数组，
+          // 否则第一条聊天就会在限流统计上踩 undefined。
+          this.sessions = new Map(saved.sessions.map((s: Session) => [s.token, { ...s, admin: false, recentChats: s.recentChats ?? [] }]));
           for (const room of saved.rooms as Room[]) {
             room.suspended = true; room.seats.forEach(s => s.connected = false);
             for (const catalog of [room.catalog, room.game?.catalog]) {
@@ -194,7 +200,7 @@ export class RoomManager {
       if (connection.session) throw new Error('此连接已经完成身份验证');
       let session = message.token ? this.sessions.get(message.token) : undefined;
       if (session && !!session.guest !== !!connection.guest) throw new Error('席位凭证与加入方式不匹配');
-      if (!session) { session = { id: `u-${randomBytes(8).toString('hex')}`, token: randomBytes(32).toString('hex'), name: message.name.trim().slice(0, 24) || '玩家', admin: false, guest: !!connection.guest, recentCommands: [] }; this.sessions.set(session.token, session); }
+      if (!session) { session = { id: `u-${randomBytes(8).toString('hex')}`, token: randomBytes(32).toString('hex'), name: message.name.trim().slice(0, 24) || '玩家', admin: false, guest: !!connection.guest, recentCommands: [], recentChats: [] }; this.sessions.set(session.token, session); }
       session.admin = !session.guest && message.hostKey === this.hostKey; session.name = message.name.trim().slice(0, 24) || session.name;
       const previous = this.connections.get(session.id); if (previous) { previous.session = undefined; previous.send({ type: 'error', message: '席位已在另一个窗口连接，本窗口不再控制该席位' }); }
       connection.session = session; this.connections.set(session.id, connection);
@@ -212,7 +218,7 @@ export class RoomManager {
       this.save(); return;
     }
     const session = connection.session; if (!session) throw new Error('请先连接游戏服务');
-    if (session.guest && !['catalog', 'join', 'watch', 'leave', 'configure', 'command', 'presented'].includes(message.type)) throw new Error('网页访客仅可使用房间已有内容构筑和游戏');
+    if (session.guest && !['catalog', 'join', 'watch', 'leave', 'configure', 'command', 'chat', 'presented'].includes(message.type)) throw new Error('网页访客仅可使用房间已有内容构筑和游戏');
     if (message.type === 'catalog') { connection.hashes = new Set(message.hashes.slice(0, 2048)); const room = this.rooms.get(session.roomId ?? ''); if (room) this.broadcast(room); return; }
     if (message.type === 'create') {
       if (!session.admin) throw new Error('只有本机房主可以创建房间');
@@ -293,6 +299,20 @@ export class RoomManager {
       delete room.pendingTimer;
       this.broadcast(room); this.save(); return;
     }
+    if (message.type === 'chat') {
+      // FB-029：局内文字聊天。真人席位与观战都能发，房主掉线也不影响（聊天不依赖房主在线）。
+      // 放在「本局内容已经固定」那道闸门之前：对局进行中同样要能发消息。
+      // 清洗：折行压成空格、掐到 200 字；只保留最近 60 条，随房间存档重启后仍在，但不会无限增长。
+      const text = message.text.replace(/\s+/g, ' ').trim().slice(0, 200);
+      if (!text) { this.broadcast(room); return; }
+      const now = Date.now();
+      // 每个会话 10 秒内最多 5 条：防止刷屏把每次房间快照的体积打上去。
+      session.recentChats = session.recentChats.filter(at => now - at < 10_000);
+      if (session.recentChats.length >= 5) throw new Error('发送太快，请等几秒再发');
+      session.recentChats.push(now);
+      room.chat = [...(room.chat ?? []), { id: randomBytes(6).toString('hex'), from: session.id, name: session.name, text, at: now }].slice(-CHAT_KEEP);
+      this.broadcast(room); this.save(); return;
+    }
     if (message.type === 'command') {
       if (!room.game || room.suspended) throw new Error('对局尚未开始，或正在等待房主恢复');
       if (session.recentCommands.includes(message.command.id)) { this.broadcast(room); return; }
@@ -338,7 +358,10 @@ export class RoomManager {
   private join(session: Session, room: Room) {
     this.checkRoomCards(room);
     session.roomId = room.id; const character = Object.values(room.catalog.characters).find(c => c.role === 'player')!;
-    room.seats.push({ id: session.id, name: session.name, characterId: character.id, deck: defaultDeck(room.catalog, room.unavailableCards), connected: true, ready: false });
+    // FB-028：真人席位进门不再预填一副默认卡组。原先是 defaultDeck（正好 10 张），
+    // 想自己构筑就得先把这 10 张逐张减掉，比从零开始还麻烦；现在默认一张都不选，
+    // 选满 10 张才能「我准备好了」，开局时 createGame 那边仍然硬校验 10 张（CPU 补位照旧用默认卡组）。
+    room.seats.push({ id: session.id, name: session.name, characterId: character.id, deck: [], connected: true, ready: false });
   }
   broadcast(room: Room) {
     const defs = definitions(room.catalog); const hashes = defs.map(d => this.hash(d));
@@ -370,6 +393,8 @@ export class RoomManager {
         game, running: !!room.game && !room.game.ended,
         spectator: !seat,
         ...(room.spectators?.length ? { spectators: room.spectators.map(s => ({ id: s.id, name: s.name })) } : {}),
+        // FB-029：聊天记录是公共信息（座位上的手牌、私有选项照样各看各的）。
+        ...(room.chat?.length ? { chat: room.chat } : {}),
         ...(room.turnTimer ? { turnTimer: room.turnTimer } : {}),
         ...(timedPending && room.pendingTimer?.choiceId === pending!.id ? { pendingTimer: { deadline: room.pendingTimer.deadline } } : {}),
       };

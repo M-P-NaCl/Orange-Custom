@@ -71,7 +71,9 @@ export type Statement =
   | { op: 'while'; condition: Expr; body: Statement[]; id?: string }
   | { op: 'forEach'; list: Expr; name: string; body: Statement[]; id?: string }
   | { op: 'choose'; options: Expr; name: string; label: string; id?: string }
-  | { op: 'log'; text: string; id?: string };
+  | { op: 'log'; text: string; id?: string }
+  /** FB-032：「弹窗提示」——与 log 同样不改游戏状态，只是除了留一条日志外还在画面中央弹一次文字。 */
+  | { op: 'notice'; text: string; id?: string };
 export interface Script { event: Hook; body: Statement[]; turnScope?: TurnScope; id?: string }
 export interface PassiveEffect { target?: PassiveTarget; body: Statement[]; id?: string }
 export interface ContentBase {
@@ -129,6 +131,9 @@ export type PresentationData =
   | { type: 'discard'; actor: string; count: number; source?: string }
   /** FB-022：储备效果的获得 / 结束 / 消耗 / 到期弹窗；name 为结算时快照的展示名。 */
   | { type: 'reserve'; actor: string; reserveId: string; name: string; action: 'gain' | 'end' | 'consume' | 'expire'; amount?: number; detail?: string; source?: string }
+  /** FB-032：「弹窗提示」节点的演出——作者指定的文字原样显示一次，不影响任何规则结算。
+   *  判别联合的新变体：旧客户端读到不认识的类型只是不弹这个窗（与 discard 那次同口径），四个版本号一律不动。 */
+  | { type: 'notice'; actor: string; text: string; source?: string }
   | { type: 'turn' | 'ko' | 'revive' | 'norma' | 'victory' | 'boss'; actor: string; level?: number };
 export interface GameEvent { snapshot?: import('./presentationState').PresentationSnapshot; presentation?: PresentationData; seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'hp' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string; card?: { id: string; name: string }; visual?: 'attack' | 'defend' | 'evade'; die?: number }
 export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: EffectNumber; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
@@ -173,6 +178,11 @@ export interface LobbySeat { id: string; name: string; characterId: string; deck
 /** 被房主踢出或被清空房间时下发给当事人的提示，客户端据此退出房间界面。 */
 export const KICKED_MESSAGE = '你已被房主移出房间';
 export const ROOM_CLEARED_MESSAGE = '房主已清空该房间，本房间已关闭';
+/**
+ * FB-029：局内文字聊天。随房间快照下发（不进对局事件、不进演出队列），
+ * 真人席位与观战都能看到与发送。房间存档里保留最近 60 条，重启服务后接着看。
+ */
+export interface ChatMessage { id: string; from: string; name: string; text: string; at: number }
 export interface RoomView {
   id: string; name: string; hostId: string; seats: LobbySeat[]; mapId: string; catalog: Catalog; unavailableCards?: string[];
   submissions: { id: string; name: string; author: string; count: number }[]; game?: PlayerView; running: boolean;
@@ -180,6 +190,8 @@ export interface RoomView {
   spectator?: boolean;
   /** 观战名单，供房间与对局界面提示「N 位观众」，房主可据此移出观众。 */
   spectators?: { id: string; name: string }[];
+  /** FB-029：最近 60 条局内聊天（按时间先后）。 */
+  chat?: ChatMessage[];
   /** 房主设置的思考限时（秒），0 / 缺省为不限时。 */
   turnTimer?: number;
   /** 当前待操作的思考截止时间（服务器毫秒时间戳），仅在限时开启且有真人待操作时下发。 */
@@ -196,6 +208,8 @@ export type ClientMessage =
   | { type: 'approve'; submissionId: string; accept: boolean }
   | { type: 'start' }
   | { type: 'command'; command: PlayerCommand }
+  /** FB-029：局内文字聊天（服务端清洗后随房间快照广播，最长 200 字）。 */
+  | { type: 'chat'; text: string }
   | { type: 'catalog'; hashes: string[] }
   | { type: 'kick'; playerId: string }
   | { type: 'timer'; seconds: number }

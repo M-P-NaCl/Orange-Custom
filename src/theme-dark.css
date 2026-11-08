@@ -3,257 +3,284 @@
    仅当 <html data-theme="dark"> 时生效；浅色主题完全不受影响。
    覆盖范围：应用外壳、侧栏、房间与工坊、对局界面、节点图与演出弹窗的主要表面与文字颜色。
    棋盘格与卡片插画保留原配色（它们是「实物」内容，不参与主题）。
+   FB-034：整套表面色从「带绿的灰」改成纯深灰——色相落在绿区、饱和度低于 0.18 的一律去饱和到 0
+   （亮度不动，所以层次与对比保持不变）；绿色语义色（链接、成功、导航高亮）只降到 45% 饱和度，
+   仍能认出是绿色。橙主按钮、警告红、提示黄、节点图紫这些非绿色相一律原样保留。
    ========================================================================== */
 html[data-theme="dark"]{
   color-scheme:dark;
-  --ink:#d9e0d3; --muted:#98a08f; --green:#9ec3a2; --orange:#e0916a;
-  --border:#3a433a; --paper:#242b25; --sage:#2b352c;
-  color:#d9e0d3; background:#191f1a;
+  --ink:#dadada; --muted:#989898; --green:#a8b9aa; --orange:#e0916a;
+  --border:#3f3f3f; --paper:#282828; --sage:#303030;
+  color:#dadada; background:#1c1c1c;
 }
 /* minimal.css 在非对局页重定义了一整套蓝灰变量，这里成组覆盖。 */
 html[data-theme="dark"] .app-shell:not(:has(.game-page)){
-  --ink:#d9e0d3; --muted:#9aa392; --border:#3a433b; --paper:#232a24;
-  color:var(--ink); background:#191f1a;
+  --ink:#dadada; --muted:#9b9b9b; --border:#3f3f3f; --paper:#272727;
+  color:var(--ink); background:#1c1c1c;
 }
 
 /* 基础控件 */
-html[data-theme="dark"] :is(input,select,textarea){background:#232a24;border-color:#404a40;color:var(--ink)}
-html[data-theme="dark"] :is(input,select,textarea):focus{border-color:#76977a;outline-color:#73987544}
-html[data-theme="dark"] input[type=checkbox]{accent-color:#7fa374}
-html[data-theme="dark"] label{color:#aab4a2}
+html[data-theme="dark"] :is(input,select,textarea){background:#272727;border-color:#454545;color:var(--ink)}
+html[data-theme="dark"] :is(input,select,textarea):focus{border-color:#878787;outline-color:#86868644}
+html[data-theme="dark"] input[type=checkbox]{accent-color:#869681}
+html[data-theme="dark"] label{color:#ababab}
 html[data-theme="dark"] a{color:var(--green)}
-html[data-theme="dark"] ::selection{background:#4c5a44;color:#f0f3ea}
+html[data-theme="dark"] ::selection{background:#4f4f4f;color:#eff1ec}
 
 /* 应用外壳 */
-html[data-theme="dark"] .sidebar{background:#1d231e;border-right-color:#333b33}
-html[data-theme="dark"] .app-shell:not(:has(.game-page)) .sidebar{background:#1d231e}
-html[data-theme="dark"] .brand small,html[data-theme="dark"] .nav-label{color:#8b9484}
-html[data-theme="dark"] .nav-item{color:#a8b2a1}
-html[data-theme="dark"] .nav-item:hover,html[data-theme="dark"] .app-shell:not(:has(.game-page)) .nav-item:is(.active,:hover){background:#2a332c;color:#d3ddca}
-html[data-theme="dark"] .app-shell:not(:has(.game-page)) .nav-item{color:#a8b2a1}
-html[data-theme="dark"] .nav-item.active{background:#2e3a2f;color:#c2d7bd}
-html[data-theme="dark"] .nav-item.active:after{background:#90b183}
-html[data-theme="dark"] .sidebar-note{background:#252d26;border-color:#39433a}
-html[data-theme="dark"] .sidebar-note strong{color:#c6cfbe}
-html[data-theme="dark"] .sidebar-note p{color:#959e8c}
-html[data-theme="dark"] .sidebar-note button{color:#9db591}
-html[data-theme="dark"] .note-doodle{color:#9db184}
-html[data-theme="dark"] .sidebar-footer,html[data-theme="dark"] .sidebar-footer button{color:#959e8c}
-html[data-theme="dark"] .sidebar-footer small{color:#7f887a}
-html[data-theme="dark"] .topbar{border-bottom-color:#333b33;color:#9aa48f}
-html[data-theme="dark"] .breadcrumb{color:#8a9382}
-html[data-theme="dark"] .toast{background:#101a12;color:#e2e9da;box-shadow:0 8px 35px #00000066;border:1px solid #2f4434}
+html[data-theme="dark"] .sidebar{background:#202020;border-right-color:#373737}
+html[data-theme="dark"] .app-shell:not(:has(.game-page)) .sidebar{background:#202020}
+html[data-theme="dark"] .brand small,html[data-theme="dark"] .nav-label{color:#8c8c8c}
+html[data-theme="dark"] .nav-item{color:#aaaaaa}
+html[data-theme="dark"] .nav-item:hover,html[data-theme="dark"] .app-shell:not(:has(.game-page)) .nav-item:is(.active,:hover){background:#2f2f2f;color:#d3d8cf}
+html[data-theme="dark"] .app-shell:not(:has(.game-page)) .nav-item{color:#aaaaaa}
+html[data-theme="dark"] .nav-item.active{background:#343434;color:#c6d0c4}
+html[data-theme="dark"] .nav-item.active:after{background:#95a490}
+html[data-theme="dark"] .sidebar-note{background:#292929;border-color:#3e3e3e}
+html[data-theme="dark"] .sidebar-note strong{color:#c7c7c7}
+html[data-theme="dark"] .sidebar-note p{color:#959595}
+html[data-theme="dark"] .sidebar-note button{color:#a0ab9b}
+html[data-theme="dark"] .note-doodle{color:#9ca590}
+html[data-theme="dark"] .sidebar-footer,html[data-theme="dark"] .sidebar-footer button{color:#959595}
+html[data-theme="dark"] .sidebar-footer small{color:#818181}
+html[data-theme="dark"] .topbar{border-bottom-color:#373737;color:#9a9a9a}
+html[data-theme="dark"] .breadcrumb{color:#8b8b8b}
+html[data-theme="dark"] .toast{background:#131714;color:#e2e5de;box-shadow:0 8px 35px #00000066;border:1px solid #353e37}
 
 /* 按钮与面板 */
-html[data-theme="dark"] .panel{background:#232a24;border-color:#39433a}
-html[data-theme="dark"] .app-shell:not(:has(.game-page)) :is(.panel,.help-grid article){background:#232a24;border-color:#3a433b}
+html[data-theme="dark"] .panel{background:#272727;border-color:#3e3e3e}
+html[data-theme="dark"] .app-shell:not(:has(.game-page)) :is(.panel,.help-grid article){background:#272727;border-color:#3f3f3f}
 html[data-theme="dark"] .button.primary{background:#c2734b;border-color:#a95f3a;color:#fdf6ec}
 html[data-theme="dark"] .button.primary:hover:not(:disabled){background:#ae6440}
 html[data-theme="dark"] .app-shell:not(:has(.game-page)) .button.primary{background:#c2734b;border-color:#a95f3a}
 html[data-theme="dark"] .app-shell:not(:has(.game-page)) .button.primary:hover:not(:disabled){background:#ae6440}
-html[data-theme="dark"] .button.secondary{background:#28302a;border-color:#465145;color:#c3ccbd}
-html[data-theme="dark"] .button.secondary:hover:not(:disabled){background:#313b31;border-color:#5b6857}
-html[data-theme="dark"] .app-shell:not(:has(.game-page)) .button.secondary{background:#28302a;border-color:#465145;color:#c3ccbd}
-html[data-theme="dark"] .app-shell:not(:has(.game-page)) .button.secondary:hover:not(:disabled){background:#313b31}
-html[data-theme="dark"] .button.hero-secondary{color:#c6d2bd;background:#2c352cb0;border-color:#4b5749}
-html[data-theme="dark"] .button.ready-button{background:#2e3c2f;color:#bcd7ae;border-color:#4b6147}
-html[data-theme="dark"] .text-button{color:#a5afa0}
-html[data-theme="dark"] .text-button:hover{color:#cbe2c0}
+html[data-theme="dark"] .button.secondary{background:#2c2c2c;border-color:#4b4b4b;color:#c5c5c5}
+html[data-theme="dark"] .button.secondary:hover:not(:disabled){background:#363636;border-color:#606060}
+html[data-theme="dark"] .app-shell:not(:has(.game-page)) .button.secondary{background:#2c2c2c;border-color:#4b4b4b;color:#c5c5c5}
+html[data-theme="dark"] .app-shell:not(:has(.game-page)) .button.secondary:hover:not(:disabled){background:#363636}
+html[data-theme="dark"] .button.hero-secondary{color:#c7ccc3;background:#313131b0;border-color:#505050}
+html[data-theme="dark"] .button.ready-button{background:#353535;color:#c0ccb9;border-color:#545454}
+html[data-theme="dark"] .text-button{color:#a8a8a8}
+html[data-theme="dark"] .text-button:hover{color:#ced9c9}
 html[data-theme="dark"] .text-button.danger{color:#d99b86}
 html[data-theme="dark"] .text-button.danger:hover{color:#eab8a4}
-html[data-theme="dark"] .icon-button:hover{background:#2b332c}
-html[data-theme="dark"] .step-button{background:#2a322b;border-color:#465044;color:#b3c0a9}
-html[data-theme="dark"] .step-button:hover:not(:disabled){background:#333d33}
-html[data-theme="dark"] .date-tag{background:#262e27;border-color:#3d473d;color:#a2ab98}
-html[data-theme="dark"] .avatar{background:#2c342c;color:#bcc7b5;border-color:#191f1a;outline-color:#3a433a}
+html[data-theme="dark"] .icon-button:hover{background:#2f2f2f}
+html[data-theme="dark"] .step-button{background:#2e2e2e;border-color:#4a4a4a;color:#b4b4b4}
+html[data-theme="dark"] .step-button:hover:not(:disabled){background:#383838}
+html[data-theme="dark"] .date-tag{background:#2a2a2a;border-color:#424242;color:#a2a2a2}
+html[data-theme="dark"] .avatar{background:#303030;color:#bebebe;border-color:#1c1c1c;outline-color:#3f3f3f}
 
 /* 首页与房间 */
-html[data-theme="dark"] .hero-panel{background:#252d26;border-color:#3b453b}
-html[data-theme="dark"] .hero-copy h2{color:#d7e1cd}
-html[data-theme="dark"] .hero-copy h2>span{color:#a9c79a}
-html[data-theme="dark"] .hero-copy>p{color:#a4ad98}
-html[data-theme="dark"] .hero-badge{background:#2c352c99;border-color:#465145;color:#adb9a2}
-html[data-theme="dark"] .hero-sun{color:#41503c}
-html[data-theme="dark"] .hero-scribble{color:#93a17e}
-html[data-theme="dark"] .hero-footnote{color:#959e8a}
-html[data-theme="dark"] .floating-card{background:#2b332c;border-color:#414b40}
-html[data-theme="dark"] .floating-label{background:#2b332c;border-color:#414b40;color:#a9b6a0}
-html[data-theme="dark"] .page-heading p,html[data-theme="dark"] .lobby-heading p{color:#9aa491}
-html[data-theme="dark"] .room-info-strip{background:#262e27;border-color:#3d473d;color:#a0aa95}
-html[data-theme="dark"] .strip-separator{background:#3d473d}
-html[data-theme="dark"] .connect-divider{background:#333b33}
-html[data-theme="dark"] .connect-board{background:#262e27}
-html[data-theme="dark"] .form-icon{background:#2c352c;color:#9db48a}
-html[data-theme="dark"] .submission{border-top-color:#333b33}
-html[data-theme="dark"] .deck-row{border-bottom-color:#333b33}
-html[data-theme="dark"] .deck-row small{color:#96a08b}
-html[data-theme="dark"] .seat-row strong small{background:#2c352c;color:#a3b196}
-html[data-theme="dark"] .cpu-seat .seat-avatar{background:#333c31;color:#adbda0}
+html[data-theme="dark"] .hero-panel{background:#292929;border-color:#404040}
+html[data-theme="dark"] .hero-copy h2{color:#d7dcd3}
+html[data-theme="dark"] .hero-copy h2>span{color:#adbba6}
+html[data-theme="dark"] .hero-copy>p{color:#a3a3a3}
+html[data-theme="dark"] .hero-badge{background:#31313199;border-color:#4b4b4b;color:#aeaeae}
+html[data-theme="dark"] .hero-sun{color:#464646}
+html[data-theme="dark"] .hero-scribble{color:#909090}
+html[data-theme="dark"] .hero-footnote{color:#949494}
+html[data-theme="dark"] .floating-card{background:#2f2f2f;border-color:#464646}
+html[data-theme="dark"] .floating-label{background:#2f2f2f;border-color:#464646;color:#ababab}
+html[data-theme="dark"] .page-heading p,html[data-theme="dark"] .lobby-heading p{color:#9b9b9b}
+html[data-theme="dark"] .room-info-strip{background:#2a2a2a;border-color:#424242;color:#a0a0a0}
+html[data-theme="dark"] .strip-separator{background:#424242}
+html[data-theme="dark"] .connect-divider{background:#373737}
+html[data-theme="dark"] .connect-board{background:#2a2a2a}
+html[data-theme="dark"] .form-icon{background:#313131;color:#9ea896}
+html[data-theme="dark"] .submission{border-top-color:#373737}
+html[data-theme="dark"] .deck-row{border-bottom-color:#373737}
+html[data-theme="dark"] .deck-row small{color:#959595}
+html[data-theme="dark"] .seat-row strong small{background:#313131;color:#a3a3a3}
+html[data-theme="dark"] .cpu-seat .seat-avatar{background:#373737;color:#aeb5a8}
 html[data-theme="dark"] .winner-banner{background:#33301e;border-color:#4a4429;color:#d6c283}
 html[data-theme="dark"] .boss-alert{background:#3c2b24;color:#d59f88}
-html[data-theme="dark"] .help-grid article{background:#232a24}
-html[data-theme="dark"] .help-page .lead{color:#a8b1a0}
-html[data-theme="dark"] .help-reference{color:#98a28d}
+html[data-theme="dark"] .help-grid article{background:#272727}
+html[data-theme="dark"] .help-page .lead{color:#a9a9a9}
+html[data-theme="dark"] .help-reference{color:#989898}
 
 /* 对局界面 */
-html[data-theme="dark"] .board-area{background:#232a23;border-color:#3a443a}
-html[data-theme="dark"] .game-page .board-stage{background:radial-gradient(circle at 1px 1px, #333c33 1px, transparent 1px) 0 0 / 22px 22px, #20261f}
-html[data-theme="dark"] .game-page .board-stage > .turn-label,html[data-theme="dark"] .game-page .board-stage > .board-camera{background:#20261fe8}
-html[data-theme="dark"] .game-page .turn-label .turn-hint{color:#a4b398}
+html[data-theme="dark"] .board-area{background:#272727;border-color:#3f3f3f}
+html[data-theme="dark"] .game-page .board-stage{background:radial-gradient(circle at 1px 1px, #383838 1px, transparent 1px) 0 0 / 22px 22px, #232323}
+html[data-theme="dark"] .game-page .board-stage > .turn-label,html[data-theme="dark"] .game-page .board-stage > .board-camera{background:#232323e8}
+html[data-theme="dark"] .game-page .turn-label .turn-hint{color:#a5a5a5}
 html[data-theme="dark"] .turn-timer{background:#453f24;color:#e3d49b}
 html[data-theme="dark"] .turn-timer.urgent{background:#4b2e22;color:#f0ae8d}
-html[data-theme="dark"] .board-svg .board-center circle{fill:#242b24;stroke:#3f493e}
-html[data-theme="dark"] .board-svg #board-dots circle,html[data-theme="dark"] pattern#board-dots circle{fill:#3a4339}
-html[data-theme="dark"] .board-svg line{stroke:#48524a}
-html[data-theme="dark"] .map-center-eyebrow,html[data-theme="dark"] .map-center-sub{fill:#8d9887}
-html[data-theme="dark"] .map-center-name{fill:#c8d1c0}
-html[data-theme="dark"] .player-status:hover{background:#28302a}
-html[data-theme="dark"] .player-status.current{background:#2c362c;border-color:#46513f}
-html[data-theme="dark"] .level-badge{background:#2e372e;color:#aeba9f}
-html[data-theme="dark"] .norma-progress{background:#313a30}
-html[data-theme="dark"] .norma-caption{color:#939d8b}
-html[data-theme="dark"] .game-side-title{border-bottom-color:#333b33}
-html[data-theme="dark"] .event-log{border-top-color:#333b33}
-html[data-theme="dark"] .log-entry{border-bottom-color:#333b33}
-html[data-theme="dark"] .log-entry>span{color:#8d9784}
-html[data-theme="dark"] .log-entry>p{color:#b7c2ac}
+html[data-theme="dark"] .board-svg .board-center circle{fill:#282828;stroke:#444444}
+html[data-theme="dark"] .board-svg #board-dots circle,html[data-theme="dark"] pattern#board-dots circle{fill:#3e3e3e}
+html[data-theme="dark"] .board-svg line{stroke:#4d4d4d}
+html[data-theme="dark"] .map-center-eyebrow,html[data-theme="dark"] .map-center-sub{fill:#909090}
+html[data-theme="dark"] .map-center-name{fill:#c9c9c9}
+html[data-theme="dark"] .player-status:hover{background:#2c2c2c}
+html[data-theme="dark"] .player-status.current{background:#313131;border-color:#484848}
+html[data-theme="dark"] .level-badge{background:#333333;color:#adadad}
+html[data-theme="dark"] .norma-progress{background:#353535}
+html[data-theme="dark"] .norma-caption{color:#949494}
+html[data-theme="dark"] .game-side-title{border-bottom-color:#373737}
+html[data-theme="dark"] .event-log{border-top-color:#373737}
+html[data-theme="dark"] .log-entry{border-bottom-color:#373737}
+html[data-theme="dark"] .log-entry>span{color:#8e8e8e}
+html[data-theme="dark"] .log-entry>p{color:#b7b7b7}
 html[data-theme="dark"] .log-entry>small{color:#c79a83}
-html[data-theme="dark"] .log-card-link{color:#a7c49d}
-html[data-theme="dark"] .status-details{background:#2c352c;color:#bcc7b3}
-html[data-theme="dark"] .status-pill{color:#a2ab97}
+/* FB-033：日志里的来源标签（与演出弹窗同一份文案）在黑夜下的配色。 */
+html[data-theme="dark"] .log-entry>small.log-source{background:#2f2f2f;border-color:#444444;color:#a6a6a6}
+html[data-theme="dark"] .log-card-link{color:#acb9a8}
+html[data-theme="dark"] .status-details{background:#313131;color:#bdbdbd}
+html[data-theme="dark"] .status-pill{color:#a1a1a1}
 html[data-theme="dark"] .offline-banner{background:#3a2d1c;border-color:#4d3b25;color:#e0b083}
 html[data-theme="dark"] .offline-banner strong{color:#eec28f}
 html[data-theme="dark"] .seat-offline{background:#3b2a23;color:#dfa48d}
 html[data-theme="dark"] .seat-kick{color:#dfa48d}
 html[data-theme="dark"] .seat-kick:hover{background:#3b2a23}
-html[data-theme="dark"] .spectator-flag{background:#2c352c;color:#b2c1a9}
-html[data-theme="dark"] .spectator-strip{background:#262e27;color:#a2ab98}
-html[data-theme="dark"] .spectator-chip,html[data-theme="dark"] .timer-chip{color:#a2ab98}
-html[data-theme="dark"] .turn-timer-setting{color:#a2ab98}
-html[data-theme="dark"] .game-page .board-stage .action-panel{background:#242b24f2;border-color:#3e493d;box-shadow:0 5px 20px #00000055}
-html[data-theme="dark"] .action-panel{background:#242b24;border-top-color:#3a443a}
+html[data-theme="dark"] .spectator-flag{background:#313131;color:#b5b5b5}
+html[data-theme="dark"] .spectator-strip{background:#2a2a2a;color:#a2a2a2}
+html[data-theme="dark"] .spectator-chip,html[data-theme="dark"] .timer-chip{color:#a2a2a2}
+html[data-theme="dark"] .turn-timer-setting{color:#a2a2a2}
+html[data-theme="dark"] .game-page .board-stage .action-panel{background:#282828f2;border-color:#434343;box-shadow:0 5px 20px #00000055}
+html[data-theme="dark"] .action-panel{background:#282828;border-top-color:#3f3f3f}
 html[data-theme="dark"] .your-action{background:#2d2c21}
-html[data-theme="dark"] .action-indicator{background:#2c352c;color:#a4b992}
+html[data-theme="dark"] .action-indicator{background:#313131;color:#a5ae9d}
 html[data-theme="dark"] .your-action .action-indicator{background:#3c3527;color:#d9ab7b}
 html[data-theme="dark"] .battle-panel{background:#31281f;color:#d1a58e;border-top-color:#45372b}
-html[data-theme="dark"] .game-page .board-stage .hand-section{background:#242b24f2;border-top-color:#3a443a}
-html[data-theme="dark"] .game-page .hand-actions [aria-pressed="true"]{color:#c2d6b8;border-color:#5f7a55;background:#313c2f}
+html[data-theme="dark"] .game-page .board-stage .hand-section{background:#282828f2;border-top-color:#3f3f3f}
+html[data-theme="dark"] .game-page .hand-actions [aria-pressed="true"]{color:#c5cec0;border-color:#686868;background:#363636}
 html[data-theme="dark"] .game-page .hand-hint{color:#d7a274}
-html[data-theme="dark"] .hand-card{background:#2b332c;border-color:#465044}
-html[data-theme="dark"] .hand-card.usable:hover{background:#313b31}
-html[data-theme="dark"] .hand-card.selected,html[data-theme="dark"] .hand-card.selected:hover{border-color:#8fb184;outline-color:#8fb184;background:#313c30}
-html[data-theme="dark"] .empty-hand{color:#8d9784}
-html[data-theme="dark"] .game-page .board-stage .board-legend{background:#222821;color:#95a08c}
-html[data-theme="dark"] .board-legend{color:#95a08c}
-html[data-theme="dark"] .motion-toggle{color:#9aa48f}
-html[data-theme="dark"] .animation-setting-note{color:#8b9484}
+html[data-theme="dark"] .hand-card{background:#2f2f2f;border-color:#4a4a4a}
+html[data-theme="dark"] .hand-card.usable:hover{background:#363636}
+html[data-theme="dark"] .hand-card.selected,html[data-theme="dark"] .hand-card.selected:hover{border-color:#95a590;outline-color:#95a590;background:#363636}
+html[data-theme="dark"] .empty-hand{color:#8e8e8e}
+html[data-theme="dark"] .game-page .board-stage .board-legend{background:#252525;color:#969696}
+html[data-theme="dark"] .board-legend{color:#969696}
+html[data-theme="dark"] .motion-toggle{color:#9a9a9a}
+html[data-theme="dark"] .animation-setting-note{color:#8c8c8c}
 
 /* 演出弹窗 */
-html[data-theme="dark"] .presentation-cue{background:#252c25f2;border-color:#414b40;color:#d5dccd;box-shadow:0 12px 36px #00000066, inset 0 0 0 5px #ffffff0a}
-html[data-theme="dark"] .cue-die{background:#2b332c;border-color:#5b5433;box-shadow:0 7px 0 #35311f;color:#cdd8c2}
+html[data-theme="dark"] .presentation-cue{background:#292929f2;border-color:#464646;color:#d5d5d5;box-shadow:0 12px 36px #00000066, inset 0 0 0 5px #ffffff0a}
+html[data-theme="dark"] .cue-die{background:#2f2f2f;border-color:#5b5433;box-shadow:0 7px 0 #35311f;color:#cdd2c8}
 html[data-theme="dark"] .cue-result-final{background:#453d22;color:#ecd9a1}
-html[data-theme="dark"] .cue-result-raw{background:#2d372d;color:#aab89f}
-html[data-theme="dark"] .cue-card-face{background:#2b332c;border-color:#5d5334;box-shadow:0 6px 16px #00000055}
+html[data-theme="dark"] .cue-result-raw{background:#323232;color:#acacac}
+html[data-theme="dark"] .cue-card-face{background:#2f2f2f;border-color:#5d5334;box-shadow:0 6px 16px #00000055}
 html[data-theme="dark"] .cue-card-cost{background:#453d22;color:#dfc586}
-html[data-theme="dark"] .cue-resource-source{background:#2d362c;color:#a9b69e}
-html[data-theme="dark"] .battle-character{background:#2b332c;border-color:#414b40;color:#ccd5c6}
-html[data-theme="dark"] .battle-character-stats i{background:#333d32;color:#bcc9b1}
-html[data-theme="dark"] .battle-card-seat{color:#a7b39d}
-html[data-theme="dark"] .battle-waiting{color:#98a48e}
-html[data-theme="dark"] .game-page .battle-actions .action-panel{background:#2b332c90}
+html[data-theme="dark"] .cue-resource-source{background:#313131;color:#aaaaaa}
+html[data-theme="dark"] .battle-character{background:#2f2f2f;border-color:#464646;color:#cecece}
+html[data-theme="dark"] .battle-character-stats i{background:#383838;color:#bdc2b8}
+html[data-theme="dark"] .battle-card-seat{color:#a8a8a8}
+html[data-theme="dark"] .battle-waiting{color:#999999}
+html[data-theme="dark"] .game-page .battle-actions .action-panel{background:#2f2f2f90}
 html[data-theme="dark"] .victory-result{background:#32301ef5;border-color:#5d5330;color:#e0cd8f}
 html[data-theme="dark"] .cue-participant.is-acting .cue-character > strong{color:#e0b184}
 html[data-theme="dark"] .battle-attack-value{color:#d9c48a}
 
 /* 工坊 */
-html[data-theme="dark"] .workshop-create-strip{background:#252d26;border-color:#3b453a}
-html[data-theme="dark"] .workshop-create-strip .button{background:#2a322b}
-html[data-theme="dark"] .work-card{background:#242b25;border-color:#3a443a}
-html[data-theme="dark"] .workshop-page .work-card{background:none;border-color:#333b33}
-html[data-theme="dark"] .workshop-page .work-card:hover{background:#2a332c}
-html[data-theme="dark"] .workshop-page .work-card[aria-pressed="true"]{background:#2c3a30;box-shadow:inset 3px 0 #90b183}
-html[data-theme="dark"] .work-card-footer{color:#96a08f}
-html[data-theme="dark"] .work-map-preview{background:#2b332c}
-html[data-theme="dark"] .work-card small,html[data-theme="dark"] .small-label,html[data-theme="dark"] .small-label>span{color:#939d89}
-html[data-theme="dark"] .search-box{background:#28302a;border-color:#404a40}
+html[data-theme="dark"] .workshop-create-strip{background:#292929;border-color:#404040}
+html[data-theme="dark"] .workshop-create-strip .button{background:#2e2e2e}
+html[data-theme="dark"] .work-card{background:#282828;border-color:#3f3f3f}
+html[data-theme="dark"] .workshop-page .work-card{background:none;border-color:#373737}
+html[data-theme="dark"] .workshop-page .work-card:hover{background:#2f2f2f}
+html[data-theme="dark"] .workshop-page .work-card[aria-pressed="true"]{background:#333333;box-shadow:inset 3px 0 #95a490}
+html[data-theme="dark"] .work-card-footer{color:#989898}
+html[data-theme="dark"] .work-map-preview{background:#2f2f2f}
+html[data-theme="dark"] .work-card small,html[data-theme="dark"] .small-label,html[data-theme="dark"] .small-label>span{color:#939393}
+html[data-theme="dark"] .search-box{background:#2c2c2c;border-color:#454545}
 html[data-theme="dark"] .search-box input{background:transparent}
-html[data-theme="dark"] .tabs button{background:#28302a;border-color:#404a40;color:#a9b2a3}
-html[data-theme="dark"] .tabs button.active{background:#2e3a2f;border-color:#5c6d52;color:#cde0c4}
-html[data-theme="dark"] .editor-state{background:#2d362c;color:#a2af95}
-html[data-theme="dark"] .editor-tabs>button{color:#a9b2a3}
-html[data-theme="dark"] .editor-tabs>button.active{background:#2e3a2f;color:#cde0c4}
-html[data-theme="dark"] .editor-tabs>button span{background:#313c30}
-html[data-theme="dark"] .preview-card{background:#252c26;border-color:#3a443a}
-html[data-theme="dark"] .content-details{background:#232a24;border-color:#3a433b;color:#d9e0d3}
-html[data-theme="dark"] .content-details::backdrop{background:rgb(6 9 7 / 62%)}
+html[data-theme="dark"] .tabs button{background:#2c2c2c;border-color:#454545;color:#ababab}
+html[data-theme="dark"] .tabs button.active{background:#343434;border-color:#606060;color:#d0d8cc}
+html[data-theme="dark"] .editor-state{background:#313131;color:#a2a2a2}
+html[data-theme="dark"] .editor-tabs>button{color:#ababab}
+html[data-theme="dark"] .editor-tabs>button.active{background:#343434;color:#d0d8cc}
+html[data-theme="dark"] .editor-tabs>button span{background:#363636}
+html[data-theme="dark"] .preview-card{background:#292929;border-color:#3f3f3f}
+html[data-theme="dark"] .content-details{background:#272727;border-color:#3f3f3f;color:#dadada}
+html[data-theme="dark"] .content-details::backdrop{background:rgb(7 8 7 / 62%)}
 /* FB-025：卡片专用弹窗的黑夜配色（与明细弹窗同口径，避免深色文字压浅底）。 */
-html[data-theme="dark"] .card-choice{background:#232a24;border-color:#3a433b;color:#d9e0d3}
-html[data-theme="dark"] .card-choice::backdrop{background:rgb(6 9 7 / 62%)}
-html[data-theme="dark"] .card-choice-hint{color:#9aa79b}
-html[data-theme="dark"] .card-choice-source{color:#9aa79b}
-html[data-theme="dark"] .card-choice-source::before{color:#6f7a6c}
-html[data-theme="dark"] .card-choice .hand-card p{color:#b7c1b2}
-html[data-theme="dark"] .generated-effect{background:#262e26;color:#bcc7b3}
-html[data-theme="dark"] .active-tool{background:#2f3a2f;color:#bcd0ae;border-color:#4b5844}
-html[data-theme="dark"] .map-editor-canvas{background:#242a24}
-html[data-theme="dark"] .exits-list>span{background:#2b332c;color:#a2b196}
-html[data-theme="dark"] .effects-layout{background:#242a24;border-color:#3a443a}
-html[data-theme="dark"] .effects-tip{background:#262e27;border-bottom-color:#333b33;color:#98a28c}
+html[data-theme="dark"] .card-choice{background:#272727;border-color:#3f3f3f;color:#dadada}
+html[data-theme="dark"] .card-choice::backdrop{background:rgb(7 8 7 / 62%)}
+html[data-theme="dark"] .card-choice-hint{color:#a1a1a1}
+html[data-theme="dark"] .card-choice-source{color:#a1a1a1}
+html[data-theme="dark"] .card-choice-source::before{color:#737373}
+html[data-theme="dark"] .card-choice .hand-card p{color:#bababa}
+html[data-theme="dark"] .generated-effect{background:#2a2a2a;color:#bdbdbd}
+html[data-theme="dark"] .active-tool{background:#353535;color:#bec7b7;border-color:#4e4e4e}
+html[data-theme="dark"] .map-editor-canvas{background:#272727}
+html[data-theme="dark"] .exits-list>span{background:#2f2f2f;color:#a3a3a3}
+html[data-theme="dark"] .effects-layout{background:#272727;border-color:#3f3f3f}
+html[data-theme="dark"] .effects-tip{background:#2a2a2a;border-bottom-color:#373737;color:#979797}
 html[data-theme="dark"] .compile-error{background:#3a2b21;border-color:#59402e;color:#e5b392}
-html[data-theme="dark"] .test-panel{background:#252c26;border-left-color:#3a443a}
-html[data-theme="dark"] .test-result{background:#2b352c;border-color:#3f4b3e;color:#a9c19c}
+html[data-theme="dark"] .test-panel{background:#292929;border-left-color:#3f3f3f}
+html[data-theme="dark"] .test-result{background:#303030;border-color:#454545;color:#acb7a6}
 html[data-theme="dark"] .test-result.error{background:#36281f;border-color:#4d3b2c;color:#d99f88}
-html[data-theme="dark"] .test-panel code,html[data-theme="dark"] .test-panel pre{background:#2a322b;color:#a6ba94}
-html[data-theme="dark"] .inline-reserve-editor{border-bottom-color:#333b33}
-html[data-theme="dark"] .ai-composer{background:#252d26;border-color:#3a443a}
-html[data-theme="dark"] .ai-composer :is(input:not([type=checkbox]),select,textarea){background:#232a24;border-color:#404a40;color:var(--ink)}
+html[data-theme="dark"] .test-panel code,html[data-theme="dark"] .test-panel pre{background:#2e2e2e;color:#a7b09e}
+html[data-theme="dark"] .inline-reserve-editor{border-bottom-color:#373737}
+html[data-theme="dark"] .ai-composer{background:#292929;border-color:#3f3f3f}
+html[data-theme="dark"] .ai-composer :is(input:not([type=checkbox]),select,textarea){background:#272727;border-color:#454545;color:var(--ink)}
 html[data-theme="dark"] .ai-composer [role=alert]{color:#e2a18d}
 
 /* 节点图（工坊内的编辑器） */
-html[data-theme="dark"] .graph-editor{background:#232a25;color:#cdd6cb;border-color:#3a443a}
-html[data-theme="dark"] .graph-toolbar{background:#2a332b;border-bottom-color:#3a443a}
-html[data-theme="dark"] .graph-editor :is(button,.graph-file){background:#28302a;border-color:#465145;color:#bccab4}
-html[data-theme="dark"] .graph-editor button:hover{background:#313b31}
-html[data-theme="dark"] .graph-editor :is(input,select,textarea){background:#232a24;border-color:#404a40;color:#cfd8c8}
-html[data-theme="dark"] .graph-navigation .active{background:#2e3a2f;border-color:#5c6d52}
-html[data-theme="dark"] .graph-canvas{background:#20261f}
-html[data-theme="dark"] .react-flow{--xy-background-color:transparent;--xy-edge-stroke-default:#6d7a68;--xy-edge-stroke-selected-default:#a6c29c;--xy-edge-label-background-color-default:#242b24;--xy-node-background-color-default:#2b332c;--xy-node-border-default:#5c6d52;--xy-node-color-default:#d4dccd;--xy-handle-background-color-default:#69a89f;--xy-selection-background-color:rgba(160,190,150,.12);--xy-selection-border:1px dashed #8fae83}
-html[data-theme="dark"] .effect-node{background:#2b332c;border-color:#68917f;color:#cfd8c8;box-shadow:0 3px 10px #00000055}
-html[data-theme="dark"] .effect-node>header{background:#31402f;color:#d6dece}
+html[data-theme="dark"] .graph-editor{background:#272727;color:#d1d1d1;border-color:#3f3f3f}
+html[data-theme="dark"] .graph-toolbar{background:#2f2f2f;border-bottom-color:#3f3f3f}
+html[data-theme="dark"] .graph-editor :is(button,.graph-file){background:#2c2c2c;border-color:#4b4b4b;color:#bfbfbf}
+html[data-theme="dark"] .graph-editor button:hover{background:#363636}
+html[data-theme="dark"] .graph-editor :is(input,select,textarea){background:#272727;border-color:#454545;color:#d0d0d0}
+html[data-theme="dark"] .graph-navigation .active{background:#343434;border-color:#606060}
+html[data-theme="dark"] .graph-canvas{background:#232323}
+html[data-theme="dark"] .react-flow{--xy-background-color:transparent;--xy-edge-stroke-default:#717171;--xy-edge-stroke-selected-default:#abb8a6;--xy-edge-label-background-color-default:#282828;--xy-node-background-color-default:#2f2f2f;--xy-node-border-default:#606060;--xy-node-color-default:#d5d5d5;--xy-handle-background-color-default:#7a9793;--xy-selection-background-color:rgba(166,179,161,.12);--xy-selection-border:1px dashed #94a28f}
+html[data-theme="dark"] .effect-node{background:#2f2f2f;border-color:#7d7d7d;color:#d0d0d0;box-shadow:0 3px 10px #00000055}
+html[data-theme="dark"] .effect-node>header{background:#383838;color:#d6dad2}
 html[data-theme="dark"] .effect-node.action>header,html[data-theme="dark"] .effect-node.control>header{background:#3c3527;color:#e3d2ae}
 html[data-theme="dark"] .effect-node.entry>header{background:#38313e;color:#ddd2e4}
 html[data-theme="dark"] .effect-node.action,html[data-theme="dark"] .effect-node.control{border-color:#b3905f}
 html[data-theme="dark"] .effect-node.entry{border-color:#9a87a1}
 html[data-theme="dark"] .effect-node.invalid{border-color:#c47a6c}
-html[data-theme="dark"] .node-comment{color:#9aa48f}
+html[data-theme="dark"] .node-comment{color:#9a9a9a}
 html[data-theme="dark"] .graph-note{background:#3c3922cc;border-color:#6d6437;color:#d8cba0}
-html[data-theme="dark"] .schema-field{background:#2a322b;border-color:#414b40}
-html[data-theme="dark"] .graph-inspector p{color:#a2ab98}
-html[data-theme="dark"] .graph-diagnostics>span{color:#939d89}
+html[data-theme="dark"] .schema-field{background:#2e2e2e;border-color:#464646}
+html[data-theme="dark"] .graph-inspector p{color:#a2a2a2}
+html[data-theme="dark"] .graph-diagnostics>span{color:#939393}
 html[data-theme="dark"] .graph-diagnostics .error{color:#e5a291;background:#3a2620}
 html[data-theme="dark"] .graph-diagnostics .warning{color:#ddc98c;background:#3a3521}
-html[data-theme="dark"] .inspector-input small{color:#98a28d}
-html[data-theme="dark"] .graph-legend{color:#a2ab98}
+html[data-theme="dark"] .inspector-input small{color:#989898}
+html[data-theme="dark"] .graph-legend{color:#a2a2a2}
 
 /* 反馈表之外的杂项 */
-html[data-theme="dark"] .subtle{color:#939d89}
-html[data-theme="dark"] .empty-hand,html[data-theme="dark"] .muted{color:#8d9784}
-html[data-theme="dark"] .good{color:#a7c69a}
+html[data-theme="dark"] .subtle{color:#939393}
+html[data-theme="dark"] .empty-hand,html[data-theme="dark"] .muted{color:#8e8e8e}
+html[data-theme="dark"] .good{color:#acbaa6}
+
+/* FB-035：设置页的黑夜配色（表面与表单同口径，选中档用主题橙描边）。 */
+html[data-theme="dark"] .settings-page .lead{color:#a9a9a9}
+html[data-theme="dark"] .settings-section .subtle{color:#979797}
+html[data-theme="dark"] .settings-choice{background:#272727;border-color:#3f3f3f;color:#dadada}
+html[data-theme="dark"] .settings-choice:hover{border-color:#4b4b4b}
+html[data-theme="dark"] .settings-choice.active{background:#313131;border-color:#c2734b}
+html[data-theme="dark"] .settings-choice small{color:#939393}
+html[data-theme="dark"] .settings-effective{color:#959595}
 
 /* FB-010 补漏：minimal.css 在非对局页重定义控件与灰字（选择器权重更高），
    这里以同等结构覆盖，否则联机表单、工坊编辑页与节点图里的输入框仍是白底、
    标签与说明文字仍是浅灰蓝 #626a75，在深色背景上几乎看不清。 */
-html[data-theme="dark"] .app-shell:not(:has(.game-page)) :is(input, select, textarea):not([type=checkbox]){color:#d9e0d3;background:#232a24;border-color:#404a40}
-html[data-theme="dark"] .app-shell:not(:has(.game-page)) :is(label,.subtle,.small-label,.small-label>span,.text-button,.connect-form p,.help-grid p,.lead){color:#9ba596}
-html[data-theme="dark"] .app-shell:not(:has(.game-page)) label{color:#a9b3a1}
-html[data-theme="dark"] .app-shell:not(:has(.game-page)) .workshop-page .work-card:hover{background:#2a332c}
-html[data-theme="dark"] ::placeholder{color:#78836f;opacity:1}
+html[data-theme="dark"] .app-shell:not(:has(.game-page)) :is(input, select, textarea):not([type=checkbox]){color:#dadada;background:#272727;border-color:#454545}
+html[data-theme="dark"] .app-shell:not(:has(.game-page)) :is(label,.subtle,.small-label,.small-label>span,.text-button,.connect-form p,.help-grid p,.lead){color:#9e9e9e}
+html[data-theme="dark"] .app-shell:not(:has(.game-page)) label{color:#aaaaaa}
+html[data-theme="dark"] .app-shell:not(:has(.game-page)) .workshop-page .work-card:hover{background:#2f2f2f}
+html[data-theme="dark"] ::placeholder{color:#797979;opacity:1}
 
 /* 节点图小地图与控件条：React Flow 的默认底色是白色。 */
-html[data-theme="dark"] .react-flow{--xy-minimap-background-color-default:#20261f;--xy-minimap-mask-background-color-default:rgba(8 12 9 / 62%);--xy-minimap-mask-stroke-color-default:#76977a;--xy-minimap-node-background-color-default:#3d4a3c;--xy-minimap-node-stroke-color-default:#556249}
-html[data-theme="dark"] .react-flow__minimap{background:#20261f;border:1px solid #3a443a;border-radius:8px}
+html[data-theme="dark"] .react-flow{--xy-minimap-background-color-default:#232323;--xy-minimap-mask-background-color-default:rgba(9 11 10 / 62%);--xy-minimap-mask-stroke-color-default:#878787;--xy-minimap-node-background-color-default:#434343;--xy-minimap-node-stroke-color-default:#565656}
+html[data-theme="dark"] .react-flow__minimap{background:#232323;border:1px solid #3f3f3f;border-radius:8px}
 html[data-theme="dark"] .react-flow__controls{box-shadow:0 2px 8px #00000066}
-html[data-theme="dark"] .react-flow__controls-button{background:#28302a;border-bottom:1px solid #3a443a;color:#bccab4;fill:#bccab4}
-html[data-theme="dark"] .react-flow__controls-button:hover{background:#313b31}
-html[data-theme="dark"] .react-flow__edge-text{fill:#cdd6cb}
-html[data-theme="dark"] .graph-editor .xy-flow__panel,html[data-theme="dark"] .react-flow__panel{background:#28302acc;border-color:#3a443a;color:#bccab4}
+html[data-theme="dark"] .react-flow__controls-button{background:#2c2c2c;border-bottom:1px solid #3f3f3f;color:#bfbfbf;fill:#bfbfbf}
+html[data-theme="dark"] .react-flow__controls-button:hover{background:#363636}
+html[data-theme="dark"] .react-flow__edge-text{fill:#d1d1d1}
+html[data-theme="dark"] .graph-editor .xy-flow__panel,html[data-theme="dark"] .react-flow__panel{background:#2c2c2ccc;border-color:#3f3f3f;color:#bfbfbf}
+
+/* FB-029：局内聊天面板的黑夜配色（纯深灰底 + 自己的发言用主题橙署名）。 */
+html[data-theme="dark"] .chat-panel summary span{color:#8f8f8f}
+html[data-theme="dark"] .chat-log > p:first-child{color:#8f8f8f}
+html[data-theme="dark"] .chat-entry>span{color:#8f8f8f}
+html[data-theme="dark"] .chat-entry>p{color:#c9c9c9}
+html[data-theme="dark"] .chat-entry.mine>span{color:#d98f5f}
+html[data-theme="dark"] .chat-form{border-top-color:#3a3a3a}
+
+/* FB-032 / FB-031 的黑夜配色：提示文字、候选格角标与路线箭头（橙色系本身不受 FB-034 影响）。 */
+html[data-theme="dark"] .cue-notice{color:#d8d8d8}
+html[data-theme="dark"] .action-hint{color:#d7a274}
+html[data-theme="dark"] .board-choice-tag{fill:#e0916a;stroke:#1c1c1ccc}

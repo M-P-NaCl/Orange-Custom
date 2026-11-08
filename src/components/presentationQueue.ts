@@ -8,7 +8,7 @@ const priority = (event: GameEvent) => {
   return type === 'victory' ? 4 : type === 'norma' || type === 'boss' || type === 'battleEnd' ? 3
     // 掷骰弹窗必须排在资源/抽牌之类小弹窗之前：队列被裁剪时先牺牲后者，
     // 否则会出现「骰子没弹窗却已经自动投出并结算」。
-    : ['battle', 'attack', 'defend', 'evade', 'ko', 'move', 'roll'].includes(type ?? '') ? 2 : type === 'resource' || type === 'draw' || type === 'reserve' ? 0 : 1;
+    : ['battle', 'attack', 'defend', 'evade', 'ko', 'move', 'roll'].includes(type ?? '') ? 2 : type === 'resource' || type === 'draw' || type === 'reserve' || type === 'notice' ? 0 : 1;
 };
 // 掷骰与结算级弹窗不会因为队列裁剪被丢掉，保证每个骰子弹窗都能出现。
 const unprioritized = (event: GameEvent) => hasPresentationRoll(event) || ['norma', 'boss', 'battleEnd', 'victory'].includes(event.presentation?.type ?? '');
@@ -53,6 +53,9 @@ export const PRESENTATION_EXIT_MS = 250;
 export function presentationDuration(event: GameEvent, reduced: boolean) {
   if (event.presentation?.type === 'move') return reduced ? 0 : event.presentation.method === 'warp' ? 960 : movementStepMs(event.presentation) * Math.max(1, event.presentation.path.length - 1) + 120;
   if (reduced) return 1000;
+  // FB-032：「弹窗提示」按文字长度给一点阅读时间，长句不会一闪就没了（上限 3.2 秒）。
+  const notice = event.presentation?.type === 'notice' ? Math.min(3_200, 1_350 + (event.presentation.text.length * 90)) : 0;
+  if (notice) return notice;
   return ['norma', 'victory', 'boss'].includes(event.presentation?.type ?? '') ? 2050
     : event.presentation?.type === 'resource' || event.presentation?.type === 'turn' ? 800 : 1350;
 }

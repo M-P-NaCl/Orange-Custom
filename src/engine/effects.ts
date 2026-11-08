@@ -182,7 +182,7 @@ function effectRunner(
     for (const node of nodes) {
       if (passive && !acceptsPassiveNode(node)) throw new Error('操作不能用于常驻效果');
       // FB-020：在手触发只执行记录类操作（图入口 'graph' 内部的语句仍逐个过本白名单），任何改变游戏状态的行为都在此拦截。
-      if (ctx.triggerRecord && !['remember', 'set', 'if', 'log', 'setMarker', 'graph'].includes(node.op)) throw new Error('在手触发只能记录、分支或标记');
+      if (ctx.triggerRecord && !['remember', 'set', 'if', 'log', 'notice', 'setMarker', 'graph'].includes(node.op)) throw new Error('在手触发只能记录、分支或标记');
       tick(node, vars);
       const currentSource = sourceId();
       switch (node.op) {
@@ -198,7 +198,8 @@ function effectRunner(
             execute: (statement, variables) => run([statement], ctx, variables, depth + 1),
             operation: (op, inputs, config, variables, id) => {
               // FB-020：这几条特例会在进入 run() 白名单前先改状态，触发上下文里直接拒绝。
-              if (ctx.triggerRecord && op !== 'setMarker' && op !== 'log') throw new Error('在手触发只能记录、分支或标记');
+              // FB-032：notice 与 log 一样只发布信息、不动游戏状态，所以在手记录图里也允许。
+              if (ctx.triggerRecord && op !== 'setMarker' && op !== 'log' && op !== 'notice') throw new Error('在手触发只能记录、分支或标记');
               if (op === 'discardCard' || op === 'transferCard') {
                 const found = findCard(s, objectId(inputs.card));
                 if (!found?.owner) throw new Error('指定卡片不在玩家手中');
@@ -241,7 +242,7 @@ function effectRunner(
               const statement: Record<string, unknown> = { ...config, op, id };
               for (const [key, value] of Object.entries(inputs)) {
                 if (key === 'definition') statement[op === 'giveCard' || op === 'addToDeck' ? 'cardId' : 'reserveId'] = objectId(value);
-                else if (op === 'log' && key === 'text') statement.text = String(value);
+                else if((op === 'log' || op === 'notice') && key === 'text') statement.text = String(value);
                 else statement[key] = { op: 'literal', value: isReference(value) ? value.id : value };
               }
               run([statement as unknown as Statement], ctx, variables, depth + 1);
@@ -525,6 +526,9 @@ function effectRunner(
           break;
         }
         case 'log': log(s, node.text, 'card', { sourceId: currentSource }); break;
+        // FB-032：「弹窗提示」——日志照 log 留一条，另外带一次纯文字演出（不进任何规则结算）。
+        // 来源标签与星星 / 抽牌那套同源：引擎只下发格式化好的文字，界面原样显示。
+        case 'notice': { const origin = presentationOrigin(s, currentSource); log(s, node.text, 'card', { player: ctx.self, sourceId: currentSource, presentation: { type: 'notice', actor: ctx.self, text: node.text, ...(origin && { source: origin }) } }); break; }
       }
       if (hooks.length + jobs.length > 1024) throw new Error('效果事件队列超过 1024');
     }

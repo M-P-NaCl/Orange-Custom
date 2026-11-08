@@ -164,6 +164,21 @@ describe('normal rules and deterministic games', () => {
     expireReserves(s, 'battle');
     expect(reserveCues()).toContain('expire');
   });
+  it('pops an author-written notice without touching the rules (FB-032)', () => {
+    const s = game(1);
+    const activation = card(s, [{ op: 'notice', text: '陷阱已埋好' }]);
+    const result = executeEffect(s, activation, [], false);
+    const cues = result.state.events.filter(event => (event.presentation as { type?: string } | undefined)?.type === 'notice');
+    expect(cues).toHaveLength(1);
+    // 弹窗带作者写的原文、来源标签（FB-004 那套 presentationOrigin），署名是效果拥有者。
+    expect(cues[0].presentation).toMatchObject({ type: 'notice', actor: 'u0', text: '陷阱已埋好', source: `卡片「${s.catalog.cards['test-effect']!.name}」` });
+    // 与「记录消息」一样只留信息：日志有这行字，规则数值一项都没动。
+    expect(cues[0].text).toBe('陷阱已埋好');
+    expect({
+      hp: result.state.players[0].hp, stars: result.state.players[0].stars,
+      position: result.state.players[0].position, movement: result.state.movement,
+    }).toEqual({ hp: s.players[0].hp, stars: s.players[0].stars, position: s.players[0].position, movement: s.movement });
+  });
   it('settles passive dice modifiers per roll purpose with last-wins faces (FB-021)', () => {
     const s = game(1);
     // 常驻数值（角色定义上的 plain passive）：骰子数量 +1、点数限定为 {4,5}。

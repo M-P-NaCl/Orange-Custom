@@ -8,8 +8,8 @@ import { movementStepMs } from './presentationQueue';
 
 export const PANEL_COLORS: Record<string, string> = { bonus: '#f2d993', drop: '#a9c4df', draw: '#bcd1b1', encounter: '#dfb0aa', warp: '#c6b7d4', home: '#eabf8d', boss: '#ce9290', neutral: '#e8e6dd', move: '#c9d7bc', moveBonus: '#f2d993', moveDrop: '#a9c4df', slide: '#cddfe7', ice: '#cddfe7', warpMove: '#c6b7d4', warpNode: '#b8a8cf', goo: '#bbbfa2', heal: '#e4bfd0', damage: '#e7b29e' };
 export const PANEL_SYMBOLS: Record<string, string> = { bonus: '✦', drop: '−', draw: '▤', encounter: '⚔', warp: '◎', home: '⌂', boss: '♛', neutral: '·', move: '»', moveBonus: '✦', moveDrop: '−', slide: '›', ice: '❄', warpMove: '◎', warpNode: '◉', goo: '≈', heal: '♡', damage: '↯' };
-interface Props { selectablePanels?: string[]; positions?: Record<string, string>; cue?: GameEvent; map: MapDefinition; game?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void }
-export function Board({ selectablePanels = [], cue, positions, map, game, small, selected, onSelect, onMove, showIds, onInspect }: Props) {
+interface Props { selectablePanels?: string[]; /** FB-031：候选格上写的字样（分叉口「可走」、虫洞节点「可传送」）。 */ choiceTag?: string; positions?: Record<string, string>; cue?: GameEvent; map: MapDefinition; game?: PlayerView; /** FB-030：实时快照。棋盘上的路线叠加层只认它仍然挂起的那条选择，见下方 overlayPending。 */ live?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void }
+export function Board({ selectablePanels = [], choiceTag, cue, positions, map, game, live, small, selected, onSelect, onMove, showIds, onInspect }: Props) {
   const [drag, setDrag] = useState<string>();
   const press = useInspectPress<SVGGElement>();
   const maxX = Math.max(900, ...map.panels.map(p => p.x + 60)); const maxY = Math.max(760, ...map.panels.map(p => p.y + 60));
@@ -31,19 +31,24 @@ export function Board({ selectablePanels = [], cue, positions, map, game, small,
     return path.length > 1 ? path : null;
   })();
   const liveWalk = movement?.method === 'walk' && movement.actor === active?.id ? movement.path : null;
+  // FB-030：棋盘上的路线叠加层（分叉线、未来路线、走过的路常驻）只认「实时快照里仍然挂起的那条选择」。
+  // 回放队列的中间步会把 pending 保留成上一条（playbackSteps 有意如此，免得实时选择挂到排队演出上），
+  // 于是答完分叉选择之后，后面每一步移动仍以为那条选择还挂着——没被选中的路线就在移动过程中一直显示。
+  // 只有回放视图与实时快照指的是同一条选择（即已经追上实时）时才画这些叠加层。
+  const overlayPending = live ? (live.pending && game?.pending?.id === live.pending.id ? game.pending : undefined) : game?.pending;
   // 只在移动被「是否停留 / 路线选择 / 虫洞节点」这类中断性选择挡住时常驻；
   // 回合走完回到掷骰等待（standby）时轨迹照旧收起，不误伤既有时序。
-  const interrupted = game?.pending && active && game.pending.actor === active.id && ['path', 'home', 'warpNode'].includes(game.pending.kind);
+  const interrupted = !!overlayPending && !!active && overlayPending.actor === active.id && ['path', 'home', 'warpNode'].includes(overlayPending.kind);
   const trailPath = liveWalk ?? (interrupted ? walkedPath : null);
   const trailPanels = trailPath ? trailPath.map(id => map.panels.find(panel => panel.id === id)).filter((panel): panel is Panel => !!panel) : [];
   const trailStart = map.panels.find(panel => panel.id === (trailPanels.at(-1)?.id ?? (active && positionOf(active))));
-  const forkPanels = game?.pending && active && game.pending.actor === active.id && game.pending.kind === 'path'
-    ? game.pending.options.map(option => map.panels.find(panel => panel.id === option.value)).filter((panel): panel is Panel => !!panel) : [];
+  const forkPanels = overlayPending && active && overlayPending.actor === active.id && overlayPending.kind === 'path'
+    ? overlayPending.options.map(option => map.panels.find(panel => panel.id === option.value)).filter((panel): panel is Panel => !!panel) : [];
   // FB-016 返工：中断的不只是「走过的路」——还要按剩余步数（view.movement）枚举从落脚点出发
   // 的所有可能继续路线，把每条边的并集画成更淡的虚线，玩家在「是否停留 / 选路线」时看得见未来。
   const futureSegments = (() => {
     const steps = game?.movement ?? 0;
-    if (!interrupted || game?.pending?.kind === 'warpNode' || steps < 1 || !trailStart) return [];
+    if (!interrupted || overlayPending?.kind === 'warpNode' || steps < 1 || !trailStart) return [];
     const depth = Math.min(steps, 8);
     const byId = new Map(map.panels.map(panel => [panel.id, panel]));
     const edges = new Set<string>();
@@ -63,6 +68,13 @@ export function Board({ selectablePanels = [], cue, positions, map, game, small,
     });
   })();
   const turn = active ? `${map.id}:${game?.chapter}:${active.id}` : undefined;
+  // FB-031：虫洞节点这类「不在脚下、但要你点棋盘选」的候选——从落脚点直接画一条带箭头的指引线过去。
+  // 紧邻的分叉候选已经由 forkPanels 画过，这里只补其余区域（传送节点可能在棋盘另一头）。
+  const choiceRoutes = (() => {
+    if (!selectablePanels.length) return [];
+    const taken = new Set([...forkPanels.map(panel => panel.id), ...(game && active ? [positionOf(active)] : [])]);
+    return selectablePanels.filter(id => !taken.has(id)).map(id => map.panels.find(panel => panel.id === id)).filter((panel): panel is Panel => !!panel);
+  })();
   // FB-006：落脚点（含演出分步位置）变化即驱动镜头全程跟随回合玩家。
   const camera = useBoardCamera(maxX, maxY, turn,
     map.panels.find(panel => panel.id === (active && positionOf(active))),
@@ -92,7 +104,7 @@ export function Board({ selectablePanels = [], cue, positions, map, game, small,
     onPointerCancel={event => { camera.pointerEnd(event); setDrag(undefined); }}
     onClickCapture={event => { if (game && camera.dragged.current && event.detail) event.stopPropagation(); }}
     aria-label={`${map.name}棋盘`}>
-    <defs><marker id={`arrow-${small ? 'small' : 'big'}`} viewBox="0 0 10 10" refX="29" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M 0 1 L 8 5 L 0 9" fill="none" stroke="#b7b8aa" strokeWidth="1.5" /></marker><pattern id="board-dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#dedfd4" /></pattern></defs>
+    <defs><marker id={`arrow-${small ? 'small' : 'big'}`} viewBox="0 0 10 10" refX="29" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M 0 1 L 8 5 L 0 9" fill="none" stroke="#b7b8aa" strokeWidth="1.5" /></marker><marker id={`arrow-choice-${small ? 'small' : 'big'}`} viewBox="0 0 10 10" refX="25" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 8 5 L 0 9" fill="none" stroke="#c2734b" strokeWidth="2" /></marker><pattern id="board-dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#dedfd4" /></pattern></defs>
     <rect width={maxX} height={maxY} fill="url(#board-dots)" opacity=".6" />
     {map.panels.flatMap(p => p.exits.map(exit => { const to = map.panels.find(n => n.id === exit); return to ? <line key={`${p.id}-${exit}`} x1={p.x} y1={p.y} x2={to.x} y2={to.y} stroke="#cbcdbf" strokeWidth="2" markerEnd={`url(#arrow-${small ? 'small' : 'big'})`} /> : null; }))}
     {!onMove && <g className="board-center" transform={`translate(${maxX / 2},${maxY / 2})`}><circle r="90" fill="#f6f4ec" stroke="#d9ddcc" strokeDasharray="3 7" /><text textAnchor="middle" y="-20" className="map-center-eyebrow">{game ? `第 ${game.chapter} 轮` : ''}</text><text textAnchor="middle" y="15" className="map-center-name">{map.name}</text><text textAnchor="middle" y="43" className="map-center-sub">{game ? `牌堆 ${game.deckCount} 张` : ''}</text></g>}
@@ -100,7 +112,7 @@ export function Board({ selectablePanels = [], cue, positions, map, game, small,
       const panel = type(p); const home = game?.players.find(player => player.home === p.id);
       const highlight = selectablePanels.includes(p.id);
       const inspect = press(onInspect ? () => onInspect(p, panel) : undefined);
-      return <g key={p.id} {...inspect} tabIndex={onInspect || highlight ? 0 : undefined} role={highlight ? 'button' : undefined} aria-label={`${p.id} · ${PANEL_LABELS[panel]}${highlight ? ' · 可选择' : ''}`} className={`board-panel ${selected === p.id || highlight ? 'selected' : ''}`} transform={`translate(${p.x},${p.y})`} onClick={() => onSelect?.(p.id)} onKeyDown={event => {
+      return <g key={p.id} data-panel={p.id} {...inspect} tabIndex={onInspect || highlight ? 0 : undefined} role={highlight ? 'button' : undefined} aria-label={`${p.id} · ${PANEL_LABELS[panel]}${highlight ? ` · ${choiceTag ?? '可选择'}，点击棋盘即可选择` : ''}`} className={`board-panel ${selected === p.id || highlight ? 'selected' : ''} ${highlight ? 'choice' : ''}`} transform={`translate(${p.x},${p.y})`} onClick={() => onSelect?.(p.id)} onKeyDown={event => {
         inspect.onKeyDown?.(event);
         if (highlight && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault();
@@ -110,9 +122,13 @@ export function Board({ selectablePanels = [], cue, positions, map, game, small,
         inspect.onPointerDown?.(event);
         if (onMove && event.button === 0) { event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); setDrag(p.id); onSelect?.(p.id); }
       }}>
-        <title>{p.id} · {PANEL_LABELS[panel]}{home ? ` · ${home.name}的家园` : ''}</title>
+        <title>{p.id} · {PANEL_LABELS[panel]}{home ? ` · ${home.name}的家园` : ''}{highlight ? ` · ${choiceTag ?? '可选择'}` : ''}</title>
+        {/* FB-031：分叉口 / 虫洞的候选格——透明大命中区（格子本体只有 34×34，手机上很难点准）、
+            呼吸描边与角标写明这里能点，配合下面的路线箭头让人一眼看出「点这块就是往这边走」。 */}
+        {highlight && <circle className="board-choice-hit" r="27" fill="transparent" />}
         <rect x="-17" y="-15" width="34" height="34" rx="10" fill="#000" opacity=".06" />
         <rect className="panel-body" x="-17" y="-18" width="34" height="34" rx="10" fill={home ? SEAT_COLORS[home.seat] : PANEL_COLORS[panel]} stroke={selected === p.id || highlight ? '#385b42' : '#ffffff'} strokeWidth={selected === p.id || highlight ? 3 : 2} />
+        {highlight && <circle className="board-choice-ring" r="23" fill="none" />}
         <text textAnchor="middle" y="5" fontSize="22" fill="#49594a" fontWeight="600">{PANEL_SYMBOLS[panel]}</text>
         {(p.multiplier===2 || (game?.activeFieldEvents.includes('miracle')&&['bonus','drop','draw','move','warpMove','encounter','heal','damage'].includes(panel)))&&<text x="12" y="-12" fontSize="9" fill="#665d39" fontWeight="700">×2</text>}
         {panel==='warpNode'&&<text x="12" y="-12" fontSize="9" fill="#665d79">{(p.warpGroup??0)+1}</text>}
@@ -120,12 +136,15 @@ export function Board({ selectablePanels = [], cue, positions, map, game, small,
         {game?.traps.some(b=>b.panel===p.id)&&<text x="-25" y="9" fontSize="13" fill="#8a4b3f">▲</text>}
         {game?.bombs.some(b=>b.panel===p.id)&&<text x="-25" y="-12" fontSize="14">●</text>}
         {game?.pickups.some(b=>b.panel===p.id)&&<text x="19" y="-13" fontSize="13" fill="#b29243">◆</text>}
-        {(showIds || selected === p.id) && <text textAnchor="middle" y="32" fontSize="12" fill="#6a7466">{p.id}</text>}
+        {/* FB-031：候选格下方直接写明能点什么（格子的 ID 在对局里没用，就让位给这行提示）。 */}
+        {highlight ? <text className="board-choice-tag" textAnchor="middle" y="37">{choiceTag ?? '可选择'}</text>
+          : (showIds || selected === p.id) && <text textAnchor="middle" y="32" fontSize="12" fill="#6a7466">{p.id}</text>}
       </g>;
     })}
     {trailPanels.length > 1 && <polyline className={`movement-trail ${liveWalk ? '' : 'movement-trail-held'}`} points={trailPanels.map(panel => `${panel.x},${panel.y}`).join(' ')} />}
-    {trailStart && forkPanels.map(panel => <polyline key={`fork-${panel.id}`} className="movement-trail movement-trail-fork" points={`${trailStart.x},${trailStart.y} ${panel.x},${panel.y}`} />)}
+    {trailStart && forkPanels.map(panel => <polyline key={`fork-${panel.id}`} className="movement-trail movement-trail-fork board-choice-route" points={`${trailStart.x},${trailStart.y} ${panel.x},${panel.y}`} markerEnd={`url(#arrow-choice-${small ? 'small' : 'big'})`} />)}
     {futureSegments.map(([from, to]) => <line key={`future-${from.id}-${to.id}`} className="movement-trail movement-trail-future" x1={from.x} y1={from.y} x2={to.x} y2={to.y} />)}
+    {trailStart && choiceRoutes.map(panel => <line key={`choice-${panel.id}`} className="board-choice-line" x1={trailStart.x} y1={trailStart.y} x2={panel.x} y2={panel.y} markerEnd={`url(#arrow-choice-${small ? 'small' : 'big'})`} />)}
     {game?.players.map(player => {
       const position = positionOf(player);
       const panel = map.panels.find(p => p.id === position);

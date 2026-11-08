@@ -882,6 +882,29 @@ test('the dice popup makes the modified total the headline (FB-014)', async ({ p
   expect(sizes.final).toBeGreaterThan(sizes.raw);
 });
 
+test('an author-written notice pops in the standard cue shell without touching anything else (FB-032)', async ({ page }) => {
+  const { emit } = await match(page);
+  emit({ type: 'notice', actor: 'u0', text: '这块棋盘会说话', source: '地图「种子轨道」' });
+  await page.clock.runFor(320);
+  await expect(page.locator('.presentation-notice .cue-notice')).toHaveText('这块棋盘会说话');
+  // 来源标签沿用 FB-004 / FB-033 那一份文案，不另写一套。
+  await expect(page.locator('.presentation-notice .cue-resource-source')).toHaveText('地图「种子轨道」');
+  await page.clock.runFor(3600);   // 按文字长度给的阅读时间走完后自动收起
+  await expect(page.locator('.presentation-cue')).toHaveCount(0);
+});
+
+test('the match log carries the same source label as the popups (FB-033)', async ({ page }) => {
+  const { emit } = await match(page);
+  emit({ type: 'resource', actor: 'u0', resource: 'stars', delta: 2, source: '卡片「测试作品」' });
+  await page.clock.runFor(2400);
+  const entry = page.locator('.log-entry').filter({ hasText: '卡片「测试作品」' });
+  await expect(entry.locator('.log-source')).toHaveText('卡片「测试作品」');
+  // 没有来源的系统事件不硬贴一行：掷骰那条日志下面就没有来源标签。
+  emit({ type: 'roll', actor: 'u0', purpose: '前进', raw: 4, total: 4, dice: 1 });
+  await page.clock.runFor(2400);
+  await expect(page.locator('.log-entry').filter({ hasText: '演出测试' }).first().locator('.log-source')).toHaveCount(0);
+});
+
 test('a CPU-driven seat rolls its dice popup by itself even with manual dice on (FB-009)', async ({ page }) => {
   // 房主设了思考限时、CPU 已接管本回合：该席位的骰子不该再停在「点击掷骰」上，
   // 否则被接管玩家的确认被卡住，服务端代打也被连带阻塞。
@@ -892,6 +915,40 @@ test('a CPU-driven seat rolls its dice popup by itself even with manual dice on 
   await expect(page.getByRole('button', { name: '点击掷骰' })).toHaveCount(0);
   await page.clock.runFor(700);
   await expect(page.locator('.cue-result')).toContainText('骰点 4');
+});
+
+test('a fork keeps only the route the player picked, and the candidate tiles take clicks (FB-030, FB-031)', async ({ page }) => {
+  const { view, update, commands } = await match(page);
+  const home = view.players[0].position;
+  const snapshot = () => structuredClone(Object.fromEntries(presentationFields.map(key => [key, view[key]]))) as PresentationSnapshot;
+  const push = (path: string[]) => {
+    const seq = (view.events.at(-1)?.seq ?? 0) + 1;
+    view.events.push({ seq, chapter: view.chapter, kind: 'info', text: '演出测试', presentation: { type: 'move', actor: 'u0', path, method: 'walk' }, snapshot: snapshot() });
+  };
+  view.players[0].position = 'p3';
+  push([home, 'p1', 'p2', 'p3']);
+  view.movement = 2;
+  view.pending = { id: 'fork-1', actor: 'u0', kind: 'path', label: '还有 2 步，选择前进路线', options: [{ value: 'p4', label: 'p4 · move' }, { value: 'p47', label: 'p47 · move' }] };
+  view.revision++; update();
+  await page.clock.runFor(1800);
+  await expect(page.locator('.presentation-cue')).toHaveCount(0);
+  // FB-031：要选移动方向时，候选格子本身就是控件（呼吸描边 + 「可走」字样 + 放大命中区），
+  // 操作坞同时写明可以点棋盘——棋盘会自动放大跟随棋子，只靠格子那层描边变化不够显眼。
+  await expect(page.locator('.board-panel.choice')).toHaveCount(2);
+  await expect(page.locator('.board-choice-ring')).toHaveCount(2);
+  await expect(page.locator('.board-choice-tag')).toHaveText(['可走', '可走']);
+  await expect(page.locator('.action-hint')).toContainText('点棋盘上闪动的格子');
+  await page.locator('.board-panel[data-panel="p4"]').dispatchEvent('click');
+  await expect.poll(() => commands.at(-1)).toMatchObject({ choiceId: 'fork-1', value: 'p4' });
+  // FB-030：答完这条选择、继续往下走的时候，没被选中的那条路线不能还挂在棋盘上。
+  view.pending = undefined;
+  view.players[0].position = 'p4';
+  push(['p3', 'p4']);
+  view.movement = 1; view.revision++; update();
+  await page.clock.runFor(140);   // 移动演出进行中：回放视图此刻仍带着刚答完的那条 pending
+  await expect(page.locator('.board-pawn[data-motion="walk"]')).toHaveCount(1);
+  await expect(page.locator('.movement-trail-fork')).toHaveCount(0);
+  await expect(page.locator('.movement-trail-future')).toHaveCount(0);
 });
 
 test('the walked route stays visible through an interrupting choice and forks show every option (FB-016)', async ({ page }) => {

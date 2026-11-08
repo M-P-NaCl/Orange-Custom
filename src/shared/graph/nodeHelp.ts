@@ -49,6 +49,8 @@ const descriptions: Record<string, string> = {
   'action:consumeReserveInstance': '按所选方式消耗指定实例的层数或剩余时间，沿用储备消耗与结束规则。',
   'action:passiveModifier': '仅在常驻图中输出单位属性修正，不直接改写基础属性。修正量必须是有限数值。',
   'action:log': '在效果执行记录中写入文字，便于测试和定位逻辑。',
+  // FB-032：纯演出节点。措辞保持短句——AI 生成文档的目录要装进提示词，有体积上限。
+  'action:notice': '把文字在画面上弹一次提示（与星星、伤害那类弹窗同样式），同时留一条对局日志。不改变任何数值与事件顺序；要长期留档用「记录消息」。',
 };
 const folders: Record<string, string> = {
   entry: '流程/入口与返回', return: '流程/入口与返回', if: '流程/条件分支', repeat: '流程/循环', while: '流程/循环', forEach: '流程/循环',
@@ -66,6 +68,6 @@ export function enrichNodeDefinition(spec: NodeDefinition): void {
   if (spec.type.startsWith('action:')) {
     const op = spec.type.slice(7);
     // FB-024：常驻专用节点独立大类，不与执行节点混排。
-    spec.category = op === 'passiveModifier' ? '常驻效果/属性修正' : op === 'restrictDiceFaces' ? '常驻效果/骰子点数限定' : /Reserve/.test(op) ? '储备/修改与消耗' : ['deckToHand', 'deckToDiscard', 'addToDeck', 'shuffleDeck'].includes(op) ? '卡片/卡组操作' : ['draw','discard','giveCard','transferCard','discardCard','setMarker'].includes(op) ? '卡片/手牌操作' : ['move','panel'].includes(op) ? '游戏操作/移动与格子' : op === 'log' ? '调试/执行记录' : '游戏操作/单位与战斗';
+    spec.category = op === 'passiveModifier' ? '常驻效果/属性修正' : op === 'restrictDiceFaces' ? '常驻效果/骰子点数限定' : /Reserve/.test(op) ? '储备/修改与消耗' : ['deckToHand', 'deckToDiscard', 'addToDeck', 'shuffleDeck'].includes(op) ? '卡片/卡组操作' : ['draw','discard','giveCard','transferCard','discardCard','setMarker'].includes(op) ? '卡片/手牌操作' : ['move','panel'].includes(op) ? '游戏操作/移动与格子' : op === 'log' || op === 'notice' ? '调试/执行记录' : '游戏操作/单位与战斗';
   }
 }

@@ -1,8 +1,27 @@
-import type { GameEvent } from '../shared/types';
+import type { Catalog, GameEvent } from '../shared/types';
+import { contentWorkLabel } from '../shared/labels';
+import { findReserve } from '../engine/reserves';
 
-export function MatchLog({ events, open = true, onInspectFault, onInspectCard }: {
+/**
+ * FB-033：对局日志也要写明来源。
+ * 优先用引擎随事件下发的 `presentation.source`（FB-004 已经把它格式化成
+ * 「卡片「X」/ 角色「X」/ 地图「X」/ 储备效果「X」」），弹窗与日志因此永远是同一套措辞；
+ * 没有演出数据的条目（纯日志类事件）再按 `sourceId` 反查作品名兜一条。
+ * 两处都没有就不显示来源行——掷骰、移动这类系统事件不硬贴来源。
+ */
+export function logEventSource(event: GameEvent, catalog?: Catalog): string | undefined {
+  const fromPresentation = event.presentation ? (event.presentation as { source?: string }).source : undefined;
+  if (fromPresentation) return fromPresentation;
+  if (!event.sourceId || !catalog) return undefined;
+  const definition = catalog.cards[event.sourceId] ?? catalog.characters[event.sourceId]
+    ?? catalog.maps[event.sourceId] ?? findReserve(catalog, event.sourceId);
+  return definition ? `${contentWorkLabel(definition)}「${definition.name}」` : undefined;
+}
+
+export function MatchLog({ events, open = true, catalog, onInspectFault, onInspectCard }: {
   events: GameEvent[];
   open?: boolean;
+  catalog?: Catalog;
   onInspectFault?: (sourceId: string, blockId?: string) => void;
   onInspectCard: (cardId: string) => void;
 }) {
@@ -13,6 +32,7 @@ export function MatchLog({ events, open = true, onInspectFault, onInspectCard }:
       {[...events].reverse().map(event => <div className={`log-entry log-${event.kind}`} key={event.seq}>
         <span>第 {event.chapter} 轮</span>
         <p>{event.text}{event.card && <> <button type="button" className="text-button log-card-link" onClick={() => onInspectCard(event.card!.id)}>{event.card.name}</button></>}</p>
+        {(() => { const source = logEventSource(event, catalog); return source ? <small className="log-source">{source}</small> : null; })()}
         {event.blockId && <small>节点 {event.blockId}</small>}
         {onInspectFault && event.kind === 'error' && event.sourceId && <button className="text-button" onClick={() => onInspectFault(event.sourceId!, event.blockId)}>查看出错节点</button>}
       </div>)}

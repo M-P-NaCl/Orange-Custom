@@ -33,3 +33,9 @@
 .tag-chips{display:inline-flex;flex-wrap:wrap;gap:4px;margin:2px 0}.tag-chips em{font-style:normal;font-size:10px;padding:1px 7px;border-radius:8px;background:#e7ecdd;color:#54644b;border:1px solid #d5ddc7;letter-spacing:.3px}
 /* FB-020 手牌标记：卡片实例在手期间写入的内部记录，显示为手牌上的小徽章。 */
 .hand-card-marker{display:inline-block;margin-top:6px;font-size:10px;font-weight:600;padding:2px 8px;border-radius:8px;background:#c8792f;color:#fff;letter-spacing:.3px}.hand-card.has-marker{box-shadow:0 0 0 2px #d68b3a55}
+/* FB-035 设置页：目前只有「外观」一组的三档配色选择（跟随系统 / 浅色 / 深色）。 */
+.settings-section{margin-top:20px}.settings-section h2{font-size:14px;margin:0 0 6px}.settings-section .subtle{font-size:11px;line-height:1.9;margin:0 0 14px;max-width:640px}
+.settings-choices{display:grid;gap:8px;margin:0 0 12px;max-width:560px}.settings-choice{display:flex;flex-direction:row;gap:11px;align-items:flex-start;padding:13px 15px;border:1px solid #dfe3d4;border-radius:10px;background:#fafbf5;cursor:pointer}
+.settings-choice:hover{border-color:#c9d2ba}.settings-choice.active{border-color:#c2734b;background:#fdf7f1}
+.settings-choice input[type=radio]{width:auto;flex:0 0 auto;margin:2px 0 0;accent-color:#c2734b}.settings-choice strong{display:block;font-size:12px}.settings-choice small{display:block;font-size:10px;color:#87907c;margin-top:4px;line-height:1.7}
+.settings-effective{font-size:11px;color:#7c8873;margin:0}

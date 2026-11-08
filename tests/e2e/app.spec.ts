@@ -3,6 +3,24 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { PROTOCOL_VERSION, RULE_VERSION } from '../../src/shared/types';
 
 async function playPage(page: Page) { await page.goto('/'); await page.getByRole('button', { name: '开始游戏', exact: true }).click(); }
+// FB-028：真人席位进门不再预填一副卡组（要自己构筑满 10 张才能准备），联机用例统一用它点满。
+// 逐行轮转点「增加」，已到携带上限的那一行是空点击（force 跳过可用性等待，不会卡在 disabled 按钮上）。
+async function fillDeck(page: Page) {
+  const ready = page.getByRole('button', { name: '我准备好了' });
+  const rows = page.locator('.deck-row');
+  const total = await rows.count();
+  for (let pass = 0; pass < 2 && !(await ready.isEnabled()); pass++) {
+    for (let index = 0; index < total && !(await ready.isEnabled()); index++) {
+      const name = await rows.nth(index).locator('strong').innerText();
+      const add = page.getByRole('button', { name: `增加${name}`, exact: true });
+      for (let copy = 0; copy < 3; copy++) {
+        if (await ready.isEnabled()) break;
+        await add.click({ force: true, timeout: 3_000 }).catch(() => {});
+      }
+    }
+  }
+  await expect(ready).toBeEnabled();
+}
 test('event graphs expose typed event ports and searchable object properties', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
   const card = { kind: 'card', id: 'event-parameters-card', name: '事件参数测试', author: '', revision: 1, description: '', cardType: 'gift', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [{ event: 'onEffectRoll', body: [{ op: 'log', text: '骰子响应' }] }] };
@@ -435,6 +453,7 @@ test('a host can create a fresh room or explicitly resume a saved match', async 
   const resume = page.getByRole('button', { name: '继续房间', exact: true });
   const roomCode = page.locator('.room-info-strip strong');
   async function startMatch() {
+    await fillDeck(page);
     await page.getByRole('button', { name: '我准备好了' }).click();
     await start.click();
     await expect(page.locator('.game-page')).toBeVisible();
@@ -630,10 +649,20 @@ test('two players connect, synchronize custom content, start and reconnect', asy
   const title = `朋友的自制卡-${Date.now()}`;
   await guest.getByRole('button', { name: '内容工坊', exact: true }).click();await guest.getByRole('button', { name: '新卡片', exact: true }).click();await guest.getByLabel('作品名称', { exact: true }).fill(title);await guest.getByRole('button', { name: '保存作品', exact: true }).click();await expect(guest.getByRole('status')).toContainText('作品已保存');
   await guest.getByRole('button', { name: '开始游戏', exact: true }).click();await guest.getByRole('button', { name: '提交本地工坊', exact: true }).click();await host.getByRole('button', { name: '接纳', exact: true }).click();await expect(host.locator('.deck-row').filter({ hasText: title })).toBeVisible();
-  await host.getByRole('button', { name: '我准备好了', exact: true }).click();await guest.getByRole('button', { name: '我准备好了', exact: true }).click();await expect(host.getByRole('button', { name: /开始对局/ })).toBeEnabled();await host.getByRole('button', { name: /开始对局/ }).click();
+  // FB-028：席位进门不再预填卡组，玩家自己构筑满 10 张才能准备；构筑错了有一键「清空卡组」。
+  await expect(host.locator('.deck-heading')).toContainText('0 / 10 张');
+  await expect(host.getByRole('button', { name: '清空卡组' })).toHaveCount(0);
+  await host.getByRole('button', { name: /增加/ }).first().click();
+  await expect(host.getByRole('button', { name: '清空卡组' })).toBeVisible();
+  await fillDeck(host);await fillDeck(guest);await host.getByRole('button', { name: '我准备好了', exact: true }).click();await guest.getByRole('button', { name: '我准备好了', exact: true }).click();await expect(host.getByRole('button', { name: /开始对局/ })).toBeEnabled();await host.getByRole('button', { name: /开始对局/ }).click();
   await expect(host.locator('.game-page')).toBeVisible();await expect(guest.locator('.game-page')).toBeVisible();
   await expect(host.getByLabel('对局日志，最新记录在前')).toContainText('对局开始');
   await expect(guest.getByLabel('对局日志，最新记录在前')).toContainText('对局开始');
+  // FB-029：局内文字聊天——房主发一句，另一席位即时看到；自己的发言标出「你」。
+  await host.locator('.chat-panel input[aria-label="聊天内容"]').fill('这局我用蓝图赢');
+  await host.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(guest.locator('.chat-entry p')).toHaveText('这局我用蓝图赢');
+  await expect(host.locator('.chat-entry').filter({ hasText: '这局我用蓝图赢' })).toContainText('你');
   await expect(host.locator('.player-status')).toHaveCount(4);await host.screenshot({ path: '.cache/screenshots/game.png', fullPage: true });
   const move = host.getByRole('button', { name: '掷骰前进', exact: true });if (await move.isVisible()) await move.click();
   await guest.reload();await guest.getByRole('button', { name: '开始游戏', exact: true }).click();
@@ -693,6 +722,7 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
   await viewer.getByRole('button', { name: '观战', exact: true }).click();
   await expect(viewer.locator('.spectator-flag')).toBeVisible();
   await expect(host.locator('.spectator-strip')).toContainText('云端观众');
+  await fillDeck(host);
   await host.getByRole('button', { name: '我准备好了', exact: true }).click();
   await expect(host.getByRole('button', { name: /开始对局/ })).toBeEnabled();
   await host.getByRole('button', { name: /开始对局/ }).click();
@@ -755,11 +785,16 @@ test('a phone opens a room invite, builds from room content, plays and rejoins',
   await host.getByRole('button', { name: '提交本地工坊', exact: true }).click();
   await host.getByRole('button', { name: '接纳', exact: true }).click();
   await expect(phone.getByLabel(`增加${cardTitle}`)).toBeVisible();
-  await phone.getByLabel('减少恢复', { exact: true }).tap();
-  await expect(phone.locator('.deck-heading')).toContainText('9 / 10 张');
+  // FB-028：访客进门是空卡组（没有可减的卡），从房主接纳的新卡开始自己构筑满 10 张。
+  await expect(phone.getByLabel('减少恢复', { exact: true })).toBeDisabled();
+  await expect(phone.locator('.deck-heading')).toContainText('0 / 10 张');
   await phone.getByLabel(`增加${cardTitle}`).tap();
+  await expect(phone.locator('.deck-heading')).toContainText('1 / 10 张');
+  await fillDeck(phone);
   await expect(phone.locator('.deck-heading')).toContainText('10 / 10 张');
   expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  // FB-028：房主这侧同样是空卡组开局，先点满再准备。
+  await fillDeck(host);
   await phone.getByRole('button', { name: '我准备好了' }).tap();
   await host.getByRole('button', { name: '我准备好了' }).click();
   await host.getByRole('button', { name: /开始对局/ }).click();
@@ -811,6 +846,25 @@ test('the night mode switch restyles the shell and survives reloads (FB-010)', a
   await page.getByRole('button', { name: '浅色模式', exact: true }).click();
   await expect(html).toHaveAttribute('data-theme', 'light');
 });
+test('the settings page offers three colour-scheme choices and remembers the pick (FB-035)', async ({ page }) => {
+  await page.goto('/');
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('data-theme', 'light');   // 没选过就是跟随系统，测试环境是浅色
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await expect(page.getByRole('radiogroup', { name: '配色模式' })).toBeVisible();
+  await expect(page.getByRole('radio', { name: '跟随系统' })).toBeChecked();
+  await page.getByRole('radio', { name: '深色' }).click();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('.settings-effective')).toContainText('深色');
+  await page.reload();
+  await expect(html).toHaveAttribute('data-theme', 'dark');   // 手动档写进站点数据，刷新与重开都保持
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await page.getByRole('radio', { name: '跟随系统' }).click();
+  await expect(html).toHaveAttribute('data-theme', 'light');   // 交回系统 = 立刻跟着系统的浅色
+  await page.getByRole('button', { name: '黑夜模式', exact: true }).click();   // 侧栏一键切换＝写死手动档
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+});
+
 test('work management exports the selected works as one re-importable pack (FB-011)', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '内容工坊', exact: true }).click();

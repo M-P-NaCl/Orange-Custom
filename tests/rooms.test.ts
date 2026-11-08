@@ -168,13 +168,65 @@ describe('host rooms, content sync and durable seats',()=>{
     room.seats[0].ready = true;
     const visitor = client(m, '访客');
     m.handle(visitor.c, { type: 'join', roomId: room.id });
-    expect(room.seats[0]).toMatchObject({ ready: false, deck: defaultDeck(room.catalog, ids) });
+    // FB-028：新席位进门不再预填一副默认卡组（玩家要从零开始构筑，而不是先减掉十张）。
+    expect(room.seats[1].deck).toEqual([]);
+    // 无效卡照样在 join 时被 checkRoomCards 摘掉，并把该席位退回未准备。
+    expect(room.seats[0]).toMatchObject({ ready: false, deck: [] });
     expect(visitor.messages.filter(message => message.type === 'room').at(-1)?.room.unavailableCards).toEqual(ids);
     for (const connection of [host.c, visitor.c]) {
       m.handle(connection, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog, ids), ready: true });
     }
     m.handle(host.c, { type: 'start' });
     expect(room.game?.disabled).toEqual(expect.arrayContaining(ids));
+  });
+
+  it('relays trimmed in-game chat to seats and spectators, capped and throttled (FB-029)', () => {
+    const m = manager(); const host = create(m); const room = m.rooms.get(roomId(host.messages))!;
+    const guest = client(m, '朋友'); m.handle(guest.c, { type: 'join', roomId: room.id });
+    const viewer = client(m, '观众'); m.handle(viewer.c, { type: 'watch', roomId: room.id });
+    m.handle(guest.c, { type: 'chat', text: '  这局\n  我用蓝图赢  ' });
+    expect(room.chat).toHaveLength(1);
+    expect(room.chat![0]).toMatchObject({ from: guest.c.session!.id, name: '朋友', text: '这局 我用蓝图赢' });
+    // 观战同样收到这份公共信息；发送者自己也收到（界面据此把自己的发言标成「你」）。
+    expect(viewer.messages.filter(msg => msg.type === 'room').at(-1)!.room.chat?.map(item => item.text)).toEqual(['这局 我用蓝图赢']);
+    // 空白消息不落一条；超长掐到 200 字。
+    m.handle(host.c, { type: 'chat', text: '   \n  ' });
+    expect(room.chat).toHaveLength(1);
+    m.handle(host.c, { type: 'chat', text: '长'.repeat(300) });
+    expect(room.chat![1].text).toHaveLength(200);
+    // 限流：同一个会话 10 秒内最多 5 条（空白那条不占额度，这里房主已用 1 条）。
+    for (let index = 0; index < 4; index++) m.handle(host.c, { type: 'chat', text: `刷屏 ${index}` });
+    expect(() => m.handle(host.c, { type: 'chat', text: '第六句' })).toThrow(/发送太快/);
+    // 只保留最近 60 条：更早的从头部丢掉。
+    host.c.session!.recentChats = [];
+    room.chat = Array.from({ length: 70 }, (_, index) => ({ id: `c${index}`, from: 'x', name: '观众席', text: `旧 ${index}`, at: 1 }));
+    m.handle(host.c, { type: 'chat', text: '最新一条' });
+    expect(room.chat).toHaveLength(60);
+    expect(room.chat![59].text).toBe('最新一条');
+    expect(room.chat![0].text).toBe('旧 11');
+    // 对局已经开始照样能聊（不被「本局内容已经固定」那道闸门挡住），并随房间存档活过一次重启。
+    for (const connection of [host.c, guest.c]) m.handle(connection, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
+    m.handle(host.c, { type: 'start' });
+    expect(room.game).toBeDefined();
+    host.c.session!.recentChats = [];
+    m.handle(host.c, { type: 'chat', text: '开打后照样聊' });
+    expect(room.chat!.at(-1)!.text).toBe('开打后照样聊');
+    const resumed = new RoomManager(m.directory);
+    expect(resumed.rooms.get(room.id)?.chat?.at(-1)!.text).toBe('开打后照样聊');
+  });
+
+  it('lets a fresh seat start from an empty deck but still requires ten cards (FB-028)', () => {
+    const m = manager(); const host = create(m); const guest = client(m, '朋友');
+    m.handle(guest.c, { type: 'join', roomId: roomId(host.messages) });
+    const room = m.rooms.get(roomId(host.messages))!;
+    // 真人席位进门一张卡都不带（原先是预填 10 张，构筑得先逐张减掉）。
+    expect(room.seats.map(seat => seat.deck)).toEqual([[], []]);
+    expect(room.seats.every(seat => !seat.ready)).toBe(true);
+    // 少一张都不能准备；补满 10 张才放行，开局的硬校验没被放宽。
+    expect(() => m.handle(guest.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog).slice(0, 9), ready: true })).toThrow(/恰好 10 张/);
+    m.handle(guest.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
+    expect(room.seats.find(seat => seat.id === guest.c.session!.id)!.deck).toHaveLength(10);
+    expect(room.seats.find(seat => seat.id === guest.c.session!.id)!.ready).toBe(true);
   });
   it('deletes a library batch atomically and keeps removed defaults out after restart', () => {
     const m = manager();
@@ -222,6 +274,8 @@ describe('host rooms, content sync and durable seats',()=>{
     const m=manager();const h=create(m);const g=client(m,'朋友');m.handle(g.c,{type:'join',roomId:roomId(h.messages)});
     expect(g.messages.filter(m=>m.type==='content').flatMap(m=>m.entries)).toHaveLength(10);
     const room=m.rooms.get(roomId(h.messages))!;m.broadcast(room);expect(g.messages.filter(m=>m.type==='content')).toHaveLength(1);
+    // FB-028：席位进门是空卡组，所以这里两人各自构筑一副，再验证「只有自己的席位看得到卡组明细」。
+    for(const connection of [h.c,g.c]) m.handle(connection,{type:'configure',characterId:'seed-wanderer',deck:defaultDeck(room.catalog),ready:false});
     const view=g.messages.filter(m=>m.type==='room').at(-1)!.room;expect(view.seats.find(s=>s.id===h.c.session!.id)!.deck).toEqual([]);expect(view.seats.find(s=>s.id===g.c.session!.id)!.deck).toHaveLength(10);
   });
   it('requires host approval and synchronizes a new player-made card once',()=>{

@@ -81,6 +81,8 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', 
   z.object({ op: z.literal('forEach'), list: expression, name: safeVariable, body: statements, id: nodeId }),
   z.object({ op: z.literal('choose'), options: expression, name: safeVariable, label: z.string().max(160), id: nodeId }),
   z.object({ op: z.literal('log'), text: z.string().max(300), id: nodeId }),
+  // FB-032：「弹窗提示」——同样只往外发布信息、不改游戏状态，区别是画面中央会弹一次这行字。
+  z.object({ op: z.literal('notice'), text: z.string().max(300), id: nodeId }),
 ]));
 function validImage(value: string) {
   if (!/^data:image\/webp;base64,[A-Za-z0-9+/=]+$/.test(value)) return false;

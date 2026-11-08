@@ -157,7 +157,7 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
         if (node.type === 'action:passiveModifier' && !passiveStats.includes(String(node.config.stat) as typeof passiveStats[number])) issue('此属性不支持常驻修正', graph.id, node.id);
         // FB-020（第三轮）：普通卡片的标准事件图＝在手只读记录，只允许记录 / 标记 / 日志，禁止随机、投掷与一切改变游戏状态的操作。
         if (graph.kind === 'event' && graph.hook && graph.hook !== 'onPlay' && isRecordOnlyCard(definition)) {
-          if (node.type.startsWith('action:') && node.type !== 'action:setMarker' && node.type !== 'action:log') issue('在手记录图只能记录或标记，不能改变游戏状态', graph.id, node.id);
+          if (node.type.startsWith('action:') && node.type !== 'action:setMarker' && node.type !== 'action:log' && node.type !== 'action:notice') issue('在手记录图只能记录或标记，不能改变游戏状态', graph.id, node.id);
           if (node.type === 'random' || node.type === 'rollDie' || node.type === 'choose' || node.type === 'kit:randomInt' || node.type === 'kit:rollDie') issue('在手记录图不能使用随机、投掷或玩家选择', graph.id, node.id);
         }
       } catch (error) { issue(error instanceof Error ? error.message : '节点配置错误', graph.id, node.id, undefined, inactive); }

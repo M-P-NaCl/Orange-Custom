@@ -101,6 +101,8 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
       case 'forEach': return [line`依次遍历 ${e(node.list)}，将每项设为变量「${node.name}」：`, ...nested(node.body)];
       case 'choose': return [line`让效果拥有者从 ${e(node.options)} 中选择一项，存入变量「${node.name}」。提示：${JSON.stringify(node.label)}。`];
       case 'log': return [line`显示日志 ${JSON.stringify(node.text)}。`];
+      // FB-032：「弹窗提示」只出画面、不进结算，措辞里写明，免得作者以为它会改状态。
+      case 'notice': return [line`在画面上弹一次提示 ${JSON.stringify(node.text)}（只影响显示，不改变任何数值或事件顺序）。`];
     }
   });
 }

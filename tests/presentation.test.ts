@@ -1,5 +1,6 @@
 import { playbackSteps } from '../src/components/playbackSteps';
 import { describe, expect, it } from 'vitest';
+import { logEventSource } from '../src/components/MatchLog';
 import { enqueuePresentation, blocksChoice, presentationDuration, presentationBattleSides } from '../src/components/presentationQueue';
 import { createGame, applyCommand, getPlayerView, advance } from '../src/engine/game';
 import { changeStars, context, damageHp, drawCards, healHp, logDiscard, log, moveUnit, presentationOrigin, stat, type HookEvent } from '../src/engine/helpers';
@@ -14,6 +15,32 @@ function scene() {
   return createGame(catalog, 'seed-orbit', [{ id: 'u0', name: '测试玩家', characterId: 'seed-wanderer', deck: defaultDeck(catalog) }]);
 }
 describe('presentation queue', () => {
+  it('labels log entries with the same source text the popups use (FB-033)', () => {
+    const s = scene();
+    const origin = presentationOrigin(s, 'seed-brave');
+    expect(origin).toBeTruthy();
+    // 演出里已经带来源的事件：日志直接用同一份文案，两边不会各写一套。
+    const cue: GameEvent = { seq: 1, chapter: 1, kind: 'info', text: '星星 +2', presentation: { type: 'resource', actor: 'u0', resource: 'stars', delta: 2, source: origin } };
+    expect(logEventSource(cue, s.catalog)).toBe(origin);
+    // 没有演出数据的条目按 sourceId 反查作品名兜一条；两处都没有就不显示来源行。
+    expect(logEventSource({ ...cue, presentation: undefined, sourceId: 'seed-brave' }, s.catalog)).toBe(origin);
+    expect(logEventSource({ ...cue, presentation: undefined }, s.catalog)).toBeUndefined();
+    expect(logEventSource({ ...cue, presentation: undefined, sourceId: 'no-such-work' }, s.catalog)).toBeUndefined();
+  });
+  it('gives the author notice time to read and never squeezes out the dice cue (FB-032)', () => {
+    const short = event(1, { type: 'notice', actor: 'u0', text: '小心陷阱' });
+    const long = event(2, { type: 'notice', actor: 'u0', text: `这${'么'.repeat(40)}长` });
+    expect(presentationDuration(long, false)).toBeGreaterThan(presentationDuration(short, false));
+    expect(presentationDuration(long, false)).toBeLessThanOrEqual(3_200);
+    // 作者弹得再多，骰子弹窗也不能被挤掉（FB-002 的口径：提示弹窗与星星同档，先让路）。
+    const queue = enqueuePresentation([], [
+      event(3, { type: 'roll', actor: 'u0', purpose: '前进', raw: 3, total: 5, dice: 1 }),
+      ...Array.from({ length: 9 }, (_, index) => event(10 + index, { type: 'notice', actor: `u${index}`, text: `提示 ${index}` })),
+    ]);
+    expect(queue).toHaveLength(7);
+    expect(queue.some(item => item.presentation?.type === 'roll')).toBe(true);
+    expect(queue.filter(item => item.presentation?.type === 'notice')).toHaveLength(6);
+  });
   it('keeps initiative on the left through defense and counterattacks after the live battle is gone', () => {
     const start = event(1, { type: 'battle', actor: 'first', target: 'second' });
     const history = { events: [start], battle: undefined };

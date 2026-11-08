@@ -104,6 +104,8 @@ const actions: [string, string, GraphPort[], Record<string, unknown>?][] = [
   ['consumeReserveInstance', '消耗指定储备', [port('reserve', '储备实例', t.object('reserve')), port('amount', '数量', t.finite, 1)], { mode: 'layers' }],
   ['passiveModifier', '常驻属性修正', [target, port('amount', '修正', t.finite, 1)], { stat: 'atk' }],
   ['log', '记录消息', [port('text', '文字', t.text, '')]],
+  // FB-032：纯演出节点，文字弹一次窗，不进任何规则结算。
+  ['notice', '弹窗提示', [port('text', '文字', t.text, '')]],
 ];
 for (const [op, label, inputs, config] of actions) define(`action:${op}`, label, '游戏操作', 'action', inputs, [], config, op === 'passiveModifier', `${label}。按游戏规则结算，事件顺序与同名规则操作一致。`);
 // FB-021（复验改进）：点数限定独立成节点——不吃「修正数值」输入，节点里只见场合与点数勾选框。

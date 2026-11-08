@@ -63,6 +63,8 @@
 .presentation-defend .cue-impact { color: #4e7a9b; animation: shield-impact 650ms ease-out 100ms both; filter: drop-shadow(0 0 12px #8bbfe6); }
 .presentation-evade:not(.awaiting-roll) .cue-participant.is-acting .cue-portrait { animation: evade-afterimage 720ms ease-in-out 120ms both; }
 .cue-resource { display: flex; align-items: center; gap: 9px; font-size: 36px; color: #5a854f; animation: resource-rise 600ms ease-out 180ms both; }
+/* FB-032：「弹窗提示」节点复用这个弹窗外壳，内容换成作者写的一段文字（不改任何结算）。 */
+.cue-notice { display: block; max-width: min(560px, 84vw); margin: 6px auto 0; font-size: clamp(15px, 2.2vw, 22px); line-height: 1.55; color: #4f5a48; text-wrap: balance; }
 .cue-resource small { font-size: 14px; }
 .resource-loss .cue-resource { color: #b35c4f; }
 .presentation-resource, .presentation-turn, .presentation-reserve { padding: 16px 28px; }
@@ -162,6 +164,10 @@
 .movement-trail-fork { opacity: .4; stroke-dasharray: 3 10; }
 /* FB-016 返工：中断选择时按剩余步数枚举出的「所有可能继续路线」的并集，比走过的路更淡。 */
 .movement-trail-future { opacity: .18; stroke-dasharray: 2 12; stroke-width: 4; }
+/* FB-031：真正能点的那几个候选格用橙色实线箭头指过去（与「只是可能」的淡虚线区分开），
+   虫洞节点这类不在脚下的目标同样画一条指向它的线。 */
+.movement-trail-fork.board-choice-route { stroke: #c2734b; stroke-width: 4; stroke-dasharray: none; opacity: .8; }
+.board-choice-line { fill: none; stroke: #c2734b; stroke-width: 3; stroke-dasharray: 8 7; stroke-linecap: round; opacity: .65; pointer-events: none; }
 .pawn-cue-move .pawn-body { animation-duration: var(--pawn-step, 240ms); }
 .pawn-cue-move .pawn-landing { animation-duration: var(--pawn-step, 240ms); }
 .board-pawn[data-motion="warp"] { transition: none; }

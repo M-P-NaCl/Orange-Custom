@@ -426,6 +426,28 @@ describe('convenience graph integration', () => {
     const recursion = createNode('kit:quantify'); recursion.config.functionId = fn.id; recursion.values.list = [1]; fn.nodes.push(recursion);
     expect(() => s.run()).toThrow(/递归/);
   });
+  it('pops a notice from a native graph and keeps it legal inside in-hand record graphs (FB-032)', () => {
+    const s = setup();
+    const notice = s.node('action:notice', {}, { text: '这里会弹一次提示' });
+    s.edge(s.graph.nodes[0], 'next', notice, 'in', 'exec');
+    const result = s.run();
+    expect(result.trace.error).toBeUndefined();
+    const cues = result.state.events.filter(event => (event.presentation as { type?: string } | undefined)?.type === 'notice');
+    expect(cues).toHaveLength(1);
+    expect(cues[0].presentation).toMatchObject({ type: 'notice', actor: 'u0', text: '这里会弹一次提示' });
+    // 普通卡片的「在手记录」图里同样放行：它和「记录消息」都不改状态（换成治疗就该报只读错）。
+    const catalog = toCatalog(samplePack());
+    const record = createGraph('event', '受伤记录', 'onDamage');
+    const document: EffectGraphDocument = { version: 2, graphs: [record], records: [], variables: [] };
+    const note = createNode('action:notice'); note.values.text = '受伤了'; record.nodes.push(note);
+    const entry = record.nodes.find(n => n.type === 'entry')!;
+    record.edges.push({ id: 'e-notice', source: entry.id, sourcePort: 'next', target: note.id, targetPort: 'in', kind: 'exec' });
+    const definition: CardDefinition = { ...catalog.cards['seed-pocket'], id: 'test-notice-record', name: '提示记录', scripts: [], effectGraph: document };
+    expect(compileEffectGraph(document, definition).diagnostics.filter(d => d.severity === 'error').map(d => d.message)).toEqual([]);
+    const heal = createNode('action:heal'); heal.values.amount = 1; record.nodes.push(heal);
+    record.edges.push({ id: 'e-notice-tail', source: note.id, sourcePort: 'next', target: heal.id, targetPort: 'in', kind: 'exec' });
+    expect(compileEffectGraph(document, definition).diagnostics.some(d => d.severity === 'error' && /在手记录图只能记录或标记/.test(d.message))).toBe(true);
+  });
   it('compiles in-hand record graphs on standard events and keeps GIFT cards full-power (FB-020)', () => {
     const catalog = toCatalog(samplePack());
     const graph = createGraph('event', '受伤记录', 'onDamage');

@@ -5,7 +5,12 @@ test('manual AI export and upload validate before applying and need no API servi
   await expect((await request.get('/api/ai/settings')).status()).toBe(404);
   const cfg = await (await request.get('/api/config')).json() as {hostKey:string};
   await expect((await request.post('/api/ai/jobs',{data:{definition:null},headers:{'X-Forge-Key':cfg.hostKey}})).status()).toBe(404);
-  await page.goto('/');await expect(page.getByRole('button',{name:'设置',exact:true})).toHaveCount(0);
+  await page.goto('/');
+  // FB-035 恢复了侧栏「设置」页，但它只有外观一栏；API 直连那套设置依旧不在。
+  await page.getByRole('button',{name:'设置',exact:true}).click();
+  await expect(page.getByRole('radiogroup',{name:'配色模式'})).toBeVisible();
+  await expect(page.getByLabel('API 配置',{exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'内容工坊',exact:true}).click();
   await page.getByRole('button',{name:'内容工坊',exact:true}).click();await page.getByRole('button',{name:'新卡片',exact:true}).click();await page.getByRole('button',{name:/效果节点/}).click();await page.getByRole('button',{name:'AI 编写',exact:true}).click();
   const panel=page.getByRole('region',{name:'AI 编写',exact:true});
   await expect(panel.getByLabel('编写模式',{exact:true})).toHaveCount(0);await expect(panel.getByLabel('API 配置',{exact:true})).toHaveCount(0);
