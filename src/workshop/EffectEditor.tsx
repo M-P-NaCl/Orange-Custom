@@ -9,7 +9,7 @@ interface EditorProps {
   definition: Definition; catalog?: Catalog;
   onChange: (patch: Partial<Definition>) => void;
   onError: (message: string, nodeId?: string) => void;
-  saveLocation?: EffectLocation; errorMessage?: string;
+  saveLocation?: EffectLocation; errorMessage?: string; readOnly?: boolean;
 }
 export const EffectEditor = forwardRef<EditorHandle, EditorProps>(function EffectEditor(props, ref) {
   const editor = useRef<GraphEditorHandle>(null);

@@ -65,7 +65,7 @@ export function App() {
         <HomeShowcase works={definitions(catalog)} onEdit={work => { setEditing(work); setInspection(undefined); setPage('workshop'); }} onInspect={work => setShowcase(work)} />
       </section>}
       {page === 'play' && <Play network={room} config={config} library={library} savePack={savePack} notify={notify} onInspectFault={(id,blockId)=>{const source=definitions(room.room?.catalog??catalog).find(d=>d.id===id);if(source){setEditing(source);setInspection(blockId);setPage('workshop');}}} />}
-      {page === 'workshop' && <Workshop library={library} initial={editing} faultBlockId={inspection} savePack={savePack} deleteWorks={deleteWorks} notify={notify} />}
+      {page === 'workshop' && <Workshop library={library} initial={editing} faultBlockId={inspection} savePack={savePack} deleteWorks={deleteWorks} notify={notify} openSettings={() => { setEditing(undefined); setPage('settings'); }} />}
       {page === 'help' && <Help />}
       {page === 'settings' && <Settings theme={theme} preference={preference} setPreference={setPreference} />}
     </main>

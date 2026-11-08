@@ -846,6 +846,67 @@ test('the night mode switch restyles the shell and survives reloads (FB-010)', a
   await page.getByRole('button', { name: '浅色模式', exact: true }).click();
   await expect(html).toHaveAttribute('data-theme', 'light');
 });
+// FB-040 原作者保护：作品密码只在设置里，导出时写成校验值；导入时密码正确才可编辑，
+// 不知道密码可以只读导入（能删能用，但不能编辑 / 复制 / 导出），之后拿正确密码再导入即可解锁。
+test('an encrypted export can be re-imported editable with the password or read-only without it (FB-040)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await page.getByLabel('作品密码').fill('作者口令-42');
+  await page.getByRole('button', { name: '保存作品密码', exact: true }).click();
+  await expect(page.locator('.settings-passphrase-state')).toContainText('已设置');
+
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  const titled = `受保护作品-${Date.now()}`;
+  await page.getByLabel('作品名称', { exact: true }).fill(titled);
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+
+  // 把导出范围限定在这一件作品：搜索 → 勾「加密导出」→ 管理里选择当前结果 → 导出所选。
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await page.getByPlaceholder('搜索作品').fill(titled);
+  await page.getByLabel('加密导出').check();
+  await page.getByRole('button', { name: '管理作品', exact: true }).click();
+  await page.getByRole('button', { name: /选择当前结果/ }).click();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: '导出所选', exact: true }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('作品导出（1 项）-加密.ojpack');
+  const stream = await download.createReadStream();
+  const packed = Buffer.concat(await new Promise<Buffer[]>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+    stream.on('end', () => resolve(chunks));
+    stream.on('error', reject);
+  }));
+
+  const packInput = page.locator('input[accept*=".ojpack"]');
+  // 导入这份包：密码错了会被拦下，不落库。
+  await page.getByRole('button', { name: '退出管理', exact: true }).click();
+  await packInput.setInputFiles({ name: download.suggestedFilename(), mimeType: 'application/zip', buffer: packed });
+  const panel = page.getByRole('dialog', { name: '内容包密码' });
+  await expect(panel).toBeVisible();
+  await panel.getByLabel('内容包密码').fill('不对的密码');
+  await panel.getByRole('button', { name: '解锁并导入', exact: true }).click();
+  await expect(panel.getByRole('alert')).toContainText('密码不正确');
+  // 不知道密码 → 只读导入：卡片带只读徽标，编辑页有说明、保存与复制都禁用。
+  await panel.getByRole('button', { name: '只读导入', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('已只读导入');
+  const card = page.locator('.work-card').filter({ hasText: titled });
+  await expect(card.locator('.work-lock-badge')).toHaveText('只读');
+  await card.click();
+  await expect(page.getByText('这是只读导入的作品')).toBeVisible();
+  await expect(page.getByRole('button', { name: '保存作品', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '复制', exact: true })).toBeDisabled();
+  // 再用正确密码导入同一份 → 解除只读。
+  await page.getByRole('button', { name: '返回作品库', exact: true }).first().click();
+  await packInput.setInputFiles({ name: download.suggestedFilename(), mimeType: 'application/zip', buffer: packed });
+  await panel.getByLabel('内容包密码').fill('作者口令-42');
+  await panel.getByRole('button', { name: '解锁并导入', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('密码正确，可编辑');
+  await expect(page.locator('.work-card').filter({ hasText: titled }).locator('.work-lock-badge')).toHaveCount(0);
+});
+
 test('a connected node input can be dragged to reroute or delete its wire (FB-039)', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '内容工坊', exact: true }).click();
@@ -965,7 +1026,7 @@ test('the settings page offers three colour-scheme choices and remembers the pic
   await expect(page.getByRole('radio', { name: '跟随系统' })).toBeChecked();
   await page.getByRole('radio', { name: '深色' }).click();
   await expect(html).toHaveAttribute('data-theme', 'dark');
-  await expect(page.locator('.settings-effective')).toContainText('深色');
+  await expect(page.locator('.settings-effective').first()).toContainText('深色');   // 外观那一组的状态行（作品密码组另有一行）
   await page.reload();
   await expect(html).toHaveAttribute('data-theme', 'dark');   // 手动档写进站点数据，刷新与重开都保持
   await page.getByRole('button', { name: '设置', exact: true }).click();

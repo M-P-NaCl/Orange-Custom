@@ -60,3 +60,20 @@
 .home-showcase-copy p{margin:0 0 10px;font-size:12px;line-height:1.9;color:#6c7763;max-width:620px}
 .home-showcase-meta{display:flex;gap:14px;font-size:10px;color:#8b9681;margin-bottom:14px}
 @media(max-width:900px){.home-showcase-body{grid-template-columns:1fr;gap:18px}.home-showcase-art .card-art,.home-showcase-map,.home-showcase-map .board-svg{height:180px}}
+
+/* FB-040 原作者保护：导出勾选、解锁面板、只读徽标，以及只读作品在编辑页里的禁用手感。 */
+.export-lock-toggle{display:inline-flex;align-items:center;gap:6px;margin-right:2px;font-size:11px;font-weight:550;color:#697563}
+.export-lock-toggle input{width:auto;flex:0 0 auto;margin:0}
+.work-lock-badge{margin-left:8px;padding:1px 7px;border-radius:8px;background:#f4ece2;border:1px solid #e4d5c3;color:#8a6b45;font-size:9px;font-weight:650;letter-spacing:.6px;vertical-align:middle}
+.lock-notice{margin:0 0 14px;padding:11px 15px;border-radius:8px;background:#f6efe4;border:1px solid #e6d8c2;color:#7c5f3b;font-size:11px;line-height:1.9}
+.lock-notice .text-button{margin-left:8px;color:#8a6b45;font-size:11px;text-decoration:underline}
+.workshop-editor.is-locked .property-form input,.workshop-editor.is-locked .property-form textarea,.workshop-editor.is-locked .property-form select{pointer-events:none;opacity:.66;background:#faf9f6}
+.workshop-editor.is-locked .tag-editor-chip button,.workshop-editor.is-locked .tag-editor-add{pointer-events:none;opacity:.5}
+.import-lock-scrim{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(24,32,20,.44)}
+.import-lock-panel{width:min(520px,100%);padding:26px 28px 22px;border:1px solid #e0e5d6;border-radius:12px;background:#fffdf8;box-shadow:0 24px 60px rgba(18,28,16,.28)}
+.import-lock-panel h2{margin:0 0 10px;font-size:18px}
+.import-lock-panel p{margin:0 0 14px;font-size:12px;line-height:1.9;color:#6c7763}
+.import-lock-panel label{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:550;color:#697563}
+.import-lock-panel input{padding:9px 12px;border:1px solid #cbd7c8;border-radius:6px;background:#fff;font-size:13px}
+.import-lock-panel [role=alert]{margin:10px 0 0;color:#a13d32;font-size:11px}
+.import-lock-panel .inline-actions{margin-top:18px}

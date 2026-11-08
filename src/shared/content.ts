@@ -105,7 +105,7 @@ const passiveTarget = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('seat'), seat: z.number().int().min(1).max(8) }),
 ]).optional();
 const passiveEffect = z.object({ target: passiveTarget, body: statements, id: nodeId }).optional();
-const base = { id, name, passive, passiveTarget, passiveEffect, description: z.string().max(2000), author: z.string().max(80), revision: z.number().int().min(1).max(1_000_000), image, tags: z.array(z.string().min(1).max(24)).max(16).optional(), scripts: z.array(z.object({ event: z.enum(hookNames), body: statements, turnScope: z.enum(['all', 'others', 'self']).optional(), id: nodeId })).max(32).default([]), workspace: z.record(z.unknown()).optional(), effectGraph: graphDocumentSchema.optional() };
+const base = { id, name, locked: z.boolean().optional(), passive, passiveTarget, passiveEffect, description: z.string().max(2000), author: z.string().max(80), revision: z.number().int().min(1).max(1_000_000), image, tags: z.array(z.string().min(1).max(24)).max(16).optional(), scripts: z.array(z.object({ event: z.enum(hookNames), body: statements, turnScope: z.enum(['all', 'others', 'self']).optional(), id: nodeId })).max(32).default([]), workspace: z.record(z.unknown()).optional(), effectGraph: graphDocumentSchema.optional() };
 export const hasValidEffectScripts = (scripts: unknown) => base.scripts.safeParse(scripts).success;
 const reserveSchema = z.object({ ...base, kind: z.literal('reserve'), stacking: z.enum(['cross', 'stack']), unit: durationUnit });
 const cardSchema = z.object({ ...base, kind: z.literal('card'), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), inlineReserves: z.array(reserveSchema).max(16).optional() });
@@ -115,7 +115,10 @@ export const definitionSchema = z.discriminatedUnion('kind', [
   z.object({ ...base, kind: z.literal('character'), role: z.enum(['player', 'wild', 'boss']), hp: number.min(1), handKeep: number.min(1).max(256).default(DEFAULT_HAND_KEEP), cardUses: number.min(1).max(64).default(DEFAULT_CARD_USES), atk: combatAttribute, def: combatAttribute, evd: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0) }),
   z.object({ ...base, kind: z.literal('map'), panels: z.array(z.object({ id, x: z.number().finite().min(0).max(2000), y: z.number().finite().min(0).max(1600), type: z.enum(panelTypes), exits: z.array(id).min(1).max(8), label: z.string().max(40).optional(), warpGroup: z.number().int().min(0).max(3).optional(), multiplier: z.number().int().min(1).max(2).optional() })).min(4).max(256), spawns: z.record(z.array(id).min(4).max(8)), wildIds: z.array(id).min(1).max(16), bossId: id, events: z.array(z.enum(fieldEvents)).max(18), mineCardId: id.optional(), sporeCardIds: z.array(id).max(32).optional() }),
 ]);
-const packSchema = z.object({ format: z.literal('orange-forge'), version: z.union([z.literal(1), z.literal(CONTENT_VERSION)]), name, definitions: z.array(definitionSchema).min(1).max(512) });
+// FB-040：包上的口令校验值。旧包没有这个字段照常通过，新包被旧版读到会被 zod 剥掉，
+// 也就是旧版导入后作品仍可编辑——只有新版才会按只读处理。
+const packLockSchema = z.object({ salt: z.string().min(8).max(64), hash: z.string().regex(/^[0-9a-f]{64}$/) });
+const packSchema = z.object({ format: z.literal('orange-forge'), version: z.union([z.literal(1), z.literal(CONTENT_VERSION)]), name, definitions: z.array(definitionSchema).min(1).max(512), lock: packLockSchema.optional() });
 const storedCardSchema = cardSchema.extend({
   scripts: z.unknown(),
   inlineReserves: z.array(reserveSchema.extend({ scripts: z.unknown() })).max(16).optional(),

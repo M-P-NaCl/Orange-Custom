@@ -305,3 +305,15 @@ html[data-theme="dark"] .graph-canvas .react-flow__handle.port-linked{border-col
 /* FB-039 的黑夜配色：输入端点的圆环改用较亮的橙，白心在纯灰画布上也能看清。 */
 html[data-theme="dark"] .graph-canvas .react-flow__edgeupdater-target{fill:#242424;stroke:#df8b58}
 html[data-theme="dark"] .graph-canvas .react-flow__edgeupdater-target:hover{fill:#df8b58}
+
+/* FB-040 的黑夜配色：解锁面板与只读标记改用中性灰底 + 琥珀色文字（不是绿色）。 */
+html[data-theme="dark"] .export-lock-toggle{color:#bcbcbc}
+html[data-theme="dark"] .work-lock-badge{background:#2f2f2f;border-color:#4a4034;color:#c9a273}
+html[data-theme="dark"] .lock-notice{background:#2b2620;border-color:#4a4034;color:#cbab7d}
+html[data-theme="dark"] .lock-notice .text-button{color:#c9a273}
+html[data-theme="dark"] .workshop-editor.is-locked .property-form input,html[data-theme="dark"] .workshop-editor.is-locked .property-form textarea,html[data-theme="dark"] .workshop-editor.is-locked .property-form select{background:#242424}
+html[data-theme="dark"] .import-lock-scrim{background:rgba(10,10,10,.62)}
+html[data-theme="dark"] .import-lock-panel{background:#262626;border-color:#3a3a3a;box-shadow:0 24px 60px rgba(0,0,0,.5)}
+html[data-theme="dark"] .import-lock-panel p{color:#c2c2c2}
+html[data-theme="dark"] .import-lock-panel label{color:#bcbcbc}
+html[data-theme="dark"] .import-lock-panel input{background:#1f1f1f;border-color:#3f3f3f;color:#dedede}

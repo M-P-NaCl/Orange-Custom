@@ -82,6 +82,11 @@ export interface ContentBase {
   image?: string; scripts: Script[]; workspace?: Record<string, unknown>;
   /** FB-019：作品标签。规则上没有额外含义，只供判断节点（属性包含）与列表筛选使用；旧作品缺省即无标签。 */
   tags?: string[];
+  /**
+   * FB-040 原作者保护：只读导入标记。带这个标记的作品不能编辑、复制或再导出，
+   * 但可以删除，也会被相同 ID 的新版本覆盖；旧作品与旧内容包都没有这个字段。
+   */
+  locked?: boolean;
   passiveEffect?: PassiveEffect;
   passive?: Partial<Record<PassiveStat, number>>;
   passiveTarget?: PassiveTarget;
@@ -102,7 +107,13 @@ export interface ReserveDefinition extends ContentBase {
   kind: 'reserve'; stacking: 'cross' | 'stack'; unit: DurationUnit;
 }
 export type Definition = CardDefinition | CharacterDefinition | MapDefinition | ReserveDefinition;
-export interface ContentPack { format: 'orange-forge'; version: number; name: string; definitions: Definition[]; migrationIssues?: { id: string; message: string }[] }
+/**
+ * FB-040 原作者保护：加密导出时挂在内容包上的口令校验值。
+ * 不是加密——包里的作品数据仍是明文 JSON，任何人都能读、能只读导入；
+ * 这里只存 salt 与 SHA-256(salt:密码) 的十六进制，密码本身不进文件，也无法从校验值反推。
+ */
+export interface PackLock { salt: string; hash: string }
+export interface ContentPack { format: 'orange-forge'; version: number; name: string; definitions: Definition[]; lock?: PackLock; migrationIssues?: { id: string; message: string }[] }
 export interface Catalog { cards: Record<string, CardDefinition>; characters: Record<string, CharacterDefinition>; maps: Record<string, MapDefinition>; reserves?: Record<string, ReserveDefinition> }
 export interface CardInstance { uid: string; definitionId: string; blank?: boolean; generated?: boolean; originId?: string; /** FB-020 触发系统：卡片实例随牌堆流转的内部记录（含 __marker 手牌标记），仅宿主与拥有者可见。 */ memory?: Record<string, Value> }
 export interface Status { id: string; sourceId: string; sourcePlayer: string; stat: string; amount: number; remaining: number; unit: 'turn' | 'chapter' | 'battle' }
