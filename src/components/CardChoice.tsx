@@ -34,7 +34,9 @@ export function CardChoice({ choice, cards, enabled, onInspect, onConfirm, onClo
   return <dialog className="card-choice" ref={dialog} aria-label={choice.label} aria-modal="true"
     onClose={onClose} onCancel={event => { event.preventDefault(); onClose(); }}>
     <header><h2>{choice.label}</h2><button type="button" className="icon-button" onClick={onClose} aria-label="稍后再选"><X size={17} /></button></header>
-    <p className="card-choice-hint">点选一张卡片，卡面下面写着它来自哪个区域；长按卡面可查看明细，选好后按「确认选择」提交。</p>
+    {/* 真人追加（不入库）：这里显示的是触发这次选择的作品描述（卡片 / 储备效果等的说明），
+        作者没写描述就没有这段文字，不再放通用的操作说明。 */}
+    {choice.description ? <p className="card-choice-hint">{choice.description}</p> : null}
     <div className="card-choice-cards">
       {choice.options.map(option => {
         const card = option.cardId ? cards[option.cardId] : undefined;

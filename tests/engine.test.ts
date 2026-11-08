@@ -413,6 +413,12 @@ describe('normal rules and deterministic games', () => {
     expect(options.map(option => option.cardId)).toEqual(s.players[0].hand.map(c => c.definitionId));
     // FB-027：弹窗里还要显示来源——自己的手牌标 ownHand。
     expect(options.map(option => option.cardZone)).toEqual(s.players[0].hand.map(() => 'ownHand'));
+    // 真人追加（不入库）：弹窗的说明文字用触发这次选择的作品描述，不再放通用操作说明。
+    expect(waiting.pending?.description).toBe(s.catalog.cards['test-effect'].description);
+    const s0 = game(1);
+    const bare = card(s0, [{ op: 'choose', options: { op: 'literal', value: s0.players[0].hand.map(c => c.uid) }, name: '卡', label: '挑一张牌' }]);
+    s0.catalog.cards['test-effect'].description = '';
+    expect(executeEffect(s0, bare).state.pending?.description).toBeUndefined();
     // 选项不是卡片（玩家 ID）时整组不标注，仍走通用按钮。
     const s2 = game(1);
     const act2 = card(s2, [{ op: 'choose', options: { op: 'context', key: 'players' }, name: 'x', label: '选一个' }]);

@@ -134,7 +134,7 @@ export interface GameEvent { snapshot?: import('./presentationState').Presentati
 export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: EffectNumber; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
 /** FB-027：卡片选项的来源区域代码（界面用 `CARD_ZONE_LABELS` 翻成「来源 · 卡组」这类标签）。 */
 export type CardZone = 'ownHand' | 'otherHand' | 'deck' | 'discard' | 'trap' | 'banner' | 'playing' | 'definition';
-export interface PendingChoice { id: string; actor: string; kind: 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect'; label: string; options: { value: string; label: string; primary?: boolean; /** FB-025：该选项是一张卡片，界面改用卡片专用弹窗（显示卡面、长按查明细），卡片不一定在选择者手牌里。 */ card?: boolean; /** FB-025：卡面对应的卡片定义 ID（界面据此渲染卡面；隐藏信息时不下发）。 */ cardId?: string; /** FB-027：这张卡片的来源区域（隐藏信息时不下发）。 */ cardZone?: CardZone }[] }
+export interface PendingChoice { id: string; actor: string; kind: 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect'; label: string; /** 真人追加（不入库）：触发这次选择的作品说明（卡片 / 储备效果等），没有写说明就没有这个字段，界面不显示。 */ description?: string; options: { value: string; label: string; primary?: boolean; /** FB-025：该选项是一张卡片，界面改用卡片专用弹窗（显示卡面、长按查明细），卡片不一定在选择者手牌里。 */ card?: boolean; /** FB-025：卡面对应的卡片定义 ID（界面据此渲染卡面；隐藏信息时不下发）。 */ cardId?: string; /** FB-027：这张卡片的来源区域（隐藏信息时不下发）。 */ cardZone?: CardZone }[] }
 export const EVENT_FIELD_DEFAULTS = {
   eventActor: '', eventTarget: '', eventCard: '', eventCardUid: '',
   eventFromPanel: '', eventWinner: '', eventMethod: '', eventTrapOwner: '',

@@ -221,6 +221,8 @@ describe('typed graph compiler and runtime', () => {
     expect(result.state.events.filter(e => e.kind === 'roll').length - state.events.filter(e => e.kind === 'roll').length).toBe(1);
     const choose = node('choose', {}, { options: [1, 2] }); edge(second, 'next', choose, 'in', 'exec');
     const waiting = run(); expect(waiting.trace.waiting).toBe(true); expect(waiting.state.rng).toBe(state.rng);
+    // 真人追加（不入库）：节点图这条路也要带上作品描述，卡片选择弹窗才有说明可显示。
+    expect(waiting.state.pending!.description).toBe(state.catalog.cards['test-graph'].description);
     const resumed = run([waiting.state.pending!.options[0].value]); expect(resumed.trace.error).toBeUndefined(); expect(resumed.state.rng).toBe(result.state.rng);
   });
   it('rejects incompatible types, control cycles, and data from unexecuted branches', () => {

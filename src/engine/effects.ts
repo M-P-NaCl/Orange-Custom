@@ -631,7 +631,10 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
     if (error instanceof NeedChoice) {
       const waiting = structuredClone(base);
       waiting.effect = { activation, answers };
-      waiting.pending = { id: `effect-${base.revision}-${answers.length}`, actor: error.actor, kind: 'effect', label: error.label, options: error.options };
+      // 真人追加（不入库）：卡片选择窗口的说明改用「触发这次选择的效果」自己的描述
+      // （作品说明，卡片 / 储备效果等），没有写描述就不显示这段文字。
+      waiting.pending = { id: `effect-${base.revision}-${answers.length}`, actor: error.actor, kind: 'effect', label: error.label,
+        description: findDefinition(base, activation.sourceId)?.description?.trim() || undefined, options: error.options };
       trace.waiting = true; return { state: waiting, trace };
     }
     const failed = structuredClone(base); delete failed.effect; delete failed.pending;

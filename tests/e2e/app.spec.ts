@@ -177,7 +177,7 @@ test('the sandbox card popup shows each card source zone (FB-025, FB-027)', asyn
     ],
     inputs: [], outputs: [],
   };
-  const card = { kind: 'card', id: 'fb25-card', name: '手牌挑选测试', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
+  const card = { kind: 'card', id: 'fb25-card', name: '手牌挑选测试', author: '', revision: 1, description: '使用时先从手牌里挑一张，再从卡组顶挑一张。', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
     effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
   const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
   expect(saved.ok(), await saved.text()).toBe(true);
@@ -196,6 +196,8 @@ test('the sandbox card popup shows each card source zone (FB-025, FB-027)', asyn
   await expect(picker).toHaveAccessibleName('先挑一张手牌');
   await expect(picker.locator('.hand-card')).not.toHaveCount(0);
   await expect(picker.locator('.card-choice-source').first()).toHaveText('来源 · 手牌');
+  // 真人追加（不入库）：窗口里的说明改成这张卡自己的说明，不再是通用操作提示。
+  await expect(picker.locator('.card-choice-hint')).toHaveText(card.description);
   await expect(picker.getByRole('button', { name: '确认选择' })).toBeDisabled();
   await picker.locator('.hand-card').first().click();
   await expect(picker.getByRole('button', { name: '确认选择' })).toBeEnabled();

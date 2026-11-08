@@ -607,7 +607,7 @@ test('hand modes retain inspection and confirmation, reopen on a new choice and 
   await expect.poll(() => commands.at(-1)?.choiceId).toBe('ui-discard');
   // FB-025（真人复验第三轮）：「玩家选择」的选项全是卡片时改用卡片专用弹窗——待选卡片不在手牌栏里
   // 也有卡面可点（这里第二张是牌堆顶那张卡的定义），长按卡面照常看明细，按「确认选择」提交。
-  view.pending = { id: 'ui-effect-cards', actor: 'u0', kind: 'effect', label: '挑一张牌', options: [
+  view.pending = { id: 'ui-effect-cards', actor: 'u0', kind: 'effect', label: '挑一张牌', description: '从你的手牌或卡组顶挑一张卡，恢复 1 点生命。', options: [
     { value: 'ui-card', label: '在手卡片', card: true, cardId: 'seed-pocket', cardZone: 'ownHand' },
     { value: 'ui-deck', label: '牌堆顶卡片', card: true, cardId: 'seed-rest', cardZone: 'deck' },
   ] }; update();
@@ -616,6 +616,8 @@ test('hand modes retain inspection and confirmation, reopen on a new choice and 
   await expect(picker.locator('.hand-card')).toHaveCount(2);
   // FB-027：每个卡面下面写着它来自哪个区域（引擎下发区域代码，文案集中在 CARD_ZONE_LABELS）。
   await expect(picker.locator('.card-choice-source')).toHaveText(['来源 · 手牌', '来源 · 卡组']);
+  // 真人追加（不入库）：窗口里的说明是触发这次选择的作品描述，不再是通用操作提示。
+  await expect(picker.locator('.card-choice-hint')).toHaveText('从你的手牌或卡组顶挑一张卡，恢复 1 点生命。');
   const confirmPick = picker.getByRole('button', { name: '确认选择' });
   await expect(confirmPick).toBeDisabled();
   await picker.locator('.hand-card').nth(1).click({ button: 'right' });
@@ -631,6 +633,8 @@ test('hand modes retain inspection and confirmation, reopen on a new choice and 
   // 「稍后再选」收起弹窗后，操作坞留下「选择卡片」入口，可以再打开。
   view.pending = { id: 'ui-effect-later', actor: 'u0', kind: 'effect', label: '挑一种卡', options: [{ value: 'ui-one', label: '甲', card: true, cardId: 'seed-rest' }] }; update();
   await expect(picker).toBeVisible();
+  // 作者没写描述时就不显示这段说明，窗口里只剩卡面与来源。
+  await expect(page.locator('.card-choice-hint')).toHaveCount(0);
   await page.getByRole('button', { name: '稍后再选' }).click();
   await expect(page.locator('.card-choice')).toHaveCount(0);
   await page.getByRole('button', { name: '选择卡片' }).click();
