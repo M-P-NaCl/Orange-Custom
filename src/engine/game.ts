@@ -66,7 +66,7 @@ function prepend(s: GameState, ...tasks: Task[]) { s.tasks.unshift(...tasks); }
 function hookTask(hook: Hook, id: string, target?: string, amount: EffectNumber = 0): Task { return { type: 'hook', hook, player: id, target, hookAmount: amount }; }
 function eventTask(hook: Hook, hookContext: EffectContext): Task { return { type: 'hook', hook, hookContext }; }
 function queueHooks(s: GameState, hooks: HookEvent[]) { prepend(s, ...hooks.map(h => eventTask(h.hook, h.context))); }
-function choose(s: GameState, actor: string, kind: NonNullable<GameState['pending']>['kind'], label: string, options: { value: string; label: string }[]) {
+function choose(s: GameState, actor: string, kind: NonNullable<GameState['pending']>['kind'], label: string, options: { value: string; label: string; primary?: boolean }[]) {
   s.pending = { id: uid(s, 'q'), actor, kind, label, options };
 }
 export function panelType(s: GameState, panelId: string) {
@@ -105,8 +105,9 @@ function finishBattle(s: GameState) {
   log(s, '战斗结束', 'battle', { presentation: { type: 'battleEnd', actor: b.attacker, target: b.defender, battle: { attacker: b.attacker, defender: b.defender } } });
   // FB-020：胜负双方各自在手牌上触发记录胜负（野怪没有手牌，自然跳过）。
   if (eventWinner) {
-    runCardTriggers(s, 'battleWon', eventWinner);
-    runCardTriggers(s, 'battleLost', eventWinner === b.attacker ? b.defender : b.attacker);
+    const loser = eventWinner === b.attacker ? b.defender : b.attacker;
+    runCardTriggers(s, 'battleWon', eventWinner, undefined, 0, { eventTarget: loser, eventWinner });
+    runCardTriggers(s, 'battleLost', loser, undefined, 0, { eventTarget: eventWinner, eventWinner: '' });
   }
   delete s.battle;
   prepend(s, eventTask('afterBattle', endContext), { type: 'expireBattleReserves' });
@@ -144,12 +145,12 @@ export function advance(initial: GameState): GameState {
         log(s, `轮到 ${current.name}`, 'info', { player: current.id, presentation: { type: 'turn', actor: current.id } });
         prepend(s, hookTask('turnStart', current.id), { type: current.ko ? 'recover' : 'standby' }); break;
       }
-      case 'recover': choose(s, current.id, 'recover', '掷骰尝试恢复', [{ value: 'roll', label: `恢复掷骰 · 目标 ${recoveryTarget(current.recovery)}+` }]); break;
+      case 'recover': choose(s, current.id, 'recover', '掷骰尝试恢复', [{ value: 'roll', label: `恢复掷骰 · 目标 ${recoveryTarget(current.recovery)}+`, primary: true }]); break;
       case 'standby': {
         if (current.ko) { prepend(s, { type: 'endTurn' }); break; }
         // FB-020：移动前的出卡机会由角色「可用卡片次数」属性控制（默认 1，可被效果修正）。
         const canPlayCard = current.cardsPlayed < Number(stat(s, current.id, 'cardUses'));
-        choose(s, current.id, 'standby', canPlayCard ? '出卡或掷骰移动' : '掷骰移动', [{ value: 'move', label: '掷骰前进' }, ...(canPlayCard ? usableCards(s, current.id).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name })) : [])]); break;
+        choose(s, current.id, 'standby', canPlayCard ? '出卡或掷骰移动' : '掷骰移动', [{ value: 'move', label: '掷骰前进', primary: true }, ...(canPlayCard ? usableCards(s, current.id).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name })) : [])]); break;
       }
       case 'rollMove': {
         if (current.ko) { prepend(s, { type: 'endTurn' }); break; }

@@ -16,8 +16,8 @@ export function GameActions({ label, own, options, enabled, selectedCard, confir
     </div>
     {own && <div className="action-options">
       {confirmCard && <button type="button" className="button primary" disabled={!selectedCard || !enabled} onClick={confirmCard}>使用卡片</button>}
-      {options.map((option, index) => <button type="button" key={option.value}
-        className={`button ${index === 0 && !selectedCard ? 'primary' : 'secondary'}`}
+      {options.map((option) => <button type="button" key={option.value}
+        className={`button ${option.primary && !selectedCard ? 'primary' : 'secondary'}`}
         disabled={!enabled} onClick={() => sendChoice(option.value)}>
         {option.value === 'move' || option.value === 'roll' ? <Dice5 size={17} /> : null}{option.label}
       </button>)}

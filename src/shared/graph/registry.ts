@@ -106,6 +106,8 @@ const actions: [string, string, GraphPort[], Record<string, unknown>?][] = [
   ['log', '记录消息', [port('text', '文字', t.text, '')]],
 ];
 for (const [op, label, inputs, config] of actions) define(`action:${op}`, label, '游戏操作', 'action', inputs, [], config, op === 'passiveModifier', `${label}。按游戏规则结算，事件顺序与同名规则操作一致。`);
+// FB-021（复验改进）：点数限定独立成节点——不吃「修正数值」输入，节点里只见场合与点数勾选框。
+define('action:restrictDiceFaces', '限制骰子点数', '随机与选择/骰子', 'action', [port('target', '目标单位', unit)], [], { faces: [], purposes: [] }, true, '常驻生效：限定该单位每次投掷只能投出勾选的点数（至少勾选一个）。可限定只对勾选的投掷场合计入，全不选＝所有场合通用；同时存在多个点数限定时，以最后结算到的一个为准。');
 nodes.push(...convenienceNodes);
 nodes.forEach(enrichNodeDefinition);
 export const nodeDefinitions = nodes;

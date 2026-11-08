@@ -424,6 +424,38 @@ describe('convenience graph integration', () => {
     const recursion = createNode('kit:quantify'); recursion.config.functionId = fn.id; recursion.values.list = [1]; fn.nodes.push(recursion);
     expect(() => s.run()).toThrow(/递归/);
   });
+  it('compiles hand-trigger record graphs into scripts and rejects state-changing nodes (FB-020)', () => {
+    const catalog = toCatalog(samplePack());
+    const state = createGame(catalog, 'seed-orbit', [{ id: 'u0', name: '玩家', characterId: 'seed-wanderer', deck: defaultDeck(catalog), cpu: false }], 42);
+    const graph = createGraph('event', '受伤记录', 'onHandTookDamage');
+    const document: EffectGraphDocument = { version: 2, graphs: [graph], records: [{ id: 'rec1', name: '计数', fields: [{ id: 'n', label: '次数', type: t.number, default: 0 }] }], variables: [{ id: 'v-count', name: '受伤次数', type: t.number, scope: 'card', default: 0 }] };
+    // 合法：读变量、写卡片记录变量、设置标记。
+    const count = (() => { const n = createNode('variable'); n.config.variableId = 'v-count'; graph.nodes.push(n); return n; })();
+    const one = (() => { const n = createNode('literal'); n.config.valueType = 'number'; n.values.value = 1; graph.nodes.push(n); return n; })();
+    const plus = (() => { const n = createNode('binary'); n.config.operator = '+'; graph.nodes.push(n); return n; })();
+    const write = (() => { const n = createNode('setVariable'); n.config.variableId = 'v-count'; graph.nodes.push(n); return n; })();
+    const marker = (() => { const n = createNode('action:setMarker'); n.values.value = '累计受伤'; graph.nodes.push(n); return n; })();
+    let eid = 0;
+    const edge = (from: GraphNode, fromPort: string, to: GraphNode, toPort: string, kind: 'data' | 'exec' = 'data') => graph.edges.push({ id: `e-${eid++}`, source: from.id, sourcePort: fromPort, target: to.id, targetPort: toPort, kind });
+    const entry = graph.nodes.find(n => n.type === 'entry')!;
+    edge(count, 'value', plus, 'left'); edge(one, 'value', plus, 'right');
+    edge(entry, 'next', write, 'in', 'exec');
+    edge(plus, 'value', write, 'value');
+    edge(write, 'next', marker, 'in', 'exec');
+    const definition: CardDefinition = { ...catalog.cards['seed-pocket'], id: 'test-hand', name: '在手记录', scripts: [], effectGraph: document };
+    const compiled = compileEffectGraph(document, definition);
+    expect(compiled.diagnostics.filter(d => d.severity === 'error').map(d => d.message)).toEqual([]);
+    expect(compiled.scripts.some(s => s.event === 'onHandTookDamage')).toBe(true);
+    // 在手图里放改变状态的节点（造成伤害）：编译期直接报错。
+    const heal = (() => { const n = createNode('action:heal'); n.values.amount = 2; graph.nodes.push(n); return n; })();
+    edge(marker, 'next', heal, 'in', 'exec');
+    const strict = compileEffectGraph(document, definition);
+    expect(strict.diagnostics.some(d => d.severity === 'error' && /在手记录图只能记录或标记/.test(d.message))).toBe(true);
+    // 只有卡片作品能挂在手记录事件：角色不支持该入口。
+    const character = { ...catalog.characters['seed-wanderer'], id: 'test-char' } as Definition;
+    expect(compileEffectGraph(document, character).diagnostics.some(d => d.severity === 'error' && /此作品不支持该事件入口/.test(d.message))).toBe(true);
+    void state;
+  });
   it('queries and reshuffles the shared deck with the new deck nodes (FB-018)', () => {
     const s = setup();
     const deckBefore = s.state.deck.map(card => card.uid);

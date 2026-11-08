@@ -208,8 +208,8 @@ function adjustHp(s: GameState, id: string, amount: number, source: string, hook
     log(s, `${unitName(s, id)} 受到 ${displayValue(loss)} 点伤害${origin ? `（${origin}）` : ''}`, 'hp', { player: id, presentation: { type: 'resource', actor: id, resource: 'hp', delta: after - before, ...(origin && { source: origin }) } });
     hooks.push({ hook: 'onDamage', context: context(s, id, source, loss, { eventActor: source, eventTarget: id, eventHp: p.hp }) });
     // FB-020：受伤与造伤者在手牌触发记录本次伤害。
-    runCardTriggers(s, 'tookDamage', id, undefined, loss);
-    if (source && source !== id && s.players.some(candidate => candidate.id === source)) runCardTriggers(s, 'dealtDamage', source, undefined, loss);
+    runCardTriggers(s, 'tookDamage', id, undefined, loss, { eventHp: p.hp });
+    if (source && source !== id && s.players.some(candidate => candidate.id === source)) runCardTriggers(s, 'dealtDamage', source, undefined, loss, { eventTarget: id });
   } else if (!damage && after !== before) {
     const difference = displayValue(storeNumber(Math.abs(after - before)));
     log(s, `${unitName(s, id)} 的 HP ${after > before ? '增加' : '减少'} ${difference}`, 'hp', { player: id, presentation: { type: 'resource', actor: id, resource: 'hp', delta: after - before, ...(origin && { source: origin }) } });

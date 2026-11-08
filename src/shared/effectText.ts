@@ -2,8 +2,8 @@ import { HOOK_LABELS, PANEL_LABELS, RESPONSE_EVENT_LABELS, STAT_LABELS, TURN_SCO
 import type { CardTrigger, CardType, Expr, Hook, PassiveEffect, Script, Statement } from './types';
 // FB-020：在手触发事件的中文标签（明细文本用）。
 export const CARD_TRIGGER_EVENT_LABELS: Record<CardTrigger['event'], string> = {
-  tookDamage: '自己受到伤害后', dealtDamage: '自己造成伤害后', drewCard: '抽到这张卡后',
-  battleWon: '自己战斗胜利后', battleLost: '自己战斗失败后', turnEnded: '自己回合结束整理后',
+  tookDamage: '受到伤害后', dealtDamage: '造成伤害后', drewCard: '抽到这张卡后',
+  battleWon: '战斗胜利后', battleLost: '战斗失败后', turnEnded: '回合结束整理后',
 };
 import { displayValue, isInfinite } from './effectValues';
 import { cardActivationLabel } from './effectRoots';
@@ -63,6 +63,11 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
         if (node.stat === 'diceMultiply') return [line`将 ${who} ${scope}每次投掷的骰子数量乘 ${e(node.amount)}（多个倍率相乘，骰子数最少 1 枚、最多 12 枚）。`];
         if (node.stat === 'diceCount') return [line`将 ${who} ${scope}每次投掷的骰子数量增加 ${e(node.amount)}（负值为减少，最少 1 枚）。`];
         return [line`将 ${who} 的${STAT_LABELS[node.stat]}常驻加上 ${e(node.amount)}。`];
+      }
+      case 'restrictDiceFaces': {
+        const who = node.target === 'all' ? '所有玩家' : e(node.target ?? { op: 'context', key: 'self' });
+        const scope = Array.isArray(node.purposes) && node.purposes.length ? `（仅「${node.purposes.join('」「')}」场合的投掷）` : '';
+        return [line`限定 ${who} ${scope}只能掷出 ${node.faces?.length ? node.faces.join('、') : '（尚未勾选点数）'} 点；同时存在多个点数限定时，以最后结算到的一个为准。`];
       }
       case 'grantReserve': return [line`使 ${e(node.target)} 获得储备效果「${workLink('reserve', node.reserveId)}」，持续 ${e(node.duration)} 个该效果的计时单位，增加 ${e(node.layers)} 层。`];
       case 'endReserve': return [line`结束 ${e(node.target)} 身上所有「${workLink('reserve', node.reserveId)}」储备效果实例。`];

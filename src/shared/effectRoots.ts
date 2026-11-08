@@ -3,11 +3,18 @@ import { walkEffectNodes } from './effectNodes';
 import { EffectLocationError, type EffectPath } from './effectErrors';
 import { validateEffectInputs } from './effectInputs';
 
+// FB-020：六个在手记录事件（卡片在自己手牌期间监听；执行时只允许记录 / 标记 / 日志类操作）。
+export const handTriggerHooks = ['onHandTookDamage', 'onHandDealtDamage', 'onHandDrewCard', 'onHandBattleWon', 'onHandBattleLost', 'onHandTurnEnded'] as const;
+export type HandTriggerHook = typeof handTriggerHooks[number];
+export function isHandTriggerHook(hook: Hook): hook is HandTriggerHook { return (handTriggerHooks as readonly string[]).includes(hook); }
+
 export function effectRoots(definition: Definition) {
   const sustainedCard = definition.kind === 'card' && (definition.cardType === 'gift' || definition.cardType === 'banner');
   return {
     activation: definition.kind === 'card',
     event: definition.kind !== 'card' || sustainedCard,
+    // FB-020：在手记录事件对所有卡片开放（普通卡正是这条反馈要补的口子）。
+    handEvent: definition.kind === 'card',
     passive: definition.kind === 'character' || definition.kind === 'reserve' || sustainedCard,
   };
 }
@@ -22,6 +29,7 @@ export function hasOwnTurn(definition: Definition) {
 
 export function acceptsEffectHook(definition: Definition, hook: Hook) {
   const roots = effectRoots(definition);
+  if (isHandTriggerHook(hook)) return roots.handEvent;
   return hook === 'onPlay' ? roots.activation : roots.event;
 }
 
@@ -55,7 +63,7 @@ export function passiveProgram(definition: Definition): PassiveEffect | undefine
 
 const passiveOps = new Set([
   'graph',
-  'passiveModifier', 'set', 'if', 'repeat', 'while', 'forEach',
+  'passiveModifier', 'restrictDiceFaces', 'set', 'if', 'repeat', 'while', 'forEach',
   'literal', 'variable', 'memory', 'read', 'context', 'binary', 'not', 'reserveLayers', 'list', 'length', 'at',
 ]);
 const passiveContexts = new Set(['self', 'chapter', 'players', 'opponents', 'panels', 'hand', 'layers']);

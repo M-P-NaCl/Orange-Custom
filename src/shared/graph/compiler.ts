@@ -1,7 +1,7 @@
 import { kitBranches, predicateKits } from './convenience';
 import { z } from 'zod';
 import type { Definition, PassiveStat, Value } from '../types';
-import { acceptsEffectHook, effectRoots, passiveStats, validateEffectProgram } from '../effectRoots';
+import { acceptsEffectHook, effectRoots, passiveStats, validateEffectProgram, isHandTriggerHook } from '../effectRoots';
 import { HOOK_LABELS } from '../labels';
 import { lowerLegacyGraph } from './migration';
 import { EffectLocationError } from '../effectErrors';
@@ -155,6 +155,11 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
         if (['function', 'procedure'].includes(graph.kind) && node.type === 'context') issue('子图上下文必须通过输入参数传入', graph.id, node.id);
         if (node.type === 'action:change' && !['hp', 'maxHp', 'handKeep', 'stars', 'wins'].includes(String(node.config.stat))) issue('此属性不能直接调整', graph.id, node.id);
         if (node.type === 'action:passiveModifier' && !passiveStats.includes(String(node.config.stat) as typeof passiveStats[number])) issue('此属性不支持常驻修正', graph.id, node.id);
+        // FB-020：在手记录事件图只允许记录 / 标记 / 日志，禁止随机、投掷与一切改变游戏状态的操作。
+        if (graph.kind === 'event' && graph.hook && isHandTriggerHook(graph.hook)) {
+          if (node.type.startsWith('action:') && node.type !== 'action:setMarker' && node.type !== 'action:log') issue('在手记录图只能记录或标记，不能改变游戏状态', graph.id, node.id);
+          if (node.type === 'random' || node.type === 'rollDie' || node.type === 'choose' || node.type === 'kit:randomInt' || node.type === 'kit:rollDie') issue('在手记录图不能使用随机、投掷或玩家选择', graph.id, node.id);
+        }
       } catch (error) { issue(error instanceof Error ? error.message : '节点配置错误', graph.id, node.id, undefined, inactive); }
     }
     if (['function', 'procedure'].includes(graph.kind) && graph.outputs.length) {

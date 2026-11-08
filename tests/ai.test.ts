@@ -58,7 +58,8 @@ describe('AI effect authoring',()=>{
   it('compacts the catalog and candidate history without dropping user requirements',()=>{
     const d=fixture(),prompt=aiSystemPrompt(d,[]);
     // 规范正文改成编号说明书后变长，上限只用来兜住节点目录与当前快照这些数据块膨胀。
-    expect(prompt.length).toBeLessThan(52000);
+    // FB-018/020/021 给目录新增了卡组节点、设置手牌标记、限制骰子点数与六个在手事件入口（AI 需要能用它们写效果），相应放宽到 53000。
+    expect(prompt.length).toBeLessThan(53000);
     expect(prompt).toContain('optional<');expect(prompt).toContain('action:change');expect(prompt).not.toContain('undefined');
     expect(prompt).toContain('config 与 values 的分工');expect(prompt).toContain('返回前自查');
     const messages=[{role:'user' as const,content:'保持原条件'}, {role:'assistant' as const,content:JSON.stringify({kind:'candidate',message:'修改摘要',effects:encodeAiEffects(d).effects})}, {role:'assistant' as const,content:'目标是谁？'}];

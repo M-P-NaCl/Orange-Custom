@@ -16,15 +16,16 @@ test('node configuration dropdowns share inspector updates, undo and dynamic por
   const literal = createNode('literal', { x: 400, y: 330 }); literal.config.valueType = 'finite'; literal.values.value = 5;
   const collection = createNode('collection', { x: 760, y: 60 }); collection.config = { operation: 'length', functionId: '' };
   const variable = createNode('variable', { x: 760, y: 370 }); variable.config.variableId = '';
-  graph.nodes.push(modifier, literal, collection, variable);
-  graph.edges.push({ id: 'start-modifier', source: graph.nodes[0].id, sourcePort: 'next', target: modifier.id, targetPort: 'in', kind: 'exec' }, { id: 'modifier-unit', source: graph.nodes[0].id, sourcePort: 'self', target: modifier.id, targetPort: 'target', kind: 'data' });
+  const faces = createNode('action:restrictDiceFaces', { x: 400, y: 620 });
+  graph.nodes.push(modifier, literal, collection, variable, faces);
+  graph.edges.push({ id: 'start-modifier', source: graph.nodes[0].id, sourcePort: 'next', target: modifier.id, targetPort: 'in', kind: 'exec' }, { id: 'modifier-unit', source: graph.nodes[0].id, sourcePort: 'self', target: modifier.id, targetPort: 'target', kind: 'data' }, { id: 'modifier-faces', source: modifier.id, sourcePort: 'next', target: faces.id, targetPort: 'in', kind: 'exec' }, { id: 'faces-unit', source: graph.nodes[0].id, sourcePort: 'self', target: faces.id, targetPort: 'target', kind: 'data' });
   const reserve = { id: 'inline-config-test', kind: 'reserve', name: '节点内配置', description: '', author: '', revision: 1, unit: 'turn', stacking: 'stack', scripts: [], effectGraph: { version: 2, graphs: [graph], records: [], variables: [] } };
   const { hostKey } = await (await request.get('/api/config')).json();
   const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: reserve.name, definitions: [reserve] } }); expect(save.ok(), await save.text()).toBe(true);
   await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: reserve.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
   const modNode = page.locator(`.react-flow__node[data-id="${modifier.id}"]`), literalNode = page.locator(`.react-flow__node[data-id="${literal.id}"]`), queryNode = page.locator(`.react-flow__node[data-id="${collection.id}"]`), variableNode = page.locator(`.react-flow__node[data-id="${variable.id}"]`), inspector = page.locator('.graph-inspector');
-  // 常驻修正的属性菜单：攻击、防御、闪避、恢复、移动、手牌上限、可用卡片次数，加三种骰子修正与未选择项（FB-020、FB-021）。
-  await expect(modNode.getByLabel('属性', { exact: true }).locator('option')).toHaveCount(11);
+  // 常驻修正的属性菜单：攻击、防御、闪避、恢复、移动、手牌上限、可用卡片次数，加骰子数量增加 / 倍率与未选择项（FB-020、FB-021；点数限定已拆为独立节点）。
+  await expect(modNode.getByLabel('属性', { exact: true }).locator('option')).toHaveCount(10);
   await modNode.getByLabel('属性', { exact: true }).selectOption('def');
   await modNode.locator('header').click(); await expect(inspector.getByLabel('属性', { exact: true })).toHaveValue('def');
   await inspector.getByLabel('属性', { exact: true }).selectOption('evd'); await expect(modNode.getByLabel('属性', { exact: true })).toHaveValue('evd');
@@ -41,10 +42,22 @@ test('node configuration dropdowns share inspector updates, undo and dynamic por
   await expect(modNode.locator('.dice-checks .dice-check-group').first()).toBeVisible();
   await inspector.locator('.dice-checks input[type="checkbox"]').first().check();
   await expect(modNode.locator('.dice-checks input[type="checkbox"]').first()).toBeChecked();
-  await modNode.getByLabel('属性', { exact: true }).selectOption('diceFaces');
-  await expect(inspector.locator('.dice-checks .dice-check-group')).toHaveCount(2);
-  await inspector.locator('.dice-checks .dice-check-group').last().locator('input[type="checkbox"]').nth(2).check();
-  await expect(modNode.locator('.dice-checks .dice-check-group').last().locator('input[type="checkbox"]').nth(2)).toBeChecked();
+  await inspector.getByLabel('属性', { exact: true }).selectOption('diceMultiply');
+  await expect(inspector.locator('.dice-checks .dice-check-group')).toHaveCount(1); // 数量倍率只要场合，点数勾选已移出常驻修正节点（FB-021 复验）。
+  // 点数限定独立节点：节点库里可搜到「限制骰子点数」；画布中的实例同时给场合与点数两组勾选框，且节点内与检查器联动。
+  await page.getByLabel('搜索节点和属性').fill('限制骰子点数');
+  await expect(page.locator('.node-library-item', { hasText: '限制骰子点数' })).toBeVisible();
+  await page.getByLabel('搜索节点和属性').fill('');
+  const facesNode = page.locator(`.react-flow__node[data-id="${faces.id}"]`);
+  await expect(facesNode.locator('.dice-checks .dice-check-group')).toHaveCount(2);
+  await facesNode.locator('.dice-checks .dice-check-group').last().locator('input[type="checkbox"]').nth(2).check();
+  await facesNode.locator('.dice-checks .dice-check-group').first().locator('input[type="checkbox"]').nth(1).check();
+  await facesNode.locator('header').click();
+  await expect(inspector.locator('.dice-checks .dice-check-group').last().locator('input[type="checkbox"]').nth(2)).toBeChecked();
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  const savedFaces = (await (await request.get('/api/library')).json()).definitions.find((d: { id: string }) => d.id === reserve.id).effectGraph.graphs[0].nodes.find((n: { id: string }) => n.id === faces.id);
+  expect(savedFaces.config.faces).toEqual(['3']);
+  expect(savedFaces.config.purposes).toEqual(['移动']);
 });
 
 test('inline content selectors and infinity controls persist, and deletion does not strand the inspector', async ({ page, request }) => {

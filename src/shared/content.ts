@@ -20,7 +20,7 @@ const nodeId = z.string().max(100).optional();
 const stats = z.enum(['hp', 'maxHp', 'stars', 'wins', 'atk', 'def', 'evd', 'rec', 'handKeep', 'cardUses', 'level', 'position', 'handSize', 'move']);
 export const panelTypes = ['neutral', 'bonus', 'drop', 'draw', 'warp', 'encounter', 'home', 'boss', 'move', 'moveBonus', 'moveDrop', 'slide', 'ice', 'warpMove', 'warpNode', 'goo', 'heal', 'damage'] as const;
 export const fieldEvents = ['regeneration', 'charity', 'randomWarp', 'miracle', 'airRaid', 'battlefield', 'mineLayer', 'sprint', 'homeRoulette', 'freeze', 'goo', 'amplify', 'backtrack', 'bomber', 'confusion', 'mystery', 'treasure', 'spores'] as const;
-export const hookNames = ['onPlay', 'chapterStart', 'chapterEnd', 'turnStart', 'turnEnd', 'onDraw', 'onTake', 'onDiscard', 'beforeMove', 'afterMove', 'onLand', 'beforeBattle', 'afterBattle', 'onDamage', 'onKO', 'onRecover', 'onNorma', 'onCardPlayed', 'onTrap', 'onEffectRoll'] as const;
+export const hookNames = ['onPlay', 'chapterStart', 'chapterEnd', 'turnStart', 'turnEnd', 'onDraw', 'onTake', 'onDiscard', 'beforeMove', 'afterMove', 'onLand', 'beforeBattle', 'afterBattle', 'onDamage', 'onKO', 'onRecover', 'onNorma', 'onCardPlayed', 'onTrap', 'onEffectRoll', 'onHandTookDamage', 'onHandDealtDamage', 'onHandDrewCard', 'onHandBattleWon', 'onHandBattleLost', 'onHandTurnEnded'] as const;
 const durationUnit = z.enum(['turn', 'chapter', 'battle']);
 const safeVariable = z.string().min(1).max(80).refine(v => !['__proto__', 'prototype', 'constructor'].includes(v), '变量名称无效');
 const infinite = z.object({ infinity: z.union([z.literal(1), z.literal(-1)]) }).strict();
@@ -52,6 +52,7 @@ const statements: z.ZodType<Statement[]> = z.lazy(() => z.array(statement).max(2
 const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', [
   z.object({ op: z.literal('graph'), graphId: z.string().min(1).max(100), id: nodeId }),
   z.object({ op: z.literal('passiveModifier'), stat: z.enum(passiveStats), amount: expression, target: z.union([expression, z.literal('all')]).optional(), id: nodeId, purposes: z.array(z.enum(['格子', '移动', '攻击', '防御', '闪避', '复活', '卡片效果'])).optional(), faces: z.array(z.enum(['1', '2', '3', '4', '5', '6'])).optional() }),
+  z.object({ op: z.literal('restrictDiceFaces'), target: z.union([expression, z.literal('all')]).optional(), faces: z.array(z.enum(['1', '2', '3', '4', '5', '6'])).optional(), purposes: z.array(z.enum(['格子', '移动', '攻击', '防御', '闪避', '复活', '卡片效果'])).optional(), id: nodeId }),
   z.object({ op: z.literal('grantReserve'), target: expression, reserveId: id, duration: expression, layers: expression, id: nodeId }),
   z.object({ op: z.literal('endReserve'), target: expression, reserveId: id, id: nodeId }),
   z.object({ op: z.literal('consumeReserve'), target: expression, reserveId: id, mode: z.enum(['layers', 'duration']), amount: expression, id: nodeId }),

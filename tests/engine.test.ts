@@ -101,6 +101,36 @@ describe('normal rules and deterministic games', () => {
     const deckBefore = played.deck.length;
     damageHp(played, 'u0', 1, '', hooks);
     expect(played.deck.length).toBe(deckBefore);
+    // 工坊产物路径：在手事件编译成 scripts 的 onHandXxx 入口，同样能派发记录。
+    const s2 = game(1);
+    const carrier = s2.players[0].hand.find(c => !c.blank && s2.catalog.cards[c.definitionId])!;
+    const carrierDef = s2.catalog.cards[carrier.definitionId];
+    carrierDef.triggers = [];
+    carrierDef.scripts = [{ event: 'onHandTookDamage', body: [{ op: 'remember', scope: 'card', name: '受伤', value: { op: 'literal', value: 7 } }, { op: 'setMarker', value: { op: 'literal', value: '已记录' } }] }];
+    damageHp(s2, 'u0', 1, '', hooks);
+    expect(carrier.memory?.['受伤']).toBe(7);
+    expect(carrier.memory?.__marker).toBe('已记录');
+  });
+  it('marks only the fixed system actions as primary options (FB-023)', () => {
+    let s = game(2, true);
+    const u0 = () => s.players.find(pl => pl.id === 'u0')!;
+    s.turn = 0;
+    u0().stars = 99;
+    u0().hand = [{ uid: 'k1', definitionId: 'seed-rest' }, { uid: 'k2', definitionId: 'seed-rest' }, { uid: 'k3', definitionId: 'seed-rest' }, { uid: 'k4', definitionId: 'seed-rest' }, { uid: 'k5', definitionId: 'seed-rest' }];
+    // 待机弹窗：只有「掷骰前进」带 primary，出卡等并列项不再抢高亮。
+    s.pending = undefined; s.tasks = [{ type: 'standby' }]; s = advance(s);
+    expect(s.pending?.kind).toBe('standby');
+    expect(s.pending?.options[0]).toMatchObject({ value: 'move', label: '掷骰前进', primary: true });
+    expect(s.pending!.options.slice(1).every(option => option.primary === undefined)).toBe(true);
+    // 回合结束的弃牌整理是并列选牌：任何一项都不高亮。
+    s.pending = undefined; s.tasks = [{ type: 'endTurn' }]; s = advance(s);
+    expect(s.pending?.kind).toBe('discard');
+    expect(s.pending!.options.length).toBeGreaterThan(0);
+    expect(s.pending!.options.every(option => option.primary === undefined)).toBe(true);
+    // 恢复掷骰是系统推进项：保留高亮。
+    s.pending = undefined; s.tasks = [{ type: 'recover' }]; s = advance(s);
+    expect(s.pending?.kind).toBe('recover');
+    expect(s.pending?.options[0]?.primary).toBe(true);
   });
   it('pops reserve gain, consume and expire presentations (FB-022)', () => {
     let s = game(1);
@@ -147,6 +177,14 @@ describe('normal rules and deterministic games', () => {
     // 倍率常驻修正：默认 1，按乘算，未命中场合不生效。
     const doubled: PassiveEffect = { body: [{ op: 'passiveModifier', stat: 'diceMultiply', amount: { op: 'literal', value: 3 } }] };
     expect(evaluatePassiveModifier(s, 'test-mul', doubled, context(s, 'u0'), 'diceMultiply', 'u0', true, '格子')).toBe(3);
+    // FB-021 复验改进：独立的「限制骰子点数」语句——后结算覆盖前值，场合限定照常生效。
+    const standalone: PassiveEffect = { body: [
+      { op: 'restrictDiceFaces', target: { op: 'context', key: 'self' }, faces: ['3', '4'] },
+      { op: 'restrictDiceFaces', target: { op: 'context', key: 'self' }, faces: ['6'], purposes: ['攻击'] },
+    ] };
+    expect(evaluatePassiveModifier(s, 'test-standalone', standalone, context(s, 'u0'), 'diceFaces', 'u0', true, '攻击')).toBe(0b100000);
+    expect(evaluatePassiveModifier(s, 'test-standalone', standalone, context(s, 'u0'), 'diceFaces', 'u0', true, '移动')).toBe(0b001100);
+    // 独立节点同样参与真实投掷：非攻击场合仍按 {3,4} 限定（数量修正来自上面的 plain passive）。
   });
   it('uses the last seat for the end of a chapter and the first for the next start', () => {
     let s = game(4);

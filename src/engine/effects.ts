@@ -14,6 +14,8 @@ export interface EffectTrace { steps: TraceStep[]; operations: number; error?: s
 type ChoiceOption = NonNullable<GameState['pending']>['options'][number];
 class NeedChoice extends Error { constructor(public actor: string, public options: ChoiceOption[], public label: string) { super(label); } }
 class ScriptFault extends Error { constructor(message: string, public sourceId: string, public blockId?: string) { super(message); } }
+// FB-021：骰子点数限定的位掩码（1–6 对应 bit 0–5），非法项忽略。
+function diceFacesMask(faces?: string[]): number { return (faces ?? []).reduce((bits, face) => { const value = Number(face); return value >= 1 && value <= 6 ? bits | (1 << (value - 1)) : bits; }, 0); }
 interface Job { source: Definition; hook: Hook; context: EffectContext }
 export function findDefinition(s: GameState, id: string): Definition | undefined { return s.catalog.cards[id] ?? s.catalog.characters[id] ?? s.catalog.maps[id] ?? findReserve(s.catalog, id); }
 
@@ -171,8 +173,8 @@ function effectRunner(
     const ev = (expr: Expr) => evaluate(expr, ctx, vars);
     for (const node of nodes) {
       if (passive && !acceptsPassiveNode(node)) throw new Error('操作不能用于常驻效果');
-      // FB-020：在手触发只执行记录类操作，任何改变游戏状态的行为都在此拦截。
-      if (ctx.triggerRecord && !['remember', 'set', 'if', 'log', 'setMarker'].includes(node.op)) throw new Error('在手触发只能记录、分支或标记');
+      // FB-020：在手触发只执行记录类操作（图入口 'graph' 内部的语句仍逐个过本白名单），任何改变游戏状态的行为都在此拦截。
+      if (ctx.triggerRecord && !['remember', 'set', 'if', 'log', 'setMarker', 'graph'].includes(node.op)) throw new Error('在手触发只能记录、分支或标记');
       tick(node, vars);
       const currentSource = sourceId();
       switch (node.op) {
@@ -185,6 +187,8 @@ function effectRunner(
             evaluate: (expression, variables) => evaluate(expression, ctx, variables),
             execute: (statement, variables) => run([statement], ctx, variables, depth + 1),
             operation: (op, inputs, config, variables, id) => {
+              // FB-020：这几条特例会在进入 run() 白名单前先改状态，触发上下文里直接拒绝。
+              if (ctx.triggerRecord && op !== 'setMarker' && op !== 'log') throw new Error('在手触发只能记录、分支或标记');
               if (op === 'discardCard' || op === 'transferCard') {
                 const found = findCard(s, objectId(inputs.card));
                 if (!found?.owner) throw new Error('指定卡片不在玩家手中');
@@ -244,7 +248,7 @@ function effectRunner(
             const target = node.target ?? passive.defaultTarget;
             if (target === 'all' ? passive.isPlayer : textId(ev(target)) === passive.recipient) {
               if (passive.stat === 'diceFaces') {
-                const mask = (node.faces ?? []).reduce((bits, face) => { const value = Number(face); return value >= 1 && value <= 6 ? bits | (1 << (value - 1)) : bits; }, 0);
+                const mask = diceFacesMask(node.faces);
                 if (mask) passive.total = mask;
               } else if (passive.stat === 'diceMultiply') {
                 const factor = numeric(ev(node.amount));
@@ -253,6 +257,19 @@ function effectRunner(
             }
           }
           break;
+        case 'restrictDiceFaces': {
+          // FB-021（复验改进）：独立「限制骰子点数」节点，语义同 diceFaces 常驻修正（后结算者为准）。
+          if (!passive) throw new Error('骰子点数限定只能用于常驻效果');
+          if (passive.stat === 'diceFaces' && (!Array.isArray(node.purposes) || node.purposes.length === 0
+            || (passive.purpose !== undefined && node.purposes.includes(passive.purpose)))) {
+            const target = node.target ?? passive.defaultTarget;
+            if (target === 'all' ? passive.isPlayer : textId(ev(target)) === passive.recipient) {
+              const mask = diceFacesMask(node.faces);
+              if (mask) passive.total = mask;
+            }
+          }
+          break;
+        }
         case 'grantReserve': {
           const target = unit(s, textId(ev(node.target)));
           const definition = s.catalog.reserves?.[node.reserveId] ?? s.catalog.cards[currentSource]?.inlineReserves?.find(reserve => reserve.id === node.reserveId);
@@ -483,22 +500,30 @@ function effectRunner(
   return { run, reserveFor };
 }
 
-// FB-020：在手触发派发——扫描该玩家手牌，把匹配事件的受限语句逐张执行成卡片实例记录；
-// 记录随实例在牌堆间流转，执行失败静默隔离该来源，不打断对局流程。
-export function runCardTriggers(s: GameState, event: CardTriggerEvent, unitId: string, onlyCardUid?: string, amount: EffectNumber = 0) {
+// FB-020：在手触发派发——扫描该玩家手牌，把匹配事件的受限语句（JSON `triggers` 字段）与「在手记录」事件子图
+// （scripts 里的 onHandXxx 入口，工坊产物）逐张执行成卡片实例记录；记录随实例在牌堆间流转，
+// 执行失败静默隔离该来源，不打断对局流程。
+const handTriggerScriptEvents: Record<string, Hook> = {
+  tookDamage: 'onHandTookDamage', dealtDamage: 'onHandDealtDamage', drewCard: 'onHandDrewCard',
+  battleWon: 'onHandBattleWon', battleLost: 'onHandBattleLost', turnEnded: 'onHandTurnEnded',
+};
+export function runCardTriggers(s: GameState, event: CardTriggerEvent, unitId: string, onlyCardUid?: string, amount: EffectNumber = 0, extra?: Partial<import('../shared/types').EventData>) {
   const p = s.players.find(candidate => candidate.id === unitId); if (!p) return;
+  const scriptEvent = handTriggerScriptEvents[event];
   for (const item of [...p.hand]) {
     if (onlyCardUid && item.uid !== onlyCardUid) continue;
     const definition = s.catalog.cards[item.definitionId];
-    if (!definition?.triggers?.length || s.disabled.includes(definition.id)) continue;
-    for (const trigger of definition.triggers) {
-      if (trigger.event !== event) continue;
-      const ctx: EffectContext = { ...context(s, p.id, p.id, amount, { ...cardEvent(item), eventActor: p.id }), cardInstanceId: item.uid, triggerRecord: true };
-      let operations = 0;
-      try {
-        const { run } = effectRunner(s, () => definition.id, () => { if (++operations > EFFECT_LIMIT) throw new Error('在手触发超过执行预算'); }, [], [], []);
-        run(trigger.body, ctx, Object.create(null), 0);
-      } catch { /* 记录失败只影响这张卡的记录，不阻断游戏。 */ }
+    if (!definition || s.disabled.includes(definition.id)) continue;
+    const bodies: Statement[][] = [
+      ...(definition.triggers ?? []).filter(trigger => trigger.event === event).map(trigger => trigger.body),
+      ...(definition.scripts ?? []).filter(script => script.event === scriptEvent).map(script => script.body),
+    ];
+    if (!bodies.length) continue;
+    const ctx: EffectContext = { ...context(s, p.id, p.id, amount, { ...cardEvent(item), eventActor: p.id, eventTarget: p.id, ...extra }), cardInstanceId: item.uid, triggerRecord: true };
+    let operations = 0;
+    const { run } = effectRunner(s, () => definition.id, () => { if (++operations > EFFECT_LIMIT) throw new Error('在手触发超过执行预算'); }, [], [], []);
+    for (const body of bodies) {
+      try { run(body, ctx, Object.create(null), 0); } catch { /* 记录失败只影响这张卡的记录，不阻断游戏。 */ }
     }
   }
 }

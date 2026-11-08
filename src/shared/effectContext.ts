@@ -45,8 +45,7 @@ const eventParameters: Record<Hook, readonly EventParameter[]> = {
   beforeMove: [
     ['eventActor', '准备掷骰移动的单位'],
     ['eventFromPanel', '移动开始前所在的格子'],
-  ],
-  afterMove: [
+  ],  afterMove: [
     ['eventActor', '执行移动操作的单位'],
     ['eventTarget', '本次被移动的玩家'],
     ['panel', '移动结算后的落点格子'],
@@ -107,6 +106,29 @@ const eventParameters: Record<Hook, readonly EventParameter[]> = {
     ['eventRollTotal', '应用修正后的总点数'],
     ['eventDiceCount', '本次投掷的骰子枚数'],
     ['eventMethod', '移动、战斗、恢复、格子或节点掷骰'],
+  ],
+  // FB-020：在手记录事件的入口参数（拥有者即记录者本人，卡片参数是这张在手卡）。
+  onHandTookDamage: [
+    ['amount', '本次实际扣除的生命'],
+    ['eventHp', '扣血后剩余的生命'],
+    ...cardParameters,
+  ],
+  onHandDealtDamage: [
+    ['amount', '本次实际扣除的生命'],
+    ...cardParameters,
+  ],
+  onHandDrewCard: cardParameters,
+  onHandBattleWon: [
+    ['eventTarget', '这场战斗的对手'],
+    ...cardParameters,
+  ],
+  onHandBattleLost: [
+    ['eventTarget', '这场战斗的对手'],
+    ...cardParameters,
+  ],
+  onHandTurnEnded: [
+    ['eventActor', '刚结束回合的玩家'],
+    ...cardParameters,
   ],
 };
 const eventOptionLabels: Partial<Record<Hook | 'trap' | 'battleCard', Partial<Record<keyof typeof contexts, string>>>> = {
