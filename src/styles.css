@@ -39,3 +39,24 @@
 .settings-choice:hover{border-color:#c9d2ba}.settings-choice.active{border-color:#c2734b;background:#fdf7f1}
 .settings-choice input[type=radio]{width:auto;flex:0 0 auto;margin:2px 0 0;accent-color:#c2734b}.settings-choice strong{display:block;font-size:12px}.settings-choice small{display:block;font-size:10px;color:#87907c;margin-top:4px;line-height:1.7}
 .settings-effective{font-size:11px;color:#7c8873;margin:0}
+/* FB-038 标签编辑：一个个独立标签（点叉删一个）+「＋ 添加标签」点开输入框，替代原先靠分隔符的整串输入。 */
+.tag-editor{display:flex;flex-direction:column;gap:8px;margin:18px 0 6px;font-size:12px;font-weight:550;color:#697563}
+.tag-editor-title{display:flex;gap:8px;align-items:baseline}.tag-editor-title small{font-size:9px;font-weight:500;color:#91a07c;letter-spacing:.6px}
+.tag-editor-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.tag-editor-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 5px 3px 9px;border:1px solid #d5ddc7;border-radius:8px;background:#e7ecdd;color:#54644b;font-size:10px;letter-spacing:.3px}
+.tag-editor-chip em{font-style:normal}
+.tag-editor-chip button{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;padding:0;border:0;border-radius:5px;background:transparent;color:#7d8a72;cursor:pointer}
+.tag-editor-chip button:hover{background:#d8e0c9;color:#41503c}
+.tag-editor-add{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border:1px dashed #c9d2ba;border-radius:8px;background:transparent;color:#63805c;font-size:10px;font-weight:600;cursor:pointer}
+.tag-editor-add:hover:not(:disabled){border-style:solid;background:#eef2e6}
+.tag-editor-add:disabled{opacity:.5;cursor:default}
+.tag-editor-input{width:190px;padding:5px 10px;font-size:11px;font-weight:400}
+/* FB-037 主页随机作品：卡片 / 角色显示卡面，地图显示整体外观（棋盘配色不参与主题）。 */
+.home-showcase{margin-top:26px;max-width:1080px}.home-showcase-body{display:grid;grid-template-columns:300px minmax(0,1fr);gap:26px;align-items:center;margin-top:6px}
+.home-showcase-art .card-art{height:220px}
+.home-showcase-map{height:220px;border:1px solid #e0e5d6;border-radius:8px;background:#eef2e6;overflow:hidden}.home-showcase-map .board-svg{height:220px}
+.home-showcase-copy .small-label{display:block;font-size:9px;letter-spacing:1.2px;color:#91a07c;margin-bottom:6px}
+.home-showcase-copy h3{margin:0 0 8px;font-size:19px;letter-spacing:-.2px}
+.home-showcase-copy p{margin:0 0 10px;font-size:12px;line-height:1.9;color:#6c7763;max-width:620px}
+.home-showcase-meta{display:flex;gap:14px;font-size:10px;color:#8b9681;margin-bottom:14px}
+@media(max-width:900px){.home-showcase-body{grid-template-columns:1fr;gap:18px}.home-showcase-art .card-art,.home-showcase-map,.home-showcase-map .board-svg{height:180px}}

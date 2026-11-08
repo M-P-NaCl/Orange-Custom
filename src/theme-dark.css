@@ -284,3 +284,17 @@ html[data-theme="dark"] .chat-form{border-top-color:#3a3a3a}
 html[data-theme="dark"] .cue-notice{color:#d8d8d8}
 html[data-theme="dark"] .action-hint{color:#d7a274}
 html[data-theme="dark"] .board-choice-tag{fill:#e0916a;stroke:#1c1c1ccc}
+
+/* FB-036 / FB-037 / FB-038 的黑夜配色（表面走 FB-034 之后的纯深灰，标签胶囊用中性灰 + 绿字）。 */
+html[data-theme="dark"] .ai-reference-locked{background:#2f2f2f;border-color:#3f3f3f;color:#a9a9a9}
+html[data-theme="dark"] .home-showcase-map{background:#2f2f2f;border-color:#3a3a3a}
+html[data-theme="dark"] .home-showcase-copy p{color:#c2c2c2}
+html[data-theme="dark"] .home-showcase-copy .small-label{color:#8f8f8f}
+html[data-theme="dark"] .home-showcase-meta{color:#9a9a9a}
+html[data-theme="dark"] .tag-editor{color:#bcbcbc}
+html[data-theme="dark"] .tag-editor-title small{color:#8f8f8f}
+html[data-theme="dark"] .tag-editor-chip{background:#2f2f2f;border-color:#3f3f3f;color:#c6c6c6}
+html[data-theme="dark"] .tag-editor-chip button{color:#9a9a9a}
+html[data-theme="dark"] .tag-editor-chip button:hover{background:#3a3a3a;color:#e2e2e2}
+html[data-theme="dark"] .tag-editor-add{border-color:#454545;color:#a8b9aa}
+html[data-theme="dark"] .tag-editor-add:hover:not(:disabled){background:#2f2f2f}

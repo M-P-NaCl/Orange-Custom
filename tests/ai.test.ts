@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AiService } from '../server/ai';
-import { aiSystemPrompt, compactAiMessages, decodeAiEffects, encodeAiEffects, parseAiResponse } from '../src/shared/aiEffects';
+import { aiSystemPrompt, compactAiMessages, decodeAiEffects, effectReferenceIds, encodeAiEffects, parseAiResponse } from '../src/shared/aiEffects';
 import { samplePack } from '../src/shared/sample';
 import { createGraph, createNode, t } from '../src/shared/graph/types';
 import type { Definition } from '../src/shared/types';
@@ -28,7 +28,20 @@ describe('AI effect authoring',()=>{
     effects.effect.graphs[0].nodes[1].values.target={$ref:'cardDefinition',id:'not-selected'};
     expect(()=>decodeAiEffects(effects,d,[])).toThrow(/引用/);
   });
-  it('creates inline reserves using the shared function and record library',()=>{
+  it('counts works referenced by the decoded candidate as locked references (FB-036)', () => {
+    // AI 面板把这份清单里的引用画成勾不掉，并在旁边就地写明「效果内引用」，所以清单本身要先钉住。
+    const d = fixture();
+    // 引用的必须是「另一件」作品：自己的 id 会被清单剔掉（示例库第一张卡就是 seed-rest）。
+    const other = samplePack().definitions.filter(item => item.kind === 'card' && item.id !== d.id)[0]!;
+    const reference = structuredClone(other);
+    expect(effectReferenceIds(d)).toEqual([]);                                  // 草稿本身没有外部引用
+    const { effects } = encodeAiEffects(d);
+    effects.effect.graphs[0].nodes[1].values.target = { $ref: 'cardDefinition', id: other.id };
+    const decoded = decodeAiEffects(effects, d, [reference]);
+    expect(effectReferenceIds(decoded)).toEqual([other.id]);                     // 候选里的引用进了必须清单
+    expect(() => decodeAiEffects(effects, d, [])).toThrow(/引用未获允许/);         // 没在导出清单里的引用仍然被拒
+  });
+    it('creates inline reserves using the shared function and record library',()=>{
     const d=fixture();if(d.kind!=='card')throw new Error();
     const {effects}=encodeAiEffects(d), reserveGraph=createGraph('event','回合','turnStart');
     effects.reserves.push({id:'poison',name:'中毒',description:'每回合生效',unit:'turn',stacking:'stack',effect:{version:2,graphs:[reserveGraph],variables:[],records:[]}});

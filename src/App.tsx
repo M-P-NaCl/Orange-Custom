@@ -9,6 +9,8 @@ import { CREATE_AFTER_RELOAD, useRoom, type LocalConfig } from './client/useRoom
 import { useTheme } from './client/theme';
 import { Play } from './components/Play';
 import { Settings } from './components/Settings';
+import { HomeShowcase } from './components/HomeShowcase';
+import { ContentDetails, inspectDefinition } from './components/ContentDetails';
 import { Workshop } from './workshop/Workshop';
 
 type Page = 'home' | 'play' | 'workshop' | 'help' | 'settings';
@@ -16,6 +18,8 @@ export function App() {
   const [page, setPage] = useState<Page>(() => sessionStorage.getItem(CREATE_AFTER_RELOAD) ? 'play' : 'home'); const [library, setLibrary] = useState<ContentPack>(samplePack());
   const [config, setConfig] = useState<LocalConfig>(); const [toast, setToast] = useState(''); const [editing, setEditing] = useState<Definition>();
   const [inspection, setInspection] = useState<string>();
+  // FB-037：主页随机作品的「查看明细」弹窗（与工坊、对局里的明细弹窗同一套组件）。
+  const [showcase, setShowcase] = useState<Definition>();
   const { theme, preference, setPreference, toggle: toggleTheme } = useTheme();
   const notify = useCallback((message: string) => setToast(message), []);
   const room = useRoom(config, notify);
@@ -58,12 +62,14 @@ export function App() {
           <button className="button primary" onClick={() => setPage('play')}>创建或加入房间</button>
           <button className="button secondary" onClick={() => { setEditing(undefined); setPage('workshop'); }}>打开工坊</button>
         </div>
+        <HomeShowcase works={definitions(catalog)} onEdit={work => { setEditing(work); setInspection(undefined); setPage('workshop'); }} onInspect={work => setShowcase(work)} />
       </section>}
       {page === 'play' && <Play network={room} config={config} library={library} savePack={savePack} notify={notify} onInspectFault={(id,blockId)=>{const source=definitions(room.room?.catalog??catalog).find(d=>d.id===id);if(source){setEditing(source);setInspection(blockId);setPage('workshop');}}} />}
       {page === 'workshop' && <Workshop library={library} initial={editing} faultBlockId={inspection} savePack={savePack} deleteWorks={deleteWorks} notify={notify} />}
       {page === 'help' && <Help />}
       {page === 'settings' && <Settings theme={theme} preference={preference} setPreference={setPreference} />}
     </main>
+    {showcase && <ContentDetails item={inspectDefinition(showcase)} catalog={catalog} close={() => setShowcase(undefined)} />}
     {toast && <div className="toast" role="status"><span>{toast}</span><button onClick={() => setToast('')} aria-label="关闭消息"><X size={16} /></button></div>}
   </div>;
 }

@@ -1,0 +1,51 @@
+import { useState } from 'react';
+import { Plus, X } from 'lucide-react';
+
+const MAX_TAGS = 16;
+const MAX_LENGTH = 24;
+
+/**
+ * FB-038：作品标签改成「一个个独立标签」的增删控件。
+ * 早先是一个输入框，靠顿号 / 逗号 / 空格分隔，改一个标签得把整串重打、
+ * 还得小心别敲出空标签。现在每个标签是一颗胶囊（点叉号删一个），
+ * 末尾「＋ 添加标签」点开输入框，回车或失焦即加一个（自动 trim、掐 24 字、去重、最多 16 个），
+ * Esc 取消本次输入。数据仍是 `Definition.tags: string[]`，内容版本与 .ojpack 格式不变，
+ * 作品库搜索与效果节点「包含」判断的口径也不变。
+ */
+export function TagEditor({ label = '标签', tags, onChange }: {
+  label?: string;
+  tags: string[];
+  onChange: (tags: string[]) => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState('');
+  function commit() {
+    const value = draft.trim().slice(0, MAX_LENGTH);
+    setDraft('');
+    setAdding(false);
+    if (!value || tags.includes(value) || tags.length >= MAX_TAGS) return;
+    onChange([...tags, value]);
+  }
+  return <div className="tag-editor">
+    <span className="tag-editor-title">{label}<small>{tags.length} / {MAX_TAGS}</small></span>
+    <div className="tag-editor-chips">
+      {tags.map((tag, index) => <span className="tag-editor-chip" key={`${tag}:${index}`}>
+        <em>#{tag}</em>
+        <button type="button" aria-label={`删除标签 ${tag}`} title={`删除标签 ${tag}`} onClick={() => onChange(tags.filter((_, position) => position !== index))}><X size={12} /></button>
+      </span>)}
+      {adding
+        ? <input className="tag-editor-input" autoFocus type="text" aria-label="新标签名称" placeholder="输入标签，回车添加"
+          value={draft} maxLength={MAX_LENGTH}
+          onChange={event => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={event => {
+            // 输入法组词期间的回车属于选词；Esc 取消这次输入。
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); commit(); }
+            else if (event.key === 'Escape') { event.preventDefault(); setDraft(''); setAdding(false); }
+          }} />
+        : <button type="button" className="tag-editor-add" disabled={tags.length >= MAX_TAGS}
+          aria-label="添加标签" title={tags.length >= MAX_TAGS ? `最多 ${MAX_TAGS} 个标签` : '添加一个标签'}
+          onClick={() => setAdding(true)}><Plus size={12} />添加标签</button>}
+    </div>
+  </div>;
+}

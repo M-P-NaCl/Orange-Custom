@@ -846,6 +846,51 @@ test('the night mode switch restyles the shell and survives reloads (FB-010)', a
   await page.getByRole('button', { name: '浅色模式', exact: true }).click();
   await expect(html).toHaveAttribute('data-theme', 'light');
 });
+test('the home page showcases one local work at random and opens it from there (FB-037)', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForLoadState('networkidle');   // 作品库是读进来的，读名字要等它稳定，否则随即会被换掉的随机作品干扰
+  const showcase = page.locator('.home-showcase');
+  await expect(showcase.getByRole('heading', { name: '随机作品' })).toBeVisible();
+  // 卡片 / 角色显示卡面，地图显示整体外观：两种展示形态必须恰好有一种。
+  await expect(showcase.locator('.home-showcase-art .card-art, .home-showcase-map .board-svg')).toHaveCount(1);
+  const name = await showcase.locator('h3').innerText();
+  await expect(showcase.locator('.home-showcase-copy p')).not.toBeEmpty();
+  await showcase.getByRole('button', { name: '查看明细' }).click();
+  await expect(page.getByRole('dialog')).toContainText(name);
+  await page.getByRole('button', { name: '关闭明细' }).click();
+  await showcase.getByRole('button', { name: '去工坊编辑' }).click();
+  await expect(page.getByLabel('作品名称')).toHaveValue(name);
+});
+
+test('work tags are added and removed one chip at a time (FB-038)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  const titled = `标签作品-${Date.now()}`;
+  await page.getByLabel('作品名称', { exact: true }).fill(titled);
+  // 一个个独立标签：点「＋ 添加标签」出输入框，回车落一个胶囊；叉号删一个。
+  await page.getByRole('button', { name: '添加标签', exact: true }).click();
+  await page.getByLabel('新标签名称').fill('近战');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: '添加标签', exact: true }).click();
+  await page.getByLabel('新标签名称').fill('范围');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.tag-editor-chip em')).toHaveText(['#近战', '#范围']);
+  // 重复添加同一个标签不会多出一个胶囊
+  await page.getByRole('button', { name: '添加标签', exact: true }).click();
+  await page.getByLabel('新标签名称').fill('近战');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.tag-editor-chip em')).toHaveText(['#近战', '#范围']);
+  await page.getByRole('button', { name: '删除标签 近战' }).click();
+  await expect(page.locator('.tag-editor-chip em')).toHaveText(['#范围']);
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+  // 数据仍是 tags: string[]：回到作品库后卡片上仍是胶囊，搜索也按标签命中。
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await page.getByPlaceholder('搜索作品').fill('范围');
+  await expect(page.locator('.work-card').filter({ hasText: titled }).locator('.tag-chips')).toContainText('#范围');
+});
+
 test('the settings page offers three colour-scheme choices and remembers the pick (FB-035)', async ({ page }) => {
   await page.goto('/');
   const html = page.locator('html');
