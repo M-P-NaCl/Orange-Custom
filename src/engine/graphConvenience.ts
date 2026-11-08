@@ -87,6 +87,8 @@ export function runConvenience(node: GraphNode, input: Record<string, Value>, ho
     }
     case 'compareUnits': { const a = num(prop(input.left, String(cfg.property))), b = num(prop(input.right, String(cfg.property))); return { outputs: { difference: saved(a === b ? 0 : a - b), greater: a > b, equal: a === b, less: a < b } }; }
     case 'filterProperty': return result(list().filter(v => matches(prop(v, String(cfg.property)), input.compare, String(cfg.operator))));
+    // FB-018：查看牌堆顶最多 64 张（只读，不触发事件）。
+    case 'deckTop': return result(state.deck.slice(0, Math.min(64, Math.max(0, Math.round(num(input.count))))).map(card => ref('card', card.uid)));
     case 'sortProperty': {
       const rows = list().map((value, index) => ({ value, index, key: prop(value, String(cfg.property)) }));
       rows.sort((a, b) => { host.tick(); return compare(a.key, b.key) * (cfg.descending ? -1 : 1) || a.index - b.index; }); return result(rows.map(r => r.value));

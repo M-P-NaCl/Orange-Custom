@@ -23,8 +23,8 @@ test('node configuration dropdowns share inspector updates, undo and dynamic por
   const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: reserve.name, definitions: [reserve] } }); expect(save.ok(), await save.text()).toBe(true);
   await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: reserve.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
   const modNode = page.locator(`.react-flow__node[data-id="${modifier.id}"]`), literalNode = page.locator(`.react-flow__node[data-id="${literal.id}"]`), queryNode = page.locator(`.react-flow__node[data-id="${collection.id}"]`), variableNode = page.locator(`.react-flow__node[data-id="${variable.id}"]`), inspector = page.locator('.graph-inspector');
-  // 常驻修正的属性菜单：攻击、防御、闪避、恢复、移动、手牌上限、可用卡片次数，外加未选择项（FB-020）。
-  await expect(modNode.getByLabel('属性', { exact: true }).locator('option')).toHaveCount(8);
+  // 常驻修正的属性菜单：攻击、防御、闪避、恢复、移动、手牌上限、可用卡片次数，加三种骰子修正与未选择项（FB-020、FB-021）。
+  await expect(modNode.getByLabel('属性', { exact: true }).locator('option')).toHaveCount(11);
   await modNode.getByLabel('属性', { exact: true }).selectOption('def');
   await modNode.locator('header').click(); await expect(inspector.getByLabel('属性', { exact: true })).toHaveValue('def');
   await inspector.getByLabel('属性', { exact: true }).selectOption('evd'); await expect(modNode.getByLabel('属性', { exact: true })).toHaveValue('evd');
@@ -36,6 +36,15 @@ test('node configuration dropdowns share inspector updates, undo and dynamic por
   await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
   const library = await (await request.get('/api/library')).json();
   expect(library.definitions.find((d: { id: string }) => d.id === reserve.id).effectGraph.graphs[0].nodes.find((n: { id: string }) => n.id === modifier.id).config.stat).toBe('evd');
+  // FB-021：切到骰子属性后，「投掷场合 / 可投点数」勾选框同时出现在节点内与属性面板，并互相联动。
+  await inspector.getByLabel('属性', { exact: true }).selectOption('diceCount');
+  await expect(modNode.locator('.dice-checks .dice-check-group').first()).toBeVisible();
+  await inspector.locator('.dice-checks input[type="checkbox"]').first().check();
+  await expect(modNode.locator('.dice-checks input[type="checkbox"]').first()).toBeChecked();
+  await modNode.getByLabel('属性', { exact: true }).selectOption('diceFaces');
+  await expect(inspector.locator('.dice-checks .dice-check-group')).toHaveCount(2);
+  await inspector.locator('.dice-checks .dice-check-group').last().locator('input[type="checkbox"]').nth(2).check();
+  await expect(modNode.locator('.dice-checks .dice-check-group').last().locator('input[type="checkbox"]').nth(2)).toBeChecked();
 });
 
 test('inline content selectors and infinity controls persist, and deletion does not strand the inspector', async ({ page, request }) => {

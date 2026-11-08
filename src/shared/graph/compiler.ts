@@ -152,7 +152,7 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
         }
         if (['function', 'procedure'].includes(graph.kind) && node.type === 'context') issue('子图上下文必须通过输入参数传入', graph.id, node.id);
         if (node.type === 'action:change' && !['hp', 'maxHp', 'handKeep', 'stars', 'wins'].includes(String(node.config.stat))) issue('此属性不能直接调整', graph.id, node.id);
-        if (node.type === 'action:passiveModifier' && !passiveStats.includes(String(node.config.stat) as PassiveStat)) issue('此属性不支持常驻修正', graph.id, node.id);
+        if (node.type === 'action:passiveModifier' && !passiveStats.includes(String(node.config.stat) as typeof passiveStats[number])) issue('此属性不支持常驻修正', graph.id, node.id);
       } catch (error) { issue(error instanceof Error ? error.message : '节点配置错误', graph.id, node.id, undefined, inactive); }
     }
     if (['function', 'procedure'].includes(graph.kind) && graph.outputs.length) {

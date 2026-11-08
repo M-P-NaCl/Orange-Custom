@@ -153,7 +153,7 @@ export function advance(initial: GameState): GameState {
         s.movementOrigin = current.position;
         const hooks: HookEvent[] = [];
         const r = roll(s, current.id, 'move', hooks, s.activeFieldEvents.includes('sprint') || ((nativeDouble || s.activeFieldEvents.includes('miracle')) && ['move','warpMove','moveBonus','moveDrop'].includes(panelType(s,current.position))) ? 2 : 1); s.movement = Math.min(r.result, 256);
-        log(s, `${current.name} 掷出 ${r.raw}${r.modifier ? `，修正后 ${r.result}` : ''}，向前移动`, 'roll', { presentation: { type: 'roll', actor: current.id, purpose: '前进', raw: r.raw, total: storeNumber(r.result), dice: s.activeFieldEvents.includes('sprint') || ((nativeDouble || s.activeFieldEvents.includes('miracle')) && ['move','warpMove','moveBonus','moveDrop'].includes(panelType(s,current.position))) ? 2 : 1 } });
+        log(s, `${current.name} 掷出 ${r.raw}${r.modifier ? `，修正后 ${r.result}` : ''}，向前移动`, 'roll', { presentation: { type: 'roll', actor: current.id, purpose: '前进', raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
         prepend(s, { type: 'moveStep', amount: 0 }); queueHooks(s, hooks); break;
       }
       case 'moveStep': {
@@ -237,7 +237,7 @@ export function advance(initial: GameState): GameState {
         if (type === 'bonus' || type === 'drop') {
           const r = roll(s, current.id, 'none', hooks, miracle ? 2 : 1, current.id, type);
           const value = r.result * current.level;
-          log(s, `${current.name} ${type === 'bonus' ? '获得' : '失去'} ${value} 颗星星`, 'roll', { presentation: { type: 'roll', actor: current.id, purpose: type === 'bonus' ? '奖励' : '损失', raw: r.raw, total: storeNumber(r.result), dice: miracle ? 2 : 1 } });
+          log(s, `${current.name} ${type === 'bonus' ? '获得' : '失去'} ${value} 颗星星`, 'roll', { presentation: { type: 'roll', actor: current.id, purpose: type === 'bonus' ? '奖励' : '损失', raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
           changeStars(current, type === 'bonus' ? value : -value, s, panelOrigin);
         }
         if (type === 'draw') { drawCards(s, current.id, miracle ? 2 : 1, 'draw', hooks, current.id, panelOrigin); log(s, `${current.name} 抽取了卡片`, 'card'); }
@@ -262,7 +262,7 @@ export function advance(initial: GameState): GameState {
           if (type !== 'move') {
             const r = roll(s, current.id, 'none', hooks, 1, current.id, type);
             const n = r.result * current.level;
-            log(s, `${current.name} 移动格掷出 ${r.raw}`, 'roll', { presentation: { type: 'roll', actor: current.id, purpose: type === 'moveBonus' ? '奖励' : '损失', raw: r.raw, total: storeNumber(r.result), dice: 1 } });
+            log(s, `${current.name} 移动格掷出 ${r.raw}`, 'roll', { presentation: { type: 'roll', actor: current.id, purpose: type === 'moveBonus' ? '奖励' : '损失', raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
             changeStars(current, type === 'moveBonus' ? n : -n, s);
           }
           s.tasks=s.tasks.filter(t=>t.type!=='endTurn'); prepend(s, { type: 'rollMove' });
@@ -359,7 +359,7 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
     case 'recover': {
       if (!p) break;
       const hooks: HookEvent[] = [];
-      const r = roll(s, p.id, 'none', hooks, 1, p.id, 'recover'); log(s, `${p.name} 恢复掷骰 ${r.raw}，目标 ${recoveryTarget(p.recovery)}`, 'roll', { presentation: { type: 'roll', actor: p.id, purpose: '恢复', raw: r.raw, total: storeNumber(r.result), dice: 1 } });
+      const r = roll(s, p.id, 'none', hooks, 1, p.id, 'recover'); log(s, `${p.name} 恢复掷骰 ${r.raw}，目标 ${recoveryTarget(p.recovery)}`, 'roll', { presentation: { type: 'roll', actor: p.id, purpose: '恢复', raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
       if (r.raw >= recoveryTarget(p.recovery)) { p.ko = false; p.hp = Number(stat(s, p.id, 'maxHp')); log(s, `${p.name} 复活`, 'info', { presentation: { type: 'revive', actor: p.id } }); prepend(s, eventTask('onRecover', context(s, p.id, p.id, 0, { eventHp: p.hp, eventMethod: 'recover' })), { type: 'endTurn' }); }
       else { p.recovery = storeNumber(Math.max(1, asNumber(p.recovery) - 1)); prepend(s, { type: 'endTurn' }); }
       queueHooks(s, hooks); break;

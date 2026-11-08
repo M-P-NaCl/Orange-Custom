@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { asNumber } from '../src/shared/effectValues';
 import { applyCommand, cpuCommand, createGame, getPlayerView, advance, STAR_GOALS, WIN_GOALS } from '../src/engine/game';
-import { executeEffect } from '../src/engine/effects';
-import { damageHp, context, drawCards, discardCard, expire, stat } from '../src/engine/helpers';
+import { executeEffect, evaluatePassiveModifier } from '../src/engine/effects';
+import { damageHp, context, drawCards, discardCard, expire, roll, stat, type HookEvent } from '../src/engine/helpers';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
-import { RULE_VERSION, type CardDefinition, type GameState, type Hook, type PlayerSetup, type Statement } from '../src/shared/types';
+import { RULE_VERSION, type CardDefinition, type GameState, type Hook, type PassiveEffect, type PlayerSetup, type Statement } from '../src/shared/types';
 
 function game(count = 1, cpu = false, seed = 42) {
   const catalog = toCatalog(samplePack());
@@ -68,6 +68,32 @@ describe('normal rules and deterministic games', () => {
     q.statuses.push({ id: 'st-cu', sourceId: 'test-lock', sourcePlayer: 'u0', stat: 'cardUses', amount: -1, remaining: 3, unit: 'turn' });
     standby();
     expect(s.pending?.options.map(o => o.value)).toEqual(['move']);
+  });
+  it('settles passive dice modifiers per roll purpose with last-wins faces (FB-021)', () => {
+    const s = game(1);
+    // 常驻数值（角色定义上的 plain passive）：骰子数量 +1、点数限定为 {4,5}。
+    const character = s.catalog.characters['seed-wanderer'];
+    character.passive = { ...(character.passive ?? {}), diceCount: 1, diceFaces: 0b011000 };
+    const hookList: HookEvent[] = [];
+    for (let i = 0; i < 10; i++) {
+      const r = roll(s, 'u0', 'move', hookList);
+      expect(r.dice).toBe(2);
+      expect(r.raw).toBeGreaterThanOrEqual(8);
+      expect(r.raw).toBeLessThanOrEqual(10);
+    }
+    // 场合限定：只在勾选的投掷场合计入。
+    const gated: PassiveEffect = { body: [{ op: 'passiveModifier', stat: 'diceCount', amount: { op: 'literal', value: 2 }, purposes: ['攻击'] }] };
+    expect(evaluatePassiveModifier(s, 'test-dice', gated, context(s, 'u0'), 'diceCount', 'u0', true, '攻击')).toBe(2);
+    expect(evaluatePassiveModifier(s, 'test-dice', gated, context(s, 'u0'), 'diceCount', 'u0', true, '移动')).toBe(0);
+    // 点数限定为「最后结算到的一个为准」，不做并集。
+    const lastWins: PassiveEffect = { body: [
+      { op: 'passiveModifier', stat: 'diceFaces', amount: { op: 'literal', value: 0 }, faces: ['1', '2'] },
+      { op: 'passiveModifier', stat: 'diceFaces', amount: { op: 'literal', value: 0 }, faces: ['6'] },
+    ] as Statement[] };
+    expect(evaluatePassiveModifier(s, 'test-faces', lastWins, context(s, 'u0'), 'diceFaces', 'u0', true, '卡片效果')).toBe(0b100000);
+    // 倍率常驻修正：默认 1，按乘算，未命中场合不生效。
+    const doubled: PassiveEffect = { body: [{ op: 'passiveModifier', stat: 'diceMultiply', amount: { op: 'literal', value: 3 } }] };
+    expect(evaluatePassiveModifier(s, 'test-mul', doubled, context(s, 'u0'), 'diceMultiply', 'u0', true, '格子')).toBe(3);
   });
   it('uses the last seat for the end of a chapter and the first for the next start', () => {
     let s = game(4);

@@ -424,4 +424,45 @@ describe('convenience graph integration', () => {
     const recursion = createNode('kit:quantify'); recursion.config.functionId = fn.id; recursion.values.list = [1]; fn.nodes.push(recursion);
     expect(() => s.run()).toThrow(/递归/);
   });
+  it('queries and reshuffles the shared deck with the new deck nodes (FB-018)', () => {
+    const s = setup();
+    const deckBefore = s.state.deck.map(card => card.uid);
+    const top = s.node('kit:deckTop', {}, { count: 2 });
+    const toHand = s.node('action:deckToHand');
+    const backToBottom = s.node('action:addToDeck', { position: 'bottom' }, { cards: null, definition: { $ref: 'cardDefinition', id: 'seed-pocket' } });
+    s.edge(s.graph.nodes[0], 'next', toHand, 'in', 'exec');
+    s.edge(toHand, 'next', backToBottom, 'in', 'exec');
+    s.edge(s.graph.nodes[0], 'self', toHand, 'target');
+    s.edge(top, 'value', toHand, 'cards');
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    const result = s.run();
+    expect(result.trace.error).toBeUndefined();
+    const moved = deckBefore.slice(0, 2);
+    const hand = result.state.players[0].hand;
+    expect(moved.every(uid => hand.some(card => card.uid === uid))).toBe(true);
+    // 新卡定义以生成副本落到牌堆底部，其余牌序保持。
+    expect(result.state.deck.slice(0, -1).map(card => card.uid)).toEqual(deckBefore.slice(2));
+    const added = result.state.deck.at(-1)!;
+    expect(added).toMatchObject({ definitionId: 'seed-pocket', generated: true });
+    // 「对局」对象暴露剩余卡组 / 弃牌堆张数（移 2 张入手、底部加 1 张 → 净 -1）。
+    const gameCtx = context(result.state, 'u0');
+    expect(objectProperty(result.state, ref('game', result.state.id), 'deckCount', gameCtx, false)).toBe(deckBefore.length - 1);
+    expect(objectProperty(result.state, ref('game', result.state.id), 'discardCount', gameCtx, false)).toBe(result.state.discard.length);
+    const gameIds = objectProperties.game.map(p => p.id);
+    expect(gameIds).toEqual(expect.arrayContaining(['deckCount', 'discardCount']));
+    // 洗切卡组：同一随机种子可复现，牌堆张数与集合保持。
+    const t = setup();
+    const shuffleNode = t.node('action:shuffleDeck');
+    t.edge(t.graph.nodes[0], 'next', shuffleNode, 'in', 'exec');
+    const first = t.run(), second = t.run();
+    expect(first.trace.error).toBeUndefined();
+    expect(first.state.deck.map(card => card.uid).sort()).toEqual(t.state.deck.map(card => card.uid).sort());
+    expect(first.state.deck.map(card => card.uid)).toEqual(second.state.deck.map(card => card.uid));
+    // 不在卡组中的实例做「加入手牌」会报错回滚。
+    const bad = setup();
+    const badToHand = bad.node('action:deckToHand', {}, { cards: [{ $ref: 'card', id: 'not-in-deck' }] });
+    bad.edge(bad.graph.nodes[0], 'next', badToHand, 'in', 'exec');
+    bad.edge(bad.graph.nodes[0], 'self', badToHand, 'target');
+    expect(bad.run().trace.error).toMatch(/不在卡组中/);
+  });
 });

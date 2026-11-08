@@ -17,7 +17,7 @@ export type PanelType = 'neutral' | 'bonus' | 'drop' | 'draw' | 'warp' | 'encoun
 export type Hook = 'onPlay' | 'chapterStart' | 'chapterEnd' | 'turnStart' | 'turnEnd' | 'onDraw' | 'onTake' | 'onDiscard' | 'beforeMove' | 'afterMove' | 'onLand' | 'beforeBattle' | 'afterBattle' | 'onDamage' | 'onKO' | 'onRecover' | 'onNorma' | 'onCardPlayed' | 'onTrap' | 'onEffectRoll';
 export type TurnScope = 'all' | 'others' | 'self';
 export type DurationUnit = 'turn' | 'chapter' | 'battle';
-export type PassiveStat = 'atk' | 'def' | 'evd' | 'rec' | 'move' | 'handKeep' | 'cardUses';
+export type PassiveStat = 'atk' | 'def' | 'evd' | 'rec' | 'move' | 'handKeep' | 'cardUses' | 'diceCount' | 'diceMultiply' | 'diceFaces';
 export type PassiveTarget = { kind: 'self' } | { kind: 'all' } | { kind: 'seat'; seat: number };
 export type Stat = 'hp' | 'maxHp' | 'stars' | 'wins' | 'atk' | 'def' | 'evd' | 'rec' | 'handKeep' | 'cardUses' | 'level' | 'position' | 'handSize' | 'move';
 export type InfiniteValue = { infinity: 1 | -1 };
@@ -39,7 +39,7 @@ export type Expr =
   | { op: 'at'; list: Expr; index: Expr; id?: string };
 export type Statement =
   | { op: 'graph'; graphId: string; id?: string }
-  | { op: 'passiveModifier'; stat: PassiveStat; amount: Expr; target?: Expr | 'all'; id?: string }
+  | { op: 'passiveModifier'; stat: PassiveStat; amount: Expr; target?: Expr | 'all'; id?: string; purposes?: string[]; faces?: string[] }
   | { op: 'grantReserve'; target: Expr; reserveId: string; duration: Expr; layers: Expr; id?: string }
   | { op: 'endReserve'; target: Expr; reserveId: string; id?: string }
   | { op: 'consumeReserve'; target: Expr; reserveId: string; mode: 'layers' | 'duration'; amount: Expr; id?: string }
@@ -55,6 +55,11 @@ export type Statement =
   | { op: 'draw'; target: Expr; count: Expr; mode: 'draw' | 'take'; id?: string }
   | { op: 'giveCard'; target: Expr; cardId: string; id?: string }
   | { op: 'discard'; target: Expr; count: Expr; id?: string }
+  // FB-018 卡组操作：查看/移动公共牌堆顶部的卡片实例、把实例或定义放回牌堆顶/底、整堆洗切。
+  | { op: 'deckToHand'; target: Expr; cards: Expr; id?: string }
+  | { op: 'deckToDiscard'; target: Expr; cards: Expr; id?: string }
+  | { op: 'addToDeck'; cards?: Expr; cardId?: string; position?: 'top' | 'bottom'; id?: string }
+  | { op: 'shuffleDeck'; id?: string }
   | { op: 'move'; target: Expr; panel: Expr; id?: string }
   | { op: 'panel'; panel: Expr; panelType: PanelType; id?: string }
   | { op: 'if'; condition: Expr; then: Statement[]; else: Statement[]; id?: string }

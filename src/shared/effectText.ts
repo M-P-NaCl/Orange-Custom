@@ -51,7 +51,14 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
     const line = (strings: TemplateStringsArray, ...items: TextInput[]) => [prefix, ...text(strings, ...items)];
     switch (node.op) {
       case 'graph': return [[prefix, ...authoredContentLinks(graph ? graphEffectText(graph, node.graphId) : '节点能力（打开节点图查看对象、条件与操作）')]];
-      case 'passiveModifier': return [line`将 ${node.target === 'all' ? '所有玩家' : e(node.target ?? { op: 'context', key: 'self' })} 的${STAT_LABELS[node.stat]}常驻加上 ${e(node.amount)}。`];
+      case 'passiveModifier': {
+        const who = node.target === 'all' ? '所有玩家' : e(node.target ?? { op: 'context', key: 'self' });
+        const scope = Array.isArray(node.purposes) && node.purposes.length ? `（仅「${node.purposes.join('」「')}」场合的投掷）` : '';
+        if (node.stat === 'diceFaces') return [line`限定 ${who} ${scope}只能掷出 ${node.faces?.length ? node.faces.join('、') : '（尚未勾选点数）'} 点；同时存在多个点数限定时，以最后结算到的一个为准。`];
+        if (node.stat === 'diceMultiply') return [line`将 ${who} ${scope}每次投掷的骰子数量乘 ${e(node.amount)}（多个倍率相乘，骰子数最少 1 枚、最多 12 枚）。`];
+        if (node.stat === 'diceCount') return [line`将 ${who} ${scope}每次投掷的骰子数量增加 ${e(node.amount)}（负值为减少，最少 1 枚）。`];
+        return [line`将 ${who} 的${STAT_LABELS[node.stat]}常驻加上 ${e(node.amount)}。`];
+      }
       case 'grantReserve': return [line`使 ${e(node.target)} 获得储备效果「${workLink('reserve', node.reserveId)}」，持续 ${e(node.duration)} 个该效果的计时单位，增加 ${e(node.layers)} 层。`];
       case 'endReserve': return [line`结束 ${e(node.target)} 身上所有「${workLink('reserve', node.reserveId)}」储备效果实例。`];
       case 'consumeReserve': return [line`消耗 ${e(node.target)} 的「${workLink('reserve', node.reserveId)}」储备效果 ${e(node.amount)} ${node.mode === 'layers' ? '层' : '个计时单位（跳过永久实例）'}，从最早获得的实例开始扣除；没有可消耗的实例时跳过。`];
@@ -71,6 +78,15 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
       case 'draw': return [line`让 ${e(node.target)} ${node.mode === 'draw' ? '从牌堆顶抽取' : '从牌堆顶直接取得（只触发获得卡片事件）'} ${e(node.count)} 张卡。`];
       case 'giveCard': return [line`为 ${e(node.target)} 生成一张卡片「${workLink('card', node.cardId)}」。`];
       case 'discard': return [line`让 ${e(node.target)} 弃掉手牌前 ${e(node.count)} 张。`];
+      case 'deckToHand': return [line`从卡组取出列表 ${e(node.cards)} 中的卡片，按列表顺序加入 ${e(node.target)} 的手牌（视为获得卡片，不走抽牌事件）。`];
+      case 'deckToDiscard': return [line`从卡组取出列表 ${e(node.cards)} 中的卡片放入弃牌堆，并为 ${e(node.target)} 触发弃牌事件。`];
+      case 'addToDeck': {
+        const where = node.position === 'bottom' ? '卡组底部' : '卡组顶部（下一张先被抽到）';
+        if (node.cards === undefined) return [line`将一张新生成的「${workLink('card', node.cardId ?? '')}」卡片放到${where}。`];
+        if (node.cardId === undefined) return [line`将列表 ${e(node.cards)} 中的卡片移动到${where}。`];
+        return [line`将列表 ${e(node.cards)} 中的卡片，连同一张新生成的「${workLink('card', node.cardId)}」，移动到${where}。`];
+      }
+      case 'shuffleDeck': return [line`把整个卡组重新洗切。`];
       case 'move': return [line`将 ${e(node.target)} 移到格子 ${e(node.panel)}，触发移动结算事件。`];
       case 'panel': return [line`将格子 ${e(node.panel)} 的类型改为「${PANEL_LABELS[node.panelType]}」。`];
       case 'if': return [line`如果 ${e(node.condition)}：`, ...nested(node.then), ...(node.else.length ? [line`否则：`, ...nested(node.else)] : [])];

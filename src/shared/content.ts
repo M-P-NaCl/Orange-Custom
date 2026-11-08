@@ -51,7 +51,7 @@ const expression: z.ZodType<Expr> = z.lazy(() => z.discriminatedUnion('op', [
 const statements: z.ZodType<Statement[]> = z.lazy(() => z.array(statement).max(2048));
 const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', [
   z.object({ op: z.literal('graph'), graphId: z.string().min(1).max(100), id: nodeId }),
-  z.object({ op: z.literal('passiveModifier'), stat: z.enum(passiveStats), amount: expression, target: z.union([expression, z.literal('all')]).optional(), id: nodeId }),
+  z.object({ op: z.literal('passiveModifier'), stat: z.enum(passiveStats), amount: expression, target: z.union([expression, z.literal('all')]).optional(), id: nodeId, purposes: z.array(z.enum(['格子', '移动', '攻击', '防御', '闪避', '复活', '卡片效果'])).optional(), faces: z.array(z.enum(['1', '2', '3', '4', '5', '6'])).optional() }),
   z.object({ op: z.literal('grantReserve'), target: expression, reserveId: id, duration: expression, layers: expression, id: nodeId }),
   z.object({ op: z.literal('endReserve'), target: expression, reserveId: id, id: nodeId }),
   z.object({ op: z.literal('consumeReserve'), target: expression, reserveId: id, mode: z.enum(['layers', 'duration']), amount: expression, id: nodeId }),
@@ -67,6 +67,10 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', 
   z.object({ op: z.literal('draw'), target: expression, count: expression, mode: z.enum(['draw', 'take']), id: nodeId }),
   z.object({ op: z.literal('giveCard'), target: expression, cardId: id, id: nodeId }),
   z.object({ op: z.literal('discard'), target: expression, count: expression, id: nodeId }),
+  z.object({ op: z.literal('deckToHand'), target: expression, cards: expression, id: nodeId }),
+  z.object({ op: z.literal('deckToDiscard'), target: expression, cards: expression, id: nodeId }),
+  z.object({ op: z.literal('addToDeck'), cards: expression.optional(), cardId: id.optional(), position: z.enum(['top', 'bottom']).optional(), id: nodeId }),
+  z.object({ op: z.literal('shuffleDeck'), id: nodeId }),
   z.object({ op: z.literal('move'), target: expression, panel: expression, id: nodeId }),
   z.object({ op: z.literal('panel'), panel: expression, panelType: z.enum(panelTypes), id: nodeId }),
   z.object({ op: z.literal('if'), condition: expression, then: statements, else: statements, id: nodeId }),
@@ -90,7 +94,7 @@ function validImage(value: string) {
   }catch{return false;}
 }
 const image = z.string().max(100_000).refine(validImage, '仅允许不超过 512 × 512 的有效压缩 WebP 图片').optional();
-const passive = z.object({ atk: number.optional(), def: number.optional(), evd: number.optional(), rec: number.optional(), move: number.optional(), handKeep: number.optional(), cardUses: number.optional() }).strict().optional();
+const passive = z.object({ atk: number.optional(), def: number.optional(), evd: number.optional(), rec: number.optional(), move: number.optional(), handKeep: number.optional(), cardUses: number.optional(), diceCount: number.optional(), diceMultiply: number.optional(), diceFaces: number.min(0).max(63).optional() }).strict().optional();
 const passiveTarget = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('self') }),
   z.object({ kind: z.literal('all') }),

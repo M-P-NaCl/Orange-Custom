@@ -1,5 +1,5 @@
-import { COMMAND_VALUE_LIMIT, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type Definition, type EffectContext, type EventField, type Expr, type GameState, type Hook, type PassiveEffect, type PassiveStat, type Statement, type Value } from '../shared/types';
-import { integer } from '../shared/random';
+import { COMMAND_VALUE_LIMIT, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type Definition, type EffectContext, type EventField, type Expr, type GameState, type Hook, type PassiveEffect, type PassiveStat, type Statement, type Value } from '../shared/types';
+import { integer, shuffle } from '../shared/random';
 import { consumeReserves, endReserves, findReserve, grantReserve } from './reserves';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, passiveRecipient } from '../shared/effectRoots';
@@ -68,7 +68,7 @@ function effectRunner(
   hooks: HookEvent[],
   jobs: Job[],
   answers: string[],
-  passive?: { stat: PassiveStat; recipient: string; isPlayer: boolean; defaultTarget: Expr | 'all'; total: number },
+  passive?: { stat: PassiveStat; recipient: string; isPlayer: boolean; defaultTarget: Expr | 'all'; total: number; purpose?: string },
 ) {
   let answerIndex = 0;
   const numeric = (v: Value) => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error('需要有限数值'); return bounded(v, -1_000_000); };
@@ -115,8 +115,8 @@ function effectRunner(
         const id = textId(ev(expr.target));
         const name = unitName(s, id);
         if (hooks.length + jobs.length >= 1024) throw new Error('效果事件队列超过 1024');
-        const { raw } = roll(s, id, 'none', hooks, 1, ctx.self, 'script');
-        log(s, `${name} 掷出 ${raw}`, 'roll', { player: id, die: raw, presentation: { type: 'roll', actor: id, purpose: '效果', raw, total: raw, dice: 1 } });
+        const { raw, dice: rolledDice } = roll(s, id, 'none', hooks, 1, ctx.self, 'script');
+        log(s, `${name} 掷出 ${raw}`, 'roll', { player: id, die: raw, presentation: { type: 'roll', actor: id, purpose: '效果', raw, total: raw, dice: rolledDice } });
         return raw;
       }
       case 'not': return !ev(expr.value);
@@ -195,7 +195,7 @@ function effectRunner(
               }
               const statement: Record<string, unknown> = { ...config, op, id };
               for (const [key, value] of Object.entries(inputs)) {
-                if (key === 'definition') statement[op === 'giveCard' ? 'cardId' : 'reserveId'] = objectId(value);
+                if (key === 'definition') statement[op === 'giveCard' || op === 'addToDeck' ? 'cardId' : 'reserveId'] = objectId(value);
                 else if (op === 'log' && key === 'text') statement.text = String(value);
                 else statement[key] = { op: 'literal', value: isReference(value) ? value.id : value };
               }
@@ -207,10 +207,18 @@ function effectRunner(
         }
         case 'passiveModifier':
           if (!passive) throw new Error('常驻修正只能用于常驻效果');
-          if (node.stat === passive.stat) {
+          if (node.stat === passive.stat && (!Array.isArray(node.purposes) || node.purposes.length === 0
+            // FB-021：限定了场合的修正只在匹配的投掷中结算；未限定的场合通用。
+            || (passive.purpose !== undefined && node.purposes.includes(passive.purpose)))) {
             const target = node.target ?? passive.defaultTarget;
             if (target === 'all' ? passive.isPlayer : textId(ev(target)) === passive.recipient) {
-              passive.total += numeric(ev(node.amount));
+              if (passive.stat === 'diceFaces') {
+                const mask = (node.faces ?? []).reduce((bits, face) => { const value = Number(face); return value >= 1 && value <= 6 ? bits | (1 << (value - 1)) : bits; }, 0);
+                if (mask) passive.total = mask;
+              } else if (passive.stat === 'diceMultiply') {
+                const factor = numeric(ev(node.amount));
+                if (factor >= 1) passive.total = Math.min(12, Math.floor(passive.total * factor));
+              } else passive.total += numeric(ev(node.amount));
             }
           }
           break;
@@ -310,6 +318,70 @@ function effectRunner(
           logDiscard(s, p.id, discarded, presentationOrigin(s, currentSource));
           break;
         }
+        // FB-018：卡组（公共牌堆）查询与整理。列表元素是「查看卡组顶 / 筛选」拿到的卡片实例引用。
+        case 'deckToHand': {
+          const p = player(s, textId(ev(node.target)));
+          const handValue = ev(node.cards);
+          if (!Array.isArray(handValue)) throw new Error('「将卡组卡片加入手牌」需要卡片列表');
+          const refs = handValue;
+          if (!refs.length) break;
+          if (p.hand.length + refs.length > 256) throw new Error('手牌数量超过限制');
+          const picked = refs.map((item): CardInstance => { const found = findCard(s, objectId(item)); if (found?.location !== 'deck') throw new Error('指定卡片不在卡组中'); return found.card; });
+          const pickedUids = new Set(picked.map(card => card.uid));
+          s.deck = s.deck.filter(card => !pickedUids.has(card.uid));
+          const origin = presentationOrigin(s, currentSource);
+          for (const card of picked) {
+            if (card.blank) card.definitionId = s.catalog.characters[p.characterId].hyperId!;
+            p.hand.push(card);
+            hooks.push({ hook: 'onTake', context: context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self, eventMethod: 'deck' }) });
+          }
+          log(s, `${p.name} 从卡组获得了 ${picked.length} 张卡片`, 'card', { player: p.id, presentation: { type: 'draw', actor: p.id, count: picked.length, ...(origin && { source: origin }) } });
+          break;
+        }
+        case 'deckToDiscard': {
+          const p = player(s, textId(ev(node.target)));
+          const discardValue = ev(node.cards);
+          if (!Array.isArray(discardValue)) throw new Error('「将卡组卡片弃置」需要卡片列表');
+          let discarded = 0;
+          for (const item of discardValue) {
+            const index = s.deck.findIndex(card => card.uid === objectId(item));
+            if (index < 0) throw new Error('指定卡片不在卡组中');
+            const [card] = s.deck.splice(index, 1);
+            s.discard.push(card.blank ? { uid: card.uid, definitionId: '__hyper', blank: true } : card);
+            discarded++;
+            hooks.push({ hook: 'onDiscard', context: context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self }) });
+          }
+          logDiscard(s, p.id, discarded, presentationOrigin(s, currentSource));
+          break;
+        }
+        case 'addToDeck': {
+          const incoming: CardInstance[] = [];
+          const cardsValue = node.cards === undefined ? null : ev(node.cards);
+          if (cardsValue !== null) {
+            if (!Array.isArray(cardsValue)) throw new Error('「加入卡组」的卡片需要列表');
+            for (const item of cardsValue) {
+              const found = findCard(s, objectId(item));
+              if (!found) throw new Error('卡片实例已失效');
+              if (found.owner) found.owner.hand = found.owner.hand.filter(card => card.uid !== found.card.uid);
+              else if (found.location === 'deck') s.deck = s.deck.filter(card => card.uid !== found.card.uid);
+              else if (found.location === 'discard') s.discard = s.discard.filter(card => card.uid !== found.card.uid);
+              else { s.traps = s.traps.filter(trap => trap.card.uid !== found.card.uid); s.banners = s.banners.filter(trap => trap.card.uid !== found.card.uid); }
+              incoming.push(found.card);
+            }
+          }
+          if (node.cardId) {
+            if (!s.catalog.cards[node.cardId]) throw new Error(`卡片 ${node.cardId} 不存在`);
+            if (!s.disabled.includes(node.cardId)) incoming.push({ uid: uid(s, 'c'), definitionId: node.cardId, generated: true });
+          }
+          if (!incoming.length) throw new Error('「加入卡组」需要提供卡片实例或有效的卡片定义');
+          s.deck = (node.position ?? 'top') === 'top' ? [...incoming, ...s.deck] : [...s.deck, ...incoming];
+          break;
+        }
+        case 'shuffleDeck': {
+          s.deck = shuffle(s, s.deck);
+          log(s, '卡组被重新洗切', 'info');
+          break;
+        }
         case 'move': {
           const p = player(s, textId(ev(node.target))); const panel = textId(ev(node.panel));
           if (!s.catalog.maps[s.mapId].panels.some(t => t.id === panel)) throw new Error(`格子 ${panel} 不存在`);
@@ -346,8 +418,8 @@ function effectRunner(
   return { run, reserveFor };
 }
 
-export function evaluatePassiveModifier(s: GameState, sourceId: string, program: PassiveEffect, ctx: EffectContext, stat: PassiveStat, recipient: string, isPlayer: boolean) {
-  const passive = { stat, recipient, isPlayer, defaultTarget: passiveRecipient(program.target), total: 0 };
+export function evaluatePassiveModifier(s: GameState, sourceId: string, program: PassiveEffect, ctx: EffectContext, stat: PassiveStat, recipient: string, isPlayer: boolean, purpose?: string) {
+  const passive = { stat, recipient, isPlayer, purpose, defaultTarget: passiveRecipient(program.target), total: stat === 'diceMultiply' ? 1 : 0 };
   let operations = 0;
   const tick = () => {
     if (++operations > EFFECT_LIMIT) throw new Error(`常驻效果执行超过 ${EFFECT_LIMIT} 步`);

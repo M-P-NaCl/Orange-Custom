@@ -30,7 +30,7 @@ const a = ref('player', 'a'), b = ref('player', 'b'), c = ref('player', 'c'), re
 
 describe('convenience nodes', () => {
   it('registers all 41 nodes with folders and actionable documentation', () => {
-    expect(convenienceNodes).toHaveLength(41);
+    expect(convenienceNodes).toHaveLength(42);
     for (const n of convenienceNodes) { expect(n.help?.example).toBeTruthy(); expect(n.help?.notes.length).toBeGreaterThan(0); }
     for (const n of nodeDefinitions) { expect(n.category).toContain('/'); expect(n.description.length).toBeGreaterThan(n.label.length); }
   });
@@ -58,8 +58,14 @@ describe('convenience nodes', () => {
     expect(run('health', { target: a }).outputs).toMatchObject({ hp: 2, missing: state.catalog.characters['seed-wanderer'].hp - 2, full: false });
     expect(run('compareUnits', { left: a, right: b }).outputs).toEqual({ difference: -4, greater: false, equal: false, less: true });
   });
-  it('filters lists by tag membership with contains and notContains (FB-019)', () => {
+  it('reads the deck top without touching the draw pile (FB-018)', () => {
     const { run, state } = setup();
+    const top = state.deck.slice(0, 2).map(c => ref('card', c.uid));
+    expect(run('deckTop', { count: 2 }).outputs.value).toEqual(top);
+    expect(run('deckTop', { count: 999 }).outputs.value).toHaveLength(Math.min(64, state.deck.length));
+    expect(state.deck.length).toBeGreaterThan(0);
+  });
+  it('filters lists by tag membership with contains and notContains (FB-019)', () => {    const { run, state } = setup();
     state.catalog.cards['seed-pocket']!.tags = ['近战', '星纹'];
     const other = Object.keys(state.catalog.cards).find(id => id !== 'seed-pocket')!;
     const list = [ref('cardDefinition', 'seed-pocket'), ref('cardDefinition', other)];

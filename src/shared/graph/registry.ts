@@ -38,7 +38,7 @@ export const objectProperties: Record<ObjectKind, ObjectProperty[]> = {
   map: props([...identity, ['panels', '全部格子', t.list(t.object('panel'))], ['wilds', '野怪定义', t.list(t.object('character'))], ['boss', 'Boss 定义', t.object('character')]]),
   reserve: props([['id', '实例 ID', t.text], ['owner', '拥有者', unit], ['definition', '储备定义', t.object('reserveDefinition')], ['layers', '层数', t.finite], ['remaining', '剩余时间', t.number], ['permanent', '永久', t.boolean]]),
   reserveDefinition: props([...identity, ['unit', '计时单位', { kind: 'enum', values: ['turn', 'chapter', 'battle'] }], ['stacking', '叠加方式', { kind: 'enum', values: ['cross', 'stack'] }]]),
-  game: props([['chapter', '当前轮次', t.finite], ['currentPlayer', '当前玩家', player], ['players', '玩家列表', t.list(player)], ['npcs', '野怪与 Boss', t.list(t.object('npc'))], ['map', '当前地图', t.object('map')], ['battle', '当前战斗', t.optional(t.object('battle'))], ['fieldEvents', '场地事件', t.list(t.text)], ['movement', '剩余移动点', t.finite], ['bossActive', 'Boss 已出现', t.boolean]]),
+  game: props([['chapter', '当前轮次', t.finite], ['currentPlayer', '当前玩家', player], ['players', '玩家列表', t.list(player)], ['npcs', '野怪与 Boss', t.list(t.object('npc'))], ['map', '当前地图', t.object('map')], ['battle', '当前战斗', t.optional(t.object('battle'))], ['fieldEvents', '场地事件', t.list(t.text)], ['movement', '剩余移动点', t.finite], ['deckCount', '剩余卡组张数', t.finite], ['discardCount', '弃牌堆张数', t.finite], ['bossActive', 'Boss 已出现', t.boolean]]),
   event: props(Object.entries(EVENT_FIELD_LABELS).map(([key, label]): [string, string, TypeDescriptor] => [key, label, ['eventHp', 'eventLevel', 'eventRollTotal', 'eventDiceCount'].includes(key) ? t.number : key === 'eventMethod' ? t.text : t.optional(t.object(key === 'eventCard' ? 'cardDefinition' : key === 'eventCardUid' ? 'card' : key === 'eventFromPanel' ? 'panel' : 'unit'))]).concat([['amount', '事件数值', t.number], ['panel', '触发格子', t.optional(t.object('panel'))]])),
   battle: props([['attacker', '攻击方', unit], ['defender', '防御方', unit], ['currentAttacker', '当前攻击者', t.optional(unit)], ['strike', '当前攻击序号', t.finite], ['attackRoll', '攻击掷骰', t.optional(t.number)], ['revealed', '防御选择已公开', t.boolean]]),
 };
@@ -87,6 +87,11 @@ const actions: [string, string, GraphPort[], Record<string, unknown>?][] = [
   ['giveCard', '生成卡片', [port('target', '目标玩家', player), port('definition', '卡片定义', t.object('cardDefinition'))]],
   ['transferCard', '转交指定手牌', [port('card', '手牌实例', t.object('card')), port('target', '接收玩家', player)]],
   ['discardCard', '弃置指定手牌', [port('card', '手牌实例', t.object('card'))]],
+  // FB-018：公共牌堆（卡组）的查询与整理。
+  ['deckToHand', '将卡组卡片加入手牌', [port('target', '目标玩家', player), port('cards', '卡组卡片列表', t.list(t.object('card')))]],
+  ['deckToDiscard', '将卡组卡片弃置', [port('target', '目标玩家', player), port('cards', '卡组卡片列表', t.list(t.object('card')))]],
+  ['addToDeck', '加入卡组', [port('cards', '卡片列表', t.optional(t.list(t.object('card'))), null), port('definition', '卡片定义', t.optional(t.object('cardDefinition')), null)], { position: 'top' }],
+  ['shuffleDeck', '洗切卡组', []],
   ['move', '移动玩家', [port('target', '玩家', player), port('panel', '目的格子', t.object('panel'))]],
   ['battle', '发起战斗', [target]], ['knockOut', '直接倒地', [target]], ['revive', '复活', [port('target', '玩家', player), port('hp', '生命', t.number, 1)]],
   ['panel', '修改格子', [port('panel', '格子', t.object('panel'))], { panelType: 'neutral' }],

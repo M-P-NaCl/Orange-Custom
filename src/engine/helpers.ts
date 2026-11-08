@@ -40,19 +40,23 @@ export function uid(s: GameState, prefix = 'i') { return `${prefix}${s.nextId++}
 export function player(s: GameState, id: string): Player { const p = s.players.find(p => p.id === id); if (!p) throw new Error(`找不到玩家 ${id}`); return p; }
 export function unit(s: GameState, id: string): Player | Npc { const p = s.players.find(p => p.id === id) ?? s.npcs.find(p => p.id === id); if (!p) throw new Error(`找不到单位 ${id}`); return p; }
 export function unitName(s: GameState, id: string) { const p = unit(s, id); return 'name' in p ? p.name : s.catalog.characters[p.characterId].name; }
-function passiveModifier(s: GameState, recipient: Player | Npc, key: PassiveStat) {
-  let total = 0;
+function passiveModifier(s: GameState, recipient: Player | Npc, key: PassiveStat, purpose?: string) {
+  // FB-021：骰子类常驻修正语义不同——数量累加、倍率相乘、点数限定「以最后结算到的一个为准」。
+  const merge = (total: number, value: number, layers: number) => key === 'diceFaces'
+    ? (value > 0 ? value : total)
+    : key === 'diceMultiply' ? (value >= 1 ? total * Math.min(12, Math.floor(value)) : total) : total + layers * value;
+  let total = key === 'diceMultiply' ? 1 : 0;
   function add(source: Definition | undefined, owner: string, layers = 1, reserveInstanceId?: string) {
     if (!source || (!source.passiveEffect && !source.passive?.[key]) || s.disabled.includes(source.id)) return;
     if (source.passiveEffect) {
-      total += layers * evaluatePassiveModifier(s, source.id, source.passiveEffect,
-        { ...context(s, owner), reserveInstanceId }, key, recipient.id, 'seat' in recipient);
+      total = merge(total, evaluatePassiveModifier(s, source.id, source.passiveEffect,
+        { ...context(s, owner), reserveInstanceId }, key, recipient.id, 'seat' in recipient, purpose), layers);
       return;
     }
     const target = source.passiveTarget;
     const applies = !target || target.kind === 'self' ? owner === recipient.id
       : 'seat' in recipient && (target.kind === 'all' || target.seat === recipient.seat + 1);
-    if (applies) total += (source.passive?.[key] ?? 0) * layers;
+    if (applies) total = merge(total, source.passive?.[key] ?? 0, layers);
   }
 
   for (const owner of s.players) {
@@ -155,15 +159,22 @@ export function drawCards(s: GameState, id: string, count: number, mode: 'draw' 
   report();
 }
 export function roll(s: GameState, id: string, kind: 'atk' | 'def' | 'evd' | 'move' | 'none', hooks: HookEvent[], dice = 1, target = id, method: string = kind) {
-  const raw = Array.from({ length: dice }, () => integer(s, 1, 6)).reduce((a, b) => a + b, 0);
+  // FB-021：按投掷场合结算常驻骰子修正；点数限定生效后只能投出勾选的点数。
+  const purpose = kind === 'move' ? '移动' : kind === 'atk' ? '攻击' : kind === 'def' ? '防御' : kind === 'evd' ? '闪避' : method === 'recover' ? '复活' : method === 'script' ? '卡片效果' : '格子';
+  const roller = unit(s, id);
+  const faces = Math.max(1, Math.min(12, Math.round((dice + passiveModifier(s, roller, 'diceCount', purpose)) * Math.max(1, passiveModifier(s, roller, 'diceMultiply', purpose)))));
+  const mask = passiveModifier(s, roller, 'diceFaces', purpose);
+  const pool = mask >= 1 && mask <= 63 ? [1, 2, 3, 4, 5, 6].filter(face => (mask & (1 << (face - 1))) !== 0) : [];
+  const throwFace = () => pool.length ? pool[integer(s, 0, pool.length - 1)] : integer(s, 1, 6);
+  const raw = Array.from({ length: faces }, throwFace).reduce((a, b) => a + b, 0);
   const modifier = kind === 'none' ? 0 : kind === 'move' ? Number(stat(s, id, kind)) : asNumber(stat(s, id, kind));
   const value = raw + modifier;
   const result = value === Infinity ? value : bounded(value, 1);
   hooks.push({ hook: 'onEffectRoll', context: context(s, id, target, raw, {
     eventTarget: kind === 'atk' || kind === 'def' || kind === 'evd' ? target : '',
-    eventMethod: method, eventDiceCount: dice, eventRollTotal: storeNumber(result),
+    eventMethod: method, eventDiceCount: faces, eventRollTotal: storeNumber(result),
   }) });
-  return { raw, result, modifier };
+  return { raw, result, modifier, dice: faces };
 }
 export function healHp(s: GameState, id: string, amount: number, origin?: string) {
   const target = unit(s, id);

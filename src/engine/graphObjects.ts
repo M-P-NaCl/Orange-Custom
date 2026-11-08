@@ -99,6 +99,9 @@ export function objectProperty(s: GameState, value: Value, key: string, ctx: Eff
     if (key === 'map') return ref('map', s.mapId);
     if (key === 'battle') return s.battle ? ref('battle', '__battle') : null;
     if (key === 'fieldEvents') return s.activeFieldEvents;
+    // FB-018：卡组查询辅助计数（只读，不泄露牌序）。
+    if (key === 'deckCount') return s.deck.length;
+    if (key === 'discardCount') return s.discard.length;
   }
   if (kind === 'event') {
     if (key === 'amount') return ctx.amount;
