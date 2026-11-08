@@ -393,7 +393,7 @@ export function getPlayerView(s: GameState, viewer: string): PlayerView {
   const { capturePresentation: _capture, rng: _rng, deck, discard, tasks: _tasks, effect: _effect, nextId: _nextId, memory: _memory, chainSteps: _chainSteps, movementOrigin: _movementOrigin, traps, players, npcs, battle, reserves, ...publicState } = structuredClone(s);
   if (publicState.pending && publicState.pending.actor !== viewer) publicState.pending.options = [];
   const confused = s.activeFieldEvents.includes('confusion');
-  if (confused && publicState.pending?.actor === viewer) publicState.pending.options = publicState.pending.options.map(o => players.find(p=>p.id===viewer)?.hand.some(c=>c.uid===o.value) ? { ...o, label: '未知卡片', card: undefined, cardId: undefined } : o);
+  if (confused && publicState.pending?.actor === viewer) publicState.pending.options = publicState.pending.options.map(o => players.find(p=>p.id===viewer)?.hand.some(c=>c.uid===o.value) ? { ...o, label: '未知卡片', card: undefined, cardId: undefined, cardZone: undefined } : o);
   return {
     ...publicState, events: publicState.events.map(event => event.snapshot ? { ...event, snapshot: projectPresentation(event.snapshot, viewer) } : event), you: viewer, deckCount: deck.length, discardCount: discard.length,
     reserves: reserves?.map(({ memory: _private, ...effect }) => effect),

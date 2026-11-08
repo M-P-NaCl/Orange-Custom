@@ -1,4 +1,4 @@
-import { COMMAND_VALUE_LIMIT, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type Definition, type EffectContext, type EffectNumber, type EventField, type Expr, type GameState, type Hook, type PassiveEffect, type PassiveStat, type Statement, type Value } from '../shared/types';
+import { COMMAND_VALUE_LIMIT, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type CardZone, type Definition, type EffectContext, type EffectNumber, type EventField, type Expr, type GameState, type Hook, type PassiveEffect, type PassiveStat, type Statement, type Value } from '../shared/types';
 import { integer, shuffle } from '../shared/random';
 import { consumeReserves, endReserves, findReserve, grantReserve } from './reserves';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
@@ -498,17 +498,25 @@ function effectRunner(
           // FB-025：全部选项都能解析成卡片时标注为卡片选择——界面改用卡片专用弹窗（显示卡面、长按查明细）。
           // 卡片可以在任何区域（手牌 / 牌堆顶 / 弃牌堆 / 陷阱 / 横幅），也可以是卡片定义本身，
           // 所以不能要求「必须从选择者手牌里挑」（真人复验第三轮打回的原因）。
-          const cardDefinitionOf = (value: Exclude<Value, Value[]>): string | undefined => {
+          // 来源区域一起记下（FB-027）：卡片专用弹窗要在每个卡面下显示「来源 · 卡组」这类标签。
+          const cardPickOf = (value: Exclude<Value, Value[]>): { definitionId: string; zone: CardZone } | undefined => {
             const id = typeof value === 'string' ? value : isReference(value) ? value.id : '';
             if (!id) return undefined;
             const found = find(s, id);
-            if (found) return found.card.definitionId;
-            return isReference(value) && value.$ref === 'cardDefinition' && s.catalog.cards[id] ? id : undefined;
+            if (found) {
+              const zone: CardZone = found.owner ? (found.owner.id === ctx.self ? 'ownHand' : 'otherHand')
+                : found.location === 'deck' ? 'deck'
+                : found.location === 'discard' ? 'discard'
+                : found.location === 'trap' ? 'trap'
+                : found.location === 'banner' ? 'banner' : 'playing';
+              return { definitionId: found.card.definitionId, zone };
+            }
+            return isReference(value) && value.$ref === 'cardDefinition' && s.catalog.cards[id] ? { definitionId: id, zone: 'definition' } : undefined;
           };
-          const picked = choices.map(choice => cardDefinitionOf(choice.value));
-          const allCards = choices.length > 0 && picked.every(id => id !== undefined);
+          const picked = choices.map(choice => cardPickOf(choice.value));
+          const allCards = choices.length > 0 && picked.every(card => card !== undefined);
           if (answer === undefined) throw new NeedChoice(ctx.self, choices.map((choice, index) => allCards
-            ? { ...choice.option, label: s.catalog.cards[picked[index]!]?.name ?? choice.option.label, card: true, cardId: picked[index] }
+            ? { ...choice.option, label: s.catalog.cards[picked[index]!.definitionId]?.name ?? choice.option.label, card: true, cardId: picked[index]!.definitionId, cardZone: picked[index]!.zone }
             : choice.option), node.label);
           const chosen = choices.find(choice => choice.option.value === answer)
             ?? (answer.length > COMMAND_VALUE_LIMIT ? choices.find(choice => displayValue(choice.value) === answer) : undefined);

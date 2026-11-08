@@ -7,6 +7,11 @@ export const EVENT_FIELD_LABELS: Record<EventField, string> = {
   eventLevel: '完成 Norma 后的等级', eventRollTotal: '修正后骰点', eventDiceCount: '骰子数量',
 };
 export const CARD_LABELS: Record<CardType, string> = { boost: '增益', battle: '战斗', trap: '陷阱', event: '事件', gift: '礼物', banner: '旗帜' };
+/** FB-027：卡片选择弹窗里每个卡面下方的来源标签（引擎只下发区域代码，文案集中在这里）。 */
+export const CARD_ZONE_LABELS: Record<import('./types').CardZone, string> = {
+  ownHand: '手牌', otherHand: '其它玩家手牌', deck: '卡组', discard: '弃牌堆',
+  trap: '陷阱', banner: '旗帜', playing: '正在使用', definition: '卡片定义',
+};
 export function cardTypeLabel({ cardType, hyper }: Pick<CardDefinition, 'cardType' | 'hyper'>) {
   return hyper ? `Hyper · ${CARD_LABELS[cardType]}` : CARD_LABELS[cardType];
 }

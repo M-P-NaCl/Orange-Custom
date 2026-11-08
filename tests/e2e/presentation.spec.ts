@@ -608,12 +608,14 @@ test('hand modes retain inspection and confirmation, reopen on a new choice and 
   // FB-025（真人复验第三轮）：「玩家选择」的选项全是卡片时改用卡片专用弹窗——待选卡片不在手牌栏里
   // 也有卡面可点（这里第二张是牌堆顶那张卡的定义），长按卡面照常看明细，按「确认选择」提交。
   view.pending = { id: 'ui-effect-cards', actor: 'u0', kind: 'effect', label: '挑一张牌', options: [
-    { value: 'ui-card', label: '在手卡片', card: true, cardId: 'seed-pocket' },
-    { value: 'ui-deck', label: '牌堆顶卡片', card: true, cardId: 'seed-rest' },
+    { value: 'ui-card', label: '在手卡片', card: true, cardId: 'seed-pocket', cardZone: 'ownHand' },
+    { value: 'ui-deck', label: '牌堆顶卡片', card: true, cardId: 'seed-rest', cardZone: 'deck' },
   ] }; update();
   const picker = page.locator('.card-choice');
   await expect(picker).toBeVisible();
   await expect(picker.locator('.hand-card')).toHaveCount(2);
+  // FB-027：每个卡面下面写着它来自哪个区域（引擎下发区域代码，文案集中在 CARD_ZONE_LABELS）。
+  await expect(picker.locator('.card-choice-source')).toHaveText(['来源 · 手牌', '来源 · 卡组']);
   const confirmPick = picker.getByRole('button', { name: '确认选择' });
   await expect(confirmPick).toBeDisabled();
   await picker.locator('.hand-card').nth(1).click({ button: 'right' });

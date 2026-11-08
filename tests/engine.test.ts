@@ -411,6 +411,8 @@ describe('normal rules and deterministic games', () => {
     // 标签换成卡片名而不是实例 ID，并带上卡片定义 ID 供弹窗渲染卡面。
     expect(options.map(option => option.label)).toEqual(names);
     expect(options.map(option => option.cardId)).toEqual(s.players[0].hand.map(c => c.definitionId));
+    // FB-027：弹窗里还要显示来源——自己的手牌标 ownHand。
+    expect(options.map(option => option.cardZone)).toEqual(s.players[0].hand.map(() => 'ownHand'));
     // 选项不是卡片（玩家 ID）时整组不标注，仍走通用按钮。
     const s2 = game(1);
     const act2 = card(s2, [{ op: 'choose', options: { op: 'context', key: 'players' }, name: 'x', label: '选一个' }]);
@@ -424,6 +426,8 @@ describe('normal rules and deterministic games', () => {
     expect(waiting3.pending!.options.every(option => option.card === true)).toBe(true);
     expect(waiting3.pending!.options.map(option => option.label)).toEqual(names);
     expect(waiting3.pending!.options.map(option => option.value)).toEqual(uids);
+    // FB-027：卡片对象引用的列表同样带来源区域，弹窗才写得出一张卡是从哪来的。
+    expect(waiting3.pending!.options.map(option => option.cardZone)).toEqual(uids.map(() => 'ownHand'));
     // 真人复验第三轮：待选卡片不在手牌里（例如「查看卡组顶」取到的牌堆顶实例）也要走卡片弹窗，
     // 弹窗按 cardId 渲染卡面，不再要求从手牌栏挑。
     const s4 = game(1);
@@ -433,12 +437,28 @@ describe('normal rules and deterministic games', () => {
     expect(waiting4.pending!.options.every(option => option.card === true)).toBe(true);
     expect(waiting4.pending!.options.map(option => option.cardId)).toEqual(top.map(c => c.definitionId));
     expect(waiting4.pending!.options.map(option => option.label)).toEqual(top.map(c => s4.catalog.cards[c.definitionId]?.name));
-    // 「寻找特定卡片」这类流程给出的是卡片定义引用，同样按卡片弹窗展示。
+    // FB-027：牌堆顶的卡片来源写 `deck`（真人要求弹窗显示「卡组」这类信息）。
+    expect(waiting4.pending!.options.map(option => option.cardZone)).toEqual(top.map(() => 'deck'));
+    // 「寻找特定卡片」这类流程给出的是卡片定义引用，同样按卡片弹窗展示，来源写 `definition`。
     const s5 = game(1);
     const act5 = card(s5, [{ op: 'choose', options: { op: 'literal', value: [ref('cardDefinition', 'seed-rest'), ref('cardDefinition', 'seed-pocket')] }, name: '卡', label: '挑一种卡' }]);
     const waiting5 = executeEffect(s5, act5).state;
     expect(waiting5.pending!.options.every(option => option.card === true)).toBe(true);
     expect(waiting5.pending!.options.map(option => option.cardId)).toEqual(['seed-rest', 'seed-pocket']);
+    expect(waiting5.pending!.options.map(option => option.cardZone)).toEqual(['definition', 'definition']);
+    // FB-027：别人手里的卡片区分开来源，免得玩家以为是自己手牌里的卡。
+    const s7 = game(2);
+    const others = s7.players[1].hand.slice(0, 2).map(c => ref('card', c.uid));
+    expect(others.length).toBeGreaterThan(0);
+    const act7 = card(s7, [{ op: 'choose', options: { op: 'literal', value: others }, name: '卡', label: '挑一张他的牌' }]);
+    expect(executeEffect(s7, act7).state.pending!.options.map(option => option.cardZone)).toEqual(others.map(() => 'otherHand'));
+    // 弃牌堆里的卡片来源写 `discard`。
+    const s8 = game(1);
+    const graveyard = s8.discard.slice(0, 1).map(c => ref('card', c.uid));
+    if (graveyard.length) {
+      const act8 = card(s8, [{ op: 'choose', options: { op: 'literal', value: graveyard }, name: '卡', label: '挑一张弃掉的牌' }]);
+      expect(executeEffect(s8, act8).state.pending!.options.map(option => option.cardZone)).toEqual(['discard']);
+    }
     // 卡片与非卡片混在一起时整组不标注（弹窗放不下玩家项）。
     const s6 = game(1);
     const mixed = [ref('card', s6.players[0].hand[0].uid), ...s6.players.map(p => p.id)];

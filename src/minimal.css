@@ -76,14 +76,20 @@
 .card-choice header { display: flex; gap: 16px; align-items: center; justify-content: space-between; }
 .card-choice h2 { margin: 0; font-size: 18px; }
 .card-choice-hint { margin: 10px 0 12px; font-size: 12px; color: #626a75; }
-.card-choice-cards { display: flex; flex-wrap: wrap; gap: 10px; padding-bottom: 4px; }
-.card-choice-cards .hand-card { flex: 0 1 268px; width: 268px; min-width: 0; animation: none; }
+.card-choice-cards { display: flex; flex-wrap: wrap; gap: 12px; padding-bottom: 4px; }
+.card-choice-item { display: flex; flex-direction: column; gap: 6px; flex: 0 1 268px; min-width: 0; }
+.card-choice-item .hand-card { flex: 1 1 auto; width: 100%; min-width: 0; animation: none; }
+.card-choice-item .button { width: 100%; justify-content: center; }
 .card-choice-cards .hand-card p { display: block; max-height: 96px; overflow-y: auto; }
+/* FB-027：卡面下面的来源标签（引擎下发区域代码，文案在 shared/labels.ts 的 CARD_ZONE_LABELS）。 */
+.card-choice-source { font-size: 10px; letter-spacing: .4px; color: #626a75; padding-left: 2px; }
+.card-choice-source::before { content: '▸ '; color: #a9a29a; }
 .card-choice-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
 @media (max-width: 680px) {
   .card-choice { padding: 14px; }
   .card-choice-cards { flex-wrap: nowrap; overflow-x: auto; }
-  .card-choice-cards .hand-card { flex: 0 0 236px; width: 236px; }
+  .card-choice-item { flex: 0 0 236px; }
+  .card-choice-item .hand-card { width: 236px; }
 }
 .content-details header, .sandbox-header { display: flex; gap: 16px; align-items: center; justify-content: space-between; }
 .content-details h2, .sandbox-header h1 { margin: 0; }

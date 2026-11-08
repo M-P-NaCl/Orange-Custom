@@ -157,19 +157,23 @@ test('a card-scope record still resolves while the card is being played in the s
   await expect(log).not.toContainText('卡片实例已失效');
   await expect(log).not.toContainText('已禁用');
 });
-test('the sandbox offers a dedicated card popup when 玩家选择 picks cards (FB-025)', async ({ page, request }) => {
+test('the sandbox card popup shows each card source zone (FB-025, FB-027)', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
-  // 「获取属性 → 手牌」的输出直接接进「玩家选择」：这是真人复验时最顺手的接法，
-  // 选项因此是卡片对象引用（而不是实例 ID 文本），必须走卡片专用弹窗。
+  // 两个「玩家选择」串在一张卡上：先挑自己手牌（获取属性 → 手牌），再挑卡组顶（查看卡组顶）。
+  // 前者选项是卡片对象引用，后者是牌堆顶的实例引用——都不该要求从手牌栏挑，并且要写明来源区域。
   const properties = { id: 'fb25-props', type: 'properties', position: { x: 380, y: 300 }, config: {}, values: {} };
-  const chooser = { id: 'fb25-chooser', type: 'choose', position: { x: 720, y: 80 }, config: { label: '挑一张手牌' }, values: {} };
+  const deckTop = { id: 'fb25-decktop', type: 'kit:deckTop', position: { x: 380, y: 460 }, config: {}, values: { count: 3 } };
+  const handChoice = { id: 'fb25-chooser', type: 'choose', position: { x: 720, y: 80 }, config: { label: '先挑一张手牌' }, values: {} };
+  const deckChoice = { id: 'fb25-chooser2', type: 'choose', position: { x: 1040, y: 80 }, config: { label: '再挑一张卡组的牌' }, values: {} };
   const graph = {
     id: 'fb25-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay',
-    nodes: [{ id: 'fb25-entry', type: 'entry', position: { x: 60, y: 80 }, config: {}, values: {} }, properties, chooser],
+    nodes: [{ id: 'fb25-entry', type: 'entry', position: { x: 60, y: 80 }, config: {}, values: {} }, properties, deckTop, handChoice, deckChoice],
     edges: [
-      { id: 'fb25-e1', source: 'fb25-entry', sourcePort: 'next', target: chooser.id, targetPort: 'in', kind: 'exec' },
+      { id: 'fb25-e1', source: 'fb25-entry', sourcePort: 'next', target: handChoice.id, targetPort: 'in', kind: 'exec' },
       { id: 'fb25-e2', source: 'fb25-entry', sourcePort: 'self', target: properties.id, targetPort: 'object', kind: 'data' },
-      { id: 'fb25-e3', source: properties.id, sourcePort: 'hand', target: chooser.id, targetPort: 'options', kind: 'data' },
+      { id: 'fb25-e3', source: properties.id, sourcePort: 'hand', target: handChoice.id, targetPort: 'options', kind: 'data' },
+      { id: 'fb25-e4', source: handChoice.id, sourcePort: 'next', target: deckChoice.id, targetPort: 'in', kind: 'exec' },
+      { id: 'fb25-e5', source: deckTop.id, sourcePort: 'value', target: deckChoice.id, targetPort: 'options', kind: 'data' },
     ],
     inputs: [], outputs: [],
   };
@@ -186,13 +190,22 @@ test('the sandbox offers a dedicated card popup when 玩家选择 picks cards (F
   await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
   await page.locator('.hand-card', { hasText: card.name }).first().click();
   await page.getByRole('button', { name: '使用卡片', exact: true }).click();
-  // 引擎把这一组选项标注成卡片选择 → 弹出卡片专用弹窗（不是通用按钮，也不要求从手牌栏挑）。
+  // 第一个弹窗：选项是手牌里的卡片，来源写「手牌」。
   const picker = page.locator('.card-choice');
   await expect(picker).toBeVisible();
+  await expect(picker).toHaveAccessibleName('先挑一张手牌');
   await expect(picker.locator('.hand-card')).not.toHaveCount(0);
+  await expect(picker.locator('.card-choice-source').first()).toHaveText('来源 · 手牌');
   await expect(picker.getByRole('button', { name: '确认选择' })).toBeDisabled();
   await picker.locator('.hand-card').first().click();
   await expect(picker.getByRole('button', { name: '确认选择' })).toBeEnabled();
+  await picker.getByRole('button', { name: '确认选择' }).click();
+  // 第二个弹窗：选项来自卡组顶，来源写「卡组」（真人举的例子）。
+  await expect(picker).toBeVisible();
+  await expect(picker).toHaveAccessibleName('再挑一张卡组的牌');
+  await expect(picker.locator('.hand-card')).toHaveCount(3);
+  await expect(picker.locator('.card-choice-source')).toHaveText(['来源 · 卡组', '来源 · 卡组', '来源 · 卡组']);
+  await picker.locator('.hand-card').first().click();
   await picker.getByRole('button', { name: '确认选择' }).click();
   await expect(page.locator('.card-choice')).toHaveCount(0);
   const log = page.getByLabel('对局日志，最新记录在前');
