@@ -77,9 +77,11 @@ function download(bytes: Uint8Array, name: string) {
   const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/zip' })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks, notify, openSettings }: Props) {
-  // FB-040 原作者保护：encryptExport 决定导出时是否挂上「作品密码」的校验值；
-  // pendingImport / lockPassword / lockError 是导入带锁内容包时的解锁面板状态。
-  const [encryptExport, setEncryptExport] = useState(false);
+  // FB-040 原作者保护（返工）：真人反馈「加密导出」这个勾选离批量导出太远、本身位置也突兀，
+  // 改成点下「导出工坊 / 导出所选」之后，在弹窗里当场决定要不要加密。pendingExport 就是这一份
+  // 待导出的包、文件名、被跳过的只读作品数、导出后要不要提示，以及这台浏览器有没有作品密码。
+  // pendingImport / lockPassword / lockError 仍是导入带锁内容包时的解锁面板状态。
+  const [pendingExport, setPendingExport] = useState<{ pack: ContentPack; name: string; skipped: number; done: string; hasPassphrase: boolean }>();
   const [pendingImport, setPendingImport] = useState<ContentPack>();
   const [lockPassword, setLockPassword] = useState('');
   const [lockError, setLockError] = useState('');
@@ -199,15 +201,24 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       notify(error instanceof Error ? error.message : '保存失败');
     } finally { setSaving(false); }
   }
-  // FB-040：导出工坊与导出选中项都走这里，勾选「加密导出」时把设置里的作品密码算成校验值写进包里。
-  async function exportPack(pack: ContentPack, name: string) {
+  // FB-040：两条导出路径都先把包交到确认弹窗，由弹窗决定 encrypt 的真假；这里负责真正下载。
+  async function exportPack(pack: ContentPack, name: string, encrypt: boolean) {
     try {
-      if (!encryptExport) { download(encodePack(pack), name); return true; }
+      if (!encrypt) { download(encodePack(pack), name); return true; }
       const passphrase = storedPassphrase();
       if (!passphrase) { notify('加密导出需要先在「设置」里填写作品密码，已为你打开设置页。'); openSettings(); return false; }
       download(encodePack({ ...pack, lock: await createPackLock(passphrase) }), name.replace(/\.ojpack$/, '-加密.ojpack'));
       return true;
     } catch (error) { notify(error instanceof Error ? error.message : '导出失败'); return false; }
+  }
+  function offerExport(pack: ContentPack, name: string, skipped: number, done = '') {
+    setPendingExport({ pack, name, skipped, done, hasPassphrase: !!storedPassphrase() });
+  }
+  async function finishExport(encrypt: boolean) {
+    const pending = pendingExport;
+    if (!pending) return;
+    setPendingExport(undefined);
+    if (await exportPack(pending.pack, pending.name, encrypt) && pending.done) notify(pending.done);
   }
   async function applyImport(pack: ContentPack, message: string) { await savePack(pack); notify(message); }
   async function importFile(file?: File) {
@@ -408,7 +419,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       setManaging(!managing);
       setSelection(new Set());
     }}>{managing ? '退出管理' : '管理作品'}</button>
-    <button className="button secondary" onClick={() => importRef.current?.click()}><Upload size={16} />导入内容包</button><label className="export-lock-toggle" title="用「设置」里的作品密码给导出的包加一道口令"><input type="checkbox" aria-label="加密导出" checked={encryptExport} onChange={event => setEncryptExport(event.target.checked)} />加密导出</label><button className="button secondary" onClick={() => void exportPack(library, '我的工坊.ojpack')}><Download size={16} />导出工坊</button></div></div><input ref={importRef} type="file" accept=".ojpack,.zip,.json" hidden onChange={e => void importFile(e.target.files?.[0])} />{library.migrationIssues?.map(issue => <p role="alert" key={issue.id}>作品 {issue.id} 转换失败，原数据已保留：{issue.message}</p>)}<div className="workshop-create-strip"><button className="button secondary" onClick={() => create('card')}><Plus size={16} />新卡片</button><button className="button secondary" onClick={() => create('character')}><Plus size={16} />新角色</button><button className="button secondary" onClick={() => create('map')}><Plus size={16} />新地图</button><button className="button secondary" onClick={() => create('reserve')}><Plus size={16} />新储备效果</button></div>{savedDrafts.length > 0 && <section className="panel draft-list"><h2>未完成草稿</h2>{savedDrafts.map(saved => <div key={saved.id}><button className="button secondary" onClick={() => edit(saved)}>继续草稿 · {saved.name}</button><button className="text-button" onClick={() => { void writeGraphDraft(undefined, saved.id).then(() => setSavedDrafts(previous => previous.filter(d => d.id !== saved.id))); }}>移除草稿</button></div>)}</section>}<div className="workshop-filter"><div className="tabs">{(['all','card','character','map','reserve'] as const).map(k => <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>{({ all: '全部作品', ...kindLabels })[k]} <span>{library.definitions.filter(d => k === 'all' || d.kind === k).length}</span></button>)}</div><label className="search-box"><Search size={16} /><input placeholder="搜索作品" value={query} onChange={e => setQuery(e.target.value)} /></label></div>
+    <button className="button secondary" onClick={() => importRef.current?.click()}><Upload size={16} />导入内容包</button><button className="button secondary" onClick={() => offerExport(library, '我的工坊.ojpack', 0)}><Download size={16} />导出工坊</button></div></div><input ref={importRef} type="file" accept=".ojpack,.zip,.json" hidden onChange={e => void importFile(e.target.files?.[0])} />{library.migrationIssues?.map(issue => <p role="alert" key={issue.id}>作品 {issue.id} 转换失败，原数据已保留：{issue.message}</p>)}<div className="workshop-create-strip"><button className="button secondary" onClick={() => create('card')}><Plus size={16} />新卡片</button><button className="button secondary" onClick={() => create('character')}><Plus size={16} />新角色</button><button className="button secondary" onClick={() => create('map')}><Plus size={16} />新地图</button><button className="button secondary" onClick={() => create('reserve')}><Plus size={16} />新储备效果</button></div>{savedDrafts.length > 0 && <section className="panel draft-list"><h2>未完成草稿</h2>{savedDrafts.map(saved => <div key={saved.id}><button className="button secondary" onClick={() => edit(saved)}>继续草稿 · {saved.name}</button><button className="text-button" onClick={() => { void writeGraphDraft(undefined, saved.id).then(() => setSavedDrafts(previous => previous.filter(d => d.id !== saved.id))); }}>移除草稿</button></div>)}</section>}<div className="workshop-filter"><div className="tabs">{(['all','card','character','map','reserve'] as const).map(k => <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>{({ all: '全部作品', ...kindLabels })[k]} <span>{library.definitions.filter(d => k === 'all' || d.kind === k).length}</span></button>)}</div><label className="search-box"><Search size={16} /><input placeholder="搜索作品" value={query} onChange={e => setQuery(e.target.value)} /></label></div>
     {managing && <section className="inline-actions work-management" aria-label="批量管理">
       <button className="button secondary" disabled={managingBusy || !filtered.length} onClick={() => toggleSelection(filtered.map(item => item.id), !allVisibleSelected)}>{allVisibleSelected ? '取消选择当前结果' : '选择当前结果'}</button>
       <span aria-live="polite">已选 {selectedWorks.length} 项</span>
@@ -418,7 +429,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
         // FB-040：只读作品不能被单独导出，先排除掉再打包。
         const { kept, skipped } = withoutReadOnly(selectedWorks);
         if (!kept.length) { notify(skipped ? `选中的 ${skipped} 项都是只读作品，不能导出` : '没有选中作品'); return; }
-        void exportPack({ format: 'orange-forge', version: CONTENT_VERSION, name: `作品导出（${kept.length} 项）`, definitions: kept }, `作品导出（${kept.length} 项）.ojpack`).then(done => { if (done) notify(`已导出所选 ${kept.length} 项作品${skipped ? `（跳过 ${skipped} 项只读作品）` : ''}，可在任意端用「导入内容包」读取`); });
+        offerExport({ format: 'orange-forge', version: CONTENT_VERSION, name: `作品导出（${kept.length} 项）`, definitions: kept }, `作品导出（${kept.length} 项）.ojpack`, skipped, `已导出所选 ${kept.length} 项作品${skipped ? `（跳过 ${skipped} 项只读作品）` : ''}，可在任意端用「导入内容包」读取`);
       }}><Download size={16} />导出所选</button>
       <button className="button secondary" disabled={managingBusy || !selectedWorks.length} onClick={() => void manageWorks('copy')}><Copy size={16} />复制所选</button>
       <button className="button secondary danger" disabled={managingBusy || !selectedWorks.length} onClick={() => void manageWorks('delete')}><Trash2 size={16} />删除所选</button>
@@ -432,6 +443,16 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     <label>内容包密码<input type="password" aria-label="内容包密码" value={lockPassword} placeholder="输入原作者告知的密码" onChange={event => { setLockPassword(event.target.value); setLockError(''); }} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) void confirmImportLock(false); }} /></label>
     {!!lockError && <p role="alert">{lockError}</p>}
     <div className="inline-actions"><button className="button primary" onClick={() => void confirmImportLock(false)}>解锁并导入</button><button className="button secondary" onClick={() => void confirmImportLock(true)}>只读导入</button><button className="button secondary" onClick={() => { setPendingImport(undefined); setLockPassword(''); setLockError(''); }}>取消</button></div>
+  </div></div>}{pendingExport && <div className="import-lock-scrim"><div className="import-lock-panel export-choice-panel" role="dialog" aria-modal="true" aria-label="导出方式">
+    <h2>导出「{pendingExport.pack.name}」</h2>
+    <p>{pendingExport.pack.definitions.length} 项作品会被写进一个 .ojpack 文件。{pendingExport.skipped > 0 && `已跳过 ${pendingExport.skipped} 项只读作品（只读作品不能被单独导出）。`}</p>
+    <div className="inline-actions">
+      <button className="button primary" onClick={() => void finishExport(false)}>直接导出</button>
+      <button className="button secondary" disabled={!pendingExport.hasPassphrase} title={pendingExport.hasPassphrase ? undefined : '先在「设置」里填写作品密码'} onClick={() => void finishExport(true)}>加密导出</button>
+    </div>
+    <p className="subtle">加密导出会把「设置」里的作品密码写成一道口令放进包里：对方导入时要输这道密码才能编辑，不知道密码可以只读导入（能用、能删，但不能编辑、复制或导出）。这不是加密，包里的内容仍是明文。</p>
+    {!pendingExport.hasPassphrase && <p role="status" className="export-choice-need">这台浏览器还没设置作品密码，所以现在只能直接导出。<button className="text-button" onClick={() => { setPendingExport(undefined); openSettings(); }}>去设置</button></p>}
+    <div className="inline-actions"><button className="button secondary" onClick={() => setPendingExport(undefined)}>取消</button></div>
   </div></div>}{inspection && <ContentDetails item={inspection} catalog={catalog} close={() => setInspection(undefined)} />}</div>;
 }
 function NumberField({ label, hint, value, min, max, onChange }: { label: string; hint?: string; value: number | null; min: number; max: number; onChange: (n: number) => void }) { return <label title={hint}>{label}<input type="number" min={min} max={max} step={1} value={value ?? ''} disabled={value === null} onChange={e => { const n = Number(e.target.value); if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, Math.trunc(n)))); }} /></label>; }

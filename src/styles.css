@@ -62,8 +62,10 @@
 @media(max-width:900px){.home-showcase-body{grid-template-columns:1fr;gap:18px}.home-showcase-art .card-art,.home-showcase-map,.home-showcase-map .board-svg{height:180px}}
 
 /* FB-040 原作者保护：导出勾选、解锁面板、只读徽标，以及只读作品在编辑页里的禁用手感。 */
-.export-lock-toggle{display:inline-flex;align-items:center;gap:6px;margin-right:2px;font-size:11px;font-weight:550;color:#697563}
-.export-lock-toggle input{width:auto;flex:0 0 auto;margin:0}
+/* FB-040 返工：导出前改为弹窗询问，勾选项撤掉，这里只留弹窗里那句「还没设置密码」的提示行。 */
+.export-choice-need{margin:12px 0 0;font-size:11px;color:#8a6b45}
+.export-choice-panel .inline-actions{display:flex;gap:10px}
+.export-choice-panel .subtle{margin-top:14px}
 .work-lock-badge{margin-left:8px;padding:1px 7px;border-radius:8px;background:#f4ece2;border:1px solid #e4d5c3;color:#8a6b45;font-size:9px;font-weight:650;letter-spacing:.6px;vertical-align:middle}
 .lock-notice{margin:0 0 14px;padding:11px 15px;border-radius:8px;background:#f6efe4;border:1px solid #e6d8c2;color:#7c5f3b;font-size:11px;line-height:1.9}
 .lock-notice .text-button{margin-left:8px;color:#8a6b45;font-size:11px;text-decoration:underline}

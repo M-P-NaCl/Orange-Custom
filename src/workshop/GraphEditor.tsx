@@ -32,9 +32,9 @@ const EffectNode = memo(function EffectNode({ data, selected }: NodeProps<FlowNo
     {issue && <small className="node-config-issue">{issue} · 在右侧检查器中配置</small>}
     <NodeConfigSelects node={node} graph={data.graph} document={data.document} readOnly={data.readonly} change={(key, value) => data.onConfig?.(node.id, key, value)} />
     {node.comment && <small className="node-comment">{node.comment}</small>}
-    <div className="node-ports"><div>{spec.inputs.map(p => { const linked = data.graph.edges.some(e => e.target === node.id && e.targetPort === p.id); return <div className={`node-port ${p.type.kind}`} key={p.id} title={linked ? typeLabel(p.type) + ' · 已连接：拖住外侧那颗橙圈端点可以改接到别的输入端，落在空白处松开则删除这条连线' : typeLabel(p.type)}>
-      {/* FB-039：已连接的输入端点可以按住拖开——落到别的兼容输入端就是改接，
-          落在空白处松手就是删掉这条连线（见下面的 onReconnectEnd），所以这里给出可拖的观感与提示。 */}
+    <div className="node-ports"><div>{spec.inputs.map(p => { const linked = data.graph.edges.some(e => e.target === node.id && e.targetPort === p.id); return <div className={`node-port ${p.type.kind}`} key={p.id} title={linked ? typeLabel(p.type) + ' · 已连接：按住端口这一片拖开就能改接到别的输入端，落在空白处松开则删除这条连线' : typeLabel(p.type)}>
+      {/* FB-039 返工：已连接的输入端口那一片就是拖线操作区（不再画那颗圆圈，见 graph-editor.css）——
+          落到别的兼容输入端就是改接，落在空白处松手就是删掉这条连线（见下面的 onReconnectEnd）。 */}
       <Handle id={p.id} type="target" position={Position.Left} className={`${p.type.kind === 'exec' ? 'exec-handle' : ''}${linked ? ' port-linked' : ''}`} />
       <span>{p.label}{p.type.kind !== 'exec' && <small className="port-type">{typeLabel(p.type)}</small>}</span>{!data.readonly && data.catalog && isContentType(p.type) && !data.graph.edges.some(e => e.target === node.id && e.targetPort === p.id) && <ObjectConstant type={p.type} catalog={data.catalog} label={p.label} value={Object.hasOwn(node.values, p.id) ? node.values[p.id] : p.default ?? null} change={value => data.onValue?.(node.id, p.id, value)} />}{p.type.kind !== 'exec' && !data.graph.edges.some(e => e.target === node.id && e.targetPort === p.id) && !data.readonly && node.type !== 'properties' && ['finite', 'number', 'text', 'boolean', 'any', 'enum'].includes(p.type.kind) && <InlineValue value={node.values[p.id] ?? p.default ?? (p.type.kind === 'text' ? '' : p.type.kind === 'boolean' ? false : 0)} type={p.type} change={value => data.onValue?.(node.id, p.id, value)} />}
     </div>; })}</div><div>{spec.outputs.map(p => <div className={`node-port output ${p.type.kind}`} key={p.id} title={typeLabel(p.type)}><span>{p.label}{p.type.kind !== 'exec' && <small className="port-type">{typeLabel(p.type)}</small>}</span><Handle id={p.id} type="source" position={Position.Right} className={p.type.kind === 'exec' ? 'exec-handle' : ''} /></div>)}</div></div>
@@ -235,7 +235,7 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, Props>(function GraphEdit
    // 注意 handleType 给的是「留在原处那一头」的端口类型：从输入端拖开时它是 'source'。
    const dragged = reconnecting.current; reconnecting.current = undefined;
    if (readOnly || !dragged || dragged.end !== 'source' || dragged.id !== edge.id || state?.isValid || state?.toHandle) return;
-   // 只是在那颗端点上点了一下（没真拖动）就当没发生，别把线删了。
+   // 只是在端口那一片点了一下（没真拖动）就当没发生，别把线删了。
    const point = 'changedTouches' in event ? event.changedTouches[0] : event;
    if (Math.abs(point.clientX - dragged.x) + Math.abs(point.clientY - dragged.y) < 8) return;
    mutate((_, g) => { if (g) g.edges = g.edges.filter(item => item.id !== dragged.id); });

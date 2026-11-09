@@ -865,11 +865,15 @@ test('an encrypted export can be re-imported editable with the password or read-
   // 把导出范围限定在这一件作品：搜索 → 勾「加密导出」→ 管理里选择当前结果 → 导出所选。
   await page.getByRole('button', { name: '返回作品库', exact: true }).click();
   await page.getByPlaceholder('搜索作品').fill(titled);
-  await page.getByLabel('加密导出').check();
   await page.getByRole('button', { name: '管理作品', exact: true }).click();
   await page.getByRole('button', { name: /选择当前结果/ }).click();
-  const downloadPromise = page.waitForEvent('download');
+  // FB-040 返工：点导出后先弹窗问要不要加密，这里选「加密导出」。
   await page.getByRole('button', { name: '导出所选', exact: true }).click();
+  const exportPanel = page.getByRole('dialog', { name: '导出方式' });
+  await expect(exportPanel).toBeVisible();
+  await expect(exportPanel.getByRole('button', { name: '加密导出', exact: true })).toBeEnabled();
+  const downloadPromise = page.waitForEvent('download');
+  await exportPanel.getByRole('button', { name: '加密导出', exact: true }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe('作品导出（1 项）-加密.ojpack');
   const stream = await download.createReadStream();
@@ -918,8 +922,9 @@ test('a connected node input can be dragged to reroute or delete its wire (FB-03
     if (!rect) throw new Error('端点没有位置');
     return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
   };
-  // React Flow 的重连是从「连线自己那一头」起拖：那颗端点在 FB-039 里被画成可见的圆环，
-  // 位置就在它连接的输入端口外侧，所以按「离哪个端口最近」找出该拖哪一颗。
+  // FB-039 返工：那颗圆环按真人意见不再画出来，输入端口那一整片（判定半径 14）都是操作区。
+  // 这里按「离哪个端口最近」找出该拖哪一颗透明端点，并从端口偏右下的位置起手，
+  // 验证不一定要正中端口也能拖起来。
   const anchorNear = async (handle: { boundingBox: () => Promise<{ x: number; y: number; width: number; height: number } | null> }) => {
     const port = await center(handle);
     const anchors = canvas.locator('.react-flow__edgeupdater-target');
@@ -930,7 +935,7 @@ test('a connected node input can be dragged to reroute or delete its wire (FB-03
       const distance = Math.hypot(point.x - port.x, point.y - port.y);
       if (distance < bestDistance) { bestDistance = distance; best = point; }
     }
-    if (!best || bestDistance > 40) throw new Error(`离输入端口 ${Math.round(bestDistance)}px 内没有可拖的连线端点`);
+    if (!best || bestDistance > 60) throw new Error(`离输入端口 ${Math.round(bestDistance)}px 内没有可拖的连线端点`);
     return best;
   };
   const heal = canvas.locator('.react-flow__node').filter({ hasText: '治疗' }).first();
@@ -1042,8 +1047,10 @@ test('work management exports the selected works as one re-importable pack (FB-0
   await page.getByRole('button', { name: '管理作品', exact: true }).click();
   await page.getByRole('button', { name: /选择当前结果/ }).click();
   await expect(page.getByText(/已选 \d+ 项/)).toBeVisible();
-  const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: '导出所选', exact: true }).click();
+  // FB-040 之后导出前会问一句，这里走「直接导出」这条老路。
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('dialog', { name: '导出方式' }).getByRole('button', { name: '直接导出', exact: true }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/\.ojpack$/);
   const stream = await download.createReadStream();
