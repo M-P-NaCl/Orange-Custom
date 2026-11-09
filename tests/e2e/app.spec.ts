@@ -928,6 +928,8 @@ test('a connected node input can be dragged to reroute or delete its wire (FB-03
   const anchorNear = async (handle: { boundingBox: () => Promise<{ x: number; y: number; width: number; height: number } | null> }) => {
     const port = await center(handle);
     const anchors = canvas.locator('.react-flow__edgeupdater-target');
+    // 端点是连线渲染完之后才挂上去的，先等到位再量距离；不等就会出现「一个都没找到」的偶发失败。
+    await expect(anchors).toHaveCount(2, { timeout: 15_000 });
     let best: { x: number; y: number } | undefined;
     let bestDistance = Number.POSITIVE_INFINITY;
     for (let i = 0, count = await anchors.count(); i < count; i++) {

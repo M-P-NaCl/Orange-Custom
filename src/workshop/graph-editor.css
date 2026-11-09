@@ -12,17 +12,13 @@
 
 /* FB-021 骰子常驻修正的场合 / 点数勾选框（节点内与属性面板共用） */
 .dice-checks{border:none;margin:6px 0;padding:0 0 6px;display:grid;gap:6px;font-size:12px;color:#3d4d3a}.graph-editor .dice-checks label{display:inline-flex;grid-template-columns:none;gap:3px;align-items:center;margin:0;padding:2px 7px;border:1px solid #c8d6c2;border-radius:999px;background:#f2f6ee;cursor:pointer}.dice-checks label input{margin:0;accent-color:#4d7f43}.dice-check-group{display:flex;flex-wrap:wrap;gap:4px;align-items:center}.dice-check-group>span{color:#61745e;font-size:11px;margin-right:2px}.dice-checks.compact{padding:2px 10px 6px;font-size:10px}.dice-checks.compact .dice-check-group>span{font-size:10px}.dice-checks.compact label{padding:1px 5px}
-/* FB-039 返工（真人反馈那颗圆圈很大很突兀）：什么都不画，端口保持原样，只在鼠标经过时给一圈
-   很淡的提示 + 抓取手型；「操作区域」靠下面那颗透明端点的判定半径（10 → 14，手机上约 28px 见方，
-   正好盖住端口那一块）来扩大。pointer-events:none 是给端口自身的：避免它同时另起一条新连线。 */
+/* FB-039 第二次返工（真人反馈：圆调成透明之后，那头完全点不了了）：
+   圆还是画出来、大小回到上一次的半径 10，但透明度压到基本看不见（.18），只留一点「这里能拖」
+   的暗示；鼠标经过时提到 .62、按住时 .8，落点立刻明确，也就不会出现「看着没有、却能拖」的困惑。
+   pointer-events:all 显式写死，免得哪天库里的默认值一变又拖不动。
+   另外撤掉挂在端口那一行上的抓取手型——那一行本身不能拖（只有这颗端点能拖），
+   手型挂在整个行上反而会骗人去按那里；端口自身仍是 pointer-events:none，把事件让给端点。 */
 .graph-canvas .react-flow__handle.port-linked{pointer-events:none}
-.graph-canvas .node-port:has(.react-flow__handle.port-linked){cursor:grab;touch-action:none}
-/* 提示只能挂在端口那一行上：端口自身是 pointer-events:none（事件要让给那颗透明端点），
-   挂在它身上的 :hover 永远不会触发。 */
-.graph-canvas .node-port:has(.react-flow__handle.port-linked):hover .react-flow__handle{box-shadow:0 0 0 3px rgba(223,111,58,.16)}
-.graph-canvas .node-port:has(.react-flow__handle.port-linked):active{cursor:grabbing}
-
-/* 输入端那一头的重连端点：不再画出任何东西，只把看不见的判定区放大到半径 18（r 是可写进 CSS 的
-   几何属性，Chrome / Firefox / Safari 都支持），端口外侧那一条约 30px 宽、36px 高的区域都能把它拖起来，手机上不用瞄得很准。 */
-.graph-canvas .react-flow__edgeupdater-target{fill:transparent;stroke:transparent;stroke-width:0;r:18px;cursor:grab;touch-action:none}
-.graph-canvas .react-flow__edgeupdater-target:active{cursor:grabbing}
+.graph-canvas .react-flow__edgeupdater-target{fill:#fff;stroke:#df6f3a;stroke-width:2;opacity:.18;cursor:grab;touch-action:none;pointer-events:all}
+.graph-canvas .react-flow__edgeupdater-target:hover{opacity:.62;fill:#df6f3a;cursor:grab}
+.graph-canvas .react-flow__edgeupdater-target:active{cursor:grabbing;opacity:.8}

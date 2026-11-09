@@ -299,8 +299,11 @@ html[data-theme="dark"] .tag-editor-chip button:hover{background:#3a3a3a;color:#
 html[data-theme="dark"] .tag-editor-add{border-color:#454545;color:#a8b9aa}
 html[data-theme="dark"] .tag-editor-add:hover:not(:disabled){background:#2f2f2f}
 
-/* FB-039 返工的黑夜配色：同样什么都不画，鼠标经过端口时只给一圈很淡的较亮橙提示。 */
-html[data-theme="dark"] .graph-canvas .node-port:has(.react-flow__handle.port-linked):hover .react-flow__handle{box-shadow:0 0 0 3px rgba(223,139,88,.18)}
+/* FB-039 第二次返工的黑夜配色：同样画回来但几乎看不见，纯灰底上用较亮的橙描边加深灰心，
+   鼠标经过提到 .7、按住 .85，保证在深色画布上也看得见落点。 */
+html[data-theme="dark"] .graph-canvas .react-flow__edgeupdater-target{fill:#242424;stroke:#df8b58;opacity:.26}
+html[data-theme="dark"] .graph-canvas .react-flow__edgeupdater-target:hover{opacity:.7;fill:#df8b58}
+html[data-theme="dark"] .graph-canvas .react-flow__edgeupdater-target:active{opacity:.85}
 
 /* FB-040 的黑夜配色：解锁面板与只读标记改用中性灰底 + 琥珀色文字（不是绿色）。 */
 /* FB-040 返工：导出方式弹窗里的提醒改用琥珀色文字（不再有那条勾选项）。 */
