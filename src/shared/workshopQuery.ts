@@ -1,0 +1,96 @@
+import type { CardType, Definition } from './types';
+import { CARD_LABELS } from './labels';
+
+// FB-044：作品库排序与筛选的口径都在这里，界面（`src/workshop/WorkshopFilters.tsx`）与
+// 作品库列表（`src/workshop/Workshop.tsx`）共用同一份，单测也直接钉这几个函数。
+//
+// 三条口径（与反馈表 FB-044 的 confirm 一致）：
+// ① 排序默认「无」，保持现在的导入顺序；名称 / 作者按 zh-CN 拼音，卡片类型按 CARD_LABELS 顺序，
+//    等级取 card.level，星星取 card.cost（卡面上那枚星星就是使用费用，明细行写「费用 N 星」）。
+// ② 筛选同组之间是「或」，不同组之间是「且」；等级与星星只有卡片有，一旦启用这两组，非卡片作品自然被筛掉。
+// ③ 标签候选取当前范围内出现过的全部标签，外加一项「无标签」（用 NO_TAG 表示）。
+
+/** 标签筛选里代表「没有打任何标签」的那一项；它不可能与真实标签同名（真实标签至少 1 字且来自作品）。 */
+export const NO_TAG = '\u0000';
+
+export type WorkSortField = 'name' | 'author' | 'cardType' | 'level' | 'stars';
+export interface WorkSort { field: WorkSortField; reverse: boolean }
+export interface WorkFilter { cardTypes: CardType[]; levels: number[]; stars: number[]; tags: string[] }
+export interface WorkFilterOptions { cardTypes: CardType[]; levels: number[]; stars: number[]; tags: string[] }
+
+export const EMPTY_WORK_FILTER: WorkFilter = { cardTypes: [], levels: [], stars: [], tags: [] };
+export const WORK_SORT_LABELS: Record<WorkSortField, string> = { name: '名称', author: '作者', cardType: '卡片类型', level: '最低使用等级', stars: '星星' };
+/** 只有「卡片」标签页能用的三项排序依据（别的作品没有这些字段）。 */
+export const CARD_ONLY_SORTS: WorkSortField[] = ['cardType', 'level', 'stars'];
+
+export function workFilterIsEmpty(filter: WorkFilter) {
+  return !filter.cardTypes.length && !filter.levels.length && !filter.stars.length && !filter.tags.length;
+}
+
+/** 面板生效条件的条数：作品库那颗按钮上的徽标与「清除」按钮的可用性都取它。 */
+export function workFilterConditionCount(sort: WorkSort | null, filter: WorkFilter) {
+  const conditions = (filter.cardTypes.length + filter.levels.length + filter.stars.length + filter.tags.length) || 0;
+  return (sort ? 1 : 0) + conditions;
+}
+
+/** 作品卡面上那枚星星就是使用费用，所以「按星星排序」与「按星星筛选」都取 card.cost。 */
+export function workSortValue(definition: Definition, field: WorkSortField): string | number {
+  if (field === 'name') return definition.name;
+  if (field === 'author') return definition.author || '';
+  // 卡片类型 / 等级 / 星星只有卡片有：非卡片在这里统一记 -1，排到一端。
+  if (definition.kind !== 'card') return -1;
+  if (field === 'cardType') return (Object.keys(CARD_LABELS) as CardType[]).indexOf(definition.cardType);
+  if (field === 'level') return definition.level;
+  return definition.cost;
+}
+
+export function matchesWorkFilter(definition: Definition, filter: WorkFilter) {
+  const isCard = definition.kind === 'card';
+  if ((filter.cardTypes.length || filter.levels.length || filter.stars.length) && !isCard) return false;
+  if (filter.cardTypes.length && !filter.cardTypes.includes((definition as { cardType: CardType }).cardType)) return false;
+  if (isCard) {
+    const card = definition as { level: number; cost: number };
+    if (filter.levels.length && !filter.levels.includes(card.level)) return false;
+    if (filter.stars.length && !filter.stars.includes(card.cost)) return false;
+  }
+  if (filter.tags.length) {
+    const tags = definition.tags ?? [];
+    if (!filter.tags.some(tag => tag === NO_TAG ? tags.length === 0 : tags.includes(tag))) return false;
+  }
+  return true;
+}
+
+export function sortWorks(items: Definition[], sort: WorkSort | null) {
+  if (!sort) return items;
+  const factor = sort.reverse ? -1 : 1;
+  return [...items].sort((left, right) => {
+    const a = workSortValue(left, sort.field);
+    const b = workSortValue(right, sort.field);
+    const base = typeof a === 'string' || typeof b === 'string'
+      ? String(a ?? '').localeCompare(String(b ?? ''), 'zh-CN')
+      : Number(a) - Number(b);
+    // 同值时按名称给出确定次序，避免每改一个条件整屏顺序就跳一次。
+    return (base || left.name.localeCompare(right.name, 'zh-CN')) * factor;
+  });
+}
+
+/** 可筛条件从当前范围内的作品里现采：等级、星星取出现过的值，标签全部列出。 */
+export function collectWorkFilterOptions(items: Definition[]): WorkFilterOptions {
+  const cardTypes = new Set<CardType>();
+  const levels = new Set<number>();
+  const stars = new Set<number>();
+  const tags = new Set<string>();
+  for (const item of items) {
+    for (const tag of item.tags ?? []) tags.add(tag);
+    if (item.kind !== 'card') continue;
+    cardTypes.add(item.cardType);
+    levels.add(item.level);
+    stars.add(item.cost);
+  }
+  return {
+    cardTypes: (Object.keys(CARD_LABELS) as CardType[]).filter(type => cardTypes.has(type)),
+    levels: [...levels].sort((a, b) => a - b),
+    stars: [...stars].sort((a, b) => a - b),
+    tags: [...tags].sort((a, b) => a.localeCompare(b, 'zh-CN')),
+  };
+}

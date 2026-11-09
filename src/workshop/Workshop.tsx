@@ -1,5 +1,8 @@
 import { AiComposer, aiFingerprint } from './AiComposer';
 import { TagEditor } from './TagEditor';
+import { ImportPicker, type ImportCandidate, type ImportSummary } from './ImportPicker';
+import { WorkshopFilters } from './WorkshopFilters';
+import { collectWorkFilterOptions, EMPTY_WORK_FILTER, matchesWorkFilter, sortWorks, workFilterConditionCount, type WorkFilter, type WorkSort } from '../shared/workshopQuery';
 import { asNumber, displayValue, isInfinite } from '../shared/effectValues';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, CheckSquare, Copy, Download, FlaskConical, CircleHelp, ImagePlus, Link2, MousePointer2, Play, Plus, Save, Search, SkipForward, Square, Trash2, Upload, X } from 'lucide-react';
@@ -76,16 +79,30 @@ function copyDefinitions(items: Definition[]): Definition[] {
 function download(bytes: Uint8Array, name: string) {
   const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/zip' })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+// FB-042：一次选多份文件时，同 ID 的作品只留后读到的那一份（服务端 mergePack 也是按 id 覆盖），
+// 免得面板里出现两行同名同 ID、勾了也不知道进哪份。
+function mergeImportCandidates(items: ImportCandidate[]) {
+  const byId = new Map<string, ImportCandidate>();
+  for (const item of items) byId.set(item.definition.id, item);
+  return [...byId.values()];
+}
 export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks, notify, openSettings }: Props) {
   // FB-040 原作者保护（返工）：真人反馈「加密导出」这个勾选离批量导出太远、本身位置也突兀，
   // 改成点下「导出工坊 / 导出所选」之后，在弹窗里当场决定要不要加密。pendingExport 就是这一份
   // 待导出的包、文件名、被跳过的只读作品数、导出后要不要提示，以及这台浏览器有没有作品密码。
-  // pendingImport / lockPassword / lockError 仍是导入带锁内容包时的解锁面板状态。
+  // pendingImport / lockPassword / lockError 仍是导入带锁内容包时的解锁面板状态（FB-042 之后，
+  // 解锁或只读导入不再直接落库，而是把这份包的作品送进「选择要导入的作品」候选清单）。
   const [pendingExport, setPendingExport] = useState<{ pack: ContentPack; name: string; skipped: number; done: string; hasPassphrase: boolean }>();
-  const [pendingImport, setPendingImport] = useState<ContentPack>();
+  const [pendingImport, setPendingImport] = useState<{ pack: ContentPack; file: string }>();
+  // FB-042：多份内容包 / 多件作品的导入先攒进这份候选，再交给「选择要导入的作品」面板挑。
+  const [importCandidates, setImportCandidates] = useState<ImportCandidate[]>();
   const [lockPassword, setLockPassword] = useState('');
   const [lockError, setLockError] = useState('');
   const [filter, setFilter] = useState<ContentKind | 'all'>('all'); const [query, setQuery] = useState(''); const [draft, setDraft] = useState<Definition>();
+  // FB-044：排序与筛选（作品库那一行搜索框旁边的面板）。只影响显示，刷新回默认，不写站点数据。
+  const [sort, setSort] = useState<WorkSort | null>(null);
+  const [workFilter, setWorkFilter] = useState<WorkFilter>(EMPTY_WORK_FILTER);
+  const [filterOpen, setFilterOpen] = useState(false);
   const [tab, setTab] = useState<'properties' | 'effects'>('properties'); const [dirty, setDirty] = useState(false); const [saving, setSaving] = useState(false);
   const [compileError, setCompileError] = useState(''); const [testOpen, setTestOpen] = useState(false); const [seed, setSeed] = useState(42); const [trace, setTrace] = useState<EffectTrace>();
   const [compileBlockId, setCompileBlockId] = useState<string>();
@@ -221,31 +238,85 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     if (await exportPack(pending.pack, pending.name, encrypt) && pending.done) notify(pending.done);
   }
   async function applyImport(pack: ContentPack, message: string) { await savePack(pack); notify(message); }
-  async function importFile(file?: File) {
-    if (!file) return;
-    try {
-      const pack = decodePack(new Uint8Array(await file.arrayBuffer()));
-      // 带原作者密码的包先弹解锁面板，不在这里直接入库。
-      if (pack.lock) { setPendingImport(pack); setLockPassword(''); setLockError(''); if (importRef.current) importRef.current.value = ''; return; }
-      await applyImport(pack, `已导入「${pack.name}」的 ${pack.definitions.length} 项内容`);
+  function candidateList(pack: ContentPack, file: string, readonly: boolean): ImportCandidate[] {
+    const marks = new Map(library.definitions.map(item => [item.id, item.revision]));
+    // 只有一项作品的包保留整包原样：这样单文件导入仍按那份包的名字入库，与 FB-040 之前的行为一字不差。
+    const whole = pack.definitions.length === 1;
+    return pack.definitions.map(definition => ({
+      definition,
+      pack: file,
+      readonly,
+      whole,
+      // 库里已有同 ID 作品 → 这一项会覆盖它（面板据此标出来，并默认不勾）。
+      revision: marks.get(definition.id),
+    }));
+  }
+  // FB-042：只有 1 项作品时不拦（保持 FB-040 那条单作品导入的老流程），2 项及以上才弹勾选面板。
+  async function applyImportCandidates(candidates: ImportCandidate[], message = '') {
+    if (candidates.length > 1) { setImportCandidates(candidates); return; }
+    const [only] = candidates;
+    if (!only) { notify('没有可导入的作品'); return; }
+    const name = only.definition.name;
+    await applyImport({ format: 'orange-forge', version: CONTENT_VERSION, name, definitions: [only.definition] },
+      message || (only.readonly
+        ? `已只读导入「${name}」的 1 项内容：不能编辑、复制或导出，但可以删除，也会被同 ID 的新版本覆盖`
+        : `已导入「${name}」的 1 项内容`));
+  }
+  // FB-042：「导入内容包」现在可一次选多份。带原作者密码的包照旧先走解锁面板，
+  // 解出来（或只读导入）的作品同样进这份候选清单；解不开的包逐个报错，其余照常继续。
+  async function importFiles(files?: FileList) {
+    const chosen = [...(files ?? [])];
+    if (!chosen.length) return;
+    const candidates: ImportCandidate[] = [];
+    let failure = '';
+    for (const file of chosen) {
+      try {
+        const pack = decodePack(new Uint8Array(await file.arrayBuffer()));
+        if (pack.lock) { setPendingImport({ pack, file: file.name }); setLockPassword(''); setLockError(''); continue; }
+        candidates.push(...candidateList(pack, file.name, false));
+      } catch (error) { failure = error instanceof Error ? error.message : '导入失败'; }
     }
-    catch (error) { notify(error instanceof Error ? error.message : '导入失败'); }
     if (importRef.current) importRef.current.value = '';
+    if (failure) notify(failure);
+    if (candidates.length === 1 && candidates[0].whole) {
+      // 一份文件、一件作品：走原来的整包导入（包名照旧，只有多项时才改用作品名）。
+      const pack = { format: 'orange-forge' as const, version: CONTENT_VERSION, name: candidates[0].definition.name, definitions: [candidates[0].definition] };
+      await applyImport(pack, `已导入「${pack.name}」的 1 项内容`);
+      return;
+    }
+    if (candidates.length) await applyImportCandidates(mergeImportCandidates(candidates));
   }
   async function confirmImportLock(readonly: boolean) {
     const pending = pendingImport;
-    if (!pending?.lock) return;
-    if (readonly) {
-      const pack = readOnlyImport(pending);
-      setPendingImport(undefined); setLockPassword(''); setLockError('');
-      await applyImport(pack, `已只读导入「${pack.name}」的 ${pack.definitions.length} 项内容：不能编辑、复制或导出，但可以删除，也会被同 ID 的新版本覆盖`);
-      return;
+    if (!pending?.pack.lock) return;
+    const { pack, file } = pending;
+    const lock = pack.lock;
+    if (!lock) return;
+    const message = readonly
+      ? `已只读导入「${pack.name}」的 ${pack.definitions.length} 项内容：不能编辑、复制或导出，但可以删除，也会被同 ID 的新版本覆盖`
+      : `已导入「${pack.name}」的 ${pack.definitions.length} 项内容（密码正确，可编辑）`;
+    if (!readonly) {
+      if (!lockPassword.trim()) { setLockError('请输入内容包密码；不知道密码可以选「只读导入」。'); return; }
+      if (!await verifyPackLock(lock, lockPassword)) { setLockError('密码不正确，请重新输入；不知道密码可以选「只读导入」。'); return; }
     }
-    if (!lockPassword.trim()) { setLockError('请输入内容包密码；不知道密码可以选「只读导入」。'); return; }
-    if (!await verifyPackLock(pending.lock, lockPassword)) { setLockError('密码不正确，请重新输入；不知道密码可以选「只读导入」。'); return; }
-    const pack = unlockedImport(pending);
+    const unlocked = readonly ? readOnlyImport(pack) : unlockedImport(pack);
     setPendingImport(undefined); setLockPassword(''); setLockError('');
-    await applyImport(pack, `已导入「${pack.name}」的 ${pack.definitions.length} 项内容（密码正确，可编辑）`);
+    // FB-042：密码包解出来的作品也要能挑，不再整批直接落库（只有一项时仍是老的一步导入）。
+    const merged = mergeImportCandidates(candidateList(unlocked, file, readonly));
+    if (merged.length > 1) setImportCandidates(merged);
+    else await applyImportCandidates(merged, message);
+  }
+  // FB-042：面板确认 → 把选中的作品合成一个包一次性入库（服务端 mergePack 按 id 覆盖）。
+  async function confirmImportSelection(definitions: Definition[], summary: ImportSummary) {
+    const candidates = importCandidates ?? [];
+    setImportCandidates(undefined);
+    const pack = { format: 'orange-forge' as const, version: CONTENT_VERSION, name: `导入所选（${summary.total} 项）`, definitions };
+    const skipped = candidates.length - summary.total;
+    const parts = [`已导入 ${summary.total} 项作品`];
+    if (summary.overwritten) parts.push(`覆盖 ${summary.overwritten} 项同 ID 作品`);
+    if (summary.readonly) parts.push(`${summary.readonly} 项为只读（能用能删，不能编辑复制导出）`);
+    if (skipped > 0) parts.push(`另有 ${skipped} 项未勾选、没有导入`);
+    await applyImport(pack, `${parts.join('，')}。`);
   }
   async function imageFile(file?: File) {
     if (!file || !draft) return;
@@ -331,7 +402,13 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     while (next < trace.steps.length - 1 && (trace.steps[next]?.graph?.callPath.length ?? depth) > depth) next++;
     step(next);
   }
-  const filtered = library.definitions.filter(d => (filter === 'all' || d.kind === filter) && `${d.name} ${d.description} ${d.author} ${(d.tags ?? []).join(' ')}`.toLowerCase().includes(query.toLowerCase()));
+  const searched = library.definitions.filter(d => (filter === 'all' || d.kind === filter) && `${d.name} ${d.description} ${d.author} ${(d.tags ?? []).join(' ')}`.toLowerCase().includes(query.toLowerCase()));
+  // FB-044：排序与筛选接在同一行搜索框旁边，与标签页、搜索框叠加生效；
+  // 可筛条件（出现过哪些等级 / 星星 / 标签）从「当前标签页 + 搜索框」那份结果里现采，
+  // 不跟着已生效的筛选条件收缩——否则勾上一个条件后别的条件就整组消失（或变成点不动的灰勾）。
+  const filterOptions = collectWorkFilterOptions(searched);
+  const filtered = sortWorks(searched.filter(item => matchesWorkFilter(item, workFilter)), sort);
+  const filterConditionCount = workFilterConditionCount(sort, workFilter);
   const selectedWorks = library.definitions.filter(item => selection.has(item.id));
   const allVisibleSelected = filtered.length > 0 && filtered.every(item => selection.has(item.id));
   function toggleSelection(ids: string[], selected: boolean) {
@@ -419,7 +496,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       setManaging(!managing);
       setSelection(new Set());
     }}>{managing ? '退出管理' : '管理作品'}</button>
-    <button className="button secondary" onClick={() => importRef.current?.click()}><Upload size={16} />导入内容包</button><button className="button secondary" onClick={() => offerExport(library, '我的工坊.ojpack', 0)}><Download size={16} />导出工坊</button></div></div><input ref={importRef} type="file" accept=".ojpack,.zip,.json" hidden onChange={e => void importFile(e.target.files?.[0])} />{library.migrationIssues?.map(issue => <p role="alert" key={issue.id}>作品 {issue.id} 转换失败，原数据已保留：{issue.message}</p>)}<div className="workshop-create-strip"><button className="button secondary" onClick={() => create('card')}><Plus size={16} />新卡片</button><button className="button secondary" onClick={() => create('character')}><Plus size={16} />新角色</button><button className="button secondary" onClick={() => create('map')}><Plus size={16} />新地图</button><button className="button secondary" onClick={() => create('reserve')}><Plus size={16} />新储备效果</button></div>{savedDrafts.length > 0 && <section className="panel draft-list"><h2>未完成草稿</h2>{savedDrafts.map(saved => <div key={saved.id}><button className="button secondary" onClick={() => edit(saved)}>继续草稿 · {saved.name}</button><button className="text-button" onClick={() => { void writeGraphDraft(undefined, saved.id).then(() => setSavedDrafts(previous => previous.filter(d => d.id !== saved.id))); }}>移除草稿</button></div>)}</section>}<div className="workshop-filter"><div className="tabs">{(['all','card','character','map','reserve'] as const).map(k => <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>{({ all: '全部作品', ...kindLabels })[k]} <span>{library.definitions.filter(d => k === 'all' || d.kind === k).length}</span></button>)}</div><label className="search-box"><Search size={16} /><input placeholder="搜索作品" value={query} onChange={e => setQuery(e.target.value)} /></label></div>
+    <button className="button secondary" onClick={() => importRef.current?.click()}><Upload size={16} />导入内容包</button><button className="button secondary" onClick={() => offerExport(library, '我的工坊.ojpack', 0)}><Download size={16} />导出工坊</button></div></div><input ref={importRef} type="file" accept=".ojpack,.zip,.json" multiple hidden onChange={e => void importFiles(e.target.files ?? undefined)} />{library.migrationIssues?.map(issue => <p role="alert" key={issue.id}>作品 {issue.id} 转换失败，原数据已保留：{issue.message}</p>)}<div className="workshop-create-strip"><button className="button secondary" onClick={() => create('card')}><Plus size={16} />新卡片</button><button className="button secondary" onClick={() => create('character')}><Plus size={16} />新角色</button><button className="button secondary" onClick={() => create('map')}><Plus size={16} />新地图</button><button className="button secondary" onClick={() => create('reserve')}><Plus size={16} />新储备效果</button></div>{savedDrafts.length > 0 && <section className="panel draft-list"><h2>未完成草稿</h2>{savedDrafts.map(saved => <div key={saved.id}><button className="button secondary" onClick={() => edit(saved)}>继续草稿 · {saved.name}</button><button className="text-button" onClick={() => { void writeGraphDraft(undefined, saved.id).then(() => setSavedDrafts(previous => previous.filter(d => d.id !== saved.id))); }}>移除草稿</button></div>)}</section>}<div className="workshop-filter"><div className="tabs">{(['all','card','character','map','reserve'] as const).map(k => <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>{({ all: '全部作品', ...kindLabels })[k]} <span>{library.definitions.filter(d => k === 'all' || d.kind === k).length}</span></button>)}</div><label className="search-box"><Search size={16} /><input placeholder="搜索作品" value={query} onChange={e => setQuery(e.target.value)} /></label><button type="button" className={`button secondary work-filter-open ${filterConditionCount ? 'is-active' : ''}`} aria-haspopup="dialog" aria-expanded={filterOpen} title="按名称、作者（卡片标签页还有卡片类型、等级、星星）排序，并按卡片属性与标签筛选" onClick={() => setFilterOpen(open => !open)}>排序 · 筛选{filterConditionCount ? <span>{filterConditionCount}</span> : ''}</button></div>
     {managing && <section className="inline-actions work-management" aria-label="批量管理">
       <button className="button secondary" disabled={managingBusy || !filtered.length} onClick={() => toggleSelection(filtered.map(item => item.id), !allVisibleSelected)}>{allVisibleSelected ? '取消选择当前结果' : '选择当前结果'}</button>
       <span aria-live="polite">已选 {selectedWorks.length} 项</span>
@@ -429,7 +506,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
         // FB-040：只读作品不能被单独导出，先排除掉再打包。
         const { kept, skipped } = withoutReadOnly(selectedWorks);
         if (!kept.length) { notify(skipped ? `选中的 ${skipped} 项都是只读作品，不能导出` : '没有选中作品'); return; }
-        offerExport({ format: 'orange-forge', version: CONTENT_VERSION, name: `作品导出（${kept.length} 项）`, definitions: kept }, `作品导出（${kept.length} 项）.ojpack`, skipped, `已导出所选 ${kept.length} 项作品${skipped ? `（跳过 ${skipped} 项只读作品）` : ''}，可在任意端用「导入内容包」读取`);
+        offerExport({ format: 'orange-forge', version: CONTENT_VERSION, name: `作品导出（${kept.length} 项）`, definitions: kept }, `作品导出（${kept.length} 项）.ojpack`, skipped, `已导出所选 ${kept.length} 项作品${skipped ? `（跳过 ${skipped} 项只读作品）` : ''}，可在任意端用「导入内容包」读取`);
       }}><Download size={16} />导出所选</button>
       <button className="button secondary" disabled={managingBusy || !selectedWorks.length} onClick={() => void manageWorks('copy')}><Copy size={16} />复制所选</button>
       <button className="button secondary danger" disabled={managingBusy || !selectedWorks.length} onClick={() => void manageWorks('delete')}><Trash2 size={16} />删除所选</button>
@@ -439,7 +516,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       {...(managing ? {} : pressWork(() => setInspection(inspectDefinition(item))))}
       onClick={() => managing ? toggleSelection([item.id], !selection.has(item.id)) : edit(item)}><div className="work-card-info"><span className="small-label">{item.kind === 'card' ? `${cardTypeLabel(item)}卡片` : item.kind === 'map' ? '自定义地图' : item.kind === 'reserve' ? '储备效果' : ({ player: '玩家角色', wild: '野怪', boss: 'Boss' })[item.role]}<span>r{item.revision}</span></span><h3>{item.name}{item.locked && <span className="work-lock-badge" title="只读导入的作品，不能编辑、复制或导出">只读</span>}</h3>{item.kind !== 'map' && !!item.tags?.length && <span className="tag-chips">{item.tags.map(tag => <em key={tag}>#{tag}</em>)}</span>}<div className="work-card-footer"><span>{item.author}</span><span>{managing ? (selection.has(item.id) ? <><CheckSquare size={16} />已选择</> : <><Square size={16} />选择</>) : <>打开编辑 <ArrowRight size={14} /></>}</span></div></div></button>)}{!filtered.length && <div className="empty-state"><p>没有匹配的作品。</p></div>}</div>{pendingImport && <div className="import-lock-scrim"><div className="import-lock-panel" role="dialog" aria-modal="true" aria-label="内容包密码">
     <h2>这份内容包设了原作者密码</h2>
-    <p>「{pendingImport.name}」共 {pendingImport.definitions.length} 项作品。密码正确就能照常编辑；不知道密码可以只读导入，导入后能使用、能删除，但不能编辑、复制或导出。</p>
+    <p>「{pendingImport.file}」里的 {pendingImport.pack.name} 共 {pendingImport.pack.definitions.length} 项作品。密码正确就能照常编辑；不知道密码可以只读导入，导入后能使用、能删除，但不能编辑、复制或导出。解出来的作品接着会让你挑要导入哪几项。</p>
     <label>内容包密码<input type="password" aria-label="内容包密码" value={lockPassword} placeholder="输入原作者告知的密码" onChange={event => { setLockPassword(event.target.value); setLockError(''); }} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) void confirmImportLock(false); }} /></label>
     {!!lockError && <p role="alert">{lockError}</p>}
     <div className="inline-actions"><button className="button primary" onClick={() => void confirmImportLock(false)}>解锁并导入</button><button className="button secondary" onClick={() => void confirmImportLock(true)}>只读导入</button><button className="button secondary" onClick={() => { setPendingImport(undefined); setLockPassword(''); setLockError(''); }}>取消</button></div>
@@ -453,7 +530,9 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     <p className="subtle">加密导出会把「设置」里的作品密码写成一道口令放进包里：对方导入时要输这道密码才能编辑，不知道密码可以只读导入（能用、能删，但不能编辑、复制或导出）。这不是加密，包里的内容仍是明文。</p>
     {!pendingExport.hasPassphrase && <p role="status" className="export-choice-need">这台浏览器还没设置作品密码，所以现在只能直接导出。<button className="text-button" onClick={() => { setPendingExport(undefined); openSettings(); }}>去设置</button></p>}
     <div className="inline-actions"><button className="button secondary" onClick={() => setPendingExport(undefined)}>取消</button></div>
-  </div></div>}{inspection && <ContentDetails item={inspection} catalog={catalog} close={() => setInspection(undefined)} />}</div>;
+  </div></div>}{filterOpen && <WorkshopFilters kind={filter} options={filterOptions} sort={sort} filter={workFilter}
+    onSort={setSort} onFilter={setWorkFilter} close={() => setFilterOpen(false)}
+    clear={() => { setSort(null); setWorkFilter(EMPTY_WORK_FILTER); }} />}{importCandidates && <ImportPicker candidates={importCandidates} close={() => setImportCandidates(undefined)} confirm={(definitions, summary) => void confirmImportSelection(definitions, summary)} />}{inspection && <ContentDetails item={inspection} catalog={catalog} close={() => setInspection(undefined)} />}</div>;
 }
 function NumberField({ label, hint, value, min, max, onChange }: { label: string; hint?: string; value: number | null; min: number; max: number; onChange: (n: number) => void }) { return <label title={hint}>{label}<input type="number" min={min} max={max} step={1} value={value ?? ''} disabled={value === null} onChange={e => { const n = Number(e.target.value); if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, Math.trunc(n)))); }} /></label>; }
 function CharacterAttributeField({ label, value, min, onChange }: {

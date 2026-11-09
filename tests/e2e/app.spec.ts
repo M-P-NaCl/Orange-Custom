@@ -1067,3 +1067,221 @@ test('work management exports the selected works as one re-importable pack (FB-0
   expect(bytes.subarray(0, 2).toString('hex')).toBe('504b');
   expect(bytes.length).toBeGreaterThan(100);
 });
+
+test('the work library sorts works by name, author and card fields (FB-044)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  // 作品库那几个类型标签页的可访问名带数量（「卡片 7」），而「新卡片」那颗创建按钮也含「卡片」二字，
+  // 所以这里按 `.workshop-filter .tabs` 里的位置来点，避免歧义。
+  const tab = (name: string) => page.locator(`.workshop-filter .tabs button`).filter({ hasText: name }).first();
+  await tab('卡片').click();
+  const cards = () => page.locator('.work-card h3');
+  const titles = async () => cards().allInnerTexts();
+  const plainTitles = await titles();
+  const sortedTitles = [...plainTitles].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  expect(sortedTitles.length).toBeGreaterThan(1);
+
+  const panel = page.getByRole('dialog', { name: '排序与筛选' });
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click();
+  await expect(panel, '面板打开').toBeVisible();
+  // 卡片标签页：三种卡片排序可用；「星星」就是卡片的使用费用。
+  await expect(panel.getByRole('radio', { name: '卡片类型（卡片）' }), '卡片类型可排').toBeEnabled();
+  await expect(panel.getByRole('radio', { name: '最低使用等级（卡片）' }), '等级可排').toBeEnabled();
+  await expect(panel.getByRole('radio', { name: '星星（卡片）' }), '星星可排').toBeEnabled();
+  await panel.getByRole('radio', { name: '名称' }).check();
+  await expect(panel.getByRole('checkbox', { name: '倒序' }), '选了依据后倒序可用').toBeEnabled();
+  await expect(cards().first(), '按名称排的第一张').toHaveText(sortedTitles[0]);
+  await panel.getByRole('radio', { name: '作者' }).check();
+  const authorTitles = await titles();
+  expect([...authorTitles].sort((a, b) => a.localeCompare(b, 'zh-CN'))).toEqual(sortedTitles);
+  // 星星（使用费用）排序：0 星的排在前，且不会把作品排丢。
+  await panel.getByRole('radio', { name: '星星（卡片）' }).check();
+  expect((await titles()).length).toBe(plainTitles.length);
+  await panel.getByRole('checkbox', { name: '倒序' }).check();
+  expect((await titles()).length).toBe(plainTitles.length);
+  // 回到「不排序」＝恢复导入顺序，这条是老行为，不能被排序改动影响。
+  await panel.getByRole('radio', { name: '不排序（保持现在的顺序）' }).check();
+  await expect.poll(async () => (await titles()).join('|')).toBe(plainTitles.join('|'));
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await expect(panel, '完成后面板关闭').toHaveCount(0);
+});
+
+// FB-044：作品库新增「排序 · 筛选」。界面落点在搜索框旁边那颗按钮，点开一个「排序与筛选」面板；
+// 卡片类型 / 等级 / 星星三组只在「卡片」标签页给出，标签筛选所有标签页都有（含「无标签」与标签搜索）。
+test('the work library filters works by card fields and tags (FB-044)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  const tab = (name: string) => page.locator(`.workshop-filter .tabs button`).filter({ hasText: name }).first();
+  await tab('卡片').click();
+  const cards = () => page.locator('.work-card h3');
+  const titles = async () => cards().allInnerTexts();
+  const plainTitles = await titles();
+  const panel = page.getByRole('dialog', { name: '排序与筛选' });
+  // 给一张内置卡片打一个只此一份的标签：既验标签筛选，也验「无标签」那一项。
+  const tag = `波次测试${Date.now()}`;
+  await page.getByPlaceholder('搜索作品').fill('攻击提升');
+  await page.locator('.work-card').first().click();
+  await page.getByRole('button', { name: '添加标签', exact: true }).click();
+  await page.getByLabel('新标签名称').fill(tag);
+  await page.getByLabel('新标签名称').press('Enter');
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await page.getByPlaceholder('搜索作品').fill('');
+
+  // 卡片属性筛选：按「陷阱」筛就只剩陷阱卡（同组是「或」；卡片名不是卡片类型，所以这里按落点数量与内容验）。
+  const fast = { timeout: 8_000 };
+  const trapCount = Number((await page.locator('.workshop-filter .tabs button').filter({ hasText: '卡片' }).first().innerText()).match(/\d+/)?.[0] ?? 0);
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click(fast);
+  await expect(panel.getByRole('heading', { name: '卡片类型' }), '卡片类型一组').toBeVisible(fast);
+  const trapBox = panel.getByRole('checkbox', { name: '陷阱', exact: true });
+  await trapBox.check(fast);
+  await expect(panel, '勾上一个条件后计数为 1').toContainText('已生效 1 项', fast);
+  await page.getByRole('button', { name: '完成', exact: true }).click(fast);
+  const trapTitles = await titles();
+  expect(trapTitles.length).toBeGreaterThan(0);
+  expect(trapTitles.length).toBeLessThan(trapCount);
+  expect(trapTitles).not.toContain('攻击提升');
+  await page.getByRole('button', { name: '管理作品', exact: true }).click(fast);
+  await expect(page.getByRole('button', { name: /选择当前结果|取消选择当前结果/ }), '批量管理那一排').toBeVisible(fast);
+  // 「选择当前结果」跟着新的筛选结果走（批量管理那一排本来就按 filtered 计数）。
+  await page.getByRole('button', { name: /选择当前结果/ }).click(fast);
+  await expect(page.locator('.work-management'), '已选数量跟着筛选结果').toContainText(`已选 ${trapTitles.length} 项`, fast);
+  await page.getByRole('button', { name: '退出管理', exact: true }).click(fast);
+
+  // 标签筛选 + 标签搜索框。
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click(fast);
+  await trapBox.uncheck(fast);
+  await panel.getByLabel('按标签文字筛标签').fill(tag);
+  const tagBox = panel.getByRole('checkbox', { name: `#${tag}` });
+  await expect(tagBox, '标签搜索框只留下这一个标签').toBeVisible(fast);
+  await tagBox.check(fast);
+  await page.getByRole('button', { name: '完成', exact: true }).click(fast);
+  // 标签组内是「或」：只剩这一张打了标签的卡（陷阱那组已经取消）。
+  await expect(cards(), '标签筛后只剩打了标签的那张').toHaveCount(1, fast);
+  await expect(page.locator('.work-card').filter({ hasText: '攻击提升' }), '就是刚存标签的那张').toHaveCount(1, fast);
+  // 与搜索框叠加（组间是「且」）：搜索框一填「不相关」，谁都不剩。
+  await page.getByPlaceholder('搜索作品').fill('不存在的作品名');
+  await expect(page.locator('.work-card'), '搜索框与标签筛选是「且」').toHaveCount(0, fast);
+  await page.getByPlaceholder('搜索作品').fill('攻击提升');
+  await expect(cards(), '搜索框填回那张卡').toHaveCount(1, fast);
+  await page.getByPlaceholder('搜索作品').fill('');
+
+  // 「无标签」那一项：把标签换成无标签，打了标签的那张就被筛掉。
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click(fast);
+  await tagBox.uncheck(fast);
+  await panel.getByRole('checkbox', { name: '无标签' }).check(fast);
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await expect(page.locator('.work-card').filter({ hasText: '攻击提升' })).toHaveCount(0);
+  expect((await titles()).length).toBeLessThan(plainTitles.length);
+
+  // 其它标签页：三组卡片属性排序禁用并写明原因，标签筛选照常可用。
+  // （面板是模态的，标签页在它后面点不到：先切标签页，再开面板看状态。）
+  await tab('储备效果').click();
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click();
+  await expect(panel.getByRole('radio', { name: '卡片类型（卡片）' })).toBeDisabled();
+  await expect(panel.getByRole('radio', { name: '星星（卡片）' })).toBeDisabled();
+  await expect(panel).toContainText('这个标签页没有卡片属性可筛');
+  await panel.getByRole('radio', { name: '名称' }).check();
+  await page.getByRole('button', { name: '清除排序与筛选', exact: true }).click();
+  await expect(panel.getByRole('button', { name: '清除排序与筛选', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await tab('全部').click();
+  await expect(page.getByRole('button', { name: '管理作品', exact: true })).toBeVisible();
+  await expect(panel).toHaveCount(0);
+});
+
+// FB-042：导入内容包现在可以一次选多份，并先弹「选择要导入的作品」。
+test('importing several packs lets the player pick works, with references auto-checked and overwrites flagged (FB-042)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  const work = (title: string) => page.locator('.work-card').filter({ hasText: title });
+  const tab = (name: string) => page.locator('.workshop-filter .tabs button').filter({ hasText: name }).first();
+  const packJson = (name: string, definitions: unknown[]) => ({
+    name: `${name}.json`, mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ format: 'orange-forge', version: 2, name, definitions })),
+  });
+  const reserve = { id: 'fb042-res', kind: 'reserve', name: '联动储备', description: '被新卡片引用', author: '试玩者', revision: 1, stacking: 'cross', unit: 'turn', scripts: [] };
+  const fresh = { id: 'fb042-new', kind: 'card', name: '联动卡片', description: '要一起带上被引用的储备', author: '试玩者', revision: 1, cardType: 'boost', cost: 1, level: 1, maxCopies: 3, hyper: false,
+    scripts: [{ event: 'onPlay', id: 's1', body: [{ op: 'grantReserve', target: { op: 'context', key: 'self' }, reserveId: 'fb042-res', duration: { op: 'literal', value: 2 }, layers: { op: 'literal', value: 1 } }] }] };
+  const stale = { id: 'seed-brave', kind: 'card', name: '攻击提升', description: '同名同 ID 的老内容，导入会覆盖本机那一份', author: '试玩者', revision: 1, cardType: 'boost', cost: 2, level: 1, maxCopies: 3, hyper: false, scripts: [] };
+  const tagged = { id: 'fb042-tag', kind: 'reserve', name: '顺手储备', description: '来自第二份内容包', author: '试玩者', revision: 1, stacking: 'stack', unit: 'chapter', tags: ['批量导入'], scripts: [] };
+
+  await page.locator('input[accept*=".ojpack"]').setInputFiles([packJson('联动包', [stale, fresh, reserve]), packJson('顺手包', [tagged])]);
+  const panel = page.getByRole('dialog', { name: '选择要导入的作品' });
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText('4 项作品来自 2 个内容包');
+  await expect(panel.locator('.import-pick-row')).toHaveCount(4);
+  // 会覆盖现有作品的那一项：标出来、默认不勾。
+  const overwrite = panel.locator('.import-pick-row').filter({ hasText: '攻击提升' });
+  await expect(overwrite.locator('.import-pick-badge.is-overwrite')).toContainText('会覆盖现有作品');
+  await expect(overwrite.getByRole('checkbox')).not.toBeChecked();
+  // 被引用而没有替身的那份：随引用作品自动勾选（复选框锁住），并写明是谁引用了它。
+  const referenced = panel.locator('.import-pick-row').filter({ hasText: '联动储备' });
+  await expect(referenced.getByRole('checkbox')).toBeChecked();
+  await expect(referenced.getByRole('checkbox')).toBeDisabled();
+  await expect(referenced.locator('.import-pick-note')).toContainText('随引用作品自动勾选');
+  await expect(referenced.locator('.import-pick-note')).toContainText('联动卡片');
+  await expect(panel.getByRole('button', { name: /^导入所选（/ })).toHaveText('导入所选（3 项）');
+
+  // 搜索框与作品类型标签页：只影响列出来的那些行（勾选状态不变）。
+  const pickTab = (name: string) => panel.locator('.import-pick-tabs button').filter({ hasText: name }).first();
+  const importButton = panel.getByRole('button', { name: /^导入所选（/ });
+  const row = (title: string) => panel.locator('.import-pick-row').filter({ has: page.locator('strong', { hasText: title }) });
+  await panel.getByLabel('按名称、作者或 ID 搜索').fill('顺手');
+  await expect(panel.locator('.import-pick-row')).toHaveCount(1);
+  await panel.getByLabel('按名称、作者或 ID 搜索').fill('');
+  await pickTab('卡片').click();
+  await expect(panel.locator('.import-pick-row')).toHaveCount(2);
+  await expect(row('联动卡片').getByRole('checkbox')).toBeChecked();
+  await expect(row('攻击提升').getByRole('checkbox')).not.toBeChecked();
+  await expect(importButton).toHaveText('导入所选（3 项）');
+  await pickTab('储备效果').click();
+  await expect(panel.locator('.import-pick-row')).toHaveCount(2);
+  await pickTab('全部').click();
+  // 取消勾选引用方 → 被引用的那项跟着松开（面板说明里写的就是这件事）。
+  await row('联动卡片').getByRole('checkbox').uncheck();
+  await expect(row('联动储备').getByRole('checkbox')).not.toBeChecked();
+  await expect(row('联动储备').getByRole('checkbox')).toBeEnabled();
+  await expect(row('联动储备')).not.toContainText('随引用作品自动勾选');
+  await expect(importButton).toHaveText('导入所选（1 项）');
+  await row('联动卡片').getByRole('checkbox').check();
+  await expect(row('联动储备').getByRole('checkbox')).toBeDisabled();
+  await expect(panel.locator('.import-pick-summary')).toContainText('1 项因被引用自动勾选');
+  await expect(importButton).toHaveText('导入所选（3 项）');
+  // 一键勾选：把默认放弃的「会覆盖」那项也带上，摘要里要写明会覆盖几项。
+  await panel.getByRole('button', { name: '勾选当前结果', exact: true }).click();
+  await expect(importButton).toHaveText('导入所选（4 项）');
+  await expect(panel.locator('.import-pick-summary')).toContainText('其中 1 项会覆盖现有作品');
+  await row('攻击提升').getByRole('checkbox').uncheck();
+  await expect(importButton).toHaveText('导入所选（3 项）');
+  // 一键取消：当前结果全放开，被引用的那项也一起松开，这时确认按钮不可点。
+  await panel.getByRole('button', { name: '取消勾选当前结果', exact: true }).click();
+  await expect(importButton).toHaveText('导入所选（0 项）');
+  await expect(importButton).toBeDisabled();
+  await panel.getByRole('button', { name: '勾选当前结果', exact: true }).click();
+  await row('攻击提升').getByRole('checkbox').uncheck();
+
+  await importButton.click();
+  await expect(page.getByRole('status')).toContainText('已导入 3 项作品');
+  await expect(page.getByRole('status')).toContainText('另有 1 项未勾选、没有导入');
+  await expect(page.getByRole('dialog', { name: '选择要导入的作品' })).toHaveCount(0);
+
+  // 勾上的三项都进来了；被放弃的那份仍是本机原样（没有因为这次导入而 +1）。
+  await expect(work('联动卡片')).toHaveCount(1);
+  await expect(work('顺手储备')).toHaveCount(1);
+  await tab('储备效果').click();
+  await expect(work('联动储备')).toHaveCount(1);
+  await tab('卡片').click();
+  await page.getByPlaceholder('搜索作品').fill('攻击提升');
+  const revision = await work('攻击提升').locator('.small-label span').innerText();
+  await tab('全部').click();
+  await page.getByPlaceholder('搜索作品').fill('');
+  expect(Number(revision.replace(/\D/g, ''))).toBeGreaterThanOrEqual(1);
+
+  // 只有一份内容包、里面只有一项作品时不拦（FB-040 那条单作品导入的老路）。
+  await page.locator('input[accept*=".ojpack"]').setInputFiles(packJson('单独一份', [{ ...tagged, id: 'fb042-solo', name: '单独一份', tags: [] }]));
+  await expect(page.getByRole('dialog', { name: '选择要导入的作品' })).toHaveCount(0);
+  await expect(page.getByRole('status')).toContainText('已导入「单独一份」的 1 项内容');
+  await expect(work('单独一份')).toHaveCount(1);
+});

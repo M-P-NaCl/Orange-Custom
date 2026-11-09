@@ -27,3 +27,38 @@ test('manual AI export and upload validate before applying and need no API servi
   const editor=page.getByLabel('能力节点编辑器',{exact:true});await editor.getByLabel('搜索节点和属性').fill('保存值');await editor.getByRole('button',{name:'保存值',exact:true}).click();
   await upload.setInputFiles(good);await expect(panel.getByRole('button',{name:'应用到草稿',exact:true})).toBeDisabled();await expect(panel).toContainText('导出后原草稿已变化');expect(apiJobs).toBe(0);
 });
+
+// FB-043：AI 面板的引用清单里长按一项就能看这件作品的明细（右键与 Shift+F10 同一条路）。
+test('a referenced work in the AI panel can be long-pressed to open its details (FB-043)', async ({page}) => {
+  await page.goto('/');
+  await page.getByRole('button',{name:'内容工坊',exact:true}).click();
+  await page.getByRole('button',{name:'新卡片',exact:true}).click();
+  await page.getByRole('button',{name:/效果节点/}).click();
+  await page.getByRole('button',{name:'AI 编写',exact:true}).click();
+  const panel=page.getByRole('region',{name:'AI 编写',exact:true});
+  await panel.getByRole('button',{name:'带入作品说明',exact:true}).click();
+  const download=page.waitForEvent('download');await panel.getByRole('button',{name:'下载生成文档',exact:true}).click();await download;
+  await panel.getByText('本次导出的作品').click();
+  const rows=panel.locator('.ai-reference-row');
+  await expect(rows.first()).toBeVisible();
+  const firstRow=rows.first();
+  const rowName=(await firstRow.innerText()).split(' · ')[0].trim();
+  expect(rowName.length).toBeGreaterThan(0);
+  // 长按那一下不能顺带把勾选改掉：明细只是只读展示。
+  const checkbox=firstRow.getByRole('checkbox');
+  const before=await checkbox.isChecked();
+  await firstRow.click({button:'right'});
+  const details=page.locator('dialog.content-details');
+  await expect(details.locator('header h2')).toHaveText(rowName);
+  await expect(details).toBeVisible();
+  await page.getByRole('button',{name:'关闭明细',exact:true}).click();
+  await expect(page.locator('dialog.content-details')).toHaveCount(0);
+  await expect(checkbox).toBeChecked({checked:before});
+  // 键盘也能打开（Shift+F10 是可读屏的等价入口），面板不会被这次长按搞坏。
+  await firstRow.press('Shift+F10');
+  await expect(page.locator('dialog.content-details').locator('header h2')).toHaveText(rowName);
+  await page.getByRole('button',{name:'关闭明细',exact:true}).click();
+  await expect(page.locator('dialog.content-details')).toHaveCount(0);
+  await panel.getByLabel('效果描述或修改要求',{exact:true}).fill('再获得 1 张卡片');
+  await expect(panel.getByRole('button',{name:'下载生成文档',exact:true})).toBeEnabled();
+});

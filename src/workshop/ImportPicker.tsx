@@ -1,0 +1,128 @@
+import { useMemo, useState } from 'react';
+import { Search, X } from 'lucide-react';
+import type { ContentKind, Definition } from '../shared/types';
+import { CARD_LABELS, CONTENT_KIND_LABELS, contentWorkLabel } from '../shared/labels';
+import { definitionReferenceIds, importReferenceClosure, pickPack } from '../client/importPlan';
+
+// FB-042：批量导入的作品勾选面板。
+// 需求三条都在这里落地：① 可搜索、可按作品类型筛、一键勾选 / 取消当前结果；
+// ② 存在引用关系的作品一起勾——被引用的那份若本机库里没有，就随引用作品自动勾上（复选框锁住）；
+// ③ 会导致覆盖的作品专门标出来，默认不勾，除非有别的新作品引用了这份更新过的老作品。
+// 界面落点与「导出方式」「内容包密码」同一层、同一款式（见 styles.css 的 .import-lock-*）。
+
+/** 一份候选作品：来自哪个内容包、是不是只读导入的、库里同 ID 作品现在第几版（undefined = 库里没有）。 */
+export interface ImportCandidate { definition: Definition; pack: string; readonly: boolean; revision?: number; whole?: boolean }
+export interface ImportSummary { total: number; overwritten: number; readonly: number }
+
+interface Props {
+  candidates: ImportCandidate[];
+  close: () => void;
+  confirm: (definitions: Definition[], summary: ImportSummary) => void;
+}
+
+export function ImportPicker({ candidates, close, confirm }: Props) {
+  const works = useMemo(() => candidates.map(item => item.definition), [candidates]);
+  const existing = useMemo(() => new Set(candidates.filter(item => item.revision !== undefined).map(item => item.definition.id)), [candidates]);
+  // 默认勾选 = 除「会覆盖现有作品」之外的全部；被别项引用的那些一开始不进勾选集，
+  // 这样它们会由闭包补进来并标成「随引用作品自动勾选」（复选框锁住），而不是让人误以为是自选的。
+  const [picked, setPicked] = useState<Set<string>>(() => {
+    const overwritten = new Set(candidates.filter(item => item.revision !== undefined).map(item => item.definition.id));
+    const referenced = new Set(candidates
+      .filter(item => !overwritten.has(item.definition.id))
+      .flatMap(item => definitionReferenceIds(item.definition)));
+    return new Set(candidates
+      .filter(item => item.revision === undefined && !referenced.has(item.definition.id))
+      .map(item => item.definition.id));
+  });
+  const [query, setQuery] = useState('');
+  const [kind, setKind] = useState<ContentKind | 'all'>('all');
+  const { selected, auto } = useMemo(() => importReferenceClosure(works, picked, existing), [works, picked, existing]);
+  const packs = useMemo(() => [...new Set(candidates.map(item => item.pack))], [candidates]);
+  const trimmedQuery = query.trim().toLowerCase();
+  const visible = candidates.filter(item =>
+    (kind === 'all' || item.definition.kind === kind)
+    && `${item.definition.name} ${item.definition.author} ${item.definition.id} ${(item.definition.tags ?? []).join(' ')}`.toLowerCase().includes(trimmedQuery));
+  const visibleChecked = visible.filter(item => selected.has(item.definition.id)).length;
+  const selectedWorks = works.filter(definition => selected.has(definition.id));
+  const references = useMemo(() => new Map(selectedWorks.map(definition => [definition.id, definitionReferenceIds(definition)])), [selectedWorks]);
+  const overwrittenSelected = candidates.filter(item => item.revision !== undefined && selected.has(item.definition.id)).length;
+  const readonlySelected = candidates.filter(item => item.readonly && selected.has(item.definition.id)).length;
+  const selectedTags = new Set(selectedWorks.flatMap(definition => definition.tags ?? []));
+
+  function toggle(id: string) {
+    setPicked(previous => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+  function pickVisible(select: boolean) {
+    setPicked(previous => {
+      const next = new Set(previous);
+      for (const item of visible) { if (select) next.add(item.definition.id); else next.delete(item.definition.id); }
+      return next;
+    });
+  }
+  function submit() {
+    const pack = pickPack('批量导入', selectedWorks, new Set(selectedWorks.map(definition => definition.id)));
+    if (!pack) { close(); return; }
+    confirm(pack.definitions, { total: pack.definitions.length, overwritten: overwrittenSelected, readonly: readonlySelected });
+  }
+
+  return <div className="import-lock-scrim"><div className="import-lock-panel import-pick-panel" role="dialog" aria-modal="true" aria-label="选择要导入的作品">
+    <div className="section-heading"><h2>选择要导入的作品</h2><button className="icon-button" onClick={close} aria-label="关闭导入选择"><X size={16} /></button></div>
+    <p>{candidates.length} 项作品来自 {packs.length} 个内容包{packs.length === 1 ? `（${packs[0]}）` : `（${packs.slice(0, 4).join('、')}${packs.length > 4 ? '…' : ''}）`}。勾上你要的那几项再点「导入所选」；被引用而本机还没有的作品会跟着一起导入，否则会因为引用缺失整个包都进不来。</p>
+    <div className="import-pick-toolbar">
+      <label className="search-box"><Search size={16} /><input placeholder="搜索名称、作者或 ID" aria-label="按名称、作者或 ID 搜索" value={query} onChange={event => setQuery(event.target.value)} /></label>
+      <div className="tabs import-pick-tabs">{(['all', 'card', 'character', 'map', 'reserve'] as const).map(key => <button type="button" key={key} className={kind === key ? 'active' : ''} onClick={() => setKind(key)}>{key === 'all' ? '全部' : CONTENT_KIND_LABELS[key]}<span>{candidates.filter(item => key === 'all' || item.definition.kind === key).length}</span></button>)}</div>
+      <div className="inline-actions import-pick-bulk">
+        <button type="button" className="button secondary" disabled={!visible.length} onClick={() => pickVisible(true)}>勾选当前结果</button>
+        <button type="button" className="button secondary" disabled={!visibleChecked} onClick={() => pickVisible(false)}>取消勾选当前结果</button>
+      </div>
+    </div>
+    <ul className="import-pick-list" aria-label="可导入作品">
+      {visible.map(item => {
+        const definition = item.definition;
+        const checked = selected.has(definition.id);
+        const forced = auto.has(definition.id);
+        const by = forced ? selectedWorks
+          .filter(candidate => candidate.id !== definition.id && references.get(candidate.id)?.includes(definition.id))
+          .map(candidate => candidate.name) : [];
+        return <li key={definition.id} className={`import-pick-row ${item.revision !== undefined ? 'is-overwrite' : ''} ${forced ? 'is-forced' : ''}`}>
+          <label>
+            <input type="checkbox" checked={checked} disabled={forced} aria-label={`导入 ${definition.name}`} onChange={() => toggle(definition.id)} />
+            <span className="import-pick-name"><strong>{definition.name}</strong>
+              {item.revision !== undefined && <em className="import-pick-badge is-overwrite" title={`本机已有同 ID 作品（第 ${item.revision} 版）。勾上会被这份新版本覆盖；不勾就保留旧版，引用它的新作品仍能用那份老作品。`}>会覆盖现有作品（当前 r{item.revision}）</em>}
+              {item.readonly && <em className="import-pick-badge is-readonly" title="只读导入的作品：能用、能删，但不能编辑、复制或导出。">只读</em>}
+            </span>
+            <small>{contentWorkLabel(definition)}
+              {definition.kind === 'card' && ` · ${CARD_LABELS[definition.cardType]}${definition.hyper ? ' · Hyper' : ''} · 等级 ${definition.level} · ${definition.cost} 星`}
+              {` · r${definition.revision} · ${definition.author}`}
+              {!!definition.tags?.length && <span className="tag-chips">{definition.tags.map(tag => <em key={tag}>#{tag}</em>)}</span>}
+            </small>
+            <small className="import-pick-from">来自 {item.pack}{definition.kind === 'card' && definition.inlineReserves?.length ? ` · 含 ${definition.inlineReserves.length} 项卡内储备，随卡片一起导入` : ''}</small>
+            {forced && <small className="import-pick-note">被「{by.slice(0, 2).join('、')}{by.length > 2 ? '…' : ''}」引用，随引用作品自动勾选{item.revision !== undefined ? '（本机那份会被覆盖）' : ''}。要取消它，得同时取消勾选引用它的那几项。</small>}
+          </label>
+        </li>;
+      })}
+      {!visible.length && <li className="import-pick-empty">没有匹配的作品。</li>}
+    </ul>
+    <p className="subtle import-pick-summary" role="status">{summaryText({ selected: selected.size, overwrittenSelected, forced: auto.size, readonlySelected })}
+      {!!selectedTags.size && <span className="import-pick-tags">本次导入会带来这些标签：{[...selectedTags].sort((a, b) => a.localeCompare(b, 'zh-CN')).slice(0, 16).map(tag => <em className="tag-chips" key={tag}>#{tag}</em>)}</span>}
+    </p>
+    <div className="inline-actions">
+      <button type="button" className="button primary" disabled={!selected.size} onClick={submit}>导入所选（{selected.size} 项）</button>
+      <button type="button" className="button secondary" onClick={close}>取消</button>
+    </div>
+    <p className="subtle">同 ID 的作品导入后会覆盖本机那一份（版本号加 1）；被引用的作品若在别的内容包里，选文件时把那些包一起选上。</p>
+  </div></div>;
+}
+
+function summaryText(counts: { selected: number; overwrittenSelected: number; forced: number; readonlySelected: number }) {
+  if (!counts.selected) return '一项都没勾：点「取消」回到工坊，什么都不导入。';
+  const parts = [`已勾 ${counts.selected} 项`];
+  if (counts.overwrittenSelected) parts.push(`其中 ${counts.overwrittenSelected} 项会覆盖现有作品`);
+  if (counts.forced) parts.push(`${counts.forced} 项因被引用自动勾选`);
+  if (counts.readonlySelected) parts.push(`${counts.readonlySelected} 项是只读作品（能用能删，不能编辑复制导出）`);
+  return `${parts.join('，')}。`;
+}

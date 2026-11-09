@@ -75,7 +75,63 @@
 .import-lock-panel{width:min(520px,100%);padding:26px 28px 22px;border:1px solid #e0e5d6;border-radius:12px;background:#fffdf8;box-shadow:0 24px 60px rgba(18,28,16,.28)}
 .import-lock-panel h2{margin:0 0 10px;font-size:18px}
 .import-lock-panel p{margin:0 0 14px;font-size:12px;line-height:1.9;color:#6c7763}
-.import-lock-panel label{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:550;color:#697563}
-.import-lock-panel input{padding:9px 12px;border:1px solid #cbd7c8;border-radius:6px;background:#fff;font-size:13px}
+.import-lock-panel label{display:flex;flex-direction:row;align-items:center;gap:8px;font-size:12px;font-weight:550;color:#697563}
+.import-lock-panel input{flex:1;min-width:0;padding:9px 12px;border:1px solid #cbd7c8;border-radius:6px;background:#fff;font-size:13px}
 .import-lock-panel [role=alert]{margin:10px 0 0;color:#a13d32;font-size:11px}
 .import-lock-panel .inline-actions{margin-top:18px}
+/* 面板里的复选框 / 单选框沿用全站那套细字，别跟着 label 的粗体走。 */
+.import-lock-panel .checkbox-label{font-weight:400}
+.import-lock-panel .work-filter-group label{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;width:fit-content;max-width:100%;gap:8px;font-weight:400}
+
+/* FB-044：排序 · 筛选。作品库那一行的按钮 + 面板三列。 */
+.work-filter-open>span{font-size:9px;padding:1px 6px;border-radius:8px;background:#e8eedd;color:#5f7b52;margin-left:2px}
+.work-filter-open.is-active{border-color:#c8d6bc;background:#f3f7ec;color:#4e6f45;font-weight:600}
+.work-filter-panel{width:min(820px,100%);max-height:min(86vh,860px);overflow:auto}
+.work-filter-columns{display:grid;grid-template-columns:minmax(210px,1fr) minmax(210px,1.15fr) minmax(200px,1fr);gap:18px;margin:4px 0 16px}
+.work-filter-group{min-width:0;padding:14px 15px;border:1px solid #e6ebdf;border-radius:9px;background:#fbfbf4}
+.work-filter-group h3{margin:0 0 9px;font-size:12px;color:#5f7355}
+.work-filter-group .checkbox-label{margin:2px 0;font-size:11px}
+.work-filter-group>.checkbox-label{display:flex;flex-direction:row;align-items:center}
+.work-filter-group small{display:block;margin:6px 0 0;font-size:10px;line-height:1.8}
+.work-filter-group p{margin:6px 0 0;font-size:11px;line-height:1.9}
+.work-filter-block{margin-bottom:14px}
+.work-filter-choices{display:flex;flex-direction:column;gap:2px;max-height:190px;overflow:auto;margin-top:4px}
+.work-filter-direction{margin-top:8px;padding-top:8px;border-top:1px dashed #e2e7db}
+.work-filter-tag-search{margin:0 0 6px;padding:6px 8px;border:1px solid #cbd7c8;border-radius:6px;background:#fff}
+.work-filter-tag-search input{width:100%;padding:0;border:0;background:transparent;font-size:12px;font-weight:400}
+.work-filter-active-tags{margin-top:8px}
+@media(max-width:900px){.work-filter-columns{grid-template-columns:1fr 1fr}}
+@media(max-width:680px){.work-filter-columns{grid-template-columns:1fr}.work-filter-panel{padding:20px 16px 16px}}
+
+/* FB-042：批量导入时的作品勾选面板。 */
+.import-pick-panel{width:min(760px,100%);max-height:min(88vh,880px);display:flex;flex-direction:column}
+.import-pick-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 10px}
+.import-pick-toolbar .search-box{margin:0;padding:7px 9px;border:1px solid #cbd7c8;border-radius:6px;background:#fff}
+.import-pick-toolbar .search-box input{width:200px;font-weight:400}
+.import-pick-tabs{border-bottom:0;gap:10px}
+.import-pick-tabs>button{font-size:10px;color:#8b9684;padding:6px 9px;border-radius:6px;border:1px solid transparent;background:transparent}
+.import-pick-tabs>button.active{color:#41603c;background:#e9f0e1;border-color:#d3dec7;font-weight:600}
+.import-pick-tabs>button>span{font-size:9px;color:#a2ab93;margin-left:4px}
+.import-pick-bulk{margin-left:auto}
+.import-pick-bulk .button{font-size:10px;padding:7px 10px;min-height:31px}
+.import-pick-list{flex:1;min-height:140px;max-height:min(46vh,460px);overflow:auto;margin:0;padding:0;list-style:none;border:1px solid #e6ebdf;border-radius:9px;background:#fbfbf4}
+.import-pick-row{padding:9px 12px;border-bottom:1px solid #edf0e6}
+.import-pick-row:last-child{border-bottom:0}
+.import-pick-row.is-overwrite{background:#fff7ec}
+.import-pick-row.is-forced{background:#f3f7ec}
+.import-pick-row>label{display:grid;grid-template-columns:20px minmax(0,1fr);column-gap:9px;align-items:start;font-weight:400}
+.import-pick-row>label>input[type=checkbox]{width:16px;height:16px;padding:0;margin:2px 0 0;flex:none}
+.import-pick-name{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13px}
+.import-pick-row>label>small{grid-column:2;margin-top:3px;font-size:10px;color:#8b9684;line-height:1.7;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.import-pick-badge{font-style:normal;font-size:9px;padding:2px 6px;border-radius:5px;border:1px solid;white-space:nowrap}
+.import-pick-badge.is-overwrite{background:#fdeedd;border-color:#ecd3b2;color:#8a5a2b}
+.import-pick-badge.is-readonly{background:#eeeade;border-color:#ddd7c6;color:#7c7660}
+.import-pick-from{color:#9aa492!important}
+.import-pick-note{grid-column:2;margin:4px 0 0;padding:5px 8px;border-left:2px solid #b9cba4;background:#f2f6ea;color:#5f7355;font-size:10px;line-height:1.8}
+.import-pick-empty{padding:26px;text-align:center;color:#9eac8c;font-size:12px}
+.import-pick-summary{margin:12px 0 0!important;line-height:1.9}
+.import-pick-summary .tag-chips{margin-left:4px}
+.import-pick-summary em.tag-chips{font-style:normal;margin-right:3px}
+.import-pick-panel .inline-actions{margin:14px 0 8px}
+@media(max-width:680px){.import-pick-panel{padding:20px 16px 16px}.import-pick-bulk{margin-left:0;width:100%}.import-pick-toolbar .search-box input{width:100%}}
+
