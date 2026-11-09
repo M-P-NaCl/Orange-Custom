@@ -32,10 +32,10 @@ const EffectNode = memo(function EffectNode({ data, selected }: NodeProps<FlowNo
     {issue && <small className="node-config-issue">{issue} · 在右侧检查器中配置</small>}
     <NodeConfigSelects node={node} graph={data.graph} document={data.document} readOnly={data.readonly} change={(key, value) => data.onConfig?.(node.id, key, value)} />
     {node.comment && <small className="node-comment">{node.comment}</small>}
-    <div className="node-ports"><div>{spec.inputs.map(p => { const linked = data.graph.edges.some(e => e.target === node.id && e.targetPort === p.id); return <div className={`node-port ${p.type.kind}`} key={p.id} title={linked ? typeLabel(p.type) + ' · 已连接：拖住端口外侧那颗淡淡的圆点就能改接到别的输入端，落在空白处松开则删除这条连线（鼠标经过时它会变亮）' : typeLabel(p.type)}>
-      {/* FB-039：已连接的输入端口外侧那颗圆点是拖线操作区（按真人意见画回来但几乎透明，
-          鼠标经过才看得见，见 graph-editor.css）——落到别的兼容输入端就是改接，
-          落在空白处松手就是删掉这条连线（见下面的 onReconnectEnd）。 */}
+    <div className="node-ports"><div>{spec.inputs.map(p => { const linked = data.graph.edges.some(e => e.target === node.id && e.targetPort === p.id); return <div className={`node-port ${p.type.kind}`} key={p.id} title={linked ? typeLabel(p.type) + ' · 已连接：拖住端口外侧那个小圆头就能改接到别的输入端，落在空白处松开则删除这条连线（鼠标经过时它会变大变亮）' : typeLabel(p.type)}>
+      {/* FB-039：拖线操作区是端口外侧那个小圆头（真人从四种画法里选了这一版：它看起来就是
+          连线自己的端头，不再是浮在画布上的一个圆，见 graph-editor.css）——落到别的兼容输入端
+          就是改接，落在空白处松手就是删掉这条连线（见下面的 onReconnectEnd）。 */}
       <Handle id={p.id} type="target" position={Position.Left} className={`${p.type.kind === 'exec' ? 'exec-handle' : ''}${linked ? ' port-linked' : ''}`} />
       <span>{p.label}{p.type.kind !== 'exec' && <small className="port-type">{typeLabel(p.type)}</small>}</span>{!data.readonly && data.catalog && isContentType(p.type) && !data.graph.edges.some(e => e.target === node.id && e.targetPort === p.id) && <ObjectConstant type={p.type} catalog={data.catalog} label={p.label} value={Object.hasOwn(node.values, p.id) ? node.values[p.id] : p.default ?? null} change={value => data.onValue?.(node.id, p.id, value)} />}{p.type.kind !== 'exec' && !data.graph.edges.some(e => e.target === node.id && e.targetPort === p.id) && !data.readonly && node.type !== 'properties' && ['finite', 'number', 'text', 'boolean', 'any', 'enum'].includes(p.type.kind) && <InlineValue value={node.values[p.id] ?? p.default ?? (p.type.kind === 'text' ? '' : p.type.kind === 'boolean' ? false : 0)} type={p.type} change={value => data.onValue?.(node.id, p.id, value)} />}
     </div>; })}</div><div>{spec.outputs.map(p => <div className={`node-port output ${p.type.kind}`} key={p.id} title={typeLabel(p.type)}><span>{p.label}{p.type.kind !== 'exec' && <small className="port-type">{typeLabel(p.type)}</small>}</span><Handle id={p.id} type="source" position={Position.Right} className={p.type.kind === 'exec' ? 'exec-handle' : ''} /></div>)}</div></div>
