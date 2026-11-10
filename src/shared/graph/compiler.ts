@@ -116,52 +116,52 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
       try {
         const from = nodeDefinition(source, graph, document).outputs.find(p => p.id === edge.sourcePort), to = nodeDefinition(target, graph, document).inputs.find(p => p.id === edge.targetPort);
         if (!from || !to) { issue(tx('engine.compile_port_missing'), graph.id, target.id, edge.targetPort); continue; }
-        if ((from.type.kind === 'exec') !== (edge.kind === 'exec') || (to.type.kind === 'exec') !== (edge.kind === 'exec')) issue('执行线与数据线不能混接', graph.id, target.id, edge.targetPort);
+        if ((from.type.kind === 'exec') !== (edge.kind === 'exec') || (to.type.kind === 'exec') !== (edge.kind === 'exec')) issue(tx('engine.plain_49'), graph.id, target.id, edge.targetPort);
         else if (edge.kind === 'data' && !source.type.startsWith('legacy:') && !target.type.startsWith('legacy:')) {
           const fromType = outputType(source, edge.sourcePort, graph, document);
-          if (!assignable(fromType, to.type)) issue(fromType.kind === 'number' && to.type.kind === 'finite' ? '端口类型不兼容：数值接入有限数值输入请使用「数值转换为有限数」节点' : '端口类型不兼容', graph.id, target.id, edge.targetPort);
+          if (!assignable(fromType, to.type)) issue(fromType.kind === 'number' && to.type.kind === 'finite' ? tx('engine.plain_50') : tx('engine.edit_port_type_mismatch'), graph.id, target.id, edge.targetPort);
         }
       } catch { /* reported on the node */ }
     }
     for (const node of graph.nodes) {
       unique(node.id); compilation.sourceMap[node.id] = { graphId: graph.id, nodeId: node.id };
       const inactive = !reachable.has(node.id);
-      if (inactive && node.type !== 'comment') issue('未连接到入口的素材不参与执行', graph.id, node.id, undefined, true);
+      if (inactive && node.type !== 'comment') issue(tx('engine.plain_51'), graph.id, node.id, undefined, true);
       try {
         const spec = nodeDefinition(node, graph, document);
         if (inactive) continue;
-        if (node.type === 'properties') { const type = propertyInputType(node, graph, document); if (!['object', 'record'].includes(type.kind)) issue('获取属性需要对象或结构实例', graph.id, node.id, 'object'); }
-        if (node.type === 'literal' && Object.hasOwn(node.values, 'value') && !validValue(node.values.value, spec.outputs[0].type, document)) issue('常量与声明类型不一致', graph.id, node.id, 'value');
-        if ((graph.kind === 'passive' || graph.kind === 'function') && !spec.passive) issue('只读图不能执行此操作', graph.id, node.id);
-        if (graph.kind !== 'passive' && node.type === 'action:passiveModifier') issue('常驻修正只能用于常驻图', graph.id, node.id);
+        if (node.type === 'properties') { const type = propertyInputType(node, graph, document); if (!['object', 'record'].includes(type.kind)) issue(tx('engine.plain_52'), graph.id, node.id, 'object'); }
+        if (node.type === 'literal' && Object.hasOwn(node.values, 'value') && !validValue(node.values.value, spec.outputs[0].type, document)) issue(tx('engine.plain_53'), graph.id, node.id, 'value');
+        if ((graph.kind === 'passive' || graph.kind === 'function') && !spec.passive) issue(tx('engine.plain_54'), graph.id, node.id);
+        if (graph.kind !== 'passive' && node.type === 'action:passiveModifier') issue(tx('engine.plain_55'), graph.id, node.id);
         for (const input of spec.inputs.filter(p => p.type.kind !== 'exec')) {
           if (graph.edges.some(e => e.target === node.id && e.targetPort === input.id && e.kind === 'data')) continue;
           const value = Object.hasOwn(node.values, input.id) ? node.values[input.id] : input.default;
           if (value === undefined && !node.type.startsWith('legacy:')) issue(`缺少输入：${input.label}`, graph.id, node.id, input.id);
           else if (value !== undefined && !node.type.startsWith('legacy:') && !validValue(value, input.type, document)) issue(`输入类型错误：${input.label}`, graph.id, node.id, input.id);
         }
-        if (node.type === 'call' && node.config.graphId === graph.id) issue('子图不能递归调用', graph.id, node.id);
+        if (node.type === 'call' && node.config.graphId === graph.id) issue(tx('engine.plain_56'), graph.id, node.id);
         if (node.type === 'collection' && ['filter', 'map', 'find', 'count', 'sort', 'sum'].includes(String(node.config.operation))) {
           const fn = document.graphs.find(g => g.id === node.config.functionId);
-          if (!fn || fn.kind !== 'function' || fn.inputs.length !== 1 || fn.outputs.length !== 1) issue('列表查询需要一个输入、一个输出的计算子图', graph.id, node.id);
+          if (!fn || fn.kind !== 'function' || fn.inputs.length !== 1 || fn.outputs.length !== 1) issue(tx('engine.plain_57'), graph.id, node.id);
           else {
             const edge = graph.edges.find(e => e.kind === 'data' && e.target === node.id && e.targetPort === 'list');
             const source = edge && nodes.get(edge.source);
             const type = source && edge ? outputType(source, edge.sourcePort, graph, document) : node.values.list ? valueType(node.values.list) : t.list(t.any);
-            if (type.kind !== 'list' || !assignable(type.item, fn.inputs[0].type)) issue('列表项与查询子图输入类型不匹配', graph.id, node.id);
-            if (['filter', 'find', 'count'].includes(String(node.config.operation)) && fn.outputs[0].type.kind !== 'boolean') issue('筛选条件子图必须返回布尔值', graph.id, node.id);
-            if (node.config.operation === 'sum' && !assignable(fn.outputs[0].type, t.number)) issue('求和子图必须返回数值', graph.id, node.id);
+            if (type.kind !== 'list' || !assignable(type.item, fn.inputs[0].type)) issue(tx('engine.plain_58'), graph.id, node.id);
+            if (['filter', 'find', 'count'].includes(String(node.config.operation)) && fn.outputs[0].type.kind !== 'boolean') issue(tx('engine.plain_59'), graph.id, node.id);
+            if (node.config.operation === 'sum' && !assignable(fn.outputs[0].type, t.number)) issue(tx('engine.plain_60'), graph.id, node.id);
           }
         }
-        if (['function', 'procedure'].includes(graph.kind) && node.type === 'context') issue('子图上下文必须通过输入参数传入', graph.id, node.id);
-        if (node.type === 'action:change' && !['hp', 'maxHp', 'handKeep', 'stars', 'wins'].includes(String(node.config.stat))) issue('此属性不能直接调整', graph.id, node.id);
-        if (node.type === 'action:passiveModifier' && !passiveStats.includes(String(node.config.stat) as typeof passiveStats[number])) issue('此属性不支持常驻修正', graph.id, node.id);
+        if (['function', 'procedure'].includes(graph.kind) && node.type === 'context') issue(tx('engine.plain_61'), graph.id, node.id);
+        if (node.type === 'action:change' && !['hp', 'maxHp', 'handKeep', 'stars', 'wins'].includes(String(node.config.stat))) issue(tx('engine.plain_62'), graph.id, node.id);
+        if (node.type === 'action:passiveModifier' && !passiveStats.includes(String(node.config.stat) as typeof passiveStats[number])) issue(tx('engine.plain_63'), graph.id, node.id);
         // FB-020（第三轮）：普通卡片的标准事件图＝在手只读记录，只允许记录 / 标记 / 日志，禁止随机、投掷与一切改变游戏状态的操作。
         if (graph.kind === 'event' && graph.hook && graph.hook !== 'onPlay' && isRecordOnlyCard(definition)) {
-          if (node.type.startsWith('action:') && node.type !== 'action:setMarker' && node.type !== 'action:log' && node.type !== 'action:notice') issue('在手记录图只能记录或标记，不能改变游戏状态', graph.id, node.id);
-          if (node.type === 'random' || node.type === 'rollDie' || node.type === 'choose' || node.type === 'kit:randomInt' || node.type === 'kit:rollDie') issue('在手记录图不能使用随机、投掷或玩家选择', graph.id, node.id);
+          if (node.type.startsWith('action:') && node.type !== 'action:setMarker' && node.type !== 'action:log' && node.type !== 'action:notice') issue(tx('engine.plain_64'), graph.id, node.id);
+          if (node.type === 'random' || node.type === 'rollDie' || node.type === 'choose' || node.type === 'kit:randomInt' || node.type === 'kit:rollDie') issue(tx('engine.plain_65'), graph.id, node.id);
         }
-      } catch (error) { issue(error instanceof Error ? error.message : '节点配置错误', graph.id, node.id, undefined, inactive); }
+      } catch (error) { issue(error instanceof Error ? error.message : tx('engine.plain_66'), graph.id, node.id, undefined, inactive); }
     }
     if (['function', 'procedure'].includes(graph.kind) && graph.outputs.length) {
       const returns = (start: string | undefined, visited = new Set<string>()): boolean => {
@@ -172,12 +172,12 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
         if (node.type === 'if' && returns(outgoing(start, 'then'), new Set(visited)) && returns(outgoing(start, 'else'), new Set(visited))) return true;
         return returns(outgoing(start, 'next'), visited);
       };
-      if (!returns(entries[0]?.id)) issue('子图的每条完成路径都必须返回要求的输出', graph.id);
+      if (!returns(entries[0]?.id)) issue(tx('engine.plain_67'), graph.id);
     }
   }
   const checkedCalls = new Set<string>();
   function calls(graphId: string, stack: string[]) {
-    if (stack.includes(graphId)) { issue('子图调用形成递归', graphId); return; }
+    if (stack.includes(graphId)) { issue(tx('engine.plain_68'), graphId); return; }
     if (checkedCalls.has(graphId)) return;
     const graph = document.graphs.find(g => g.id === graphId);
     for (const node of graph?.nodes ?? []) if (node.type === 'call' || (node.type === 'collection' || predicateKits.has(node.type)) && node.config.functionId) calls(String(node.config.graphId ?? node.config.functionId), [...stack, graphId]);
@@ -192,7 +192,7 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
         validateEffectProgram({ ...definition, scripts: legacy.scripts, passiveEffect: legacy.passive });
         if (graph.kind === 'event') compilation.scripts.splice(compilation.scripts.findIndex(s => s.event === graph.hook), 1, ...legacy.scripts);
         else compilation.passiveEffect = legacy.passive;
-      } catch (error) { issue(error instanceof Error ? error.message : '旧作转换失败', graph.id, error instanceof EffectLocationError ? error.location.nodeId ?? error.location.blockId : undefined); }
+      } catch (error) { issue(error instanceof Error ? error.message : tx('engine.plain_69'), graph.id, error instanceof EffectLocationError ? error.location.nodeId ?? error.location.blockId : undefined); }
     }
   }
   return compilation;

@@ -59,7 +59,7 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
   const boss = catalog.characters[map.bossId]; s.npcs.push({ id: 'npc-boss', characterId: boss.id, hp: boss.hp, stars: boss.stars, statuses: [], boss: true, defeats: 0 });
   s.deck = shuffle(s, s.deck);
   const hooks: HookEvent[] = []; for (const p of s.players) drawCards(s, p.id, 3, 'draw', hooks);
-  log(s, '对局开始');
+  log(s, t('engine.plain_21'));
   s.tasks = [...hooks.map(h => eventTask(h.hook, h.context)), { type: 'chapterStart' }, { type: 'turnStart' }];
   return advance(s);
 }
@@ -103,7 +103,7 @@ function finishBattle(s: GameState) {
   if (b.resumeMovement !== undefined) s.movement = b.resumeMovement;
   for (const n of s.npcs) if (asNumber(n.hp) <= 0 && !n.boss) { const c = s.catalog.characters[n.characterId]; n.defeats++; n.hp = c.hp; n.stars = bounded(c.stars * (n.defeats + 1)); n.statuses = []; }
   const endContext = context(s, b.attacker, b.defender, 0, { eventWinner });
-  log(s, '战斗结束', 'battle', { presentation: { type: 'battleEnd', actor: b.attacker, target: b.defender, battle: { attacker: b.attacker, defender: b.defender } } });
+  log(s, t('engine.plain_22'), 'battle', { presentation: { type: 'battleEnd', actor: b.attacker, target: b.defender, battle: { attacker: b.attacker, defender: b.defender } } });
   delete s.battle;
   prepend(s, eventTask('afterBattle', endContext), { type: 'expireBattleReserves' });
 }
@@ -115,7 +115,7 @@ export function advance(initial: GameState): GameState {
   let s = initial;
   let guard = 0;
   while (!s.pending && !s.ended && s.tasks.length) {
-    if (++guard > 2048) { log(s, '自动流程超过安全上限，已跳过当前移动', 'error'); s.tasks = [{ type: 'endTurn' }]; guard = 0; }
+    if (++guard > 2048) { log(s, t('engine.plain_23'), 'error'); s.tasks = [{ type: 'endTurn' }]; guard = 0; }
     const task = s.tasks.shift()!;
     const current = s.players[s.turn]; const id = task.player ?? current.id;
     switch (task.type) {
@@ -149,7 +149,7 @@ export function advance(initial: GameState): GameState {
       }
       case 'rollMove': {
         if (current.ko) { prepend(s, { type: 'endTurn' }); break; }
-        if (s.movementSteps >= 256) { s.tasks = [{type:'endTurn'}]; log(s,'本回合移动链超过安全上限，已停止移动','error'); break; }
+        if (s.movementSteps >= 256) { s.tasks = [{type:'endTurn'}]; log(s,t('engine.plain_24'),'error'); break; }
         const nativeDouble = s.catalog.maps[s.mapId].panels.find(p=>p.id===current.position)?.multiplier===2;
         s.movementOrigin = current.position;
         const hooks: HookEvent[] = [];
@@ -160,7 +160,7 @@ export function advance(initial: GameState): GameState {
       case 'moveStep': {
         if (current.ko) { prepend(s, { type: 'endTurn' }); break; }
         if (s.movement <= 0) { prepend(s, { type: 'land' }, { type: 'endTurn' }); break; }
-        if (s.movementSteps >= 256) { s.movement = 0; log(s, '移动链超过 256 格，已在当前位置停止', 'error'); s.tasks = [{ type: 'endTurn' }]; break; }
+        if (s.movementSteps >= 256) { s.movement = 0; log(s, t('engine.plain_25'), 'error'); s.tasks = [{ type: 'endTurn' }]; break; }
         const panel = s.catalog.maps[s.mapId].panels.find(p => p.id === current.position)!;
         const exits = s.activeFieldEvents.includes('backtrack') ? s.catalog.maps[s.mapId].panels.filter(p=>p.exits.includes(current.position)).map(p=>p.id) : panel.exits;
         if (!exits.length) { s.movement = 0; prepend(s, {type:'land'}, {type:'endTurn'}); break; }
@@ -202,7 +202,7 @@ export function advance(initial: GameState): GameState {
         s.traps = s.traps.filter(t => t.panel !== current.position);
         const hooks:HookEvent[]=[];
         for(const pickup of s.pickups.filter(p=>p.panel===current.position)) {
-          if(pickup.kind==='stars')changeStars(current, s.chapter, s, '宝藏');
+          if(pickup.kind==='stars')changeStars(current, s.chapter, s, t('engine.plain_26'));
           else {
             const hypers = Object.values(s.catalog.cards).filter(c => c.hyper && !s.disabled.includes(c.id));
             const cardId = pickup.cardId ?? hypers[integer(s, 0, hypers.length - 1)]?.id;
@@ -238,7 +238,7 @@ export function advance(initial: GameState): GameState {
         if (type === 'bonus' || type === 'drop') {
           const r = roll(s, current.id, 'none', hooks, miracle ? 2 : 1, current.id, type);
           const value = r.result * current.level;
-          log(s, t(type === 'bonus' ? 'engine.log.stars_gain' : 'engine.log.stars_loss', { name: current.name, value }), 'roll', { presentation: { type: 'roll', actor: current.id, purpose: type === 'bonus' ? '奖励' : '损失', raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
+          log(s, t(type === 'bonus' ? 'engine.log.stars_gain' : 'engine.log.stars_loss', { name: current.name, value }), 'roll', { presentation: { type: 'roll', actor: current.id, purpose: type === 'bonus' ? t('engine.plain_27') : t('engine.plain_28'), raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
           changeStars(current, type === 'bonus' ? value : -value, s, panelOrigin);
         }
         if (type === 'draw') { drawCards(s, current.id, miracle ? 2 : 1, 'draw', hooks, current.id, panelOrigin); log(s, t('engine.log.drew_cards', { name: current.name }), 'card'); }
@@ -394,7 +394,7 @@ export function getPlayerView(s: GameState, viewer: string): PlayerView {
   const { capturePresentation: _capture, rng: _rng, deck, discard, tasks: _tasks, effect: _effect, nextId: _nextId, memory: _memory, chainSteps: _chainSteps, movementOrigin: _movementOrigin, traps, players, npcs, battle, reserves, ...publicState } = structuredClone(s);
   if (publicState.pending && publicState.pending.actor !== viewer) publicState.pending.options = [];
   const confused = s.activeFieldEvents.includes('confusion');
-  if (confused && publicState.pending?.actor === viewer) publicState.pending.options = publicState.pending.options.map(o => players.find(p=>p.id===viewer)?.hand.some(c=>c.uid===o.value) ? { ...o, label: '未知卡片', card: undefined, cardId: undefined, cardZone: undefined } : o);
+  if (confused && publicState.pending?.actor === viewer) publicState.pending.options = publicState.pending.options.map(o => players.find(p=>p.id===viewer)?.hand.some(c=>c.uid===o.value) ? { ...o, label: t('engine.plain_29'), card: undefined, cardId: undefined, cardZone: undefined } : o);
   return {
     ...publicState, events: publicState.events.map(event => event.snapshot ? { ...event, snapshot: projectPresentation(event.snapshot, viewer) } : event), you: viewer, deckCount: deck.length, discardCount: discard.length,
     reserves: reserves?.map(({ memory: _private, ...effect }) => effect),

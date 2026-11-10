@@ -25,7 +25,7 @@ function effectChoices(s: GameState, values: Exclude<Value, Value[]>[]) {
   const distinct: { text: string; kind: string; value: Exclude<Value, Value[]> }[] = [];
   for (const value of values) {
     const text = displayValue(value);
-    const kind = isReference(value) ? value.$ref : isInfinite(value) || typeof value === 'number' ? '数值' : typeof value === 'boolean' ? '布尔' : '文本';
+    const kind = isReference(value) ? value.$ref : isInfinite(value) || typeof value === 'number' ? t('engine.plain_30') : typeof value === 'boolean' ? t('engine.plain_31') : t('engine.plain_32');
     const group = groups.get(text) ?? new Set<string>();
     if (group.has(kind)) continue;
     group.add(kind);
@@ -42,7 +42,7 @@ function effectChoices(s: GameState, values: Exclude<Value, Value[]>[]) {
     }
     used.add(id);
     const label = isReference(value) ? s.players.find(p => p.id === value.id)?.name ?? s.catalog.cards[findCard(s, value.id)?.card.definitionId ?? value.id]?.name ?? findReserve(s.catalog, s.reserves?.find(r => r.id === value.id)?.definitionId ?? value.id)?.name ?? value.id : typeof value === 'string'
-      ? s.players.find(p => p.id === value)?.name ?? s.npcs.find(n => n.id === value)?.characterId ?? (text || '空文本')
+      ? s.players.find(p => p.id === value)?.name ?? s.npcs.find(n => n.id === value)?.characterId ?? (text || t('engine.plain_33'))
       : text;
     return { value, option: { value: id, label: groups.get(text)!.size > 1 ? `${label}（${kind}）` : label } };
   });
@@ -473,7 +473,7 @@ function effectRunner(
         }
         case 'shuffleDeck': {
           s.deck = shuffle(s, s.deck);
-          log(s, '卡组被重新洗切', 'info');
+          log(s, t('engine.plain_34'), 'info');
           break;
         }
         case 'move': {

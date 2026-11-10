@@ -1,4 +1,5 @@
 import type { CardType, Definition, Expr, Hook, PassiveEffect, PassiveTarget, Statement } from './types';
+import { t } from './text';
 import { walkEffectNodes } from './effectNodes';
 import { EffectLocationError, type EffectPath } from './effectErrors';
 import { validateEffectInputs } from './effectInputs';
@@ -24,7 +25,7 @@ export function isRecordOnlyCard(definition: Definition) {
 export const passiveOnlyNodeTypes = ['action:passiveModifier', 'action:restrictDiceFaces'];
 
 export function cardActivationLabel(cardType?: CardType) {
-  return cardType === 'trap' ? '有玩家踩中此陷阱时' : '使用此卡时';
+  return cardType === 'trap' ? t('engine.plain_12') : t('engine.plain_13');
 }
 
 export function hasOwnTurn(definition: Definition) {
@@ -79,7 +80,7 @@ export function validateEffectPlacement(definition: Pick<Definition, 'id' | 'scr
   function check(body: Statement[], parentPath: EffectPath, passive: boolean) {
     walkEffectNodes(body, (node, path) => {
       if (passive ? acceptsPassiveNode(node) : node.op !== 'passiveModifier') return;
-      throw new EffectLocationError(passive ? '此节点不能用于「常驻生效」' : '「常驻修正」节点只能用于「常驻生效」', {
+      throw new EffectLocationError(passive ? t('engine.plain_14') : t('engine.plain_15'), {
         definitionId: definition.id, blockId: node.id, path: [...parentPath, ...path],
       });
     });
@@ -109,7 +110,7 @@ export function validateEffectProgram(definition: Definition) {
   validateEffectPlacement(definition);
   definition.scripts.forEach((script, index) => {
     if (script.turnScope === 'self' && !hasOwnTurn(definition)) {
-      throw new EffectLocationError('此作品没有自己的回合，请选择「不限回合」', {
+      throw new EffectLocationError(t('engine.plain_16'), {
         definitionId: definition.id, blockId: script.id, path: ['scripts', index],
       });
     }

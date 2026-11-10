@@ -15,11 +15,11 @@ export function socketAddress(input: string, guest = false) {
 export function useRoom(config: LocalConfig | undefined, notify: (message: string) => void, guest = false) {
   const [room, setRoom] = useState<RoomView>(); const [connected, setConnected] = useState(false);
   const [playerId, setPlayerId] = useState(''); const [rooms, setRooms] = useState<{ id: string; name: string; count: number; running: boolean }[]>([]);
-  const [status, setStatus] = useState('尚未连接');
+  const [status, setStatus] = useState(t('lobby.plain_3'));
   const socket = useRef<WebSocket | undefined>(undefined); const cache = useRef(new Map<string, Definition>());
   const reconnect = useRef<ReturnType<typeof setTimeout> | undefined>(undefined); const desired = useRef<{ url: string; name: string; tokenKey: string; after?: ClientMessage; hosting: boolean; token?: string } | undefined>(undefined);
   const notifyRef = useRef(notify); notifyRef.current = notify;
-  const send = useCallback((message: ClientMessage) => { if (socket.current?.readyState !== WebSocket.OPEN) { notifyRef.current('尚未连接房主服务'); return; } socket.current.send(JSON.stringify(message)); }, []);
+  const send = useCallback((message: ClientMessage) => { if (socket.current?.readyState !== WebSocket.OPEN) { notifyRef.current(t('lobby.plain_4')); return; } socket.current.send(JSON.stringify(message)); }, []);
   const persistentCache = useRef<Promise<void> | undefined>(undefined);
   useEffect(() => {
     if (crypto.subtle) persistentCache.current ??= readCache().then(value => { for (const [key, definition] of value) cache.current.set(key, definition); }).catch(() => {});
@@ -35,7 +35,7 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
       const goal = desired.current; if (!goal) return;
       clearTimeout(reconnect.current);
       const previous = socket.current; if (previous) { previous.onclose = null; previous.close(); }
-      const ws = new WebSocket(goal.url); socket.current = ws; setStatus('正在连接…');
+      const ws = new WebSocket(goal.url); socket.current = ws; setStatus(t('lobby.plain_5'));
       ws.onopen = () => {
         reportedPresentation.current = '';
         const destination = new URL(goal.url);
@@ -56,13 +56,13 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
             desired.current = undefined;
             ws.close();
             setRoom(undefined);
-            notifyRef.current('该房间已不存在，或席位凭证已失效');
+            notifyRef.current(t('lobby.plain_6'));
             return;
           }
           goal.token = message.token;
           authenticatedPlayer = message.playerId;
           if (!goal.hosting) localStorage.setItem(goal.tokenKey, message.token);
-          setPlayerId(message.playerId); setRooms(message.rooms); setConnected(true); setStatus('已连接');
+          setPlayerId(message.playerId); setRooms(message.rooms); setConnected(true); setStatus(t('lobby.plain_7'));
           ws.send(JSON.stringify({ type: 'catalog', hashes: [...cache.current.keys()] }));
           if (goal.after && (!goal.hosting || !message.roomId)) ws.send(JSON.stringify(goal.after));
           if (!guest && !goal.hosting) goal.after = undefined;
@@ -98,11 +98,11 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
             setRoom(undefined); setConnected(false); setStatus(message.message);
             return;
           }
-          if (message.message.includes('版本不一致') || (goal.hosting && goal.after?.type === 'create')) { desired.current = undefined; ws.close(); }
+          if (message.message.includes(t('lobby.plain_8')) || (goal.hosting && goal.after?.type === 'create')) { desired.current = undefined; ws.close(); }
         }
-      }).catch(error => notifyRef.current(error instanceof Error ? error.message : '同步失败')); };
-      ws.onclose = () => { setConnected(false); setStatus(desired.current ? '连接断开，正在重连…' : '已断开'); if (desired.current) reconnect.current = setTimeout(open, 2000); };
-      ws.onerror = () => setStatus('无法连接，正在重试…');
+      }).catch(error => notifyRef.current(error instanceof Error ? error.message : t('lobby.plain_9'))); };
+      ws.onclose = () => { setConnected(false); setStatus(desired.current ? t('lobby.plain_10') : t('lobby.plain_11')); if (desired.current) reconnect.current = setTimeout(open, 2000); };
+      ws.onerror = () => setStatus(t('lobby.plain_12'));
     }
     open();
   }, [config, guest]);
@@ -116,7 +116,7 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
   const disconnect = useCallback(() => {
     const goal = desired.current;
     if (room && !room.running && goal?.hosting && goal.token && socket.current?.readyState === WebSocket.OPEN) forgetHostRoom(goal.url, goal.token);
-    send({ type: 'leave' }); desired.current = undefined; clearTimeout(reconnect.current); socket.current?.close(); setRoom(undefined); setConnected(false); setStatus('已断开');
+    send({ type: 'leave' }); desired.current = undefined; clearTimeout(reconnect.current); socket.current?.close(); setRoom(undefined); setConnected(false); setStatus(t('lobby.plain_11'));
   }, [room, send]);
   return { reportPresentation, room, connected, status, playerId, rooms, send, connect, disconnect, cache };
 }

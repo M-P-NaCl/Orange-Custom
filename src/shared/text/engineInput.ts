@@ -16,4 +16,9 @@ export const engineInputTexts = {
   'engine.input_choices_nested_list': '选择列表的选项不能是列表',
   'engine.input_battle_needs_player': '只有玩家可以发起战斗',
   'engine.input_transfer_needs_player': '只有玩家拥有可转交的手牌',
+  'engine.plain_12': '有玩家踩中此陷阱时',
+  'engine.plain_13': '使用此卡时',
+  'engine.plain_14': '此节点不能用于「常驻生效」',
+  'engine.plain_15': '「常驻修正」节点只能用于「常驻生效」',
+  'engine.plain_16': '此作品没有自己的回合，请选择「不限回合」',
 } as const;
