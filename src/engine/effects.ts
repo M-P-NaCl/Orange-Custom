@@ -140,7 +140,7 @@ function effectRunner(
         const name = unitName(s, id);
         if (hooks.length + jobs.length >= 1024) throw new Error(t('engine.error_effect_queue_overflow'));
         const { raw, dice: rolledDice } = roll(s, id, 'none', hooks, 1, ctx.self, 'script');
-        log(s, `${name} 掷出 ${raw}`, 'roll', { player: id, die: raw, presentation: { type: 'roll', actor: id, purpose: '效果', raw, total: raw, dice: rolledDice } });
+        log(s, t('engine.log.effect_roll', { name, raw }), 'roll', { player: id, die: raw, presentation: { type: 'roll', actor: id, purpose: '效果', raw, total: raw, dice: rolledDice } });
         return raw;
       }
       case 'not': return !ev(expr.value);
@@ -231,10 +231,10 @@ function effectRunner(
                   const after = still ? (mode === 'layers' ? reserve.layers : reserve.remaining === 'permanent' ? 0 : Number(reserve.remaining)) : 0;
                   const origin = presentationOrigin(s, currentSource);
                   if (op === 'endReserveInstance' || before - after > 0) {
-                    const unitLabel = mode === 'layers' ? '层' : '计时单位';
+                    const unitLabel = mode === 'layers' ? t('engine.reserve.unit_layers') : t('engine.reserve.unit_duration');
                     log(s, op === 'endReserveInstance'
                       ? `${unitName(s, reserve.owner)} 的储备效果「${definition.name}」实例结束了`
-                      : `消耗 ${unitName(s, reserve.owner)} 的储备效果「${definition.name}」 ${before - after} ${unitLabel}`, 'info',
+                      : t('engine.log.reserve_consumed', { owner: unitName(s, reserve.owner), name: definition.name, count: before - after, unit: unitLabel }), 'info',
                     { player: reserve.owner, presentation: { type: 'reserve', actor: reserve.owner, reserveId: definition.id, name: definition.name, action: op === 'endReserveInstance' ? 'end' : 'consume', ...(op === 'endReserveInstance' ? { amount: before } : { amount: before - after, detail: unitLabel }), ...(origin && { source: origin }) } });
                   }
                 }
@@ -293,7 +293,7 @@ function effectRunner(
             grantReserve(s, definition, target.id, duration, layers);
             // FB-022：获得储备效果时给玩家一条弹窗演出。
             const origin = presentationOrigin(s, currentSource);
-            log(s, `${unitName(s, target.id)} 获得储备效果「${definition.name}」（${layers} 层 · ${duration === 'permanent' ? '永久' : `${duration} 个${DURATION_LABELS[definition.unit]}计时`}）`, 'info', { player: target.id, presentation: { type: 'reserve', actor: target.id, reserveId: definition.id, name: definition.name, action: 'gain', amount: layers, ...(origin && { source: origin }) } });
+            log(s, t('engine.log.reserve_gain', { owner: unitName(s, target.id), name: definition.name, layers, duration: duration === 'permanent' ? t('engine.reserve.duration_permanent') : t('engine.reserve.duration_counted', { count: duration, unit: DURATION_LABELS[definition.unit] }) }), 'info', { player: target.id, presentation: { type: 'reserve', actor: target.id, reserveId: definition.id, name: definition.name, action: 'gain', amount: layers, ...(origin && { source: origin }) } });
           }
           break;
         }
@@ -305,7 +305,7 @@ function effectRunner(
           if (removed) {
             const definition = findReserve(s.catalog, node.reserveId)!;
             const origin = presentationOrigin(s, currentSource);
-            log(s, `${unitName(s, target.id)} 的储备效果「${definition.name}」全部结束`, 'info', { player: target.id, presentation: { type: 'reserve', actor: target.id, reserveId: definition.id, name: definition.name, action: 'end', amount: removed, ...(origin && { source: origin }) } });
+            log(s, t('engine.log.reserve_ended_all', { owner: unitName(s, target.id), name: definition.name }), 'info', { player: target.id, presentation: { type: 'reserve', actor: target.id, reserveId: definition.id, name: definition.name, action: 'end', amount: removed, ...(origin && { source: origin }) } });
           }
           break;
         }
@@ -322,8 +322,8 @@ function effectRunner(
             const definition = findReserve(s.catalog, node.reserveId);
             if (definition) {
               const origin = presentationOrigin(s, currentSource);
-              const unitLabel = node.mode === 'layers' ? '层' : '计时单位';
-              log(s, `消耗 ${unitName(s, target.id)} 的储备效果「${definition.name}」 ${consumed} ${unitLabel}`, 'info', { player: target.id, presentation: { type: 'reserve', actor: target.id, reserveId: definition.id, name: definition.name, action: 'consume', amount: consumed, detail: unitLabel, ...(origin && { source: origin }) } });
+              const unitLabel = node.mode === 'layers' ? t('engine.reserve.unit_layers') : t('engine.reserve.unit_duration');
+              log(s, t('engine.log.reserve_consumed', { owner: unitName(s, target.id), name: definition.name, count: consumed, unit: unitLabel }), 'info', { player: target.id, presentation: { type: 'reserve', actor: target.id, reserveId: definition.id, name: definition.name, action: 'consume', amount: consumed, detail: unitLabel, ...(origin && { source: origin }) } });
             }
           }
           break;
@@ -429,7 +429,7 @@ function effectRunner(
             p.hand.push(card);
             hooks.push({ hook: 'onTake', context: context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self, eventMethod: 'deck' }) });
           }
-          log(s, `${p.name} 从卡组获得了 ${picked.length} 张卡片`, 'card', { player: p.id, presentation: { type: 'draw', actor: p.id, count: picked.length, ...(origin && { source: origin }) } });
+          log(s, t('engine.log.deck_to_hand_cards', { name: p.name, count: picked.length }), 'card', { player: p.id, presentation: { type: 'draw', actor: p.id, count: picked.length, ...(origin && { source: origin }) } });
           break;
         }
         case 'deckToDiscard': {
@@ -620,15 +620,15 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
         // FB-020（第三轮）：在手只读记录的失败只影响这张卡的这份记录，不回滚也不禁用同事件的其他响应。
         try { run(script.body, job.context, vars); } catch (error) {
           if (!job.context.triggerRecord) throw error;
-          log(s, `跳过在手记录：${error instanceof Error ? error.message : String(error)}`, 'card', { sourceId: job.source.id });
+          log(s, t('engine.log.hand_record_skipped', { error: error instanceof Error ? error.message : String(error) }), 'card', { sourceId: job.source.id });
         }
       }
     }
     if (activation.place === 'trap') {
       const owner = player(s, activation.context.self);
-      log(s, `${owner.name} 在 ${activation.context.panel} 放置陷阱`, 'card');
+      log(s, t('engine.log.trap_placed', { owner: owner.name, panel: activation.context.panel }), 'card');
     } else if (activation.sourceId !== '__hook' && activation.hook !== 'onPlay') {
-      log(s, `${unitName(s, activation.context.self)}：${findDefinition(s, activation.sourceId)?.name}已结算`, 'card', { sourceId: activation.sourceId });
+      log(s, t('engine.log.settled', { owner: unitName(s, activation.context.self), card: findDefinition(s, activation.sourceId)?.name }), 'card', { sourceId: activation.sourceId });
     }
     s.chainSteps = base.chainSteps + trace.operations;
     return { state: s, trace };

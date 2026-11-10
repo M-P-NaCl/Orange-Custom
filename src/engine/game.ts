@@ -91,7 +91,7 @@ function startBattle(s: GameState, attacker: string, defender: string) {
   const resumeMovement = ['ice','slide'].includes(panelType(s, player(s, attacker).position)) ? s.movement : undefined;
   s.movement = 0;
   s.battle = { attacker, defender, choices: {}, revealed: false, strike: 0, resumeMovement, bonusWin: s.activeFieldEvents.includes('miracle') && !s.players.some(p=>p.id===defender) && !s.npcs.find(n=>n.id===defender)?.boss };
-  log(s, `${unitName(s, attacker)} 向 ${unitName(s, defender)} 发起战斗`, 'battle', { presentation: { type: 'battle', actor: attacker, target: defender, battle: { attacker, defender } } });
+  log(s, t('engine.log.battle_start', { attacker: unitName(s, attacker), defender: unitName(s, defender) }), 'battle', { presentation: { type: 'battle', actor: attacker, target: defender, battle: { attacker, defender } } });
   prepend(s, hookTask('beforeBattle', attacker, defender), { type: 'battleCard', player: attacker }, { type: 'battleCard', player: defender }, { type: 'revealCards' }, { type: 'attack' });
 }
 function finishBattle(s: GameState) {
@@ -154,7 +154,7 @@ export function advance(initial: GameState): GameState {
         s.movementOrigin = current.position;
         const hooks: HookEvent[] = [];
         const r = roll(s, current.id, 'move', hooks, s.activeFieldEvents.includes('sprint') || ((nativeDouble || s.activeFieldEvents.includes('miracle')) && ['move','warpMove','moveBonus','moveDrop'].includes(panelType(s,current.position))) ? 2 : 1); s.movement = Math.min(r.result, 256);
-        log(s, `${current.name} 掷出 ${r.raw}${r.modifier ? `，修正后 ${r.result}` : ''}，向前移动`, 'roll', { presentation: { type: 'roll', actor: current.id, purpose: '前进', raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
+        log(s, t('engine.log.move_roll', { name: current.name, raw: r.raw, modifier: r.modifier ? t('engine.log.roll_modifier', { total: r.result }) : '' }), 'roll', { presentation: { type: 'roll', actor: current.id, purpose: '前进', raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
         prepend(s, { type: 'moveStep', amount: 0 }); queueHooks(s, hooks); break;
       }
       case 'moveStep': {
@@ -212,10 +212,10 @@ export function advance(initial: GameState): GameState {
               hooks.push({ hook: 'onTake', context: context(s, current.id, current.id, 0, { ...cardEvent(card), eventMethod: 'pickup' }) });
             }
           }
-          log(s,`${current.name} 拾取了${pickup.kind==='spore'?'孢子':'宝藏'}`,'card');
+          log(s,t('engine.log.pickup', { name: current.name, what: pickup.kind==='spore'?t('engine.log.pickup_spore'):t('engine.log.pickup_treasure') }),'card');
         }
         s.pickups=s.pickups.filter(p=>p.panel!==current.position);queueHooks(s,hooks);
-        for (const banner of s.banners.filter(b => b.panel === current.position)) { discardCard(s, banner.card); log(s, `${current.name} 移除了旗帜「${s.catalog.cards[banner.card.definitionId]?.name}」`, 'card'); }
+        for (const banner of s.banners.filter(b => b.panel === current.position)) { discardCard(s, banner.card); log(s, t('engine.log.banner_removed', { name: current.name, card: s.catalog.cards[banner.card.definitionId]?.name }), 'card'); }
         s.banners = s.banners.filter(b => b.panel !== current.position);
         const movement = context(s, current.id, current.id, 0, { eventFromPanel: s.movementOrigin, eventMethod: 'move' });
         prepend(s, ...traps.flatMap(t => {
@@ -233,37 +233,37 @@ export function advance(initial: GameState): GameState {
         if (current.ko || (task.panel && task.panel !== current.position)) break;
         const type = panelType(s, current.position); const hooks: HookEvent[] = [];
         // FB-004：格子产生的星星 / HP 变动在弹窗里标注格子来源。
-        const panelOrigin = `格子「${PANEL_LABELS[type] ?? type}」`;
+        const panelOrigin = t('engine.log.panel_origin', { type: PANEL_LABELS[type] ?? type });
         const miracle = s.activeFieldEvents.includes('miracle') || s.catalog.maps[s.mapId].panels.find(p=>p.id===current.position)?.multiplier===2;
         if (type === 'bonus' || type === 'drop') {
           const r = roll(s, current.id, 'none', hooks, miracle ? 2 : 1, current.id, type);
           const value = r.result * current.level;
-          log(s, `${current.name} ${type === 'bonus' ? '获得' : '失去'} ${value} 颗星星`, 'roll', { presentation: { type: 'roll', actor: current.id, purpose: type === 'bonus' ? '奖励' : '损失', raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
+          log(s, t(type === 'bonus' ? 'engine.log.stars_gain' : 'engine.log.stars_loss', { name: current.name, value }), 'roll', { presentation: { type: 'roll', actor: current.id, purpose: type === 'bonus' ? '奖励' : '损失', raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
           changeStars(current, type === 'bonus' ? value : -value, s, panelOrigin);
         }
-        if (type === 'draw') { drawCards(s, current.id, miracle ? 2 : 1, 'draw', hooks, current.id, panelOrigin); log(s, `${current.name} 抽取了卡片`, 'card'); }
+        if (type === 'draw') { drawCards(s, current.id, miracle ? 2 : 1, 'draw', hooks, current.id, panelOrigin); log(s, t('engine.log.drew_cards', { name: current.name }), 'card'); }
         if (type === 'heal') healHp(s, current.id, miracle ? 2 : 1, panelOrigin);
         if (type === 'damage') damageHp(s, current.id, miracle ? 2 : 1, current.id, hooks, false, panelOrigin);
         if (type === 'home') {
           healHp(s, current.id, 1, panelOrigin);
           const goal = current.norma === 'stars' ? STAR_GOALS[current.level - 1] : WIN_GOALS[current.level - 1];
           if ((current.norma === 'stars' ? asNumber(current.stars) : current.wins) >= goal) {
-            if (current.level === 5) { s.winner = current.id; s.ended = true; log(s, `${current.name} 获胜`, 'norma', { presentation: { type: 'victory', actor: current.id } }); break; }
-            current.level++; log(s, `${current.name} 完成 Norma，升至等级 ${current.level}`, 'norma', { presentation: { type: 'norma', actor: current.id, level: current.level } });
+            if (current.level === 5) { s.winner = current.id; s.ended = true; log(s, t('engine.log.winner', { name: current.name }), 'norma', { presentation: { type: 'victory', actor: current.id } }); break; }
+            current.level++; log(s, t('engine.log.norma_up', { name: current.name, level: current.level }), 'norma', { presentation: { type: 'norma', actor: current.id, level: current.level } });
             if (current.level >= 4 && !s.bossActive && !s.bossDefeated) s.bossScheduled = true;
             prepend(s, eventTask('onNorma', context(s, current.id, current.id, 0, { eventLevel: current.level, eventMethod: current.norma })), { type: 'chooseNorma', player: current.id });
-          } else log(s, `${current.name} 未达到 Norma`);
+          } else log(s, t('engine.log.norma_failed', { name: current.name }));
         }
         if (['warp', 'warpMove'].includes(type)) {
           const exits = s.catalog.maps[s.mapId].panels.filter(p => ['warp', 'warpMove'].includes(panelType(s, p.id)) && p.id !== current.position);
-          if (exits.length) { moveUnit(s, current, exits[integer(s, 0, exits.length - 1)].id, 'warp'); log(s, `${current.name} 传送至 ${current.position}`); }
+          if (exits.length) { moveUnit(s, current, exits[integer(s, 0, exits.length - 1)].id, 'warp'); log(s, t('engine.log.warp', { name: current.name, panel: current.position })); }
           if (type === 'warpMove') { s.tasks=s.tasks.filter(t=>t.type!=='endTurn'); prepend(s, { type: 'rollMove' }); }
         }
         if (['move', 'moveBonus', 'moveDrop'].includes(type)) {
           if (type !== 'move') {
             const r = roll(s, current.id, 'none', hooks, 1, current.id, type);
             const n = r.result * current.level;
-            log(s, `${current.name} 移动格掷出 ${r.raw}`, 'roll', { presentation: { type: 'roll', actor: current.id, purpose: type === 'moveBonus' ? '奖励' : '损失', raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
+            log(s, t('engine.log.move_panel_roll', { name: current.name, raw: r.raw }), 'roll', { presentation: { type: 'roll', actor: current.id, purpose: type === 'moveBonus' ? t('engine.log.purpose_bonus') : t('engine.log.purpose_loss'), raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
             changeStars(current, type === 'moveBonus' ? n : -n, s);
           }
           s.tasks=s.tasks.filter(t=>t.type!=='endTurn'); prepend(s, { type: 'rollMove' });
@@ -302,7 +302,7 @@ export function advance(initial: GameState): GameState {
         const hooks: HookEvent[] = [];
         const r = roll(s, b.currentAttacker, 'atk', hooks, 1, b.currentDefender); b.attackRoll = storeNumber(r.result);
         const attack = displayValue(b.attackRoll);
-        log(s, `${unitName(s, b.currentAttacker)} 的${b.strike ? '反击' : '攻击'}掷骰：${r.raw}${r.modifier ? ` (${signedAttribute(storeNumber(r.modifier))})` : ''} = ${attack}`, 'roll', { visual: 'attack', presentation: { type: 'attack', actor: b.currentAttacker, target: b.currentDefender, battle: { attacker: b.attacker, defender: b.defender }, raw: r.raw, total: storeNumber(r.result) } });
+        log(s, t('engine.log.attack_roll', { attacker: unitName(s, b.currentAttacker), kind: b.strike ? t('engine.log.strike_counter') : t('engine.log.strike_attack'), raw: r.raw, modifier: r.modifier ? t('engine.log.attack_modifier', { value: signedAttribute(storeNumber(r.modifier)) }) : '', attack }), 'roll', { visual: 'attack', presentation: { type: 'attack', actor: b.currentAttacker, target: b.currentDefender, battle: { attacker: b.attacker, defender: b.defender }, raw: r.raw, total: storeNumber(r.result) } });
         prepend(s, { type: 'chooseDefense', player: b.currentDefender, target: b.currentAttacker });
         queueHooks(s, hooks); break;
       }
@@ -360,8 +360,8 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
     case 'recover': {
       if (!p) break;
       const hooks: HookEvent[] = [];
-      const r = roll(s, p.id, 'none', hooks, 1, p.id, 'recover'); log(s, `${p.name} 恢复掷骰 ${r.raw}，目标 ${recoveryTarget(p.recovery)}`, 'roll', { presentation: { type: 'roll', actor: p.id, purpose: '恢复', raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
-      if (r.raw >= recoveryTarget(p.recovery)) { p.ko = false; p.hp = Number(stat(s, p.id, 'maxHp')); log(s, `${p.name} 复活`, 'info', { presentation: { type: 'revive', actor: p.id } }); prepend(s, eventTask('onRecover', context(s, p.id, p.id, 0, { eventHp: p.hp, eventMethod: 'recover' })), { type: 'endTurn' }); }
+      const r = roll(s, p.id, 'none', hooks, 1, p.id, 'recover'); log(s, t('engine.log.recover_roll', { name: p.name, raw: r.raw, target: recoveryTarget(p.recovery) }), 'roll', { presentation: { type: 'roll', actor: p.id, purpose: '恢复', raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
+      if (r.raw >= recoveryTarget(p.recovery)) { p.ko = false; p.hp = Number(stat(s, p.id, 'maxHp')); log(s, t('engine.log.revived', { name: p.name }), 'info', { presentation: { type: 'revive', actor: p.id } }); prepend(s, eventTask('onRecover', context(s, p.id, p.id, 0, { eventHp: p.hp, eventMethod: 'recover' })), { type: 'endTurn' }); }
       else { p.recovery = storeNumber(Math.max(1, asNumber(p.recovery) - 1)); prepend(s, { type: 'endTurn' }); }
       queueHooks(s, hooks); break;
     }
@@ -374,7 +374,7 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
       const card = p.hand.find(c => c.uid === value)!;
       p.hand = p.hand.filter(c => c.uid !== value);
       discardCard(s, card);
-      logDiscard(s, p.id, 1, '回合结束弃牌');
+      logDiscard(s, p.id, 1, t('engine.log.end_turn_discard'));
       prepend(s, eventTask('onDiscard', context(s, p.id, p.id, 0, cardEvent(card))));
     } break;
     case 'battleCard': if (s.battle) s.battle.choices[actor] = value === 'skip' ? null : value; break;
@@ -383,7 +383,7 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
       const hooks: HookEvent[] = [];
       const r = roll(s, actor, value as 'def' | 'evd', hooks, 1, b.currentAttacker); const attack = asNumber(b.attackRoll!);
       const damage = combatDamage(attack, r.result, value === 'def');
-      log(s, `${unitName(s, actor)} ${value === 'def' ? '防御' : '闪避'}掷骰 ${displayValue(storeNumber(r.result))}${damage === 0 ? '，未受伤' : ''}`, 'battle', { visual: value === 'def' ? 'defend' : 'evade', presentation: { type: value === 'def' ? 'defend' : 'evade', actor, target: b.currentAttacker!, battle: { attacker: b.attacker, defender: b.defender }, raw: r.raw, total: storeNumber(r.result) } });
+      log(s, t('engine.log.defend_roll', { name: unitName(s, actor), kind: t(value === 'def' ? 'common.stat.def' : 'common.stat.evd'), total: displayValue(storeNumber(r.result)), unhurt: damage === 0 ? t('engine.log.unhurt') : '' }), 'battle', { visual: value === 'def' ? 'defend' : 'evade', presentation: { type: value === 'def' ? 'defend' : 'evade', actor, target: b.currentAttacker!, battle: { attacker: b.attacker, defender: b.defender }, raw: r.raw, total: storeNumber(r.result) } });
       damageHp(s, actor, damage, b.currentAttacker!, hooks, true); b.strike++;
       prepend(s, { type: 'attack' }); queueHooks(s, hooks); break;
     }
