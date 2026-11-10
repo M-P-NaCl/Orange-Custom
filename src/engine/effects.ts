@@ -1,4 +1,5 @@
 import { COMMAND_VALUE_LIMIT, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type CardZone, type Definition, type EffectContext, type EffectNumber, type EventField, type Expr, type GameState, type Hook, type PassiveEffect, type PassiveStat, type Statement, type Value } from '../shared/types';
+import { t } from '../shared/text';
 import { integer, shuffle } from '../shared/random';
 import { consumeReserves, endReserves, findReserve, grantReserve } from './reserves';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
@@ -81,22 +82,22 @@ function effectRunner(
   find: (state: GameState, id: string) => ReturnType<typeof findCard> = findCard,
 ) {
   let answerIndex = 0;
-  const numeric = (v: Value) => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error('需要有限数值'); return bounded(v, -1_000_000); };
+  const numeric = (v: Value) => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(t('engine.error_value_not_finite')); return bounded(v, -1_000_000); };
   const ordered = (value: Value) => isInfinite(value) ? asNumber(value) : numeric(value);
   const resultNumber = (value: number) => Number.isFinite(value) ? storeNumber(bounded(value, -1_000_000)) : storeNumber(value);
-  const textId = (v: Value) => { if (typeof v !== 'string') throw new Error('ID 必须是文本'); return v; };
-  const list = (v: Value): Value[] => { if (!Array.isArray(v) || v.length > 256) throw new Error('需要最多包含 256 项的列表'); return v; };
+  const textId = (v: Value) => { if (typeof v !== 'string') throw new Error(t('engine.error_id_not_text')); return v; };
+  const list = (v: Value): Value[] => { if (!Array.isArray(v) || v.length > 256) throw new Error(t('engine.error_list_too_long')); return v; };
   const reserveFor = (ctx: EffectContext) => s.reserves?.find(effect => effect.id === ctx.reserveInstanceId);
   // FB-020：卡片实例随行的记录存储（记忆 scope 'card'、写入与手牌标记共用）。
   const cardRecord = (ctx: EffectContext): Record<string, Value> => {
-    if (!ctx.cardInstanceId) throw new Error('卡片记录只能绑定到卡片实例');
+    if (!ctx.cardInstanceId) throw new Error(t('engine.error_card_memory_needs_instance'));
     const found = find(s, ctx.cardInstanceId);
-    if (!found) throw new Error('卡片实例已失效');
+    if (!found) throw new Error(t('engine.error_card_instance_gone'));
     return found.card.memory ??= Object.create(null);
   };
   function evaluate(expr: Expr, ctx: EffectContext, vars: Record<string, Value>, depth = 0): Value {
-    if (passive && !acceptsPassiveNode(expr)) throw new Error('表达式不能用于常驻效果');
-    tick(expr); if (depth > 48) throw new Error('表达式嵌套超过限制');
+    if (passive && !acceptsPassiveNode(expr)) throw new Error(t('engine.error_expression_not_passive'));
+    tick(expr); if (depth > 48) throw new Error(t('engine.error_expression_too_deep'));
     const ev = (e: Expr) => evaluate(e, ctx, vars, depth + 1);
     switch (expr.op) {
       case 'literal': return expr.value;
@@ -125,19 +126,19 @@ function effectRunner(
           return ctx.event?.[key] ?? EVENT_FIELD_DEFAULTS[key];
         }
         if (expr.key === 'self' || expr.key === 'amount' || expr.key === 'panel') return ctx[expr.key];
-        throw new Error('脚本引用了已移除的上下文字段');
+        throw new Error(t('engine.error_context_field_removed'));
       case 'read': return stat(s, textId(ev(expr.target)), expr.stat, !passive);
       case 'reserveLayers': {
         const target = unit(s, textId(ev(expr.target)));
         return (s.reserves ?? []).reduce((total, reserve) => reserve.owner === target.id && reserve.definitionId === expr.reserveId
           ? total + reserve.layers : total, 0);
       }
-      case 'random': { if (ctx.triggerRecord) throw new Error('触发记录中不能使用随机数'); const min = numeric(ev(expr.min)); const max = numeric(ev(expr.max)); if (max < min) throw new Error('随机数上限小于下限'); return integer(s, min, max); }
+      case 'random': { if (ctx.triggerRecord) throw new Error(t('engine.error_random_in_trigger_record')); const min = numeric(ev(expr.min)); const max = numeric(ev(expr.max)); if (max < min) throw new Error('随机数上限小于下限'); return integer(s, min, max); }
       case 'rollDie': {
-        if (ctx.triggerRecord) throw new Error('触发记录中不能投掷骰子');
+        if (ctx.triggerRecord) throw new Error(t('engine.error_roll_in_trigger_record'));
         const id = textId(ev(expr.target));
         const name = unitName(s, id);
-        if (hooks.length + jobs.length >= 1024) throw new Error('效果事件队列超过 1024');
+        if (hooks.length + jobs.length >= 1024) throw new Error(t('engine.error_effect_queue_overflow'));
         const { raw, dice: rolledDice } = roll(s, id, 'none', hooks, 1, ctx.self, 'script');
         log(s, `${name} 掷出 ${raw}`, 'roll', { player: id, die: raw, presentation: { type: 'roll', actor: id, purpose: '效果', raw, total: raw, dice: rolledDice } });
         return raw;
@@ -145,7 +146,7 @@ function effectRunner(
       case 'not': return !ev(expr.value);
       case 'list': return expr.items.map(ev);
       case 'length': return list(ev(expr.list)).length;
-      case 'at': { const items = list(ev(expr.list)); const i = numeric(ev(expr.index)); if (i < 0 || i >= items.length) throw new Error('列表索引越界'); return items[i]; }
+      case 'at': { const items = list(ev(expr.list)); const i = numeric(ev(expr.index)); if (i < 0 || i >= items.length) throw new Error(t('engine.error_list_index_out_of_range')); return items[i]; }
       case 'binary': {
         const left = ev(expr.left); const right = ev(expr.right);
         switch (expr.operator) {
@@ -165,7 +166,7 @@ function effectRunner(
           case '%': {
             const dividend = ordered(left);
             const divisor = ordered(right);
-            if (divisor === 0) throw new Error('不能除以零');
+            if (divisor === 0) throw new Error(t('engine.error_divide_by_zero'));
             if (expr.operator === '/') return Number.isFinite(divisor) ? resultNumber(dividend / divisor) : 0;
             if (!Number.isFinite(dividend)) return 0;
             return Number.isFinite(divisor) ? storeNumber(dividend % divisor) : dividend;
@@ -177,18 +178,18 @@ function effectRunner(
     }
   }
   function run(nodes: Statement[], ctx: EffectContext, vars: Record<string, Value>, depth = 0): void {
-    if (depth > 32) throw new Error('节点嵌套超过 32 层');
+    if (depth > 32) throw new Error(t('engine.error_node_too_deep'));
     const ev = (expr: Expr) => evaluate(expr, ctx, vars);
     for (const node of nodes) {
-      if (passive && !acceptsPassiveNode(node)) throw new Error('操作不能用于常驻效果');
+      if (passive && !acceptsPassiveNode(node)) throw new Error(t('engine.error_operation_not_passive'));
       // FB-020：在手触发只执行记录类操作（图入口 'graph' 内部的语句仍逐个过本白名单），任何改变游戏状态的行为都在此拦截。
-      if (ctx.triggerRecord && !['remember', 'set', 'if', 'log', 'notice', 'setMarker', 'graph'].includes(node.op)) throw new Error('在手触发只能记录、分支或标记');
+      if (ctx.triggerRecord && !['remember', 'set', 'if', 'log', 'notice', 'setMarker', 'graph'].includes(node.op)) throw new Error(t('engine.error_hand_trigger_record_only'));
       tick(node, vars);
       const currentSource = sourceId();
       switch (node.op) {
         case 'graph': {
           const definition = findDefinition(s, sourceId());
-          if (!definition?.effectGraph) throw new Error('缺少节点文档');
+          if (!definition?.effectGraph) throw new Error(t('engine.error_graph_document_missing'));
           executeGraph(definition.effectGraph, node.graphId, {
             state: s, context: ctx, definition, passive: !!passive,
             // FB-020：图运行期同样解析「正在使用」的在途卡片实例。
@@ -199,15 +200,15 @@ function effectRunner(
             operation: (op, inputs, config, variables, id) => {
               // FB-020：这几条特例会在进入 run() 白名单前先改状态，触发上下文里直接拒绝。
               // FB-032：notice 与 log 一样只发布信息、不动游戏状态，所以在手记录图里也允许。
-              if (ctx.triggerRecord && op !== 'setMarker' && op !== 'log' && op !== 'notice') throw new Error('在手触发只能记录、分支或标记');
+              if (ctx.triggerRecord && op !== 'setMarker' && op !== 'log' && op !== 'notice') throw new Error(t('engine.error_hand_trigger_record_only'));
               if (op === 'discardCard' || op === 'transferCard') {
                 const found = findCard(s, objectId(inputs.card));
-                if (!found?.owner) throw new Error('指定卡片不在玩家手中');
+                if (!found?.owner) throw new Error(t('engine.error_card_not_in_hand'));
                 const owner = found.owner;
                 if (op === 'transferCard') {
                   const recipient = player(s, objectId(inputs.target));
                   if (recipient.id === owner.id) return null;
-                  if (recipient.hand.length >= 256) throw new Error('目标手牌数量超过限制');
+                  if (recipient.hand.length >= 256) throw new Error(t('engine.error_target_hand_overflow'));
                   owner.hand = owner.hand.filter(c => c.uid !== found.card.uid); recipient.hand.push(found.card);
                   hooks.push({ hook: 'onTake', context: context(s, recipient.id, recipient.id, 0, { ...cardEvent(found.card), eventActor: owner.id, eventMethod: 'transfer' }) });
                 } else {
@@ -218,7 +219,7 @@ function effectRunner(
               }
               if (op === 'endReserveInstance' || op === 'consumeReserveInstance') {
                 const reserve = s.reserves?.find(r => r.id === objectId(inputs.reserve));
-                if (!reserve) throw new Error('储备实例已失效');
+                if (!reserve) throw new Error(t('engine.error_reserve_instance_gone'));
                 const definition = findReserve(s.catalog, reserve.definitionId);
                 const mode = config.mode === 'duration' ? 'duration' : 'layers';
                 const before = mode === 'layers' ? reserve.layers : reserve.remaining === 'permanent' ? 0 : Number(reserve.remaining);
@@ -252,7 +253,7 @@ function effectRunner(
           break;
         }
         case 'passiveModifier':
-          if (!passive) throw new Error('常驻修正只能用于常驻效果');
+          if (!passive) throw new Error(t('engine.error_modifier_only_passive'));
           if (node.stat === passive.stat && (!Array.isArray(node.purposes) || node.purposes.length === 0
             // FB-021：限定了场合的修正只在匹配的投掷中结算；未限定的场合通用。
             || (passive.purpose !== undefined && node.purposes.includes(passive.purpose)))) {
@@ -270,7 +271,7 @@ function effectRunner(
           break;
         case 'restrictDiceFaces': {
           // FB-021（复验改进）：独立「限制骰子点数」节点，语义同 diceFaces 常驻修正（后结算者为准）。
-          if (!passive) throw new Error('骰子点数限定只能用于常驻效果');
+          if (!passive) throw new Error(t('engine.error_dice_faces_only_passive'));
           if (passive.stat === 'diceFaces' && (!Array.isArray(node.purposes) || node.purposes.length === 0
             || (passive.purpose !== undefined && node.purposes.includes(passive.purpose)))) {
             const target = node.target ?? passive.defaultTarget;
@@ -331,14 +332,14 @@ function effectRunner(
         case 'remember': {
           if (node.scope === 'card') {
             const cardMemory = cardRecord(ctx);
-            if (Object.keys(cardMemory).length >= 64 && !Object.hasOwn(cardMemory, node.name)) throw new Error('卡片记录超过 64 项');
+            if (Object.keys(cardMemory).length >= 64 && !Object.hasOwn(cardMemory, node.name)) throw new Error(t('engine.error_card_memory_too_many'));
             cardMemory[node.name] = ev(node.value); break;
           }
           const key = `${currentSource}:${ctx.self}`;
           const reserve = reserveFor(ctx);
           if (ctx.reserveInstanceId && !reserve) break;
           const memory = reserve ? (reserve.memory ??= Object.create(null)) : (s.memory[key] ??= Object.create(null));
-          if (Object.keys(memory).length >= 128 && !Object.hasOwn(memory, node.name)) throw new Error('存储变量超过 128 个');
+          if (Object.keys(memory).length >= 128 && !Object.hasOwn(memory, node.name)) throw new Error(t('engine.error_memory_too_many'));
           memory[node.name] = ev(node.value); break;
         }
         case 'setMarker': {
@@ -357,13 +358,13 @@ function effectRunner(
         }
         case 'battle': {
           const target = textId(ev(node.target)); const attacker = player(s, ctx.self); const defender = unit(s, target);
-          if (attacker.ko || asNumber(defender.hp) <= 0 || target === ctx.self || s.battle) throw new Error('当前不能发起这场战斗');
+          if (attacker.ko || asNumber(defender.hp) <= 0 || target === ctx.self || s.battle) throw new Error(t('engine.error_battle_not_allowed'));
           s.tasks.unshift({ type: 'beginBattle', player: ctx.self, target }); break;
         }
         case 'transferCard': {
           const p = player(s, ctx.self); const target = player(s, textId(ev(node.target))); const cardUid = textId(ev(node.card));
-          const index = p.hand.findIndex(c => c.uid === cardUid); if (index < 0) throw new Error('要转交的卡片不在自己的手中');
-          if (target.hand.length >= 256) throw new Error('目标手牌数量超过限制');
+          const index = p.hand.findIndex(c => c.uid === cardUid); if (index < 0) throw new Error(t('engine.error_transfer_card_not_owned'));
+          if (target.hand.length >= 256) throw new Error(t('engine.error_target_hand_overflow'));
           const [card] = p.hand.splice(index, 1);
           target.hand.push(card);
           hooks.push({ hook: 'onTake', context: context(s, target.id, target.id, 0, { ...cardEvent(card), eventActor: p.id, eventMethod: 'transfer' }) }); break;
@@ -390,7 +391,7 @@ function effectRunner(
         case 'draw': drawCards(s, textId(ev(node.target)), numeric(ev(node.count)), node.mode, hooks, ctx.self, presentationOrigin(s, currentSource)); break;
         case 'giveCard': {
           const p = player(s, textId(ev(node.target))); if (!s.catalog.cards[node.cardId]) throw new Error(`卡片 ${node.cardId} 不存在`);
-          if (p.hand.length >= 256) throw new Error('手牌数量超过限制');
+          if (p.hand.length >= 256) throw new Error(t('engine.error_hand_overflow_limit'));
           if (!s.disabled.includes(node.cardId)) {
             const card = { uid: uid(s, 'c'), definitionId: node.cardId, generated: true };
             p.hand.push(card);
@@ -415,11 +416,11 @@ function effectRunner(
         case 'deckToHand': {
           const p = player(s, textId(ev(node.target)));
           const handValue = ev(node.cards);
-          if (!Array.isArray(handValue)) throw new Error('「将卡组卡片加入手牌」需要卡片列表');
+          if (!Array.isArray(handValue)) throw new Error(t('engine.error_deck_to_hand_needs_list'));
           const refs = handValue;
           if (!refs.length) break;
-          if (p.hand.length + refs.length > 256) throw new Error('手牌数量超过限制');
-          const picked = refs.map((item): CardInstance => { const found = findCard(s, objectId(item)); if (found?.location !== 'deck') throw new Error('指定卡片不在卡组中'); return found.card; });
+          if (p.hand.length + refs.length > 256) throw new Error(t('engine.error_hand_overflow_limit'));
+          const picked = refs.map((item): CardInstance => { const found = findCard(s, objectId(item)); if (found?.location !== 'deck') throw new Error(t('engine.error_card_not_in_deck')); return found.card; });
           const pickedUids = new Set(picked.map(card => card.uid));
           s.deck = s.deck.filter(card => !pickedUids.has(card.uid));
           const origin = presentationOrigin(s, currentSource);
@@ -434,11 +435,11 @@ function effectRunner(
         case 'deckToDiscard': {
           const p = player(s, textId(ev(node.target)));
           const discardValue = ev(node.cards);
-          if (!Array.isArray(discardValue)) throw new Error('「将卡组卡片弃置」需要卡片列表');
+          if (!Array.isArray(discardValue)) throw new Error(t('engine.error_deck_to_discard_needs_list'));
           let discarded = 0;
           for (const item of discardValue) {
             const index = s.deck.findIndex(card => card.uid === objectId(item));
-            if (index < 0) throw new Error('指定卡片不在卡组中');
+            if (index < 0) throw new Error(t('engine.error_card_not_in_deck'));
             const [card] = s.deck.splice(index, 1);
             s.discard.push(card.blank ? { uid: card.uid, definitionId: '__hyper', blank: true } : card);
             discarded++;
@@ -451,10 +452,10 @@ function effectRunner(
           const incoming: CardInstance[] = [];
           const cardsValue = node.cards === undefined ? null : ev(node.cards);
           if (cardsValue !== null) {
-            if (!Array.isArray(cardsValue)) throw new Error('「加入卡组」的卡片需要列表');
+            if (!Array.isArray(cardsValue)) throw new Error(t('engine.error_add_to_deck_needs_list'));
             for (const item of cardsValue) {
               const found = findCard(s, objectId(item));
-              if (!found) throw new Error('卡片实例已失效');
+              if (!found) throw new Error(t('engine.error_card_instance_gone'));
               if (found.owner) found.owner.hand = found.owner.hand.filter(card => card.uid !== found.card.uid);
               else if (found.location === 'deck') s.deck = s.deck.filter(card => card.uid !== found.card.uid);
               else if (found.location === 'discard') s.discard = s.discard.filter(card => card.uid !== found.card.uid);
@@ -466,7 +467,7 @@ function effectRunner(
             if (!s.catalog.cards[node.cardId]) throw new Error(`卡片 ${node.cardId} 不存在`);
             if (!s.disabled.includes(node.cardId)) incoming.push({ uid: uid(s, 'c'), definitionId: node.cardId, generated: true });
           }
-          if (!incoming.length) throw new Error('「加入卡组」需要提供卡片实例或有效的卡片定义');
+          if (!incoming.length) throw new Error(t('engine.error_add_to_deck_needs_work'));
           s.deck = (node.position ?? 'top') === 'top' ? [...incoming, ...s.deck] : [...s.deck, ...incoming];
           break;
         }
@@ -482,19 +483,19 @@ function effectRunner(
           moveUnit(s, p, panel, 'warp');
           hooks.push({ hook: 'afterMove', context: context(s, p.id, p.id, 0, { eventActor: ctx.self, eventFromPanel, eventMethod: 'script' }) }); break;
         }
-        case 'panel': { const panel = textId(ev(node.panel)); if (!s.catalog.maps[s.mapId].panels.some(t => t.id === panel)) throw new Error('要修改的格子不存在'); s.panelOverrides[panel] = node.panelType; break; }
+        case 'panel': { const panel = textId(ev(node.panel)); if (!s.catalog.maps[s.mapId].panels.some(t => t.id === panel)) throw new Error(t('engine.error_panel_not_found')); s.panelOverrides[panel] = node.panelType; break; }
         case 'if': run(ev(node.condition) ? node.then : node.else, ctx, vars, depth + 1); break;
         case 'repeat': { const count = bounded(numeric(ev(node.count)), 0); for (let i = 0; i < count; i++) { tick(node); run(node.body, ctx, vars, depth + 1); } break; }
         case 'while': while (ev(node.condition)) { tick(node); run(node.body, ctx, vars, depth + 1); } break;
         case 'forEach': for (const item of list(ev(node.list))) { tick(node); vars[node.name] = item; run(node.body, ctx, vars, depth + 1); } break;
         case 'choose': {
           const values = list(ev(node.options)).map(value => {
-            if (Array.isArray(value)) throw new Error('选择列表中的选项必须是数字、文本或布尔值');
+            if (Array.isArray(value)) throw new Error(t('engine.error_choice_value_type'));
             return value;
           });
           const choices = effectChoices(s, values);
-          if (!choices.length) throw new Error('没有可选择的目标');
-          if (answerIndex >= 64) throw new Error('单个效果的选择次数超过 64');
+          if (!choices.length) throw new Error(t('engine.error_no_choices'));
+          if (answerIndex >= 64) throw new Error(t('engine.error_choice_limit'));
           const answer = answers[answerIndex++];
           // FB-025：全部选项都能解析成卡片时标注为卡片选择——界面改用卡片专用弹窗（显示卡面、长按查明细）。
           // 卡片可以在任何区域（手牌 / 牌堆顶 / 弃牌堆 / 陷阱 / 横幅），也可以是卡片定义本身，
@@ -521,7 +522,7 @@ function effectRunner(
             : choice.option), node.label);
           const chosen = choices.find(choice => choice.option.value === answer)
             ?? (answer.length > COMMAND_VALUE_LIMIT ? choices.find(choice => displayValue(choice.value) === answer) : undefined);
-          if (!chosen) throw new Error('效果选择不合法');
+          if (!chosen) throw new Error(t('engine.error_choice_invalid'));
           vars[node.name] = chosen.value;
           break;
         }
@@ -530,7 +531,7 @@ function effectRunner(
         // 来源标签与星星 / 抽牌那套同源：引擎只下发格式化好的文字，界面原样显示。
         case 'notice': { const origin = presentationOrigin(s, currentSource); log(s, node.text, 'card', { player: ctx.self, sourceId: currentSource, presentation: { type: 'notice', actor: ctx.self, text: node.text, ...(origin && { source: origin }) } }); break; }
       }
-      if (hooks.length + jobs.length > 1024) throw new Error('效果事件队列超过 1024');
+      if (hooks.length + jobs.length > 1024) throw new Error(t('engine.error_effect_queue_overflow'));
     }
   }
   return { run, reserveFor };
@@ -574,12 +575,12 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       jobs.push(...listeners(s, { hook: activation.hook, context: activation.context }));
     } else {
       const source = findDefinition(s, activation.sourceId);
-      if (!source) throw new Error('效果来源不存在');
+      if (!source) throw new Error(t('engine.error_effect_source_missing'));
       if (s.disabled.includes(source.id) || !acceptsEffectHook(source, activation.hook)) return { state: s, trace };
-      if (activation.cost) { const p = player(s, activation.context.self); if (asNumber(p.stars) < activation.cost) throw new Error('星星不足'); changeStars(p, -activation.cost, s); }
+      if (activation.cost) { const p = player(s, activation.context.self); if (asNumber(p.stars) < activation.cost) throw new Error(t('engine.error_stars_insufficient')); changeStars(p, -activation.cost, s); }
       if ((activation.discard || activation.place) && activation.cardUid) {
         const p = player(s, activation.context.self); const i = p.hand.findIndex(c => c.uid === activation.cardUid);
-        if (i < 0) throw new Error('卡片不在手中'); const [card] = p.hand.splice(i, 1);
+        if (i < 0) throw new Error(t('engine.error_card_not_in_hand_now')); const [card] = p.hand.splice(i, 1);
         // 引用移出的那张实例本身：非生成卡片会随它进弃牌堆 / 布防区，记录照常留在状态里；
         // 生成的卡片不进弃牌堆，这份引用就作为在途载体承载本次脚本读写记录。
         inFlight = card;

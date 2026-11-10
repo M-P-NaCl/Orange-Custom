@@ -1,4 +1,5 @@
 import { projectPresentation } from '../shared/presentationState';
+import { t } from '../shared/text';
 import { RULE_VERSION, type Activation, type EffectContext, type EffectNumber, type Catalog, type GameState, type Hook, type PlayerCommand, type PlayerSetup, type PlayerView, type Task } from '../shared/types';
 import { addNumbers, asNumber, displayValue, storeNumber } from '../shared/effectValues';
 import { defaultDeck } from '../shared/sample';
@@ -21,11 +22,11 @@ function combatDamage(attack: number, response: number, defending: boolean) {
   return defending ? Math.max(1, addNumbers(attack, -response)) : response > attack ? 0 : attack;
 }
 export function validateDeck(catalog: Catalog, deck: string[], complete = true, unavailable: readonly string[] = []) {
-  if (deck.length > 10 || (complete && deck.length !== 10)) throw new Error('每位玩家需要携带恰好 10 张普通卡片');
+  if (deck.length > 10 || (complete && deck.length !== 10)) throw new Error(t('engine.error_deck_size'));
   const counts = new Map<string, number>();
   for (const id of deck) {
     if (unavailable.includes(id)) throw new Error(`「${catalog.cards[id].name}」的脚本无效，无法投入使用`);
-    if (!Object.hasOwn(catalog.cards, id) || catalog.cards[id].hyper) throw new Error('卡组中存在无效卡片或 Hyper 卡');
+    if (!Object.hasOwn(catalog.cards, id) || catalog.cards[id].hyper) throw new Error(t('engine.error_deck_invalid_card'));
     const c = catalog.cards[id];
     const count = (counts.get(id) ?? 0) + 1;
     if (count > c.maxCopies) throw new Error(`「${c.name}」超过携带上限 ${c.maxCopies}`);
@@ -35,14 +36,14 @@ export function validateDeck(catalog: Catalog, deck: string[], complete = true, 
 export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[], seed = 42, gameId = 'local', capturePresentation = false): GameState {
   const unavailable = unavailableCardIds(catalog);
   validateReferences(catalog, unavailable);
-  if (setups.length < 1 || setups.length > 8) throw new Error('需要 1–8 名真人或指定 CPU');
+  if (setups.length < 1 || setups.length > 8) throw new Error(t('engine.error_seats_count'));
   const seats = structuredClone(setups);
-  if (new Set(seats.map(p => p.id)).size !== seats.length) throw new Error('玩家 ID 不能重复');
+  if (new Set(seats.map(p => p.id)).size !== seats.length) throw new Error(t('engine.error_player_id_duplicated'));
   const starter = Object.values(catalog.characters).find(c => c.role === 'player')!;
   while (seats.length < 4) seats.push({ id: `cpu-${seats.length + 1}`, name: `CPU ${seats.length + 1}`, characterId: starter.id, deck: defaultDeck(catalog, unavailable), cpu: true });
   const map = catalog.maps[mapId];
   if (!map || !map.spawns[seats.length]) throw new Error(`此地图没有 ${seats.length} 人出生点配置`);
-  for (const setup of seats) { validateDeck(catalog, setup.deck, true, unavailable); if (catalog.characters[setup.characterId]?.role !== 'player') throw new Error('需要可用的玩家角色'); }
+  for (const setup of seats) { validateDeck(catalog, setup.deck, true, unavailable); if (catalog.characters[setup.characterId]?.role !== 'player') throw new Error(t('engine.error_player_role_missing')); }
   const s: GameState = {
     capturePresentation, id: gameId, rules: RULE_VERSION, catalog: structuredClone(catalog), mapId, rng: seed >>> 0, chapter: 1, turn: 0,
     players: [], deck: [], discard: [], traps: [], banners: [], npcs: [], disabled: unavailable.flatMap(id => [id, ...(catalog.cards[id].inlineReserves ?? []).map(reserve => reserve.id)]), memory: {}, events: [], nextId: 1, revision: 0,
@@ -139,12 +140,12 @@ export function advance(initial: GameState): GameState {
         log(s, `轮到 ${current.name}`, 'info', { player: current.id, presentation: { type: 'turn', actor: current.id } });
         prepend(s, hookTask('turnStart', current.id), { type: current.ko ? 'recover' : 'standby' }); break;
       }
-      case 'recover': choose(s, current.id, 'recover', '掷骰尝试恢复', [{ value: 'roll', label: `恢复掷骰 · 目标 ${recoveryTarget(current.recovery)}+`, primary: true }]); break;
+      case 'recover': choose(s, current.id, 'recover', t('engine.prompt.recover'), [{ value: 'roll', label: t('engine.label.recovery_roll', { target: recoveryTarget(current.recovery) }), primary: true }]); break;
       case 'standby': {
         if (current.ko) { prepend(s, { type: 'endTurn' }); break; }
         // FB-020：移动前的出卡机会由角色「可用卡片次数」属性控制（默认 1，可被效果修正）。
         const canPlayCard = current.cardsPlayed < Number(stat(s, current.id, 'cardUses'));
-        choose(s, current.id, 'standby', canPlayCard ? '出卡或掷骰移动' : '掷骰移动', [{ value: 'move', label: '掷骰前进', primary: true }, ...(canPlayCard ? usableCards(s, current.id).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name })) : [])]); break;
+        choose(s, current.id, 'standby', canPlayCard ? t('engine.prompt.standby_cards') : t('engine.prompt.standby_move'), [{ value: 'move', label: t('engine.label.roll_move'), primary: true }, ...(canPlayCard ? usableCards(s, current.id).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name })) : [])]); break;
       }
       case 'rollMove': {
         if (current.ko) { prepend(s, { type: 'endTurn' }); break; }
@@ -165,7 +166,7 @@ export function advance(initial: GameState): GameState {
         if (!exits.length) { s.movement = 0; prepend(s, {type:'land'}, {type:'endTurn'}); break; }
         if (exits.length > 1) {
           prepend(s, { type: 'pathContinue', amount: task.amount });
-          choose(s, current.id, 'path', `还有 ${s.movement} 步，选择前进路线`, exits.map(p => ({ value: p, label: `${p} · ${panelType(s, p)}` })));
+          choose(s, current.id, 'path', t('engine.prompt.path', { steps: s.movement }), exits.map(p => ({ value: p, label: `${p} · ${panelType(s, p)}` })));
         } else { moveUnit(s, current, exits[0]); s.movement--; s.movementSteps++; prepend(s, { type: 'arrive', amount: task.amount }); }
         break;
       }
@@ -174,7 +175,7 @@ export function advance(initial: GameState): GameState {
         if (panelType(s,current.position)==='warpNode') {
           const here=s.catalog.maps[s.mapId].panels.find(p=>p.id===current.position)!;
           const nodes=s.catalog.maps[s.mapId].panels.filter(p=>p.id!==here.id&&(p.warpGroup??0)===(here.warpGroup??0)&&panelType(s,p.id)==='warpNode');
-          if(nodes.length){prepend(s,{type:'arriveAfterWarp',amount:task.amount});choose(s,current.id,'warpNode','选择同组传送节点，保留剩余移动步数',[{value:current.position,label:'不传送'},...nodes.map(p=>({value:p.id,label:`前往 ${p.id}`}))]);break;}
+          if(nodes.length){prepend(s,{type:'arriveAfterWarp',amount:task.amount});choose(s,current.id,'warpNode',t('engine.prompt.warp_node'),[{value:current.position,label:t('engine.label.no_warp')},...nodes.map(p=>({value:p.id,label:t('engine.label.warp_to', { panel: p.id })}))]);break;}
         }
         prepend(s,{type:'arriveAfterWarp',amount:task.amount});break;
       }
@@ -184,14 +185,14 @@ export function advance(initial: GameState): GameState {
         if (type === 'goo') s.movement = Math.max(0, s.movement - 1);
         const opponents = s.players.filter(p => p.id !== current.id && !p.ko && p.position === current.position);
         prepend(s, { type: 'homeCheck', amount: (task.amount ?? 0) + 1 });
-        if (opponents.length) choose(s, current.id, 'challenge', '选择是否发起战斗', [{ value: 'pass', label: '继续前进' }, ...opponents.map(p => ({ value: p.id, label: `挑战 ${p.name} · HP ${displayValue(p.hp)}` }))]);
+        if (opponents.length) choose(s, current.id, 'challenge', t('engine.prompt.challenge'), [{ value: 'pass', label: t('engine.label.continue_move') }, ...opponents.map(p => ({ value: p.id, label: t('engine.label.challenge_target', { name: p.name, hp: displayValue(p.hp) }) }))]);
         break;
       }
       case 'homeCheck': {
         if (current.ko) { prepend(s, { type: 'endTurn' }); break; }
         if (s.movement > 0 && current.position === current.home) {
           prepend(s, { type: 'moveStep', amount: task.amount });
-          choose(s, current.id, 'home', '是否停在家园？', [{ value: 'stop', label: '停在家园' }, { value: 'continue', label: '继续前进' }]);
+          choose(s, current.id, 'home', t('engine.prompt.home'), [{ value: 'stop', label: t('engine.label.stop_home') }, { value: 'continue', label: t('engine.label.continue_move') }]);
         } else prepend(s, { type: 'moveStep', amount: task.amount });
         break;
       }
@@ -275,13 +276,13 @@ export function advance(initial: GameState): GameState {
       }
       case 'chooseNorma': {
         const p = player(s, id);
-        choose(s, id, 'norma', `等级 ${p.level}：选择下一项 Norma`, [{ value: 'stars', label: `${STAR_GOALS[p.level - 1]} 颗星星` }, { value: 'wins', label: `${WIN_GOALS[p.level - 1]} 胜利数` }]); break;
+        choose(s, id, 'norma', t('engine.prompt.norma', { level: p.level }), [{ value: 'stars', label: t('engine.label.norma_stars', { target: STAR_GOALS[p.level - 1] }) }, { value: 'wins', label: t('engine.label.norma_wins', { target: WIN_GOALS[p.level - 1] }) }]); break;
       }
       case 'battleCard': {
         if (!s.battle) break;
         const p = s.players.find(p => p.id === id);
         if (!p || p.ko) { s.battle.choices[id] = null; break; }
-        choose(s, id, 'battleCard', '秘密选择一张战斗卡，或跳过', [{ value: 'skip', label: '不使用卡片' }, ...usableCards(s, id, true).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name }))]); break;
+        choose(s, id, 'battleCard', t('engine.prompt.battle_card'), [{ value: 'skip', label: t('engine.label.no_battle_card') }, ...usableCards(s, id, true).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name }))]); break;
       }
       case 'revealCards': {
         if (!s.battle) break; s.battle.revealed = true;
@@ -309,7 +310,7 @@ export function advance(initial: GameState): GameState {
         const b = s.battle;
         if (!b || b.currentDefender !== id || b.currentAttacker !== task.target) break;
         if (asNumber(unit(s, id).hp) <= 0 || asNumber(unit(s, b.currentAttacker!).hp) <= 0) { finishBattle(s); break; }
-        choose(s, id, 'defense', `攻击值 ${displayValue(b.attackRoll!)}，选择防御或闪避`, [{ value: 'def', label: `防御 ${signedAttribute(stat(s, id, 'def'))} · 至少受 1 伤害` }, { value: 'evd', label: `闪避 ${signedAttribute(stat(s, id, 'evd'))} · 必须大于攻击值` }]); break;
+        choose(s, id, 'defense', t('engine.prompt.defense', { attack: displayValue(b.attackRoll!) }), [{ value: 'def', label: t('engine.label.defense_option', { value: signedAttribute(stat(s, id, 'def')) }) }, { value: 'evd', label: t('engine.label.evade_option', { value: signedAttribute(stat(s, id, 'evd')) }) }]); break;
       }
       case 'endTurn': {
         if (s.battle) finishBattle(s);
@@ -317,7 +318,7 @@ export function advance(initial: GameState): GameState {
         const handKeep = Number(stat(s, current.id, 'handKeep'));
         if (!current.ko && current.hand.length > handKeep) {
           prepend(s, { type: 'endTurn' });
-          choose(s, current.id, 'discard', `手牌 ${current.hand.length}/${handKeep}，选择一张弃掉`, current.hand.map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId]?.name ?? '未知卡片' }))); break;
+          choose(s, current.id, 'discard', t('engine.prompt.discard', { count: current.hand.length, limit: handKeep }), current.hand.map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId]?.name ?? t('engine.label.unknown_card') }))); break;
         }
         prepend(s, hookTask('turnEnd', current.id), { type: 'nextTurn' }); break;
       }
@@ -333,23 +334,23 @@ export function advance(initial: GameState): GameState {
   return s;
 }
 export function applyCommand(initial: GameState, actor: string, command: PlayerCommand): GameState {
-  if (initial.ended) throw new Error('本局已结束');
+  if (initial.ended) throw new Error(t('engine.error_game_ended'));
   const choice = initial.pending;
-  if (!choice || choice.id !== command.choiceId || choice.actor !== actor) throw new Error('当前操作已失效，或还没有轮到你');
-  if (!choice.options.some(o => o.value === command.value)) throw new Error('不是一个合法选项');
+  if (!choice || choice.id !== command.choiceId || choice.actor !== actor) throw new Error(t('engine.error_action_not_yours'));
+  if (!choice.options.some(o => o.value === command.value)) throw new Error(t('engine.error_option_invalid'));
   let s = structuredClone({ ...initial, events: initial.events.map(({ snapshot: _, ...event }) => event) }); delete s.pending; s.revision++;
   const p = s.players.find(p => p.id === actor); const value = command.value;
   switch (choice.kind) {
     case 'effect': {
-      if (!s.effect) throw new Error('效果状态丢失');
+      if (!s.effect) throw new Error(t('engine.error_effect_state_lost'));
       s = executeEffect(s, s.effect.activation, [...s.effect.answers, value]).state; break;
     }
     case 'standby': {
-      if (!p) throw new Error('玩家不存在');
+      if (!p) throw new Error(t('engine.error_player_missing'));
       s.chainSteps=0;
       if (value === 'move') prepend(s, eventTask('beforeMove', context(s, p.id, p.id, 0, { eventFromPanel: p.position, eventMethod: 'move' })), { type: 'rollMove' });
       else {
-        if (p.cardsPlayed >= Number(stat(s, p.id, 'cardUses'))) throw new Error('本回合移动前可用卡片次数已用完');
+        if (p.cardsPlayed >= Number(stat(s, p.id, 'cardUses'))) throw new Error(t('engine.error_card_uses_exhausted'));
         const c = p.hand.find(c => c.uid === value)!; const def = s.catalog.cards[c.definitionId]; p.cardsPlayed++;
         prepend(s, { type: 'standby' });
         s = executeEffect(s, activation(s, p.id, value)).state;
@@ -378,7 +379,7 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
     } break;
     case 'battleCard': if (s.battle) s.battle.choices[actor] = value === 'skip' ? null : value; break;
     case 'defense': {
-      const b = s.battle; if (!b) throw new Error('战斗状态丢失');
+      const b = s.battle; if (!b) throw new Error(t('engine.error_battle_state_lost'));
       const hooks: HookEvent[] = [];
       const r = roll(s, actor, value as 'def' | 'evd', hooks, 1, b.currentAttacker); const attack = asNumber(b.attackRoll!);
       const damage = combatDamage(attack, r.result, value === 'def');
