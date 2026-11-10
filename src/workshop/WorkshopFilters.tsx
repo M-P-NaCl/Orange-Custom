@@ -68,18 +68,18 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
 
   return <div className="import-lock-scrim"><div className="import-lock-panel work-filter-panel" role="dialog" aria-modal="true" aria-label={t('workshop.arialabel.10')}>
     <div className="section-heading"><h2>排序与筛选</h2><button className="icon-button" onClick={close} aria-label={t('workshop.arialabel.11')}><X size={16} /></button></div>
-    <p>排序与筛选跟当前标签页「{kind === 'all' ? '全部作品' : CONTENT_KIND_LABELS[kind]}」以及搜索框同时生效，只改这里的显示顺序，不动作品本身。</p>
+    <p>排序与筛选跟当前标签页「{kind === 'all' ? t('workshop.value_0') : CONTENT_KIND_LABELS[kind]}」以及搜索框同时生效，只改这里的显示顺序，不动作品本身。</p>
     <div className="work-filter-columns">
       <section className="work-filter-group">
         <h3>排序</h3>
         <label className="checkbox-label"><input type="radio" name="work-sort-field" checked={sort === null} onChange={() => onSort(null)} />不排序（保持现在的顺序）</label>
         {SORT_FIELDS.map(field => <label className="checkbox-label" key={field}
-          title={CARD_ONLY_SORTS.includes(field) && !cardsOnly ? '这项只有「卡片」标签页能排：别的作品没有卡片类型、等级与星星。' : undefined}>
+          title={CARD_ONLY_SORTS.includes(field) && !cardsOnly ? t('workshop.value_1') : undefined}>
           <input type="radio" name="work-sort-field" disabled={CARD_ONLY_SORTS.includes(field) && !cardsOnly}
             checked={sort?.field === field} onChange={() => onSort({ field, reverse: sort?.reverse ?? false })} />
-          {WORK_SORT_LABELS[field]}{CARD_ONLY_SORTS.includes(field) ? '（卡片）' : ''}
+          {WORK_SORT_LABELS[field]}{CARD_ONLY_SORTS.includes(field) ? t('workshop.value_2') : ''}
         </label>)}
-        <label className="checkbox-label work-filter-direction" title={sort ? undefined : '先选一个排序依据'}>
+        <label className="checkbox-label work-filter-direction" title={sort ? undefined : t('workshop.value_3')}>
           <input type="checkbox" disabled={!sort} checked={sort?.reverse ?? false}
             onChange={event => sort && onSort({ ...sort, reverse: event.target.checked })} />
           倒序
@@ -104,7 +104,7 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
             <NumberBound label={t('workshop.label.6')} value={filter.levels.max} hint={workRangeHint(options.levels, '的最低使用等级')}
               onChange={raw => onFilter({ ...filter, levels: rangeBound(filter.levels, 'max', raw) })} />
           </div>
-          <small className="subtle">{workRangeHint(options.levels, '的等级')}
+          <small className="subtle">{workRangeHint(options.levels, t('workshop.value_4'))}
             {levelsInvalid && <span className="work-filter-range-warn"> 下限比上限大，现在这一条没生效。</span>}
           </small>
         </div>}
@@ -117,12 +117,12 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
             <NumberBound label={t('workshop.label.8')} value={filter.stars.max} hint={workRangeHint(options.stars, '的星星（使用费用）')}
               onChange={raw => onFilter({ ...filter, stars: rangeBound(filter.stars, 'max', raw) })} />
           </div>
-          <small className="subtle">卡片上那枚星星就是使用费用，所以按星星排序、按星星筛都取这个数。{workRangeHint(options.stars, '的星星')}
+          <small className="subtle">卡片上那枚星星就是使用费用，所以按星星排序、按星星筛都取这个数。{workRangeHint(options.stars, t('workshop.value_5'))}
             {starsInvalid && <span className="work-filter-range-warn"> 下限比上限大，现在这一条没生效。</span>}
           </small>
         </div>}
         {!options.cardTypes.length && !options.levels.length && !options.stars.length && <><h3>筛选</h3>
-          <p className="subtle">{cardsOnly ? '这个范围里还没有可筛的卡片属性。' : '这个标签页没有卡片属性可筛：切到「卡片」标签页就能按卡片类型、等级、星星筛；作者与标签筛选在所有标签页都能用。'}</p></>}
+          <p className="subtle">{cardsOnly ? t('workshop.value_6') : t('workshop.value_7')}</p></>}
       </section>
       <div className="work-filter-text-columns">
         <section className="work-filter-group work-filter-authors">
@@ -140,7 +140,7 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
           <h3>标签</h3>
           <label className="search-box work-filter-text-search"><Search size={16} /><input type="search" placeholder={t('workshop.placeholder.5')} aria-label={t('workshop.arialabel.13')} value={tagQuery} onChange={event => setTagQuery(event.target.value)} /></label>
           <div className="work-filter-choices">
-            <label className="checkbox-label" title={options.tags.length ? '只看没有打任何标签的作品' : '当前范围里的作品都没打标签，这一项等同于不过滤'}>
+            <label className="checkbox-label" title={options.tags.length ? t('workshop.value_8') : t('workshop.value_9')}>
               <input type="checkbox" checked={filter.tags.includes(NO_TAG)}
                 onChange={event => onFilter({ ...filter, tags: toggle(filter.tags, NO_TAG, event.target.checked) })} />
               无标签
@@ -150,12 +150,12 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
             {!tagChoices.length && <small className="subtle">没有匹配的标签。</small>}
           </div>
           {!options.tags.length && <small className="subtle">当前范围里的作品都还没打标签；标签在作品编辑页的「标签」一处添加。</small>}
-          {!!filter.tags.length && <div className="tag-chips work-filter-active-values">{filter.tags.map(tag => <em key={tag}>#{tag === NO_TAG ? '无标签' : tag}</em>)}</div>}
+          {!!filter.tags.length && <div className="tag-chips work-filter-active-values">{filter.tags.map(tag => <em key={tag}>#{tag === NO_TAG ? t('workshop.value_10') : tag}</em>)}</div>}
         </section>
       </div>
     </div>
     <p className="subtle" role="status">同组条件之间是「或」，不同组之间是「且」；等级与星星的上下限都含端点，留空一端＝不限。已生效 {conditionCount} 项。
-      {kind === 'all' && cardAttributeOn && '当前在「全部作品」标签页，启用卡片属性筛选后只剩卡片。'}
+      {kind === 'all' && cardAttributeOn && t('workshop.value_11')}
     </p>
     <div className="inline-actions">
       <button type="button" className="button secondary" disabled={!conditionCount} onClick={clear}>清除排序与筛选</button>
