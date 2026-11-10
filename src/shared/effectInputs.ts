@@ -1,4 +1,5 @@
 import { acceptsEffectContext, effectContextLabel } from './effectContext';
+import { t } from './text';
 import { EffectLocationError, type EffectPath } from './effectErrors';
 import { walkEffectNodes } from './effectNodes';
 import { isInfinite } from './effectValues';
@@ -7,8 +8,8 @@ import type { Definition, Expr, Hook, Statement, Value } from './types';
 type Kind = 'unknown' | 'finite' | 'number' | '+∞' | '−∞' | 'boolean' | 'text' | 'player' | 'npc' | 'unit' | 'panel' | 'card' | 'cardUid' | 'list';
 type Requirement = 'finite' | 'number' | 'duration' | 'player' | 'unit' | 'panel' | 'cardUid' | 'list';
 const labels: Record<Requirement, string> = {
-  finite: '有限数值', number: '数值', duration: '有限数值或正无穷',
-  player: '玩家 ID', unit: '单位 ID', panel: '格子 ID', cardUid: '手牌实例 ID', list: '列表',
+  finite: t('engine.input_type_finite'), number: t('engine.input_type_number'), duration: t('engine.input_type_duration'),
+  player: t('engine.input_type_player_id'), unit: t('engine.input_type_unit_id'), panel: t('engine.input_type_panel_id'), cardUid: t('engine.input_type_card_uid'), list: t('engine.input_type_list'),
 };
 const matching: Record<Requirement, readonly Kind[]> = {
   finite: ['finite', 'number'], number: ['finite', 'number', '+∞', '−∞'], duration: ['finite', 'number', '+∞'],
@@ -95,11 +96,11 @@ export function validateEffectInputs(definition: Definition, body: Statement[], 
           : options.op === 'literal' && Array.isArray(options.value) ? options.value.map(value => ({ op: 'literal', value }) as const)
           : undefined;
         if (entries) {
-          if (!entries.length) fail(node, path, '选择列表至少需要一个选项');
+          if (!entries.length) fail(node, path, t('engine.input_choices_empty'));
           const nested = entries.findIndex(entry => kind(entry) === 'list');
           if (nested >= 0) {
             const entry = entries[nested];
-            fail(entry.id ? entry : node, [...path, 'options', 'items', nested], '选择列表的选项不能是列表');
+            fail(entry.id ? entry : node, [...path, 'options', 'items', nested], t('engine.input_choices_nested_list'));
           }
         }
         break;
@@ -121,11 +122,11 @@ export function validateEffectInputs(definition: Definition, body: Statement[], 
         requireInput('target', node.target, 'unit');
         break;
       case 'battle':
-        if (selfKind === 'npc') fail(node, path, '只有玩家可以发起战斗');
+        if (selfKind === 'npc') fail(node, path, t('engine.input_battle_needs_player'));
         requireInput('target', node.target, 'unit');
         break;
       case 'transferCard':
-        if (selfKind === 'npc') fail(node, path, '只有玩家拥有可转交的手牌');
+        if (selfKind === 'npc') fail(node, path, t('engine.input_transfer_needs_player'));
         requireInput('target', node.target, 'player');
         requireInput('card', node.card, 'cardUid');
         break;
