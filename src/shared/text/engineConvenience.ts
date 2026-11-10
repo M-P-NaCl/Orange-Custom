@@ -46,5 +46,13 @@ export const engineConvenienceTexts = {
   'engine.plain_38': '需要游戏对象引用',
   'engine.plain_39': '读取属性需要有效对象',
   'engine.plain_40': '对象已失效，请先判断存在',
+  'engineconv.1041': '储备效果 {p0} 不存在或不可引用',
+  'engineconv.1042': '储备效果 {p0} 不存在',
+  'engineconv.1043': '卡片 {p0} 不存在',
+  'engineconv.1044': '格子 {p0} 不存在',
+  'engineconv.1045': '常驻效果执行超过 {p0} 步',
+  'engineconv.1046': '效果执行超过 {p0} 步',
+  'engineconv.1047': '子图未返回有效的「{p0}」',
 } as const;
+
 

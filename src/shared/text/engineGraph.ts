@@ -114,7 +114,10 @@ export const engineGraphTexts = {
   'engine.s106': '执行',
   'engine.s107': '无',
   'engine.s108': '储备效果数量超过限制',
+  'enginegraph.11109': '变量「{p0}」的默认值类型错误',
+  'enginegraph.11110': '此地图没有 {p0} 人出生点配置',
 } as const;
+
 
 
 

@@ -41,7 +41,7 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
     if (variable.scope === 'reserve' && definition.kind !== 'reserve') issue(tx('engine.compile_reserve_variable_scope'));
     // FB-020：卡片记录变量只在卡片作品里有效。
     if (variable.scope === 'card' && definition.kind !== 'card') issue(tx('engine.compile_card_variable_scope'));
-    if (!validValue(variable.default, variable.type, document)) issue(`变量「${variable.name}」的默认值类型错误`);
+    if (!validValue(variable.default, variable.type, document)) issue(tx('enginegraph.11109', { p0: variable.name }));
   }
   for (const record of document.records) { unique(record.id); const seen = new Set<string>(); for (const field of record.fields) { if (seen.has(field.id)) issue(tx('engine.compile_record_field_duplicated')); seen.add(field.id); if (!validValue(field.default, field.type, document)) issue(`结构「${record.name}」字段默认值类型错误`); } }
   const checkedRecords = new Set<string>();

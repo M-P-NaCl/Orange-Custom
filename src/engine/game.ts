@@ -42,7 +42,7 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
   const starter = Object.values(catalog.characters).find(c => c.role === 'player')!;
   while (seats.length < 4) seats.push({ id: `cpu-${seats.length + 1}`, name: `CPU ${seats.length + 1}`, characterId: starter.id, deck: defaultDeck(catalog, unavailable), cpu: true });
   const map = catalog.maps[mapId];
-  if (!map || !map.spawns[seats.length]) throw new Error(`此地图没有 ${seats.length} 人出生点配置`);
+  if (!map || !map.spawns[seats.length]) throw new Error(t('enginegraph.11110', { p0: seats.length }));
   for (const setup of seats) { validateDeck(catalog, setup.deck, true, unavailable); if (catalog.characters[setup.characterId]?.role !== 'player') throw new Error(t('engine.error_player_role_missing')); }
   const s: GameState = {
     capturePresentation, id: gameId, rules: RULE_VERSION, catalog: structuredClone(catalog), mapId, rng: seed >>> 0, chapter: 1, turn: 0,

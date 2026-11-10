@@ -247,7 +247,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
       return undefined;
     }
     const result = chain(entry.id) ?? {};
-    for (const output of graph.outputs) if (!Object.hasOwn(result, output.id) || !validValue(result[output.id], output.type, document)) throw new Error(`子图未返回有效的「${output.label}」`);
+    for (const output of graph.outputs) if (!Object.hasOwn(result, output.id) || !validValue(result[output.id], output.type, document)) throw new Error(t('engineconv.1047', { p0: output.label }));
     return result;
   }
   return call(graphId, {}, [], sharedLegacyVars);

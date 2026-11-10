@@ -285,7 +285,7 @@ function effectRunner(
         case 'grantReserve': {
           const target = unit(s, textId(ev(node.target)));
           const definition = s.catalog.reserves?.[node.reserveId] ?? s.catalog.cards[currentSource]?.inlineReserves?.find(reserve => reserve.id === node.reserveId);
-          if (!definition) throw new Error(`储备效果 ${node.reserveId} 不存在或不可引用`);
+          if (!definition) throw new Error(t('engineconv.1041', { p0: node.reserveId }));
           const time = ev(node.duration);
           const duration = isInfinite(time) && time.infinity === 1 ? 'permanent' : bounded(numeric(time), 1, 9999);
           const layers = bounded(numeric(ev(node.layers)), 1, 9999);
@@ -299,7 +299,7 @@ function effectRunner(
         }
         case 'endReserve': {
           const target = unit(s, textId(ev(node.target)));
-          if (!findReserve(s.catalog, node.reserveId)) throw new Error(`储备效果 ${node.reserveId} 不存在`);
+          if (!findReserve(s.catalog, node.reserveId)) throw new Error(t('engineconv.1042', { p0: node.reserveId }));
           const removed = (s.reserves ?? []).filter(effect => effect.owner === target.id && effect.definitionId === node.reserveId).length;
           endReserves(s, target.id, node.reserveId);
           if (removed) {
@@ -390,7 +390,7 @@ function effectRunner(
         case 'damage': damageHp(s, textId(ev(node.target)), ordered(ev(node.amount)), ctx.self, hooks, false, presentationOrigin(s, currentSource)); break;
         case 'draw': drawCards(s, textId(ev(node.target)), numeric(ev(node.count)), node.mode, hooks, ctx.self, presentationOrigin(s, currentSource)); break;
         case 'giveCard': {
-          const p = player(s, textId(ev(node.target))); if (!s.catalog.cards[node.cardId]) throw new Error(`卡片 ${node.cardId} 不存在`);
+          const p = player(s, textId(ev(node.target))); if (!s.catalog.cards[node.cardId]) throw new Error(t('engineconv.1043', { p0: node.cardId }));
           if (p.hand.length >= 256) throw new Error(t('engine.error_hand_overflow_limit'));
           if (!s.disabled.includes(node.cardId)) {
             const card = { uid: uid(s, 'c'), definitionId: node.cardId, generated: true };
@@ -464,7 +464,7 @@ function effectRunner(
             }
           }
           if (node.cardId) {
-            if (!s.catalog.cards[node.cardId]) throw new Error(`卡片 ${node.cardId} 不存在`);
+            if (!s.catalog.cards[node.cardId]) throw new Error(t('engineconv.1043', { p0: node.cardId }));
             if (!s.disabled.includes(node.cardId)) incoming.push({ uid: uid(s, 'c'), definitionId: node.cardId, generated: true });
           }
           if (!incoming.length) throw new Error(t('engine.error_add_to_deck_needs_work'));
@@ -478,7 +478,7 @@ function effectRunner(
         }
         case 'move': {
           const p = player(s, textId(ev(node.target))); const panel = textId(ev(node.panel));
-          if (!s.catalog.maps[s.mapId].panels.some(t => t.id === panel)) throw new Error(`格子 ${panel} 不存在`);
+          if (!s.catalog.maps[s.mapId].panels.some(t => t.id === panel)) throw new Error(t('engineconv.1044', { p0: panel }));
           const eventFromPanel = p.position;
           moveUnit(s, p, panel, 'warp');
           hooks.push({ hook: 'afterMove', context: context(s, p.id, p.id, 0, { eventActor: ctx.self, eventFromPanel, eventMethod: 'script' }) }); break;
@@ -541,7 +541,7 @@ export function evaluatePassiveModifier(s: GameState, sourceId: string, program:
   const passive = { stat, recipient, isPlayer, purpose, defaultTarget: passiveRecipient(program.target), total: stat === 'diceMultiply' ? 1 : 0 };
   let operations = 0;
   const tick = () => {
-    if (++operations > EFFECT_LIMIT) throw new Error(`常驻效果执行超过 ${EFFECT_LIMIT} 步`);
+    if (++operations > EFFECT_LIMIT) throw new Error(t('engineconv.1045', { p0: EFFECT_LIMIT }));
   };
   const { run } = effectRunner(s, () => sourceId, tick, [], [], [], passive);
   try {
@@ -566,7 +566,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
   const findActiveCard = (state: GameState, id: string) => findCard(state, id) ?? (inFlight && inFlight.uid === id ? { card: inFlight, location: 'playing' } : undefined);
   const tick = (node?: { id?: string; op?: string }, vars?: Record<string, Value>, graph?: GraphTraceData) => {
     currentBlock = node?.id ?? currentBlock;
-    if (++trace.operations + base.chainSteps > EFFECT_LIMIT) throw new ScriptFault(`效果执行超过 ${EFFECT_LIMIT} 步`, currentSource, currentBlock);
+    if (++trace.operations + base.chainSteps > EFFECT_LIMIT) throw new ScriptFault(t('engineconv.1046', { p0: EFFECT_LIMIT }), currentSource, currentBlock);
     if (traceEnabled && node?.op && trace.steps.length < 2000) trace.steps.push({ blockId: node.id, op: node.op, variables: structuredClone(vars ?? {}), step: trace.operations, sourceId: currentSource, ...(graph ? { graph: structuredClone(graph) } : {}) });
   };
   const { run, reserveFor } = effectRunner(s, () => currentSource, tick, hooks, jobs, answers, undefined, findActiveCard);
