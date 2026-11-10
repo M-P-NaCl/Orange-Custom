@@ -7,7 +7,6 @@
  * 措辞逐字照搬词条化之前的写法。
  */
 export const serverTexts = {
-  // 连接与身份
   'server.hello.version_mismatch': '游戏端版本不一致，请所有玩家使用同一份游戏包',
   'server.hello.already_authenticated': '此连接已经完成身份验证',
   'server.hello.token_kind_mismatch': '席位凭证与加入方式不匹配',
@@ -19,8 +18,6 @@ export const serverTexts = {
   'server.session.host_only_action': '只有房主可以执行此操作',
   'server.session.leave_first': '请先离开当前房间',
   'server.session.guest_limited': '网页访客只可使用房间已有内容构筑和游戏',
-
-  // 建房 / 加入 / 观战
   'server.room.limit_reached': '房间数量已达上限',
   'server.room.default_name': '一起创造下一局',
   'server.room.not_found': '房间不存在，请检查房间码',
@@ -38,8 +35,6 @@ export const serverTexts = {
   'server.room.map_not_found': '地图不存在',
   'server.room.cpu_takeover_log': '{name} 超过思考时间，本回合剩余操作由 CPU 接管',
   'server.room.cpu_failure_prefix': 'CPU 操作失败：',
-
-  // 按作品分享（FB-047）
   'server.share.nothing_selected': '没有勾选任何作品，无法提交',
   'server.share.too_many_pending': '你已有 4 份提案待房主处理',
   'server.share.room_queue_full': '待处理提案已满 16 份，请房主先处理',
@@ -61,22 +56,16 @@ export const serverTexts = {
   'server.share.work_not_in_room': '部分作品已不在房间里，请刷新后重试',
   'server.share.notice_room_to_workshop': '已把 {count} 项房间作品加入我的工坊，均为只读（不能编辑 / 复制 / 导出，可以删除，也会被同 ID 的新版本覆盖）',
   'server.share.notice_room_overwrote': '其中 {count} 项覆盖了原本可编辑的作品：{names}',
-
-  // 存档与内容库读取失败（界面上的迁移提示；console.error 也统一从这里取前缀）
   'server.save.restore_failed_prefix': '无法读取续局文件，原文件保留：',
   'server.save.library_failed_detail': '内容库读取失败，原文件保留在 {path}：{error}',
   'server.save.library_failed_prefix': '内容库读取失败，原文件保留：',
   'server.save.migration_failed': '转换失败，原作品已保留',
-
-  // 本机内容库操作
   'server.library.works_missing': '部分作品已不存在，请刷新列表后重试',
   'server.library.pack_name': '我的工坊',
   'server.library.minimum_content': '工坊需至少保留一张地图、一个玩家角色，以及能组成 10 张牌的普通卡片',
-
-  // 本机 HTTP 接口的 error 字段
   'server.http.guest_path': '网页访客只可访问游戏页面',
   'server.http.need_build_join': '网页加入需要正式构建，请运行 npm run build 和 npm start',
-  'server.http.not_found': '接口不存在',
+  'server.http.api_not_found': '接口不存在',
   'server.http.bad_request': '请求无效',
   'server.http.rate_limited': '操作过于频繁，请稍后再试',
   'server.http.bad_message': '消息格式无效',
@@ -87,17 +76,19 @@ export const serverTexts = {
   'server.http.loopback_only': '本地客户端仅允许通过回环地址访问',
   'server.http.origin_mismatch': '来源不匹配',
   'server.http.bad_host_key': '本机操作凭证无效',
-  'server.http.api_not_found': '接口不存在',
   'server.http.page_not_found': '页面不存在',
   'server.http.request_failed': '请求失败',
   'server.http.browser_blocked': '无法自动打开浏览器，请手动访问 {address}',
   'server.http.port_busy': '本机端口 {port} 正被占用。若已有游戏在运行，请关闭它的命令行窗口。',
-
-  // 命令行窗口里那几行（只有包机用户在控制台看得到，同样不留写死中文）
   'server.console.startup_failed_prefix': '启动失败：',
   'server.console.banner_title': 'Orange Custom',
   'server.console.banner_address': '本机网页：{address}',
   'server.console.banner_room_port': '创建房间后，联机端口：{port}',
   'server.console.banner_data_dir': '数据目录：{path}',
   'server.console.banner_exit': '关闭此命令行窗口即可退出游戏。',
+  'server.plain_79': '上传的 JSON 未通过检查，请将问题反馈给 AI 后重新上传。',
+  'server.plain_80': '导入任务失败，请重新上传 AI 回复',
+  'server.plain_81': '候选格式无效',
+  'server.http.not_found': '接口不存在',
 } as const;
+

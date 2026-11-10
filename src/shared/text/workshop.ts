@@ -31,4 +31,7 @@ export const workshopTexts = {
   'workshop.value_7.3': '图检查通过',
   'workshop.value_8.3': '错误',
   'workshop.value_9.3': '提示',
+  'workshop.plain_32': '待配置',
+  'workshop.plain_33': '请检查节点配置。',
+  'workshop.plain_34': '节点配置未完成',
 } as const;

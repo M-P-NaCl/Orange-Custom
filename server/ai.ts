@@ -65,19 +65,19 @@ ${conversation}
         validatePack({format:'orange-forge',version:CONTENT_VERSION,name:candidate.name,definitions:[candidate]});
         job.view.phase='layout';await layoutCandidate(candidate,definition,job.abort.signal);
         if(!job.abort.signal.aborted)job.view.result={kind:'candidate',message:result.message,candidate};
-      } catch(error) {job.view.result={kind:'candidate',message:'上传的 JSON 未通过检查，请将问题反馈给 AI 后重新上传。',diagnostics:diagnosticsFor(error)};}
+      } catch(error) {job.view.result={kind:'candidate',message:t('server.plain_79'),diagnostics:diagnosticsFor(error)};}
     });
   }
   private startJob(run: (job: { view:AiJob; abort:AbortController }) => Promise<void>) {
     if ([...this.jobs.values()].filter(j => j.view.status === 'running').length >= 2) throw new Error(t('ai.too_many_jobs'));
     if (this.jobs.size >= 64) for (const [id,job] of this.jobs) { if (job.view.status !== 'running') { this.jobs.delete(id); break; } }
     const id = randomUUID(), job = { view:{ id,status:'running' } as AiJob, abort:new AbortController() }; this.jobs.set(id,job);
-    void run(job).then(() => { if (job.view.status === 'running') job.view.status = 'done'; }).catch(error => { if (job.view.status === 'running') { job.view.status = 'error'; job.view.error = error instanceof Error ? error.message : '导入任务失败，请重新上传 AI 回复'; } });
+    void run(job).then(() => { if (job.view.status === 'running') job.view.status = 'done'; }).catch(error => { if (job.view.status === 'running') { job.view.status = 'error'; job.view.error = error instanceof Error ? error.message : t('server.plain_80'); } });
     return this.get(id);
   }
 }
 function diagnosticsFor(error:unknown) {
-  return error instanceof z.ZodError ? error.issues.slice(0,12).map(v=>({path:v.path.join('.'),message:v.message})) : [{message:error instanceof Error?error.message:'候选格式无效',...(error instanceof EffectLocationError?{graphId:error.location.graphId,nodeId:error.location.nodeId,portId:error.location.portId}:{})}];
+  return error instanceof z.ZodError ? error.issues.slice(0,12).map(v=>({path:v.path.join('.'),message:v.message})) : [{message:error instanceof Error?error.message:t('server.plain_81'),...(error instanceof EffectLocationError?{graphId:error.location.graphId,nodeId:error.location.nodeId,portId:error.location.portId}:{})}];
 }
 async function layoutCandidate(candidate: Definition, previous: Definition, signal: AbortSignal) {
   const previousDocs = [previous, ...(previous.kind === 'card' ? previous.inlineReserves ?? [] : [])].map(d => migrateLegacyEffects(d).document);

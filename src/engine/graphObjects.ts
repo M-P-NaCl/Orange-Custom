@@ -1,4 +1,5 @@
 import type { EffectContext, GameState, Value, Stat, CardInstance, Player } from '../shared/types';
+import { t } from '../shared/text';
 import { EVENT_FIELD_DEFAULTS } from '../shared/types';
 import { isReference, type ObjectKind, type ObjectReference } from '../shared/graph/types';
 import { objectProperties } from '../shared/graph/registry';
@@ -32,15 +33,15 @@ export function lookupObject(s: GameState, kind: ObjectKind, id: string, ctx: Ef
   return resolveObject(s, kind, id, ctx) ? ref(kind, id) : null;
 }
 export function objectId(value: Value): string {
-  if (!isReference(value)) throw new Error('需要游戏对象引用');
+  if (!isReference(value)) throw new Error(t('engine.plain_38'));
   return value.id;
 }
 export function objectProperty(s: GameState, value: Value, key: string, ctx: EffectContext, passive: boolean): Value {
-  if (!isReference(value)) throw new Error('读取属性需要有效对象');
+  if (!isReference(value)) throw new Error(t('engine.plain_39'));
   const kind = value.$ref, id = value.id;
   if (!objectProperties[kind].some(p => p.id === key)) throw new Error(`对象没有属性 ${key}`);
   const object = resolveObject(s, kind, id, ctx) as Record<string, unknown> | undefined;
-  if (!object) throw new Error('对象已失效，请先判断存在');
+  if (!object) throw new Error(t('engine.plain_40'));
   const reference = (type: ObjectKind, target: unknown) => typeof target === 'string' ? lookupObject(s, type, target, ctx) : null;
   if (['unit', 'player', 'npc'].includes(kind)) {
     if (['hp', 'maxHp', 'stars', 'atk', 'def', 'evd', 'rec', 'handKeep', 'cardUses', 'move'].includes(key)) return stat(s, id, key as Stat, !passive);

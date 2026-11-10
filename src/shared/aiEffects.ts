@@ -93,7 +93,7 @@ export function decodeAiEffects(exchange: AiExchange, original: Definition, refe
 export function compactAiMessages(messages: AiMessage[]): AiMessage[] {
   return messages.map(message => {
     if (message.role !== 'assistant') return message;
-    try { const parsed = JSON.parse(message.content); if (parsed && parsed.kind === 'candidate' && parsed.effects) return { ...message, content:JSON.stringify({kind:parsed.kind,message:parsed.message,context:'历史候选已省略；以系统提示中的当前效果快照为准。'}) }; } catch { /* Keep ordinary conversation text. */ }
+    try { const parsed = JSON.parse(message.content); if (parsed && parsed.kind === 'candidate' && parsed.effects) return { ...message, content:JSON.stringify({kind:parsed.kind,message:parsed.message,context:t('engine.plain_17')}) }; } catch { /* Keep ordinary conversation text. */ }
     return message;
   });
 }

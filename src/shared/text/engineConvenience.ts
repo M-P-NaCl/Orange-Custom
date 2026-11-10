@@ -43,4 +43,8 @@ export const engineConvenienceTexts = {
   'engine.plain_35': 'Boss 出现',
   'engine.plain_36': '轮次收入',
   'engine.plain_37': '场地事件「炸弹」',
+  'engine.plain_38': '需要游戏对象引用',
+  'engine.plain_39': '读取属性需要有效对象',
+  'engine.plain_40': '对象已失效，请先判断存在',
 } as const;
+
