@@ -1,0 +1,57 @@
+/**
+ * FB-046：可见文本词条化——取词接口（第 1 波）。
+ *
+ * 口径（详见反馈表 FB-046 的 confirm 全文）：
+ * - 玩家 / 创作者在界面上读得到的一切文字都不许在逻辑里写死，一律从这里取词；纯数字不算文本。
+ * - 这轮只做中文：只有一份中文字典，将来加语言只需再加一份字典 + 一个语言判定，取词处一行不改。
+ * - key 一律 `<域>.<英文蛇形>`，例如 `engine.log.cpu_takeover`、`validate.deck_size`。
+ * - 占位符统一写 `{name}`；缺 key、占位符没填满、多填了都当场抛错——开发期就暴露，
+ *   比界面上显示「undefined」或留一个空的 `{name}` 好得多。
+ * - 句子本身逐字保持词条化之前的写法：这一轮只改「文本从哪来」，不改任何措辞。
+ */
+import { texts } from './entries';
+
+/** 全部词条 key 的联合类型：由字典推导，写了不存在的 key 编译期就红。 */
+export type TextKey = keyof typeof texts;
+/** 词条 value 的映射类型（各域文件用它约束自己那份字典）。 */
+export type TextTable<K extends string = string> = Record<K, string>;
+
+/** 占位符的填充值。数字与布尔按 String() 呈现；null / undefined 算没填（抛错而不是显示成 "undefined"）。 */
+export type TextParam = string | number | boolean;
+export type TextParams = Record<string, TextParam | null | undefined>;
+
+const PLACEHOLDER = /\{([A-Za-z0-9_]+)\}/g;
+
+/** 一条词条里出现的所有占位符名（按出现顺序去重）。自检脚本与管理工具都按这份口径核对。 */
+export function textPlaceholders(value: string): string[] {
+  const found: string[] = [];
+  for (const match of value.matchAll(PLACEHOLDER)) if (!found.includes(match[1])) found.push(match[1]);
+  return found;
+}
+
+/**
+ * 取词并填占位符。
+ * 例：`t('engine.log.cpu_takeover', { name: actor.name })` → 「张三 超过思考时间，本回合剩余操作由 CPU 接管」。
+ * 没有占位符的词条直接 `t('common.ok')`。
+ */
+export function t(key: TextKey, params?: TextParams): string {
+  const value = texts[key];
+  if (typeof value !== 'string' || !value) throw new Error(`词条缺失或为空：${key}`);
+  const wanted = textPlaceholders(value);
+  if (!wanted.length) {
+    if (params && Object.keys(params).length) throw new Error(`词条 ${key} 没有占位符，却传了参数：${Object.keys(params).join(', ')}`);
+    return value;
+  }
+  const given = params ?? {};
+  const missing = wanted.filter(name => given[name] === undefined || given[name] === null);
+  if (missing.length) throw new Error(`词条 ${key} 缺少占位符参数：${missing.join(', ')}`);
+  const extra = Object.keys(given).filter(name => !wanted.includes(name));
+  if (extra.length) throw new Error(`词条 ${key} 多传了用不上的参数：${extra.join(', ')}`);
+  return value.replace(PLACEHOLDER, (_, name: string) => String(given[name]));
+}
+
+/** 组件里 JSX 用得顺手一点的别名，语义与 t 完全一致。 */
+export const tx = t;
+
+/** 词条总数（自检脚本与管理工具用）。 */
+export function textCount() { return Object.keys(texts).length; }

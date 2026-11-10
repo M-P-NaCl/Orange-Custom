@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "check": "tsc --noEmit",
+    "check": "tsc --noEmit && node scripts/check-text.mjs",
+    "check:text": "node scripts/check-text.mjs",
     "package:win": "npm run build && node scripts/package-win.mjs"
   },
   "dependencies": {

@@ -1,49 +1,92 @@
 import type { CardDefinition, CardType, CharacterDefinition, ContentKind, EventField, FieldEvent, Hook, PanelType, PassiveTarget } from './types';
-export const EVENT_FIELD_LABELS: Record<EventField, string> = {
-  eventActor: '事件操作者', eventTarget: '事件作用对象',
-  eventCard: '事件卡片 ID', eventCardUid: '事件卡片实例 ID',
-  eventFromPanel: '移动起点格子 ID', eventWinner: '战斗胜者', eventTrapOwner: '陷阱放置者',
-  eventMethod: '事件方式', eventHp: '结算后生命',
-  eventLevel: '完成 Norma 后的等级', eventRollTotal: '修正后骰点', eventDiceCount: '骰子数量',
-};
-export const CARD_LABELS: Record<CardType, string> = { boost: '增益', battle: '战斗', trap: '陷阱', event: '事件', gift: '礼物', banner: '旗帜' };
+import { t } from './text';
+
+/**
+ * FB-046：这里只剩「代码 → 词条 key」的映射，中文全部在 `src/shared/text/common.ts`。
+ * 表本身按 key 顺序拼装，编译期仍能保证每一种代码都有对应词条（少一条就编译报错，而不是界面上出现 undefined）。
+ */
+export const EVENT_FIELD_LABELS = {
+  eventActor: t('common.event_field.event_actor'), eventTarget: t('common.event_field.event_target'),
+  eventCard: t('common.event_field.event_card'), eventCardUid: t('common.event_field.event_card_uid'),
+  eventFromPanel: t('common.event_field.event_from_panel'), eventWinner: t('common.event_field.event_winner'),
+  eventTrapOwner: t('common.event_field.event_trap_owner'), eventMethod: t('common.event_field.event_method'),
+  eventHp: t('common.event_field.event_hp'),
+  eventLevel: t('common.event_field.event_level'), eventRollTotal: t('common.event_field.event_roll_total'), eventDiceCount: t('common.event_field.event_dice_count'),
+} satisfies Record<EventField, string>;
+export const CARD_LABELS = {
+  boost: t('common.card_type.boost'), battle: t('common.card_type.battle'), trap: t('common.card_type.trap'),
+  event: t('common.card_type.event'), gift: t('common.card_type.gift'), banner: t('common.card_type.banner'),
+} satisfies Record<CardType, string>;
 /** FB-027：卡片选择弹窗里每个卡面下方的来源标签（引擎只下发区域代码，文案集中在这里）。 */
-export const CARD_ZONE_LABELS: Record<import('./types').CardZone, string> = {
-  ownHand: '手牌', otherHand: '其它玩家手牌', deck: '卡组', discard: '弃牌堆',
-  trap: '陷阱', banner: '旗帜', playing: '正在使用', definition: '卡片定义',
-};
+export const CARD_ZONE_LABELS = {
+  ownHand: t('common.card_zone.own_hand'), otherHand: t('common.card_zone.other_hand'), deck: t('common.card_zone.deck'), discard: t('common.card_zone.discard'),
+  trap: t('common.card_zone.trap'), banner: t('common.card_zone.banner'), playing: t('common.card_zone.playing'), definition: t('common.card_zone.definition'),
+} satisfies Record<import('./types').CardZone, string>;
 export function cardTypeLabel({ cardType, hyper }: Pick<CardDefinition, 'cardType' | 'hyper'>) {
-  return hyper ? `Hyper · ${CARD_LABELS[cardType]}` : CARD_LABELS[cardType];
+  return hyper ? t('common.card_type.hyper_prefix', { label: CARD_LABELS[cardType] }) : CARD_LABELS[cardType];
 }
-export const CONTENT_KIND_LABELS: Record<ContentKind, string> = { card: '卡片', character: '角色', map: '地图', reserve: '储备效果' };
-export const CHARACTER_ROLE_LABELS: Record<CharacterDefinition['role'], string> = { player: '玩家角色', wild: '野怪', boss: 'Boss' };
+export const CONTENT_KIND_LABELS = {
+  card: t('common.content_kind.card'), character: t('common.content_kind.character'), map: t('common.content_kind.map'), reserve: t('common.content_kind.reserve'),
+} satisfies Record<ContentKind, string>;
+export const CHARACTER_ROLE_LABELS = {
+  player: t('common.character_role.player'), wild: t('common.character_role.wild'), boss: t('common.character_role.boss'),
+} satisfies Record<CharacterDefinition['role'], string>;
 /** Label used when a link or list entry names another work. */
 export function contentWorkLabel(definition: { kind: ContentKind; role?: CharacterDefinition['role'] }) {
   return definition.kind === 'character' && definition.role ? CHARACTER_ROLE_LABELS[definition.role] : CONTENT_KIND_LABELS[definition.kind];
 }
-export const PANEL_LABELS: Record<PanelType, string> = { neutral: '空白', bonus: '奖励', drop: '损失', draw: '抽卡', warp: '传送', encounter: '遭遇', home: '家园', boss: 'Boss', move: '再移动', moveBonus: '奖励移动', moveDrop: '损失移动', slide: '滑行', ice: '冰面', warpMove: '传送移动', warpNode: '传送节点', goo: '黏液', heal: '治疗', damage: '伤害' };
-export const HOOK_LABELS: Record<Hook, string> = {
-  onPlay: '使用此卡或踩中此陷阱时',
-  chapterStart: '轮次开始时', chapterEnd: '轮次结束时',
-  turnStart: '有玩家开始回合时', turnEnd: '有玩家结束回合时',
-  onDraw: '有玩家抽牌后', onTake: '有玩家获得卡片后', onDiscard: '有玩家弃掉手牌后',
-  beforeMove: '玩家选择前进、掷骰前', afterMove: '有玩家移动结算后', onLand: '有玩家停格时',
-  beforeBattle: '战斗开始时', afterBattle: '战斗结束时',
-  onDamage: '有单位受到伤害后', onKO: '有单位倒地后', onRecover: '有玩家复活后',
-  onNorma: '有玩家达成 Norma 并升级后', onCardPlayed: '有玩家用卡或放置陷阱后',
-  onTrap: '有玩家踩中陷阱后', onEffectRoll: '有单位掷骰后',
+export const PANEL_LABELS = {
+  neutral: t('common.panel.neutral'), bonus: t('common.panel.bonus'), drop: t('common.panel.drop'), draw: t('common.panel.draw'),
+  warp: t('common.panel.warp'), encounter: t('common.panel.encounter'), home: t('common.panel.home'), boss: t('common.panel.boss'),
+  move: t('common.panel.move'), moveBonus: t('common.panel.move_bonus'), moveDrop: t('common.panel.move_drop'), slide: t('common.panel.slide'),
+  ice: t('common.panel.ice'), warpMove: t('common.panel.warp_move'), warpNode: t('common.panel.warp_node'), goo: t('common.panel.goo'),
+  heal: t('common.panel.heal'), damage: t('common.panel.damage'),
+} satisfies Record<PanelType, string>;
+export const HOOK_LABELS = {
+  onPlay: t('common.hook.on_play'),
+  chapterStart: t('common.hook.chapter_start'), chapterEnd: t('common.hook.chapter_end'),
+  turnStart: t('common.hook.turn_start'), turnEnd: t('common.hook.turn_end'),
+  onDraw: t('common.hook.on_draw'), onTake: t('common.hook.on_take'), onDiscard: t('common.hook.on_discard'),
+  beforeMove: t('common.hook.before_move'), afterMove: t('common.hook.after_move'), onLand: t('common.hook.on_land'),
+  beforeBattle: t('common.hook.before_battle'), afterBattle: t('common.hook.after_battle'),
+  onDamage: t('common.hook.on_damage'), onKO: t('common.hook.on_ko'), onRecover: t('common.hook.on_recover'),
+  onNorma: t('common.hook.on_norma'), onCardPlayed: t('common.hook.on_card_played'),
+  onTrap: t('common.hook.on_trap'), onEffectRoll: t('common.hook.on_effect_roll'),
+} satisfies Record<Hook, string>;
+export const FIELD_LABELS = {
+  regeneration: t('common.field_event.regeneration'), charity: t('common.field_event.charity'), randomWarp: t('common.field_event.random_warp'),
+  miracle: t('common.field_event.miracle'), airRaid: t('common.field_event.air_raid'), battlefield: t('common.field_event.battlefield'),
+  mineLayer: t('common.field_event.mine_layer'), sprint: t('common.field_event.sprint'), homeRoulette: t('common.field_event.home_roulette'),
+  freeze: t('common.field_event.freeze'), goo: t('common.field_event.goo'), amplify: t('common.field_event.amplify'),
+  backtrack: t('common.field_event.backtrack'), bomber: t('common.field_event.bomber'), confusion: t('common.field_event.confusion'),
+  mystery: t('common.field_event.mystery'), treasure: t('common.field_event.treasure'), spores: t('common.field_event.spores'),
+} satisfies Record<FieldEvent, string>;
+export const STAT_LABELS: Record<string, string> = {
+  hp: t('common.stat.hp'), maxHp: t('common.stat.max_hp'), stars: t('common.stat.stars'), wins: t('common.stat.wins'),
+  atk: t('common.stat.atk'), def: t('common.stat.def'), evd: t('common.stat.evd'), rec: t('common.stat.rec'),
+  handKeep: t('common.stat.hand_keep'), cardUses: t('common.stat.card_uses'), diceCount: t('common.stat.dice_count'),
+  diceMultiply: t('common.stat.dice_multiply'), diceFaces: t('common.stat.dice_faces'), level: t('common.stat.level'),
+  position: t('common.stat.position'), handSize: t('common.stat.hand_size'), move: t('common.stat.move'),
 };
-export const FIELD_LABELS: Record<FieldEvent, string> = { regeneration: '再生', charity: '慈善', randomWarp: '随机传送', miracle: '奇迹', airRaid: '空袭', battlefield: '战场', mineLayer: '布雷', sprint: '疾行', homeRoulette: '家园轮换', freeze: '冰冻', goo: '黏液', amplify: '强化', backtrack: '逆行', bomber: '炸弹', confusion: '混乱', mystery: '神秘', treasure: '宝藏', spores: '孢子' };
-export const STAT_LABELS: Record<string, string> = { hp: '生命', maxHp: '生命上限', stars: '星星', wins: '胜利数', atk: '攻击', def: '防御', evd: '闪避', rec: '恢复', handKeep: '手牌上限', cardUses: '可用卡片次数', diceCount: '骰子数量增加', diceMultiply: '骰子数量倍率', diceFaces: '可投点数限定', level: '等级', position: '所在格子', handSize: '手牌数', move: '移动' };
 // FB-021：骰子常驻修正可勾选的投骰场合；不勾选任何一项＝所有场合通用。
-export const DICE_PURPOSES = ['格子', '移动', '攻击', '防御', '闪避', '复活', '卡片效果'] as const;
+export const DICE_PURPOSES = [
+  t('common.dice_purpose.panel'), t('common.dice_purpose.move'), t('common.dice_purpose.attack'), t('common.dice_purpose.defend'),
+  t('common.dice_purpose.evade'), t('common.dice_purpose.revive'), t('common.dice_purpose.card_effect'),
+] as const;
 export const SEAT_COLORS = ['#e98349', '#608db1', '#6e9c78', '#bb85aa', '#ccab4c', '#7d83bd', '#52a9a1', '#b37965'];
-export const TURN_SCOPE_LABELS = { all: '不限回合', others: '仅其他玩家回合', self: '仅拥有者回合' };
+export const TURN_SCOPE_LABELS = {
+  all: t('common.turn_scope.all'), others: t('common.turn_scope.others'), self: t('common.turn_scope.self'),
+} satisfies Record<'all' | 'others' | 'self', string>;
+// 下面是「同一批词条的另一个视图」（过滤掉 onPlay），不新增文案，所以不算逻辑里写死的文本。
 export const RESPONSE_EVENT_LABELS = Object.fromEntries(
   Object.entries(HOOK_LABELS).filter(([hook]) => hook !== 'onPlay'),
 ) as Record<Exclude<Hook, 'onPlay'>, string>;
-export const DURATION_LABELS = { turn: '自身回合', chapter: '轮次', battle: '战斗' };
-export const PASSIVE_TARGET_LABELS = { self: '使用者', all: '所有玩家', seat: '特定玩家' };
+export const DURATION_LABELS = {
+  turn: t('common.duration.turn'), chapter: t('common.duration.chapter'), battle: t('common.duration.battle'),
+} satisfies Record<'turn' | 'chapter' | 'battle', string>;
+export const PASSIVE_TARGET_LABELS = {
+  self: t('common.passive_target.self'), all: t('common.passive_target.all'), seat: t('common.passive_target.seat'),
+} satisfies Record<'self' | 'all' | 'seat', string>;
 export function passiveTargetLabel(target?: PassiveTarget) {
-  return target?.kind === 'seat' ? `第 ${target.seat} 席玩家` : PASSIVE_TARGET_LABELS[target?.kind ?? 'self'];
+  return target?.kind === 'seat' ? t('common.passive_target.seat_numbered', { seat: target.seat }) : PASSIVE_TARGET_LABELS[target?.kind ?? 'self'];
 }
