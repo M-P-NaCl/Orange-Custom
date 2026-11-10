@@ -130,4 +130,6 @@ export const workshopTexts = {
   'workshop.value_0.7': ' · 已连接：拖住端口外侧那个小圆头就能改接到别的输入端，落在空白处松开则删除这条连线（鼠标经过时它会变大变亮）',
   'workshop.value_1.6': '只读能力节点图',
   'workshop.value_2.5': '能力节点编辑器',
+  'workshop.line_0': '倒序',
 } as const;
+

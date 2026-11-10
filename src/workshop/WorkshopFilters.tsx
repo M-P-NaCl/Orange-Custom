@@ -82,7 +82,7 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
         <label className="checkbox-label work-filter-direction" title={sort ? undefined : t('workshop.value_3')}>
           <input type="checkbox" disabled={!sort} checked={sort?.reverse ?? false}
             onChange={event => sort && onSort({ ...sort, reverse: event.target.checked })} />
-          倒序
+          {t('workshop.line_0')}
         </label>
         {!cardsOnly && <small className="subtle">按卡片类型、等级、星星排序只在「卡片」标签页可选；角色、地图与储备效果没有这些字段。</small>}
       </section>
@@ -143,7 +143,7 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
             <label className="checkbox-label" title={options.tags.length ? t('workshop.value_8') : t('workshop.value_9')}>
               <input type="checkbox" checked={filter.tags.includes(NO_TAG)}
                 onChange={event => onFilter({ ...filter, tags: toggle(filter.tags, NO_TAG, event.target.checked) })} />
-              无标签
+              {t('workshop.value_10')}
             </label>
             {tagChoices.map(tag => <label className="checkbox-label" key={tag}><input type="checkbox" checked={filter.tags.includes(tag)}
               onChange={event => onFilter({ ...filter, tags: toggle(filter.tags, tag, event.target.checked) })} />#{tag}</label>)}
