@@ -296,7 +296,21 @@ export const workshopTexts = {
   'workshopx.9294': '分支{p0}',
   'workshopx.9295': '删除标签 {p0}',
   'workshopx.9296': ' · 默认 {p0}',
+  'workshopx.9297': '删除选中的 {p0} 项作品？\\n{p1}{p2}',
+  'workshopx.9298': '复制',
+  'workshopx.9299': '删除',
+  'workshopx.9300': '已{p0} {p1} 项作品',
+  'workshopx.9301': ' · {p0}{p1} · 等级 {p2} · {p3} 星',
+  'workshopx.9302': '出错节点 {p0}，请返回编辑检查。',
+  'workshopx.9303': '计算',
+  'workshopx.9304': '执行',
+  'workshopx.9305': '新{p0}子图',
+  'workshopx.9306': '名称',
+  'workshopx.9307': '下限',
+  'workshopx.9308': '上限',
+  'workshopx.9309': '区间 {p0} {p1}',
 } as const;
+
 
 
 

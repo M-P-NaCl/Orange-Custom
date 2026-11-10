@@ -394,7 +394,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   async function manageWorks(action: 'copy' | 'delete') {
     if (!selectedWorks.length || managingBusy) return;
     const count = selectedWorks.length;
-    if (action === 'delete' && !confirm(`删除选中的 ${count} 项作品？\n${selectedWorks.slice(0, 8).map(item => item.name).join('、')}${count > 8 ? '…' : ''}`)) return;
+    if (action === 'delete' && !confirm(t('workshopx.9297', { p0: count, p1: selectedWorks.slice(0, 8).map(item => item.name).join('、'), p2: count > 8 ? '…' : '' }))) return;
     setManagingBusy(true);
     try {
       if (action === 'copy') {
@@ -406,7 +406,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
         await deleteWorks(selectedWorks.map(item => item.id));
       }
       setSelection(new Set());
-      notify(`已${action === 'copy' ? '复制' : '删除'} ${count} 项作品`);
+      notify(t('workshopx.9300', { p0: action === 'copy' ? t('workshopx.9298') : t('workshopx.9299'), p1: count }));
     } catch (error) { notify(error instanceof Error ? error.message : t('workshop.value_0.4')); }
     finally { setManagingBusy(false); }
   }

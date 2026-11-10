@@ -88,7 +88,7 @@ export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, li
       roomHash: group.versions.find(version => version.source === 'room')?.hash,
       roomDefinition: group.versions.find(version => version.source === 'room')?.definition,
       options: group.versions.filter(version => version.source === 'proposal' && version.proposalId === proposal.id)
-        .map(version => ({ key: version.proposalId!, label: `${version.authorName ?? '参与者'}提交的这版`, detail: `${contentWorkLabel(version.definition)} · r${version.definition.revision}`, definition: version.definition, hash: version.hash }))
+        .map(version => ({ key: version.proposalId!, label: t('roomx.5287', { p0: version.authorName ?? t('roomx.5286') }), detail: `${contentWorkLabel(version.definition)} · r${version.definition.revision}`, definition: version.definition, hash: version.hash }))
         .concat(group.versions.filter(version => version.source === 'room').map(version => ({ key: 'room', label: t('room.ui.value_1.3'), detail: `${contentWorkLabel(version.definition)} · r${version.definition.revision}`, definition: version.definition, hash: version.hash }))),
     }));
 

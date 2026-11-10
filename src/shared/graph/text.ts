@@ -15,8 +15,8 @@ export function graphEffectText(document: EffectGraphDocument, graphId: string):
       const source = nodes.get(edge.source); if (!source) return t('engine.plain_75');
       const spec = nodeDefinition(source, graph!, document);
       if (source.type === 'literal') return displayValue(source.values.value ?? 0);
-      if (source.type === 'properties') return `${value(source, 'object', depth + 1)}的${spec.outputs.find(p => p.id === edge.sourcePort)?.label ?? edge.sourcePort}`;
-      if (source.type === 'property') return `${value(source, 'object', depth + 1)}的${spec.label.split(' · ')[1]}`;
+      if (source.type === 'properties') return t('enginegraph.11150', { p0: value(source, 'object', depth + 1), p1: spec.outputs.find(p => p.id === edge.sourcePort)?.label ?? edge.sourcePort });
+      if (source.type === 'property') return t('enginegraph.11150', { p0: value(source, 'object', depth + 1), p1: spec.label.split(' · ')[1] });
       if (source.type === 'binary') return `（${value(source, 'left', depth + 1)} ${String(source.config.operator)} ${value(source, 'right', depth + 1)}）`;
       return source.label ?? (source.type === 'entry' ? spec.outputs.find(p => p.id === edge.sourcePort)?.label ?? t('engine.plain_76') : spec.label);
     }

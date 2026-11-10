@@ -176,6 +176,6 @@ export function GameSandbox({ draft, initial, close, onFault }: { draft: Definit
       {error && <p role="alert">{error}</p>}
     </details>
     {state.ended && <p role="status">对局结束。可重新应用局面继续测试。</p>}
-    <Game key={sceneEpoch} game={getPlayerView(state, viewer)} connected sendChoice={choose} onDisconnect={close} onInspectFault={onFault ? (sourceId, blockId) => onFault(sourceId, blockId) : (_, blockId) => setError(`出错节点 ${blockId ?? '未知'}，请返回编辑检查。`)} sandbox />
+    <Game key={sceneEpoch} game={getPlayerView(state, viewer)} connected sendChoice={choose} onDisconnect={close} onInspectFault={onFault ? (sourceId, blockId) => onFault(sourceId, blockId) : (_, blockId) => setError(t('workshopx.9302', { p0: blockId ?? t('workshop.s152') }))} sandbox />
   </section>;
 }

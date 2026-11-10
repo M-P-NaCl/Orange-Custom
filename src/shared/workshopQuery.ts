@@ -134,5 +134,5 @@ export function collectWorkFilterOptions(items: Definition[]): WorkFilterOptions
 export function workRangeHint(values: number[], unit: string) {
   if (!values.length) return t('enginegraph.11121', { p0: unit });
   const shown = values.slice(0, 8).join(' / ');
-  return `这个范围里出现过${unit} ${shown}${values.length > 8 ? '…' : ''}；上下限都含端点，留空一端＝不限。`;
+  return t('enginegraph.11151', { p0: unit, p1: shown, p2: values.length > 8 ? '…' : '' });
 }

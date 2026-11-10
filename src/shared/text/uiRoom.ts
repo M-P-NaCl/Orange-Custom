@@ -289,7 +289,15 @@ export const uiRoomTexts = {
   'roomx.5278': '骰子合计 {p0}',
   'roomx.5279': '来源 · {p0}',
   'roomx.5280': '作者 {p0}',
+  'roomx.5281': '{p0} 正在选择…',
+  'roomx.5282': '交叉型',
+  'roomx.5283': '堆叠型',
+  'roomx.5284': '{p0} · 按{p1}计时',
+  'roomx.5285': '{p0}{p1} 出口 {p2}{p3}',
+  'roomx.5286': '参与者',
+  'roomx.5287': '{p0}提交的这版',
 } as const;
+
 
 
 

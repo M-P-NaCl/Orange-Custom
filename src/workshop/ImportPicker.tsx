@@ -116,7 +116,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
               {item.readonly && <em className="import-pick-badge is-readonly" title={t('workshop.s160')}>只读</em>}
             </span>
             <small>{contentWorkLabel(definition)}
-              {definition.kind === 'card' && ` · ${CARD_LABELS[definition.cardType]}${definition.hyper ? ' · Hyper' : ''} · 等级 ${definition.level} · ${definition.cost} 星`}
+              {definition.kind === 'card' && t('workshopx.9301', { p0: CARD_LABELS[definition.cardType], p1: definition.hyper ? ' · Hyper' : '', p2: definition.level, p3: definition.cost })}
               {` · r${definition.revision} · ${definition.author}`}
               {!!definition.tags?.length && <span className="tag-chips">{definition.tags.map(tag => <em key={tag}>#{tag}</em>)}</span>}
             </small>

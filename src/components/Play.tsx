@@ -249,7 +249,7 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
     : battleDecided && battleChoice && !playback.ready ? t('room.ui.value_14.3')
     : !playback.ready || (battleChoice && !showBattleActions) ? t('room.ui.value_15.3')
     : myChoice && timerLeft !== undefined ? t('roomx.5245', { p0: choice.label, p1: timerLeft })
-    : myChoice ? choice.label : `${game.players.find(p => p.id === choice?.actor)?.name ?? 'CPU'} 正在选择…`;
+    : myChoice ? choice.label : t('roomx.5281', { p0: game.players.find(p => p.id === choice?.actor)?.name ?? 'CPU' });
   const turnHint = game.ended ? t('room.ui.value_11.3') : spectator ? t('room.ui.value_17.2') : !online ? t('room.ui.value_18.2') : battleDecided ? t('room.ui.value_14.3') : !playback.ready ? t('room.ui.value_15.3')
     : myChoice ? t('room.ui.value_21.2') : t('room.ui.value_22.2');
   // 卡片专用选择（弹窗）时不在操作坞重复列选项；坞里只留「选择卡片」重新打开的入口。

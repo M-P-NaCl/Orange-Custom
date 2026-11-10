@@ -155,7 +155,10 @@ export const engineGraphTexts = {
   'enginegraph.11147': '未知功能节点：{p0}',
   'enginegraph.11148': '对象没有属性 {p0}',
   'enginegraph.11149': '此输入需要{p0}',
+  'enginegraph.11150': '{p0}的{p1}',
+  'enginegraph.11151': '这个范围里出现过{p0} {p1}{p2}；上下限都含端点，留空一端＝不限。',
 } as const;
+
 
 
 
