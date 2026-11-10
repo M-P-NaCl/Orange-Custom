@@ -210,13 +210,13 @@ export function portHelp(type: string, direction: Direction, port: GraphPort, co
         const eventNote = effectEventParameters(graph.hook).find(([key]) => key === id)?.[1];
         if (eventNote) return `${eventNote.replace(/作品 ID/g, '作品定义').replace(/实例 ID/g, '实例').replace('空文本', '空值')}。`;
       }
-      return `调用方传入的「${label}」参数。`;
+      return t('enginegraph.11114', { p0: label });
     }
-    if (op === 'return') return `交回给调用方的「${label}」结果。`;
+    if (op === 'return') return t('enginegraph.11115', { p0: label });
     if (op === 'call') return input ? `传给子图的「${label}」参数。` : `子图返回的「${label}」结果。`;
-    if (op === 'record' && input) return `用于初始化结构的「${label}」字段。`;
-    if (op === 'properties' && !input) return `从输入实例中读取的「${label}」。`;
-    if (op === 'list' && input) return `放入列表第 ${Number(id.slice(4)) + 1} 个位置的值。`;
+    if (op === 'record' && input) return t('enginegraph.11116', { p0: label });
+    if (op === 'properties' && !input) return t('enginegraph.11117', { p0: label });
+    if (op === 'list' && input) return t('enginegraph.11118', { p0: Number(id.slice(4)) + 1 });
     if (op === 'collection' && !input) {
       const operation = String(config.operation ?? 'length');
       if (Object.hasOwn(collectionResults, operation)) return collectionResults[operation];

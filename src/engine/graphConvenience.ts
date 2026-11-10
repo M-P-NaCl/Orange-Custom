@@ -17,7 +17,7 @@ export interface ConvenienceHost {
 export const graphNumber = (v: Value): number => { if (isInfinite(v)) return asNumber(v); if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(t('engine.value_not_number')); return v; };
 const num = graphNumber;
 function saved(n: number): Value { if (Number.isNaN(n)) throw new Error(t('engine.arithmetic_undefined')); return storeNumber(n); }
-function integer(v: Value, max = Number.MAX_SAFE_INTEGER): number { const n = num(v); if (!Number.isSafeInteger(n) || n < 0 || n > max) throw new Error(`数量必须是 0–${max} 的整数`); return n; }
+function integer(v: Value, max = Number.MAX_SAFE_INTEGER): number { const n = num(v); if (!Number.isSafeInteger(n) || n < 0 || n > max) throw new Error(t('enginegraph.11119', { p0: max })); return n; }
 function items(v: Value): Value[] { if (!Array.isArray(v) || v.length > 256) throw new Error(t('engine.list_over_256')); return v; }
 function key(v: Value): string {
   if (isReference(v)) return `${['unit', 'player', 'npc'].includes(v.$ref) ? 'unit' : v.$ref}:${v.id}`;

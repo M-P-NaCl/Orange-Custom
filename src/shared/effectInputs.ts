@@ -70,7 +70,7 @@ export function validateEffectInputs(definition: Definition, body: Statement[], 
     switch (node.op) {
       case 'context': {
         if (!acceptsEffectContext(node.key, definition, hook)) {
-          fail(node, path, `此入口不能读取「${effectContextLabel(node.key, hook, definition.kind === 'card' ? definition.cardType : undefined)}」`);
+          fail(node, path, t('enginegraph.11120', { p0: effectContextLabel(node.key, hook, definition.kind === 'card' ? definition.cardType : undefined) }));
         }
         break;
       }

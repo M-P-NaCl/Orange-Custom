@@ -119,7 +119,16 @@ export const engineGraphTexts = {
   'enginegraph.11111': '变量「{p0}」不能持久保存事件或战斗上下文',
   'enginegraph.11112': '结构「{p0}」字段默认值类型错误',
   'enginegraph.11113': '第 {p0} 项',
+  'enginegraph.11114': '调用方传入的「{p0}」参数。',
+  'enginegraph.11115': '交回给调用方的「{p0}」结果。',
+  'enginegraph.11116': '用于初始化结构的「{p0}」字段。',
+  'enginegraph.11117': '从输入实例中读取的「{p0}」。',
+  'enginegraph.11118': '放入列表第 {p0} 个位置的值。',
+  'enginegraph.11119': '数量必须是 0–{p0} 的整数',
+  'enginegraph.11120': '此入口不能读取「{p0}」',
+  'enginegraph.11121': '这个范围里的作品都没有{p0}。',
 } as const;
+
 
 
 

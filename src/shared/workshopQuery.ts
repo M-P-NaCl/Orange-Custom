@@ -132,7 +132,7 @@ export function collectWorkFilterOptions(items: Definition[]): WorkFilterOptions
 
 /** 悬停与行下提示用的那句「这个范围里出现过哪些值」，比让使用者猜数字好一些。 */
 export function workRangeHint(values: number[], unit: string) {
-  if (!values.length) return `这个范围里的作品都没有${unit}。`;
+  if (!values.length) return t('enginegraph.11121', { p0: unit });
   const shown = values.slice(0, 8).join(' / ');
   return `这个范围里出现过${unit} ${shown}${values.length > 8 ? '…' : ''}；上下限都含端点，留空一端＝不限。`;
 }
