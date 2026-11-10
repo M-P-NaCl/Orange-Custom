@@ -80,4 +80,30 @@ export const graphNodeTexts = {
   'graph.field_label.card_id': '卡片定义 ID',
   'graph.field_label.panel_type': '格子类型',
   'graph.field_label.turn_scope': '回合范围',
+
+  // 端口与表达式的类型名（连线检查、节点提示里都会出现）
+  'graph.type.any': '任意值',
+  'graph.type.number': '数值',
+  'graph.type.finite': '有限数值',
+  'graph.type.boolean': '布尔',
+  'graph.type.text': '文本',
+  'graph.type.exec': '执行',
+  'graph.type.record': '结构',
+  'graph.type.list': '列表<{item}>',
+  'graph.type.optional': '可选<{item}>',
+
+  // 数据对象名（对象读取 / 对象属性节点的下拉项）
+  'graph.object_label.unit': '单位',
+  'graph.object_label.player': '玩家',
+  'graph.object_label.npc': '野怪 / Boss',
+  'graph.object_label.character': '角色定义',
+  'graph.object_label.card': '卡片实例',
+  'graph.object_label.card_definition': '卡片定义',
+  'graph.object_label.panel': '格子',
+  'graph.object_label.map': '地图',
+  'graph.object_label.reserve': '储备实例',
+  'graph.object_label.reserve_definition': '储备定义',
+  'graph.object_label.game': '对局',
+  'graph.object_label.event': '事件',
+  'graph.object_label.battle': '战斗',
 } as const;

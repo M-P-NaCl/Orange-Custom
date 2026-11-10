@@ -1,4 +1,5 @@
 import type { Hook, Script, PassiveEffect, Value } from '../types';
+import { tx } from '../text';
 
 export type ObjectKind = 'unit' | 'player' | 'npc' | 'character' | 'card' | 'cardDefinition' | 'panel' | 'map' | 'reserve' | 'reserveDefinition' | 'game' | 'event' | 'battle';
 export interface ObjectReference { $ref: ObjectKind; id: string }
@@ -47,13 +48,13 @@ export const t = {
 };
 export function typeLabel(type: TypeDescriptor): string {
   if (type.kind === 'object') return objectLabels[type.object];
-  if (type.kind === 'list') return `列表<${typeLabel(type.item)}>`;
-  if (type.kind === 'optional') return `可选<${typeLabel(type.item)}>`;
-  if (type.kind === 'record') return '结构';
+  if (type.kind === 'list') return tx('graph.type.list', { item: typeLabel(type.item) });
+  if (type.kind === 'optional') return tx('graph.type.optional', { item: typeLabel(type.item) });
+  if (type.kind === 'record') return tx('graph.type.record');
   if (type.kind === 'enum') return type.values.join(' / ');
-  return ({ any: '任意值', number: '数值', finite: '有限数值', boolean: '布尔', text: '文本', exec: '执行' })[type.kind];
+  return ({ any: tx('graph.type.any'), number: tx('graph.type.number'), finite: tx('graph.type.finite'), boolean: tx('graph.type.boolean'), text: tx('graph.type.text'), exec: tx('graph.type.exec') })[type.kind];
 }
-export const objectLabels: Record<ObjectKind, string> = { unit: '单位', player: '玩家', npc: '野怪 / Boss', character: '角色定义', card: '卡片实例', cardDefinition: '卡片定义', panel: '格子', map: '地图', reserve: '储备实例', reserveDefinition: '储备定义', game: '对局', event: '事件', battle: '战斗' };
+export const objectLabels: Record<ObjectKind, string> = { unit: tx('graph.object_label.unit'), player: tx('graph.object_label.player'), npc: tx('graph.object_label.npc'), character: tx('graph.object_label.character'), card: tx('graph.object_label.card'), cardDefinition: tx('graph.object_label.card_definition'), panel: tx('graph.object_label.panel'), map: tx('graph.object_label.map'), reserve: tx('graph.object_label.reserve'), reserveDefinition: tx('graph.object_label.reserve_definition'), game: tx('graph.object_label.game'), event: tx('graph.object_label.event'), battle: tx('graph.object_label.battle') };
 /** Unit, player and npc share one interchangeable creature type; the kind is marked by properties instead of port types. */
 export const creatureKinds: ObjectKind[] = ['unit', 'player', 'npc'];
 export function assignable(from: TypeDescriptor, to: TypeDescriptor): boolean {
