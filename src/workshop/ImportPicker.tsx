@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { t } from '../shared/text';
 import { Search, X } from 'lucide-react';
 import type { ContentKind, Definition } from '../shared/types';
 import { CARD_LABELS, CONTENT_KIND_LABELS, contentWorkLabel } from '../shared/labels';
@@ -32,7 +33,7 @@ interface Props {
   onAdopt?: (next: Record<string, string>) => void;
 }
 
-export function ImportPicker({ candidates, close, confirm, title = '选择要导入的作品', closeLabel = '关闭导入选择', confirmLabel = '导入所选', intro, note, conflicts = [], adopt = {}, onAdopt }: Props) {
+export function ImportPicker({ candidates, close, confirm, title = t('workshop.value_0.5'), closeLabel = t('workshop.value_1.4'), confirmLabel = t('workshop.value_2.3'), intro, note, conflicts = [], adopt = {}, onAdopt }: Props) {
   const works = useMemo(() => candidates.map(item => item.definition), [candidates]);
   const existing = useMemo(() => new Set(candidates.filter(item => item.revision !== undefined).map(item => item.definition.id)), [candidates]);
   // 默认勾选 = 除「会覆盖现有作品」之外的全部；被别项引用的那些一开始不进勾选集，
@@ -82,7 +83,7 @@ export function ImportPicker({ candidates, close, confirm, title = '选择要导
     });
   }
   function submit() {
-    const pack = pickPack('批量导入', selectedWorks, new Set(selectedWorks.map(definition => definition.id)));
+    const pack = pickPack(t('workshop.value_3.3'), selectedWorks, new Set(selectedWorks.map(definition => definition.id)));
     if (!pack) { close(); return; }
     confirm(pack.definitions, { total: pack.definitions.length, overwritten: overwrittenSelected, readonly: readonlySelected });
   }
@@ -92,7 +93,7 @@ export function ImportPicker({ candidates, close, confirm, title = '选择要导
     <p>{intro ?? `${candidates.length} 项作品来自 ${packs.length} 个内容包${packs.length === 1 ? `（${packs[0]}）` : `（${packs.slice(0, 4).join('、')}${packs.length > 4 ? '…' : ''}）`}。勾上你要的那几项再点「导入所选」；被引用而本机还没有的作品会跟着一起导入，否则会因为引用缺失整个包都进不来。`}</p>
     <div className="import-pick-toolbar">
       <label className="search-box"><Search size={16} /><input placeholder="搜索名称、作者或 ID" aria-label="按名称、作者或 ID 搜索" value={query} onChange={event => setQuery(event.target.value)} /></label>
-      <div className="tabs import-pick-tabs">{(['all', 'card', 'character', 'map', 'reserve'] as const).map(key => <button type="button" key={key} className={kind === key ? 'active' : ''} onClick={() => setKind(key)}>{key === 'all' ? '全部' : CONTENT_KIND_LABELS[key]}<span>{candidates.filter(item => key === 'all' || item.definition.kind === key).length}</span></button>)}</div>
+      <div className="tabs import-pick-tabs">{(['all', 'card', 'character', 'map', 'reserve'] as const).map(key => <button type="button" key={key} className={kind === key ? 'active' : ''} onClick={() => setKind(key)}>{key === 'all' ? t('workshop.value_4.4') : CONTENT_KIND_LABELS[key]}<span>{candidates.filter(item => key === 'all' || item.definition.kind === key).length}</span></button>)}</div>
       <div className="inline-actions import-pick-bulk">
         <button type="button" className="button secondary" disabled={!visible.length} onClick={() => pickVisible(true)}>勾选当前结果</button>
         <button type="button" className="button secondary" disabled={!visibleChecked} onClick={() => pickVisible(false)}>取消勾选当前结果</button>
@@ -159,7 +160,7 @@ export function ImportPicker({ candidates, close, confirm, title = '选择要导
 }
 
 function summaryText(counts: { selected: number; overwrittenSelected: number; forced: number; readonlySelected: number; conflicts?: number; keepingBoth?: number }) {
-  if (!counts.selected) return '一项都没勾：点「取消」回到工坊，什么都不导入。';
+  if (!counts.selected) return t('workshop.value_5.4');
   const parts = [`已勾 ${counts.selected} 项`];
   if (counts.overwrittenSelected) parts.push(`其中 ${counts.overwrittenSelected} 项会覆盖现有作品`);
   if (counts.forced) parts.push(`${counts.forced} 项因被引用自动勾选`);

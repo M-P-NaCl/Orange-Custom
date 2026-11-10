@@ -22,13 +22,13 @@ export function inspectDefinition(definition: Definition): Inspection {
 }
 
 const panelRules: Record<PanelType, string> = {
-  neutral: '没有格子效果。', bonus: '停下时掷骰，获得骰点乘以等级的星星。', drop: '停下时掷骰，失去骰点乘以等级的星星。',
-  draw: '停下时抽牌。', warp: '停下时随机传送至另一普通传送格或传送移动格。', encounter: '停下时与随机野怪战斗。',
-  home: '停下时恢复 1 HP 并检查 Norma。', boss: '停下时与仍存活的 Boss 战斗。', move: '停下时再次掷骰移动。',
-  moveBonus: '停下时掷骰获得骰点乘以等级的星星，再掷骰移动。', moveDrop: '停下时掷骰失去骰点乘以等级的星星，再掷骰移动。',
-  slide: '进入时返还本步的移动点。', ice: '进入时返还本步的移动点。', warpMove: '停下时尝试随机传送，再掷骰移动。',
-  warpNode: '经过时可选择同组节点，保留剩余移动点。', goo: '进入时额外消耗一步移动点。',
-  heal: '停下时恢复 HP。', damage: '停下时失去 HP。',
+  neutral: t('room.ui.value_0.2'), bonus: t('room.ui.value_1.2'), drop: t('room.ui.value_2.2'),
+  draw: t('room.ui.value_3.2'), warp: t('room.ui.value_4.2'), encounter: t('room.ui.value_5.2'),
+  home: t('room.ui.value_6'), boss: t('room.ui.value_7'), move: t('room.ui.value_8'),
+  moveBonus: t('room.ui.value_9'), moveDrop: t('room.ui.value_10'),
+  slide: t('room.ui.value_11'), ice: t('room.ui.value_11'), warpMove: t('room.ui.value_13'),
+  warpNode: t('room.ui.value_14'), goo: t('room.ui.value_15'),
+  heal: t('room.ui.value_16'), damage: t('room.ui.value_17'),
 };
 
 export function inspectPanel(map: MapDefinition, panel: Panel, type: PanelType, doubled = panel.multiplier === 2): Inspection {
@@ -40,7 +40,7 @@ export function inspectPanel(map: MapDefinition, panel: Panel, type: PanelType, 
   return {
     title: `${panel.label || panel.id} · ${PANEL_LABELS[type]}`, description: map.description,
     facts: `${panelRules[type]}${quantity} 出口 ${panel.exits.join('、')}${group}`,
-    scripts: map.scripts, scriptLabel: '地图节点生成的效果文本（地图级事件）',
+    scripts: map.scripts, scriptLabel: t('room.ui.value_18'),
   };
 }
 
@@ -90,10 +90,10 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
     setShowBlocks(false);
   }, []);
   const openReserve = useCallback((effect: Definition) => { open(effect); }, [open]);
-  const authorParts = authoredContentLinks(current.description || '无。');
+  const authorParts = authoredContentLinks(current.description || t('room.ui.value_19'));
   const scriptsValid = hasValidEffectScripts(current.scripts);
   const passive = current.definition && passiveProgram(current.definition);
-  const generatedParts = scriptsValid ? effectTextParts(current.scripts, current.cardType, passive, current.definition?.effectGraph) : ['效果脚本含失效参数或节点。'];
+  const generatedParts = scriptsValid ? effectTextParts(current.scripts, current.cardType, passive, current.definition?.effectGraph) : [t('room.ui.value_20')];
   const references = emptyContentReferences();
   if (current.definition) collectDefinitionReferences(current.definition, references);
   for (const part of [...authorParts, ...generatedParts]) if (isContentLinkPart(part)) references[part.kind].add(part.id);
@@ -134,14 +134,14 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
     {!!(currentDefinition && 'tags' in currentDefinition && (currentDefinition.tags as string[] | undefined)?.length) && <p className="tag-chips">{(currentDefinition.tags as string[]).map(tag => <em key={tag}>#{tag}</em>)}</p>}
     {current.character && <CharacterCard character={current.character} withDescription={false} />}
     <h3>{t('room.ui.text_0.3')}</h3><p className="description-text">{renderParts(authorParts)}</p>
-    <h3>{current.scriptLabel ?? '节点生成的效果文本'}</h3>
+    <h3>{current.scriptLabel ?? t('room.ui.value_21')}</h3>
     <pre className="generated-effect">{renderParts(generatedParts, true)}</pre>
     {relatedReserves.length > 0 && <section aria-label={t('room.arialabel.2')}><h3>{t('room.arialabel.2')}</h3><ul>{relatedReserves.map(effect =>
       <li key={effect.id}><a className="reserve-link" href={`#reserve-${effect.id}`} onClick={event => { event.preventDefault(); openReserve(effect); }}>{effect.name}</a></li>)}</ul></section>}
     {relatedWorks.length > 0 && <section aria-label={t('room.arialabel.3')}><h3>{t('room.arialabel.3')}</h3><ul>{relatedWorks.map(work =>
       <li key={`${work.kind}:${work.id}`}><a className="reserve-link" href={`#${work.kind}-${work.id}`} onClick={event => { event.preventDefault(); open(work); }}>{work.name}</a><small>　{contentWorkLabel(work)}</small>{hyperCards.includes(work) && <small>　Hyper 卡</small>}{hyperUsers.includes(work) && <small>　使用此 Hyper 卡</small>}</li>)}</ul></section>}
     {scriptsValid && (current.scripts.length > 0 || passive) && <>
-      <button className="button secondary" aria-expanded={showBlocks} onClick={() => setShowBlocks(!showBlocks)}>{showBlocks ? '收起效果节点' : '查看效果节点'}</button>
+      <button className="button secondary" aria-expanded={showBlocks} onClick={() => setShowBlocks(!showBlocks)}>{showBlocks ? t('room.ui.value_22') : t('room.ui.value_23')}</button>
       {showBlocks && <Suspense fallback={<p>{t('room.ui.text_3.2')}</p>}><GraphEditor key={current.definition?.id ?? current.title} readOnly definition={current.definition ?? { id: "inspection", kind: "card", cardType: current.cardType ?? "boost", name: current.title, description: current.description, author: "", revision: 1, scripts: current.scripts, cost: 0, level: 1, maxCopies: 1, hyper: false }} catalog={catalog} onReference={(kind, id) => { const found = resolve(kind, id); if (found) open(found); }} /></Suspense>}
     </>}
   </dialog>;

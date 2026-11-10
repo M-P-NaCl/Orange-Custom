@@ -80,5 +80,10 @@ export const workshopTexts = {
   'workshop.text_13.2': '作品与拥有者存储',
   'workshop.text_14.2': '当前储备实例存储',
   'workshop.text_15.2': '卡片记录（随实例流转，FB-020）',
+  'workshop.value_0.5': '选择要导入的作品',
+  'workshop.value_1.4': '关闭导入选择',
+  'workshop.value_2.3': '导入所选',
+  'workshop.value_3.3': '批量导入',
+  'workshop.value_4.4': '全部',
+  'workshop.value_5.4': '一项都没勾：点「取消」回到工坊，什么都不导入。',
 } as const;
-
