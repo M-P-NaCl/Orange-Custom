@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { t } from '../shared/text';
 import { Search, X } from 'lucide-react';
 import type { CardType } from '../shared/types';
 import { CARD_LABELS, CONTENT_KIND_LABELS } from '../shared/labels';
@@ -45,7 +46,7 @@ function rangeBound(range: WorkRange, bound: 'min' | 'max', raw: string): WorkRa
 
 function NumberBound({ label, value, hint, onChange }: { label: string; value?: number; hint: string; onChange: (raw: string) => void }) {
   return <label className="work-filter-bound" title={hint}>{label}
-    <input type="number" min={0} step={1} aria-label={label} placeholder="不限"
+    <input type="number" min={0} step={1} aria-label={label} placeholder={t('workshop.placeholder.3')}
       value={value ?? ''} onChange={event => onChange(event.target.value)} />
   </label>;
 }
@@ -65,8 +66,8 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
   const cardAttributeOn = !workFilterIsEmpty({ ...EMPTY_WORK_FILTER, cardTypes: filter.cardTypes, levels: filter.levels, stars: filter.stars });
   const toggle = <T extends string,>(list: T[], value: T, on: boolean): T[] => (on ? [...list, value] : list.filter(item => item !== value));
 
-  return <div className="import-lock-scrim"><div className="import-lock-panel work-filter-panel" role="dialog" aria-modal="true" aria-label="排序与筛选">
-    <div className="section-heading"><h2>排序与筛选</h2><button className="icon-button" onClick={close} aria-label="关闭排序与筛选"><X size={16} /></button></div>
+  return <div className="import-lock-scrim"><div className="import-lock-panel work-filter-panel" role="dialog" aria-modal="true" aria-label={t('workshop.arialabel.10')}>
+    <div className="section-heading"><h2>排序与筛选</h2><button className="icon-button" onClick={close} aria-label={t('workshop.arialabel.11')}><X size={16} /></button></div>
     <p>排序与筛选跟当前标签页「{kind === 'all' ? '全部作品' : CONTENT_KIND_LABELS[kind]}」以及搜索框同时生效，只改这里的显示顺序，不动作品本身。</p>
     <div className="work-filter-columns">
       <section className="work-filter-group">
@@ -97,10 +98,10 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
         {(options.levels.length > 0 || cardsOnly) && <div className="work-filter-block">
           <h3>最低使用等级</h3>
           <div className="work-filter-bounds">
-            <NumberBound label="等级下限" value={filter.levels.min} hint={workRangeHint(options.levels, '的最低使用等级')}
+            <NumberBound label={t('workshop.label.5')} value={filter.levels.min} hint={workRangeHint(options.levels, '的最低使用等级')}
               onChange={raw => onFilter({ ...filter, levels: rangeBound(filter.levels, 'min', raw) })} />
             <span className="work-filter-range-dash">–</span>
-            <NumberBound label="等级上限" value={filter.levels.max} hint={workRangeHint(options.levels, '的最低使用等级')}
+            <NumberBound label={t('workshop.label.6')} value={filter.levels.max} hint={workRangeHint(options.levels, '的最低使用等级')}
               onChange={raw => onFilter({ ...filter, levels: rangeBound(filter.levels, 'max', raw) })} />
           </div>
           <small className="subtle">{workRangeHint(options.levels, '的等级')}
@@ -110,10 +111,10 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
         {(options.stars.length > 0 || cardsOnly) && <div className="work-filter-block">
           <h3>星星（卡片使用费用）</h3>
           <div className="work-filter-bounds">
-            <NumberBound label="星星下限" value={filter.stars.min} hint={workRangeHint(options.stars, '的星星（使用费用）')}
+            <NumberBound label={t('workshop.label.7')} value={filter.stars.min} hint={workRangeHint(options.stars, '的星星（使用费用）')}
               onChange={raw => onFilter({ ...filter, stars: rangeBound(filter.stars, 'min', raw) })} />
             <span className="work-filter-range-dash">–</span>
-            <NumberBound label="星星上限" value={filter.stars.max} hint={workRangeHint(options.stars, '的星星（使用费用）')}
+            <NumberBound label={t('workshop.label.8')} value={filter.stars.max} hint={workRangeHint(options.stars, '的星星（使用费用）')}
               onChange={raw => onFilter({ ...filter, stars: rangeBound(filter.stars, 'max', raw) })} />
           </div>
           <small className="subtle">卡片上那枚星星就是使用费用，所以按星星排序、按星星筛都取这个数。{workRangeHint(options.stars, '的星星')}
@@ -126,7 +127,7 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
       <div className="work-filter-text-columns">
         <section className="work-filter-group work-filter-authors">
           <h3>作者</h3>
-          <label className="search-box work-filter-text-search"><Search size={16} /><input type="search" placeholder="筛选作者" aria-label="按作者文字筛作者" value={authorQuery} onChange={event => setAuthorQuery(event.target.value)} /></label>
+          <label className="search-box work-filter-text-search"><Search size={16} /><input type="search" placeholder={t('workshop.placeholder.4')} aria-label={t('workshop.arialabel.12')} value={authorQuery} onChange={event => setAuthorQuery(event.target.value)} /></label>
           <div className="work-filter-choices">
             {authorChoices.map(author => <label className="checkbox-label" key={author}><input type="checkbox" checked={filter.authors.includes(author)}
               onChange={event => onFilter({ ...filter, authors: toggle(filter.authors, author, event.target.checked) })} />{author}</label>)}
@@ -137,7 +138,7 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
         </section>
         <section className="work-filter-group work-filter-tags">
           <h3>标签</h3>
-          <label className="search-box work-filter-text-search"><Search size={16} /><input type="search" placeholder="筛选标签" aria-label="按标签文字筛标签" value={tagQuery} onChange={event => setTagQuery(event.target.value)} /></label>
+          <label className="search-box work-filter-text-search"><Search size={16} /><input type="search" placeholder={t('workshop.placeholder.5')} aria-label={t('workshop.arialabel.13')} value={tagQuery} onChange={event => setTagQuery(event.target.value)} /></label>
           <div className="work-filter-choices">
             <label className="checkbox-label" title={options.tags.length ? '只看没有打任何标签的作品' : '当前范围里的作品都没打标签，这一项等同于不过滤'}>
               <input type="checkbox" checked={filter.tags.includes(NO_TAG)}

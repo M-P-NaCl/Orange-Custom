@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react';
+import { t } from '../shared/text';
 const GraphEditor = lazy(() => import('../workshop/GraphEditor').then(module => ({ default: module.GraphEditor })));
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { effectTextParts } from '../shared/effectText';
@@ -135,9 +136,9 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
     <h3>作者说明</h3><p className="description-text">{renderParts(authorParts)}</p>
     <h3>{current.scriptLabel ?? '节点生成的效果文本'}</h3>
     <pre className="generated-effect">{renderParts(generatedParts, true)}</pre>
-    {relatedReserves.length > 0 && <section aria-label="相关储备效果"><h3>相关储备效果</h3><ul>{relatedReserves.map(effect =>
+    {relatedReserves.length > 0 && <section aria-label={t('room.arialabel.2')}><h3>相关储备效果</h3><ul>{relatedReserves.map(effect =>
       <li key={effect.id}><a className="reserve-link" href={`#reserve-${effect.id}`} onClick={event => { event.preventDefault(); openReserve(effect); }}>{effect.name}</a></li>)}</ul></section>}
-    {relatedWorks.length > 0 && <section aria-label="关联作品"><h3>关联作品</h3><ul>{relatedWorks.map(work =>
+    {relatedWorks.length > 0 && <section aria-label={t('room.arialabel.3')}><h3>关联作品</h3><ul>{relatedWorks.map(work =>
       <li key={`${work.kind}:${work.id}`}><a className="reserve-link" href={`#${work.kind}-${work.id}`} onClick={event => { event.preventDefault(); open(work); }}>{work.name}</a><small>　{contentWorkLabel(work)}</small>{hyperCards.includes(work) && <small>　Hyper 卡</small>}{hyperUsers.includes(work) && <small>　使用此 Hyper 卡</small>}</li>)}</ul></section>}
     {scriptsValid && (current.scripts.length > 0 || passive) && <>
       <button className="button secondary" aria-expanded={showBlocks} onClick={() => setShowBlocks(!showBlocks)}>{showBlocks ? '收起效果节点' : '查看效果节点'}</button>
