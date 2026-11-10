@@ -1107,8 +1107,9 @@ test('the work library sorts works by name, author and card fields (FB-044)', as
 });
 
 // FB-044：作品库新增「排序 · 筛选」。界面落点在搜索框旁边那颗按钮，点开一个「排序与筛选」面板；
-// 卡片类型 / 等级 / 星星三组只在「卡片」标签页给出，标签筛选所有标签页都有（含「无标签」与标签搜索）。
-test('the work library filters works by card fields and tags (FB-044)', async ({ page }) => {
+// 卡片类型 / 等级 / 星星三组只在「卡片」标签页给出（等级与星星按上下限、含端点），
+// 作者与标签两组所有标签页都有（都能输入文字筛候选，标签那组另有「无标签」）。
+test('the work library filters works by card ranges, authors and tags (FB-044)', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '内容工坊', exact: true }).click();
   const tab = (name: string) => page.locator(`.workshop-filter .tabs button`).filter({ hasText: name }).first();
@@ -1149,9 +1150,10 @@ test('the work library filters works by card fields and tags (FB-044)', async ({
   await expect(page.locator('.work-management'), '已选数量跟着筛选结果').toContainText(`已选 ${trapTitles.length} 项`, fast);
   await page.getByRole('button', { name: '退出管理', exact: true }).click(fast);
 
-  // 标签筛选 + 标签搜索框。
+  // 标签筛选 + 标签搜索框（先把「陷阱」那条撤掉，让计数好核对）。
   await page.getByRole('button', { name: /排序 · 筛选/ }).click(fast);
   await trapBox.uncheck(fast);
+  await expect(trapBox, '陷阱这条已取消').not.toBeChecked(fast);
   await panel.getByLabel('按标签文字筛标签').fill(tag);
   const tagBox = panel.getByRole('checkbox', { name: `#${tag}` });
   await expect(tagBox, '标签搜索框只留下这一个标签').toBeVisible(fast);
@@ -1175,13 +1177,70 @@ test('the work library filters works by card fields and tags (FB-044)', async ({
   await expect(page.locator('.work-card').filter({ hasText: '攻击提升' })).toHaveCount(0);
   expect((await titles()).length).toBeLessThan(plainTitles.length);
 
-  // 其它标签页：三组卡片属性排序禁用并写明原因，标签筛选照常可用。
-  // （面板是模态的，标签页在它后面点不到：先切标签页，再开面板看状态。）
+  // 等级改成上下限（含）筛：内置卡片只有 1 / 2 级，取 2–9 就只剩 2 级那几张（攻击提升是 1 级、被筛掉）。
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click(fast);
+  await expect(panel.getByRole('heading', { name: '最低使用等级' }), '等级一组改成了上下限').toBeVisible(fast);
+  const levelMin = panel.getByRole('spinbutton', { name: '等级下限' });
+  const levelMax = panel.getByRole('spinbutton', { name: '等级上限' });
+  await expect(levelMin, '等级下限输入').toBeVisible(fast);
+  await expect(panel.getByRole('heading', { name: '星星（卡片使用费用）' }), '星星一组同样是上下限').toBeVisible(fast);
+  await expect(panel.getByRole('spinbutton', { name: '星星下限' })).toBeVisible(fast);
+  await levelMin.fill('2');
+  await levelMax.fill('9');
+  await expect(panel, '无标签 + 等级下限 + 等级上限').toContainText('已生效 3 项', fast);
+  await page.getByRole('button', { name: '完成', exact: true }).click(fast);
+  const levelTitles = await titles();
+  expect(levelTitles.length).toBeGreaterThan(0);
+  expect(levelTitles).not.toContain('攻击提升');
+  // 填反了（下限 > 上限）：面板写明这条没生效，整条区间也不计数（只剩「无标签」那一条）。
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click(fast);
+  await levelMax.fill('1');
+  await expect(panel).toContainText('下限比上限大', fast);
+  await expect(panel).toContainText('已生效 1 项', fast);
+  await levelMax.fill('');
+  await levelMin.fill('');
+  await page.getByRole('button', { name: '完成', exact: true }).click(fast);
+  // 回到只有「无标签」那一条：刚打标签的那张不在，别的还在（不比件数——前面的用例会往库里增删作品）。
+  await expect(page.locator('.work-card').filter({ hasText: '攻击提升' })).toHaveCount(0, fast);
+  expect((await titles()).length).toBeGreaterThan(0);
+
+  // 作者筛选：操作与标签一致。作者名不写死（内置作品的作者是「内置」，玩家新造的是「本地创作者」，
+  // 取决于此前哪些用例跑过），这里直接从作者列表里取第一个来验。
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click(fast);
+  await panel.getByRole('checkbox', { name: '无标签' }).uncheck(fast);
+  await expect(panel.getByRole('heading', { name: '作者' }), '作者一组').toBeVisible(fast);
+  await expect(panel, '撤掉无标签后没有生效条件').toContainText('已生效 0 项', fast);
+  const candidateCount = await panel.locator('.work-filter-authors .checkbox-label').count();
+  const firstAuthor = (await panel.locator('.work-filter-authors .checkbox-label').first().innerText()).trim();
+  await panel.getByLabel('按作者文字筛作者').fill(firstAuthor);
+  const authorBox = panel.getByRole('checkbox', { name: firstAuthor });
+  await expect(authorBox, '作者搜索框只留下这一个作者').toBeVisible(fast);
+  await expect(panel.locator('.work-filter-authors .checkbox-label'), '候选只剩这一位').toHaveCount(1, fast);
+  await authorBox.check(fast);
+  await expect(panel, '作者一条就算一条').toContainText('已生效 1 项', fast);
+  await page.getByRole('button', { name: '完成', exact: true }).click(fast);
+  // 作者这一组是不是真在筛？看「撤掉作者一条」前后列表的变化，而不是把作者名或件数写死
+  // （内置作品的作者都是「内置」，只勾这一位时列表可能一张不少）。
+  const withAuthor = await titles();
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click(fast);
+  await authorBox.uncheck(fast);
+  await expect(panel, '取消作者后没有生效条件').toContainText('已生效 0 项', fast);
+  await page.getByRole('button', { name: '完成', exact: true }).click(fast);
+  const dropped = (await titles()).filter(title => !withAuthor.includes(title));
+  if (candidateCount > 1) {
+    // 库里作者不止一位时，只勾一位作者必然筛走别的作者的作品。
+    expect(dropped.length, `作者有 ${candidateCount} 位，筛走的作品不该为 0`).toBeGreaterThan(0);
+  }
+  expect(new Set(withAuthor).size).toBe(withAuthor.length);
+
+  // 其它标签页：三组卡片属性排序禁用并写明原因，作者与标签筛选照常可用。
+  // （面板是模态的，标签页在它后面点不到：必须先关面板再切标签页。）
   await tab('储备效果').click();
   await page.getByRole('button', { name: /排序 · 筛选/ }).click();
   await expect(panel.getByRole('radio', { name: '卡片类型（卡片）' })).toBeDisabled();
   await expect(panel.getByRole('radio', { name: '星星（卡片）' })).toBeDisabled();
   await expect(panel).toContainText('这个标签页没有卡片属性可筛');
+  await expect(panel.getByRole('heading', { name: '作者' })).toBeVisible();
   await panel.getByRole('radio', { name: '名称' }).check();
   await page.getByRole('button', { name: '清除排序与筛选', exact: true }).click();
   await expect(panel.getByRole('button', { name: '清除排序与筛选', exact: true })).toBeDisabled();

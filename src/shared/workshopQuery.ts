@@ -4,33 +4,48 @@ import { CARD_LABELS } from './labels';
 // FB-044：作品库排序与筛选的口径都在这里，界面（`src/workshop/WorkshopFilters.tsx`）与
 // 作品库列表（`src/workshop/Workshop.tsx`）共用同一份，单测也直接钉这几个函数。
 //
-// 三条口径（与反馈表 FB-044 的 confirm 一致）：
+// 口径（与反馈表 FB-044 的 confirm 一致；2026-11-10 返工后加了②③）：
 // ① 排序默认「无」，保持现在的导入顺序；名称 / 作者按 zh-CN 拼音，卡片类型按 CARD_LABELS 顺序，
 //    等级取 card.level，星星取 card.cost（卡面上那枚星星就是使用费用，明细行写「费用 N 星」）。
-// ② 筛选同组之间是「或」，不同组之间是「且」；等级与星星只有卡片有，一旦启用这两组，非卡片作品自然被筛掉。
-// ③ 标签候选取当前范围内出现过的全部标签，外加一项「无标签」（用 NO_TAG 表示）。
+// ② 等级与星星用**上下限（含）**筛，不再把出现过的值列成一串复选框——作品一多就是十几个勾，
+//    既看不出筛了什么也容易漏勾（真人 2026-11-10 11:37 的返工意见）。下限与上限之间是「且」；
+//    填反了（下限 > 上限）当作还没填好：这一条不生效，面板里另给一句说明。
+// ③ 筛选同组之间是「或」（卡片类型、作者、标签各一组），不同组之间是「且」；
+//    作者一组的用法与标签一致（可输入文字筛候选），标签一组另有「无标签」。
 
-/** 标签筛选里代表「没有打任何标签」的那一项；它不可能与真实标签同名（真实标签至少 1 字且来自作品）。 */
+/** 标签筛选里代表「没有打任何标签」的那一项；真实标签至少 1 字，不会与它撞上。 */
 export const NO_TAG = '\u0000';
 
 export type WorkSortField = 'name' | 'author' | 'cardType' | 'level' | 'stars';
 export interface WorkSort { field: WorkSortField; reverse: boolean }
-export interface WorkFilter { cardTypes: CardType[]; levels: number[]; stars: number[]; tags: string[] }
-export interface WorkFilterOptions { cardTypes: CardType[]; levels: number[]; stars: number[]; tags: string[] }
+/** 上下限（含）；留空的一端＝不限。min > max 视为写错，不参与筛选。 */
+export interface WorkRange { min?: number; max?: number }
+export interface WorkFilter { cardTypes: CardType[]; levels: WorkRange; stars: WorkRange; authors: string[]; tags: string[] }
+export interface WorkFilterOptions { cardTypes: CardType[]; levels: number[]; stars: number[]; authors: string[]; tags: string[] }
 
-export const EMPTY_WORK_FILTER: WorkFilter = { cardTypes: [], levels: [], stars: [], tags: [] };
+export const EMPTY_WORK_FILTER: WorkFilter = { cardTypes: [], levels: {}, stars: {}, authors: [], tags: [] };
 export const WORK_SORT_LABELS: Record<WorkSortField, string> = { name: '名称', author: '作者', cardType: '卡片类型', level: '最低使用等级', stars: '星星' };
 /** 只有「卡片」标签页能用的三项排序依据（别的作品没有这些字段）。 */
 export const CARD_ONLY_SORTS: WorkSortField[] = ['cardType', 'level', 'stars'];
 
+export function workRangeActive(range: WorkRange) {
+  return range.min !== undefined || range.max !== undefined;
+}
+/** 下限 > 上限：视为还没填好，既不生效也不计数。 */
+export function workRangeInvalid(range: WorkRange) {
+  return range.min !== undefined && range.max !== undefined && range.min > range.max;
+}
 export function workFilterIsEmpty(filter: WorkFilter) {
-  return !filter.cardTypes.length && !filter.levels.length && !filter.stars.length && !filter.tags.length;
+  return !filter.cardTypes.length && !filter.authors.length && !filter.tags.length
+    && !workRangeActive(filter.levels) && !workRangeActive(filter.stars);
 }
 
-/** 面板生效条件的条数：作品库那颗按钮上的徽标与「清除」按钮的可用性都取它。 */
+/** 面板上那枚徽标要报「生效了几项」：上下限各算一条，作者 / 标签按选了几条算，排序算一条。 */
 export function workFilterConditionCount(sort: WorkSort | null, filter: WorkFilter) {
-  const conditions = (filter.cardTypes.length + filter.levels.length + filter.stars.length + filter.tags.length) || 0;
-  return (sort ? 1 : 0) + conditions;
+  const bounds = (range: WorkRange) => workRangeInvalid(range) ? 0
+    : (range.min !== undefined ? 1 : 0) + (range.max !== undefined ? 1 : 0);
+  return (sort ? 1 : 0) + filter.cardTypes.length + filter.authors.length + filter.tags.length
+    + bounds(filter.levels) + bounds(filter.stars);
 }
 
 /** 作品卡面上那枚星星就是使用费用，所以「按星星排序」与「按星星筛选」都取 card.cost。 */
@@ -44,15 +59,28 @@ export function workSortValue(definition: Definition, field: WorkSortField): str
   return definition.cost;
 }
 
+/** 上下限（含）判定：一端留空即不限；写反的区间不参与筛选。 */
+export function workRangeMatches(value: number, range: WorkRange) {
+  if (workRangeInvalid(range)) return true;
+  if (range.min !== undefined && value < range.min) return false;
+  if (range.max !== undefined && value > range.max) return false;
+  return true;
+}
+
 export function matchesWorkFilter(definition: Definition, filter: WorkFilter) {
   const isCard = definition.kind === 'card';
-  if ((filter.cardTypes.length || filter.levels.length || filter.stars.length) && !isCard) return false;
+  // 只有真正生效的卡片属性条件才会把非卡片作品筛掉：写反的区间（下限 > 上限）不生效，也就不该顺手把角色 / 地图清掉。
+  const cardAttributeOn = filter.cardTypes.length > 0
+    || (workRangeActive(filter.levels) && !workRangeInvalid(filter.levels))
+    || (workRangeActive(filter.stars) && !workRangeInvalid(filter.stars));
+  if (cardAttributeOn && !isCard) return false;
   if (filter.cardTypes.length && !filter.cardTypes.includes((definition as { cardType: CardType }).cardType)) return false;
   if (isCard) {
     const card = definition as { level: number; cost: number };
-    if (filter.levels.length && !filter.levels.includes(card.level)) return false;
-    if (filter.stars.length && !filter.stars.includes(card.cost)) return false;
+    if (!workRangeMatches(card.level, filter.levels)) return false;
+    if (!workRangeMatches(card.cost, filter.stars)) return false;
   }
+  if (filter.authors.length && !filter.authors.includes(definition.author || '')) return false;
   if (filter.tags.length) {
     const tags = definition.tags ?? [];
     if (!filter.tags.some(tag => tag === NO_TAG ? tags.length === 0 : tags.includes(tag))) return false;
@@ -74,13 +102,18 @@ export function sortWorks(items: Definition[], sort: WorkSort | null) {
   });
 }
 
-/** 可筛条件从当前范围内的作品里现采：等级、星星取出现过的值，标签全部列出。 */
+/**
+ * 可筛条件从当前范围内的作品里现采：等级与星星只用来给两个数字输入挂悬停提示
+ * （「这个范围里出现过 1 / 2 级、0 / 5 / 10 星」），作者与标签摊成可勾选的列表。
+ */
 export function collectWorkFilterOptions(items: Definition[]): WorkFilterOptions {
   const cardTypes = new Set<CardType>();
   const levels = new Set<number>();
   const stars = new Set<number>();
+  const authors = new Set<string>();
   const tags = new Set<string>();
   for (const item of items) {
+    if (item.author) authors.add(item.author);
     for (const tag of item.tags ?? []) tags.add(tag);
     if (item.kind !== 'card') continue;
     cardTypes.add(item.cardType);
@@ -91,6 +124,14 @@ export function collectWorkFilterOptions(items: Definition[]): WorkFilterOptions
     cardTypes: (Object.keys(CARD_LABELS) as CardType[]).filter(type => cardTypes.has(type)),
     levels: [...levels].sort((a, b) => a - b),
     stars: [...stars].sort((a, b) => a - b),
+    authors: [...authors].sort((a, b) => a.localeCompare(b, 'zh-CN')),
     tags: [...tags].sort((a, b) => a.localeCompare(b, 'zh-CN')),
   };
+}
+
+/** 悬停与行下提示用的那句「这个范围里出现过哪些值」，比让使用者猜数字好一些。 */
+export function workRangeHint(values: number[], unit: string) {
+  if (!values.length) return `这个范围里的作品都没有${unit}。`;
+  const shown = values.slice(0, 8).join(' / ');
+  return `这个范围里出现过${unit} ${shown}${values.length > 8 ? '…' : ''}；上下限都含端点，留空一端＝不限。`;
 }

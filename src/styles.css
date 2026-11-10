@@ -76,11 +76,17 @@
 .import-lock-panel h2{margin:0 0 10px;font-size:18px}
 .import-lock-panel p{margin:0 0 14px;font-size:12px;line-height:1.9;color:#6c7763}
 .import-lock-panel label{display:flex;flex-direction:row;align-items:center;gap:8px;font-size:12px;font-weight:550;color:#697563}
-.import-lock-panel input{flex:1;min-width:0;padding:9px 12px;border:1px solid #cbd7c8;border-radius:6px;background:#fff;font-size:13px}
+.import-lock-panel input[type=text],
+.import-lock-panel input[type=search],
+.import-lock-panel input[type=number]{flex:1;min-width:0;padding:9px 12px;border:1px solid #cbd7c8;border-radius:6px;background:#fff;font-size:13px}
 .import-lock-panel [role=alert]{margin:10px 0 0;color:#a13d32;font-size:11px}
 .import-lock-panel .inline-actions{margin-top:18px}
 /* 面板里的复选框 / 单选框沿用全站那套细字，别跟着 label 的粗体走。 */
 .import-lock-panel .checkbox-label{font-weight:400}
+/* 复选框与单选框不参与拉伸：flex-basis:0% 会盖过 width:15px，勾会消失。 */
+.import-lock-panel input[type=checkbox],
+.import-lock-panel input[type=radio]{flex:0 0 auto;min-width:0;width:auto;height:auto;padding:0}
+.work-filter-bound input[type=number]{width:76px;flex:0 0 auto}
 .import-lock-panel .work-filter-group label{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;width:fit-content;max-width:100%;gap:8px;font-weight:400}
 
 /* FB-044：排序 · 筛选。作品库那一行的按钮 + 面板三列。 */
@@ -97,9 +103,31 @@
 .work-filter-block{margin-bottom:14px}
 .work-filter-choices{display:flex;flex-direction:column;gap:2px;max-height:190px;overflow:auto;margin-top:4px}
 .work-filter-direction{margin-top:8px;padding-top:8px;border-top:1px dashed #e2e7db}
-.work-filter-tag-search{margin:0 0 6px;padding:6px 8px;border:1px solid #cbd7c8;border-radius:6px;background:#fff}
-.work-filter-tag-search input{width:100%;padding:0;border:0;background:transparent;font-size:12px;font-weight:400}
+.work-filter-text-search{margin:0 0 6px;padding:6px 8px;border:1px solid #cbd7c8;border-radius:6px;background:#fff}
+.work-filter-text-search input{width:100%;padding:0;border:0;background:transparent;font-size:12px;font-weight:400}
 .work-filter-active-tags{margin-top:8px}
+/* FB-044 返工：等级 / 星星改上下限（含），作者与标签并排两格。 */
+.work-filter-bounds{display:flex;flex-direction:column;gap:5px;margin:2px 0 4px;min-width:0}
+.work-filter-bound{display:flex;flex-direction:row;align-items:center;gap:8px;width:fit-content;font-size:10px;font-weight:400;color:#697563}
+.work-filter-bound input{width:76px;padding:5px 7px;border:1px solid #cbd7c8;border-radius:6px;background:#fff;font-size:12px}
+.import-lock-panel .work-filter-bound{flex:0 0 auto;width:auto;margin:0}
+.import-lock-panel .work-filter-bound input[type=number]{width:96px;flex:0 0 96px}
+/* 竖排之后不再需要「–」这个连接符。 */
+.work-filter-range-dash{display:none}
+.work-filter-bound input{width:96px;flex:0 0 96px;min-width:0;padding:5px 7px;border:1px solid #cbd7c8;border-radius:6px;background:#fff;font-size:12px}
+.work-filter-bounds,.work-filter-bound{min-width:0}
+.work-filter-bounds{flex:0 0 auto;min-width:0}
+.work-filter-range-dash{color:#9aa492;padding-bottom:8px}
+.work-filter-range-warn{color:#a13d32}
+.work-filter-text-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;min-width:0}
+.work-filter-text-search{margin:0 0 6px;padding:6px 8px;border:1px solid #cbd7c8;border-radius:6px;background:#fff}
+.work-filter-text-search input{width:100%;padding:0;border:0;background:transparent;font-size:12px;font-weight:400}
+.work-filter-authors .work-filter-choices,.work-filter-tags .work-filter-choices{max-height:150px}
+/* 优先级要盖过 .import-lock-panel input[type=number]（那条是给内容包密码那一格写的）。 */
+.import-lock-panel .work-filter-bounds .work-filter-bound input[type=number]{flex:0 0 96px;width:96px;min-width:0;padding:5px 7px;font-size:12px}
+.work-filter-active-values{margin-top:8px}
+@media(max-width:1180px){.work-filter-text-columns{grid-template-columns:1fr}}
+
 @media(max-width:900px){.work-filter-columns{grid-template-columns:1fr 1fr}}
 @media(max-width:680px){.work-filter-columns{grid-template-columns:1fr}.work-filter-panel{padding:20px 16px 16px}}
 

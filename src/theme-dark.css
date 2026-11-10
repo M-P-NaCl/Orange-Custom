@@ -326,10 +326,19 @@ html[data-theme="dark"] .work-filter-group small,
 html[data-theme="dark"] .work-filter-group p{color:#a8a8a8}
 html[data-theme="dark"] .work-filter-group>.checkbox-label{display:flex;flex-direction:row;align-items:center}
 html[data-theme="dark"] .work-filter-direction{border-top-color:#3a3a3a}
-html[data-theme="dark"] .work-filter-tag-search,
+html[data-theme="dark"] .work-filter-text-search,
 html[data-theme="dark"] .import-pick-toolbar .search-box{background:#1f1f1f;border-color:#3f3f3f}
-html[data-theme="dark"] .work-filter-tag-search input,
+html[data-theme="dark"] .work-filter-text-search input,
 html[data-theme="dark"] .import-pick-toolbar .search-box input{background:transparent;color:#dedede}
+/* FB-044 返工的两块新控件在纯深灰下的配色（与第十八波那批同一口径）。 */
+html[data-theme="dark"] .work-filter-bound{color:#bcbcbc}
+html[data-theme="dark"] .work-filter-bound input{background:#1f1f1f;border-color:#3f3f3f;color:#dedede}
+html[data-theme="dark"] .work-filter-bound input{background:#1f1f1f;border-color:#3f3f3f;color:#dedede;flex:0 0 96px}
+html[data-theme="dark"] .work-filter-range-dash{color:#8a8a8a}
+html[data-theme="dark"] .work-filter-range-warn{color:#e08a7d}
+html[data-theme="dark"] .work-filter-text-search{background:#1f1f1f;border-color:#3f3f3f}
+html[data-theme="dark"] .work-filter-text-search input{background:transparent;color:#dedede}
+
 html[data-theme="dark"] .import-pick-tabs>button{color:#b4b4b4}
 html[data-theme="dark"] .import-pick-tabs>button.active{background:#2f322e;border-color:#4a5148;color:#dedede}
 html[data-theme="dark"] .import-pick-row{border-bottom-color:#333}

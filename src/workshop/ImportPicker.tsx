@@ -89,7 +89,8 @@ export function ImportPicker({ candidates, close, confirm }: Props) {
           .filter(candidate => candidate.id !== definition.id && references.get(candidate.id)?.includes(definition.id))
           .map(candidate => candidate.name) : [];
         return <li key={definition.id} className={`import-pick-row ${item.revision !== undefined ? 'is-overwrite' : ''} ${forced ? 'is-forced' : ''}`}>
-          <label>
+          {/* FB-045：行里只显示中文名与类型，内部 ID 收进悬停提示（同名同 ID 才能对上覆盖关系）。 */}
+          <label title={`内容 ID：${definition.id}（与库里同 ID 的作品导入时会互相覆盖）`}>
             <input type="checkbox" checked={checked} disabled={forced} aria-label={`导入 ${definition.name}`} onChange={() => toggle(definition.id)} />
             <span className="import-pick-name"><strong>{definition.name}</strong>
               {item.revision !== undefined && <em className="import-pick-badge is-overwrite" title={`本机已有同 ID 作品（第 ${item.revision} 版）。勾上会被这份新版本覆盖；不勾就保留旧版，引用它的新作品仍能用那份老作品。`}>会覆盖现有作品（当前 r{item.revision}）</em>}

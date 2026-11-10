@@ -44,6 +44,12 @@ test('a referenced work in the AI panel can be long-pressed to open its details 
   const firstRow=rows.first();
   const rowName=(await firstRow.innerText()).split(' · ')[0].trim();
   expect(rowName.length).toBeGreaterThan(0);
+  // FB-045：清单里不露内部名——种类写中文（卡片 / 储备效果 / 玩家角色…），内部 ID 只在悬停提示里。
+  await expect(firstRow).toContainText(/ · (卡片|地图|储备效果|玩家角色|野怪|Boss)$/);
+  const rowTexts=await rows.allInnerTexts();
+  expect(rowTexts.some(text=>/ · (card|map|reserve|character)$/.test(text.trim()))).toBe(false);
+  const anyId=(await rows.first().getAttribute('title'))??'';
+  expect(anyId).toContain('ID');
   // 长按那一下不能顺带把勾选改掉：明细只是只读展示。
   const checkbox=firstRow.getByRole('checkbox');
   const before=await checkbox.isChecked();
