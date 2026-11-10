@@ -4,27 +4,28 @@ import type { CardInstance, Definition, EffectContext, EffectNumber, EventData, 
 import { DEFAULT_CARD_USES, DEFAULT_HAND_KEEP } from '../shared/types';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { contentWorkLabel } from '../shared/labels';
+import { t } from '../shared/text';
 import { findReserve } from './reserves';
 import { evaluatePassiveModifier } from './effects';
 
 export interface HookEvent { hook: Hook; context: EffectContext }
 export const bounded = (n: number, min = 0, max = 1_000_000) => Math.max(min, Math.min(max, Math.trunc(n)));
 const ALLOW_INFINITE_HP_AND_STARS: boolean = false;
-function storeResource(result: number, label: '生命' | '星星'): EffectNumber {
+function storeResource(result: number, label: string): EffectNumber {
   if (result !== Infinity) return bounded(result);
-  if (!ALLOW_INFINITE_HP_AND_STARS) throw new Error(`${label}不能为∞`);
+  if (!ALLOW_INFINITE_HP_AND_STARS) throw new Error(t('engine.error.resource_infinite', { label }));
   return storeNumber(result);
 }
 export function changeStars(target: Player | Npc, amount: number, state?: GameState, origin?: string) {
   const before = asNumber(target.stars);
-  target.stars = storeResource(addNumbers(asNumber(target.stars), amount), '星星');
+  target.stars = storeResource(addNumbers(asNumber(target.stars), amount), t('common.stat.stars'));
   const delta = asNumber(target.stars) - before;
-  if (state && delta) log(state, `${unitName(state, target.id)} 星星 ${delta > 0 ? '+' : ''}${delta}`, 'info', { presentation: { type: 'resource', actor: target.id, resource: 'stars', delta, ...(origin && { source: origin }) } });
+  if (state && delta) log(state, t('engine.log.stars_change', { unit: unitName(state, target.id), delta: `${delta > 0 ? '+' : ''}${delta}` }), 'info', { presentation: { type: 'resource', actor: target.id, resource: 'stars', delta, ...(origin && { source: origin }) } });
 }
 export function moveUnit(s: GameState, target: Player, destination: string, method: 'walk' | 'warp' = 'walk') {
   const from = target.position;
   target.position = destination;
-  if (from !== destination) log(s, `${target.name} ${method === 'warp' ? '传送' : '移动'}至 ${destination}`, 'info', {
+  if (from !== destination) log(s, t('engine.log.move_to', { name: target.name, method: t(method === 'warp' ? 'engine.log.move_method_warp' : 'engine.log.move_method_walk'), destination }), 'info', {
     presentation: { type: 'move', actor: target.id, path: [from, destination], method },
   });
 }
@@ -37,8 +38,8 @@ export function normalizeSavedResources(target: Player | Npc) {
   if (isInfinite(target.stars)) target.stars = bounded(asNumber(target.stars));
 }
 export function uid(s: GameState, prefix = 'i') { return `${prefix}${s.nextId++}`; }
-export function player(s: GameState, id: string): Player { const p = s.players.find(p => p.id === id); if (!p) throw new Error(`找不到玩家 ${id}`); return p; }
-export function unit(s: GameState, id: string): Player | Npc { const p = s.players.find(p => p.id === id) ?? s.npcs.find(p => p.id === id); if (!p) throw new Error(`找不到单位 ${id}`); return p; }
+export function player(s: GameState, id: string): Player { const p = s.players.find(p => p.id === id); if (!p) throw new Error(t('engine.error.player_missing', { id })); return p; }
+export function unit(s: GameState, id: string): Player | Npc { const p = s.players.find(p => p.id === id) ?? s.npcs.find(p => p.id === id); if (!p) throw new Error(t('engine.error.unit_missing', { id })); return p; }
 export function unitName(s: GameState, id: string) { const p = unit(s, id); return 'name' in p ? p.name : s.catalog.characters[p.characterId].name; }
 function passiveModifier(s: GameState, recipient: Player | Npc, key: PassiveStat, purpose?: string) {
   // FB-021：骰子类常驻修正语义不同——数量累加、倍率相乘、点数限定「以最后结算到的一个为准」。
@@ -124,7 +125,7 @@ export function discardCard(s: GameState, card: CardInstance) {
  */
 export function logDiscard(s: GameState, id: string, count: number, origin?: string) {
   if (count <= 0) return;
-  log(s, `${unitName(s, id)} 弃掉了 ${count} 张卡片`, 'card', { player: id, presentation: { type: 'discard', actor: id, count, ...(origin && { source: origin }) } });
+  log(s, t('engine.log.discard_cards', { unit: unitName(s, id), count }), 'card', { player: id, presentation: { type: 'discard', actor: id, count, ...(origin && { source: origin }) } });
 }
 /** 战斗窗口与玩家状态里显示的当前属性：角色基础值加状态修正与常驻修正，只由服务端结算。 */
 export function combatDisplay(s: GameState, id: string): UnitCombat {
@@ -143,9 +144,9 @@ export function presentationOrigin(s: GameState, sourceId: string): string | und
 export function drawCards(s: GameState, id: string, count: number, mode: 'draw' | 'take', hooks: HookEvent[], actor = id, origin?: string) {
   const p = player(s, id);
   let drawn = 0;
-  const report = () => { if (drawn) log(s, `${p.name} 获得 ${drawn} 张卡片`, 'card', { presentation: { type: 'draw', actor: id, count: drawn, ...(origin && { source: origin }) } }); };
+  const report = () => { if (drawn) log(s, t('engine.log.draw_cards', { name: p.name, count: drawn }), 'card', { presentation: { type: 'draw', actor: id, count: drawn, ...(origin && { source: origin }) } }); };
   for (let i = 0; i < bounded(count, 0, 256); i++) {
-    if (p.hand.length >= 256) throw new Error('手牌数量超过安全上限');
+    if (p.hand.length >= 256) throw new Error(t('engine.error.hand_overflow'));
     if (!s.deck.length) { s.deck = shuffle(s, s.discard.filter(c => !s.disabled.includes(c.definitionId))); s.discard = []; }
     const card = s.deck.shift(); if (!card) { report(); return; }
     if (card.blank) card.definitionId = s.catalog.characters[p.characterId].hyperId!;
@@ -160,7 +161,7 @@ export function drawCards(s: GameState, id: string, count: number, mode: 'draw' 
 }
 export function roll(s: GameState, id: string, kind: 'atk' | 'def' | 'evd' | 'move' | 'none', hooks: HookEvent[], dice = 1, target = id, method: string = kind) {
   // FB-021：按投掷场合结算常驻骰子修正；点数限定生效后只能投出勾选的点数。
-  const purpose = kind === 'move' ? '移动' : kind === 'atk' ? '攻击' : kind === 'def' ? '防御' : kind === 'evd' ? '闪避' : method === 'recover' ? '复活' : method === 'script' ? '卡片效果' : '格子';
+  const purpose = kind === 'move' ? t('engine.dice_purpose.move') : kind === 'atk' ? t('engine.dice_purpose.attack') : kind === 'def' ? t('engine.dice_purpose.defend') : kind === 'evd' ? t('engine.dice_purpose.evade') : method === 'recover' ? t('engine.dice_purpose.revive') : method === 'script' ? t('engine.dice_purpose.card_effect') : t('engine.dice_purpose.panel');
   const roller = unit(s, id);
   const faces = Math.max(1, Math.min(12, Math.round((dice + passiveModifier(s, roller, 'diceCount', purpose)) * Math.max(1, passiveModifier(s, roller, 'diceMultiply', purpose)))));
   const mask = passiveModifier(s, roller, 'diceFaces', purpose);
@@ -183,7 +184,7 @@ export function healHp(s: GameState, id: string, amount: number, origin?: string
   const missing = Math.max(0, Number(stat(s, id, 'maxHp')) - hp);
   const restored = bounded(amount, 0, missing);
   target.hp = hp + restored;
-  if (restored > 0) log(s, `${unitName(s, id)} 恢复了 ${restored} HP`, 'hp', { player: id, presentation: { type: 'resource', actor: id, resource: 'hp', delta: restored, ...(origin && { source: origin }) } });
+  if (restored > 0) log(s, t('engine.log.recovered_hp', { unit: unitName(s, id), amount: restored }), 'hp', { player: id, presentation: { type: 'resource', actor: id, resource: 'hp', delta: restored, ...(origin && { source: origin }) } });
 }
 
 export function changeHp(s: GameState, id: string, amount: number, source: string, hooks: HookEvent[], origin?: string) {
@@ -199,22 +200,22 @@ function adjustHp(s: GameState, id: string, amount: number, source: string, hook
   const before = asNumber(p.hp);
   if (before <= 0) return;
   const result = addNumbers(before, amount);
-  p.hp = storeResource(result, '生命');
+  p.hp = storeResource(result, t('common.stat.hp'));
   const after = asNumber(p.hp);
   if (damage && after < before) {
     const loss = storeNumber(before - after);
     // FB-033 复验返工：以前来源在正文里还要再写一遍（「受到 N 点伤害（卡片「X」）」），
     // 现在统一交给日志下面的来源胶囊，正文只留事件本身，同一条日志不再出现两次来源。
     // presentation.source 照旧下发（弹窗与胶囊都读它），旧存档与旧回放读不到胶囊也只是没有那一行。
-    log(s, `${unitName(s, id)} 受到 ${displayValue(loss)} 点伤害`, 'hp', { player: id, presentation: { type: 'resource', actor: id, resource: 'hp', delta: after - before, ...(origin && { source: origin }) } });
+    log(s, t('engine.log.damage_taken', { unit: unitName(s, id), amount: displayValue(loss) }), 'hp', { player: id, presentation: { type: 'resource', actor: id, resource: 'hp', delta: after - before, ...(origin && { source: origin }) } });
     hooks.push({ hook: 'onDamage', context: context(s, id, source, loss, { eventActor: source, eventTarget: id, eventHp: p.hp }) });
   } else if (!damage && after !== before) {
     const difference = displayValue(storeNumber(Math.abs(after - before)));
-    log(s, `${unitName(s, id)} 的 HP ${after > before ? '增加' : '减少'} ${difference}`, 'hp', { player: id, presentation: { type: 'resource', actor: id, resource: 'hp', delta: after - before, ...(origin && { source: origin }) } });
+    log(s, t('engine.log.hp_changed', { unit: unitName(s, id), direction: t(after > before ? 'engine.log.hp_direction_increase' : 'engine.log.hp_direction_decrease'), amount: difference }), 'hp', { player: id, presentation: { type: 'resource', actor: id, resource: 'hp', delta: after - before, ...(origin && { source: origin }) } });
   }
   if (after > 0) return;
   if ('ko' in p) { p.ko = true; p.recovery = stat(s, id, 'rec'); }
-  log(s, `${unitName(s, id)} 倒地`, 'battle', { presentation: { type: 'ko', actor: id } });
+  log(s, t('engine.log.knocked_out', { unit: unitName(s, id) }), 'battle', { presentation: { type: 'ko', actor: id } });
   if (combat && source !== id) {
     const winner = unit(s, source);
     const stars = asNumber(p.stars);
@@ -223,9 +224,9 @@ function adjustHp(s: GameState, id: string, amount: number, source: string, hook
     changeStars(winner, stolen, s);
     const wins = 'ko' in p ? 2 : p.boss ? 3 : s.battle?.bonusWin ? 2 : 1;
     if ('wins' in winner) winner.wins = bounded(winner.wins + wins);
-    log(s, `${unitName(s, source)} 获得 ${displayValue(storeNumber(stolen))} 颗星星与${wins} 胜利数`, 'battle');
+    log(s, t('engine.log.won_stars_and_wins', { unit: unitName(s, source), stars: displayValue(storeNumber(stolen)), wins }), 'battle');
   }
-  if (!('ko' in p) && p.boss) { s.bossActive = false; s.bossDefeated = true; log(s, 'Boss 已被击败，遭遇格恢复正常'); }
+  if (!('ko' in p) && p.boss) { s.bossActive = false; s.bossDefeated = true; log(s, t('engine.log.boss_cleared_panel_restored')); }
   hooks.push({ hook: 'onKO', context: context(s, id, source, 0, { eventActor: source, eventTarget: id, eventHp: p.hp }) });
 }
 export function reconcileMaxHp(s: GameState, target: Player | Npc, previousMax: number) {
@@ -281,6 +282,6 @@ export function expireReserves(s: GameState, scope: 'turn' | 'chapter' | 'battle
   for (const effect of expired) {
     const definition = findReserve(s.catalog, effect.definitionId);
     if (!definition) continue;
-    log(s, `储备效果「${definition.name}」持续时间到期，结束了`, 'info', { player: effect.owner, presentation: { type: 'reserve', actor: effect.owner, reserveId: definition.id, name: definition.name, action: 'expire' } });
+    log(s, t('engine.log.reserve_duration_expired', { name: definition.name }), 'info', { player: effect.owner, presentation: { type: 'reserve', actor: effect.owner, reserveId: definition.id, name: definition.name, action: 'expire' } });
   }
 }
