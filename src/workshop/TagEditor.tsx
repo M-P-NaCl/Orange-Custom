@@ -45,7 +45,7 @@ export function TagEditor({ label = t('workshop.s224'), tags, onChange }: {
             else if (event.key === 'Escape') { event.preventDefault(); setDraft(''); setAdding(false); }
           }} />
         : <button type="button" className="tag-editor-add" disabled={tags.length >= MAX_TAGS}
-          aria-label={t('workshop.s227')} title={tags.length >= MAX_TAGS ? `最多 ${MAX_TAGS} 个标签` : t('workshop.s228')}
+          aria-label={t('workshop.s227')} title={tags.length >= MAX_TAGS ? t('workshopx.9282', { p0: MAX_TAGS }) : t('workshop.s228')}
           onClick={() => setAdding(true)}><Plus size={12} />添加标签</button>}
     </div>
   </div>;

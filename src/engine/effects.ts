@@ -233,7 +233,7 @@ function effectRunner(
                   if (op === 'endReserveInstance' || before - after > 0) {
                     const unitLabel = mode === 'layers' ? t('engine.reserve.unit_layers') : t('engine.reserve.unit_duration');
                     log(s, op === 'endReserveInstance'
-                      ? `${unitName(s, reserve.owner)} 的储备效果「${definition.name}」实例结束了`
+                      ? t('roomx.5263', { p0: unitName(s, reserve.owner), p1: definition.name })
                       : t('engine.log.reserve_consumed', { owner: unitName(s, reserve.owner), name: definition.name, count: before - after, unit: unitLabel }), 'info',
                     { player: reserve.owner, presentation: { type: 'reserve', actor: reserve.owner, reserveId: definition.id, name: definition.name, action: op === 'endReserveInstance' ? 'end' : 'consume', ...(op === 'endReserveInstance' ? { amount: before } : { amount: before - after, detail: unitLabel }), ...(origin && { source: origin }) } });
                   }
@@ -594,7 +594,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       if (activation.hook === 'onPlay') {
         if (source.kind === 'card' && activation.place !== 'trap') {
           const actor = unitName(s, activation.context.self);
-          const text = source.cardType === 'trap' ? `${actor} 放置的陷阱已触发` : `${actor} 使用了`;
+          const text = source.cardType === 'trap' ? t('roomx.5264', { p0: actor }) : t('roomx.5265', { p0: actor });
           // 陷阱触发的演出主角是踩中陷阱的玩家（触发时 target 即踩中者），日志仍记放置者的陷阱被触发。
           const cueActor = source.cardType === 'trap' ? activation.context.target : activation.context.self;
           log(s, text, 'card', { player: activation.context.self, card: { id: source.id, name: source.name }, presentation: { type: 'card', actor: cueActor, cardId: source.id } });

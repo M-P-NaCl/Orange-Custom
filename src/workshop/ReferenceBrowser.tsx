@@ -42,7 +42,7 @@ export function ReferenceBrowser({ catalog, draft, notify }: { catalog: Catalog;
     {matches.length ? <ul className="reference-results" aria-label={t('workshop.s236')}>
       {matches.map(({ item, kind, owner }) => <li key={`${kind}:${owner}:${item.id}`} className="reference-row">
         <div><strong>{item.name}</strong><small>{kind}{owner && ` · ${owner}`}</small></div>
-        <input aria-label={`${item.name}的 ID`} readOnly value={item.id} onFocus={event => event.target.select()} />
+        <input aria-label={t('workshopx.9283', { p0: item.name })} readOnly value={item.id} onFocus={event => event.target.select()} />
         <button type="button" className="button secondary" onClick={event => {
           void copy(item.id, t('workshop.s237'), event.currentTarget.parentElement?.querySelector('input') ?? null);
         }}>复制 ID</button>

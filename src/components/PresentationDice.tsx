@@ -23,7 +23,7 @@ export function PresentationDice({ waiting, rolling, raw, total, dice = 1, onRol
   return <div className="fixed-dice">
     <button type="button" className={`cue-roll-button ${rolling ? 'is-rolling' : ''}`} disabled={!waiting} onClick={onRoll} aria-label={waiting ? t('room.ui.s214') : rolling ? t('room.ui.s215') : t('room.ui.s216')}>
       <span className="cue-die" data-face={waiting ? '?' : value} aria-hidden="true">{waiting ? <b>?</b> : dice === 1 ? <Face size={64} strokeWidth={1.5} /> : <b>{rolling ? value * dice : raw}</b>}</span>
-      <strong>{waiting ? t('room.ui.s214') : rolling ? t('room.ui.s215') : dice > 1 ? `${dice} 骰合计` : t('room.ui.s216')}</strong>
+      <strong>{waiting ? t('room.ui.s214') : rolling ? t('room.ui.s215') : dice > 1 ? t('roomx.5266', { p0: dice }) : t('room.ui.s216')}</strong>
     </button>
     {/* FB-014：修正后的最终值是主角（大号），原始骰点降为小字注记。 */}
     <div className="dice-result-slot">{!waiting && !rolling && <strong className="cue-result"><span className="cue-result-final">最终值 {displayValue(total)}</span><span className="cue-result-raw">{dice === 1 ? `骰点 ${raw}` : `骰子合计 ${raw}`}</span></strong>}</div>

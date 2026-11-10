@@ -93,12 +93,12 @@ export function validateEffectRoots(definition: Definition) {
   const roots = effectRoots(definition);
   const index = definition.scripts.findIndex(script => !acceptsEffectHook(definition, script.event));
   if (index >= 0) {
-    throw new EffectLocationError(`「${definition.name}」包含此作品类型不允许的效果入口，请在节点页移除。`, {
+    throw new EffectLocationError(t('roomx.5269', { p0: definition.name }), {
       definitionId: definition.id, blockId: definition.scripts[index].id, path: ['scripts', index],
     });
   }
   if (!roots.passive && (definition.passiveEffect || definition.passive || definition.passiveTarget)) {
-    throw new EffectLocationError(`「${definition.name}」不支持常驻效果，请在节点页移除常驻节点。`, {
+    throw new EffectLocationError(t('roomx.5270', { p0: definition.name }), {
       definitionId: definition.id, blockId: definition.passiveEffect?.id, path: [definition.passiveEffect ? 'passiveEffect' : 'passive'],
     });
   }

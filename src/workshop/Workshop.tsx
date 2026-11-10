@@ -143,7 +143,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     selectPage(reserve.id);
   }
   function removeInlineReserve() {
-    if (!inline || !confirm(`移除「${inline.name}」及其节点？`)) return;
+    if (!inline || !confirm(t('workshopx.9244', { p0: inline.name }))) return;
     update({ inlineReserves: inlineReserves.filter(reserve => reserve.id !== inline.id) });
     selectPage('');
   }
@@ -232,8 +232,8 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     const name = only.definition.name;
     await applyImport({ format: 'orange-forge', version: CONTENT_VERSION, name, definitions: [only.definition] },
       message || (only.readonly
-        ? `已只读导入「${name}」的 1 项内容：不能编辑、复制或导出，但可以删除，也会被同 ID 的新版本覆盖`
-        : `已导入「${name}」的 1 项内容`));
+        ? t('workshopx.9245', { p0: name })
+        : t('workshopx.9246', { p0: name })));
   }
   // FB-042：「导入内容包」现在可一次选多份。带原作者密码的包照旧先走解锁面板，
   // 解出来（或只读导入）的作品同样进这份候选清单；解不开的包逐个报错，其余照常继续。
@@ -254,7 +254,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     if (candidates.length === 1 && candidates[0].whole) {
       // 一份文件、一件作品：走原来的整包导入（包名照旧，只有多项时才改用作品名）。
       const pack = { format: 'orange-forge' as const, version: CONTENT_VERSION, name: candidates[0].definition.name, definitions: [candidates[0].definition] };
-      await applyImport(pack, `已导入「${pack.name}」的 1 项内容`);
+      await applyImport(pack, t('workshopx.9246', { p0: pack.name }));
       return;
     }
     if (candidates.length) await applyImportCandidates(mergeImportCandidates(candidates));
@@ -266,8 +266,8 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     const lock = pack.lock;
     if (!lock) return;
     const message = readonly
-      ? `已只读导入「${pack.name}」的 ${pack.definitions.length} 项内容：不能编辑、复制或导出，但可以删除，也会被同 ID 的新版本覆盖`
-      : `已导入「${pack.name}」的 ${pack.definitions.length} 项内容（密码正确，可编辑）`;
+      ? t('workshopx.9247', { p0: pack.name, p1: pack.definitions.length })
+      : t('workshopx.9248', { p0: pack.name, p1: pack.definitions.length });
     if (!readonly) {
       if (!lockPassword.trim()) { setLockError(t('workshop.value_22')); return; }
       if (!await verifyPackLock(lock, lockPassword)) { setLockError(t('workshop.value_23')); return; }
@@ -283,12 +283,12 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   async function confirmImportSelection(definitions: Definition[], summary: ImportSummary) {
     const candidates = importCandidates ?? [];
     setImportCandidates(undefined);
-    const pack = { format: 'orange-forge' as const, version: CONTENT_VERSION, name: `导入所选（${summary.total} 项）`, definitions };
+    const pack = { format: 'orange-forge' as const, version: CONTENT_VERSION, name: t('workshopx.9249', { p0: summary.total }), definitions };
     const skipped = candidates.length - summary.total;
-    const parts = [`已导入 ${summary.total} 项作品`];
-    if (summary.overwritten) parts.push(`覆盖 ${summary.overwritten} 项同 ID 作品`);
-    if (summary.readonly) parts.push(`${summary.readonly} 项为只读（能用能删，不能编辑复制导出）`);
-    if (skipped > 0) parts.push(`另有 ${skipped} 项未勾选、没有导入`);
+    const parts = [t('workshopx.9250', { p0: summary.total })];
+    if (summary.overwritten) parts.push(t('workshopx.9251', { p0: summary.overwritten }));
+    if (summary.readonly) parts.push(t('workshopx.9252', { p0: summary.readonly }));
+    if (skipped > 0) parts.push(t('workshopx.9253', { p0: skipped }));
     await applyImport(pack, `${parts.join('，')}。`);
   }
   async function imageFile(file?: File) {
@@ -306,7 +306,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       bitmap.close();
       let image = canvas.toDataURL('image/webp', .6); if (image.length > 90_000) image = canvas.toDataURL('image/webp', .3);
       if (image.length > 100_000) throw new Error(t('workshop.value_25')); update({ image });
-      notify(`已压缩为 ${canvas.width} × ${canvas.height} WebP，约 ${(image.length * .75 / 1024).toFixed(1)} KiB（原图 ${(file.size/1024).toFixed(0)} KiB）`);
+      notify(t('workshopx.9254', { p0: canvas.width, p1: canvas.height, p2: (image.length * .75 / 1024).toFixed(1), p3: (file.size/1024).toFixed(0) }));
     } catch (error) { notify(error instanceof Error ? error.message : t('workshop.value_26')); }
   }
   function openSandbox() {
@@ -425,7 +425,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     if (!blockId) notify(t('workshop.value_35'));
     else if (switched && other) notify(`出错来自「${other.name}」，已切到该作品并定位出错节点 ${blockId}`);
     else if (inlineOwner || sourceId === draft?.id) notify(`已返回编辑并定位出错节点 ${blockId}`);
-    else notify(`出错节点 ${blockId} 属于「${other?.name ?? sourceId}」，当前作品有未保存的修改，未自动切换。`);
+    else notify(t('workshopx.9255', { p0: blockId, p1: other?.name ?? sourceId }));
   }} />;
   if (draft) return <div className={`workshop-editor ${draft.locked ? 'is-locked' : ''} `}><div className="editor-header"><div><button className="icon-button" onClick={() => { if (dirty && !confirm(t('workshop.s133'))) return; setDraft(undefined); }} aria-label={t('workshop.arialabel')}><ArrowLeft size={20} /></button><div><h1>{draft.name}<span className="editor-state">{draft.locked ? t('workshop.s134') : dirty ? (draftStatus || t('workshop.s135')) : t('workshop.s136')}</span></h1></div></div><div className="inline-actions"><button className="button secondary" disabled={!!draft.locked} title={draft.locked ? t('workshop.s137') : undefined} onClick={() => { edit(copyDefinitions([draft])[0]); setDirty(true); }}><Copy size={16} />复制</button><button className="button secondary" onClick={() => test()} disabled={!!compileError}><FlaskConical size={16} />调试节点</button><button className="button secondary" onClick={openSandbox} disabled={!!compileError}>对局沙盒</button><button className="button primary" disabled={saving || !!draft.locked} title={draft.locked ? t('workshop.s138') : undefined} onClick={save}><Save size={16} />{saving ? t('workshop.s139') : t('workshop.s140')}</button></div></div>
     {draft.locked && <p className="lock-notice" role="status">{t('workshop.text_0')}<button className="text-button" onClick={() => { setDraft(undefined); }}>返回作品库</button></p>}<div className="editor-tabs"><button className={tab === 'properties' ? 'active' : ''} onClick={() => setTab('properties')}>{draft.kind === 'map' ? t('workshop.s141') : t('workshop.s142')}</button><button className={tab === 'effects' ? 'active' : ''} onClick={() => setTab('effects')}>效果节点 <span>{draft.scripts?.length ?? 0}</span></button><span className="subtle">{draft.id} · r{draft.revision}</span><button type="button" className="block-guide-button" onClick={() => setGuideOpen(true)} aria-label={t('workshop.arialabel.2')} title={t('workshop.arialabel.2')}><CircleHelp size={18} /></button></div>{guideOpen && <GraphGuide close={() => setGuideOpen(false)} />}
@@ -478,8 +478,8 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
         // FB-011：把选中的作品打包成单个 .ojpack 文件，导入端可直接读取（按编号合并进内容库）。
         // FB-040：只读作品不能被单独导出，先排除掉再打包。
         const { kept, skipped } = withoutReadOnly(selectedWorks);
-        if (!kept.length) { notify(skipped ? `选中的 ${skipped} 项都是只读作品，不能导出` : t('workshop.s154')); return; }
-        offerExport({ format: 'orange-forge', version: CONTENT_VERSION, name: `作品导出（${kept.length} 项）`, definitions: kept }, `作品导出（${kept.length} 项）.ojpack`, skipped, `已导出所选 ${kept.length} 项作品${skipped ? `（跳过 ${skipped} 项只读作品）` : ''}，可在任意端用「导入内容包」读取`);
+        if (!kept.length) { notify(skipped ? t('workshopx.9256', { p0: skipped }) : t('workshop.s154')); return; }
+        offerExport({ format: 'orange-forge', version: CONTENT_VERSION, name: t('workshopx.9257', { p0: kept.length }), definitions: kept }, t('workshopx.9258', { p0: kept.length }), skipped, `已导出所选 ${kept.length} 项作品${skipped ? `（跳过 ${skipped} 项只读作品）` : ''}，可在任意端用「导入内容包」读取`);
       }}><Download size={16} />导出所选</button>
       <button className="button secondary" disabled={managingBusy || !selectedWorks.length} onClick={() => void manageWorks('copy')}><Copy size={16} />复制所选</button>
       <button className="button secondary danger" disabled={managingBusy || !selectedWorks.length} onClick={() => void manageWorks('delete')}><Trash2 size={16} />删除所选</button>
@@ -487,7 +487,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     <div className="workshop-grid">{filtered.map(item => <button className="work-card" key={item.id} title={managing ? undefined : t('workshop.value_41')} disabled={managingBusy}
       aria-pressed={managing ? selection.has(item.id) : undefined}
       {...(managing ? {} : pressWork(() => setInspection(inspectDefinition(item))))}
-      onClick={() => managing ? toggleSelection([item.id], !selection.has(item.id)) : edit(item)}><div className="work-card-info"><span className="small-label">{item.kind === 'card' ? `${cardTypeLabel(item)}卡片` : item.kind === 'map' ? t('workshop.s155') : item.kind === 'reserve' ? t('workshop.value_3.4') : ({ player: t('workshop.text_7'), wild: t('workshop.text_8'), boss: 'Boss' })[item.role]}<span>r{item.revision}</span></span><h3>{item.name}{item.locked && <span className="work-lock-badge" title={t('workshop.title.2')}>只读</span>}</h3>{item.kind !== 'map' && !!item.tags?.length && <span className="tag-chips">{item.tags.map(tag => <em key={tag}>#{tag}</em>)}</span>}<div className="work-card-footer"><span>{item.author}</span><span>{managing ? (selection.has(item.id) ? <><CheckSquare size={16} />已选择</> : <><Square size={16} />选择</>) : <>打开编辑 <ArrowRight size={14} /></>}</span></div></div></button>)}{!filtered.length && <div className="empty-state"><p>没有匹配的作品。</p></div>}</div>{pendingImport && <div className="import-lock-scrim"><div className="import-lock-panel" role="dialog" aria-modal="true" aria-label={t('workshop.arialabel.8')}>
+      onClick={() => managing ? toggleSelection([item.id], !selection.has(item.id)) : edit(item)}><div className="work-card-info"><span className="small-label">{item.kind === 'card' ? t('workshopx.9259', { p0: cardTypeLabel(item) }) : item.kind === 'map' ? t('workshop.s155') : item.kind === 'reserve' ? t('workshop.value_3.4') : ({ player: t('workshop.text_7'), wild: t('workshop.text_8'), boss: 'Boss' })[item.role]}<span>r{item.revision}</span></span><h3>{item.name}{item.locked && <span className="work-lock-badge" title={t('workshop.title.2')}>只读</span>}</h3>{item.kind !== 'map' && !!item.tags?.length && <span className="tag-chips">{item.tags.map(tag => <em key={tag}>#{tag}</em>)}</span>}<div className="work-card-footer"><span>{item.author}</span><span>{managing ? (selection.has(item.id) ? <><CheckSquare size={16} />已选择</> : <><Square size={16} />选择</>) : <>打开编辑 <ArrowRight size={14} /></>}</span></div></div></button>)}{!filtered.length && <div className="empty-state"><p>没有匹配的作品。</p></div>}</div>{pendingImport && <div className="import-lock-scrim"><div className="import-lock-panel" role="dialog" aria-modal="true" aria-label={t('workshop.arialabel.8')}>
     <h2>{t('workshop.text_26')}</h2>
     <p>「{pendingImport.file}」里的 {pendingImport.pack.name} 共 {pendingImport.pack.definitions.length} 项作品。密码正确就能照常编辑；不知道密码可以只读导入，导入后能使用、能删除，但不能编辑、复制或导出。解出来的作品接着会让你挑要导入哪几项。</p>
     <label>{t('workshop.text_27')}<input type="password" aria-label={t('workshop.arialabel.8')} value={lockPassword} placeholder={t('workshop.placeholder.2')} onChange={event => { setLockPassword(event.target.value); setLockError(''); }} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) void confirmImportLock(false); }} /></label>
@@ -495,7 +495,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     <div className="inline-actions"><button className="button primary" onClick={() => void confirmImportLock(false)}>解锁并导入</button><button className="button secondary" onClick={() => void confirmImportLock(true)}>只读导入</button><button className="button secondary" onClick={() => { setPendingImport(undefined); setLockPassword(''); setLockError(''); }}>取消</button></div>
   </div></div>}{pendingExport && <div className="import-lock-scrim"><div className="import-lock-panel export-choice-panel" role="dialog" aria-modal="true" aria-label={t('workshop.arialabel.9')}>
     <h2>导出「{pendingExport.pack.name}」</h2>
-    <p>{pendingExport.pack.definitions.length} 项作品会被写进一个 .ojpack 文件。{pendingExport.skipped > 0 && `已跳过 ${pendingExport.skipped} 项只读作品（只读作品不能被单独导出）。`}</p>
+    <p>{pendingExport.pack.definitions.length} 项作品会被写进一个 .ojpack 文件。{pendingExport.skipped > 0 && t('workshopx.9260', { p0: pendingExport.skipped })}</p>
     <div className="inline-actions">
       <button className="button primary" onClick={() => void finishExport(false)}>直接导出</button>
       <button className="button secondary" disabled={!pendingExport.hasPassphrase} title={pendingExport.hasPassphrase ? undefined : t('workshop.s156')} onClick={() => void finishExport(true)}>加密导出</button>
@@ -536,5 +536,5 @@ function MapEditor({ map, onChange }: { map: MapDefinition; onChange: (patch: Pa
   }
   function add() { const id = `tile-${crypto.randomUUID().slice(0,6)}`; onChange({ panels: [...map.panels, { id, x: 380, y: 300, type: 'neutral', exits: [selected ?? map.panels[0].id] }] }); setSelected(id); }
   function remove() { if (!panel || map.panels.length <= 4) return; onChange({ panels: map.panels.filter(p => p.id !== selected).map(p => ({ ...p, exits: p.exits.filter(id => id !== selected) })), spawns: Object.fromEntries(Object.entries(map.spawns).filter(([,v]) => !v.includes(selected!))) }); setSelected(map.panels.find(p => p.id !== selected)?.id); }
-  return <section className="panel map-editor"><div className="map-tools"><button className={`button ${tool === 'select' ? 'active-tool' : 'secondary'}`} onClick={() => setTool('select')}><MousePointer2 size={15} />选择 / 拖动</button><button className={`button ${tool === 'connect' ? 'active-tool' : 'secondary'}`} onClick={() => setTool('connect')}><Link2 size={15} />连接路线</button><button className="button secondary" onClick={add} disabled={map.panels.length >= 256}><Plus size={15} />添加格子</button><span className="subtle">{map.panels.length} 格</span></div><div className="map-editor-canvas"><Board map={map} onInspect={(panel, type) => setInspection(inspectPanel(map, panel, type))} selected={selected} onSelect={select} onMove={tool === 'select' ? (id,x,y) => onChange({ panels: map.panels.map(p => p.id === id ? { ...p, x, y } : p) }) : undefined} showIds /></div><div className="map-panel-inspector">{panel && <><div className="form-columns"><label>当前格子<input readOnly value={panel.id} /></label><label>格子类型<select value={panel.type} onChange={e => onChange({ panels: map.panels.map(p => p.id === selected ? { ...p, type: e.target.value as PanelType } : p) })}>{panelTypes.map(t => <option key={t} value={t}>{PANEL_LABELS[t]}</option>)}</select></label></div><div className="form-columns"><label>传送节点分组<select value={panel.warpGroup ?? 0} disabled={panel.type !== 'warpNode'} onChange={e => onChange({ panels: map.panels.map(p => p.id === selected ? { ...p, warpGroup: Number(e.target.value) } : p) })}>{[0,1,2,3].map(n => <option key={n} value={n}>第 {n+1} 组</option>)}</select></label><label className="checkbox-label"><input type="checkbox" checked={panel.multiplier === 2} onChange={e => onChange({ panels: map.panels.map(p => p.id === selected ? { ...p, multiplier: e.target.checked ? 2 : 1 } : p) })} />双倍效果格（×2）</label></div><div className="exits-list"><strong>出口</strong>{panel.exits.map(id => <span key={id}>{id}<button onClick={() => onChange({ panels: map.panels.map(p => p.id === selected ? { ...p, exits: p.exits.filter(v => v !== id) } : p) })} aria-label={`移除到${id}的路线`}><X size={12} /></button></span>)}<button className="text-button danger" onClick={remove}><Trash2 size={14} />删除格子</button></div></>}<div className="spawn-config"><label>出生点配置<select value={profile} onChange={e => setProfile(e.target.value)}>{[4,5,6,7,8].map(n => <option key={n} value={n}>{n} 人</option>)}</select></label><label>格子 ID（英文逗号分隔，按座位顺序）<input value={map.spawns[profile]?.join(',') ?? ''} onChange={e => { const ids = e.target.value.split(',').map(v => v.trim()); onChange({ spawns: e.target.value.trim() ? { ...map.spawns, [profile]: ids } : Object.fromEntries(Object.entries(map.spawns).filter(([k]) => k !== profile)) }); }} placeholder="p0,p12,p24,p36" /></label></div><p className="subtle">连接路线：先选择起点，再点“连接路线”，最后点终点。保存时检查所有出口和出生点的连通性。</p></div>{inspection && <ContentDetails item={inspection} close={() => setInspection(undefined)} />}</section>;
+  return <section className="panel map-editor"><div className="map-tools"><button className={`button ${tool === 'select' ? 'active-tool' : 'secondary'}`} onClick={() => setTool('select')}><MousePointer2 size={15} />选择 / 拖动</button><button className={`button ${tool === 'connect' ? 'active-tool' : 'secondary'}`} onClick={() => setTool('connect')}><Link2 size={15} />连接路线</button><button className="button secondary" onClick={add} disabled={map.panels.length >= 256}><Plus size={15} />添加格子</button><span className="subtle">{map.panels.length} 格</span></div><div className="map-editor-canvas"><Board map={map} onInspect={(panel, type) => setInspection(inspectPanel(map, panel, type))} selected={selected} onSelect={select} onMove={tool === 'select' ? (id,x,y) => onChange({ panels: map.panels.map(p => p.id === id ? { ...p, x, y } : p) }) : undefined} showIds /></div><div className="map-panel-inspector">{panel && <><div className="form-columns"><label>当前格子<input readOnly value={panel.id} /></label><label>格子类型<select value={panel.type} onChange={e => onChange({ panels: map.panels.map(p => p.id === selected ? { ...p, type: e.target.value as PanelType } : p) })}>{panelTypes.map(t => <option key={t} value={t}>{PANEL_LABELS[t]}</option>)}</select></label></div><div className="form-columns"><label>传送节点分组<select value={panel.warpGroup ?? 0} disabled={panel.type !== 'warpNode'} onChange={e => onChange({ panels: map.panels.map(p => p.id === selected ? { ...p, warpGroup: Number(e.target.value) } : p) })}>{[0,1,2,3].map(n => <option key={n} value={n}>第 {n+1} 组</option>)}</select></label><label className="checkbox-label"><input type="checkbox" checked={panel.multiplier === 2} onChange={e => onChange({ panels: map.panels.map(p => p.id === selected ? { ...p, multiplier: e.target.checked ? 2 : 1 } : p) })} />双倍效果格（×2）</label></div><div className="exits-list"><strong>出口</strong>{panel.exits.map(id => <span key={id}>{id}<button onClick={() => onChange({ panels: map.panels.map(p => p.id === selected ? { ...p, exits: p.exits.filter(v => v !== id) } : p) })} aria-label={t('workshopx.9261', { p0: id })}><X size={12} /></button></span>)}<button className="text-button danger" onClick={remove}><Trash2 size={14} />删除格子</button></div></>}<div className="spawn-config"><label>出生点配置<select value={profile} onChange={e => setProfile(e.target.value)}>{[4,5,6,7,8].map(n => <option key={n} value={n}>{n} 人</option>)}</select></label><label>格子 ID（英文逗号分隔，按座位顺序）<input value={map.spawns[profile]?.join(',') ?? ''} onChange={e => { const ids = e.target.value.split(',').map(v => v.trim()); onChange({ spawns: e.target.value.trim() ? { ...map.spawns, [profile]: ids } : Object.fromEntries(Object.entries(map.spawns).filter(([k]) => k !== profile)) }); }} placeholder="p0,p12,p24,p36" /></label></div><p className="subtle">连接路线：先选择起点，再点“连接路线”，最后点终点。保存时检查所有出口和出生点的连通性。</p></div>{inspection && <ContentDetails item={inspection} close={() => setInspection(undefined)} />}</section>;
 }

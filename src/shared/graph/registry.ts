@@ -108,7 +108,7 @@ const actions: [string, string, GraphPort[], Record<string, unknown>?][] = [
   // FB-032：纯演出节点，文字弹一次窗，不进任何规则结算。
   ['notice', tx('node.actions_notice'), [port('text', tx('node.actions_text'), t.text, '')]],
 ];
-for (const [op, label, inputs, config] of actions) define(`action:${op}`, label, tx('engine.s80'), 'action', inputs, [], config, op === 'passiveModifier', `${label}。按游戏规则结算，事件顺序与同名规则操作一致。`);
+for (const [op, label, inputs, config] of actions) define(`action:${op}`, label, tx('engine.s80'), 'action', inputs, [], config, op === 'passiveModifier', tx('roomx.5255', { p0: label }));
 // FB-021（复验改进）：点数限定独立成节点——不吃「修正数值」输入，节点里只见场合与点数勾选框。
 define('action:restrictDiceFaces', tx('node.actions_action_restrict_dice_faces'), tx('node.help.folders_roll_die'), 'action', [port('target', tx('node.target_target'), unit)], [], { faces: [], purposes: [] }, true, tx('node.actions_'));
 nodes.push(...convenienceNodes);

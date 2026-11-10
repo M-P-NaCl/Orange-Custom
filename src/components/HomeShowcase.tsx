@@ -30,7 +30,7 @@ export function HomeShowcase({ works, onEdit, onInspect }: {
     <div className="section-heading"><h2>随机作品</h2><button className="button secondary" onClick={() => setDraw(value => value + 1)}><Dices size={15} />换一件</button></div>
     <div className="home-showcase-body">
       {map
-        ? <div className="home-showcase-map" aria-label={`${map.name}地图预览`}><Board map={map} small /></div>
+        ? <div className="home-showcase-map" aria-label={t('roomx.5268', { p0: map.name })}><Board map={map} small /></div>
         : <div className="home-showcase-art"><CardArt item={work} large /></div>}
       <div className="home-showcase-copy">
         <span className="small-label">{contentWorkLabel(work)} · 第 {work.revision} 版</span>

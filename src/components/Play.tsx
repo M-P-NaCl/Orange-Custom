@@ -62,7 +62,7 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
       }
       const response = await fetch('/api/host', { method: 'POST', headers: { 'X-Forge-Key': current.hostKey } });
       if (!response.ok) throw new Error((await response.json()).error);
-      const action = resumeToken ? undefined : { type: 'create' as const, name: `${name}的房间` };
+      const action = resumeToken ? undefined : { type: 'create' as const, name: t('roomx.5241', { p0: name }) };
       network.connect(`ws://127.0.0.1:${current.localPort}`, name, action, current, resumeToken);
     } catch (error) { notify(error instanceof Error ? error.message : t('room.ui.value_4.4')); } finally { setBusy(false); }
   }
@@ -85,7 +85,7 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
   // 清空「已保存房间」：先让服务端按席位凭证删除对应房间，再抹掉本机记录，避免旧房间只增不减。
   async function clearSavedRooms() {
     if (!config) { notify(t('room.ui.value_1.4')); return; }
-    if (!confirm(`清空已保存的 ${hostRooms.length} 个房间？本机不再记住这些房间码，其中尚未结束的对局也会一并删除。`)) return;
+    if (!confirm(t('roomx.5242', { p0: hostRooms.length }))) return;
     setBusy(true);
     try {
       const tokens = hostRoomTokens(localUrl);
@@ -188,11 +188,11 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
     const now = new Set(droppedKey ? droppedKey.split(',') : []);
     for (const id of now) if (!before.has(id)) {
       const p = game.players.find(player => player.id === id);
-      if (p) notifyRef.current?.(`${p.name} 已断线，CPU 正替其操作，等待重连`);
+      if (p) notifyRef.current?.(t('roomx.5243', { p0: p.name }));
     }
     for (const id of before) if (!now.has(id)) {
       const p = game.players.find(player => player.id === id);
-      if (p) notifyRef.current?.(`${p.name} 已重新连接`);
+      if (p) notifyRef.current?.(t('roomx.5244', { p0: p.name }));
     }
     lastDropped.current = droppedKey;
   }, [droppedKey, online, game.ended]);
@@ -248,7 +248,7 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
   const actionLabel = game.ended ? t('room.ui.value_11.3') : spectator ? t('room.ui.value_12.2') : !online ? t('room.ui.value_13.3')
     : battleDecided && battleChoice && !playback.ready ? t('room.ui.value_14.3')
     : !playback.ready || (battleChoice && !showBattleActions) ? t('room.ui.value_15.3')
-    : myChoice && timerLeft !== undefined ? `${choice.label} · 思考剩 ${timerLeft} 秒`
+    : myChoice && timerLeft !== undefined ? t('roomx.5245', { p0: choice.label, p1: timerLeft })
     : myChoice ? choice.label : `${game.players.find(p => p.id === choice?.actor)?.name ?? 'CPU'} 正在选择…`;
   const turnHint = game.ended ? t('room.ui.value_11.3') : spectator ? t('room.ui.value_17.2') : !online ? t('room.ui.value_18.2') : battleDecided ? t('room.ui.value_14.3') : !playback.ready ? t('room.ui.value_15.3')
     : myChoice ? t('room.ui.value_21.2') : t('room.ui.value_22.2');

@@ -25,7 +25,7 @@ export function validateDeck(catalog: Catalog, deck: string[], complete = true, 
   if (deck.length > 10 || (complete && deck.length !== 10)) throw new Error(t('engine.error_deck_size'));
   const counts = new Map<string, number>();
   for (const id of deck) {
-    if (unavailable.includes(id)) throw new Error(`「${catalog.cards[id].name}」的脚本无效，无法投入使用`);
+    if (unavailable.includes(id)) throw new Error(t('roomx.5267', { p0: catalog.cards[id].name }));
     if (!Object.hasOwn(catalog.cards, id) || catalog.cards[id].hyper) throw new Error(t('engine.error_deck_invalid_card'));
     const c = catalog.cards[id];
     const count = (counts.get(id) ?? 0) + 1;

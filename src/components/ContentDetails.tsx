@@ -33,9 +33,9 @@ const panelRules: Record<PanelType, string> = {
 
 export function inspectPanel(map: MapDefinition, panel: Panel, type: PanelType, doubled = panel.multiplier === 2): Inspection {
   const count = doubled ? 2 : 1;
-  const quantity = type === 'draw' ? `抽 ${count} 张牌。`
-    : type === 'heal' || type === 'damage' ? `数值为 ${count} HP。`
-    : type === 'bonus' || type === 'drop' ? `骰子数量为 ${count}。` : '';
+  const quantity = type === 'draw' ? t('roomx.5256', { p0: count })
+    : type === 'heal' || type === 'damage' ? t('roomx.5257', { p0: count })
+    : type === 'bonus' || type === 'drop' ? t('roomx.5258', { p0: count }) : '';
   const group = type === 'warpNode' ? ` · 组别 ${(panel.warpGroup ?? 0) + 1}` : '';
   return {
     title: `${panel.label || panel.id} · ${PANEL_LABELS[type]}`, description: map.description,

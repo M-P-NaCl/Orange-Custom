@@ -100,7 +100,7 @@ export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, li
         自己的提案只给「加入本局房间」——那批本来就在这台电脑的库里，再抄进工坊会白白变成只读。 */}
     <div className="inline-actions">
       <button type="button" className="button secondary" disabled={running || !library.definitions.length} onClick={() => { setAdopt({}); setPicking(true); }}><Upload size={15} />{isHost ? t('room.ui.value_6.2') : t('room.ui.value_7.2')}</button>
-      <span className="subtle">{running ? t('room.ui.s189') : `本机作品库 ${library.definitions.length} 项可提交`}</span>
+      <span className="subtle">{running ? t('room.ui.s189') : t('roomx.5246', { p0: library.definitions.length })}</span>
     </div>
     <ul className="room-proposal-list" aria-label={t('room.ui_proposals_aria_label')}>
       {proposals.map(proposal => <li key={proposal.id} className="room-proposal">
@@ -115,7 +115,7 @@ export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, li
         </div>
         {open[proposal.id] && <ul className="room-proposal-items">{proposal.items.map(item => <li key={item.definition.id}>
           <span>{item.definition.name}</span>
-          <small>{contentWorkLabel(item.definition)}{item.definition.kind === 'card' ? ` · ${CARD_LABELS[item.definition.cardType]} · 等级 ${item.definition.level} · ${item.definition.cost} 星` : ''} · r{item.definition.revision}</small>
+          <small>{contentWorkLabel(item.definition)}{item.definition.kind === 'card' ? t('roomx.5247', { p0: CARD_LABELS[item.definition.cardType], p1: item.definition.level, p2: item.definition.cost }) : ''} · r{item.definition.revision}</small>
           {conflictGroups.get(item.definition.id)?.conflict && <em className="room-proposal-conflict" title={t('room.ui_conflict_hint')}>有版本冲突</em>}
         </li>)}</ul>}
       </li>)}
@@ -124,7 +124,7 @@ export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, li
     {picking && <ImportPicker
       candidates={library.definitions.map(definition => ({ definition, pack: t('room.ui.value_12'), readonly: !!definition.locked, revision: undefined }) satisfies ImportCandidate)}
       title={t('room.ui_pick_title')} closeLabel={t('room.ui_pick_close')} confirmLabel={t('room.ui_pick_confirm')}
-      intro={`本机作品库共 ${library.definitions.length} 项。挑出要给房间的那几件；它们引用的作品若房间里还没有，会跟着一起提交，否则房主接纳后会变成损坏卡。`}
+      intro={t('roomx.5248', { p0: library.definitions.length })}
       note={t('room.ui_pick_note')}
       close={() => setPicking(false)}
       confirm={works => submitWorks(works)} />}
@@ -135,13 +135,13 @@ export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, li
         candidates={proposal.items.map(item => {
           const current = libraryById.get(item.definition.id);
           const same = current && roomHashes.get(current.id) === item.hash;
-          return { definition: item.definition, pack: `${proposal.authorName}的提案`, readonly: false, revision: current && !same ? current.revision : undefined } satisfies ImportCandidate;
+          return { definition: item.definition, pack: t('roomx.5249', { p0: proposal.authorName }), readonly: false, revision: current && !same ? current.revision : undefined } satisfies ImportCandidate;
         })}
         title={target === 'room' ? t('room.ui.value_13.2') : t('room.ui.value_14.2')}
         closeLabel={t('room.ui_adopt_close')} confirmLabel={target === 'room' ? t('room.ui.s191') : t('room.ui_adopt_room_confirm')}
         intro={target === 'workshop'
-          ? `这份提案共 ${proposal.items.length} 项。勾上要收进工坊的那几件：**加入工坊的作品一律只读**（不能编辑 / 复制 / 导出）。撞上别人版本的作品会在行里让你选保留哪一版（也可以保留双方）。`
-          : `这份提案共 ${proposal.items.length} 项。勾上要收的那几件；撞上别人版本的作品会在行里让你选保留哪一版（也可以保留双方）。`}
+          ? t('roomx.5250', { p0: proposal.items.length })
+          : t('roomx.5251', { p0: proposal.items.length })}
         note={target === 'workshop'
           ? t('room.ui.value_15.2')
           : t('room.ui.value_16.2')}
@@ -173,14 +173,14 @@ export function RoomWorksSection({ roomCatalog, library, running, send, notify }
     const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/zip' }));
     const anchor = document.createElement('a'); anchor.href = url; anchor.download = t('room.ui.s192'); anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    notify(`已导出 ${usable.length} 项房间作品到本机下载`);
+    notify(t('roomx.5252', { p0: usable.length }));
   }
   return <section className="panel room-share"><div className="section-heading"><h2>{t('room.ui.text_0.4')}</h2></div>
     <p className="subtle">{t('room.ui.text_1.3')}</p>
     <div className="inline-actions">
       <button type="button" className="button secondary" disabled={running} onClick={() => setPicking(true)}><Upload size={15} />选择作品加入工坊…</button>
       <button type="button" className="button secondary" onClick={() => void downloadRoomWorks()}><Download size={15} />下载房间作品</button>
-      <span className="subtle">房间里共 {roomWorks.length} 项{broken.size ? `，其中 ${broken.size} 张卡片引用缺失、已标为损坏` : ''}</span>
+      <span className="subtle">房间里共 {roomWorks.length} 项{broken.size ? t('roomx.5253', { p0: broken.size }) : ''}</span>
     </div>
     {picking && <ImportPicker
       candidates={roomWorks.filter(definition => !broken.has(definition.id)).map(definition => {
@@ -189,7 +189,7 @@ export function RoomWorksSection({ roomCatalog, library, running, send, notify }
         return { definition, pack: t('room.ui.text_0.4'), readonly: !!current?.locked, revision: current && !current.locked ? current.revision : undefined } satisfies ImportCandidate;
       })}
       title={t('room.ui_adopt_title')} closeLabel={t('room.ui_adopt_room_close')} confirmLabel={t('room.ui_adopt_room_confirm')}
-      intro={`房间里可用作品共 ${roomWorks.length - broken.size} 项。挑出的这些会写进这台电脑的作品库，而且一律只读（不能编辑 / 复制 / 导出）。标着「会覆盖现有作品」的默认没勾，勾上会把你原本可编辑的那件也变成只读。`}
+      intro={t('roomx.5254', { p0: roomWorks.length - broken.size })}
       note={t('room.ui_adopt_note')}
       close={() => setPicking(false)}
       confirm={works => { send({ type: 'roomToWorkshop', ids: works.map(definition => definition.id) }); setPicking(false); }} />}

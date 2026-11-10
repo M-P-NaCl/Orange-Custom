@@ -198,7 +198,7 @@ export function portHelp(type: string, direction: Direction, port: GraphPort, co
     if (id === 'in') return type === 'return' ? t('port.port_help_') : t('port.port_help_.2');
     if (id === 'next') return outputs[op]?.next ?? t('port.port_help_.3');
     if (id === 'body') return op === 'forEach' ? t('port.port_help_.4') : op === 'scope' ? t('port.port_help_.5') : t('port.port_help_.6');
-    if (id.startsWith('case')) return op === 'kit:rangeSwitch' ? `「${label}」是首个匹配区间时执行。` : `输入精确匹配「${label}」时执行。`;
+    if (id.startsWith('case')) return op === 'kit:rangeSwitch' ? t('workshopx.9273', { p0: label }) : t('workshopx.9274', { p0: label });
   } else {
     if (op === 'entry') {
       if (graph.kind === 'event' || graph.kind === 'passive') {
@@ -213,7 +213,7 @@ export function portHelp(type: string, direction: Direction, port: GraphPort, co
       return t('enginegraph.11114', { p0: label });
     }
     if (op === 'return') return t('enginegraph.11115', { p0: label });
-    if (op === 'call') return input ? `传给子图的「${label}」参数。` : `子图返回的「${label}」结果。`;
+    if (op === 'call') return input ? t('workshopx.9275', { p0: label }) : t('workshopx.9276', { p0: label });
     if (op === 'record' && input) return t('enginegraph.11116', { p0: label });
     if (op === 'properties' && !input) return t('enginegraph.11117', { p0: label });
     if (op === 'list' && input) return t('enginegraph.11118', { p0: Number(id.slice(4)) + 1 });
@@ -226,5 +226,5 @@ export function portHelp(type: string, direction: Direction, port: GraphPort, co
   const notes = input ? inputs : outputs;
   const nodeNotes = notes[type] ?? (legacy ? notes[op] ?? notes[`action:${op}`] : undefined);
   if (nodeNotes && Object.hasOwn(nodeNotes, id)) return nodeNotes[id];
-  return input ? `为此节点提供「${label}」。` : `供下游使用的「${label}」。`;
+  return input ? t('workshopx.9277', { p0: label }) : t('workshopx.9278', { p0: label });
 }

@@ -104,11 +104,11 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
     onPointerLeave={camera.pointerEnd}
     onPointerCancel={event => { camera.pointerEnd(event); setDrag(undefined); }}
     onClickCapture={event => { if (game && camera.dragged.current && event.detail) event.stopPropagation(); }}
-    aria-label={`${map.name}棋盘`}>
+    aria-label={t('roomx.5259', { p0: map.name })}>
     <defs><marker id={`arrow-${small ? 'small' : 'big'}`} viewBox="0 0 10 10" refX="29" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M 0 1 L 8 5 L 0 9" fill="none" stroke="#b7b8aa" strokeWidth="1.5" /></marker><marker id={`arrow-choice-${small ? 'small' : 'big'}`} viewBox="0 0 10 10" refX="25" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 8 5 L 0 9" fill="none" stroke="#c2734b" strokeWidth="2" /></marker><pattern id="board-dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#dedfd4" /></pattern></defs>
     <rect width={maxX} height={maxY} fill="url(#board-dots)" opacity=".6" />
     {map.panels.flatMap(p => p.exits.map(exit => { const to = map.panels.find(n => n.id === exit); return to ? <line key={`${p.id}-${exit}`} x1={p.x} y1={p.y} x2={to.x} y2={to.y} stroke="#cbcdbf" strokeWidth="2" markerEnd={`url(#arrow-${small ? 'small' : 'big'})`} /> : null; }))}
-    {!onMove && <g className="board-center" transform={`translate(${maxX / 2},${maxY / 2})`}><circle r="90" fill="#f6f4ec" stroke="#d9ddcc" strokeDasharray="3 7" /><text textAnchor="middle" y="-20" className="map-center-eyebrow">{game ? `第 ${game.chapter} 轮` : ''}</text><text textAnchor="middle" y="15" className="map-center-name">{map.name}</text><text textAnchor="middle" y="43" className="map-center-sub">{game ? `牌堆 ${game.deckCount} 张` : ''}</text></g>}
+    {!onMove && <g className="board-center" transform={`translate(${maxX / 2},${maxY / 2})`}><circle r="90" fill="#f6f4ec" stroke="#d9ddcc" strokeDasharray="3 7" /><text textAnchor="middle" y="-20" className="map-center-eyebrow">{game ? t('roomx.5260', { p0: game.chapter }) : ''}</text><text textAnchor="middle" y="15" className="map-center-name">{map.name}</text><text textAnchor="middle" y="43" className="map-center-sub">{game ? t('roomx.5261', { p0: game.deckCount }) : ''}</text></g>}
     {map.panels.map(p => {
       const panel = type(p); const home = game?.players.find(player => player.home === p.id);
       const highlight = selectablePanels.includes(p.id);
@@ -123,7 +123,7 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
         inspect.onPointerDown?.(event);
         if (onMove && event.button === 0) { event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); setDrag(p.id); onSelect?.(p.id); }
       }}>
-        <title>{p.id} · {PANEL_LABELS[panel]}{home ? ` · ${home.name}的家园` : ''}{highlight ? ` · ${choiceTag ?? '可选择'}` : ''}</title>
+        <title>{p.id} · {PANEL_LABELS[panel]}{home ? t('roomx.5262', { p0: home.name }) : ''}{highlight ? ` · ${choiceTag ?? '可选择'}` : ''}</title>
         {/* FB-031：分叉口 / 虫洞的候选格——透明大命中区（格子本体只有 34×34，手机上很难点准）、
             呼吸描边与角标写明这里能点，配合下面的路线箭头让人一眼看出「点这块就是往这边走」。 */}
         {highlight && <circle className="board-choice-hit" r="27" fill="transparent" />}

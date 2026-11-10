@@ -109,10 +109,10 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
           .map(candidate => candidate.name) : [];
         return <li key={definition.id} className={`import-pick-row ${item.revision !== undefined ? 'is-overwrite' : ''} ${forced ? 'is-forced' : ''}`}>
           {/* FB-045：行里只显示中文名与类型，内部 ID 收进悬停提示（同名同 ID 才能对上覆盖关系）。 */}
-          <label title={`内容 ID：${definition.id}（与库里同 ID 的作品导入时会互相覆盖）`}>
+          <label title={t('workshopx.9262', { p0: definition.id })}>
             <input type="checkbox" checked={checked} disabled={forced} aria-label={`导入 ${definition.name}`} onChange={() => toggle(definition.id)} />
             <span className="import-pick-name"><strong>{definition.name}</strong>
-              {item.revision !== undefined && <em className="import-pick-badge is-overwrite" title={`本机已有同 ID 作品（第 ${item.revision} 版）。勾上会被这份新版本覆盖；不勾就保留旧版，引用它的新作品仍能用那份老作品。`}>会覆盖现有作品（当前 r{item.revision}）</em>}
+              {item.revision !== undefined && <em className="import-pick-badge is-overwrite" title={t('workshopx.9263', { p0: item.revision })}>会覆盖现有作品（当前 r{item.revision}）</em>}
               {item.readonly && <em className="import-pick-badge is-readonly" title={t('workshop.s160')}>只读</em>}
             </span>
             <small>{contentWorkLabel(definition)}
@@ -120,7 +120,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
               {` · r${definition.revision} · ${definition.author}`}
               {!!definition.tags?.length && <span className="tag-chips">{definition.tags.map(tag => <em key={tag}>#{tag}</em>)}</span>}
             </small>
-            <small className="import-pick-from">来自 {item.pack}{definition.kind === 'card' && definition.inlineReserves?.length ? ` · 含 ${definition.inlineReserves.length} 项卡内储备，随卡片一起导入` : ''}</small>
+            <small className="import-pick-from">来自 {item.pack}{definition.kind === 'card' && definition.inlineReserves?.length ? t('workshopx.9264', { p0: definition.inlineReserves.length }) : ''}</small>
             {forced && <small className="import-pick-note">被「{by.slice(0, 2).join('、')}{by.length > 2 ? '…' : ''}」引用，随引用作品自动勾选{item.revision !== undefined ? t('workshop.s161') : ''}。要取消它，得同时取消勾选引用它的那几项。</small>}
             {/* FB-047：一件作品一局只有一个生效版本；勾上后又与他人撞版时，这里给出明显的选择提示。 */}
             {checked && conflictById.has(definition.id) && (() => {
@@ -128,14 +128,14 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
               const chosen = chosenVersion(conflict);
               const loser = conflict.options.find(option => option.key !== chosen);
               const keepingRoom = chosen === 'room';
-              return <span className="import-pick-conflict" role="group" aria-label={`${definition.name} 的版本选择`}>
+              return <span className="import-pick-conflict" role="group" aria-label={t('workshopx.9265', { p0: definition.name })}>
                 <small className="import-pick-conflict-title">这件作品有多个版本（{conflict.options.length} 版），只能保留一个生效版本{loser ? t('workshop.s162') : ''}：</small>
                 {conflict.options.map(option => <label className="checkbox-label" key={option.key} title={option.detail}>
                   <input type="radio" name={`adopt-${definition.id}`} checked={chosen === option.key}
                     onChange={() => onAdopt?.({ ...adopt, [definition.id]: option.key })} />
                   用这版：{option.label}{option.key === 'room' ? t('workshop.s163') : ''}
                 </label>)}
-                {!!loser && <label className="checkbox-label import-pick-both" title={`把没选中的「${loser.label}」另存成新 ID 加入房间，它自己的引用会跟着改到副本上。`}>
+                {!!loser && <label className="checkbox-label import-pick-both" title={t('workshopx.9266', { p0: loser.label })}>
                   <input type="checkbox" checked={adopt[`keep:${definition.id}`] === '1'}
                     onChange={event => onAdopt?.({ ...adopt, [`keep:${definition.id}`]: event.target.checked ? '1' : '' })} />
                   保留双方：把{keepingRoom ? t('workshop.s164') : t('workshop.s165')}另存副本加入房间（引用自动重映射）
@@ -161,11 +161,11 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
 
 function summaryText(counts: { selected: number; overwrittenSelected: number; forced: number; readonlySelected: number; conflicts?: number; keepingBoth?: number }) {
   if (!counts.selected) return t('workshop.value_5.4');
-  const parts = [`已勾 ${counts.selected} 项`];
-  if (counts.overwrittenSelected) parts.push(`其中 ${counts.overwrittenSelected} 项会覆盖现有作品`);
-  if (counts.forced) parts.push(`${counts.forced} 项因被引用自动勾选`);
-  if (counts.readonlySelected) parts.push(`${counts.readonlySelected} 项是只读作品（能用能删，不能编辑复制导出）`);
-  if (counts.conflicts) parts.push(`${counts.conflicts} 项撞上了别人的版本，已在行里给出「用哪一版」的选择`);
-  if (counts.keepingBoth) parts.push(`${counts.keepingBoth} 项选择保留双方（落选那版会另存副本）`);
+  const parts = [t('workshopx.9267', { p0: counts.selected })];
+  if (counts.overwrittenSelected) parts.push(t('workshopx.9268', { p0: counts.overwrittenSelected }));
+  if (counts.forced) parts.push(t('workshopx.9269', { p0: counts.forced }));
+  if (counts.readonlySelected) parts.push(t('workshopx.9270', { p0: counts.readonlySelected }));
+  if (counts.conflicts) parts.push(t('workshopx.9271', { p0: counts.conflicts }));
+  if (counts.keepingBoth) parts.push(t('workshopx.9272', { p0: counts.keepingBoth }));
   return `${parts.join('，')}。`;
 }
