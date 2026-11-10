@@ -1,11 +1,12 @@
 import type { Definition } from '../shared/types';
+import { t } from '../shared/text';
 
 export interface SavedHostRoom { id: string; name: string; token: string }
 
 export function savedHostRooms(url: string): SavedHostRoom[] {
   const rooms: SavedHostRoom[] = JSON.parse(localStorage.getItem(`forge-host-rooms:${url}`) ?? '[]');
   const legacy = localStorage.getItem(`forge-token:${url}`);
-  if (legacy && !rooms.some(room => room.token === legacy)) rooms.push({ id: '', name: '上次房间', token: legacy });
+  if (legacy && !rooms.some(room => room.token === legacy)) rooms.push({ id: '', name: t('lobby.s14'), token: legacy });
   return rooms;
 }
 

@@ -9,7 +9,7 @@ const then = p('then', tx('node.define_then'), t.exec), otherwise = p('else', tx
 const configOptions = (values: string[]): [string, string][] => values.map(v => [v, v]);
 export const convenienceNodes: NodeDefinition[] = [];
 function add(id: string, label: string, category: string, inputs: GraphPort[], outputs: GraphPort[], description: string, example: string, notes: string[], config: Record<string, unknown> = {}, mode: NodeDefinition['mode'] = 'pure', passive = mode === 'pure', options?: NodeDefinition['configOptions']) {
-  convenienceNodes.push({ type: `kit:${id}`, label, category, inputs: mode === 'pure' ? inputs : [p('in', '执行', t.exec), ...inputs], outputs: mode === 'action' ? [next, ...outputs] : outputs, description, help: { example, notes }, config, mode, passive, configOptions: options });
+  convenienceNodes.push({ type: `kit:${id}`, label, category, inputs: mode === 'pure' ? inputs : [p('in', tx('engine.s106'), t.exec), ...inputs], outputs: mode === 'action' ? [next, ...outputs] : outputs, description, help: { example, notes }, config, mode, passive, configOptions: options });
 }
 const reserveNotes = [tx('convenience.reserve_notes_')];
 add('reserveLayers', tx('convenience.reserve_notes_reserve_layers'), tx('convenience.reserve_notes_.2'), [target, reserve], [out(t.finite)], tx('convenience.reserve_notes_.3'), tx('convenience.reserve_notes_.4'), [...reserveNotes, tx('convenience.reserve_notes_.5')]);

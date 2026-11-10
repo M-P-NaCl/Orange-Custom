@@ -31,7 +31,7 @@ export class AiService {
     return {document:`# 效果生成文档
 
 作品：${definition.name}
-本次可引用的作品：${references.map(d=>`${d.name}（${d.id}）`).join('、')||'无外部作品'}
+本次可引用的作品：${references.map(d=>`${d.name}（${d.id}）`).join('、')||t('lobby.s15')}
 
 ## 任务说明
 

@@ -110,6 +110,11 @@ export const engineGraphTexts = {
   'engine.s102': '请选择',
   'engine.s103': '前进',
   'engine.s104': '恢复',
+  'engine.s105': '常驻生效',
+  'engine.s106': '执行',
+  'engine.s107': '无',
+  'engine.s108': '储备效果数量超过限制',
 } as const;
+
 
 

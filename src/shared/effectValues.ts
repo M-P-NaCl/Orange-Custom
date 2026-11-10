@@ -1,4 +1,5 @@
 import type { EffectNumber, InfiniteValue, Value } from './types';
+import { t } from './text';
 
 export function isInfinite(value: unknown): value is InfiniteValue {
   return value !== null && typeof value === 'object' && 'infinity' in value && (value.infinity === 1 || value.infinity === -1);
@@ -19,7 +20,7 @@ export function addNumbers(left: number, right: number): number {
 }
 
 export function displayValue(value: Value): string {
-  if (value === null) return '无';
+  if (value === null) return t('engine.s107');
   if (typeof value === 'object' && '$ref' in value) return value.id;
   if (typeof value === 'object' && '$record' in value) return JSON.stringify(value.fields);
   if (isInfinite(value)) return value.infinity === 1 ? '∞' : '−∞';

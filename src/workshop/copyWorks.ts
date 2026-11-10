@@ -3,13 +3,14 @@ import { authoredContentLinks, contentLinkMarkup } from '../shared/contentLinks'
 import { walkEffectNodes } from '../shared/effectNodes';
 import { cloneGraphDocument } from '../shared/graph/editing';
 import { remapGraphReferences } from '../shared/graph/migration';
+import { t } from '../shared/text';
 
 // 复制作品并自动重映射引用：批量复制（Workshop）与 FB-047 的「保留双方：未采用的版本另存副本加入房间」
 // 共用这一份口径——两处都必须做到「换了 ID 之后，节点图里的引用、说明里的跳转链接、脚本里的
 // 储备 / 卡片 ID、地图的 Boss / 野怪 / 布雷 / 孢子、角色的 Hyper 卡」一起跟着走，否则副本会指向原作。
 const newId = (kind: string) => `${kind}-${crypto.randomUUID().slice(0, 12)}`;
 
-export function copyDefinitions(items: Definition[], nameSuffix = ' · 副本'): Definition[] {
+export function copyDefinitions(items: Definition[], nameSuffix = t('workshop.s223')): Definition[] {
   const ids = new Map<string, string>();
   for (const item of items) {
     ids.set(item.id, newId(item.kind));

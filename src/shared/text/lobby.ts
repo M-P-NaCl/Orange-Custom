@@ -15,4 +15,8 @@
   'lobby.plain_10': '连接断开，正在重连…',
   'lobby.plain_11': '已断开',
   'lobby.plain_12': '无法连接，正在重试…',
+  'lobby.s13': 'AI 请求失败',
+  'lobby.s14': '上次房间',
+  'lobby.s15': '无外部作品',
 } as const;
+

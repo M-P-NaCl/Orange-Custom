@@ -222,7 +222,9 @@ export const workshopTexts = {
   'workshop.s220': '输入',
   'workshop.s221': '输出',
   'workshop.s222': ' · 仅对应有值分支内可用',
+  'workshop.s223': ' · 副本',
 } as const;
+
 
 
 

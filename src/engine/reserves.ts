@@ -1,4 +1,5 @@
 import type { Catalog, GameState, ReserveDefinition, ReserveInstance } from '../shared/types';
+import { t } from '../shared/text';
 
 export function findReserve(catalog: Catalog, id: string): ReserveDefinition | undefined {
   const independent = catalog.reserves?.[id];
@@ -16,7 +17,7 @@ export function grantReserve(state: GameState, definition: ReserveDefinition, ow
     existing.remaining = duration;
     existing.layers = Math.min(9999, existing.layers + layers);
   } else {
-    if (reserves.length >= 1024) throw new Error('储备效果数量超过限制');
+    if (reserves.length >= 1024) throw new Error(t('engine.s108'));
     reserves.push({ id: `reserve-${state.nextId++}`, definitionId: definition.id, owner, remaining: duration, layers });
   }
 }

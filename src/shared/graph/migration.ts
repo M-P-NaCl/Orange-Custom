@@ -62,7 +62,7 @@ export function migrateLegacyEffects(definition: Definition): { document: Effect
   const passive = passiveProgram(definition);
   // text-allow：这里的「常驻生效」是要**存进作品数据**里的图名（作者内容），不是运行时提示，
   // 词条化会让老作品的种子升级对不上名字（房间种子升级单测实测会红），所以保持字面量。
-  if (passive) { const graph = makeGraph('passive', '常驻生效'); chain(passive.body, graph, graph.nodes[0].id, 'next', 320, 80); } // text-allow
+  if (passive) { const graph = makeGraph('passive', t('engine.s105')); chain(passive.body, graph, graph.nodes[0].id, 'next', 320, 80); } // text-allow
   for (const graph of document.graphs) for (const node of graph.nodes) delete node.config.migrationTail;
   // text-allow：报告句整行带插值，且「和常驻效果」这个片段是否要独立成词条，等界面层做完一起定。
   return { document, report: [`已转换 ${definition.scripts.length} 个事件入口${passive ? '和常驻效果' : ''}，保留旧版求值语义。`] }; // text-allow
