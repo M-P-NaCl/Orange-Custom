@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { t } from '../shared/text';
 import { Download, Upload } from 'lucide-react';
 import type { Catalog, ClientMessage, ContentPack, Definition, RoomView } from '../shared/types';
 import { CONTENT_VERSION } from '../shared/types';
@@ -101,7 +102,7 @@ export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, li
       <button type="button" className="button secondary" disabled={running || !library.definitions.length} onClick={() => { setAdopt({}); setPicking(true); }}><Upload size={15} />{isHost ? '挑选作品提交…' : '选择作品提交…'}</button>
       <span className="subtle">{running ? '本局已经开始，内容已经固定。' : `本机作品库 ${library.definitions.length} 项可提交`}</span>
     </div>
-    <ul className="room-proposal-list" aria-label="待处理的分享提案">
+    <ul className="room-proposal-list" aria-label={t('room.ui_proposals_aria_label')}>
       {proposals.map(proposal => <li key={proposal.id} className="room-proposal">
         <div className="room-proposal-head">
           <div><strong>{proposal.authorName}</strong><small>{proposal.count} 项内容 · {new Date(proposal.submittedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 提交{proposal.authorId === selfId ? ' · 你提交的' : ''}</small></div>
@@ -115,16 +116,16 @@ export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, li
         {open[proposal.id] && <ul className="room-proposal-items">{proposal.items.map(item => <li key={item.definition.id}>
           <span>{item.definition.name}</span>
           <small>{contentWorkLabel(item.definition)}{item.definition.kind === 'card' ? ` · ${CARD_LABELS[item.definition.cardType]} · 等级 ${item.definition.level} · ${item.definition.cost} 星` : ''} · r{item.definition.revision}</small>
-          {conflictGroups.get(item.definition.id)?.conflict && <em className="room-proposal-conflict" title="这件作品在房里或别的提案里还有另一个版本，接纳时要选保留哪一版。">有版本冲突</em>}
+          {conflictGroups.get(item.definition.id)?.conflict && <em className="room-proposal-conflict" title={t('room.ui_conflict_hint')}>有版本冲突</em>}
         </li>)}</ul>}
       </li>)}
       {!waiting && <li className="subtle room-proposal-empty">{isHost ? '目前没有待处理的提案。' : '你还没有提交作品。'}</li>}
     </ul>
     {picking && <ImportPicker
       candidates={library.definitions.map(definition => ({ definition, pack: '我的工坊', readonly: !!definition.locked, revision: undefined }) satisfies ImportCandidate)}
-      title="选择要提交给房间的作品" closeLabel="关闭提交选择" confirmLabel="提交所选"
+      title={t('room.ui_pick_title')} closeLabel={t('room.ui_pick_close')} confirmLabel={t('room.ui_pick_confirm')}
       intro={`本机作品库共 ${library.definitions.length} 项。挑出要给房间的那几件；它们引用的作品若房间里还没有，会跟着一起提交，否则房主接纳后会变成损坏卡。`}
-      note="提交只是把作品交给房主过目，不会改动房主的作品库；房主若把它收进工坊，那份会是只读作品。"
+      note={t('room.ui_pick_note')}
       close={() => setPicking(false)}
       confirm={works => submitWorks(works)} />}
     {forProposal && (() => {
@@ -137,7 +138,7 @@ export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, li
           return { definition: item.definition, pack: `${proposal.authorName}的提案`, readonly: false, revision: current && !same ? current.revision : undefined } satisfies ImportCandidate;
         })}
         title={target === 'room' ? '把这份提案的作品加入本局房间' : '把这份提案的作品加入我的工坊'}
-        closeLabel="关闭提案选择" confirmLabel={target === 'room' ? '加入本局房间' : '加入我的工坊'}
+        closeLabel={t('room.ui_adopt_close')} confirmLabel={target === 'room' ? '加入本局房间' : '加入我的工坊'}
         intro={target === 'workshop'
           ? `这份提案共 ${proposal.items.length} 项。勾上要收进工坊的那几件：**加入工坊的作品一律只读**（不能编辑 / 复制 / 导出）。撞上别人版本的作品会在行里让你选保留哪一版（也可以保留双方）。`
           : `这份提案共 ${proposal.items.length} 项。勾上要收的那几件；撞上别人版本的作品会在行里让你选保留哪一版（也可以保留双方）。`}
@@ -187,9 +188,9 @@ export function RoomWorksSection({ roomCatalog, library, running, send, notify }
         // 与本机同 ID 且内容不同才叫「会覆盖」；本机那份原本可编辑的被覆盖后会变成只读，所以默认不勾。
         return { definition, pack: '房间作品', readonly: !!current?.locked, revision: current && !current.locked ? current.revision : undefined } satisfies ImportCandidate;
       })}
-      title="把房间作品加入我的工坊" closeLabel="关闭房间作品选择" confirmLabel="加入我的工坊"
+      title={t('room.ui_adopt_title')} closeLabel={t('room.ui_adopt_room_close')} confirmLabel={t('room.ui_adopt_room_confirm')}
       intro={`房间里可用作品共 ${roomWorks.length - broken.size} 项。挑出的这些会写进这台电脑的作品库，而且一律只读（不能编辑 / 复制 / 导出）。标着「会覆盖现有作品」的默认没勾，勾上会把你原本可编辑的那件也变成只读。`}
-      note="加入工坊的作品一律只读（不能编辑 / 复制 / 导出，可以删除，也会被同 ID 的新版本覆盖）；想要可编辑的版本，请向原作者要一份明文包另行导入。"
+      note={t('room.ui_adopt_note')}
       close={() => setPicking(false)}
       confirm={works => { send({ type: 'roomToWorkshop', ids: works.map(definition => definition.id) }); setPicking(false); }} />}
   </section>;

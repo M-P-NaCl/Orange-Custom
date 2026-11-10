@@ -17,9 +17,10 @@ import { nodeDocsTexts } from './nodeDocs';
 import { lobbyTexts } from './lobby';
 import { roomTexts } from './room';
 import { serverTexts } from './server';
+import { uiRoomTexts } from './uiRoom';
 import { validateTexts } from './validate';
 
-const domains = [aiTexts, commonTexts, effectTexts, engineTexts, engineGeneratedTexts, engineGraphTexts, engineConvenienceTexts, engineInputTexts, graphTexts, graphNodeTexts, nodeDocsTexts, lobbyTexts, roomTexts, serverTexts, validateTexts];
+const domains = [aiTexts, commonTexts, effectTexts, engineTexts, engineGeneratedTexts, engineGraphTexts, engineConvenienceTexts, engineInputTexts, graphTexts, graphNodeTexts, nodeDocsTexts, lobbyTexts, roomTexts, serverTexts, uiRoomTexts, validateTexts];
 
 function merge(): Record<string, string> {
   const out: Record<string, string> = {};
