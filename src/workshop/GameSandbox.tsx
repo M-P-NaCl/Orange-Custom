@@ -7,6 +7,7 @@ import { grantReserve } from '../engine/reserves';
 import { defaultDeck, definitions } from '../shared/sample';
 import { PANEL_LABELS } from '../shared/labels';
 import type { Catalog, Definition, GameState, Player, Task } from '../shared/types';
+import { t } from '../shared/text';
 
 export function initialScene(catalog: Catalog, draft: Definition, mapId: string, seats: number): GameState {
   const setupCatalog = structuredClone(catalog);
@@ -48,9 +49,9 @@ type Phase = 'chapterStart' | 'turnStart' | 'standby' | 'battle' | 'land';
 function startScene(scene: GameState, actor: string, phase: Phase, opponent: string): GameState {
   const state = structuredClone(scene);
   const index = state.players.findIndex(player => player.id === actor);
-  if (state.players[index].ko) throw new Error('请选择未倒地的行动玩家');
+  if (state.players[index].ko) throw new Error(t('workshop.s229'));
   if (phase === 'battle' && (actor === opponent || state.players.find(player => player.id === opponent)?.ko)) {
-    throw new Error('请选择另一名未倒地的玩家作为战斗对手');
+    throw new Error(t('workshop.s230'));
   }
   state.turn = index;
   state.pending = undefined;
@@ -157,7 +158,7 @@ export function GameSandbox({ draft, initial, close, onFault }: { draft: Definit
         {(['hp', 'stars', 'wins', 'level'] as const).map(key => {
           const max = key === 'level' ? 5 : 1_000_000;
           const min = key === 'level' ? 1 : 0;
-          return <label key={key}>{{ hp: 'HP', stars: '星星', wins: '胜利数', level: '等级' }[key]}<input type="number" min={min} max={max} value={isInfinite(player[key]) ? '' : displayValue(player[key])} placeholder={isInfinite(player[key]) ? displayValue(player[key]) : undefined} onChange={event => updatePlayer(p => {
+          return <label key={key}>{{ hp: 'HP', stars: t('workshop.s231'), wins: t('workshop.s232'), level: t('workshop.s233') }[key]}<input type="number" min={min} max={max} value={isInfinite(player[key]) ? '' : displayValue(player[key])} placeholder={isInfinite(player[key]) ? displayValue(player[key]) : undefined} onChange={event => updatePlayer(p => {
             p[key] = Math.max(min, Math.min(max, Math.trunc(Number(event.target.value))));
             if (key === 'hp') p.ko = p.hp === 0;
           })} /></label>;

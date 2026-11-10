@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Dice1, Dice2, Dice3, Dice4, Dice5, Dice6 } from 'lucide-react';
 import type { EffectNumber } from '../shared/types';
 import { displayValue } from '../shared/effectValues';
+import { t } from '../shared/text';
 
 const faces = [Dice1, Dice2, Dice3, Dice4, Dice5, Dice6];
 export function PresentationDice({ waiting, rolling, raw, total, dice = 1, onRoll, rollId }: {
@@ -20,9 +21,9 @@ export function PresentationDice({ waiting, rolling, raw, total, dice = 1, onRol
   const value = rolling ? flash : raw;
   const Face = faces[(value - 1) % 6] ?? Dice5;
   return <div className="fixed-dice">
-    <button type="button" className={`cue-roll-button ${rolling ? 'is-rolling' : ''}`} disabled={!waiting} onClick={onRoll} aria-label={waiting ? '点击掷骰' : rolling ? '投掷中…' : '掷骰结果'}>
+    <button type="button" className={`cue-roll-button ${rolling ? 'is-rolling' : ''}`} disabled={!waiting} onClick={onRoll} aria-label={waiting ? t('room.ui.s214') : rolling ? t('room.ui.s215') : t('room.ui.s216')}>
       <span className="cue-die" data-face={waiting ? '?' : value} aria-hidden="true">{waiting ? <b>?</b> : dice === 1 ? <Face size={64} strokeWidth={1.5} /> : <b>{rolling ? value * dice : raw}</b>}</span>
-      <strong>{waiting ? '点击掷骰' : rolling ? '投掷中…' : dice > 1 ? `${dice} 骰合计` : '掷骰结果'}</strong>
+      <strong>{waiting ? t('room.ui.s214') : rolling ? t('room.ui.s215') : dice > 1 ? `${dice} 骰合计` : t('room.ui.s216')}</strong>
     </button>
     {/* FB-014：修正后的最终值是主角（大号），原始骰点降为小字注记。 */}
     <div className="dice-result-slot">{!waiting && !rolling && <strong className="cue-result"><span className="cue-result-final">最终值 {displayValue(total)}</span><span className="cue-result-raw">{dice === 1 ? `骰点 ${raw}` : `骰子合计 ${raw}`}</span></strong>}</div>

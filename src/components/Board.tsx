@@ -5,6 +5,7 @@ import { useInspectPress } from './useInspectPress';
 import type { PanelType } from '../shared/types';
 import { useBoardCamera } from './useBoardCamera';
 import { movementStepMs } from './presentationQueue';
+import { t } from '../shared/text';
 
 export const PANEL_COLORS: Record<string, string> = { bonus: '#f2d993', drop: '#a9c4df', draw: '#bcd1b1', encounter: '#dfb0aa', warp: '#c6b7d4', home: '#eabf8d', boss: '#ce9290', neutral: '#e8e6dd', move: '#c9d7bc', moveBonus: '#f2d993', moveDrop: '#a9c4df', slide: '#cddfe7', ice: '#cddfe7', warpMove: '#c6b7d4', warpNode: '#b8a8cf', goo: '#bbbfa2', heal: '#e4bfd0', damage: '#e7b29e' };
 export const PANEL_SYMBOLS: Record<string, string> = { bonus: '✦', drop: '−', draw: '▤', encounter: '⚔', warp: '◎', home: '⌂', boss: '♛', neutral: '·', move: '»', moveBonus: '✦', moveDrop: '−', slide: '›', ice: '❄', warpMove: '◎', warpNode: '◉', goo: '≈', heal: '♡', damage: '↯' };
@@ -92,7 +93,7 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
     const base = game?.chapterOverrides[p.id] ?? game?.panelOverrides[p.id] ?? p.type;
     return game?.bossActive && base === 'encounter' ? 'boss' : base;
   }
-  return <>{game && <div className="board-camera" aria-label="棋盘视角">
+  return <>{game && <div className="board-camera" aria-label={t('room.ui.s217')}>
     <button className="button secondary" onClick={() => camera.scale(1.4)}>放大</button>
     <button className="button secondary" onClick={() => camera.scale(1 / 1.4)}>缩小</button>
     <button className="button secondary" onClick={camera.reset}>全图</button>
@@ -112,7 +113,7 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
       const panel = type(p); const home = game?.players.find(player => player.home === p.id);
       const highlight = selectablePanels.includes(p.id);
       const inspect = press(onInspect ? () => onInspect(p, panel) : undefined);
-      return <g key={p.id} data-panel={p.id} {...inspect} tabIndex={onInspect || highlight ? 0 : undefined} role={highlight ? 'button' : undefined} aria-label={`${p.id} · ${PANEL_LABELS[panel]}${highlight ? ` · ${choiceTag ?? '可选择'}，点击棋盘即可选择` : ''}`} className={`board-panel ${selected === p.id || highlight ? 'selected' : ''} ${highlight ? 'choice' : ''}`} transform={`translate(${p.x},${p.y})`} onClick={() => onSelect?.(p.id)} onKeyDown={event => {
+      return <g key={p.id} data-panel={p.id} {...inspect} tabIndex={onInspect || highlight ? 0 : undefined} role={highlight ? 'button' : undefined} aria-label={`${p.id} · ${PANEL_LABELS[panel]}${highlight ? ` · ${choiceTag ?? t('room.ui.s218')}，点击棋盘即可选择` : ''}`} className={`board-panel ${selected === p.id || highlight ? 'selected' : ''} ${highlight ? 'choice' : ''}`} transform={`translate(${p.x},${p.y})`} onClick={() => onSelect?.(p.id)} onKeyDown={event => {
         inspect.onKeyDown?.(event);
         if (highlight && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault();
@@ -137,7 +138,7 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
         {game?.bombs.some(b=>b.panel===p.id)&&<text x="-25" y="-12" fontSize="14">●</text>}
         {game?.pickups.some(b=>b.panel===p.id)&&<text x="19" y="-13" fontSize="13" fill="#b29243">◆</text>}
         {/* FB-031：候选格下方直接写明能点什么（格子的 ID 在对局里没用，就让位给这行提示）。 */}
-        {highlight ? <text className="board-choice-tag" textAnchor="middle" y="37">{choiceTag ?? '可选择'}</text>
+        {highlight ? <text className="board-choice-tag" textAnchor="middle" y="37">{choiceTag ?? t('room.ui.s218')}</text>
           : (showIds || selected === p.id) && <text textAnchor="middle" y="32" fontSize="12" fill="#6a7466">{p.id}</text>}
       </g>;
     })}

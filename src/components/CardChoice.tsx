@@ -4,6 +4,7 @@ import type { CardDefinition, PendingChoice } from '../shared/types';
 import { CARD_ZONE_LABELS } from '../shared/labels';
 import { HandCard } from './HandCard';
 import { useInspectPress } from './useInspectPress';
+import { t } from '../shared/text';
 
 /**
  * FB-025：「玩家选择」的选项全部是卡片时使用的卡片专用弹窗。
@@ -33,7 +34,7 @@ export function CardChoice({ choice, cards, enabled, onInspect, onConfirm, onClo
   }, []);
   return <dialog className="card-choice" ref={dialog} aria-label={choice.label} aria-modal="true"
     onClose={onClose} onCancel={event => { event.preventDefault(); onClose(); }}>
-    <header><h2>{choice.label}</h2><button type="button" className="icon-button" onClick={onClose} aria-label="稍后再选"><X size={17} /></button></header>
+    <header><h2>{choice.label}</h2><button type="button" className="icon-button" onClick={onClose} aria-label={t('room.ui.s233')}><X size={17} /></button></header>
     {/* 真人追加（不入库）：这里显示的是触发这次选择的作品描述（卡片 / 储备效果等的说明），
         作者没写描述就没有这段文字，不再放通用的操作说明。 */}
     {choice.description ? <p className="card-choice-hint">{choice.description}</p> : null}
@@ -50,7 +51,7 @@ export function CardChoice({ choice, cards, enabled, onInspect, onConfirm, onClo
         </div>;
         return <div key={option.value} className="card-choice-item">
           <HandCard card={card} selected={selected === option.value}
-            aria-pressed={selected === option.value} aria-disabled={!enabled} title="长按查看卡片明细"
+            aria-pressed={selected === option.value} aria-disabled={!enabled} title={t('room.ui.s226')}
             {...press(() => onInspect(card))} onClick={() => { if (enabled) setSelected(option.value); }} />
           {source}
         </div>;

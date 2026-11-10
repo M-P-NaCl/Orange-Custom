@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Copy } from 'lucide-react';
+import { t } from '../shared/text';
 
 export function WebInvite({ roomId, port, notify }: { roomId: string; port: number; notify: (message: string) => void }) {
   const [address, setAddress] = useState(() => localStorage.getItem('forge-invite-address') ?? '');
@@ -21,8 +22,8 @@ export function WebInvite({ roomId, port, notify }: { roomId: string; port: numb
     }} /></label>
     {link && <><label>网页邀请链接<input readOnly value={link} onFocus={event => event.target.select()} /></label>
       <button className="button secondary" onClick={async () => {
-        try { await navigator.clipboard.writeText(link); notify('邀请链接已复制'); }
-        catch { notify('请选中邀请链接手动复制'); }
+        try { await navigator.clipboard.writeText(link); notify(t('room.ui.s237')); }
+        catch { notify(t('room.ui.s238')); }
       }}><Copy size={16} />复制邀请链接</button></>}
   </section>;
 }

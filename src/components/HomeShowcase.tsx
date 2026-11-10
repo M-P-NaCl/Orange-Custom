@@ -4,6 +4,7 @@ import type { Definition, MapDefinition } from '../shared/types';
 import { contentWorkLabel } from '../shared/labels';
 import { Board } from './Board';
 import { CardArt } from './CardArt';
+import { t } from '../shared/text';
 
 /**
  * FB-037：主页随机展示一件本机作品，免得概览页只是一句口号加两个按钮。
@@ -25,7 +26,7 @@ export function HomeShowcase({ works, onEdit, onInspect }: {
   if (!pool.length) return null;
   const work = pool[(salt + draw * 7919) % pool.length];
   const map = work.kind === 'map' ? work as MapDefinition : undefined;
-  return <section className="panel home-showcase" aria-label="随机作品">
+  return <section className="panel home-showcase" aria-label={t('room.ui.s227')}>
     <div className="section-heading"><h2>随机作品</h2><button className="button secondary" onClick={() => setDraw(value => value + 1)}><Dices size={15} />换一件</button></div>
     <div className="home-showcase-body">
       {map
@@ -34,8 +35,8 @@ export function HomeShowcase({ works, onEdit, onInspect }: {
       <div className="home-showcase-copy">
         <span className="small-label">{contentWorkLabel(work)} · 第 {work.revision} 版</span>
         <h3>{work.name}</h3>
-        <p>{work.description || '这件作品还没有写作者说明。'}</p>
-        <div className="home-showcase-meta"><span>{work.author ? `作者 ${work.author}` : '未署名'}</span><span>{work.id}</span></div>
+        <p>{work.description || t('room.ui.s228')}</p>
+        <div className="home-showcase-meta"><span>{work.author ? `作者 ${work.author}` : t('room.ui.s229')}</span><span>{work.id}</span></div>
         <div className="inline-actions">
           <button className="button secondary" onClick={() => onInspect(work)}>查看明细</button>
           <button className="button primary" onClick={() => onEdit(work)}><Wrench size={15} />去工坊编辑</button>

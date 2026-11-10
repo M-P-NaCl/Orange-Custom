@@ -2,13 +2,14 @@ import { useEffect, useId, useState } from 'react';
 import type { CardDefinition, PlayerView } from '../shared/types';
 import { HandCard } from './HandCard';
 import { useInspectPress } from './useInspectPress';
+import { t } from '../shared/text';
 
 type HandMode = 'collapsed' | 'compact' | 'expanded';
 // FB-025：只有这三类系统选择是「从手牌里挑」；「玩家选择」节点的卡片选项走卡片专用弹窗（CardChoice），
 // 因为要选的卡片可能在牌堆顶 / 弃牌堆 / 陷阱 / 其它玩家的区域，不在手牌栏里。
 const HAND_PICK_KINDS: readonly string[] = ['standby', 'battleCard', 'discard'];
 const hiddenCard: CardDefinition = {
-  id: '__hidden', kind: 'card', name: '未知卡片', description: '混乱：卡片内容隐藏。',
+  id: '__hidden', kind: 'card', name: t('room.ui.s219'), description: t('room.ui.s220'),
   author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
 };
 
@@ -28,10 +29,10 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
     if (needsHand) setMode(previous => previous === 'collapsed' ? 'compact' : previous);
   }, [choice?.id, needsHand]);
 
-  return <section className={`hand-section hand-${mode}`} aria-label="你的手牌">
+  return <section className={`hand-section hand-${mode}`} aria-label={t('room.ui.s221')}>
     <div className="hand-heading"><h3>你的手牌 <span>{me.handCount} 张 · 回合结束保留 {me.handKeep} 张</span></h3>
-      <div className="hand-actions" role="group" aria-label="手牌显示方式">
-        {([['collapsed', '收起'], ['compact', '紧凑'], ['expanded', '展开']] as const).map(([value, label]) =>
+      <div className="hand-actions" role="group" aria-label={t('room.ui.s222')}>
+        {([['collapsed', t('room.ui.s223')], ['compact', t('room.ui.s224')], ['expanded', t('room.ui.s225')]] as const).map(([value, label]) =>
           <button key={value} type="button" className="button secondary" aria-pressed={mode === value}
             aria-controls={cardsId} onClick={() => setMode(value)}>{label}</button>)}
       </div>
@@ -46,7 +47,7 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
           marker={known && typeof item.memory?.__marker === 'string' && item.memory.__marker ? item.memory.__marker : undefined}
           className={usable ? 'usable' : ''} aria-disabled={!usable || !enabled}
           aria-pressed={!!handPick && ['standby', 'battleCard'].includes(choice!.kind) && usable ? selectedCard === item.uid : undefined}
-          title={known ? '长按查看卡片明细' : undefined}
+          title={known ? t('room.ui.s226') : undefined}
           {...press(known ? () => onInspect(card) : undefined)}
           onClick={() => { if (usable && enabled) onSelect(item.uid); }} />;
       })}

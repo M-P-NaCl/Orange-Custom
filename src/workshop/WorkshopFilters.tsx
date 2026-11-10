@@ -98,10 +98,10 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
         {(options.levels.length > 0 || cardsOnly) && <div className="work-filter-block">
           <h3>最低使用等级</h3>
           <div className="work-filter-bounds">
-            <NumberBound label={t('workshop.label.5')} value={filter.levels.min} hint={workRangeHint(options.levels, '的最低使用等级')}
+            <NumberBound label={t('workshop.label.5')} value={filter.levels.min} hint={workRangeHint(options.levels, t('workshop.s238'))}
               onChange={raw => onFilter({ ...filter, levels: rangeBound(filter.levels, 'min', raw) })} />
             <span className="work-filter-range-dash">–</span>
-            <NumberBound label={t('workshop.label.6')} value={filter.levels.max} hint={workRangeHint(options.levels, '的最低使用等级')}
+            <NumberBound label={t('workshop.label.6')} value={filter.levels.max} hint={workRangeHint(options.levels, t('workshop.s238'))}
               onChange={raw => onFilter({ ...filter, levels: rangeBound(filter.levels, 'max', raw) })} />
           </div>
           <small className="subtle">{workRangeHint(options.levels, t('workshop.value_4'))}
@@ -111,10 +111,10 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
         {(options.stars.length > 0 || cardsOnly) && <div className="work-filter-block">
           <h3>星星（卡片使用费用）</h3>
           <div className="work-filter-bounds">
-            <NumberBound label={t('workshop.label.7')} value={filter.stars.min} hint={workRangeHint(options.stars, '的星星（使用费用）')}
+            <NumberBound label={t('workshop.label.7')} value={filter.stars.min} hint={workRangeHint(options.stars, t('workshop.s239'))}
               onChange={raw => onFilter({ ...filter, stars: rangeBound(filter.stars, 'min', raw) })} />
             <span className="work-filter-range-dash">–</span>
-            <NumberBound label={t('workshop.label.8')} value={filter.stars.max} hint={workRangeHint(options.stars, '的星星（使用费用）')}
+            <NumberBound label={t('workshop.label.8')} value={filter.stars.max} hint={workRangeHint(options.stars, t('workshop.s239'))}
               onChange={raw => onFilter({ ...filter, stars: rangeBound(filter.stars, 'max', raw) })} />
           </div>
           <small className="subtle">卡片上那枚星星就是使用费用，所以按星星排序、按星星筛都取这个数。{workRangeHint(options.stars, t('workshop.value_5'))}

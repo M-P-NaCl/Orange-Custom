@@ -1,7 +1,8 @@
 import { Dice5 } from 'lucide-react';
 import type { PendingChoice } from '../shared/types';
+import { t } from '../shared/text';
 
-export function GameActions({ label, own, options, enabled, selectedCard, confirmCard, confirmLabel = '使用卡片', openCardPicker, hint, sendChoice }: {
+export function GameActions({ label, own, options, enabled, selectedCard, confirmCard, confirmLabel = t('room.ui.value_4'), openCardPicker, hint, sendChoice }: {
   label: string;
   own: boolean;
   options: PendingChoice['options'];
@@ -15,9 +16,9 @@ export function GameActions({ label, own, options, enabled, selectedCard, confir
   hint?: string;
   sendChoice: (value: string) => void;
 }) {
-  return <section className={`action-panel ${own ? 'your-action' : ''}`} aria-label="当前操作">
+  return <section className={`action-panel ${own ? 'your-action' : ''}`} aria-label={t('room.ui.s230')}>
     <div className="action-heading"><span className="action-indicator">{own ? <Dice5 size={20} /> : '···'}</span>
-      <div><small>{own ? '你的选择' : '等待操作'}</small><h3 aria-live="polite">{label}</h3></div>
+      <div><small>{own ? t('room.ui.s231') : t('room.ui.s232')}</small><h3 aria-live="polite">{label}</h3></div>
     </div>
     {own && <div className="action-options">
       {confirmCard && <button type="button" className="button primary" disabled={!selectedCard || !enabled} onClick={confirmCard}>{confirmLabel}</button>}

@@ -1,3 +1,4 @@
+import { t } from '../text';
 /**
  * FB-046 词条 · room 域（界面层：房间分享面板上以属性写法出现的可见文案）。
  * 由 .cache/fb21-ui-attrs.mjs 从 src/components/RoomSharing.tsx 的原文抓取登记
@@ -221,7 +222,35 @@ export const uiRoomTexts = {
   'room.ui.s211': '只有这台浏览器知道，不参与联机与存档',
   'room.ui.s212': '已设置',
   'room.ui.s213': '未设置',
+  'room.ui.s214': '点击掷骰',
+  'room.ui.s215': '投掷中…',
+  'room.ui.s216': '掷骰结果',
+  'room.ui.s217': '棋盘视角',
+  'room.ui.s218': '可选择',
+  'room.ui.s219': '未知卡片',
+  'room.ui.s220': '混乱：卡片内容隐藏。',
+  'room.ui.s221': '你的手牌',
+  'room.ui.s222': '手牌显示方式',
+  'room.ui.s223': '收起',
+  'room.ui.s224': '紧凑',
+  'room.ui.s225': '展开',
+  'room.ui.s226': '长按查看卡片明细',
+  'room.ui.s227': '随机作品',
+  'room.ui.s228': '这件作品还没有写作者说明。',
+  'room.ui.s229': '未署名',
+  'room.ui.s230': '当前操作',
+  'room.ui.s231': '你的选择',
+  'room.ui.s232': '等待操作',
+  'room.ui.s233': '稍后再选',
+  'room.ui.s234': '局内聊天记录',
+  'room.ui.s235': '说点什么…',
+  'room.ui.s236': '聊天内容',
+  'room.ui.s237': '邀请链接已复制',
+  'room.ui.s238': '请选中邀请链接手动复制',
+  'room.ui.s239': '卡片在手期间的记录',
+  'room.ui.s240': '对局日志，最新记录在前',
 } as const;
+
 
 
 

@@ -223,7 +223,28 @@ export const workshopTexts = {
   'workshop.s221': '输出',
   'workshop.s222': ' · 仅对应有值分支内可用',
   'workshop.s223': ' · 副本',
+  'workshop.s224': '标签',
+  'workshop.s225': '新标签名称',
+  'workshop.s226': '输入标签，回车添加',
+  'workshop.s227': '添加标签',
+  'workshop.s228': '添加一个标签',
+  'workshop.s229': '请选择未倒地的行动玩家',
+  'workshop.s230': '请选择另一名未倒地的玩家作为战斗对手',
+  'workshop.s231': '星星',
+  'workshop.s232': '胜利数',
+  'workshop.s233': '等级',
+  'workshop.s234': '卡内储备效果',
+  'workshop.s235': '名称、ID 或类型',
+  'workshop.s236': '可引用作品',
+  'workshop.s237': '已复制作品 ID',
+  'workshop.s238': '的最低使用等级',
+  'workshop.s239': '的星星（使用费用）',
+  'workshop.s240': '节点指南',
+  'workshop.s241': '搜索节点指南',
+  'workshop.s242': '搜索节点或对象属性',
+  'workshop.s243': '其他',
 } as const;
+
 
 
 

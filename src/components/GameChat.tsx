@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Send } from 'lucide-react';
 import type { ChatMessage } from '../shared/types';
+import { t } from '../shared/text';
 
 /**
  * FB-029：局内文字聊天。消息由服务端清洗后随房间快照广播（最近 60 条），
@@ -28,7 +29,7 @@ export function GameChat({ messages, me, canSend, onSend }: {
   }
   return <details className="panel chat-panel" open>
     <summary>局内聊天 <span>{messages.length} 条</span></summary>
-    <div className="chat-log" ref={list} tabIndex={0} aria-label="局内聊天记录">
+    <div className="chat-log" ref={list} tabIndex={0} aria-label={t('room.ui.s234')}>
       {messages.length === 0 && <p>还没有人发言。</p>}
       {messages.map(message => <div key={message.id} className={`chat-entry ${message.from === me ? 'mine' : ''}`} title={new Date(message.at).toLocaleString()}>
         <span>{message.name}{message.from === me && <small> · 你</small>}</span>
@@ -36,7 +37,7 @@ export function GameChat({ messages, me, canSend, onSend }: {
       </div>)}
     </div>
     {canSend && <div className="chat-form">
-      <input value={draft} maxLength={200} placeholder="说点什么…" aria-label="聊天内容"
+      <input value={draft} maxLength={200} placeholder={t('room.ui.s235')} aria-label={t('room.ui.s236')}
         onChange={event => setDraft(event.target.value)}
         onKeyDown={event => {
           // 输入法组词期间的回车属于选词，不能当发送。

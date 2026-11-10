@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Plus, X } from 'lucide-react';
+import { t } from '../shared/text';
 
 const MAX_TAGS = 16;
 const MAX_LENGTH = 24;
@@ -12,7 +13,7 @@ const MAX_LENGTH = 24;
  * Esc 取消本次输入。数据仍是 `Definition.tags: string[]`，内容版本与 .ojpack 格式不变，
  * 作品库搜索与效果节点「包含」判断的口径也不变。
  */
-export function TagEditor({ label = '标签', tags, onChange }: {
+export function TagEditor({ label = t('workshop.s224'), tags, onChange }: {
   label?: string;
   tags: string[];
   onChange: (tags: string[]) => void;
@@ -34,7 +35,7 @@ export function TagEditor({ label = '标签', tags, onChange }: {
         <button type="button" aria-label={`删除标签 ${tag}`} title={`删除标签 ${tag}`} onClick={() => onChange(tags.filter((_, position) => position !== index))}><X size={12} /></button>
       </span>)}
       {adding
-        ? <input className="tag-editor-input" autoFocus type="text" aria-label="新标签名称" placeholder="输入标签，回车添加"
+        ? <input className="tag-editor-input" autoFocus type="text" aria-label={t('workshop.s225')} placeholder={t('workshop.s226')}
           value={draft} maxLength={MAX_LENGTH}
           onChange={event => setDraft(event.target.value)}
           onBlur={commit}
@@ -44,7 +45,7 @@ export function TagEditor({ label = '标签', tags, onChange }: {
             else if (event.key === 'Escape') { event.preventDefault(); setDraft(''); setAdding(false); }
           }} />
         : <button type="button" className="tag-editor-add" disabled={tags.length >= MAX_TAGS}
-          aria-label="添加标签" title={tags.length >= MAX_TAGS ? `最多 ${MAX_TAGS} 个标签` : '添加一个标签'}
+          aria-label={t('workshop.s227')} title={tags.length >= MAX_TAGS ? `最多 ${MAX_TAGS} 个标签` : t('workshop.s228')}
           onClick={() => setAdding(true)}><Plus size={12} />添加标签</button>}
     </div>
   </div>;
