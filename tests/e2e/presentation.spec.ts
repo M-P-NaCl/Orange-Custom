@@ -11,7 +11,7 @@ async function match(page: Page, autoRoll = true, freezeTime = true) {
   const state = createGame(catalog, 'seed-orbit', [{ id: 'u0', name: '演出测试玩家', characterId: 'seed-wanderer', deck: defaultDeck(catalog) }]);
   const view = getPlayerView(state, 'u0');
   const entries = await Promise.all(definitions(catalog).map(async definition => ({ hash: await contentHash(definition), definition })));
-  const room: RoomView = { id: 'ABCDEF', name: '演出测试房间', hostId: 'u0', seats: [{ id: 'u0', name: '演出测试玩家', characterId: 'seed-wanderer', deck: defaultDeck(catalog), connected: true, ready: true }], mapId: view.mapId, catalog, submissions: [], running: true, game: view };
+  const room: RoomView = { id: 'ABCDEF', name: '演出测试房间', hostId: 'u0', seats: [{ id: 'u0', name: '演出测试玩家', characterId: 'seed-wanderer', deck: defaultDeck(catalog), connected: true, ready: true }], mapId: view.mapId, catalog, proposals: [], running: true, game: view };
   let wire: WebSocketRoute;
   const acknowledgements: { revision: number; seq: number; watching: boolean }[] = [];
   const commands: { id: string; choiceId: string; value: string }[] = [];

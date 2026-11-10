@@ -35,6 +35,8 @@ import { readGraphDraft, writeGraphDraft, listGraphDrafts } from '../client/grap
 import { synchronizeCardLibrary } from '../shared/graph/library';
 import { cloneGraphDocument } from '../shared/graph/editing';
 import { remapGraphReferences } from '../shared/graph/migration';
+// FB-047：复制作品并自动重映射引用的那份口径挪到了 copyWorks.ts（房间分享也要用）。
+import { copyDefinitions as shareCopyDefinitions } from './copyWorks';
 
 interface Props { library: ContentPack; initial?: Definition; faultBlockId?: string; savePack: (pack: ContentPack) => Promise<void>; deleteWorks: (ids: string[]) => Promise<void>; notify: (message: string) => void; openSettings: () => void }
 const newId = (kind: string) => `${kind}-${crypto.randomUUID().slice(0, 12)}`;
@@ -43,38 +45,8 @@ function newReserve(): ReserveDefinition {
   return { id: newId('reserve'), kind: 'reserve', name: '我的新储备效果', description: '', author: '本地创作者', revision: 1, scripts: [], effectGraph: {version:2,graphs:[],variables:[],records:[]}, stacking: 'cross', unit: 'turn' };
 }
 function copyDefinitions(items: Definition[]): Definition[] {
-  const ids = new Map<string, string>();
-  for (const item of items) {
-    ids.set(item.id, newId(item.kind));
-    if (item.kind === 'card') for (const reserve of item.inlineReserves ?? []) ids.set(reserve.id, newId('reserve'));
-  }
-  const remap = (id: string) => ids.get(id) ?? id;
-  function rewrite(definition: Definition) {
-    definition.id = remap(definition.id);
-    delete definition.workspace;
-    if (definition.effectGraph) { definition.effectGraph = cloneGraphDocument(definition.effectGraph); remapGraphReferences(definition.effectGraph, ids); }
-    definition.description = authoredContentLinks(definition.description).map(part => typeof part === 'string'
-      ? part : contentLinkMarkup(part.kind, part.label, remap(part.id))).join('');
-    for (const body of [...definition.scripts.map(script => script.body), definition.passiveEffect?.body ?? []]) walkEffectNodes(body, node => {
-      if (node.op === 'grantReserve' || node.op === 'endReserve' || node.op === 'reserveLayers' || node.op === 'consumeReserve') node.reserveId = remap(node.reserveId);
-      if (node.op === 'giveCard') node.cardId = remap(node.cardId);
-    });
-  }
-  return items.map(item => {
-    const copy = structuredClone(item);
-    copy.name = `${item.name.slice(0, 75)} · 副本`;
-    copy.revision = 1;
-    rewrite(copy);
-    if (copy.kind === 'card') for (const reserve of copy.inlineReserves ?? []) rewrite(reserve);
-    if (copy.kind === 'character' && copy.hyperId) copy.hyperId = remap(copy.hyperId);
-    if (copy.kind === 'map') {
-      copy.bossId = remap(copy.bossId);
-      copy.wildIds = copy.wildIds.map(remap);
-      if (copy.mineCardId) copy.mineCardId = remap(copy.mineCardId);
-      if (copy.sporeCardIds) copy.sporeCardIds = copy.sporeCardIds.map(remap);
-    }
-    return copy;
-  });
+  // FB-047：这份口径提到 src/workshop/copyWorks.ts，房间分享里的「保留双方」也用它。
+  return shareCopyDefinitions(items);
 }
 function download(bytes: Uint8Array, name: string) {
   const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/zip' })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);

@@ -648,7 +648,28 @@ test('two players connect, synchronize custom content, start and reconnect', asy
   await expect(guest.locator('.room-info-strip')).toBeVisible();await expect(host.locator('.seat-row').filter({ hasText: '朋友旅人' })).toBeVisible();
   const title = `朋友的自制卡-${Date.now()}`;
   await guest.getByRole('button', { name: '内容工坊', exact: true }).click();await guest.getByRole('button', { name: '新卡片', exact: true }).click();await guest.getByLabel('作品名称', { exact: true }).fill(title);await guest.getByRole('button', { name: '保存作品', exact: true }).click();await expect(guest.getByRole('status')).toContainText('作品已保存');
-  await guest.getByRole('button', { name: '开始游戏', exact: true }).click();await guest.getByRole('button', { name: '提交本地工坊', exact: true }).click();await host.getByRole('button', { name: '接纳', exact: true }).click();await expect(host.locator('.deck-row').filter({ hasText: title })).toBeVisible();
+  await guest.getByRole('button', { name: '开始游戏', exact: true }).click();
+  // FB-047：参与者不再一键甩整库，而是挑着提交；房主在提案里挑一件「加入本局房间」。
+  await expect(guest.getByRole('heading', { name: '提交作品给房间' })).toBeVisible();
+  await expect(host.getByRole('heading', { name: '内容提案' })).toBeVisible();
+  await expect(host.getByRole('heading', { name: '房间作品' })).toBeVisible();
+  await guest.getByRole('button', { name: '选择作品提交…', exact: true }).click();
+  const sharePicker = guest.getByRole('dialog', { name: '选择要提交给房间的作品' });
+  await expect(sharePicker).toBeVisible();
+  await sharePicker.getByRole('button', { name: '取消勾选当前结果', exact: true }).click();
+  await sharePicker.getByPlaceholder('搜索名称、作者或 ID').fill(title);
+  await sharePicker.getByRole('checkbox', { name: `导入 ${title}` }).check();
+  await guest.getByRole('button', { name: /^提交所选（\d+ 项）$/ }).click();
+  await expect(guest.getByRole('status')).toContainText('已提交');
+  await expect(host.locator('.room-proposal').filter({ hasText: '朋友旅人' })).toBeVisible();
+  await host.locator('.room-proposal').filter({ hasText: '朋友旅人' }).getByRole('button', { name: '挑选加入房间…', exact: true }).click();
+  const hostPicker = host.getByRole('dialog', { name: '把这份提案的作品加入本局房间' });
+  await expect(hostPicker).toBeVisible();
+  // 这份提案只有一件作品，勾上它再接纳。
+  await hostPicker.getByRole('checkbox', { name: `导入 ${title}` }).check();
+  await host.getByRole('button', { name: /^加入本局房间（\d+ 项）$/ }).click();
+  await expect(host.getByRole('status')).toContainText('已加入本局房间');
+  await expect(host.locator('.deck-row').filter({ hasText: title })).toBeVisible();
   // FB-028：席位进门不再预填卡组，玩家自己构筑满 10 张才能准备；构筑错了有一键「清空卡组」。
   await expect(host.locator('.deck-heading')).toContainText('0 / 10 张');
   await expect(host.getByRole('button', { name: '清空卡组' })).toHaveCount(0);
@@ -695,6 +716,7 @@ test('the live service accepts presentation reports instead of an invalid-format
   }, [PROTOCOL_VERSION, RULE_VERSION, build] as [number, string, string]);
   expect(errors).not.toContain('消息格式无效');
 });
+
 test('kicks, spectating, the turn timer and the offline banner behave end to end (FB-005, FB-007, FB-008, FB-009)', async ({ browser }) => {
   const hostContext = await browser.newContext(); const host = await hostContext.newPage();
   await playPage(host); await host.getByLabel('玩家昵称').fill('房主旅人'); await host.getByRole('button', { name: '创建房间', exact: true }).click();
@@ -774,7 +796,9 @@ test('a phone opens a room invite, builds from room content, plays and rejoins',
   await phone.getByLabel('玩家昵称').fill('手机访客');
   await phone.getByRole('button', { name: '加入房间', exact: true }).tap();
   await expect(host.locator('.seat-row').filter({ hasText: '手机访客' })).toBeVisible();
-  await expect(phone.getByRole('heading', { name: '共享作品' })).toHaveCount(0);
+  // FB-047：手机访客页没有作品库，也没有任何分享入口（提案与房间作品两块都不给）。
+  await expect(phone.getByRole('heading', { name: '内容提案' })).toHaveCount(0);
+  await expect(phone.getByRole('heading', { name: '房间作品' })).toHaveCount(0);
   const cardTitle = `网页访客构筑测试-${Date.now()}`;
   await host.getByRole('button', { name: '内容工坊', exact: true }).click();
   await host.getByRole('button', { name: '新卡片', exact: true }).click();
@@ -782,8 +806,23 @@ test('a phone opens a room invite, builds from room content, plays and rejoins',
   await host.getByRole('button', { name: '保存作品', exact: true }).click();
   await expect(host.getByRole('status')).toContainText('作品已保存');
   await host.getByRole('button', { name: '开始游戏', exact: true }).click();
-  await host.getByRole('button', { name: '提交本地工坊', exact: true }).click();
-  await host.getByRole('button', { name: '接纳', exact: true }).click();
+  // FB-047：房主没有「一键甩整库」的提交，但建房之后新作的作品要能挑几件提交给自己确认后再进本局。
+  await expect(host.getByRole('button', { name: '提交本地工坊', exact: true })).toHaveCount(0);
+  await host.getByRole('button', { name: '挑选作品提交…', exact: true }).click();
+  const hostShare = host.getByRole('dialog', { name: '选择要提交给房间的作品' });
+  await hostShare.getByPlaceholder('搜索名称、作者或 ID').fill(cardTitle);
+  await hostShare.getByRole('checkbox', { name: `导入 ${cardTitle}` }).check();
+  await host.getByRole('button', { name: /^提交所选（\d+ 项）$/ }).click();
+  await expect(host.locator('.room-proposal').filter({ hasText: '你提交的' })).toBeVisible();
+  // 自己的提案只给「加入本局房间」，不给「加入我的工坊」（再抄一遍会把自己的作品变只读）。
+  const ownProposal = host.locator('.room-proposal').filter({ hasText: '你提交的' });
+  await expect(ownProposal.getByRole('button', { name: '挑选加入工坊…', exact: true })).toHaveCount(0);
+  await ownProposal.getByRole('button', { name: '挑选加入房间…', exact: true }).click();
+  const ownAdopt = host.getByRole('dialog', { name: '把这份提案的作品加入本局房间' });
+  await ownAdopt.getByPlaceholder('搜索名称、作者或 ID').fill(cardTitle);
+  await ownAdopt.getByRole('checkbox', { name: `导入 ${cardTitle}` }).check();
+  await host.getByRole('button', { name: /^加入本局房间（\d+ 项）$/ }).click();
+  await expect(host.getByRole('status')).toContainText('已加入本局房间');
   await expect(phone.getByLabel(`增加${cardTitle}`)).toBeVisible();
   // FB-028：访客进门是空卡组（没有可减的卡），从房主接纳的新卡开始自己构筑满 10 张。
   await expect(phone.getByLabel('减少恢复', { exact: true })).toBeDisabled();

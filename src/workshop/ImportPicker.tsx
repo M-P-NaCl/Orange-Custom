@@ -14,13 +14,25 @@ import { definitionReferenceIds, importReferenceClosure, pickPack } from '../cli
 export interface ImportCandidate { definition: Definition; pack: string; readonly: boolean; revision?: number; whole?: boolean }
 export interface ImportSummary { total: number; overwritten: number; readonly: number }
 
+/** 一件作品在房间里的版本冲突（FB-047）：房主要选采用哪一版，还能把落选那版另存副本。 */
+export interface ImportConflictVersion { key: string; label: string; detail: string; authorName?: string; definition: Definition; hash: string }
+export interface ImportConflict { id: string; roomHash?: string; roomDefinition?: Definition; roomLabel?: string; options: ImportConflictVersion[] }
+
 interface Props {
   candidates: ImportCandidate[];
   close: () => void;
   confirm: (definitions: Definition[], summary: ImportSummary) => void;
+  /** FB-047：面板文案与确认按钮可换（同一套勾选 / 引用闭包口径，房间里叫「分享」不叫「导入」）。 */
+  title?: string; closeLabel?: string; confirmLabel?: string; intro?: string;
+  /** FB-047：一句常显说明（例如「加入工坊的作品一律只读」），跟在列表下面。 */
+  note?: string;
+  /** FB-047：版本冲突（按内容 ID）。给了才会渲染「用哪一版」的单选与「保留双方」复选框。 */
+  conflicts?: ImportConflict[];
+  adopt?: Record<string, string>;
+  onAdopt?: (next: Record<string, string>) => void;
 }
 
-export function ImportPicker({ candidates, close, confirm }: Props) {
+export function ImportPicker({ candidates, close, confirm, title = '选择要导入的作品', closeLabel = '关闭导入选择', confirmLabel = '导入所选', intro, note, conflicts = [], adopt = {}, onAdopt }: Props) {
   const works = useMemo(() => candidates.map(item => item.definition), [candidates]);
   const existing = useMemo(() => new Set(candidates.filter(item => item.revision !== undefined).map(item => item.definition.id)), [candidates]);
   // 默认勾选 = 除「会覆盖现有作品」之外的全部；被别项引用的那些一开始不进勾选集，
@@ -48,6 +60,12 @@ export function ImportPicker({ candidates, close, confirm }: Props) {
   const overwrittenSelected = candidates.filter(item => item.revision !== undefined && selected.has(item.definition.id)).length;
   const readonlySelected = candidates.filter(item => item.readonly && selected.has(item.definition.id)).length;
   const selectedTags = new Set(selectedWorks.flatMap(definition => definition.tags ?? []));
+  // FB-047：版本冲突。房主没点名时用「这份提案那版」，所以 adopt[id] 为空等同于选中带 forced 标记的那项。
+  const conflictById = useMemo(() => new Map(conflicts.map(conflict => [conflict.id, conflict])), [conflicts]);
+  const conflictSelected = conflicts.filter(conflict => selected.has(conflict.id)).length;
+  const chosenVersion = (conflict: ImportConflict) => adopt[conflict.id]
+    ?? conflict.options.find(option => option.key !== 'room')?.key
+    ?? conflict.options[0]?.key ?? '';
 
   function toggle(id: string) {
     setPicked(previous => {
@@ -69,9 +87,9 @@ export function ImportPicker({ candidates, close, confirm }: Props) {
     confirm(pack.definitions, { total: pack.definitions.length, overwritten: overwrittenSelected, readonly: readonlySelected });
   }
 
-  return <div className="import-lock-scrim"><div className="import-lock-panel import-pick-panel" role="dialog" aria-modal="true" aria-label="选择要导入的作品">
-    <div className="section-heading"><h2>选择要导入的作品</h2><button className="icon-button" onClick={close} aria-label="关闭导入选择"><X size={16} /></button></div>
-    <p>{candidates.length} 项作品来自 {packs.length} 个内容包{packs.length === 1 ? `（${packs[0]}）` : `（${packs.slice(0, 4).join('、')}${packs.length > 4 ? '…' : ''}）`}。勾上你要的那几项再点「导入所选」；被引用而本机还没有的作品会跟着一起导入，否则会因为引用缺失整个包都进不来。</p>
+  return <div className="import-lock-scrim"><div className="import-lock-panel import-pick-panel" role="dialog" aria-modal="true" aria-label={title}>
+    <div className="section-heading"><h2>{title}</h2><button className="icon-button" onClick={close} aria-label={closeLabel}><X size={16} /></button></div>
+    <p>{intro ?? `${candidates.length} 项作品来自 ${packs.length} 个内容包${packs.length === 1 ? `（${packs[0]}）` : `（${packs.slice(0, 4).join('、')}${packs.length > 4 ? '…' : ''}）`}。勾上你要的那几项再点「导入所选」；被引用而本机还没有的作品会跟着一起导入，否则会因为引用缺失整个包都进不来。`}</p>
     <div className="import-pick-toolbar">
       <label className="search-box"><Search size={16} /><input placeholder="搜索名称、作者或 ID" aria-label="按名称、作者或 ID 搜索" value={query} onChange={event => setQuery(event.target.value)} /></label>
       <div className="tabs import-pick-tabs">{(['all', 'card', 'character', 'map', 'reserve'] as const).map(key => <button type="button" key={key} className={kind === key ? 'active' : ''} onClick={() => setKind(key)}>{key === 'all' ? '全部' : CONTENT_KIND_LABELS[key]}<span>{candidates.filter(item => key === 'all' || item.definition.kind === key).length}</span></button>)}</div>
@@ -103,27 +121,50 @@ export function ImportPicker({ candidates, close, confirm }: Props) {
             </small>
             <small className="import-pick-from">来自 {item.pack}{definition.kind === 'card' && definition.inlineReserves?.length ? ` · 含 ${definition.inlineReserves.length} 项卡内储备，随卡片一起导入` : ''}</small>
             {forced && <small className="import-pick-note">被「{by.slice(0, 2).join('、')}{by.length > 2 ? '…' : ''}」引用，随引用作品自动勾选{item.revision !== undefined ? '（本机那份会被覆盖）' : ''}。要取消它，得同时取消勾选引用它的那几项。</small>}
+            {/* FB-047：一件作品一局只有一个生效版本；勾上后又与他人撞版时，这里给出明显的选择提示。 */}
+            {checked && conflictById.has(definition.id) && (() => {
+              const conflict = conflictById.get(definition.id)!;
+              const chosen = chosenVersion(conflict);
+              const loser = conflict.options.find(option => option.key !== chosen);
+              const keepingRoom = chosen === 'room';
+              return <span className="import-pick-conflict" role="group" aria-label={`${definition.name} 的版本选择`}>
+                <small className="import-pick-conflict-title">这件作品有多个版本（{conflict.options.length} 版），只能保留一个生效版本{loser ? '，也可以保留双方' : ''}：</small>
+                {conflict.options.map(option => <label className="checkbox-label" key={option.key} title={option.detail}>
+                  <input type="radio" name={`adopt-${definition.id}`} checked={chosen === option.key}
+                    onChange={() => onAdopt?.({ ...adopt, [definition.id]: option.key })} />
+                  用这版：{option.label}{option.key === 'room' ? '（房间里正在用的）' : ''}
+                </label>)}
+                {!!loser && <label className="checkbox-label import-pick-both" title={`把没选中的「${loser.label}」另存成新 ID 加入房间，它自己的引用会跟着改到副本上。`}>
+                  <input type="checkbox" checked={adopt[`keep:${definition.id}`] === '1'}
+                    onChange={event => onAdopt?.({ ...adopt, [`keep:${definition.id}`]: event.target.checked ? '1' : '' })} />
+                  保留双方：把{keepingRoom ? '这份提案那版' : '房里那一版'}另存副本加入房间（引用自动重映射）
+                </label>}
+                {keepingRoom && !adopt[`keep:${definition.id}`] && <small className="import-pick-note">选了房里那一版，这份提案里的{contentWorkLabel(definition)}不会进入本局。</small>}
+              </span>;
+            })()}
           </label>
         </li>;
       })}
       {!visible.length && <li className="import-pick-empty">没有匹配的作品。</li>}
     </ul>
-    <p className="subtle import-pick-summary" role="status">{summaryText({ selected: selected.size, overwrittenSelected, forced: auto.size, readonlySelected })}
+    <p className="subtle import-pick-summary" role="status">{summaryText({ selected: selected.size, overwrittenSelected, forced: auto.size, readonlySelected, conflicts: conflictSelected, keepingBoth: conflicts.filter(conflict => selected.has(conflict.id) && adopt[`keep:${conflict.id}`] === '1').length })}
       {!!selectedTags.size && <span className="import-pick-tags">本次导入会带来这些标签：{[...selectedTags].sort((a, b) => a.localeCompare(b, 'zh-CN')).slice(0, 16).map(tag => <em className="tag-chips" key={tag}>#{tag}</em>)}</span>}
     </p>
     <div className="inline-actions">
-      <button type="button" className="button primary" disabled={!selected.size} onClick={submit}>导入所选（{selected.size} 项）</button>
+      <button type="button" className="button primary" disabled={!selected.size} onClick={submit}>{confirmLabel}（{selected.size} 项）</button>
       <button type="button" className="button secondary" onClick={close}>取消</button>
     </div>
-    <p className="subtle">同 ID 的作品导入后会覆盖本机那一份（版本号加 1）；被引用的作品若在别的内容包里，选文件时把那些包一起选上。</p>
+    {note !== undefined ? <p className="subtle">{note}</p> : <p className="subtle">同 ID 的作品导入后会覆盖本机那一份（版本号加 1）；被引用的作品若在别的内容包里，选文件时把那些包一起选上。</p>}
   </div></div>;
 }
 
-function summaryText(counts: { selected: number; overwrittenSelected: number; forced: number; readonlySelected: number }) {
+function summaryText(counts: { selected: number; overwrittenSelected: number; forced: number; readonlySelected: number; conflicts?: number; keepingBoth?: number }) {
   if (!counts.selected) return '一项都没勾：点「取消」回到工坊，什么都不导入。';
   const parts = [`已勾 ${counts.selected} 项`];
   if (counts.overwrittenSelected) parts.push(`其中 ${counts.overwrittenSelected} 项会覆盖现有作品`);
   if (counts.forced) parts.push(`${counts.forced} 项因被引用自动勾选`);
   if (counts.readonlySelected) parts.push(`${counts.readonlySelected} 项是只读作品（能用能删，不能编辑复制导出）`);
+  if (counts.conflicts) parts.push(`${counts.conflicts} 项撞上了别人的版本，已在行里给出「用哪一版」的选择`);
+  if (counts.keepingBoth) parts.push(`${counts.keepingBoth} 项选择保留双方（落选那版会另存副本）`);
   return `${parts.join('，')}。`;
 }

@@ -82,6 +82,10 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
           }
           setRoom(next);
         }
+        // FB-047：只发给当事连接的一句结果提示（已提交 N 项 / 已加入我的工坊并标成只读…），不算错误。
+        if (message.type === 'notice') {
+          notifyRef.current(message.message);
+        }
         if (message.type === 'error') {
           notifyRef.current(message.message);
           // 被房主踢出 / 房间被清空：本机退回未进房状态，不再自动重连回原房间。

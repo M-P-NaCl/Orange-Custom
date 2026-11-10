@@ -2,8 +2,10 @@ import { preNativeSeedHashes } from '../src/shared/legacySeedHashes';
 import { randomBytes, createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { APP_VERSION, BUILD_ID, CONTENT_VERSION, KICKED_MESSAGE, PROTOCOL_VERSION, ROOM_CLEARED_MESSAGE, RULE_VERSION, type Catalog, type ChatMessage, type ClientMessage, type ContentPack, type Definition, type GameState, type LobbySeat, type RoomView, type ServerMessage } from '../src/shared/types';
+import { APP_VERSION, BUILD_ID, CONTENT_VERSION, KICKED_MESSAGE, PROTOCOL_VERSION, ROOM_CLEARED_MESSAGE, RULE_VERSION, type Catalog, type ChatMessage, type ClientMessage, type ContentPack, type ContentProposal, type Definition, type GameState, type LobbySeat, type RoomView, type ServerMessage } from '../src/shared/types';
 import { canonical, mergePack, upgradeStoredDefinition, unavailableCardIds, upgradePackGraphs, validatePack, validateReferences } from '../src/shared/content';
+// FB-047：房间分享的判定（版本冲突结算、只读落库）与客户端共用同一份口径。
+import { definitionFieldDiff, readOnlyWorks, resolveShareAdoption } from '../src/shared/roomSharing';
 import { EVASION_STAT, LEGACY_EVASION_STAT } from '../src/shared/legacyStats';
 import { defaultDeck, definitions, samplePack, toCatalog } from '../src/shared/sample';
 import { advance, applyCommand, cpuCommand, createGame, getPlayerView, validateDeck } from '../src/engine/game';
@@ -14,7 +16,12 @@ interface Session { token: string; id: string; name: string; roomId?: string; ad
 const CHAT_KEEP = 60;
 interface Room {
   id: string; name: string; hostId: string; seats: LobbySeat[]; mapId: string; catalog: Catalog; unavailableCards?: string[];
-  submissions: { id: string; name: string; author: string; pack: ContentPack }[]; game?: GameState; suspended?: boolean;
+  /**
+   * FB-047：等待室里的分享提案（参与者挑自己工坊里的任意数量作品提交给房间）。
+   * 旧版（10 月那批）的 `submissions` 是「整包一扔、房主一键接纳」，本轮换成按作品的 proposals，
+   * 不考虑向后兼容：游戏端版本不一致的玩家本来也进不了同一个房间。
+   */
+  proposals: ContentProposal[]; game?: GameState; suspended?: boolean;
   /** 观战席位（浏览器无需占位即可跟随对局），只留会话 ID，重连凭证自动恢复。 */
   spectators?: { id: string; name: string }[];
   /** 房主设置的思考限时（秒）；超时的待操作由 CPU 接管到本回合结束。 */
@@ -103,8 +110,10 @@ export class RoomManager {
                 if (pending.kind === 'discard' && !pending.options.length) { delete room.game.pending; room.game = advance(room.game); }
               }
             }
-            for (const submission of room.submissions) {
-              submission.pack.definitions = submission.pack.definitions.map(definition => upgradeStoredDefinition(definition) as Definition);
+            for (const proposal of room.proposals ??= []) {
+              proposal.pack.definitions = proposal.pack.definitions.map(definition => upgradeStoredDefinition(definition) as Definition);
+              // 提案项的哈希随载入重算（服务端 hash 与客户端 contentHash 同一口径：canonical 的 SHA-256）。
+              proposal.items = proposal.pack.definitions.map(definition => ({ definition, hash: this.hash(definition) }));
             }
             // 载入时清理未交还的思考限时接管：有席位的真人恢复为自己操作（纯 CPU 席位 id 不在 seats 里，保持不变）。
             room.takeover = undefined; room.pendingTimer = undefined;
@@ -170,6 +179,8 @@ export class RoomManager {
     this.save();
     return deleted;
   }
+  /** FB-047：给「加入我的工坊」用的一句提醒——这批会不会覆盖本机原本可编辑的作品。 */
+  private libraryCards(): Record<string, Definition> { return this.library.cards; }
   saveLibrary(pack: ContentPack) {
     this.persistLibrary(mergePack(this.library, validatePack(upgradePackGraphs(validatePack(pack))), true));
     this.migrationIssues = this.migrationIssues.filter(issue => !pack.definitions.some(d => d.id === issue.id));
@@ -218,6 +229,8 @@ export class RoomManager {
       this.save(); return;
     }
     const session = connection.session; if (!session) throw new Error('请先连接游戏服务');
+    // FB-047：网页访客（手机 / 邀请链接那张页）没有自己的作品库，只能用房内已有内容构筑与游戏，
+    // 连「提交提案」都不给（提案来自提交者自己的工坊，访客那份本来就在房主这台机上）。
     if (session.guest && !['catalog', 'join', 'watch', 'leave', 'configure', 'command', 'chat', 'presented'].includes(message.type)) throw new Error('网页访客仅可使用房间已有内容构筑和游戏');
     if (message.type === 'catalog') { connection.hashes = new Set(message.hashes.slice(0, 2048)); const room = this.rooms.get(session.roomId ?? ''); if (room) this.broadcast(room); return; }
     if (message.type === 'create') {
@@ -225,7 +238,7 @@ export class RoomManager {
       if (session.roomId) throw new Error('请先离开当前房间');
       if (this.rooms.size >= 16) throw new Error('房间数量已达上限');
       const id = randomBytes(3).toString('hex').toUpperCase(); const catalog = structuredClone(this.library);
-      const room: Room = { id, name: message.name.trim().slice(0, 40) || '一起创造下一局', hostId: session.id, seats: [], mapId: Object.keys(catalog.maps)[0], catalog, submissions: [] };
+      const room: Room = { id, name: message.name.trim().slice(0, 40) || '一起创造下一局', hostId: session.id, seats: [], mapId: Object.keys(catalog.maps)[0], catalog, proposals: [] };
       this.rooms.set(id, room); this.join(session, room); this.broadcast(room); this.save(); return;
     }
     if (message.type === 'join') {
@@ -327,15 +340,105 @@ export class RoomManager {
       const seat = room.seats.find(p => p.id === session.id)!; seat.characterId = message.characterId; seat.deck = message.deck; seat.ready = message.ready;
     }
     if (message.type === 'map') { this.requireHost(session, room); if (!Object.hasOwn(room.catalog.maps,message.mapId)) throw new Error('地图不存在'); room.mapId = message.mapId; room.seats.forEach(s => s.ready = false); }
-    if (message.type === 'submit') {
-      if (room.submissions.length >= 16) throw new Error('请先处理已有的内容提案');
+    // FB-047 ①：参与者挑自己工坊里的任意数量作品提交给房间（房主本轮没有提交入口）。
+    if (message.type === 'propose') {
       const pack = validatePack(message.pack);
-      room.submissions.push({ id: randomBytes(8).toString('hex'), name: pack.name, author: session.name, pack });
+      const ids = [...new Set(message.ids)];
+      if (!ids.length) throw new Error('没有勾选任何作品，无法提交');
+      if (room.proposals.filter(proposal => proposal.authorId === session.id).length >= 4) throw new Error('你已有 4 份提案待房主处理');
+      if (room.proposals.length >= 16) throw new Error('待处理提案已满 16 份，请房主先处理');
+      const byId = new Map(pack.definitions.map(definition => [definition.id, definition]));
+      const picked = ids.map(id => byId.get(id)).filter((definition): definition is Definition => !!definition);
+      if (picked.length !== ids.length) throw new Error('提案里有作品已不存在，请重新勾选');
+      // 打包前按 ID 排序，同一批勾选每次提交的内容与哈希都一致。
+      const chosen = picked.sort((left, right) => left.id.localeCompare(right.id));
+      // 引用缺口：提交进来的卡片若既在提案里找不到被引用的作品、房间里也没有，
+      // 房主接纳后会被 checkRoomCards 判成损坏卡、从构筑与卡组里消失——这里先拦住，
+      // 并说明还缺哪几项（房间本身已有的损坏卡不算在这次提交头上）。
+      const probe = toCatalog({ format: 'orange-forge', version: CONTENT_VERSION, name: pack.name, definitions: [...definitions(room.catalog), ...chosen] });
+      const broken = new Set(unavailableCardIds(probe));
+      const missing = chosen.filter(definition => definition.kind === 'card' && broken.has(definition.id)).map(definition => definition.name);
+      if (missing.length) throw new Error(`这些卡片引用的作品没有一起提交，进房后会成为损坏卡：${missing.slice(0, 4).join('、')}${missing.length > 4 ? '…' : ''}`);
+      const items = chosen.map(definition => ({ definition, hash: this.hash(definition) }));
+      room.proposals.push({ id: randomBytes(8).toString('hex'), authorId: session.id, authorName: session.name, pack: { ...pack, definitions: chosen }, items, submittedAt: Date.now() });
+      this.broadcast(room); this.save();
+      connection.send({ type: 'notice', message: `已提交 ${items.length} 项作品，等待房主确认` });
+      return;
     }
-    if (message.type === 'approve') {
-      this.requireHost(session, room); const submission = room.submissions.find(s => s.id === message.submissionId); if (!submission) throw new Error('提案不存在');
-      if (message.accept) { room.catalog = mergePack(room.catalog, validatePack(submission.pack), true); this.checkRoomCards(room); room.seats.forEach(s => s.ready = false); }
-      room.submissions = room.submissions.filter(s => s.id !== submission.id);
+    // FB-047 ②：只有房主能处理提案，而且当场决定落点——加入本局房间 / 加入自己工坊（后者一律只读）。
+    if (message.type === 'proposeRespond') {
+      this.requireHost(session, room);
+      const proposal = room.proposals.find(entry => entry.id === message.proposalId);
+      if (!proposal) throw new Error('提案不存在，可能已被处理');
+      if (!message.accept) {
+        room.proposals = room.proposals.filter(entry => entry.id !== message.proposalId);
+        this.broadcast(room); this.save();
+        connection.send({ type: 'notice', message: `已退回 ${proposal.authorName} 的提案（${proposal.items.length} 项未加入）` });
+        return;
+      }
+      const wanted = new Set(message.items ?? proposal.items.map(entry => entry.definition.id));
+      const selected = proposal.items.filter(entry => wanted.has(entry.definition.id));
+      if (!selected.length) throw new Error('没有勾选任何作品');
+      const roomWorks = new Map(definitions(room.catalog).map(definition => [definition.id, definition]));
+      const resolved = resolveShareAdoption(
+        selected.map(entry => ({ definition: entry.definition, proposalId: proposal.id, hash: entry.hash })),
+        message.adopt ?? {},
+        [
+          ...selected.filter(entry => (message.keepBothCopies ?? []).includes(entry.definition.id)).map(entry => ({ definition: entry.definition, proposalId: proposal.id })),
+          // 「保留双方」也可能是保住房里那一版：把房内那版复制成新 ID，提案这版占住原 ID。
+          ...[...new Set(message.adoptRoomAsCopies ?? [])].filter(id => roomWorks.has(id) && wanted.has(id)).map(id => ({ definition: roomWorks.get(id)!, proposalId: 'room' })),
+        ],
+      );
+      const copiedFrom = new Map(resolved.copiedFrom.map(copy => [copy.from, copy]));
+      let catalogChanged = false;
+      if (message.target !== 'workshop') {
+        const worksIn = resolved.definitions.filter(definition => {
+          const current = roomWorks.get(definition.id);
+          // 房内已是同一份内容（哈希一致）就不必重新落一次，省得版本号白涨。
+          return !current || this.hash(current) !== this.hash(definition);
+        });
+        if (worksIn.length || resolved.copiedFrom.length) {
+          room.catalog = mergePack(room.catalog, { format: 'orange-forge', version: CONTENT_VERSION, name: `${proposal.authorName}的分享`, definitions: worksIn }, true);
+          this.checkRoomCards(room);
+          room.seats.forEach(seat => { seat.ready = false; });
+          catalogChanged = true;
+        }
+      }
+      let workshopWritten = false;
+      let overwroteEditable: string[] = [];
+      if (message.target === 'workshop') {
+        const items = resolved.definitions.filter(definition => wanted.has(definition.id) || copiedFrom.has(definition.id));
+        overwroteEditable = items
+          .filter(definition => { const current = this.libraryCards()[definition.id]; return current && !current.locked; })
+          .map(definition => definition.name);
+        // 一律只读：经房间分享进房主工坊的作品不能编辑 / 复制 / 再导出（FB-040 的 locked 面）。
+        this.saveLibrary({ format: 'orange-forge', version: CONTENT_VERSION, name: '房间分享', definitions: readOnlyWorks(items) });
+        workshopWritten = true;
+      }
+      room.proposals = room.proposals.filter(entry => entry.id !== message.proposalId);
+      this.broadcast(room); this.save();
+      const parts: string[] = [];
+      if (catalogChanged) parts.push(`已加入本局房间 ${resolved.definitions.length} 项` + (resolved.copiedFrom.length ? `（其中 ${resolved.copiedFrom.length} 项是「保留双方」的副本）` : ''));
+      if (workshopWritten) parts.push(`已加入我的工坊 ${resolved.definitions.length} 项，均为只读`);
+      if (overwroteEditable.length) parts.push(`其中 ${overwroteEditable.length} 项覆盖了本机原本可编辑的作品，现在也变成只读：${overwroteEditable.slice(0, 4).join('、')}${overwroteEditable.length > 4 ? '…' : ''}`);
+      connection.send({ type: 'notice', message: parts.join('；') || '没有可加入的内容' });
+      return;
+    }
+    // FB-047 ③：房主从房间整体作品里挑一批进自己工坊，与提案完全独立；同样一律只读。
+    if (message.type === 'roomToWorkshop') {
+      this.requireHost(session, room);
+      const ids = [...new Set(message.ids)];
+      if (!ids.length) throw new Error('没有勾选任何作品');
+      const roomWorks = new Map(definitions(room.catalog).map(definition => [definition.id, definition]));
+      const picked = ids.map(id => roomWorks.get(id)).filter((definition): definition is Definition => !!definition);
+      if (picked.length !== ids.length) throw new Error('部分作品已不在房间里，请刷新后重试');
+      const overwroteEditable = picked.filter(definition => { const current = this.libraryCards()[definition.id]; return current && !current.locked; }).map(definition => definition.name);
+      this.saveLibrary({ format: 'orange-forge', version: CONTENT_VERSION, name: '房间作品', definitions: readOnlyWorks(picked) });
+      this.save();
+      const parts = [`已把 ${picked.length} 项房间作品加入我的工坊，均为只读（不能编辑 / 复制 / 导出，可以删除，也会被同 ID 的新版本覆盖）`];
+      if (overwroteEditable.length) parts.push(`其中 ${overwroteEditable.length} 项覆盖了原本可编辑的作品：${overwroteEditable.slice(0, 4).join('、')}${overwroteEditable.length > 4 ? '…' : ''}`);
+      connection.send({ type: 'notice', message: parts.join('；') });
+      return;
     }
     if (message.type === 'start') {
       this.requireHost(session, room);
@@ -389,7 +492,13 @@ export class RoomManager {
         id: room.id, name: room.name, hostId: room.hostId,
         seats: room.seats.map(s => ({ ...s, deck: s.id === seat?.id ? s.deck : [] })),
         mapId: room.mapId, catalog: empty, unavailableCards: room.unavailableCards,
-        submissions: !seat || connection.session!.guest ? [] : room.submissions.map(s => ({ id: s.id, name: s.name, author: s.author, count: s.pack.definitions.length })),
+        // FB-047：待处理提案只发给席位（房主要挑作品与看冲突，提交者要看自己那份的状态）；
+        // 每项都带完整定义与内容哈希——房内作品本来就要明文下发给每个客户端，这不额外泄密。
+        proposals: !seat || connection.session!.guest ? [] : room.proposals.map(proposal => ({
+          id: proposal.id, authorId: proposal.authorId, authorName: proposal.authorName, submittedAt: proposal.submittedAt,
+          count: proposal.items.length, status: proposal.status,
+          items: proposal.items.map(entry => ({ definition: entry.definition, hash: entry.hash })),
+        })),
         game, running: !!room.game && !room.game.ended,
         spectator: !seat,
         ...(room.spectators?.length ? { spectators: room.spectators.map(s => ({ id: s.id, name: s.name })) } : {}),

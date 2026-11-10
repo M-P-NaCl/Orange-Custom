@@ -20,8 +20,18 @@ const incoming = z.discriminatedUnion('type', [
   z.object({ type: z.literal('timer'), seconds: z.number().int().min(0).max(120) }),
   z.object({ type: z.literal('configure'), characterId: text, deck: z.array(text).max(10), ready: z.boolean() }),
   z.object({ type: z.literal('map'), mapId: text }),
-  z.object({ type: z.literal('submit'), pack: z.unknown() }),
-  z.object({ type: z.literal('approve'), submissionId: text, accept: z.boolean() }),
+  // FB-047：等待室里的按作品分享。提交侧带整包快照 + 勾选的作品 ID（服务端只留勾选的那些），
+  // pack 本身仍由 validatePack 负责校验，这里只管形状与数量上限。
+  z.object({ type: z.literal('propose'), pack: z.unknown(), ids: z.array(text).min(1).max(512) }),
+  z.object({
+    type: z.literal('proposeRespond'), proposalId: text, accept: z.boolean(),
+    target: z.enum(['room', 'workshop']).optional(),
+    items: z.array(text).max(512).optional(),
+    adopt: z.record(z.string().max(80), z.string().max(80)).optional(),
+    keepBothCopies: z.array(text).max(512).optional(),
+    adoptRoomAsCopies: z.array(text).max(512).optional(),
+  }),
+  z.object({ type: z.literal('roomToWorkshop'), ids: z.array(text).min(1).max(512) }),
   z.object({ type: z.literal('start') }),
   z.object({ type: z.literal('command'), command: z.object({ id: text, choiceId: text, value: z.string().max(COMMAND_VALUE_LIMIT) }) }),
   // FB-015：presented 是客户端每步演出的回报消息，早前漏加进白名单，

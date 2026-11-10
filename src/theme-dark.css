@@ -350,4 +350,13 @@ html[data-theme="dark"] .import-pick-badge.is-overwrite{background:#3a2c1a;borde
 html[data-theme="dark"] .import-pick-badge.is-readonly{background:#33322c;border-color:#4a4941;color:#bdbdbd}
 html[data-theme="dark"] .import-pick-note{background:#242b22;border-left-color:#5c6f55;color:#c2cfc0}
 html[data-theme="dark"] .import-pick-empty{color:#9a9a9a}
+/* FB-047 的分享面板与冲突控件在纯深灰下的配色（与第十八波那批同一口径）。 */
+html[data-theme="dark"] .room-proposal{background:#1f1f1f;border-color:#3f3f3f}
+html[data-theme="dark"] .room-proposal-head small,html[data-theme="dark"] .room-proposal-items small{color:#b4b4b4}
+html[data-theme="dark"] .room-proposal-items{border-top-color:#3a3a3a}
+html[data-theme="dark"] .room-proposal-conflict{background:#332718;color:#e8bb86;border-color:#5b452a}
+html[data-theme="dark"] .room-proposal-empty{color:#9a9a9a}
+html[data-theme="dark"] .import-pick-conflict{background:#241d17;border-left-color:#c2734b;grid-column:2}
+html[data-theme="dark"] .import-pick-conflict-title{color:#e8bb86}
+html[data-theme="dark"] .import-pick-both{color:#c8c8c8}
 

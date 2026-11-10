@@ -194,9 +194,30 @@ export const ROOM_CLEARED_MESSAGE = '房主已清空该房间，本房间已关�
  * 真人席位与观战都能看到与发送。房间存档里保留最近 60 条，重启服务后接着看。
  */
 export interface ChatMessage { id: string; from: string; name: string; text: string; at: number }
+/**
+ * FB-047：等待室里的作品分享改成「按作品挑」。
+ * 一份提案＝某个席位提交给房间的一批作品（pack 是提交那一刻的快照），
+ * 房主可以挑其中任意数量，落到两个不同结果：加入本局房间 / 加入自己的工坊。
+ * status 记下这份提案最后被谁收走，仅供界面与流水提示；退回就是直接删掉。
+ */
+export interface ProposalItem { definition: Definition; hash: string }
+export interface ContentProposal {
+  id: string;
+  /** 提交者会话 ID 与昵称（房主本轮没有提交入口，所以只会是别的席位）。 */
+  authorId: string; authorName: string;
+  pack: ContentPack;
+  items: ProposalItem[];
+  submittedAt: number;
+  status?: 'room' | 'workshop';
+}
 export interface RoomView {
   id: string; name: string; hostId: string; seats: LobbySeat[]; mapId: string; catalog: Catalog; unavailableCards?: string[];
-  submissions: { id: string; name: string; author: string; count: number }[]; game?: PlayerView; running: boolean;
+  /**
+   * FB-047：待处理的分享提案（每项带完整定义与内容哈希，房主据此做版本冲突选择；
+   * 与房内其它内容同级——房内作品本来就要明文下发给每个客户端，所以不额外泄密）。
+   */
+  proposals: { id: string; authorId: string; authorName: string; submittedAt: number; count: number; status?: 'room' | 'workshop'; items: ProposalItem[] }[];
+  game?: PlayerView; running: boolean;
   /** 当前连接是观战席位（无游戏席位，只读跟随对局）。 */
   spectator?: boolean;
   /** 观战名单，供房间与对局界面提示「N 位观众」，房主可据此移出观众。 */
@@ -215,8 +236,16 @@ export type ClientMessage =
   | { type: 'watch'; roomId: string }
   | { type: 'configure'; characterId: string; deck: string[]; ready: boolean }
   | { type: 'map'; mapId: string }
-  | { type: 'submit'; pack: ContentPack }
-  | { type: 'approve'; submissionId: string; accept: boolean }
+  /** FB-047：席位把挑出来的作品提交给房间（整包快照 + 勾选项 ID，服务端只留勾选的那些）。 */
+  | { type: 'propose'; pack: ContentPack; ids: string[] }
+  /**
+   * FB-047：房主处理一份提案。items = 本次勾选的作品 ID；adopt = 冲突作品要用哪一版
+   * （'room' 表示用房间里现有那版）；keepBothCopies = 把本次未采用的冲突版本另存副本加入房间。
+   * target 二选一：room = 只改房间内容，workshop = 写房主本机工坊（一律标成只读）。
+   */
+  | { type: 'proposeRespond'; proposalId: string; accept: boolean; target?: 'room' | 'workshop'; items?: string[]; adopt?: Record<string, string>; keepBothCopies?: string[]; adoptRoomAsCopies?: string[] }
+  /** FB-047：房主从房间整体作品里挑一批加入自己工坊（与提案相互独立）。 */
+  | { type: 'roomToWorkshop'; ids: string[] }
   | { type: 'start' }
   | { type: 'command'; command: PlayerCommand }
   /** FB-029：局内文字聊天（服务端清洗后随房间快照广播，最长 200 字）。 */
@@ -232,4 +261,6 @@ export type ServerMessage =
   | { type: 'room'; room: RoomView; catalogHashes: string[] }
   | { type: 'content'; entries: { hash: string; definition: Definition }[] }
   | { type: 'error'; message: string }
+  /** FB-047：只发给当事连接的一句结果提示（提案已提交 / 已加入房间 / 已加入工坊并标成只读），不算错误。 */
+  | { type: 'notice'; message: string }
   | { type: 'pong' };

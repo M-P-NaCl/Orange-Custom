@@ -5,7 +5,7 @@ import { existsSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { RoomManager, type Connection } from '../server/rooms';
-import { APP_VERSION, BUILD_ID, KICKED_MESSAGE, PROTOCOL_VERSION, RULE_VERSION, type ServerMessage } from '../src/shared/types';
+import { APP_VERSION, BUILD_ID, CONTENT_VERSION, KICKED_MESSAGE, PROTOCOL_VERSION, RULE_VERSION, type ServerMessage } from '../src/shared/types';
 import { context, stat } from '../src/engine/helpers';
 import { createGame } from '../src/engine/game';
 import { executeEffect } from '../src/engine/effects';
@@ -278,11 +278,96 @@ describe('host rooms, content sync and durable seats',()=>{
     for(const connection of [h.c,g.c]) m.handle(connection,{type:'configure',characterId:'seed-wanderer',deck:defaultDeck(room.catalog),ready:false});
     const view=g.messages.filter(m=>m.type==='room').at(-1)!.room;expect(view.seats.find(s=>s.id===h.c.session!.id)!.deck).toEqual([]);expect(view.seats.find(s=>s.id===g.c.session!.id)!.deck).toHaveLength(10);
   });
-  it('requires host approval and synchronizes a new player-made card once',()=>{
+  // FB-047：分享改成「按作品挑」，两条落点（加入本局 / 加入工坊）与版本冲突都在这里钉住。
+  it('lets a seat share only the works it picked and syncs them once the host accepts',()=>{
     const m=manager();const h=create(m);const id=roomId(h.messages);const g=client(m,'朋友');m.handle(g.c,{type:'join',roomId:id});
-    const card={...samplePack().definitions[0],id:'guest-original',name:'朋友创作的卡片'};m.handle(g.c,{type:'submit',pack:{format:'orange-forge',version:1,name:'朋友的作品',definitions:[card]}});
-    const room=m.rooms.get(id)!;expect(room.catalog.cards['guest-original']).toBeUndefined();expect(()=>m.handle(g.c,{type:'approve',submissionId:room.submissions[0].id,accept:true})).toThrow(/房主/);
-    m.handle(h.c,{type:'approve',submissionId:room.submissions[0].id,accept:true});expect(room.catalog.cards['guest-original'].name).toBe('朋友创作的卡片');expect(g.messages.filter(m=>m.type==='content').at(-1)!.entries).toHaveLength(1);
+    const room=m.rooms.get(id)!;
+    const card={...samplePack().definitions[0],id:'guest-original',name:'朋友创作的卡片'};
+    const twin={...(samplePack().definitions.find(definition=>definition.kind==='card' && definition.id!=='guest-original') as CardDefinition),id:'seed-brave',name:'攻击提升（朋友改过）',cost:3};
+    m.handle(g.c,{type:'propose',pack:{format:'orange-forge',version:CONTENT_VERSION,name:'朋友的作品',definitions:[card,twin]},ids:['guest-original','seed-brave']});
+    expect(room.proposals).toHaveLength(1);
+    expect(room.proposals[0].authorName).toBe('朋友');
+    expect(room.proposals[0].items.map(item=>item.definition.id)).toEqual(['guest-original','seed-brave']);
+    // 提案本身既不动房间内容，也不写房主的工坊。
+    expect(room.catalog.cards['guest-original']).toBeUndefined();
+    expect(m.library.cards['guest-original']).toBeUndefined();
+    expect(()=>m.handle(g.c,{type:'proposeRespond',proposalId:room.proposals[0].id,accept:true,target:'room'})).toThrow(/房主/);
+    m.handle(h.c,{type:'proposeRespond',proposalId:room.proposals[0].id,accept:true,target:'room',items:['guest-original']});
+    // 只勾了那一张：另一张「朋友改过的攻击提升」没进房，同 ID 覆盖也没发生。
+    expect(room.catalog.cards['guest-original'].name).toBe('朋友创作的卡片');
+    expect(room.catalog.cards['seed-brave'].name).toBe('攻击提升');
+    expect(room.proposals).toHaveLength(0);
+    const synced=g.messages.filter(m=>m.type==='content').flatMap(m=>m.entries).map(entry=>entry.definition.id);
+    expect(synced).toContain('guest-original');
+    expect(h.messages.filter(m=>m.type==='notice').at(-1)?.message).toContain('已加入本局房间 1 项');
+  });
+  it('keeps a proposal out of the host library unless the host explicitly imports it read-only',()=>{
+    const m=manager();const h=create(m);const id=roomId(h.messages);const g=client(m,'朋友');m.handle(g.c,{type:'join',roomId:id});
+    const room=m.rooms.get(id)!;
+    const card={...samplePack().definitions[0],id:'to-workshop',name:'要进工坊的那张'};
+    m.handle(g.c,{type:'propose',pack:{format:'orange-forge',version:CONTENT_VERSION,name:'朋友的作品',definitions:[card]},ids:['to-workshop']});
+    const proposalId=room.proposals[0].id;
+    m.handle(h.c,{type:'proposeRespond',proposalId,accept:true,target:'workshop',items:['to-workshop']});
+    // 「加入我的工坊」只写本机库：房间内容不变，库里多出这一件并且被标成只读。
+    expect(room.catalog.cards['to-workshop']).toBeUndefined();
+    expect(m.library.cards['to-workshop'].name).toBe('要进工坊的那张');
+    expect(m.library.cards['to-workshop'].locked).toBe(true);
+    expect(h.messages.filter(m=>m.type==='notice').at(-1)?.message).toContain('均为只读');
+  });
+  it('lets the host pick room works into the own library and turns an editable original read-only',()=>{
+    const m=manager();const h=create(m);const room=m.rooms.get(roomId(h.messages))!;
+    expect(m.library.cards['seed-brave'].locked).toBeFalsy();
+    m.handle(h.c,{type:'roomToWorkshop',ids:['seed-brave']});
+    expect(m.library.cards['seed-brave'].locked).toBe(true);
+    expect(h.messages.filter(m=>m.type==='notice').at(-1)?.message).toContain('覆盖了原本可编辑的作品');
+    expect(()=>m.handle(h.c,{type:'roomToWorkshop',ids:['does-not-exist']})).toThrow(/不在房间里/);
+  });
+  it('adopts one version per work and can keep both sides as a remapped copy',()=>{
+    const m=manager();const h=create(m);const id=roomId(h.messages);
+    const first=client(m,'甲');m.handle(first.c,{type:'join',roomId:id});
+    const second=client(m,'乙');m.handle(second.c,{type:'join',roomId:id});
+    const room=m.rooms.get(id)!;
+    const base={...samplePack().definitions[0],id:'shared-card'};
+    m.handle(first.c,{type:'propose',pack:{format:'orange-forge',version:CONTENT_VERSION,name:'甲的作品',definitions:[{...base,name:'甲的版本'}]},ids:['shared-card']});
+    m.handle(second.c,{type:'propose',pack:{format:'orange-forge',version:CONTENT_VERSION,name:'乙的作品',definitions:[{...base,name:'乙的版本'}]},ids:['shared-card']});
+    const [left,right]=room.proposals;
+    // 先收甲那版：房里最终就是甲的版本。
+    m.handle(h.c,{type:'proposeRespond',proposalId:left.id,accept:true,target:'room',items:['shared-card']});
+    expect(room.catalog.cards['shared-card'].name).toBe('甲的版本');
+    // 乙那份撞名撞 ID：房主选「用房里那版 + 保留双方」→ 房里保住甲的版本，乙的变成副本进来。
+    m.handle(h.c,{type:'proposeRespond',proposalId:right.id,accept:true,target:'room',items:['shared-card'],adopt:{'shared-card':'room'},keepBothCopies:['shared-card']});
+    const names=Object.values(room.catalog.cards).map(card=>card.name);
+    expect(names).toContain('甲的版本');
+    expect(names).toContain('乙的版本 · 他人版本');
+    expect(room.catalog.cards['shared-card'].name).toBe('甲的版本');
+    // 不勾「保留双方」时，选了房里那版就等于这份提案不进房。
+    const third=client(m,'丙');m.handle(third.c,{type:'join',roomId:id});
+    m.handle(third.c,{type:'propose',pack:{format:'orange-forge',version:CONTENT_VERSION,name:'丙的作品',definitions:[{...base,name:'丙的版本'}]},ids:['shared-card']});
+    const [before]=Object.values(room.catalog.cards).filter(card=>card.name==='丙的版本');
+    m.handle(h.c,{type:'proposeRespond',proposalId:room.proposals[0].id,accept:true,target:'room',items:['shared-card'],adopt:{'shared-card':'room'}});
+    expect(before).toBeUndefined();
+    expect(Object.values(room.catalog.cards).map(card=>card.name)).not.toContain('丙的版本');
+    expect(Object.values(room.catalog.cards).map(card=>card.name)).toContain('甲的版本');
+  });
+  it('blocks a proposal whose cards reference works that nobody submitted',()=>{
+    const m=manager();const h=create(m);const id=roomId(h.messages);const g=client(m,'朋友');m.handle(g.c,{type:'join',roomId:id});
+    const room=m.rooms.get(id)!;
+    const sample=samplePack().definitions.find(definition=>definition.kind==='card') as CardDefinition;
+    // 造一张引用了不存在储备的新卡（删掉 effectGraph，只留旧脚本，好让脚本引用检查走那条路）：
+    // 提交就该被拦住，而不是进房后被标成损坏卡。
+    const brokenCard={...sample,id:'broken-reference',name:'引用缺失的卡',effectGraph:undefined,scripts:[{event:'onPlay',id:'s1',body:[{op:'grantReserve',target:{op:'context',key:'self'},reserveId:'no-such-reserve',duration:{op:'literal',value:1},layers:{op:'literal',value:1}}]}]} as unknown as CardDefinition;
+    expect(()=>m.handle(g.c,{type:'propose',pack:{format:'orange-forge',version:CONTENT_VERSION,name:'坏提案',definitions:[brokenCard]},ids:['broken-reference']})).toThrow(/损坏卡/);
+    expect(room.proposals).toHaveLength(0);
+  });
+  it('returns a rejected proposal to its author without touching the room',()=>{
+    const m=manager();const h=create(m);const id=roomId(h.messages);const g=client(m,'朋友');m.handle(g.c,{type:'join',roomId:id});
+    const room=m.rooms.get(id)!;
+    const card={...samplePack().definitions[0],id:'rejected-card',name:'被退回的卡片'};
+    m.handle(g.c,{type:'propose',pack:{format:'orange-forge',version:CONTENT_VERSION,name:'朋友的作品',definitions:[card]},ids:['rejected-card']});
+    m.handle(h.c,{type:'proposeRespond',proposalId:room.proposals[0].id,accept:false});
+    expect(room.proposals).toHaveLength(0);
+    expect(room.catalog.cards['rejected-card']).toBeUndefined();
+    expect(g.messages.filter(m=>m.type==='notice').at(-1)?.message).toContain('已提交 1 项作品');
   });
   it('lets web guests configure and reclaim their seat while blocking authoring and privileged commands', () => {
     const m = manager();
@@ -293,8 +378,10 @@ describe('host rooms, content sync and durable seats',()=>{
     expect(c.session!.admin).toBe(false);
     expect(() => m.handle(c, { type: 'create', name: '访客房间' })).toThrow(/网页访客/);
     m.handle(c, { type: 'join', roomId: room.id });
-    expect(() => m.handle(c, { type: 'submit', pack: samplePack() })).toThrow(/网页访客/);
-    expect(() => m.handle(c, { type: 'approve', submissionId: 'test', accept: true })).toThrow(/网页访客/);
+    // FB-047：网页访客没有自己的作品库，连提交提案都不给。
+    expect(() => m.handle(c, { type: 'propose', pack: { ...samplePack(), definitions: [] }, ids: [] })).toThrow(/网页访客/);
+    expect(() => m.handle(c, { type: 'proposeRespond', proposalId: 'test', accept: true })).toThrow(/网页访客/);
+    expect(() => m.handle(c, { type: 'roomToWorkshop', ids: ['seed-brave'] })).toThrow(/网页访客/);
     expect(() => m.handle(c, { type: 'map', mapId: room.mapId })).toThrow(/网页访客/);
     expect(() => m.handle(c, { type: 'start' })).toThrow(/网页访客/);
     expect(() => m.handle(c, { type: 'configure', characterId: 'seed-wanderer', deck: ['missing'], ready: false })).toThrow(/无效卡片/);
@@ -358,7 +445,9 @@ describe('host rooms, content sync and durable seats',()=>{
     const m=manager();const h=create(m);const room=m.rooms.get(roomId(h.messages))!;
     m.handle(h.c,{type:'configure',characterId:'seed-wanderer',deck:defaultDeck(room.catalog),ready:true});m.handle(h.c,{type:'start'});
     const cmd={id:'once-only',choiceId:room.game!.pending!.id,value:'move'};m.handle(h.c,{type:'command',command:cmd});const revision=room.game!.revision;m.handle(h.c,{type:'command',command:cmd});expect(room.game!.revision).toBe(revision);
-    expect(()=>m.handle(h.c,{type:'submit',pack:samplePack()})).toThrow(/固定/);
+    expect(()=>m.handle(h.c,{type:'propose',pack:{...samplePack(),definitions:[]},ids:['seed-brave']})).toThrow(/固定/);
+    // FB-047：房主的「房间作品 → 我的工坊」同样只在不开局时开放。
+    expect(()=>m.handle(h.c,{type:'roomToWorkshop',ids:['seed-brave']})).toThrow(/固定/);
   });
   it('restores seats and state after a server restart without leaking tokens',()=>{
     const m=manager();const h=create(m);const room=m.rooms.get(roomId(h.messages))!;m.handle(h.c,{type:'configure',characterId:'seed-wanderer',deck:defaultDeck(room.catalog),ready:true});m.handle(h.c,{type:'start'});

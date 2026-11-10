@@ -147,8 +147,10 @@
 .import-pick-row:last-child{border-bottom:0}
 .import-pick-row.is-overwrite{background:#fff7ec}
 .import-pick-row.is-forced{background:#f3f7ec}
-.import-pick-row>label{display:grid;grid-template-columns:20px minmax(0,1fr);column-gap:9px;align-items:start;font-weight:400}
-.import-pick-row>label>input[type=checkbox]{width:16px;height:16px;padding:0;margin:2px 0 0;flex:none}
+.import-pick-row>label{display:grid;grid-template-columns:20px minmax(0,1fr);column-gap:9px;align-items:start;justify-items:stretch;font-weight:400}
+.import-pick-row>label>input[type=checkbox]{width:16px;height:16px;padding:0;margin:2px 0 0;flex:none;justify-self:start}
+/* FB-042 / FB-047：标题、来源、版本冲突这几块都得落在第二列，否则默认的自动摆放会把它们塞进 20px 宽的复选框列里，一字一行竖排。 */
+.import-pick-name,.import-pick-from,.import-pick-conflict{grid-column:2;width:100%;min-width:0}
 .import-pick-name{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13px}
 .import-pick-row>label>small{grid-column:2;margin-top:3px;font-size:10px;color:#8b9684;line-height:1.7;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .import-pick-badge{font-style:normal;font-size:9px;padding:2px 6px;border-radius:5px;border:1px solid;white-space:nowrap}
@@ -162,4 +164,23 @@
 .import-pick-summary em.tag-chips{font-style:normal;margin-right:3px}
 .import-pick-panel .inline-actions{margin:14px 0 8px}
 @media(max-width:680px){.import-pick-panel{padding:20px 16px 16px}.import-pick-bulk{margin-left:0;width:100%}.import-pick-toolbar .search-box input{width:100%}}
+/* FB-047：等待室里的按作品分享（提案列表、展开清单、版本冲突徽标）与挑选面板里的选版控件。
+   这段必须写在窄屏媒体查询的闭合之后：媒体查询一旦少个右括号，整个 theme-dark.css 都会被套进那条窄屏规则里，桌面上纯深灰整套失效。 */
+.room-proposal-list{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}
+.room-proposal{border:1px solid #d8e2d4;border-radius:8px;padding:9px 11px;background:#fbfdf8}
+.room-proposal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.room-proposal-head strong{font-size:12px}
+.room-proposal-head small{display:block;color:#697563;font-size:10px}
+.room-proposal-items{list-style:none;margin:8px 0 0;padding:8px 0 0;border-top:1px dashed #e2e7db;display:grid;gap:5px}
+.room-proposal-items li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px}
+.room-proposal-items small{color:#697563;font-size:10px}
+.room-proposal-conflict{background:#fbf1de;color:#8a5a1f;border:1px solid #e8cfa4;border-radius:6px;padding:1px 6px;font-size:10px;font-style:normal}
+.room-proposal-empty{padding:6px 0}
+.room-share .inline-actions{margin-top:8px}
+.import-pick-conflict{display:block;margin-top:7px;padding:7px 9px;border-left:3px solid #c2734b;background:#fdf7f2;border-radius:0 6px 6px 0}
+.import-pick-conflict-title{display:block;color:#8a5a1f;font-size:10px;margin-bottom:4px}
+.import-pick-both{color:#4c5b47}
+.import-pick-conflict .checkbox-label{margin:2px 0;display:flex;flex-direction:row;align-items:center;gap:7px;font-size:11px;font-weight:400}
+.import-pick-conflict .checkbox-label input[type=radio],.import-pick-conflict .checkbox-label input[type=checkbox]{width:15px;height:15px;flex:none}
+@media(max-width:680px){.room-proposal-head{align-items:flex-start}.room-share .inline-actions{flex-wrap:wrap}}
 

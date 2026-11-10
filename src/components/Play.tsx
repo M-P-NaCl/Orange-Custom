@@ -11,6 +11,8 @@ import { CREATE_AFTER_RELOAD, socketAddress, type LocalConfig, type useRoom } fr
 import { clearHostRooms, hostRoomTokens, savedHostRooms, type SavedHostRoom } from '../client/storage';
 import { BUILD_ID, PROTOCOL_VERSION, RULE_VERSION } from '../shared/types';
 import { Board } from './Board';
+// FB-047：等待室里的按作品分享（参与者提交、房主两种落点、房主从房间挑作品进工坊）。
+import { RoomProposalSection, RoomWorksSection } from './RoomSharing';
 import { MatchLog } from './MatchLog';
 import { GameChat } from './GameChat';
 import { GameActions } from './GameActions';
@@ -120,13 +122,8 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
     <div className="connect-divider" /><h3>加入房间</h3><label>房主地址<input value={address} onChange={e => setAddress(e.target.value)} placeholder="例如 192.168.1.8:24567 或 https://…" /></label><label>房间码<input value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder="6 位房间码" maxLength={6} /></label><button className="button secondary wide" disabled={!address || !code || !name.trim()} onClick={() => join()}><Users size={17} />加入房间<ArrowRight size={17} /></button><button className="button secondary wide" disabled={!address || !code || !name.trim()} onClick={() => join(true)}><Eye size={16} />观战本局<ArrowRight size={16} /></button>{network.status !== '尚未连接' && <p className="connection-message">{network.status}</p>}</div></div></div>;
   const isHost = !guest && playerId === room.hostId; const catalog = room.catalog;
   const unavailableCards = room.unavailableCards ?? [];
-  function submitLibrary() {
-    if (!library) return;
-    const unavailable = unavailableCardIds(toCatalog(library));
-    const valid = library.definitions.filter(item => !unavailable.includes(item.id));
-    send({ type: 'submit', pack: { ...library, definitions: valid } });
-    notify('可用作品已提交，等待房主确认');
-  }
+  // FB-047：房主不再有「提交自己的工坊」这个入口（他的库本来就是房间内容的来源）；
+  // 参与者改挑着提交，房主的两种落点（加入本局 / 加入自己工坊）都在 RoomSharing 面板里。
   const update = (patch: Partial<NonNullable<typeof me>>) => { if (me) send({ type: 'configure', characterId: patch.characterId ?? me.characterId, deck: patch.deck ?? me.deck, ready: patch.ready ?? false }); };
   const character = me && catalog.characters[me.characterId];
   const changeCard = (id: string, amount: number) => {
@@ -147,7 +144,13 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
         {isHost ? <label className="turn-timer-setting"><span>思考限时（超时的待操作本回合由 CPU 接管）</span><select value={room.turnTimer ?? 0} onChange={e => send({ type: 'timer', seconds: Number(e.target.value) })}><option value="0">不限时</option>{[15, 30, 45, 60, 90, 120].map(v => <option key={v} value={v}>{v} 秒</option>)}</select></label> : room.turnTimer ? <p className="subtle">房主设置了 {room.turnTimer} 秒思考限时。</p> : null}</section>
       <section className="panel lobby-map"><div className="section-heading"><h2>地图</h2><span className="subtle">{isHost ? '由你选择' : '由房主选择'}</span></div><select disabled={!isHost} value={room.mapId} onChange={e => send({ type: 'map', mapId: e.target.value })}>{Object.values(catalog.maps).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select></section>
       {isHost && config && <WebInvite roomId={room.id} port={config.roomPort} notify={notify} />}
-      {!guest && library && savePack && <section className="panel"><div className="section-heading"><h2>共享作品</h2></div><p className="subtle">提交你的本地作品，房主确认后供全体玩家使用。</p><div className="inline-actions"><button className="button secondary" onClick={submitLibrary}><Upload size={15} />提交本地工坊</button><button className="button secondary" onClick={() => savePack({ format: 'orange-forge', version: 1, name: '房间作品', definitions: definitions(catalog).filter(item => !unavailableCards.includes(item.id)) }).then(() => notify('已保存到本地工坊')).catch(e => notify(e.message))}><Download size={15} />保存房间作品</button></div>{room.submissions.map(s => <div className="submission" key={s.id}><div><strong>{s.name}</strong><small>{s.author} · {s.count} 项内容</small></div>{isHost ? <><button onClick={() => send({ type: 'approve', submissionId: s.id, accept: true })} className="text-button good">接纳</button><button onClick={() => send({ type: 'approve', submissionId: s.id, accept: false })} className="text-button">拒绝</button></> : <small>待确认</small>}</div>)}</section>}
+      {/* FB-047：分享拆成两块——提案（参与者提交 / 房主两种落点）与房间作品（房主挑进工坊、下载）。
+          只有未开局时可操作；手机访客页（guest）没有作品库，本来也不显示这两块。 */}
+      {!guest && library && savePack && <>
+        <RoomProposalSection isHost={isHost} selfId={playerId ?? ''} proposals={room.proposals ?? []} roomCatalog={catalog}
+          library={library} running={!!room.running} send={send} notify={notify} />
+        {isHost && <RoomWorksSection roomCatalog={catalog} library={library} running={!!room.running} send={send} notify={notify} />}
+      </>}
       {isHost && <button className="button primary wide start-game" disabled={!room.seats.every(s => s.ready && s.connected)} onClick={() => send({ type: 'start' })}><Dice5 size={20} />开始对局<ArrowRight size={18} /></button>}
       </div></div>{inspection && <ContentDetails item={inspection} catalog={catalog} close={() => setInspection(undefined)} />}</div>;
 }
