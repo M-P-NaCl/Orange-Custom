@@ -212,6 +212,17 @@ export const workshopTexts = {
   'workshop.s210': '子图名称',
   'workshop.s211': '新子图',
   'workshop.s212': '新分组',
+  'workshop.s213': '节点说明',
+  'workshop.s214': '按需读取：同一操作内复用，下一操作重新计算。',
+  'workshop.s215': '执行流程：先执行选中的分支或循环体，再从完成出口继续。',
+  'workshop.s216': '执行入口：提供本次事件或调用参数。',
+  'workshop.s217': '顺序执行：结果由下游共享，再次执行才重新产生。',
+  'workshop.s218': ' 可用于只读计算（仍受所在图的节点规则限制）。',
+  'workshop.s219': ' 不能用于只读计算。',
+  'workshop.s220': '输入',
+  'workshop.s221': '输出',
+  'workshop.s222': ' · 仅对应有值分支内可用',
 } as const;
+
 
 

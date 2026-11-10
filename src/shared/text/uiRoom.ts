@@ -210,6 +210,18 @@ export const uiRoomTexts = {
   'room.ui.s200': '重新出发',
   'room.ui.s201': 'Boss 登场',
   'room.ui.s202': '返回房间',
+  'room.ui.s203': '配色模式',
+  'room.ui.s204': '跟随系统',
+  'room.ui.s205': '与系统的深浅色设置保持一致',
+  'room.ui.s206': '浅色',
+  'room.ui.s207': '始终是浅色界面',
+  'room.ui.s208': '深色',
+  'room.ui.s209': '始终是深色界面',
+  'room.ui.s210': '作品密码',
+  'room.ui.s211': '只有这台浏览器知道，不参与联机与存档',
+  'room.ui.s212': '已设置',
+  'room.ui.s213': '未设置',
 } as const;
+
 
 
