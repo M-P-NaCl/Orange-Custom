@@ -22,9 +22,15 @@ UI 使用 React、SVG、React Flow 和 ELK，依赖均随游戏包提供，没�
 
 游戏端通过 `/room` WebSocket 连接，网页访客通过与邀请网页同源的 `/guest-room` 连接。`hello` 包含协议版本、规则版本、构建哈希、昵称与可选席位凭证。房主创建房间需要本机独有凭证。访客席位凭证绑定访客入口，服务端只允许其加入、离开、同步目录、使用已有内容配置卡组和角色，以及发送对局操作。
 
-房间消息包括创建/加入、配置角色与卡组、选择地图、提交/接纳内容、准备和开始，另有 `watch`（不占席位加入观战）、`kick`（房主移出等待室席位或任意时刻的观众）、`timer`（房主设置思考限时秒数，0 关闭）与 `chat`（FB-029 的局内文字聊天）。游戏消息为 `PlayerCommand { id, choiceId, value }`。房主检查命令所属席位、待选择事项和合法选项，再将其转成游戏状态与事件。
+房间消息包括创建/加入、配置角色与卡组、选择地图、按作品分享（`propose` / `proposeRespond` / `roomToWorkshop`）、准备和开始，另有 `watch`（不占席位加入观战）、`kick`（房主移出等待室席位或任意时刻的观众）、`timer`（房主设置思考限时秒数，0 关闭）与 `chat`（FB-029 的局内文字聊天）。游戏消息为 `PlayerCommand { id, choiceId, value }`。房主检查命令所属席位、待选择事项和合法选项，再将其转成游戏状态与事件。
 
 FB-029：聊天走房间快照而不是对局事件——服务端把消息清洗成一行（折行压空格、掐 200 字），每会话 10 秒限 5 条，房间只留最近 60 条，随 `RoomView.chat` 下发给席位与观众（属公共信息，不泄露手牌），因此它不进对局事件流、不参与演出队列与存档版本，正在播放弹窗时也能发。处理位置在「本局内容已经固定」那道闸门之前，对局进行中同样能聊；`ClientMessage` 新增分支与 `RoomView` 新增可选字段都是向后兼容的扩展，四个版本号一律不动（旧客户端不发消息、忽略多余字段）。等待室真人席位的默认卡组也在这波改成空数组（FB-028，`validateDeck` 的 10 张硬校验与 CPU 补位的 `defaultDeck` 都没动）。
+
+FB-047 把「整包分享」换成「按作品分享」，协议不留旧面（真人给的口径：游戏端不一致的玩家本来就进不了房）：`Room.submissions` 改成 `Room.proposals`（每项含 pack 快照、提交者席位与昵称、按项现算的内容哈希、状态），`RoomView.submissions` 改成 `RoomView.proposals`（附每项完整 definition，与房内既有内容同级可见）；`ClientMessage` 删 `submit` / `approve`，新增 `propose {pack, ids}`、`proposeRespond {proposalId, accept, target?, items?, adopt?, keepBothCopies?, adoptRoomAsCopies?}` 与 `roomToWorkshop {ids}`；`ServerMessage` 新增 `notice`（服务端把结果写成一行人话，客户端只弹提示条）。旧 `rooms.json` 里读到的 `submissions` 直接忽略并补齐 `proposals: []`。这套通道不碰 `.ojpack` 结构、`CONTENT_VERSION`、存档格式与另外三个版本号，并且只在未开局时开放——落在原来「本局内容已经固定」那道闸门上（`roomToWorkshop` 同样只在建房之后、开局之前）。
+
+落点与校验：`target` 缺省即「加入本局房间」，走 `mergePack` 合进 `room.catalog`、按内容哈希增量下发给各席位（沿用 `content` 消息，访客侧不改），并把全部席位的 `ready` 归 false 逼人重新构筑；`target: "workshop"` 与 `roomToWorkshop` 只写房主本机的 `/api/library`，写入前先过 `readOnlyWorks`（即 FB-040 的 `readOnlyImport`）把每一项标成 `locked: true`，同时统计「覆盖了本机原本可编辑的作品」并在提示里点名。参与者不再写房主的库：入口按语义去掉，服务端也只在房主会话处理工坊写入（`/api/library` 本来就只认回环地址，房间端口对所有非 GET 一律 405）。提交与接纳都会跑一遍 `unavailableCardIds`：引用缺口直接拒绝并报「会成为损坏卡：…」，而不是等房主收进去之后才发现。
+
+版本冲突的判定与解算集中在 `src/shared/roomSharing.ts`：`groupShareVersions` 按内容哈希给每件作品分组，哈希种类多于 1 才算撞车（一字不差的重复提交不算）；`resolveShareAdoption` 决定采用哪一版，落选的那版按真人要的「保留双方」走 `src/workshop/copyWorks.ts` 那份副本重映射——节点图引用、说明里的跳转链接、`grantReserve` / `giveCard`、角色 Hyper 卡、地图的 Boss / 野怪 / 布雷 / 孢子卡片都跟着改指到副本，所以两版能在同一局里同时成立。界面上的挑选面板复用 FB-042 那份 `src/workshop/ImportPicker.tsx`（新增 `conflicts` / `adopt` 两个可选面），因此排序、搜索、类型标签页与「勾选 / 取消勾选当前结果」的口径工坊和房间完全一致。
 
 观战连接记在房间的 `spectators` 名单里，广播时其 `RoomView` 带 `spectator: true`、观战名单与席位在线状态；服务端按「不属于任何席位」的连接下发只读 `PlayerView`（看不到任何手牌与私有选项），因此观众不进席位、不参与 CPU 调度的等待判定。设置了思考限时时，房间快照对人的待操作选择附 `pendingTimer.deadline`；到点后该席位本回合剩余操作由服务端置为 CPU 代打（`log` 一条「超过思考时间」事件），回合指针移走即交还，席位刷新页面也不会被永久接管。
 
