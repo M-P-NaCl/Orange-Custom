@@ -1,0 +1,83 @@
+/**
+ * FB-046 词条 · graph 域（第二段：节点配置面板上的选项与字段名）。
+ * key 读法：graph.fallback.*（节点定义缺失时的兜底说法）、graph.option.<组>_<代码>（下拉项）、
+ * graph.field_label.<配置项代码>（配置项左侧那个名字）。措辞逐字照搬词条化之前
+ * src/shared/graph/configuration.ts 的写法，e2e 会按这些中文定位控件，改一个字都会红。
+ */
+export const graphNodeTexts = {
+  'graph.fallback.category': '待配置',
+  'graph.fallback.description': '请检查节点配置。',
+  'graph.fallback.issue': '配置无效',
+
+  // 上下文节点的下拉项
+  'graph.option.context_self': '效果拥有者',
+  'graph.option.context_game': '对局',
+  'graph.option.context_event': '本次事件',
+  'graph.option.context_reserve': '当前储备实例',
+  'graph.option.context_battle': '当前战斗',
+  'graph.option.context_card_instance': '这张卡片实例 ID',
+
+  // 常量类型
+  'graph.option.value_type_number': '数值（支持 ∞）',
+  'graph.option.value_type_finite': '有限数值',
+  'graph.option.value_type_boolean': '布尔',
+  'graph.option.value_type_text': '文本',
+
+  // 列表查询方式
+  'graph.option.operation_length': '长度',
+  'graph.option.operation_at': '索引项',
+  'graph.option.operation_contains': '包含',
+  'graph.option.operation_unique': '去重',
+  'graph.option.operation_filter': '筛选',
+  'graph.option.operation_map': '映射',
+  'graph.option.operation_find': '查找',
+  'graph.option.operation_count': '条件计数',
+  'graph.option.operation_sum': '求和',
+  'graph.option.operation_sort': '稳定排序',
+
+  // 取牌方式 / 储备方式的 mode（按节点类型二选一）
+  'graph.option.mode_draw': '抽牌',
+  'graph.option.mode_take': '取牌',
+  'graph.option.mode_layers': '层数',
+  'graph.option.mode_duration': '时间',
+
+  // FB-018：「加入卡组」的放置位置
+  'graph.option.position_top': '牌堆顶部（下次先抽到）',
+  'graph.option.position_bottom': '牌堆底部',
+
+  // 配置项左侧的名字
+  'graph.field_label.card_type': '卡片类型',
+  'graph.field_label.hyper': 'Hyper 条件',
+  'graph.field_label.exclude_ko': '排除倒地玩家',
+  'graph.field_label.exclude_self': '排除自身',
+  'graph.field_label.descending': '降序',
+  'graph.field_label.highest': '取最大值',
+  'graph.field_label.reset': '达到阈值后',
+  'graph.field_label.end': '从末尾取',
+  'graph.field_label.include_min': '包含下限',
+  'graph.field_label.include_max': '包含上限',
+  'graph.field_label.rounding': '取整方式',
+  'graph.field_label.ranges': '数值区间',
+  'graph.field_label.cases': '枚举分支',
+  'graph.field_label.object': '对象类型',
+  'graph.field_label.property': '属性',
+  'graph.field_label.key': '上下文',
+  'graph.field_label.value_type': '常量类型',
+  'graph.field_label.operator': '运算',
+  'graph.field_label.variable_id': '变量',
+  'graph.field_label.record_id': '结构',
+  'graph.field_label.graph_id': '子图',
+  'graph.field_label.function_id': '计算子图',
+  'graph.field_label.operation': '查询方式',
+  'graph.field_label.field': '字段',
+  'graph.field_label.count': '项数',
+  'graph.field_label.stat': '属性',
+  'graph.field_label.mode': '方式',
+  'graph.field_label.label': '选择提示',
+  'graph.field_label.text': '注释内容',
+  'graph.field_label.name': '变量名',
+  'graph.field_label.reserve_id': '储备定义 ID',
+  'graph.field_label.card_id': '卡片定义 ID',
+  'graph.field_label.panel_type': '格子类型',
+  'graph.field_label.turn_scope': '回合范围',
+} as const;

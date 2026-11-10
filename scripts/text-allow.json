@@ -7,7 +7,6 @@
   "src/engine/effects.ts": "待迁：本波未处理（78 处）",
   "src/engine/game.ts": "待迁：本波未处理（72 处）",
   "src/shared/effectText.ts": "待迁：本波未处理（68 处）",
-  "src/shared/graph/configuration.ts": "待迁：本波未处理（63 处）",
   "src/components/Play.tsx": "待迁：本波未处理（62 处）",
   "src/shared/graph/compiler.ts": "待迁：本波未处理（47 处）",
   "src/components/RoomSharing.tsx": "待迁：本波未处理（45 处）",
