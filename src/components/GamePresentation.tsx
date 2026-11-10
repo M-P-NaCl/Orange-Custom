@@ -62,7 +62,7 @@ export function GamePresentation({ game, cue, reduced, onFinish, exiting = false
         : data?.type === 'reserve' ? <><div className="cue-card-back cue-reserve-back"><Sparkles size={40} /><Flag size={20} /></div><strong>{name(data.actor)} · 储备效果「{data.name}」{data.action === 'gain' ? `已获得${data.amount ? ` ${data.amount} 层` : ''}` : data.action === 'consume' ? `被消耗${data.amount ? ` ${data.amount} ${data.detail ?? '层'}` : ''}` : data.action === 'expire' ? '持续时间到期' : '已结束'}</strong>{data.source && <small className="cue-resource-source">{data.source}</small>}</>
         // FB-032：「弹窗提示」节点——作者写的文字原样弹一次，署名与被标注的来源与其他弹窗同一口径。
         : data?.type === 'notice' ? <><span className="cue-eyebrow">{name(data.actor)} · 提示</span><strong className="cue-notice">{data.text}</strong>{data.source && <small className="cue-resource-source">{data.source}</small>}</>
-        : data?.type === 'battleEnd' ? <strong>战斗结束</strong>
+        : data?.type === 'battleEnd' ? <strong>{t('room.ui.text_0')}</strong>
         : data ? <>{portrait(data.actor)}<strong className="cue-title">{data.type === 'turn' ? '回合开始' : data.type === 'ko' ? '倒地' : data.type === 'revive' ? '重新出发' : data.type === 'boss' ? 'Boss 登场' : data.type === 'norma' ? `Norma 达成 · LV.${data.level}` : '获得胜利'}</strong>{['norma', 'victory'].includes(type) && <><Icon size={40} /><div className="cue-confetti" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <i key={i} style={{ '--i': i } as React.CSSProperties} />)}</div></>}</>
         : battleWindow ? battleActions ? null : battleSettled ? null : <span className="battle-waiting">等待战斗选择…</span> : <><Icon size={32} /><strong>{cue?.text}{cue?.card && ` ${cue.card.name}`}</strong></>}</div>
       <div key="dice-slot" className="dice-slot">{diceData && <PresentationDice rollId={cue?.seq} waiting={waitingForRoll} rolling={rolling} raw={diceData.raw} total={diceData.total} dice={diceData.dice} onRoll={onRoll} />}</div>
@@ -73,6 +73,6 @@ export function GamePresentation({ game, cue, reduced, onFinish, exiting = false
     </div>}
 
     {isolatedKO && cue && <div className="ko-overlay"><div key={cue.seq} className={`presentation-cue presentation-ko ${exiting ? 'is-exiting' : ''}`} role="status" onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === 'presentation-leave') onExitComplete(cue.seq); }}>{portrait(data.actor)}<strong className="cue-title">倒地</strong></div></div>}
-    {winner && !cue && <div className="victory-result" role="status"><Crown size={38} />{portrait(game.winner!)}<h2>获得胜利</h2><button className="button primary" onClick={onFinish}>{onFinish ? '返回房间' : '对局结束'}</button></div>}
+    {winner && !cue && <div className="victory-result" role="status"><Crown size={38} />{portrait(game.winner!)}<h2>{t('room.ui.text_1')}</h2><button className="button primary" onClick={onFinish}>{onFinish ? '返回房间' : '对局结束'}</button></div>}
   </div>;
 }

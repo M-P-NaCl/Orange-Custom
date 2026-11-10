@@ -175,8 +175,8 @@ export function RoomWorksSection({ roomCatalog, library, running, send, notify }
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     notify(`已导出 ${usable.length} 项房间作品到本机下载`);
   }
-  return <section className="panel room-share"><div className="section-heading"><h2>房间作品</h2></div>
-    <p className="subtle">这一批是本局正在用的作品（建房时从房主的作品库复制，之后由提案补充）。挑中的任意数量可以加入这台电脑的作品库；加入后一律只读。开局之后不能再改动。</p>
+  return <section className="panel room-share"><div className="section-heading"><h2>{t('room.ui.text_0.4')}</h2></div>
+    <p className="subtle">{t('room.ui.text_1.3')}</p>
     <div className="inline-actions">
       <button type="button" className="button secondary" disabled={running} onClick={() => setPicking(true)}><Upload size={15} />选择作品加入工坊…</button>
       <button type="button" className="button secondary" onClick={() => void downloadRoomWorks()}><Download size={15} />下载房间作品</button>
