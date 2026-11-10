@@ -1,137 +1,138 @@
 import { EVENT_FIELD_LABELS } from './labels';
+import { t } from './text';
 import type { CardType, Definition, EventField, Expr, Hook } from './types';
 
-export const commonContexts = { self: '效果拥有者', chapter: '当前轮次', players: '所有玩家列表', opponents: '其他玩家列表', panels: '所有格子 ID 列表', hand: '效果拥有者的手牌 ID 列表' };
-export const contexts = { ...commonContexts, battleOpponent: '效果拥有者的战斗对手', amount: '事件数值', panel: '触发格子 ID', cardInstance: '这张卡片实例的 ID', ...EVENT_FIELD_LABELS };
+export const commonContexts = { self: t('graph.context.self'), chapter: t('graph.context.chapter'), players: t('graph.context.players'), opponents: t('graph.context.opponents'), panels: t('graph.context.panels'), hand: t('graph.context.hand') };
+export const contexts = { ...commonContexts, battleOpponent: t('graph.context.battle_opponent'), amount: t('graph.context.amount'), panel: t('graph.context.panel'), cardInstance: t('graph.context.card_instance'), ...EVENT_FIELD_LABELS };
 
 export type ContextKey = Extract<Expr, { op: 'context' }>['key'];
 export type EventParameter = readonly [EventField | 'panel' | 'amount', string];
 const cardParameters = [
-  ['eventCard', '本次涉及的卡片作品 ID'],
-  ['eventCardUid', '本次涉及的卡片实例 ID'],
+  ['eventCard', t('graph.param.card_event_card')],
+  ['eventCardUid', t('graph.param.card_event_card_uid')],
 ] as const;
 const trapParameters = [
-  ['eventActor', '放置这张陷阱的单位'],
-  ['eventTarget', '踩中这张陷阱的单位'],
-  ['panel', '陷阱被踩中的格子'],
+  ['eventActor', t('graph.param.trap_event_actor')],
+  ['eventTarget', t('graph.param.trap_event_target')],
+  ['panel', t('graph.param.trap_panel')],
   ...cardParameters,
 ] as const;
 const eventParameters: Record<Hook, readonly EventParameter[]> = {
   onPlay: [
-    ['eventActor', '使用此卡的玩家'],
-    ['eventCard', '此卡的作品 ID'],
-    ['eventCardUid', '此卡的实例 ID'],
+    ['eventActor', t('graph.param.on_play_event_actor')],
+    ['eventCard', t('graph.param.on_play_event_card')],
+    ['eventCardUid', t('graph.param.on_play_event_card_uid')],
   ],
   chapterStart: [],
   chapterEnd: [],
-  turnStart: [['eventActor', '刚开始回合的玩家']],
-  turnEnd: [['eventActor', '刚结束回合的玩家']],
+  turnStart: [['eventActor', t('graph.param.turn_start_event_actor')]],
+  turnEnd: [['eventActor', t('graph.param.turn_end_event_actor')]],
   onDraw: [
-    ['eventActor', '执行抽牌操作的单位'],
-    ['eventTarget', '把抽出的牌收入手牌的单位'],
+    ['eventActor', t('graph.param.on_draw_event_actor')],
+    ['eventTarget', t('graph.param.on_draw_event_target')],
     ...cardParameters,
   ],
   onTake: [
-    ['eventActor', '执行抽牌、取牌、给卡或拾取的单位'],
-    ['eventTarget', '获得卡片的玩家'],
+    ['eventActor', t('graph.param.on_take_event_actor')],
+    ['eventTarget', t('graph.param.on_take_event_target')],
     ...cardParameters,
-    ['eventMethod', '抽牌、取牌、生成、转交或拾取'],
+    ['eventMethod', t('graph.param.on_take_event_method')],
   ],
   onDiscard: [
-    ['eventActor', '执行弃牌操作的单位'],
-    ['eventTarget', '从手牌中弃掉卡片的玩家'],
+    ['eventActor', t('graph.param.on_discard_event_actor')],
+    ['eventTarget', t('graph.param.on_discard_event_target')],
     ...cardParameters,
   ],
   beforeMove: [
-    ['eventActor', '准备掷骰移动的单位'],
-    ['eventFromPanel', '移动开始前所在的格子'],
+    ['eventActor', t('graph.param.before_move_event_actor')],
+    ['eventFromPanel', t('graph.param.before_move_event_from_panel')],
   ],  afterMove: [
-    ['eventActor', '执行移动操作的单位'],
-    ['eventTarget', '本次被移动的玩家'],
-    ['panel', '移动结算后的落点格子'],
-    ['eventFromPanel', '本次移动的起点格子'],
-    ['eventMethod', '正常移动或节点移动'],
+    ['eventActor', t('graph.param.before_move_event_actor_2')],
+    ['eventTarget', t('graph.param.before_move_event_target')],
+    ['panel', t('graph.param.before_move_panel')],
+    ['eventFromPanel', t('graph.param.before_move_event_from_panel_2')],
+    ['eventMethod', t('graph.param.before_move_event_method')],
   ],
   onLand: [
-    ['eventActor', '结束移动并停在格子上的单位'],
-    ['panel', '该单位停下的格子'],
+    ['eventActor', t('graph.param.on_land_event_actor')],
+    ['panel', t('graph.param.on_land_panel')],
   ],
   beforeBattle: [
-    ['eventActor', '发起这场战斗的单位'],
-    ['eventTarget', '在这场战斗中被挑战的单位'],
+    ['eventActor', t('graph.param.before_battle_event_actor')],
+    ['eventTarget', t('graph.param.before_battle_event_target')],
   ],
   afterBattle: [
-    ['eventActor', '这场战斗最初的发起者'],
-    ['eventTarget', '这场战斗最初被挑战的单位'],
-    ['eventWinner', '唯一存活的参战单位，无胜者时为空'],
+    ['eventActor', t('graph.param.after_battle_event_actor')],
+    ['eventTarget', t('graph.param.after_battle_event_target')],
+    ['eventWinner', t('graph.param.after_battle_event_winner')],
   ],
   onDamage: [
-    ['eventActor', '造成这次伤害的单位'],
-    ['eventTarget', '承受这次伤害的单位'],
-    ['amount', '实际扣除的生命'],
-    ['eventHp', '扣血后剩余的生命'],
+    ['eventActor', t('graph.param.on_damage_event_actor')],
+    ['eventTarget', t('graph.param.on_damage_event_target')],
+    ['amount', t('graph.param.on_damage_amount')],
+    ['eventHp', t('graph.param.on_damage_event_hp')],
   ],
   onKO: [
-    ['eventActor', '造成这次倒地的单位'],
-    ['eventTarget', '这次倒地的单位'],
-    ['eventHp', '倒地后的生命'],
+    ['eventActor', t('graph.param.on_ko_event_actor')],
+    ['eventTarget', t('graph.param.on_ko_event_target')],
+    ['eventHp', t('graph.param.on_ko_event_hp')],
   ],
   onRecover: [
-    ['eventActor', '投掷恢复骰或执行复活节点的单位'],
-    ['eventTarget', '从倒地状态恢复的单位'],
-    ['eventHp', '复活后的生命'],
-    ['eventMethod', '恢复掷骰或节点复活'],
+    ['eventActor', t('graph.param.on_recover_event_actor')],
+    ['eventTarget', t('graph.param.on_recover_event_target')],
+    ['eventHp', t('graph.param.on_recover_event_hp')],
+    ['eventMethod', t('graph.param.on_recover_event_method')],
   ],
   onNorma: [
-    ['eventActor', '达成 Norma 并升级的玩家'],
-    ['eventLevel', '升级后的等级'],
-    ['eventMethod', '以星星或胜利数达成'],
+    ['eventActor', t('graph.param.on_norma_event_actor')],
+    ['eventLevel', t('graph.param.on_norma_event_level')],
+    ['eventMethod', t('graph.param.on_norma_event_method')],
   ],
   onCardPlayed: [
-    ['eventActor', '用卡或放置陷阱的玩家'],
-    ['eventCard', '本次使用的卡片作品 ID'],
-    ['eventCardUid', '本次使用的卡片实例 ID'],
+    ['eventActor', t('graph.param.on_card_played_event_actor')],
+    ['eventCard', t('graph.param.on_card_played_event_card')],
+    ['eventCardUid', t('graph.param.on_card_played_event_card_uid')],
   ],
   onTrap: [
-    ['eventActor', '本次实际踩中并触发陷阱的玩家'],
-    ['eventTrapOwner', '本次被触发的陷阱的放置者'],
-    ['panel', '本次陷阱被触发的格子'],
-    ['eventCard', '本次触发的陷阱卡作品 ID'],
-    ['eventCardUid', '本次触发的陷阱卡实例 ID'],
+    ['eventActor', t('graph.param.on_trap_event_actor')],
+    ['eventTrapOwner', t('graph.param.on_trap_event_trap_owner')],
+    ['panel', t('graph.param.on_trap_panel')],
+    ['eventCard', t('graph.param.on_trap_event_card')],
+    ['eventCardUid', t('graph.param.on_trap_event_card_uid')],
   ],
   onEffectRoll: [
-    ['eventActor', '投掷这次骰子的单位'],
-    ['eventTarget', '战斗掷骰时为掷骰者的对手，否则为空文本'],
-    ['amount', '修正前的骰点总和'],
-    ['eventRollTotal', '应用修正后的总点数'],
-    ['eventDiceCount', '本次投掷的骰子枚数'],
-    ['eventMethod', '移动、战斗、恢复、格子或节点掷骰'],
+    ['eventActor', t('graph.param.on_effect_roll_event_actor')],
+    ['eventTarget', t('graph.param.on_effect_roll_event_target')],
+    ['amount', t('graph.param.on_effect_roll_amount')],
+    ['eventRollTotal', t('graph.param.on_effect_roll_event_roll_total')],
+    ['eventDiceCount', t('graph.param.on_effect_roll_event_dice_count')],
+    ['eventMethod', t('graph.param.on_effect_roll_event_method')],
   ],
 };
 const eventOptionLabels: Partial<Record<Hook | 'trap' | 'battleCard', Partial<Record<keyof typeof contexts, string>>>> = {
-  battleCard: { eventTarget: '用卡者的战斗对手' },
-  trap: { eventActor: '陷阱放置者', eventTarget: '踩中陷阱的单位', panel: '陷阱格子 ID' },
-  onCardPlayed: { eventActor: '用卡或放置陷阱的玩家' },
-  onTrap: { eventActor: '陷阱触发者', panel: '陷阱格子 ID' },
-  onTake: { eventActor: '获得卡片的操作者', eventTarget: '收卡者', eventMethod: '获得方式' },
-  onDamage: { eventActor: '伤害来源', eventTarget: '受伤单位', amount: '实际扣除的生命', eventHp: '扣血后生命' },
-  onRecover: { eventTarget: '复活单位', eventHp: '复活后生命', eventMethod: '复活方式' },
-  afterMove: { panel: '落点格子 ID', eventMethod: '移动方式' },
-  onLand: { panel: '落点格子 ID' },
-  onNorma: { eventMethod: 'Norma 达成方式' },
-  onEffectRoll: { eventActor: '掷骰者', eventTarget: '掷骰者的战斗对手', amount: '修正前骰点', eventMethod: '掷骰方式' },
+  battleCard: { eventTarget: t('graph.param.battle_card_event_target') },
+  trap: { eventActor: t('graph.param.trap_event_actor_2'), eventTarget: t('graph.param.trap_event_target_2'), panel: t('graph.param.trap_panel_2') },
+  onCardPlayed: { eventActor: t('graph.param.on_card_played_event_actor') },
+  onTrap: { eventActor: t('graph.param.on_trap_event_actor_2'), panel: t('graph.param.trap_panel_2') },
+  onTake: { eventActor: t('graph.param.on_take_event_actor_2'), eventTarget: t('graph.param.on_take_event_target_2'), eventMethod: t('graph.param.on_take_event_method_2') },
+  onDamage: { eventActor: t('graph.param.on_damage_event_actor_2'), eventTarget: t('graph.param.on_damage_event_target_2'), amount: t('graph.param.on_damage_amount'), eventHp: t('graph.param.on_damage_event_hp_2') },
+  onRecover: { eventTarget: t('graph.param.on_recover_event_target_2'), eventHp: t('graph.param.on_recover_event_hp_2'), eventMethod: t('graph.param.on_recover_event_method_2') },
+  afterMove: { panel: t('graph.param.after_move_panel'), eventMethod: t('graph.param.after_move_event_method') },
+  onLand: { panel: t('graph.param.after_move_panel') },
+  onNorma: { eventMethod: t('graph.param.on_norma_event_method_2') },
+  onEffectRoll: { eventActor: t('graph.param.on_effect_roll_event_actor_2'), eventTarget: t('graph.param.on_effect_roll_event_target_2'), amount: t('graph.param.on_effect_roll_amount_2'), eventMethod: t('graph.param.on_effect_roll_event_method_2') },
 };
 
 export function effectEventParameters(hook: Hook, cardType?: CardType): readonly EventParameter[] {
   if (hook === 'onPlay' && cardType === 'trap') return trapParameters;
   if (hook === 'onPlay' && cardType === 'battle') {
-    return [...eventParameters.onPlay, ['eventTarget', '用卡者在这场战斗中的对手']];
+    return [...eventParameters.onPlay, ['eventTarget', t('graph.param.on_effect_roll_event_target_3')]];
   }
   return eventParameters[hook];
 }
 
 export function effectContextLabel(key: ContextKey, hook?: Hook, cardType?: CardType) {
-  if (key === 'layers') return '当前储备效果实例的层数';
+  if (key === 'layers') return t('graph.param.on_effect_roll_1');
   const variant = hook === 'onPlay' && cardType === 'trap' ? 'trap'
     : hook === 'onPlay' && cardType === 'battle' ? 'battleCard' : hook;
   return (variant && eventOptionLabels[variant]?.[key]) ?? contexts[key];
