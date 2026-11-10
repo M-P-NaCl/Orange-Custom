@@ -309,7 +309,9 @@ export const workshopTexts = {
   'workshopx.9307': '下限',
   'workshopx.9308': '上限',
   'workshopx.9309': '区间 {p0} {p1}',
+  'workshopm.9310': '导出所选',
 } as const;
+
 
 
 
