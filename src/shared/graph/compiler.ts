@@ -59,25 +59,25 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
   for (const graph of document.graphs) {
     unique(graph.id);
     if (graph.kind === 'event') {
-      if (!graph.hook || !Object.hasOwn(HOOK_LABELS, graph.hook) || !acceptsEffectHook(definition, graph.hook)) issue('此作品不支持该事件入口', graph.id);
-      if (hooks.has(graph.hook ?? '')) issue('同一种事件只能有一张主图', graph.id);
+      if (!graph.hook || !Object.hasOwn(HOOK_LABELS, graph.hook) || !acceptsEffectHook(definition, graph.hook)) issue(tx('engine.compile_hook_unsupported'), graph.id);
+      if (hooks.has(graph.hook ?? '')) issue(tx('engine.compile_hook_graph_duplicated'), graph.id);
       hooks.add(graph.hook ?? '');
       if (graph.hook) compilation.scripts.push({ event: graph.hook, id: graph.id, body: [{ op: 'graph', graphId: graph.id, id: graph.id }] });
     }
     if (graph.kind === 'passive') {
-      if (!effectRoots(definition).passive) issue('此作品不支持常驻效果', graph.id);
-      if (compilation.passiveEffect) issue('只能有一张常驻图', graph.id);
+      if (!effectRoots(definition).passive) issue(tx('engine.compile_passive_unsupported'), graph.id);
+      if (compilation.passiveEffect) issue(tx('engine.compile_passive_graph_duplicated'), graph.id);
       compilation.passiveEffect = { id: graph.id, body: [{ op: 'graph', graphId: graph.id, id: graph.id }] };
     }
     const nodes = new Map(graph.nodes.map(n => [n.id, n]));
     const entries = graph.nodes.filter(n => n.type === 'entry');
-    if (entries.length !== 1) issue('每张图必须恰好有一个入口', graph.id);
+    if (entries.length !== 1) issue(tx('engine.compile_graph_entry_count'), graph.id);
     const reachable = new Set<string>(), visiting = new Set<string>(), owners = new Map<string, string>();
     const outgoing = (id: string, port: string) => graph.edges.find(e => e.kind === 'exec' && e.source === id && e.sourcePort === port)?.target;
     function execution(id: string | undefined, region: string, ancestors: Set<string>) {
       if (!id) return;
-      if (visiting.has(id)) { issue('执行线不能回连，请使用循环节点', graph.id, id); return; }
-      if (owners.has(id)) { issue('执行节点不能跨区域或从多个执行线进入', graph.id, id); return; }
+      if (visiting.has(id)) { issue(tx('engine.compile_exec_loop_forbidden'), graph.id, id); return; }
+      if (owners.has(id)) { issue(tx('engine.compile_exec_region_conflict'), graph.id, id); return; }
       const node = nodes.get(id); if (!node) return;
       visiting.add(id); reachable.add(id); owners.set(id, region);
       const available = new Set([...ancestors, id]);
@@ -93,14 +93,14 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
       visiting.delete(id);
     }
     function data(id: string, stack: Set<string>, available: Set<string>, checked = new Set<string>(), output = '', region = '') {
-      if (stack.has(id)) { issue('数据线不能形成循环', graph.id, id); return; }
+      if (stack.has(id)) { issue(tx('engine.compile_data_cycle'), graph.id, id); return; }
       if (checked.has(id)) return;
       const node = nodes.get(id); if (!node) return;
       reachable.add(id);
       try {
         const spec = nodeDefinition(node, graph, document);
-        if (spec.outputRegions?.[output] && !spec.outputRegions[output].some(branch => (region + '/').includes('/' + id + '/' + branch + '/'))) issue('此输出仅在有值分支内可用', graph.id, id, output);
-        if (spec.mode === 'action' || spec.mode === 'control') { if (!available.has(id)) issue('此结果在当前路径尚未产生，请使用变量或分支结果', graph.id, id); return; }
+        if (spec.outputRegions?.[output] && !spec.outputRegions[output].some(branch => (region + '/').includes('/' + id + '/' + branch + '/'))) issue(tx('engine.compile_output_branch_only'), graph.id, id, output);
+        if (spec.mode === 'action' || spec.mode === 'control') { if (!available.has(id)) issue(tx('engine.compile_result_not_ready'), graph.id, id); return; }
       } catch { return; }
       stack.add(id); for (const edge of graph.edges.filter(e => e.kind === 'data' && e.target === id)) data(edge.source, new Set(stack), available, checked, edge.sourcePort, region);
       checked.add(id);
@@ -109,13 +109,13 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
     const occupied = new Set<string>();
     for (const edge of graph.edges) {
       const source = nodes.get(edge.source), target = nodes.get(edge.target);
-      if (!source || !target) { issue('连线端点不存在', graph.id); continue; }
+      if (!source || !target) { issue(tx('engine.compile_edge_endpoint_missing'), graph.id); continue; }
       const key = edge.kind === 'exec' ? `${edge.source}:${edge.sourcePort}` : `${edge.target}:${edge.targetPort}`;
-      if (occupied.has(`${edge.kind}:${key}`)) issue('端口连接数量超过限制', graph.id, target.id, edge.targetPort);
+      if (occupied.has(`${edge.kind}:${key}`)) issue(tx('engine.compile_port_fanout_limit'), graph.id, target.id, edge.targetPort);
       occupied.add(`${edge.kind}:${key}`);
       try {
         const from = nodeDefinition(source, graph, document).outputs.find(p => p.id === edge.sourcePort), to = nodeDefinition(target, graph, document).inputs.find(p => p.id === edge.targetPort);
-        if (!from || !to) { issue('连接使用了不存在的端口', graph.id, target.id, edge.targetPort); continue; }
+        if (!from || !to) { issue(tx('engine.compile_port_missing'), graph.id, target.id, edge.targetPort); continue; }
         if ((from.type.kind === 'exec') !== (edge.kind === 'exec') || (to.type.kind === 'exec') !== (edge.kind === 'exec')) issue('执行线与数据线不能混接', graph.id, target.id, edge.targetPort);
         else if (edge.kind === 'data' && !source.type.startsWith('legacy:') && !target.type.startsWith('legacy:')) {
           const fromType = outputType(source, edge.sourcePort, graph, document);

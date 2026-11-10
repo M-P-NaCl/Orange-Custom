@@ -1,4 +1,5 @@
 import type { EffectContext, GameState, Value } from '../shared/types';
+import { t } from '../shared/text';
 import { isReference, type GraphNode } from '../shared/graph/types';
 import { asNumber, isInfinite, storeNumber } from '../shared/effectValues';
 import { lookupObject, objectProperty, ref } from './graphObjects';
@@ -13,11 +14,11 @@ export interface ConvenienceHost {
   readVariable(id: string): Value;
   writeVariable(id: string, value: Value): void;
 }
-export const graphNumber = (v: Value): number => { if (isInfinite(v)) return asNumber(v); if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error('需要数值'); return v; };
+export const graphNumber = (v: Value): number => { if (isInfinite(v)) return asNumber(v); if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(t('engine.value_not_number')); return v; };
 const num = graphNumber;
-function saved(n: number): Value { if (Number.isNaN(n)) throw new Error('数值运算没有定义（例如正负无穷相加）'); return storeNumber(n); }
+function saved(n: number): Value { if (Number.isNaN(n)) throw new Error(t('engine.arithmetic_undefined')); return storeNumber(n); }
 function integer(v: Value, max = Number.MAX_SAFE_INTEGER): number { const n = num(v); if (!Number.isSafeInteger(n) || n < 0 || n > max) throw new Error(`数量必须是 0–${max} 的整数`); return n; }
-function items(v: Value): Value[] { if (!Array.isArray(v) || v.length > 256) throw new Error('列表最多 256 项'); return v; }
+function items(v: Value): Value[] { if (!Array.isArray(v) || v.length > 256) throw new Error(t('engine.list_over_256')); return v; }
 function key(v: Value): string {
   if (isReference(v)) return `${['unit', 'player', 'npc'].includes(v.$ref) ? 'unit' : v.$ref}:${v.id}`;
   if (Array.isArray(v)) return `[${v.map(key).join(',')}]`;
@@ -44,9 +45,9 @@ export function runConvenience(node: GraphNode, input: Record<string, Value>, ho
   const branch = (yes: boolean, outputs: Record<string, Value> = {}) => ({ outputs, branch: yes ? 'then' : 'else' });
   const prop = (object: Value, field: string): Value => { host.tick(); return objectProperty(state, object, field, host.context, host.passive); };
   const alive = (v: Value) => v !== null && (!isReference(v) || !!lookupObject(state, v.$ref, v.id, host.context));
-  const validObject = (v: Value) => { if (!isReference(v) || !alive(v)) throw new Error('对象已失效'); return v; };
+  const validObject = (v: Value) => { if (!isReference(v) || !alive(v)) throw new Error(t('engine.object_gone')); return v; };
   const list = () => items(input.list);
-  const predicate = (value: Value): boolean => { host.tick(); const result = host.predicate(String(cfg.functionId), value); if (typeof result !== 'boolean') throw new Error('条件子图必须返回布尔值'); return result; };
+  const predicate = (value: Value): boolean => { host.tick(); const result = host.predicate(String(cfg.functionId), value); if (typeof result !== 'boolean') throw new Error(t('engine.predicate_must_return_boolean')); return result; };
   if (['reserveLayers', 'hasReserve', 'reserveInstances', 'reserveTime', 'reserveBonus'].includes(id)) {
     const owner = validObject(input.target).id, definition = validObject(input.definition).id;
     const reserves = (state.reserves ?? []).filter(r => { host.tick(); return r.owner === owner && r.definitionId === definition; });
@@ -59,12 +60,12 @@ export function runConvenience(node: GraphNode, input: Record<string, Value>, ho
     return { outputs: { min: times.length ? saved(Math.min(...times)) : null, max: times.length ? saved(Math.max(...times)) : null, permanent: times.includes(Infinity) } };
   }
   if (['filterHand', 'countHand', 'hasCard'].includes(id)) {
-    const player = state.players.find(p => p.id === validObject(input.player).id); if (!player) throw new Error('需要玩家');
+    const player = state.players.find(p => p.id === validObject(input.player).id); if (!player) throw new Error(t('engine.needs_player'));
     const definition = input.definition === null ? null : validObject(input.definition).id;
     let min = 0, max = Infinity;
-    if (id !== 'hasCard') { min = num(input.minCost); max = num(input.maxCost); if (min > max) throw new Error('最低费用不能大于最高费用'); }
+    if (id !== 'hasCard') { min = num(input.minCost); max = num(input.maxCost); if (min > max) throw new Error(t('engine.cost_range_inverted')); }
     const cards = player.hand.filter(c => {
-      host.tick(); const d = state.catalog.cards[c.definitionId]; if (!d) throw new Error('卡片定义不存在');
+      host.tick(); const d = state.catalog.cards[c.definitionId]; if (!d) throw new Error(t('engine.card_definition_missing'));
       return (!definition || d.id === definition) && (id === 'hasCard' || (cfg.cardType === 'all' || d.cardType === cfg.cardType) && (cfg.hyper === 'all' || d.hyper === (cfg.hyper === 'yes')) && d.cost >= min && d.cost <= max);
     });
     return result(id === 'filterHand' ? cards.map(c => ref('card', c.uid)) : id === 'countHand' ? cards.length : cards.length >= integer(input.minimum));
@@ -77,7 +78,7 @@ export function runConvenience(node: GraphNode, input: Record<string, Value>, ho
     case 'otherPlayers': { const who = validObject(input.player).id; return result(state.players.filter(p => { host.tick(); return p.id !== who && (!cfg.excludeKO || !p.ko); }).map(p => ref('player', p.id))); }
     case 'samePanel': {
       const origin = validObject(input.origin), player = state.players.find(p => p.id === origin.id && ['player', 'unit'].includes(origin.$ref));
-      if (!player && origin.$ref !== 'panel') throw new Error('需要玩家或格子对象');
+      if (!player && origin.$ref !== 'panel') throw new Error(t('engine.needs_player_or_panel'));
       return result(state.players.filter(p => { host.tick(); return p.position === (player?.position ?? origin.id) && (!cfg.excludeSelf || p.id !== player?.id) && (!cfg.excludeKO || !p.ko); }).map(p => ref('player', p.id)));
     }
     case 'opponent': { const who = validObject(input.target).id, b = state.battle; return result(b && (who === b.attacker || who === b.defender) ? lookupObject(state, 'unit', who === b.attacker ? b.defender : b.attacker, host.context) : null); }
@@ -102,34 +103,34 @@ export function runConvenience(node: GraphNode, input: Record<string, Value>, ho
     case 'uniqueProperty': { const seen = new Set<string>(); return result(list().filter(v => { const k = key(prop(v, String(cfg.property))); if (seen.has(k)) return false; seen.add(k); return true; })); }
     case 'randomItem': { const values = list(); return result(values.length ? values[host.random(0, values.length - 1)] : null); }
     case 'weightedChoice': {
-      const values = list(), weights = items(input.weights).map(v => { host.tick(); const n = num(v); if (n < 0 || !Number.isFinite(n)) throw new Error('权重必须为有限非负数'); return n; });
-      if (values.length !== weights.length) throw new Error('选项与权重数量不一致'); if (!values.length) return result(null);
-      const total = weights.reduce((sum, v) => sum + v, 0); if (total <= 0 || !Number.isFinite(total)) throw new Error('总权重必须为有限正数');
+      const values = list(), weights = items(input.weights).map(v => { host.tick(); const n = num(v); if (n < 0 || !Number.isFinite(n)) throw new Error(t('engine.weight_not_finite_nonneg')); return n; });
+      if (values.length !== weights.length) throw new Error(t('engine.options_weights_mismatch')); if (!values.length) return result(null);
+      const total = weights.reduce((sum, v) => sum + v, 0); if (total <= 0 || !Number.isFinite(total)) throw new Error(t('engine.total_weight_not_positive'));
       const pick = host.random(0, 0xffffffff) / 0x100000000 * total; let sum = 0;
       for (let i = 0; i < weights.length; i++) { host.tick(); sum += weights[i]; if (pick < sum) return result(values[i]); }
       return result(values[weights.length - 1 - [...weights].reverse().findIndex(w => w > 0)]);
     }
-    case 'chance': { const chance = num(input.percent); if (chance < 0 || chance > 100) throw new Error('概率须在 0–100'); const success = host.random(0, 0xffffffff) / 0x100000000 < chance / 100; return branch(success, { success }); }
+    case 'chance': { const chance = num(input.percent); if (chance < 0 || chance > 100) throw new Error(t('engine.probability_out_of_range')); const success = host.random(0, 0xffffffff) / 0x100000000 < chance / 100; return branch(success, { success }); }
     case 'rollMany': { const count = integer(input.count, 256), rolls: Value[] = []; for (let i = 0; i < count; i++) { host.tick(); rolls.push(host.roll(input.target)); } return { outputs: { rolls, sum: saved(rolls.reduce<number>((sum, v) => sum + num(v), 0)) } }; }
     case 'increment': case 'counter': {
       const variable = String(cfg.variableId), before = host.readVariable(variable), total = num(before) + num(input.amount); let value = total, reached = false;
-      if (id === 'counter') { const threshold = num(input.threshold); if (!Number.isFinite(threshold) || threshold <= 0) throw new Error('阈值必须为有限正数'); reached = total >= threshold; if (reached) value = cfg.reset === 'zero' ? 0 : cfg.reset === 'subtract' ? total - threshold : total; }
+      if (id === 'counter') { const threshold = num(input.threshold); if (!Number.isFinite(threshold) || threshold <= 0) throw new Error(t('engine.threshold_not_positive')); reached = total >= threshold; if (reached) value = cfg.reset === 'zero' ? 0 : cfg.reset === 'subtract' ? total - threshold : total; }
       host.writeVariable(variable, saved(value)); return id === 'counter' ? branch(reached, { total: saved(total), value: saved(value), reached }) : { outputs: { before, value: saved(value) } };
     }
-    case 'firstTime': { const variable = String(cfg.variableId), value = host.readVariable(variable); if (typeof value !== 'boolean') throw new Error('首次发生标记需要布尔变量'); if (!value) host.writeVariable(variable, true); return branch(!value, { first: !value }); }
-    case 'clamp': case 'inRange': { const value = num(input.value), min = num(input.min), max = num(input.max); if (min > max) throw new Error('下限不能大于上限'); return result(id === 'clamp' ? saved(Math.max(min, Math.min(max, value))) : (cfg.includeMin ? value >= min : value > min) && (cfg.includeMax ? value <= max : value < max)); }
+    case 'firstTime': { const variable = String(cfg.variableId), value = host.readVariable(variable); if (typeof value !== 'boolean') throw new Error(t('engine.first_time_flag_needs_boolean')); if (!value) host.writeVariable(variable, true); return branch(!value, { first: !value }); }
+    case 'clamp': case 'inRange': { const value = num(input.value), min = num(input.min), max = num(input.max); if (min > max) throw new Error(t('engine.bounds_inverted')); return result(id === 'clamp' ? saved(Math.max(min, Math.min(max, value))) : (cfg.includeMin ? value >= min : value > min) && (cfg.includeMax ? value <= max : value < max)); }
     case 'safeDivide': { const denominator = num(input.denominator); return result(denominator === 0 ? input.fallback : saved(Math.trunc(num(input.numerator) / denominator))); }
     case 'toFinite': {
       const value = input.value;
       if (isInfinite(value)) {
         const replacement = value.infinity === 1 ? input.posInf : input.negInf;
-        if (isInfinite(replacement) || typeof replacement !== 'number' || !Number.isFinite(replacement)) throw new Error('无穷替代值必须是有限数值');
+        if (isInfinite(replacement) || typeof replacement !== 'number' || !Number.isFinite(replacement)) throw new Error(t('engine.infinity_substitute_not_finite'));
         return result(replacement);
       }
-      if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('需要数值');
+      if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(t('engine.value_not_number'));
       return result(value);
     }
-    case 'scale': { const value = num(input.base) * num(input.percent) / 100; const round = { floor: Math.floor, ceil: Math.ceil, trunc: Math.trunc, round: Math.round }[String(cfg.rounding)]; if (!round) throw new Error('取整方式无效'); return result(saved(round(value))); }
+    case 'scale': { const value = num(input.base) * num(input.percent) / 100; const round = { floor: Math.floor, ceil: Math.ceil, trunc: Math.trunc, round: Math.round }[String(cfg.rounding)]; if (!round) throw new Error(t('engine.rounding_invalid')); return result(saved(round(value))); }
     case 'shortfall': { const current = num(input.current), target = num(input.target); return result(current === target ? 0 : saved(Math.max(0, target - current))); }
     case 'nonempty': { const count = list().length; return branch(count > 0, { count }); }
     case 'whenPresent': return branch(alive(input.value), { value: alive(input.value) ? input.value : null });

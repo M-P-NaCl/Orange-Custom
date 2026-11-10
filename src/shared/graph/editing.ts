@@ -1,17 +1,18 @@
 import { assignable, requiredType, createGraph, createNode, graphId, type EffectGraphDocument, type EffectGraph, type GraphNode } from './types';
+import { t } from '../text';
 import { outputType } from './compiler';
 import { nodeDefinition, propertyInputType, propertyPorts } from './registry';
 
 /** One edit/undo transaction for a connection, including automatic optional-value and finite-value adapters. */
 export function connectGraphPorts(document: EffectGraphDocument, graph: EffectGraph, sourceId: string, sourcePort: string, targetId: string, targetPort: string, replacedEdgeId?: string): string[] {
   const source = graph.nodes.find(n => n.id === sourceId), target = graph.nodes.find(n => n.id === targetId);
-  if (!source || !target) throw new Error('连接节点不存在');
+  if (!source || !target) throw new Error(t('engine.edit_edge_node_missing'));
   const from = nodeDefinition(source, graph, document).outputs.find(p => p.id === sourcePort);
   const to = nodeDefinition(target, graph, document).inputs.find(p => p.id === targetPort);
-  if (!from || !to || (from.type.kind === 'exec') !== (to.type.kind === 'exec')) throw new Error('执行与数据端口不能混接');
+  if (!from || !to || (from.type.kind === 'exec') !== (to.type.kind === 'exec')) throw new Error(t('engine.edit_port_kind_mismatch'));
   const kind = from.type.kind === 'exec' ? 'exec' : 'data';
   let type = outputType(source, sourcePort, graph, document);
-  if (target.type === 'properties' && !['object', 'record'].includes(requiredType(type).kind)) throw new Error('请连接对象或结构实例');
+  if (target.type === 'properties' && !['object', 'record'].includes(requiredType(type).kind)) throw new Error(t('engine.edit_needs_object'));
   const legacyEdge = source.type.startsWith('legacy:') || target.type.startsWith('legacy:');
   const finiteAdapter = kind === 'data' && !legacyEdge && to.type.kind === 'finite' && requiredType(type).kind === 'number';
   if (kind === 'data' && !legacyEdge && !assignable(type, to.type) && !finiteAdapter) throw new Error('端口类型不兼容');
