@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { t } from '../shared/text';
 import { aiApi } from '../client/ai';
 import { effectReferenceIds, encodeAiEffects, type AiJob, type AiMessage, type AiResult } from '../shared/aiEffects';
 import { canonical } from '../shared/content';
@@ -54,7 +55,7 @@ export function AiComposer({ definition, catalog, open, close, apply }: { defini
     const manual=session.manual;if(!manual)return;
     setSubmitting(true);
     try {
-      if(file.size>2_000_000)throw new Error('JSON 文件超过 2 MB 限制');
+      if(file.size>2_000_000)throw new Error(t('workshop.value_0.2'));
       const response=await file.text();
       const job=await aiApi<AiJob>('manual/import','POST',{request:manual.request,response});
       set({job,baseline:manual.baseline,error:undefined});

@@ -36,10 +36,10 @@ function NumericValue({ value, allowInfinity, change }: { value: Value; allowInf
     const text = e.target.value; setDraft(text);
     if (allowInfinity && ['∞', '+∞', '-∞', '−∞'].includes(text)) change({ infinity: text.startsWith('-') || text.startsWith('−') ? -1 : 1 });
     else if (text.trim() !== '' && Number.isFinite(Number(text))) change(Number(text));
-  }} />{allowInfinity && <span className="infinity-options">{([1, -1] as const).map(sign => <label key={sign} title={sign === 1 ? '正无穷' : '负无穷'}><input type="checkbox" aria-label={sign === 1 ? '正无穷' : '负无穷'} checked={infinite === sign} onChange={e => change(e.target.checked ? { infinity: sign } : lastFinite.current)} />{sign === 1 ? '+∞' : '−∞'}</label>)}</span>}</div>;
+  }} />{allowInfinity && <span className="infinity-options">{([1, -1] as const).map(sign => <label key={sign} title={sign === 1 ? tx('workshop.value_0.3') : tx('workshop.value_1.2')}><input type="checkbox" aria-label={sign === 1 ? tx('workshop.value_0.3') : tx('workshop.value_1.2')} checked={infinite === sign} onChange={e => change(e.target.checked ? { infinity: sign } : lastFinite.current)} />{sign === 1 ? '+∞' : '−∞'}</label>)}</span>}</div>;
 }
 const typeChoices = [
-  { label: '数值', type: t.number }, { label: '有限数值', type: t.finite }, { label: '布尔', type: t.boolean }, { label: '文本', type: t.text },
+  { label: tx('workshop.value_4.2'), type: t.number }, { label: tx('workshop.value_5.2'), type: t.finite }, { label: tx('workshop.value_6.2'), type: t.boolean }, { label: tx('workshop.value_7.2'), type: t.text },
   ...Object.entries(objectLabels).map(([kind, label]) => ({ label, type: t.object(kind as ObjectKind) })),
 ];
 export function TypePicker({ value, document, change }: { value: TypeDescriptor; document: EffectGraphDocument; change: (t: TypeDescriptor) => void }) {
@@ -82,8 +82,8 @@ export function ObjectConstant({ type, catalog, label, value, change }: { type: 
   const inner = type.kind === 'optional' ? type.item : type;
   if (inner.kind !== 'object') return null;
   const definitions = inner.object === 'cardDefinition' ? Object.values(catalog.cards) : inner.object === 'character' ? Object.values(catalog.characters) : inner.object === 'map' ? Object.values(catalog.maps) : inner.object === 'reserveDefinition' ? [...Object.values(catalog.reserves ?? {}), ...Object.values(catalog.cards).flatMap(c => c.inlineReserves ?? [])] : null;
-  if (!definitions) return <span>通过数据线提供{type.kind === 'optional' ? '，未连接时为空' : ''}</span>;
-  return <select className="content-value nodrag nowheel nopan" aria-label={label} value={isReference(value) ? value.id : ''} onChange={e => change(e.target.value ? { $ref: inner.object, id: e.target.value } : null)}><option value="">{type.kind === 'optional' ? '不限 / 空值' : '选择作品…'}</option>{isReference(value) && !definitions.some(d => d.id === value.id) && <option value={value.id} disabled>作品已缺失：{value.id}</option>}{definitions.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>;
+  if (!definitions) return <span>通过数据线提供{type.kind === 'optional' ? tx('workshop.value_8.2') : ''}</span>;
+  return <select className="content-value nodrag nowheel nopan" aria-label={label} value={isReference(value) ? value.id : ''} onChange={e => change(e.target.value ? { $ref: inner.object, id: e.target.value } : null)}><option value="">{type.kind === 'optional' ? tx('workshop.value_9.2') : tx('workshop.value_10.2')}</option>{isReference(value) && !definitions.some(d => d.id === value.id) && <option value={value.id} disabled>作品已缺失：{value.id}</option>}{definitions.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>;
 }
 
 function BranchFields({ kind, value, change }: { kind: 'ranges' | 'cases'; value: unknown[]; change: (value: unknown[]) => void }) {

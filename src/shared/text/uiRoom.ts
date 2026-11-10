@@ -74,4 +74,10 @@ export const uiRoomTexts = {
   'workshop.placeholder.9': '使用默认名称',
   'workshop.arialabel.27': '查找画布节点',
   'workshop.placeholder.10': '输入名称后选择',
+  'room.ui.value_0': '角色',
+  'room.ui.value_1': '先攻',
+  'room.ui.value_2': '后攻',
+  'room.ui.value_3': '触发陷阱',
+  'room.ui.value_4': '使用卡片',
+  'room.ui.value_5': '星星',
 } as const;
