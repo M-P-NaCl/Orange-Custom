@@ -20,7 +20,7 @@ export class AiService {
     const available = this.catalog().flatMap(d => [d, ...(d.kind === 'card' ? d.inlineReserves ?? [] : [])]);
     const required = new Set([...request.referenceIds,...effectReferenceIds(definition)]);
     if (required.size > 128) throw new Error(t('ai.references_over_limit'));
-    const references = [...required].map(id => { const d = available.find(d => d.id === id); if (!d) throw new Error(`引用作品不存在：${id}`); return d; });
+    const references = [...required].map(id => { const d = available.find(d => d.id === id); if (!d) throw new Error(t('enginegraph.11144', { p0: id })); return d; });
     const system = aiSystemPrompt(definition,references);
     return {request,definition,references,system};
   }
