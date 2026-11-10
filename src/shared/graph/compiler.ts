@@ -37,13 +37,13 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
   const unique = (id: string) => { if (allIds.has(id)) issue(`标识重复：${id}`); allIds.add(id); };
   for (const variable of document.variables) {
     unique(variable.id);
-    if (variable.scope !== 'local' && transient(variable.type, document)) issue(`变量「${variable.name}」不能持久保存事件或战斗上下文`);
+    if (variable.scope !== 'local' && transient(variable.type, document)) issue(tx('enginegraph.11111', { p0: variable.name }));
     if (variable.scope === 'reserve' && definition.kind !== 'reserve') issue(tx('engine.compile_reserve_variable_scope'));
     // FB-020：卡片记录变量只在卡片作品里有效。
     if (variable.scope === 'card' && definition.kind !== 'card') issue(tx('engine.compile_card_variable_scope'));
     if (!validValue(variable.default, variable.type, document)) issue(tx('enginegraph.11109', { p0: variable.name }));
   }
-  for (const record of document.records) { unique(record.id); const seen = new Set<string>(); for (const field of record.fields) { if (seen.has(field.id)) issue(tx('engine.compile_record_field_duplicated')); seen.add(field.id); if (!validValue(field.default, field.type, document)) issue(`结构「${record.name}」字段默认值类型错误`); } }
+  for (const record of document.records) { unique(record.id); const seen = new Set<string>(); for (const field of record.fields) { if (seen.has(field.id)) issue(tx('engine.compile_record_field_duplicated')); seen.add(field.id); if (!validValue(field.default, field.type, document)) issue(tx('enginegraph.11112', { p0: record.name })); } }
   const checkedRecords = new Set<string>();
   function recordCycle(id: string, stack: string[]): void {
     if (stack.includes(id)) { issue(tx('engine.compile_record_recursive')); return; }

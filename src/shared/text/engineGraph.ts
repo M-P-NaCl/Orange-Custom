@@ -116,7 +116,11 @@ export const engineGraphTexts = {
   'engine.s108': '储备效果数量超过限制',
   'enginegraph.11109': '变量「{p0}」的默认值类型错误',
   'enginegraph.11110': '此地图没有 {p0} 人出生点配置',
+  'enginegraph.11111': '变量「{p0}」不能持久保存事件或战斗上下文',
+  'enginegraph.11112': '结构「{p0}」字段默认值类型错误',
+  'enginegraph.11113': '第 {p0} 项',
 } as const;
+
 
 
 

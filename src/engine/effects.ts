@@ -101,7 +101,7 @@ function effectRunner(
     const ev = (e: Expr) => evaluate(e, ctx, vars, depth + 1);
     switch (expr.op) {
       case 'literal': return expr.value;
-      case 'variable': if (!Object.hasOwn(vars, expr.name)) throw new Error(`变量「${expr.name}」尚未赋值`); return vars[expr.name];
+      case 'variable': if (!Object.hasOwn(vars, expr.name)) throw new Error(t('engineconv.1048', { p0: expr.name })); return vars[expr.name];
       // FB-020：scope 'card' 读写卡片实例随行的记录；触发记录里禁用随机与投骰。
       case 'memory': {
         if (expr.scope === 'card') return (ctx.cardInstanceId ? find(s, ctx.cardInstanceId)?.card.memory : undefined)?.[expr.name] ?? 0;

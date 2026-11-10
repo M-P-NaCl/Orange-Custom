@@ -188,7 +188,7 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
       definition.outputs = [result(node.type === 'field' ? field.type : type)];
     }
   }
-  if (node.type === 'list') definition.inputs = Array.from({ length: Math.max(0, Math.min(256, Number(node.config.count ?? 1))) }, (_, i) => port(`item${i}`, `第 ${i + 1} 项`, t.any, 0));
+  if (node.type === 'list') definition.inputs = Array.from({ length: Math.max(0, Math.min(256, Number(node.config.count ?? 1))) }, (_, i) => port(`item${i}`, tx('enginegraph.11113', { p0: i + 1 }), t.any, 0));
   if (node.type === 'collection') {
     const operation = String(node.config.operation ?? 'length');
     if (['at', 'contains'].includes(operation)) definition.inputs.push(port(operation === 'at' ? 'index' : 'value', operation === 'at' ? tx('node.define_index') : tx('node.node_definition_.9'), operation === 'at' ? t.finite : t.any, 0));

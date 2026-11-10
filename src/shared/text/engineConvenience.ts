@@ -53,6 +53,11 @@ export const engineConvenienceTexts = {
   'engineconv.1045': '常驻效果执行超过 {p0} 步',
   'engineconv.1046': '效果执行超过 {p0} 步',
   'engineconv.1047': '子图未返回有效的「{p0}」',
+  'engineconv.1048': '变量「{p0}」尚未赋值',
+  'engineconv.1049': '神秘事件触发了「{p0}」',
+  'engineconv.1050': '场地事件「{p0}」',
+  'engineconv.1051': '炸弹在 {p0} 爆炸',
 } as const;
+
 
 
