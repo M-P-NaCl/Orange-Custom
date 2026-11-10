@@ -322,7 +322,9 @@ export const uiRoomTexts = {
   'room.ui.impact_damage': '伤害结算',
   'room.ui.impact_counter': '反击',
   'room.ui.detail_layered': '每层常驻',
+  'room.deck_count_of_ten': '携带卡组',
 } as const;
+
 
 
 
