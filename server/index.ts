@@ -9,6 +9,7 @@ import { RoomManager, type Connection } from './rooms';
 import { APP_VERSION, BUILD_ID, COMMAND_VALUE_LIMIT, CONTENT_VERSION, PROTOCOL_VERSION, RULE_VERSION, type ClientMessage } from '../src/shared/types';
 import { definitions } from '../src/shared/sample';
 import { EffectLocationError } from '../src/shared/effectErrors';
+import { t } from '../src/shared/text';
 
 const text = z.string().max(160);
 const incoming = z.discriminatedUnion('type', [
@@ -55,19 +56,19 @@ let networkListening = false;
 const network = createServer((req, res) => {
   try {
     const url = new URL(req.url ?? '/', 'http://guest.invalid');
-    if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: '网页访客只可访问游戏页面' });
+    if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: t('server.http.guest_path') });
     if (url.pathname === '/health') return json(res, 200, { service: 'Orange Custom room server', version: APP_VERSION });
     if (url.pathname === '/') {
       res.writeHead(302, { Location: `/join${url.search}` });
       return res.end();
     }
     if (url.pathname === '/join' || url.pathname.startsWith('/assets/')) {
-      if (dev) return json(res, 503, { error: '网页加入需要正式构建，请运行 npm run build 和 npm start' });
+      if (dev) return json(res, 503, { error: t('server.http.need_build_join') });
       res.setHeader('Referrer-Policy', 'no-referrer');
       return serveClient(req, res, url.pathname === '/join' ? '/guest.html' : url.pathname);
     }
-    return json(res, 404, { error: '接口不存在' });
-  } catch { return json(res, 400, { error: '请求无效' }); }
+    return json(res, 404, { error: t('server.http.not_found') });
+  } catch { return json(res, 400, { error: t('server.http.bad_request') }); }
 });
 
 function attach(server: ReturnType<typeof createServer>, publicListener = false) {
@@ -100,9 +101,9 @@ function connectSocket(ws: WebSocket, guest: boolean) {
   ws.on('pong', () => connection.alive = true);
   ws.on('message', bytes => {
     if (Date.now() - startedAt > 10_000) { startedAt = Date.now(); messages = 0; }
-    if (++messages > 80) { connection.send({ type: 'error', message: '操作过于频繁，请稍后再试' }); return; }
+    if (++messages > 80) { connection.send({ type: 'error', message: t('server.http.rate_limited') }); return; }
     try { const message = incoming.parse(JSON.parse(bytes.toString())) as ClientMessage; manager.handle(connection, message); }
-    catch (error) { connection.send({ type: 'error', message: error instanceof z.ZodError ? '消息格式无效' : error instanceof Error ? error.message : '操作失败' }); }
+    catch (error) { connection.send({ type: 'error', message: error instanceof z.ZodError ? t('server.http.bad_message') : error instanceof Error ? error.message : t('server.http.generic_failure') }); }
   });
   ws.on('close', () => { clearTimeout(helloTimer); manager.disconnect(connection); });
   ws.on('error', () => {});
@@ -119,7 +120,7 @@ const cpuTimer = setInterval(() => manager.tick(), Number(process.env.FORGE_CPU_
 
 async function body(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = []; let length = 0;
-  for await (const chunk of req) { length += chunk.length; if (length > 16 * 1024 * 1024) throw new Error('内容体积超过 16 MiB'); chunks.push(chunk); }
+  for await (const chunk of req) { length += chunk.length; if (length > 16 * 1024 * 1024) throw new Error(t('server.http.too_large')); chunks.push(chunk); }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 function json(res: ServerResponse, code: number, value: unknown) { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(JSON.stringify(value)); }
@@ -129,8 +130,8 @@ const clientDir = resolve(root, 'dist/client');
 const mime: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json' };
 function serveClient(req: IncomingMessage, res: ServerResponse, path: string) {
   const file = resolve(clientDir, `.${decodeURIComponent(path)}`);
-  if (!file.startsWith(`${clientDir}${sep}`)) return json(res, 403, { error: '路径无效' });
-  if (!existsSync(file) || !statSync(file).isFile()) return json(res, file === join(clientDir, 'index.html') ? 503 : 404, { error: '网页文件不存在，请先构建游戏' });
+  if (!file.startsWith(`${clientDir}${sep}`)) return json(res, 403, { error: t('server.http.bad_path') });
+  if (!existsSync(file) || !statSync(file).isFile()) return json(res, file === join(clientDir, 'index.html') ? 503 : 404, { error: t('server.http.missing_page') });
   const extension = extname(file);
   res.writeHead(200, { 'Content-Type': mime[extension] ?? 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': extension === '.html' ? 'no-cache' : 'public, max-age=3600' });
   res.end(req.method === 'HEAD' ? undefined : readFileSync(file));
@@ -138,16 +139,16 @@ function serveClient(req: IncomingMessage, res: ServerResponse, path: string) {
 const local = createServer(async (req, res) => {
   try {
     const requestHost = new URL(`http://${req.headers.host ?? ''}`).hostname;
-    if (!['localhost', '127.0.0.1', '[::1]'].includes(requestHost)) { json(res, 403, { error: '本地客户端仅允许通过回环地址访问' }); return; }
+    if (!['localhost', '127.0.0.1', '[::1]'].includes(requestHost)) { json(res, 403, { error: t('server.http.loopback_only') }); return; }
     const url = new URL(req.url ?? '/', `http://${req.headers.host}`);
     if (url.pathname.startsWith('/api/')) {
-      if (req.headers.origin && new URL(req.headers.origin).origin !== url.origin) { json(res, 403, { error: '来源不匹配' }); return; }
-      if (req.method !== 'GET' && req.headers['x-forge-key'] !== manager.hostKey) { json(res, 403, { error: '本机操作凭证无效' }); return; }
+      if (req.headers.origin && new URL(req.headers.origin).origin !== url.origin) { json(res, 403, { error: t('server.http.origin_mismatch') }); return; }
+      if (req.method !== 'GET' && req.headers['x-forge-key'] !== manager.hostKey) { json(res, 403, { error: t('server.http.bad_host_key') }); return; }
       if (url.pathname === '/api/ai/manual/document' && req.method === 'POST') { json(res, 200, ai.manualDocument(await body(req))); return; }
       if (url.pathname === '/api/ai/manual/import' && req.method === 'POST') { json(res, 202, ai.importManual(await body(req))); return; }
       if (url.pathname.startsWith('/api/ai/jobs/')) { const id = url.pathname.slice('/api/ai/jobs/'.length); if (req.method === 'GET') { json(res, 200, ai.get(id)); return; } if (req.method === 'DELETE') { json(res, 200, ai.cancel(id)); return; } }
       if (url.pathname === '/api/config' && req.method === 'GET') { json(res, 200, { hostKey: manager.hostKey, networkListening, localPort, roomPort, build: BUILD_ID, protocol: PROTOCOL_VERSION, rules: RULE_VERSION }); return; }
-      if (url.pathname === '/api/library' && req.method === 'GET') { json(res, 200, { format: 'orange-forge', version: CONTENT_VERSION, name: '我的工坊', definitions: definitions(manager.library), migrationIssues: manager.migrationIssues }); return; }
+      if (url.pathname === '/api/library' && req.method === 'GET') { json(res, 200, { format: 'orange-forge', version: CONTENT_VERSION, name: t('server.library.pack_name'), definitions: definitions(manager.library), migrationIssues: manager.migrationIssues }); return; }
       if (url.pathname === '/api/library' && req.method === 'POST') { manager.saveLibrary(await body(req) as import('../src/shared/types').ContentPack); json(res, 200, { ok: true }); return; }
       if (url.pathname === '/api/library' && req.method === 'DELETE') {
         const { ids } = z.object({ ids: z.array(z.string().min(1).max(80)).min(1).max(512) }).parse(await body(req));
@@ -168,13 +169,13 @@ const local = createServer(async (req, res) => {
         if (!networkListening) await new Promise<void>((resolve, reject) => { network.once('error', reject); network.listen(roomPort, '0.0.0.0', () => { network.removeListener('error', reject); networkListening = true; resolve(); }); });
         json(res, 200, { ok: true, port: roomPort }); return;
       }
-      json(res, 404, { error: '接口不存在' }); return;
+      json(res, 404, { error: t('server.http.api_not_found') }); return;
     }
-    if (vite) { vite.middlewares(req, res, () => json(res, 404, { error: '页面不存在' })); return; }
+    if (vite) { vite.middlewares(req, res, () => json(res, 404, { error: t('server.http.page_not_found') })); return; }
     serveClient(req, res, url.pathname === '/' ? '/index.html' : url.pathname);
   } catch (error) {
     json(res, 400, {
-      error: error instanceof Error ? error.message : '请求失败',
+      error: error instanceof Error ? error.message : t('server.http.request_failed'),
       ...(error instanceof EffectLocationError ? { location: error.location } : {}),
     });
   }
@@ -182,16 +183,16 @@ const local = createServer(async (req, res) => {
 attach(local);
 local.listen(localPort, '127.0.0.1', () => {
   const address = `http://127.0.0.1:${localPort}/?build=${encodeURIComponent(BUILD_ID)}`;
-  console.log(`Orange Custom\n本机网页：${address}\n创建房间后，联机端口：${roomPort}\n数据目录：${dataDir}\n关闭此命令行窗口即可退出游戏。`);
+  console.log([t('server.console.banner_title'), t('server.console.banner_address', { address }), t('server.console.banner_room_port', { port: roomPort }), t('server.console.banner_data_dir', { path: dataDir }), t('server.console.banner_exit')].join('\n'));
   if (process.platform === 'win32' && process.argv.includes('--open-browser') && process.env.FORGE_NO_BROWSER !== '1') {
     execFile('rundll32.exe', ['url.dll,FileProtocolHandler', address], { windowsHide: true }, error => {
-      if (error) console.error(`无法自动打开浏览器，请手动访问 ${address}`);
+      if (error) console.error(t('server.http.browser_blocked', { address }));
     }).unref();
   }
 });
 local.on('error', error => {
-  console.error('启动失败：', error.message);
-  if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') console.error(`本机端口 ${localPort} 正被占用。若已有游戏在运行，请关闭它的命令行窗口。`);
+  console.error(t('server.console.startup_failed_prefix'), error.message);
+  if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') console.error(t('server.http.port_busy', { port: localPort }));
   process.exitCode = 1; clearInterval(heartbeat); clearInterval(cpuTimer);
 });
 function exit() { clearInterval(heartbeat); clearInterval(cpuTimer); wss.clients.forEach(ws => ws.close()); local.close(); network.close(); void vite?.close(); process.exit(0); }

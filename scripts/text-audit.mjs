@@ -33,7 +33,11 @@ const codeOnly = line => {
   if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) return '';
   return line.replace(/\/\/(?![^'"]*['"])[^\n]*$/, '');
 };
-const literalsWithCjk = line => ((codeOnly(line).match(/(['"`])((?:\\.|(?!\1)[^\\])*)\1/g) ?? []).filter(item => /[一-鿿]/.test(item)));
+// 词条 key 长这样（`域.小写蛇形`），它不是文本内容，不能算「写死的中文」——
+// 比如 t(condition ? 'engine.label.warp' : 'engine.label.walk') 这种按条件选词条的写法。
+const isTextKey = value => /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/.test(value);
+const literalsWithCjk = line => ((codeOnly(line).match(/(['"`])((?:\\.|(?!\1)[^\\])*)\1/g) ?? [])
+  .filter(item => /[一-鿿]/.test(item) && !isTextKey(item.slice(1, -1))));
 
 // 豁免清单：exact → 理由；以 / 结尾的按目录前缀豁免
 let allow = {};

@@ -57,14 +57,15 @@ export const serverTexts = {
   'server.share.notice_added_workshop': '已加入我的工坊 {count} 项，均为只读',
   'server.share.notice_overwrote_editable': '其中 {count} 项覆盖了本机原本可编辑的作品，现在也变成只读：{names}',
   'server.share.nothing_adoptable': '没有可加入的内容',
+  'server.share.notice_separator': '；',
   'server.share.work_not_in_room': '部分作品已不在房间里，请刷新后重试',
   'server.share.notice_room_to_workshop': '已把 {count} 项房间作品加入我的工坊，均为只读（不能编辑 / 复制 / 导出，可以删除，也会被同 ID 的新版本覆盖）',
   'server.share.notice_room_overwrote': '其中 {count} 项覆盖了原本可编辑的作品：{names}',
 
-  // 存档与内容库读取失败（界面上的迁移提示）
-  'server.save.restore_failed': '无法读取续局文件，原文件保留：',
+  // 存档与内容库读取失败（界面上的迁移提示；console.error 也统一从这里取前缀）
+  'server.save.restore_failed_prefix': '无法读取续局文件，原文件保留：',
   'server.save.library_failed_detail': '内容库读取失败，原文件保留在 {path}：{error}',
-  'server.save.library_failed': '内容库读取失败，原文件保留：',
+  'server.save.library_failed_prefix': '内容库读取失败，原文件保留：',
   'server.save.migration_failed': '转换失败，原作品已保留',
 
   // 本机内容库操作
@@ -91,4 +92,12 @@ export const serverTexts = {
   'server.http.request_failed': '请求失败',
   'server.http.browser_blocked': '无法自动打开浏览器，请手动访问 {address}',
   'server.http.port_busy': '本机端口 {port} 正被占用。若已有游戏在运行，请关闭它的命令行窗口。',
+
+  // 命令行窗口里那几行（只有包机用户在控制台看得到，同样不留写死中文）
+  'server.console.startup_failed_prefix': '启动失败：',
+  'server.console.banner_title': 'Orange Custom',
+  'server.console.banner_address': '本机网页：{address}',
+  'server.console.banner_room_port': '创建房间后，联机端口：{port}',
+  'server.console.banner_data_dir': '数据目录：{path}',
+  'server.console.banner_exit': '关闭此命令行窗口即可退出游戏。',
 } as const;
