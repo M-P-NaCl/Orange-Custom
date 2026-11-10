@@ -319,7 +319,12 @@ export const uiRoomTexts = {
   'roomm.5308': '房主服务每次操作后自动存档。房主重启程序并重新连接后可继续。数据位于游戏包的 data 文件夹，可整体备份。',
   'room.ui.s310': 'Orange Custom 首页',
   'room.ui.s309': '关闭消息',
+  'room.ui.impact_damage': '伤害结算',
+  'room.ui.impact_counter': '反击',
+  'room.ui.detail_cross': '交叉型',
+  'room.ui.detail_layered': '每层常驻',
 } as const;
+
 
 
 
