@@ -10,11 +10,15 @@ import { graphDocumentSchema, requireCompiledGraph } from './graph/compiler';
 import { migrateLegacyEffects } from './graph/migration';
 import { upgradeLegacyStats } from './legacyStats';
 import type { EffectGraphDocument } from './graph/types';
+import { t } from './text';
+
+// FB-021：投骰场合在存档与协议里就是这七个中文名（字段值，不是句子），所以词条本身就是数据源。
+const DICE_PURPOSE_LABELS = [t('common.dice_purpose.panel'), t('common.dice_purpose.move'), t('common.dice_purpose.attack'), t('common.dice_purpose.defend'), t('common.dice_purpose.evade'), t('common.dice_purpose.revive'), t('common.dice_purpose.card_effect')] as const;
 
 export const MAX_PACK_BYTES = 8 * 1024 * 1024;
 export const MAX_JSON_BYTES = 16 * 1024 * 1024;
 const name = z.string().min(1).max(80);
-const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/).refine(v=>!v.startsWith('__')&&!['constructor','prototype'].includes(v),'此 ID 由引擎保留');
+const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/).refine(v=>!v.startsWith('__')&&!['constructor','prototype'].includes(v),t('validate.id_engine_reserved'));
 const number = z.number().finite().int().min(-1_000_000).max(1_000_000);
 const nodeId = z.string().max(100).optional();
 const stats = z.enum(['hp', 'maxHp', 'stars', 'wins', 'atk', 'def', 'evd', 'rec', 'handKeep', 'cardUses', 'level', 'position', 'handSize', 'move']);
@@ -22,7 +26,7 @@ export const panelTypes = ['neutral', 'bonus', 'drop', 'draw', 'warp', 'encounte
 export const fieldEvents = ['regeneration', 'charity', 'randomWarp', 'miracle', 'airRaid', 'battlefield', 'mineLayer', 'sprint', 'homeRoulette', 'freeze', 'goo', 'amplify', 'backtrack', 'bomber', 'confusion', 'mystery', 'treasure', 'spores'] as const;
 export const hookNames = ['onPlay', 'chapterStart', 'chapterEnd', 'turnStart', 'turnEnd', 'onDraw', 'onTake', 'onDiscard', 'beforeMove', 'afterMove', 'onLand', 'beforeBattle', 'afterBattle', 'onDamage', 'onKO', 'onRecover', 'onNorma', 'onCardPlayed', 'onTrap', 'onEffectRoll'] as const;
 const durationUnit = z.enum(['turn', 'chapter', 'battle']);
-const safeVariable = z.string().min(1).max(80).refine(v => !['__proto__', 'prototype', 'constructor'].includes(v), '变量名称无效');
+const safeVariable = z.string().min(1).max(80).refine(v => !['__proto__', 'prototype', 'constructor'].includes(v), t('validate.variable_name_invalid'));
 const infinite = z.object({ infinity: z.union([z.literal(1), z.literal(-1)]) }).strict();
 const combatAttribute = z.union([number, infinite]);
 const value: z.ZodType<Value> = z.lazy(() => z.union([
@@ -51,8 +55,8 @@ const expression: z.ZodType<Expr> = z.lazy(() => z.discriminatedUnion('op', [
 const statements: z.ZodType<Statement[]> = z.lazy(() => z.array(statement).max(2048));
 const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', [
   z.object({ op: z.literal('graph'), graphId: z.string().min(1).max(100), id: nodeId }),
-  z.object({ op: z.literal('passiveModifier'), stat: z.enum(passiveStats), amount: expression, target: z.union([expression, z.literal('all')]).optional(), id: nodeId, purposes: z.array(z.enum(['格子', '移动', '攻击', '防御', '闪避', '复活', '卡片效果'])).optional(), faces: z.array(z.enum(['1', '2', '3', '4', '5', '6'])).optional() }),
-  z.object({ op: z.literal('restrictDiceFaces'), target: z.union([expression, z.literal('all')]).optional(), faces: z.array(z.enum(['1', '2', '3', '4', '5', '6'])).optional(), purposes: z.array(z.enum(['格子', '移动', '攻击', '防御', '闪避', '复活', '卡片效果'])).optional(), id: nodeId }),
+  z.object({ op: z.literal('passiveModifier'), stat: z.enum(passiveStats), amount: expression, target: z.union([expression, z.literal('all')]).optional(), id: nodeId, purposes: z.array(z.enum(DICE_PURPOSE_LABELS)).optional(), faces: z.array(z.enum(['1', '2', '3', '4', '5', '6'])).optional() }),
+  z.object({ op: z.literal('restrictDiceFaces'), target: z.union([expression, z.literal('all')]).optional(), faces: z.array(z.enum(['1', '2', '3', '4', '5', '6'])).optional(), purposes: z.array(z.enum(DICE_PURPOSE_LABELS)).optional(), id: nodeId }),
   z.object({ op: z.literal('grantReserve'), target: expression, reserveId: id, duration: expression, layers: expression, id: nodeId }),
   z.object({ op: z.literal('endReserve'), target: expression, reserveId: id, id: nodeId }),
   z.object({ op: z.literal('consumeReserve'), target: expression, reserveId: id, mode: z.enum(['layers', 'duration']), amount: expression, id: nodeId }),
@@ -97,7 +101,7 @@ function validImage(value: string) {
     return width>0&&height>0&&width<=512&&height<=512;
   }catch{return false;}
 }
-const image = z.string().max(100_000).refine(validImage, '仅允许不超过 512 × 512 的有效压缩 WebP 图片').optional();
+const image = z.string().max(100_000).refine(validImage, t('validate.image_not_valid_webp')).optional();
 const passive = z.object({ atk: number.optional(), def: number.optional(), evd: number.optional(), rec: number.optional(), move: number.optional(), handKeep: number.optional(), cardUses: number.optional(), diceCount: number.optional(), diceMultiply: number.optional(), diceFaces: number.min(0).max(63).optional() }).strict().optional();
 const passiveTarget = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('self') }),
@@ -126,9 +130,9 @@ const storedCardSchema = cardSchema.extend({
 const storedPackSchema = packSchema.extend({ definitions: z.array(z.union([definitionSchema, storedCardSchema])).min(1).max(512) });
 
 function checkDepth(input: unknown, depth = 0, count = { n: 0 }): void {
-  if (++count.n > 150_000 || depth > 64) throw new Error('内容结构过深或过大');
+  if (++count.n > 150_000 || depth > 64) throw new Error(t('validate.content_too_deep'));
   if (input && typeof input === 'object') for (const [key, child] of Object.entries(input)) {
-    if (['__proto__', 'constructor', 'prototype'].includes(key)) throw new Error('内容包含无效字段');
+    if (['__proto__', 'constructor', 'prototype'].includes(key)) throw new Error(t('validate.content_invalid_field'));
     checkDepth(child, depth + 1, count);
   }
 }
@@ -170,7 +174,7 @@ export function validatePack(input: unknown, allowStoredCardScripts = false): Co
   // 旧作品的 eva 属性名与缺失的手牌上限在检查前升级，旧导出与旧内容库因此仍可载入。
   const upgraded = upgradeLegacyStats(input);
   const json = JSON.stringify(upgraded);
-  if (new TextEncoder().encode(json).length > MAX_JSON_BYTES) throw new Error('内容包展开后不能超过 16 MiB');
+  if (new TextEncoder().encode(json).length > MAX_JSON_BYTES) throw new Error(t('validate.pack_too_large_expanded'));
   checkDepth(upgraded);
   const packInput = upgraded as { definitions?: unknown[] } | undefined;
   const prepare = (raw: unknown): unknown => {
@@ -200,7 +204,7 @@ export function validatePack(input: unknown, allowStoredCardScripts = false): Co
   const pack = result.data as ContentPack;
   pack.version = CONTENT_VERSION;
   const ids = pack.definitions.flatMap(d => [d.id, ...(d.kind === 'card' ? (d.inlineReserves ?? []).map(reserve => reserve.id) : [])]);
-  if (new Set(ids).size !== ids.length) throw new Error('内容 ID 不能重复');
+  if (new Set(ids).size !== ids.length) throw new Error(t('validate.definition_id_duplicated'));
   for (const definition of pack.definitions) {
     if (!allowStoredCardScripts) validateEffectRoots(definition);
     if (definition.kind === 'map') validateMap(definition);
@@ -209,31 +213,31 @@ export function validatePack(input: unknown, allowStoredCardScripts = false): Co
 }
 export function validateMap(map: import('./types').MapDefinition) {
   const ids = new Set(map.panels.map(p => p.id));
-  if (ids.size !== map.panels.length) throw new Error('地图存在重复格子 ID');
-  for (const panel of map.panels) if (panel.exits.some(exit => !ids.has(exit))) throw new Error(`格子 ${panel.id} 的路线指向不存在的格子`);
-  if (!Object.keys(map.spawns).length) throw new Error('地图至少需要一套出生点配置');
+  if (ids.size !== map.panels.length) throw new Error(t('validate.map_duplicated_panel_id'));
+  for (const panel of map.panels) if (panel.exits.some(exit => !ids.has(exit))) throw new Error(t('validate.map_exit_missing', { id: panel.id }));
+  if (!Object.keys(map.spawns).length) throw new Error(t('validate.map_needs_spawn'));
   for (const [count, spawns] of Object.entries(map.spawns)) {
-    if (!['4', '5', '6', '7', '8'].includes(count) || Number(count) !== spawns.length || new Set(spawns).size !== spawns.length || spawns.some(p => !ids.has(p))) throw new Error(`${count} 人出生点无效`);
+    if (!['4', '5', '6', '7', '8'].includes(count) || Number(count) !== spawns.length || new Set(spawns).size !== spawns.length || spawns.some(p => !ids.has(p))) throw new Error(t('validate.map_spawn_invalid', { count }));
     for (const start of spawns) {
       const reached = new Set([start]); const queue = [start];
       while (queue.length) {
         const current = queue.shift()!;
         for (const exit of map.panels.find(p => p.id === current)!.exits) if (!reached.has(exit)) { reached.add(exit); queue.push(exit); }
       }
-      if (spawns.some(p => !reached.has(p))) throw new Error(`从出生点 ${start} 无法到达其他出生点`);
+      if (spawns.some(p => !reached.has(p))) throw new Error(t('validate.map_spawn_unreachable', { start }));
     }
   }
 }
 export function validateReferences(catalog: Catalog, unavailable: readonly string[] = []): void {
   for (const character of Object.values(catalog.characters)) {
-    if (character.role === 'player' && (!character.hyperId || !catalog.cards[character.hyperId]?.hyper)) throw new Error(`${character.name} 需要一张有效的 Hyper 卡`);
+    if (character.role === 'player' && (!character.hyperId || !catalog.cards[character.hyperId]?.hyper)) throw new Error(t('validate.character_needs_hyper_card', { name: character.name }));
   }
   for (const map of Object.values(catalog.maps)) {
     validateMap(map);
-    if (!catalog.characters[map.bossId] || catalog.characters[map.bossId].role !== 'boss') throw new Error(`${map.name} 的 Boss 无效`);
-    if (map.wildIds.some(i => catalog.characters[i]?.role !== 'wild')) throw new Error(`${map.name} 的野怪无效`);
-    if (map.events.includes('mineLayer') && catalog.cards[map.mineCardId ?? '']?.cardType !== 'trap') throw new Error('地雷事件需要指定陷阱卡');
-    if (map.events.includes('spores') && (!map.sporeCardIds?.length || map.sporeCardIds.some(id => !catalog.cards[id]))) throw new Error('孢子事件需要指定有效的自制卡片');
+    if (!catalog.characters[map.bossId] || catalog.characters[map.bossId].role !== 'boss') throw new Error(t('validate.map_boss_invalid', { name: map.name }));
+    if (map.wildIds.some(i => catalog.characters[i]?.role !== 'wild')) throw new Error(t('validate.map_wild_invalid', { name: map.name }));
+    if (map.events.includes('mineLayer') && catalog.cards[map.mineCardId ?? '']?.cardType !== 'trap') throw new Error(t('validate.map_mine_needs_trap_card'));
+    if (map.events.includes('spores') && (!map.sporeCardIds?.length || map.sporeCardIds.some(id => !catalog.cards[id]))) throw new Error(t('validate.map_spores_needs_custom_cards'));
   }
   for (const definition of definitions(catalog)) {
     if (!unavailable.includes(definition.id)) validateScriptReferences(catalog, definition);
@@ -243,9 +247,9 @@ function validateScriptReferences(catalog: Catalog, definition: Definition) {
   const visit = (nodes: Statement[], owner: Definition, parentPath: EffectPath) => walkEffectNodes(nodes, (node, relativePath) => {
     const path: EffectPath = [...parentPath, ...relativePath];
     const fail = (message: string) => { throw new EffectLocationError(message, { definitionId: owner.id, blockId: node.id, path }); };
-    if (node.op === 'grantReserve' && !catalog.reserves?.[node.reserveId] && !(owner.kind === 'card' && owner.inlineReserves?.some(reserve => reserve.id === node.reserveId))) fail(`${owner.name} 引用了不存在的储备效果 ${node.reserveId}`);
-    if ((node.op === 'endReserve' || node.op === 'reserveLayers' || node.op === 'consumeReserve') && !findReserve(catalog, node.reserveId)) fail(`${owner.name} 引用了不存在的储备效果 ${node.reserveId}`);
-    if (node.op === 'giveCard' && !catalog.cards[node.cardId]) fail(`${owner.name} 引用了不存在的卡片 ${node.cardId}`);
+    if (node.op === 'grantReserve' && !catalog.reserves?.[node.reserveId] && !(owner.kind === 'card' && owner.inlineReserves?.some(reserve => reserve.id === node.reserveId))) fail(t('validate.reference_reserve_missing', { owner: owner.name, reserveId: node.reserveId }));
+    if ((node.op === 'endReserve' || node.op === 'reserveLayers' || node.op === 'consumeReserve') && !findReserve(catalog, node.reserveId)) fail(t('validate.reference_reserve_missing', { owner: owner.name, reserveId: node.reserveId }));
+    if (node.op === 'giveCard' && !catalog.cards[node.cardId]) fail(t('validate.reference_card_missing', { owner: owner.name, cardId: node.cardId }));
   });
   for (const owner of [definition, ...(definition.kind === 'card' ? definition.inlineReserves ?? [] : [])]) {
     if (owner.effectGraph) for (const graph of owner.effectGraph.graphs) for (const node of graph.nodes) {
@@ -256,10 +260,10 @@ function validateScriptReferences(catalog: Catalog, definition: Definition) {
       if (node.config.reserveId) refs.push({ kind: 'reserveDefinition', id: String(node.config.reserveId) });
       if (node.config.cardId) refs.push({ kind: 'cardDefinition', id: String(node.config.cardId) });
       for (const ref of refs) {
-        if (ref.kind === 'reserveDefinition' && !findReserve(catalog, ref.id)) fail(`储备定义不存在：${ref.id}`);
-        if (ref.kind === 'cardDefinition' && !catalog.cards[ref.id]) fail(`卡片定义不存在：${ref.id}`);
-        if (ref.kind === 'character' && !catalog.characters[ref.id]) fail(`角色定义不存在：${ref.id}`);
-        if (ref.kind === 'map' && !catalog.maps[ref.id]) fail(`地图不存在：${ref.id}`);
+        if (ref.kind === 'reserveDefinition' && !findReserve(catalog, ref.id)) fail(t('validate.reference_reserve_definition_missing', { id: ref.id }));
+        if (ref.kind === 'cardDefinition' && !catalog.cards[ref.id]) fail(t('validate.reference_card_definition_missing', { id: ref.id }));
+        if (ref.kind === 'character' && !catalog.characters[ref.id]) fail(t('validate.reference_character_missing', { id: ref.id }));
+        if (ref.kind === 'map' && !catalog.maps[ref.id]) fail(t('validate.reference_map_missing', { id: ref.id }));
       }
     }
     owner.scripts.forEach((script, index) => visit(script.body, owner, ['scripts', index, 'body']));
@@ -292,15 +296,15 @@ export function upgradePackGraphs(pack: ContentPack): ContentPack {
   return { ...pack, version: CONTENT_VERSION, definitions: pack.definitions.map(upgrade) };
 }
 export function decodePack(bytes: Uint8Array): ContentPack {
-  if (bytes.length > MAX_PACK_BYTES) throw new Error('压缩内容包不能超过 8 MiB');
+  if (bytes.length > MAX_PACK_BYTES) throw new Error(t('validate.pack_too_large_compressed'));
   if (bytes[0] === 123) return validatePack(upgradePackGraphs(validatePack(JSON.parse(strFromU8(bytes)))));
   let expanded = 0;
   const files = unzipSync(bytes, { filter: file => {
     expanded += file.originalSize;
-    if (expanded > MAX_JSON_BYTES || file.originalSize > MAX_JSON_BYTES) throw new Error('内容包展开体积超限');
+    if (expanded > MAX_JSON_BYTES || file.originalSize > MAX_JSON_BYTES) throw new Error(t('validate.pack_expanded_over_limit'));
     return file.name === 'content.json';
   } });
-  if (!files['content.json']) throw new Error('内容包缺少 content.json');
+  if (!files['content.json']) throw new Error(t('validate.pack_missing_content_json'));
   return validatePack(upgradePackGraphs(validatePack(JSON.parse(strFromU8(files['content.json'])))));
 }
 export function canonical(value: unknown): string {

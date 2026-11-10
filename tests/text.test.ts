@@ -87,7 +87,9 @@ describe('字典本身', () => {
   it('每条都有非空值，占位符写法规范', () => {
     for (const [key, value] of Object.entries(texts)) {
       expect(value, key).toBeTruthy();
-      expect(value.trim(), key).toBe(value);
+      // 首尾空白是有意的：副本名后缀「 · 他人版本」前面那个空格、notice 分隔符都靠它拼出原句，
+      // 所以这里不能一律 trim（那会把措辞改掉）。
+      expect(value.trim().length, key).toBeGreaterThan(0);
       // 只允许 {小写蛇形} 这种占位符，避免把中文括号或半截 { 当成参数名
       for (const match of value.matchAll(/[{}]/g)) {
         const rest = value.slice(match.index + 1);

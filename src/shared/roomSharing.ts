@@ -3,6 +3,7 @@ import { canonical, contentHash } from './content';
 import { readOnlyImport } from './packLock';
 import { definitions } from './sample';
 import { CONTENT_KIND_LABELS } from './labels';
+import { t } from './text';
 import { copyDefinitions } from '../workshop/copyWorks';
 
 // FB-047：房间分享（参与者按作品提交、房主按作品接纳、版本冲突处理）的判定口径都在这里。
@@ -21,13 +22,13 @@ export async function proposalItems(pack: ContentPack): Promise<{ definition: De
 
 /** 顶层字段 → 中文说法（改动摘要用；没列到的字段按原样显示，至少看得出改了哪一项）。 */
 const FIELD_HINTS: Record<string, string> = {
-  name: '名称', description: '说明', author: '作者', tags: '标签', cardType: '卡片类型', cost: '使用费用',
-  level: '最低使用等级', maxCopies: '可携带张数', hyper: 'Hyper 标记', hp: '生命', maxHp: '生命上限',
-  handKeep: '手牌上限', cardUses: '可用卡片次数', atk: '攻击', def: '防御', evd: '闪避', rec: '恢复',
-  stars: '星星', wins: '胜利数', role: '身份', effectGraph: '效果节点', scripts: '脚本', passive: '常驻修正',
-  passiveEffect: '常驻效果', inlineReserves: '卡内储备', bossId: 'Boss 卡片', wildIds: '野怪名单',
-  mineCardId: '布雷陷阱卡', sporeCardIds: '孢子卡片', hyperId: 'Hyper 卡', layout: '棋盘布局',
-  stacking: '叠加规则', unit: '计时方式', image: '图片',
+  name: t('room.field_hint.name'), description: t('room.field_hint.description'), author: t('room.field_hint.author'), tags: t('room.field_hint.tags'), cardType: t('room.field_hint.card_type'), cost: t('room.field_hint.cost'),
+  level: t('room.field_hint.level'), maxCopies: t('room.field_hint.max_copies'), hyper: t('room.field_hint.hyper'), hp: t('room.field_hint.hp'), maxHp: t('room.field_hint.max_hp'),
+  handKeep: t('room.field_hint.hand_keep'), cardUses: t('room.field_hint.card_uses'), atk: t('room.field_hint.atk'), def: t('room.field_hint.def'), evd: t('room.field_hint.evd'), rec: t('room.field_hint.rec'),
+  stars: t('room.field_hint.stars'), wins: t('room.field_hint.wins'), role: t('room.field_hint.role'), effectGraph: t('room.field_hint.effect_graph'), scripts: t('room.field_hint.scripts'), passive: t('room.field_hint.passive'),
+  passiveEffect: t('room.field_hint.passive_effect'), inlineReserves: t('room.field_hint.inline_reserves'), bossId: t('room.field_hint.boss_id'), wildIds: t('room.field_hint.wild_ids'),
+  mineCardId: t('room.field_hint.mine_card_id'), sporeCardIds: t('room.field_hint.spore_card_ids'), hyperId: t('room.field_hint.hyper_id'), layout: t('room.field_hint.layout'),
+  stacking: t('room.field_hint.stacking'), unit: t('room.field_hint.unit'), image: t('room.field_hint.image'),
 };
 
 /**
@@ -35,7 +36,7 @@ const FIELD_HINTS: Record<string, string> = {
  * 不做节点图内部 diff——那要另一套图比对，界面上也写明「只比到顶层字段」。
  */
 export function definitionFieldDiff(left: Definition, right: Definition): string[] {
-  if (left.id !== right.id) return ['内容 ID 不同'];
+  if (left.id !== right.id) return [t('room.share_version.id_different')];
   const keys = [...new Set([...Object.keys(left), ...Object.keys(right)])].filter(key => key !== 'revision');
   const before = left as unknown as Record<string, unknown>;
   const after = right as unknown as Record<string, unknown>;
@@ -86,11 +87,11 @@ export function groupShareVersions(roomCatalog: Catalog, roomHashes: Map<string,
 /** 房主端那行版本说明：新增内容 / 房里正在用的版本 / 与房内那版差在哪。 */
 export function shareVersionNote(group: ShareConflictGroup, version: ShareVersion, roomHash?: string) {
   const roomVersion = group.versions.find(entry => entry.source === 'room');
-  if (!roomVersion) return `房间里还没有这件${CONTENT_KIND_LABELS[version.definition.kind]}，是新增内容。`;
-  if (version.source === 'room') return '房间里正在用的这一版。';
-  if (roomHash !== undefined && version.hash === roomHash) return '与房内那版内容一字不差，不算冲突。';
+  if (!roomVersion) return t('room.share_version.new_in_room', { kind: CONTENT_KIND_LABELS[version.definition.kind] });
+  if (version.source === 'room') return t('room.share_version.room_current');
+  if (roomHash !== undefined && version.hash === roomHash) return t('room.share_version.identical');
   const changed = definitionFieldDiff(roomVersion.definition, version.definition);
-  return changed.length ? `与房内那版的差异（只比到顶层字段）：${changed.join('、')}。` : '与房内那版内容一致。';
+  return changed.length ? t('room.share_version.diff', { fields: changed.join(t('room.share_version.diff_separator')) }) : t('room.share_version.same_as_room');
 }
 
 /**
@@ -115,12 +116,12 @@ export function resolveShareAdoption(
   }
   // 「保留双方」：把没被采用的那几版复制成新 ID 一起进房间，引用跟着改到副本自己那份。
   const losers = keepBothCopies.filter(item => byId.get(item.definition.id)?.from !== item.proposalId);
-  const copies = copyDefinitions(losers.map(item => item.definition), ' · 他人版本');
+  const copies = copyDefinitions(losers.map(item => item.definition), t('room.share_copy.suffix'));
   const copiedFrom = losers.map((item, index) => ({ from: item.definition.id, fromName: item.definition.name, to: copies[index]?.id ?? '', toName: copies[index]?.name ?? '' }));
   return { definitions: [...[...byId.values()].map(entry => entry.definition), ...copies], adoptedFrom: byId, copiedFrom };
 }
 
 /** 接纳进工坊的口径（FB-047 ②）：一律标成只读，与 FB-040「不知道密码时只读导入」同一形态（不给密码框）。 */
 export function readOnlyWorks(items: Definition[]): Definition[] {
-  return readOnlyImport({ format: 'orange-forge', version: 2, name: '房间分享', definitions: items }).definitions;
+  return readOnlyImport({ format: 'orange-forge', version: 2, name: t('server.share.workshop_pack_name'), definitions: items }).definitions;
 }
