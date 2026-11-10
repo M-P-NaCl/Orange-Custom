@@ -33,7 +33,7 @@ const EffectNode = memo(function EffectNode({ data, selected }: NodeProps<FlowNo
     {issue && <small className="node-config-issue">{issue} · 在右侧检查器中配置</small>}
     <NodeConfigSelects node={node} graph={data.graph} document={data.document} readOnly={data.readonly} change={(key, value) => data.onConfig?.(node.id, key, value)} />
     {node.comment && <small className="node-comment">{node.comment}</small>}
-    <div className="node-ports"><div>{spec.inputs.map(p => { const linked = data.graph.edges.some(e => e.target === node.id && e.targetPort === p.id); return <div className={`node-port ${p.type.kind}`} key={p.id} title={linked ? typeLabel(p.type) + ' · 已连接：拖住端口外侧那个小圆头就能改接到别的输入端，落在空白处松开则删除这条连线（鼠标经过时它会变大变亮）' : typeLabel(p.type)}>
+    <div className="node-ports"><div>{spec.inputs.map(p => { const linked = data.graph.edges.some(e => e.target === node.id && e.targetPort === p.id); return <div className={`node-port ${p.type.kind}`} key={p.id} title={linked ? typeLabel(p.type) + tx('workshop.value_0.7') : typeLabel(p.type)}>
       {/* FB-039：拖线操作区是端口外侧那个小圆头（真人从四种画法里选了这一版：它看起来就是
           连线自己的端头，不再是浮在画布上的一个圆，见 graph-editor.css）——落到别的兼容输入端
           就是改接，落在空白处松手就是删掉这条连线（见下面的 onReconnectEnd）。 */}
@@ -214,7 +214,7 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, Props>(function GraphEdit
     }
     return undefined;
   };
-  return <section className={`graph-editor ${readOnly ? 'readonly' : ''}`} aria-label={readOnly ? '只读能力节点图' : '能力节点编辑器'} tabIndex={0} onKeyDown={event => {
+  return <section className={`graph-editor ${readOnly ? 'readonly' : ''}`} aria-label={readOnly ? tx('workshop.value_1.6') : tx('workshop.value_2.5')} tabIndex={0} onKeyDown={event => {
     if (readOnly || (event.target as HTMLElement).closest('input,textarea,select')) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); undo(event.shiftKey); }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c' && graph) { event.preventDefault(); clipboard.current = { graph: structuredClone(graph), nodes: structuredClone(graph.nodes.filter(n => selection.includes(n.id))) }; }

@@ -34,7 +34,7 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
   const [inspection, setInspection] = useState<Inspection>();
   const [dismissedGame, setDismissedGame] = useState<string>();
   const pressRow = useInspectPress<HTMLDivElement>();
-  const [name, setName] = useState(localStorage.getItem('forge-name') ?? '玩家');
+  const [name, setName] = useState(localStorage.getItem('forge-name') ?? t('room.ui.text_16'));
   const [address, setAddress] = useState(localStorage.getItem('forge-address') ?? ''); const [code, setCode] = useState(guest?.inviteCode ?? ''); const [busy, setBusy] = useState(false);
   const [resumeId, setResumeId] = useState<string>();
   const [hostRooms, setHostRooms] = useState<SavedHostRoom[]>([]);
@@ -47,13 +47,13 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
   // 已保存房间只在本机未进房时列出；进入/离开房间、连接失败（凭证失效会抹掉记录）时重新读取。
   useEffect(() => { setHostRooms(config && !room ? savedHostRooms(localUrl) : []); }, [config, room, localUrl, network.connected]);
   async function openHostRoom(resumeToken?: string, afterReload = false) {
-    if (!config) { notify('本机服务尚未准备完成'); return; } setBusy(true);
+    if (!config) { notify(t('room.ui.value_1.4')); return; } setBusy(true);
     try {
       const configResponse = await fetch('/api/config', { cache: 'no-store' });
-      if (!configResponse.ok) throw new Error('无法读取本机服务配置');
+      if (!configResponse.ok) throw new Error(t('room.ui.value_2.4'));
       const current: LocalConfig = await configResponse.json();
       if (current.build !== BUILD_ID || current.protocol !== PROTOCOL_VERSION || current.rules !== RULE_VERSION) {
-        if (afterReload) throw new Error('本机网页和服务来自不同版本，请停止游戏服务，再从同一游戏包重新启动。');
+        if (afterReload) throw new Error(t('room.ui.value_3.4'));
         sessionStorage.setItem(CREATE_AFTER_RELOAD, resumeToken ?? '1');
         const url = new URL(window.location.href);
         url.searchParams.set('build', current.build);
@@ -64,7 +64,7 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
       if (!response.ok) throw new Error((await response.json()).error);
       const action = resumeToken ? undefined : { type: 'create' as const, name: `${name}的房间` };
       network.connect(`ws://127.0.0.1:${current.localPort}`, name, action, current, resumeToken);
-    } catch (error) { notify(error instanceof Error ? error.message : '无法打开房间'); } finally { setBusy(false); }
+    } catch (error) { notify(error instanceof Error ? error.message : t('room.ui.value_4.4')); } finally { setBusy(false); }
   }
   useEffect(() => {
     const retry = sessionStorage.getItem(CREATE_AFTER_RELOAD);
@@ -76,15 +76,15 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
     try {
       if (!guest) localStorage.setItem('forge-address', address);
       network.connect(guest ? location.origin : address, name, watchMode ? { type: 'watch', roomId: code } : { type: 'join', roomId: code });
-    } catch (error) { notify(error instanceof Error ? error.message : '地址无效'); }
+    } catch (error) { notify(error instanceof Error ? error.message : t('room.ui.value_5.4')); }
   }
   async function copyRoomCode(roomId: string) {
-    try { await navigator.clipboard.writeText(roomId); notify('房间码已复制'); }
+    try { await navigator.clipboard.writeText(roomId); notify(t('room.ui.value_6.3')); }
     catch { notify(roomId); }
   }
   // 清空「已保存房间」：先让服务端按席位凭证删除对应房间，再抹掉本机记录，避免旧房间只增不减。
   async function clearSavedRooms() {
-    if (!config) { notify('本机服务尚未准备完成'); return; }
+    if (!config) { notify(t('room.ui.value_1.4')); return; }
     if (!confirm(`清空已保存的 ${hostRooms.length} 个房间？本机不再记住这些房间码，其中尚未结束的对局也会一并删除。`)) return;
     setBusy(true);
     try {
@@ -93,8 +93,8 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
       if (!response.ok) throw new Error((await response.json()).error);
       clearHostRooms(localUrl);
       setHostRooms([]); setResumeId(undefined);
-      notify('已保存房间已清空');
-    } catch (error) { notify(error instanceof Error ? error.message : '清空已保存房间失败'); } finally { setBusy(false); }
+      notify(t('room.ui.value_8.3'));
+    } catch (error) { notify(error instanceof Error ? error.message : t('room.ui.value_9.3')); } finally { setBusy(false); }
   }
   if (room?.game && (!room.game.ended || dismissedGame !== room.game.id)) return <Game key={room.game.id} onPresentation={network.reportPresentation} onFinish={() => setDismissedGame(room.game!.id)} game={room.game} sendChoice={value => {
     const pending = room.game?.pending;
@@ -109,7 +109,7 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
     <button className="button primary wide" disabled={!/^[A-F0-9]{6}$/.test(code) || !name.trim()}>加入房间</button>
     <button type="button" className="button secondary wide" disabled={!/^[A-F0-9]{6}$/.test(code) || !name.trim()} onClick={() => join(true)}><Eye size={16} />观战</button>
     <p className="subtle">{t('room.ui.text_3')}</p>
-    {network.status !== '尚未连接' && <p className="connection-message" aria-live="polite">{network.status}</p>}
+    {network.status !== t('room.ui.value_10.3') && <p className="connection-message" aria-live="polite">{network.status}</p>}
   </form></div>;
   if (!room) return <div className="page-inner play-page"><h1>{t('room.ui.text_4')}</h1><div className="connect-layout"><div className="connect-form panel"><h2>{t('room.ui.text_5')}</h2><label>{t('room.ui.text_1.2')}<input value={name} maxLength={24} onChange={e => setName(e.target.value)} placeholder={t('room.placeholder')} /></label><div className="connect-divider" /><h3>{t('room.ui.text_7')}</h3><p>{t('room.ui.text_8')}</p><button className="button primary wide" disabled={busy || !config || !name.trim()} onClick={() => void openHostRoom()}><Radio size={17} />创建房间<ArrowRight size={17} /></button>
     {selectedRoom && <>
@@ -245,13 +245,13 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
   const currentBattle = battleWindow && game.battle
     && battleWindow.attacker === game.battle.attacker && battleWindow.defender === game.battle.defender;
   const showBattleActions = battleChoice && currentBattle && playback.ready;
-  const actionLabel = game.ended ? '对局结束' : spectator ? '观战中' : !online ? '重连中 · CPU 已接管'
-    : battleDecided && battleChoice && !playback.ready ? '战斗结算中…'
-    : !playback.ready || (battleChoice && !showBattleActions) ? '等待中…'
+  const actionLabel = game.ended ? t('room.ui.value_11.3') : spectator ? t('room.ui.value_12.2') : !online ? t('room.ui.value_13.3')
+    : battleDecided && battleChoice && !playback.ready ? t('room.ui.value_14.3')
+    : !playback.ready || (battleChoice && !showBattleActions) ? t('room.ui.value_15.3')
     : myChoice && timerLeft !== undefined ? `${choice.label} · 思考剩 ${timerLeft} 秒`
     : myChoice ? choice.label : `${game.players.find(p => p.id === choice?.actor)?.name ?? 'CPU'} 正在选择…`;
-  const turnHint = game.ended ? '对局结束' : spectator ? '观战模式 · 只读跟随' : !online ? '正在重连' : battleDecided ? '战斗结算中…' : !playback.ready ? '等待中…'
-    : myChoice ? '轮到你操作' : '等待其他玩家';
+  const turnHint = game.ended ? t('room.ui.value_11.3') : spectator ? t('room.ui.value_17.2') : !online ? t('room.ui.value_18.2') : battleDecided ? t('room.ui.value_14.3') : !playback.ready ? t('room.ui.value_15.3')
+    : myChoice ? t('room.ui.value_21.2') : t('room.ui.value_22.2');
   // 卡片专用选择（弹窗）时不在操作坞重复列选项；坞里只留「选择卡片」重新打开的入口。
   const actionOptions = myChoice && !cardChoiceDialog ? choice.options.filter(option =>
     !me.hand.some(card => card.uid === option.value) || !['standby', 'battleCard', 'discard'].includes(choice.kind)) : [];
@@ -261,7 +261,7 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
   const boardChoiceActive = !!myChoice && connected && !!choice && (choice.kind === 'path' || choice.kind === 'warpNode');
   const selectablePanels = boardChoiceActive ? choice.options.map(option => option.value) : [];
   const boardHint = boardChoiceActive
-    ? choice?.kind === 'warpNode' ? '也可以直接点棋盘上闪动的格子，选择要传送到的节点。' : '也可以直接点棋盘上闪动的格子，选择要走的那条路。'
+    ? choice?.kind === 'warpNode' ? t('room.ui.value_23.2') : t('room.ui.value_24')
     : undefined;
   const actions = <GameActions label={actionLabel} own={myChoice && !game.ended}
     options={actionOptions} enabled={connected} selectedCard={selectedCard}

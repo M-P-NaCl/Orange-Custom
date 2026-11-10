@@ -41,9 +41,9 @@ import { copyDefinitions as shareCopyDefinitions } from './copyWorks';
 
 interface Props { library: ContentPack; initial?: Definition; faultBlockId?: string; savePack: (pack: ContentPack) => Promise<void>; deleteWorks: (ids: string[]) => Promise<void>; notify: (message: string) => void; openSettings: () => void }
 const newId = (kind: string) => `${kind}-${crypto.randomUUID().slice(0, 12)}`;
-const kindLabels = { card: '卡片', character: '角色', map: '地图', reserve: '储备效果' };
+const kindLabels = { card: t('workshop.value_0.6'), character: t('workshop.value_1.5'), map: t('workshop.value_2.4'), reserve: t('workshop.value_3.4') };
 function newReserve(): ReserveDefinition {
-  return { id: newId('reserve'), kind: 'reserve', name: '我的新储备效果', description: '', author: '本地创作者', revision: 1, scripts: [], effectGraph: {version:2,graphs:[],variables:[],records:[]}, stacking: 'cross', unit: 'turn' };
+  return { id: newId('reserve'), kind: 'reserve', name: t('workshop.value_4.5'), description: '', author: t('workshop.value_5.5'), revision: 1, scripts: [], effectGraph: {version:2,graphs:[],variables:[],records:[]}, stacking: 'cross', unit: 'turn' };
 }
 function copyDefinitions(items: Definition[]): Definition[] {
   // FB-047：这份口径提到 src/workshop/copyWorks.ts，房间分享里的「保留双方」也用它。
@@ -85,8 +85,8 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   const [inlineId, setInlineId] = useState('');
   const [aiOpen,setAiOpen] = useState(false), [aiEpoch,setAiEpoch] = useState(0);
   const [aiUndo,setAiUndo] = useState<{ before:Definition; after:string }>();
-  function applyAi(candidate:Definition, baseline:string) { if (!draft || aiFingerprint(draft) !== baseline) { notify('草稿已变化，请重新生成'); return; } const next = structuredClone(candidate); setAiUndo({before:structuredClone(draft),after:aiFingerprint(next)}); setDraft(next); setDirty(true); setInlineId(''); setCompileError(''); setSaveLocation(undefined); setAiEpoch(v => v+1); notify('AI 候选已应用到草稿，可整体撤销；请使用测试台验证'); }
-  function undoAi() { if (!draft || !aiUndo || aiFingerprint(draft) !== aiUndo.after) { notify('应用后已有其他修改，请先撤销这些修改再撤销 AI 应用'); return; } setDraft(aiUndo.before); setDirty(true); setInlineId(''); setCompileError(''); setAiUndo(undefined); setAiEpoch(v=>v+1); }
+  function applyAi(candidate:Definition, baseline:string) { if (!draft || aiFingerprint(draft) !== baseline) { notify(t('workshop.value_6.4')); return; } const next = structuredClone(candidate); setAiUndo({before:structuredClone(draft),after:aiFingerprint(next)}); setDraft(next); setDirty(true); setInlineId(''); setCompileError(''); setSaveLocation(undefined); setAiEpoch(v => v+1); notify(t('workshop.value_7.4')); }
+  function undoAi() { if (!draft || !aiUndo || aiFingerprint(draft) !== aiUndo.after) { notify(t('workshop.value_8.4')); return; } setDraft(aiUndo.before); setDirty(true); setInlineId(''); setCompileError(''); setAiUndo(undefined); setAiEpoch(v=>v+1); }
   const [guideOpen, setGuideOpen] = useState(false);
   const [managing, setManaging] = useState(false);
   const [selection, setSelection] = useState<Set<string>>(new Set());
@@ -99,7 +99,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   const editRequest = useRef(0);
   useEffect(() => {
     if (!draft || !dirty) return;
-    setDraftStatus('草稿保存中…');
+    setDraftStatus(t('workshop.value_9.4'));
     const timer = setTimeout(() => { void writeGraphDraft(draft).then(() => { setDraftStatus('草稿已自动保存'); setSavedDrafts(previous => [draft, ...previous.filter(d => d.id !== draft.id)]); }).catch(error => setDraftStatus(`草稿保存失败：${String(error)}`)); }, 500);
     return () => clearTimeout(timer);
   }, [draft, dirty]);
@@ -118,7 +118,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   function edit(item: Definition) {
     const request = ++editRequest.current;
     setDraft(structuredClone(item)); setInlineId(''); setDirty(false); setTab('properties'); setCompileError(''); setSaveLocation(undefined); setTrace(undefined); setTestOpen(false); setDraftStatus('');
-    void readGraphDraft(item.id).then(saved => { if (request === editRequest.current && saved && saved.revision >= item.revision) { setDraft(saved); setDirty(true); setDraftStatus('已恢复未完成草稿'); notify('已恢复上次未完成的草稿'); } }).catch(() => setDraftStatus('无法读取本机草稿'));
+    void readGraphDraft(item.id).then(saved => { if (request === editRequest.current && saved && saved.revision >= item.revision) { setDraft(saved); setDirty(true); setDraftStatus(t('workshop.value_10.3')); notify(t('workshop.value_11.2')); } }).catch(() => setDraftStatus(t('workshop.value_12')));
   }
   function update(patch: Partial<Definition>) { if (draft?.locked) return; editRequest.current++; setDraft(d => d ? { ...d, ...patch } as Definition : d); setDirty(true); }
   function create(kind: ContentKind) {
@@ -148,7 +148,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     selectPage('');
   }
   async function copyReserveLink(reserve: ReserveDefinition) {
-    try { await navigator.clipboard.writeText(reserveLinkMarkup(reserve.name, reserve.id)); notify('已复制卡文链接'); }
+    try { await navigator.clipboard.writeText(reserveLinkMarkup(reserve.name, reserve.id)); notify(t('workshop.value_13')); }
     catch { notify(reserveLinkMarkup(reserve.name, reserve.id)); }
   }
   function updateEffectPage(patch: Partial<Definition>) {
@@ -178,7 +178,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       const existing = library.definitions.find(d => d.id === draft.id);
       const item = { ...draft, revision: existing ? existing.revision + 1 : draft.revision };
       const pack: ContentPack = { format: 'orange-forge', version: CONTENT_VERSION, name: item.name, definitions: [item] };
-      const validated = validatePack(pack); mergePack(catalog, validated, true); await savePack(validated); setDraft(validated.definitions[0]); setDirty(false); await writeGraphDraft(undefined, item.id); setSavedDrafts(previous => previous.filter(d => d.id !== item.id)); setDraftStatus('有效版本已保存'); notify('作品已保存到本地工坊');
+      const validated = validatePack(pack); mergePack(catalog, validated, true); await savePack(validated); setDraft(validated.definitions[0]); setDirty(false); await writeGraphDraft(undefined, item.id); setSavedDrafts(previous => previous.filter(d => d.id !== item.id)); setDraftStatus(t('workshop.value_14')); notify(t('workshop.value_15'));
     } catch (error) {
       if (error instanceof EffectLocationError) {
         const owner = error.location.definitionId;
@@ -188,7 +188,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
           setSaveLocation(error.location);
         }
       }
-      notify(error instanceof Error ? error.message : '保存失败');
+      notify(error instanceof Error ? error.message : t('workshop.value_16'));
     } finally { setSaving(false); }
   }
   // FB-040：两条导出路径都先把包交到确认弹窗，由弹窗决定 encrypt 的真假；这里负责真正下载。
@@ -196,10 +196,10 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     try {
       if (!encrypt) { download(encodePack(pack), name); return true; }
       const passphrase = storedPassphrase();
-      if (!passphrase) { notify('加密导出需要先在「设置」里填写作品密码，已为你打开设置页。'); openSettings(); return false; }
-      download(encodePack({ ...pack, lock: await createPackLock(passphrase) }), name.replace(/\.ojpack$/, '-加密.ojpack'));
+      if (!passphrase) { notify(t('workshop.value_17')); openSettings(); return false; }
+      download(encodePack({ ...pack, lock: await createPackLock(passphrase) }), name.replace(/\.ojpack$/, t('workshop.value_18')));
       return true;
-    } catch (error) { notify(error instanceof Error ? error.message : '导出失败'); return false; }
+    } catch (error) { notify(error instanceof Error ? error.message : t('workshop.value_19')); return false; }
   }
   function offerExport(pack: ContentPack, name: string, skipped: number, done = '') {
     setPendingExport({ pack, name, skipped, done, hasPassphrase: !!storedPassphrase() });
@@ -228,7 +228,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   async function applyImportCandidates(candidates: ImportCandidate[], message = '') {
     if (candidates.length > 1) { setImportCandidates(candidates); return; }
     const [only] = candidates;
-    if (!only) { notify('没有可导入的作品'); return; }
+    if (!only) { notify(t('workshop.value_20')); return; }
     const name = only.definition.name;
     await applyImport({ format: 'orange-forge', version: CONTENT_VERSION, name, definitions: [only.definition] },
       message || (only.readonly
@@ -247,7 +247,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
         const pack = decodePack(new Uint8Array(await file.arrayBuffer()));
         if (pack.lock) { setPendingImport({ pack, file: file.name }); setLockPassword(''); setLockError(''); continue; }
         candidates.push(...candidateList(pack, file.name, false));
-      } catch (error) { failure = error instanceof Error ? error.message : '导入失败'; }
+      } catch (error) { failure = error instanceof Error ? error.message : t('workshop.value_21'); }
     }
     if (importRef.current) importRef.current.value = '';
     if (failure) notify(failure);
@@ -269,8 +269,8 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       ? `已只读导入「${pack.name}」的 ${pack.definitions.length} 项内容：不能编辑、复制或导出，但可以删除，也会被同 ID 的新版本覆盖`
       : `已导入「${pack.name}」的 ${pack.definitions.length} 项内容（密码正确，可编辑）`;
     if (!readonly) {
-      if (!lockPassword.trim()) { setLockError('请输入内容包密码；不知道密码可以选「只读导入」。'); return; }
-      if (!await verifyPackLock(lock, lockPassword)) { setLockError('密码不正确，请重新输入；不知道密码可以选「只读导入」。'); return; }
+      if (!lockPassword.trim()) { setLockError(t('workshop.value_22')); return; }
+      if (!await verifyPackLock(lock, lockPassword)) { setLockError(t('workshop.value_23')); return; }
     }
     const unlocked = readonly ? readOnlyImport(pack) : unlockedImport(pack);
     setPendingImport(undefined); setLockPassword(''); setLockError('');
@@ -293,7 +293,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   }
   async function imageFile(file?: File) {
     if (!file || !draft) return;
-    if (!['image/png','image/jpeg','image/webp','image/gif'].includes(file.type) || file.size > 16 * 1024 * 1024) { notify('请使用小于 16 MiB 的 PNG、JPEG、WebP 或 GIF 图片'); return; }
+    if (!['image/png','image/jpeg','image/webp','image/gif'].includes(file.type) || file.size > 16 * 1024 * 1024) { notify(t('workshop.value_24')); return; }
     try {
       const bitmap = await createImageBitmap(file); const max = draft.kind === 'map' ? 512 : 256;
       const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height)); const canvas = document.createElement('canvas');
@@ -305,9 +305,9 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       canvas.getContext('2d')!.drawImage(bitmap, Math.floor((canvas.width - width) / 2), Math.floor((canvas.height - height) / 2), width, height);
       bitmap.close();
       let image = canvas.toDataURL('image/webp', .6); if (image.length > 90_000) image = canvas.toDataURL('image/webp', .3);
-      if (image.length > 100_000) throw new Error('图片细节较多，请选择更简单的图片'); update({ image });
+      if (image.length > 100_000) throw new Error(t('workshop.value_25')); update({ image });
       notify(`已压缩为 ${canvas.width} × ${canvas.height} WebP，约 ${(image.length * .75 / 1024).toFixed(1)} KiB（原图 ${(file.size/1024).toFixed(0)} KiB）`);
-    } catch (error) { notify(error instanceof Error ? error.message : '图片读取失败'); }
+    } catch (error) { notify(error instanceof Error ? error.message : t('workshop.value_26')); }
   }
   function openSandbox() {
     if (!draft || !activeDefinition || compileError) return;
@@ -319,11 +319,11 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     } catch (error) { notify((error as Error).message); }
   }
   function test(hook?: Hook) {
-    if (!draft || !activeDefinition || compileError) { notify(compileError || '请先选择作品'); return; }
+    if (!draft || !activeDefinition || compileError) { notify(compileError || t('workshop.value_27')); return; }
     const event = hook && testHooks.includes(hook) ? hook : testHooks[0];
-    if (!event) { notify('请先添加事件入口。常驻修正可在对局沙盒查看。'); return; }
+    if (!event) { notify(t('workshop.value_28')); return; }
     try {
-      const pack: ContentPack = { format: 'orange-forge', version: 1, name: '测试', definitions: [draft] };
+      const pack: ContentPack = { format: 'orange-forge', version: 1, name: t('workshop.value_29'), definitions: [draft] };
       const merged = mergePack(catalog, validatePack(pack), true); const clean = structuredClone(merged);
       for (const d of definitions(clean)) d.scripts = [];
       const character = Object.values(clean.characters).find(c => c.role === 'player')!;
@@ -331,7 +331,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       const seats = Math.min(...Object.keys(clean.maps[mapId].spawns).map(Number));
       const deck = defaultDeck(clean);
       const setups = Array.from({ length: seats }, (_, index) => ({
-        id: index === 0 ? 'test-self' : `cpu-${index + 1}`, name: index === 0 ? '你' : `CPU ${index + 1}`,
+        id: index === 0 ? 'test-self' : `cpu-${index + 1}`, name: index === 0 ? t('workshop.value_30') : `CPU ${index + 1}`,
         characterId: index === 0 && draft.kind === 'character' && draft.role === 'player' ? draft.id : character.id,
         deck, cpu: index !== 0,
       }));
@@ -363,7 +363,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       const session = { base, activation, answers: [] as string[] };
       if (tab !== 'effects') setInlineId('');
       setTestSession(session); runTest(session); setTestOpen(true); setTab('effects');
-    } catch (error) { notify(error instanceof Error ? error.message : '测试失败'); }
+    } catch (error) { notify(error instanceof Error ? error.message : t('workshop.value_31')); }
   }
   function runTest(session: NonNullable<typeof testSession>) { const result = executeEffect(session.base, session.activation, session.answers, true); setTrace(result.trace); setTestState(result.state); setCursor(0); editor.current?.highlight(result.trace.error ? result.trace.blockId : result.trace.steps[0]?.blockId); }
   function testAnswer(value: string) { if (!testSession) return; const next = { ...testSession, answers: [...testSession.answers, value] }; setTestSession(next); runTest(next); }
@@ -400,14 +400,14 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       if (action === 'copy') {
         // FB-040：只读作品不能被复制。
         const copies = withoutReadOnly(selectedWorks).kept;
-        if (!copies.length) { notify('选中的都是只读作品，不能复制'); setSelection(new Set()); setManagingBusy(false); return; }
-        await savePack({ format: 'orange-forge', version: CONTENT_VERSION, name: '批量复制', definitions: copyDefinitions(copies) });
+        if (!copies.length) { notify(t('workshop.value_32')); setSelection(new Set()); setManagingBusy(false); return; }
+        await savePack({ format: 'orange-forge', version: CONTENT_VERSION, name: t('workshop.value_33'), definitions: copyDefinitions(copies) });
       } else {
         await deleteWorks(selectedWorks.map(item => item.id));
       }
       setSelection(new Set());
       notify(`已${action === 'copy' ? '复制' : '删除'} ${count} 项作品`);
-    } catch (error) { notify(error instanceof Error ? error.message : '操作失败'); }
+    } catch (error) { notify(error instanceof Error ? error.message : t('workshop.value_0.4')); }
     finally { setManagingBusy(false); }
   }
   if (sandbox) return <GameSandbox draft={sandbox.draft} initial={sandbox.scene} close={() => setSandbox(undefined)} onFault={(sourceId, blockId) => {
@@ -422,7 +422,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     setTab('effects');
     setSaveLocation({ definitionId: sourceId, blockId });
     setCompileError('');
-    if (!blockId) notify('已返回编辑，本次错误没有记录到具体节点。');
+    if (!blockId) notify(t('workshop.value_35'));
     else if (switched && other) notify(`出错来自「${other.name}」，已切到该作品并定位出错节点 ${blockId}`);
     else if (inlineOwner || sourceId === draft?.id) notify(`已返回编辑并定位出错节点 ${blockId}`);
     else notify(`出错节点 ${blockId} 属于「${other?.name ?? sourceId}」，当前作品有未保存的修改，未自动切换。`);
@@ -444,7 +444,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
         <div className="inline-actions">
           <label>{t('workshop.text_17')}<select value={inline?.id ?? ''} onChange={event => selectPage(event.target.value)}>
             <option value="">{t('workshop.text_18')}</option>
-            {inlineReserves.map(reserve => <option key={reserve.id} value={reserve.id}>{reserve.name || '未命名储备效果'}</option>)}
+            {inlineReserves.map(reserve => <option key={reserve.id} value={reserve.id}>{reserve.name || t('workshop.value_36')}</option>)}
           </select></label>
           <button className="button secondary" disabled={!!compileError || inlineReserves.length >= 16} onClick={addInlineReserve}>新建卡内储备效果</button>
         </div>
@@ -468,10 +468,10 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     <button className="button secondary" type="button" disabled={managingBusy} aria-pressed={managing} onClick={() => {
       setManaging(!managing);
       setSelection(new Set());
-    }}>{managing ? '退出管理' : '管理作品'}</button>
+    }}>{managing ? t('workshop.value_37') : t('workshop.value_38')}</button>
     <button className="button secondary" onClick={() => importRef.current?.click()}><Upload size={16} />导入内容包</button><button className="button secondary" onClick={() => offerExport(library, '我的工坊.ojpack', 0)}><Download size={16} />导出工坊</button></div></div><input ref={importRef} type="file" accept=".ojpack,.zip,.json" multiple hidden onChange={e => void importFiles(e.target.files ?? undefined)} />{library.migrationIssues?.map(issue => <p role="alert" key={issue.id}>作品 {issue.id} 转换失败，原数据已保留：{issue.message}</p>)}<div className="workshop-create-strip"><button className="button secondary" onClick={() => create('card')}><Plus size={16} />新卡片</button><button className="button secondary" onClick={() => create('character')}><Plus size={16} />新角色</button><button className="button secondary" onClick={() => create('map')}><Plus size={16} />新地图</button><button className="button secondary" onClick={() => create('reserve')}><Plus size={16} />新储备效果</button></div>{savedDrafts.length > 0 && <section className="panel draft-list"><h2>未完成草稿</h2>{savedDrafts.map(saved => <div key={saved.id}><button className="button secondary" onClick={() => edit(saved)}>继续草稿 · {saved.name}</button><button className="text-button" onClick={() => { void writeGraphDraft(undefined, saved.id).then(() => setSavedDrafts(previous => previous.filter(d => d.id !== saved.id))); }}>移除草稿</button></div>)}</section>}<div className="workshop-filter"><div className="tabs">{(['all','card','character','map','reserve'] as const).map(k => <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>{({ all: '全部作品', ...kindLabels })[k]} <span>{library.definitions.filter(d => k === 'all' || d.kind === k).length}</span></button>)}</div><label className="search-box"><Search size={16} /><input placeholder={t('workshop.placeholder')} value={query} onChange={e => setQuery(e.target.value)} /></label><button type="button" className={`button secondary work-filter-open ${filterConditionCount ? 'is-active' : ''}`} aria-haspopup="dialog" aria-expanded={filterOpen} title={t('workshop.title')} onClick={() => setFilterOpen(open => !open)}>排序 · 筛选{filterConditionCount ? <span>{filterConditionCount}</span> : ''}</button></div>
     {managing && <section className="inline-actions work-management" aria-label={t('workshop.arialabel.7')}>
-      <button className="button secondary" disabled={managingBusy || !filtered.length} onClick={() => toggleSelection(filtered.map(item => item.id), !allVisibleSelected)}>{allVisibleSelected ? '取消选择当前结果' : '选择当前结果'}</button>
+      <button className="button secondary" disabled={managingBusy || !filtered.length} onClick={() => toggleSelection(filtered.map(item => item.id), !allVisibleSelected)}>{allVisibleSelected ? t('workshop.value_39') : t('workshop.value_40')}</button>
       <span aria-live="polite">已选 {selectedWorks.length} 项</span>
       <button className="button secondary" disabled={managingBusy || !selectedWorks.length} onClick={() => setSelection(new Set())}>清空选择</button>
       <button className="button secondary" disabled={managingBusy || !selectedWorks.length} onClick={() => {
@@ -484,7 +484,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       <button className="button secondary" disabled={managingBusy || !selectedWorks.length} onClick={() => void manageWorks('copy')}><Copy size={16} />复制所选</button>
       <button className="button secondary danger" disabled={managingBusy || !selectedWorks.length} onClick={() => void manageWorks('delete')}><Trash2 size={16} />删除所选</button>
     </section>}
-    <div className="workshop-grid">{filtered.map(item => <button className="work-card" key={item.id} title={managing ? undefined : '长按查看明细'} disabled={managingBusy}
+    <div className="workshop-grid">{filtered.map(item => <button className="work-card" key={item.id} title={managing ? undefined : t('workshop.value_41')} disabled={managingBusy}
       aria-pressed={managing ? selection.has(item.id) : undefined}
       {...(managing ? {} : pressWork(() => setInspection(inspectDefinition(item))))}
       onClick={() => managing ? toggleSelection([item.id], !selection.has(item.id)) : edit(item)}><div className="work-card-info"><span className="small-label">{item.kind === 'card' ? `${cardTypeLabel(item)}卡片` : item.kind === 'map' ? '自定义地图' : item.kind === 'reserve' ? '储备效果' : ({ player: '玩家角色', wild: '野怪', boss: 'Boss' })[item.role]}<span>r{item.revision}</span></span><h3>{item.name}{item.locked && <span className="work-lock-badge" title={t('workshop.title.2')}>只读</span>}</h3>{item.kind !== 'map' && !!item.tags?.length && <span className="tag-chips">{item.tags.map(tag => <em key={tag}>#{tag}</em>)}</span>}<div className="work-card-footer"><span>{item.author}</span><span>{managing ? (selection.has(item.id) ? <><CheckSquare size={16} />已选择</> : <><Square size={16} />选择</>) : <>打开编辑 <ArrowRight size={14} /></>}</span></div></div></button>)}{!filtered.length && <div className="empty-state"><p>没有匹配的作品。</p></div>}</div>{pendingImport && <div className="import-lock-scrim"><div className="import-lock-panel" role="dialog" aria-modal="true" aria-label={t('workshop.arialabel.8')}>

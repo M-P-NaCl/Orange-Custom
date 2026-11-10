@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { t } from './shared/text';
 import { BookOpen, Gamepad2, Hammer, Home, Moon, Settings as SettingsIcon, Sun, X } from 'lucide-react';
 import type { ContentPack, Definition } from './shared/types';
 import { APP_VERSION, BUILD_ID, PROTOCOL_VERSION, RULE_VERSION } from './shared/types';
@@ -23,7 +24,7 @@ export function App() {
   const { theme, preference, setPreference, toggle: toggleTheme } = useTheme();
   const notify = useCallback((message: string) => setToast(message), []);
   const room = useRoom(config, notify);
-  useEffect(() => { let active = true; Promise.all([fetch('/api/config').then(r => r.json()), fetch('/api/library').then(r => r.json())]).then(([cfg, pack]) => { if (active) { setConfig(cfg); setLibrary(validatePack(pack, true)); } }).catch(() => notify('无法连接本地数据服务，请通过启动脚本打开游戏')); return () => { active = false; }; }, [notify]);
+  useEffect(() => { let active = true; Promise.all([fetch('/api/config').then(r => r.json()), fetch('/api/library').then(r => r.json())]).then(([cfg, pack]) => { if (active) { setConfig(cfg); setLibrary(validatePack(pack, true)); } }).catch(() => notify(t('room.ui.value_0.4'))); return () => { active = false; }; }, [notify]);
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 6500); return () => clearTimeout(timer); }, [toast]);
   async function savePack(pack: ContentPack) {
     await updateLibrary('POST', validatePack(pack));
@@ -33,15 +34,15 @@ export function App() {
   }
   async function updateLibrary(method: 'POST' | 'DELETE', payload: ContentPack | { ids: string[] }) {
     const currentResponse = await fetch('/api/config', { cache: 'no-store' });
-    if (!currentResponse.ok) throw new Error('无法读取本机服务版本');
+    if (!currentResponse.ok) throw new Error(t('room.ui.value_1.5'));
     const current: LocalConfig = await currentResponse.json();
     if (current.build !== BUILD_ID || current.protocol !== PROTOCOL_VERSION || current.rules !== RULE_VERSION) {
-      throw new Error('网页和本机服务版本不一致。请关闭游戏命令行窗口，再从同一份游戏包启动。');
+      throw new Error(t('room.ui.value_2.5'));
     }
     const response = await fetch('/api/library', { method, headers: { 'Content-Type': 'application/json', 'X-Forge-Key': current.hostKey }, body: JSON.stringify(payload) });
     const result = await response.json();
     if (!response.ok) {
-      const message = result.error ?? '保存失败';
+      const message = result.error ?? t('room.ui.value_3.5');
       throw result.location ? new EffectLocationError(message, result.location) : new Error(message);
     }
     const stored = await fetch('/api/library').then(r => r.json()); setLibrary(validatePack(stored, true));
@@ -51,9 +52,9 @@ export function App() {
     <aside className="sidebar">
       <button className="brand" onClick={() => setPage('home')} aria-label="Orange Custom 首页">Orange Custom</button>
       <nav>{([
-        ['home', Home, '概览'], ['play', Gamepad2, '开始游戏'], ['workshop', Hammer, '内容工坊'], ['help', BookOpen, '规则与指南'], ['settings', SettingsIcon, '设置'],
+        ['home', Home, t('room.ui.value_4.5')], ['play', Gamepad2, t('room.ui.value_5.5')], ['workshop', Hammer, t('room.ui.value_6.4')], ['help', BookOpen, t('room.ui.value_7.3')], ['settings', SettingsIcon, t('room.ui.value_8.4')],
       ] as const).map(([id, Icon, label]) => <button key={id} aria-label={label} title={label} className={`nav-item ${page === id ? 'active' : ''}`} onClick={() => { setPage(id); if (id === 'workshop') setEditing(undefined); }}><Icon size={19} /><span>{label}</span>{id === 'play' && room.room && <span className="live-dot" />}</button>)}</nav>
-      <div className="sidebar-footer">v{APP_VERSION}<button className="text-button theme-toggle" onClick={toggleTheme} title={theme === 'dark' ? '切换到浅色模式' : '切换到黑夜模式'}>{theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}{theme === 'dark' ? '浅色模式' : '黑夜模式'}</button></div>
+      <div className="sidebar-footer">v{APP_VERSION}<button className="text-button theme-toggle" onClick={toggleTheme} title={theme === 'dark' ? t('room.ui.value_9.4') : t('room.ui.value_10.4')}>{theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}{theme === 'dark' ? t('room.ui.value_11.4') : t('room.ui.value_12.3')}</button></div>
     </aside>
     <main className={`main-content page-${page}`}>
       {page === 'home' && <section className="page-inner home-page">
