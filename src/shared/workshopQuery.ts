@@ -1,5 +1,6 @@
 import type { CardType, Definition } from './types';
 import { CARD_LABELS } from './labels';
+import { t } from './text';
 
 // FB-044：作品库排序与筛选的口径都在这里，界面（`src/workshop/WorkshopFilters.tsx`）与
 // 作品库列表（`src/workshop/Workshop.tsx`）共用同一份，单测也直接钉这几个函数。
@@ -24,7 +25,7 @@ export interface WorkFilter { cardTypes: CardType[]; levels: WorkRange; stars: W
 export interface WorkFilterOptions { cardTypes: CardType[]; levels: number[]; stars: number[]; authors: string[]; tags: string[] }
 
 export const EMPTY_WORK_FILTER: WorkFilter = { cardTypes: [], levels: {}, stars: {}, authors: [], tags: [] };
-export const WORK_SORT_LABELS: Record<WorkSortField, string> = { name: '名称', author: '作者', cardType: '卡片类型', level: '最低使用等级', stars: '星星' };
+export const WORK_SORT_LABELS: Record<WorkSortField, string> = { name: t('engine.s93'), author: t('engine.s94'), cardType: t('engine.s95'), level: t('engine.s96'), stars: t('engine.s97') };
 /** 只有「卡片」标签页能用的三项排序依据（别的作品没有这些字段）。 */
 export const CARD_ONLY_SORTS: WorkSortField[] = ['cardType', 'level', 'stars'];
 

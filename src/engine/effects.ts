@@ -133,14 +133,14 @@ function effectRunner(
         return (s.reserves ?? []).reduce((total, reserve) => reserve.owner === target.id && reserve.definitionId === expr.reserveId
           ? total + reserve.layers : total, 0);
       }
-      case 'random': { if (ctx.triggerRecord) throw new Error(t('engine.error_random_in_trigger_record')); const min = numeric(ev(expr.min)); const max = numeric(ev(expr.max)); if (max < min) throw new Error('随机数上限小于下限'); return integer(s, min, max); }
+      case 'random': { if (ctx.triggerRecord) throw new Error(t('engine.error_random_in_trigger_record')); const min = numeric(ev(expr.min)); const max = numeric(ev(expr.max)); if (max < min) throw new Error(t('engine.s100')); return integer(s, min, max); }
       case 'rollDie': {
         if (ctx.triggerRecord) throw new Error(t('engine.error_roll_in_trigger_record'));
         const id = textId(ev(expr.target));
         const name = unitName(s, id);
         if (hooks.length + jobs.length >= 1024) throw new Error(t('engine.error_effect_queue_overflow'));
         const { raw, dice: rolledDice } = roll(s, id, 'none', hooks, 1, ctx.self, 'script');
-        log(s, t('engine.log.effect_roll', { name, raw }), 'roll', { player: id, die: raw, presentation: { type: 'roll', actor: id, purpose: '效果', raw, total: raw, dice: rolledDice } });
+        log(s, t('engine.log.effect_roll', { name, raw }), 'roll', { player: id, die: raw, presentation: { type: 'roll', actor: id, purpose: t('engine.s101'), raw, total: raw, dice: rolledDice } });
         return raw;
       }
       case 'not': return !ev(expr.value);

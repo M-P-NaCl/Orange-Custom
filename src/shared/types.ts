@@ -1,3 +1,4 @@
+import { t } from './text';
 export const PROTOCOL_VERSION = 1;
 export const CONTENT_VERSION = 2;
 export const RULE_VERSION = 'oj-normal-3.30.1-forge-1';
@@ -187,8 +188,8 @@ export interface PlayerView extends Omit<GameState, 'capturePresentation' | 'rng
 }
 export interface LobbySeat { id: string; name: string; characterId: string; deck: string[]; connected: boolean; ready: boolean }
 /** 被房主踢出或被清空房间时下发给当事人的提示，客户端据此退出房间界面。 */
-export const KICKED_MESSAGE = '你已被房主移出房间';
-export const ROOM_CLEARED_MESSAGE = '房主已清空该房间，本房间已关闭';
+export const KICKED_MESSAGE = t('engine.s98');
+export const ROOM_CLEARED_MESSAGE = t('engine.s99');
 /**
  * FB-029：局内文字聊天。随房间快照下发（不进对局事件、不进演出队列），
  * 真人席位与观战都能看到与发送。房间存档里保留最近 60 条，重启服务后接着看。

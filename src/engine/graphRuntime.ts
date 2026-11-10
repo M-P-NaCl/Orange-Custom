@@ -86,7 +86,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
         choose: (options, label) => { const temp: Record<string, Value> = {}; host.execute({ op: 'choose', name: '__answer', label, options: literal(options), id: node.id }, temp); return temp.__answer; },
         predicate: (id, value) => { const fn = document.graphs.find(g => g.id === id); if (!fn) throw new Error(t('engine.graph_subgraph_missing')); return call(id, { [fn.inputs[0].id]: value }, callPath, Object.create(null))[fn.outputs[0].id]; },
         readVariable: id => { const { store, variable } = memory(id); return structuredClone(Object.hasOwn(store, id) ? store[id] : variable.default); },
-        writeVariable: (id, value) => { const { store, variable } = memory(id, true); if ((host.passive || currentGraph.kind === 'function') && variable.scope !== 'local') throw new Error(t('engine.graph_readonly_write_denied')); if (variable.scope === 'card' && !Object.hasOwn(store, id) && Object.keys(store).length >= 64) throw new Error(t('engine.graph_card_memory_too_many')); if (!validValue(value, variable.type, document)) throw new Error('变量值类型不匹配'); store[id] = structuredClone(value); },
+        writeVariable: (id, value) => { const { store, variable } = memory(id, true); if ((host.passive || currentGraph.kind === 'function') && variable.scope !== 'local') throw new Error(t('engine.graph_readonly_write_denied')); if (variable.scope === 'card' && !Object.hasOwn(store, id) && Object.keys(store).length >= 64) throw new Error(t('engine.graph_card_memory_too_many')); if (!validValue(value, variable.type, document)) throw new Error(t('engine.graph_variable_type_mismatch')); store[id] = structuredClone(value); },
       };
       return runConvenience({ ...node, config: { ...spec.config, ...node.config } }, values, adapter);
     }
@@ -237,7 +237,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
             outputs = { value: host.evaluate(expression, legacyVars) };
           } else if (node.type === 'choose') {
             const temp = Object.create(null) as Record<string, Value>;
-            host.execute({ op: 'choose', name: '__answer', label: String(node.config.label ?? '请选择'), options: literal(values.options), id: node.id }, temp); outputs = { value: temp.__answer };
+            host.execute({ op: 'choose', name: '__answer', label: String(node.config.label ?? t('engine.s102')), options: literal(values.options), id: node.id }, temp); outputs = { value: temp.__answer };
           } else if (node.type.startsWith('action:')) outputs = { value: host.operation(node.type.slice(7), values, node.config, legacyVars, node.id) };
           else throw new Error(t('engine.graph_data_node_on_exec_wire'));
           produced.set(node.id, outputs); tick(node, values, outputs);

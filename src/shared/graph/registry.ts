@@ -108,7 +108,7 @@ const actions: [string, string, GraphPort[], Record<string, unknown>?][] = [
   // FB-032：纯演出节点，文字弹一次窗，不进任何规则结算。
   ['notice', tx('node.actions_notice'), [port('text', tx('node.actions_text'), t.text, '')]],
 ];
-for (const [op, label, inputs, config] of actions) define(`action:${op}`, label, '游戏操作', 'action', inputs, [], config, op === 'passiveModifier', `${label}。按游戏规则结算，事件顺序与同名规则操作一致。`);
+for (const [op, label, inputs, config] of actions) define(`action:${op}`, label, tx('engine.s80'), 'action', inputs, [], config, op === 'passiveModifier', `${label}。按游戏规则结算，事件顺序与同名规则操作一致。`);
 // FB-021（复验改进）：点数限定独立成节点——不吃「修正数值」输入，节点里只见场合与点数勾选框。
 define('action:restrictDiceFaces', tx('node.actions_action_restrict_dice_faces'), tx('node.help.folders_roll_die'), 'action', [port('target', tx('node.target_target'), unit)], [], { faces: [], purposes: [] }, true, tx('node.actions_'));
 nodes.push(...convenienceNodes);
@@ -122,10 +122,10 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
   if (node.type.startsWith('legacy:')) {
     const op = node.type.slice(7), pure = legacyExpressions.has(op);
     if (!pure && !['scope', 'set', 'remember', 'if', 'repeat', 'while', 'forEach', 'choose', 'log', ...actions.map(a => a[0])].includes(op)) throw new Error(`未知旧版操作：${op}`);
-    const name = op === 'literal' ? `常量 · ${displayValue(node.config.value as Value)}` : op === 'context' ? contexts[node.config.key as keyof typeof contexts] ?? String(node.config.key) : op === 'read' ? `读取 · ${STAT_LABELS[String(node.config.stat)]}` : nodes.find(n => n.type === op || n.type === `action:${op}`)?.label ?? ({ memory: '存储变量', set: '设置变量', remember: '写入存储', reserveLayers: '储备总层数', length: '列表长度', at: '列表项', scope: '回合范围' } as Record<string, string>)[op] ?? op;
+    const name = op === 'literal' ? `常量 · ${displayValue(node.config.value as Value)}` : op === 'context' ? contexts[node.config.key as keyof typeof contexts] ?? String(node.config.key) : op === 'read' ? `读取 · ${STAT_LABELS[String(node.config.stat)]}` : nodes.find(n => n.type === op || n.type === `action:${op}`)?.label ?? ({ memory: tx('engine.s81'), set: tx('engine.s82'), remember: tx('engine.s83'), reserveLayers: tx('engine.s84'), length: tx('engine.s85'), at: tx('engine.s86'), scope: tx('engine.s87') } as Record<string, string>)[op] ?? op;
     const inputLabels: Record<string, string> = { target: tx('node.node_definition_target'), amount: tx('node.target_amount'), value: tx('node.define_value.2'), condition: tx('node.define_condition'), count: tx('node.node_definition_count'), list: tx('node.define_list'), index: tx('node.define_index'), min: tx('node.define_min'), max: tx('node.define_max'), left: tx('node.define_left'), right: tx('node.define_right'), options: tx('node.define_options'), duration: tx('node.actions_duration'), layers: tx('node.object_properties_layers'), hp: tx('node.unit_properties_hp'), card: tx('node.creature_properties_hand'), panel: tx('node.actions_panel.3') };
     const inputs = (op === 'list' ? Array.from({ length: Number(node.config.count ?? 0) }, (_, i) => `item${i}`) : legacyInputs[op] ?? []).map(key => port(key, inputLabels[key] ?? key, t.any));
-    return { type: node.type, label: `${name}`, category: '旧作兼容', description: '迁移节点保留旧版的输入求值顺序。可逐步替换为类型化对象节点。', mode: pure ? 'pure' : 'action', passive: pure ? !['random', 'rollDie'].includes(op) : ['set', 'if', 'repeat', 'while', 'forEach', 'passiveModifier'].includes(op), inputs: pure ? inputs : [execIn, ...inputs], outputs: pure ? [result()] : [next, ...(['if'].includes(op) ? ['then', 'else'] : ['repeat', 'while', 'forEach', 'scope'].includes(op) ? ['body'] : []).map(key => port(key, key, t.exec))] };
+    return { type: node.type, label: `${name}`, category: tx('engine.s88'), description: tx('engine.s89'), mode: pure ? 'pure' : 'action', passive: pure ? !['random', 'rollDie'].includes(op) : ['set', 'if', 'repeat', 'while', 'forEach', 'passiveModifier'].includes(op), inputs: pure ? inputs : [execIn, ...inputs], outputs: pure ? [result()] : [next, ...(['if'].includes(op) ? ['then', 'else'] : ['repeat', 'while', 'forEach', 'scope'].includes(op) ? ['body'] : []).map(key => port(key, key, t.exec))] };
   }
   const original = nodes.find(n => n.type === node.type);
   if (!original) throw new Error(`未知节点：${node.type}`);
@@ -143,7 +143,7 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
   if (node.type === 'context' && node.config.key === 'event' && graph.kind !== 'event') throw new Error(tx('node.node_definition_.2'));
   if (node.type === 'action:change' && node.config.stat === 'wins') definition.inputs = definition.inputs.map(p => p.id === 'target' ? { ...p, type: player } : p);
 
-  if (node.type === 'properties') { const type = propertyInputType(node, graph, document); definition.outputs = propertyPorts(type, document); definition.label = `获取属性${type.kind === 'object' ? ` · ${objectLabels[type.object]}` : type.kind === 'record' ? ` · ${document.records.find(r => r.id === type.id)?.name ?? '结构'}` : ''}`; }
+  if (node.type === 'properties') { const type = propertyInputType(node, graph, document); definition.outputs = propertyPorts(type, document); definition.label = `获取属性${type.kind === 'object' ? ` · ${objectLabels[type.object]}` : type.kind === 'record' ? ` · ${document.records.find(r => r.id === type.id)?.name ?? tx('engine.s90')}` : ''}`; }
   if (node.type === 'entry') definition.outputs = [next, ...graph.inputs, ...(['event', 'passive'].includes(graph.kind) ? [port('self', tx('node.node_definition_self'), unit), port('game', tx('node.node_definition_game'), t.object('game'))] : []), ...(graph.kind === 'event' && graph.hook ? [port('event', tx('node.node_definition_event'), t.object('event')), ...effectEventParameters(graph.hook).map(([key]) => port(key, effectContextLabel(key, graph.hook), objectProperties.event.find(p => p.id === key)?.type ?? t.any))] : [])];
   if (node.type === 'return') definition.inputs = [execIn, ...graph.outputs];
   if (node.type === 'literal') definition.outputs = [result(({ number: t.number, finite: t.finite, boolean: t.boolean, text: t.text } as Record<string, TypeDescriptor>)[String(node.config.valueType)] ?? t.any)];
@@ -166,7 +166,7 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
     const inputType = ['==', '!=', 'contains'].includes(operator) ? t.any : ['and', 'or'].includes(operator) ? t.boolean : t.number;
     definition.inputs = [port('left', tx('node.define_left'), inputType, 0), port('right', tx('node.define_right'), inputType, 0)];
     definition.outputs = [result(['==', '!=', '>', '<', '>=', '<=', 'and', 'or', 'contains'].includes(operator) ? t.boolean : t.number)];
-    definition.label = operator === 'contains' ? '包含？（列表含值 / 文本含子串）' : `计算 ${operator}`;
+    definition.label = operator === 'contains' ? tx('engine.s91') : `计算 ${operator}`;
   }
   if (node.type === 'variable' || node.type === 'setVariable') {
     const variable = document.variables.find(v => v.id === node.config.variableId);
@@ -233,7 +233,7 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
     if (['kit:rangeSwitch', 'kit:enumSwitch'].includes(node.type)) {
       const values = config[node.type === 'kit:rangeSwitch' ? 'ranges' : 'cases'];
       if (!Array.isArray(values) || values.length > 16 || values.some(v => node.type === 'kit:rangeSwitch' ? !v || !Number.isFinite(v.min) || !Number.isFinite(v.max) || v.min > v.max : typeof v !== 'string') || node.type === 'kit:enumSwitch' && new Set(values).size !== values.length) throw new Error(tx('node.node_definition_.18'));
-      definition.outputs = [...values.map((v, i) => port(`case${i}`, node.type === 'kit:rangeSwitch' ? String(v.label || `${v.min}–${v.max}`) : v, t.exec)), port('otherwise', '其他', t.exec), next];
+      definition.outputs = [...values.map((v, i) => port(`case${i}`, node.type === 'kit:rangeSwitch' ? String(v.label || `${v.min}–${v.max}`) : v, t.exec)), port('otherwise', tx('engine.s92'), t.exec), next];
     }
   }
   return definition;

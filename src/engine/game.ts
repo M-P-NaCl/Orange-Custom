@@ -154,7 +154,7 @@ export function advance(initial: GameState): GameState {
         s.movementOrigin = current.position;
         const hooks: HookEvent[] = [];
         const r = roll(s, current.id, 'move', hooks, s.activeFieldEvents.includes('sprint') || ((nativeDouble || s.activeFieldEvents.includes('miracle')) && ['move','warpMove','moveBonus','moveDrop'].includes(panelType(s,current.position))) ? 2 : 1); s.movement = Math.min(r.result, 256);
-        log(s, t('engine.log.move_roll', { name: current.name, raw: r.raw, modifier: r.modifier ? t('engine.log.roll_modifier', { total: r.result }) : '' }), 'roll', { presentation: { type: 'roll', actor: current.id, purpose: '前进', raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
+        log(s, t('engine.log.move_roll', { name: current.name, raw: r.raw, modifier: r.modifier ? t('engine.log.roll_modifier', { total: r.result }) : '' }), 'roll', { presentation: { type: 'roll', actor: current.id, purpose: t('engine.s103'), raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
         prepend(s, { type: 'moveStep', amount: 0 }); queueHooks(s, hooks); break;
       }
       case 'moveStep': {
@@ -360,7 +360,7 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
     case 'recover': {
       if (!p) break;
       const hooks: HookEvent[] = [];
-      const r = roll(s, p.id, 'none', hooks, 1, p.id, 'recover'); log(s, t('engine.log.recover_roll', { name: p.name, raw: r.raw, target: recoveryTarget(p.recovery) }), 'roll', { presentation: { type: 'roll', actor: p.id, purpose: '恢复', raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
+      const r = roll(s, p.id, 'none', hooks, 1, p.id, 'recover'); log(s, t('engine.log.recover_roll', { name: p.name, raw: r.raw, target: recoveryTarget(p.recovery) }), 'roll', { presentation: { type: 'roll', actor: p.id, purpose: t('engine.s104'), raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
       if (r.raw >= recoveryTarget(p.recovery)) { p.ko = false; p.hp = Number(stat(s, p.id, 'maxHp')); log(s, t('engine.log.revived', { name: p.name }), 'info', { presentation: { type: 'revive', actor: p.id } }); prepend(s, eventTask('onRecover', context(s, p.id, p.id, 0, { eventHp: p.hp, eventMethod: 'recover' })), { type: 'endTurn' }); }
       else { p.recovery = storeNumber(Math.max(1, asNumber(p.recovery) - 1)); prepend(s, { type: 'endTurn' }); }
       queueHooks(s, hooks); break;
