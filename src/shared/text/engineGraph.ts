@@ -75,4 +75,15 @@ export const engineGraphTexts = {
   'engine.plain_67': '子图的每条完成路径都必须返回要求的输出',
   'engine.plain_68': '子图调用形成递归',
   'engine.plain_69': '旧作转换失败',
+  'engine.plain_70': '节点程序缺少原始节点文档',
+  'engine.plain_71': '旧图表达式展开超过限制',
+  'engine.plain_72': '需要节点执行器',
+  'engine.plain_73': '旧版流程出现循环连接',
+  'engine.plain_74': '节点文档缺失。',
+  'engine.plain_75': '缺失输入',
+  'engine.plain_76': '事件参数',
+  'engine.plain_77': '未连接',
+  'engine.plain_78': '流程连接错误',
+  'engine.plain_79': '无操作。',
 } as const;
+

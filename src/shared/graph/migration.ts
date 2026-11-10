@@ -1,4 +1,5 @@
 import type { Definition, Expr, Statement } from '../types';
+import { t } from '../text';
 import { passiveProgram } from '../effectRoots';
 import type { EffectGraph, EffectGraphDocument, GraphNode } from './types';
 import { HOOK_LABELS } from '../labels';
@@ -19,7 +20,7 @@ export function migrateLegacyEffects(definition: Definition): { document: Effect
     graph.edges.push({ id: id(), source, sourcePort, target, targetPort, kind });
   }
   function convert(value: Expr | Statement, graph: EffectGraph, x: number, y: number): GraphNode {
-    if (value.op === 'graph') throw new Error('节点程序缺少原始节点文档');
+    if (value.op === 'graph') throw new Error(t('engine.plain_70'));
     const node: GraphNode = { id: id(value.id), type: `legacy:${value.op}`, config: {}, values: {}, position: { x, y } };
     graph.nodes.push(node);
     for (const [key, child] of Object.entries(value)) {
@@ -59,14 +60,17 @@ export function migrateLegacyEffects(definition: Definition): { document: Effect
     graph.nodes.find(n => n.id === previous)!.config.migrationTail = true;
   }
   const passive = passiveProgram(definition);
-  if (passive) { const graph = makeGraph('passive', '常驻生效'); chain(passive.body, graph, graph.nodes[0].id, 'next', 320, 80); }
+  // text-allow：这里的「常驻生效」是要**存进作品数据**里的图名（作者内容），不是运行时提示，
+  // 词条化会让老作品的种子升级对不上名字（房间种子升级单测实测会红），所以保持字面量。
+  if (passive) { const graph = makeGraph('passive', '常驻生效'); chain(passive.body, graph, graph.nodes[0].id, 'next', 320, 80); } // text-allow
   for (const graph of document.graphs) for (const node of graph.nodes) delete node.config.migrationTail;
-  return { document, report: [`已转换 ${definition.scripts.length} 个事件入口${passive ? '和常驻效果' : ''}，保留旧版求值语义。`] };
+  // text-allow：报告句整行带插值，且「和常驻效果」这个片段是否要独立成词条，等界面层做完一起定。
+  return { document, report: [`已转换 ${definition.scripts.length} 个事件入口${passive ? '和常驻效果' : ''}，保留旧版求值语义。`] }; // text-allow
 }
 
 export function legacyExpression(graph: EffectGraph, node: GraphNode, budget = { remaining: 10000 }, depth = 0): Expr {
-  if (--budget.remaining < 0 || depth > 64) throw new Error('旧图表达式展开超过限制');
-  if (!node.type.startsWith('legacy:')) throw new Error('需要节点执行器');
+  if (--budget.remaining < 0 || depth > 64) throw new Error(t('engine.plain_71'));
+  if (!node.type.startsWith('legacy:')) throw new Error(t('engine.plain_72'));
   const expression = { ...node.config, op: node.type.slice(7), id: node.id } as unknown as Expr;
   delete (expression as unknown as Record<string, unknown>).count;
   if (expression.op === 'list') expression.items = Array.from({ length: Number(node.config.count ?? 0) }, (_, i) => input(`item${i}`));
@@ -87,7 +91,7 @@ export function lowerLegacyGraph(graph: EffectGraph): { scripts: Definition['scr
   const body = (start: string | undefined, visited = new Set<string>()): Statement[] => {
     const result: Statement[] = []; let cursor = start;
     while (cursor) {
-      if (visited.has(cursor)) throw new Error('旧版流程出现循环连接'); visited.add(cursor);
+      if (visited.has(cursor)) throw new Error(t('engine.plain_73')); visited.add(cursor);
       const node = nodes.get(cursor)!;
       const statement = legacyExpression(graph, node) as unknown as Statement;
       if (statement.op === 'if') { statement.then = body(target(node.id, 'then'), new Set(visited)); statement.else = body(target(node.id, 'else'), new Set(visited)); }
@@ -101,7 +105,7 @@ export function lowerLegacyGraph(graph: EffectGraph): { scripts: Definition['scr
   if (graph.kind !== 'event' || !graph.hook) return;
   const scripts: Definition['scripts'] = []; let cursor = target(entry.id, 'next'); const visited = new Set<string>();
   while (cursor) {
-    if (visited.has(cursor)) throw new Error('旧版流程出现循环连接'); visited.add(cursor);
+    if (visited.has(cursor)) throw new Error(t('engine.plain_73')); visited.add(cursor);
     const node = nodes.get(cursor)!;
     if (node.type === 'legacy:scope') {
       scripts.push({ event: graph.hook, turnScope: node.config.turnScope as 'self' | 'others', body: body(target(node.id, 'body')), id: node.id });
