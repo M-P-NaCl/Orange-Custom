@@ -53,5 +53,16 @@ export function t(key: TextKey, params?: TextParams): string {
 /** 组件里 JSX 用得顺手一点的别名，语义与 t 完全一致。 */
 export const tx = t;
 
+/**
+ * 只取词条原文、不填占位符（key 不存在仍然抛错）。
+ * 给「参数本身可能是可点段落」的地方用：src/shared/effectText.ts 的 se() 先拿原文，再把每个
+ * {占位符} 换成文本段或作品链接对象——t() 只会把参数写成字符串，那样明细里的链接就点不动了。
+ */
+export function textRaw(key: TextKey): string {
+  const value = texts[key];
+  if (typeof value !== 'string' || !value) throw new Error(`词条缺失或为空：${key}`);
+  return value;
+}
+
 /** 词条总数（自检脚本与管理工具用）。 */
 export function textCount() { return Object.keys(texts).length; }

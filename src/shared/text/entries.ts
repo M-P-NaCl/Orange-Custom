@@ -4,6 +4,7 @@
  * 而那正是这一轮要避免的事（词条化只改「文本从哪来」，句子必须一字不差）。
  */
 import { commonTexts } from './common';
+import { effectTexts } from './effect';
 import { engineTexts } from './engine';
 import { graphTexts } from './graph';
 import { graphNodeTexts } from './graphNode';
@@ -12,7 +13,7 @@ import { roomTexts } from './room';
 import { serverTexts } from './server';
 import { validateTexts } from './validate';
 
-const domains = [commonTexts, engineTexts, graphTexts, graphNodeTexts, lobbyTexts, roomTexts, serverTexts, validateTexts];
+const domains = [commonTexts, effectTexts, engineTexts, graphTexts, graphNodeTexts, lobbyTexts, roomTexts, serverTexts, validateTexts];
 
 function merge(): Record<string, string> {
   const out: Record<string, string> = {};

@@ -156,4 +156,7 @@ export const commonTexts = {
   // 上面那些表拼不出来的短句（带参数的组装句子）。
   'common.passive_target.seat_numbered': '第 {seat} 席玩家',
   'common.card_type.hyper_prefix': 'Hyper · {label}',
+
+  // 词条层自己抛的开发期错误（界面见不到，但也不留写死中文：core.ts 与 effectText.ts 共用这句）。
+  'text.error.unexpected_params': '词条 {key} 多传了用不上的参数：{names}',
 } as const;
