@@ -34,7 +34,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
     if (path.length > 32 || path.includes(id)) throw new Error(t('engine.graph_recursion_limit'));
     const graph = document.graphs.find(g => g.id === id); if (!graph) throw new Error(t('engine.graph_subgraph_missing'));
     const currentGraph = graph;
-    for (const port of graph.inputs) if (!Object.hasOwn(parameters, port.id) || !validValue(parameters[port.id], port.type, document)) throw new Error(`子图输入类型错误：${port.label}`);
+    for (const port of graph.inputs) if (!Object.hasOwn(parameters, port.id) || !validValue(parameters[port.id], port.type, document)) throw new Error(t('enginegraph.11131', { p0: port.label }));
     const callPath = [...path, id], nodes = new Map(graph.nodes.map(n => [n.id, n]));
     const locals: Record<string, Value> = Object.create(null), produced = new Map<string, Record<string, Value>>();
     for (const variable of document.variables.filter(v => v.scope === 'local')) locals[variable.id] = structuredClone(variable.default);
@@ -92,9 +92,9 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
     }
     function input(node: GraphNode, portId: string, cache: Map<string, Record<string, Value>>): Value {
       const edge = graph!.edges.find(e => e.kind === 'data' && e.target === node.id && e.targetPort === portId);
-      if (edge) { const value = data(edge.source, edge.sourcePort, cache); const port = nodeDefinition(node, currentGraph, document).inputs.find(p => p.id === portId); if (value === null && port && !['optional', 'any'].includes(port.type.kind)) throw new Error(`必填输入为空：${port.label}`); return value; }
+      if (edge) { const value = data(edge.source, edge.sourcePort, cache); const port = nodeDefinition(node, currentGraph, document).inputs.find(p => p.id === portId); if (value === null && port && !['optional', 'any'].includes(port.type.kind)) throw new Error(t('enginegraph.11132', { p0: port.label })); return value; }
       const value = Object.hasOwn(node.values, portId) ? node.values[portId] : nodeDefinition(node, currentGraph, document).inputs.find(p => p.id === portId)?.default;
-      if (value === undefined) throw new Error(`缺少输入 ${portId}`);
+      if (value === undefined) throw new Error(t('enginegraph.11133', { p0: portId }));
       return structuredClone(value);
     }
     function legacyExpr(node: GraphNode, cache: Map<string, Record<string, Value>>): Expr {
@@ -131,7 +131,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
       if (spec.mode !== 'pure') throw new Error(t('engine.graph_exec_result_pending'));
       tick(node);
       const inputs = Object.fromEntries(spec.inputs.map(p => [p.id, input(node, p.id, cache)]));
-      for (const port of spec.inputs) if (!validValue(inputs[port.id], port.type, document)) throw new Error(`输入类型错误：${port.label}`);
+      for (const port of spec.inputs) if (!validValue(inputs[port.id], port.type, document)) throw new Error(t('enginegraph.11134', { p0: port.label }));
       let value: Value = null, outputs: Record<string, Value> | undefined;
       switch (node.type) {
         case 'literal': value = node.values.value ?? (node.config.valueType === 'text' ? '' : node.config.valueType === 'boolean' ? false : 0); break;
@@ -184,7 +184,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
           break;
         }
         case 'call': outputs = call(String(node.config.graphId), inputs, callPath, Object.create(null)); break;
-        default: if (node.type.startsWith('kit:')) outputs = convenience(node, inputs).outputs; else throw new Error(`不能求值 ${node.type}`);
+        default: if (node.type.startsWith('kit:')) outputs = convenience(node, inputs).outputs; else throw new Error(t('enginegraph.11135', { p0: node.type }));
       }
       outputs ??= { value }; cache.set(nodeId, outputs); tick(node, inputs, outputs); return outputs[portId];
     }
@@ -222,7 +222,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
         } else if (node.type === 'return') return inputs();
         else {
           const values = Object.fromEntries(spec.inputs.filter(p => p.type.kind !== 'exec').map(p => [p.id, input(node, p.id, cache)]));
-          for (const port of spec.inputs.filter(p => p.type.kind !== 'exec')) if (!validValue(values[port.id], port.type, document)) throw new Error(`输入类型错误：${port.label}`);
+          for (const port of spec.inputs.filter(p => p.type.kind !== 'exec')) if (!validValue(values[port.id], port.type, document)) throw new Error(t('enginegraph.11134', { p0: port.label }));
           let outputs: Record<string, Value> = {};
           if (node.type.startsWith('kit:')) { const result = convenience(node, values); outputs = result.outputs; produced.set(node.id, outputs); tick(node, values, outputs); if (result.branch) { const returned = chain(next(node, result.branch), depth + 1); if (returned) return returned; } }
           else if (node.type === 'capture') outputs = { value: structuredClone(values.value) };

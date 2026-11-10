@@ -647,7 +647,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
     const message = error instanceof Error ? error.message : String(error);
     const sourceId = error instanceof ScriptFault ? error.sourceId : currentSource;
     removeDisabled(failed, sourceId);
-    log(failed, `已禁用「${findDefinition(failed, sourceId)?.name ?? sourceId}」：${message}`, 'error', { sourceId, blockId: currentBlock });
+    log(failed, t('enginegraph.11145', { p0: findDefinition(failed, sourceId)?.name ?? sourceId, p1: message }), 'error', { sourceId, blockId: currentBlock });
     trace.error = message; trace.blockId = currentBlock; trace.sourceId = sourceId;
     return { state: failed, trace };
   }

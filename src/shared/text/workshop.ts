@@ -283,7 +283,21 @@ export const workshopTexts = {
   'workshopx.9281': '分支 {p0} 值',
   'workshopx.9282': '最多 {p0} 个标签',
   'workshopx.9283': '{p0}的 ID',
+  'workshopx.9284': '草稿保存失败：{p0}',
+  'workshopx.9285': '我的新{p0}',
+  'workshopx.9286': '出错来自「{p0}」，已切到该作品并定位出错节点 {p1}',
+  'workshopx.9287': '已返回编辑并定位出错节点 {p0}',
+  'workshopx.9288': '导入 {p0}',
+  'workshopx.9289': '缺失作品 {p0}',
+  'workshopx.9290': ' · 节点 {p0}',
+  'workshopx.9291': ' · 端口 {p0}',
+  'workshopx.9292': '玩家 {p0}',
+  'workshopx.9293': '转换失败，原数据已保留：{p0}',
+  'workshopx.9294': '分支{p0}',
+  'workshopx.9295': '删除标签 {p0}',
+  'workshopx.9296': ' · 默认 {p0}',
 } as const;
+
 
 
 

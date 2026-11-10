@@ -36,7 +36,7 @@ export function HomeShowcase({ works, onEdit, onInspect }: {
         <span className="small-label">{contentWorkLabel(work)} · 第 {work.revision} 版</span>
         <h3>{work.name}</h3>
         <p>{work.description || t('room.ui.s228')}</p>
-        <div className="home-showcase-meta"><span>{work.author ? `作者 ${work.author}` : t('room.ui.s229')}</span><span>{work.id}</span></div>
+        <div className="home-showcase-meta"><span>{work.author ? t('roomx.5280', { p0: work.author }) : t('room.ui.s229')}</span><span>{work.id}</span></div>
         <div className="inline-actions">
           <button className="button secondary" onClick={() => onInspect(work)}>查看明细</button>
           <button className="button primary" onClick={() => onEdit(work)}><Wrench size={15} />去工坊编辑</button>

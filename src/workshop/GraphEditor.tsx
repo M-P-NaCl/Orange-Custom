@@ -54,7 +54,7 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, Props>(function GraphEdit
   useEffect(() => { const media = window.matchMedia('(max-width: 680px)'); const change = () => setCompact(media.matches); media.addEventListener('change', change); return () => media.removeEventListener('change', change); }, []);
   readOnly = readOnly || compact;
   const migration = useRef<{ document: EffectGraphDocument; error?: string } | undefined>(undefined);
-  if (!migration.current) { try { migration.current = { document: migrateLegacyEffects(definition).document }; } catch (error) { migration.current = { document: { version: 2, graphs: [], variables: [], records: [] }, error: `转换失败，原数据已保留：${String(error)}` }; } }
+  if (!migration.current) { try { migration.current = { document: migrateLegacyEffects(definition).document }; } catch (error) { migration.current = { document: { version: 2, graphs: [], variables: [], records: [] }, error: tx('workshopx.9293', { p0: String(error) }) }; } }
   const [document, setDocument] = useState<EffectGraphDocument>(migration.current.document);
   const [dragPositions, setDragPositions] = useState<Record<string, { x: number; y: number }>>({});
   const pendingPositions = useRef<Record<string, { x: number; y: number }>>({});

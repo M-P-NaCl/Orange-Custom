@@ -65,7 +65,7 @@ export function validateEffectInputs(definition: Definition, body: Statement[], 
     const requireInput = (name: string, value: Expr, required: Requirement) => {
       const actual = kind(value);
       if (actual === 'unknown' || matching[required].includes(actual)) return;
-      fail(value.id ? value : node, [...path, name], `此输入需要${labels[required]}`);
+      fail(value.id ? value : node, [...path, name], t('enginegraph.11149', { p0: labels[required] }));
     };
     switch (node.op) {
       case 'context': {

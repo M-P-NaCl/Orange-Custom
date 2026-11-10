@@ -39,7 +39,7 @@ export function objectId(value: Value): string {
 export function objectProperty(s: GameState, value: Value, key: string, ctx: EffectContext, passive: boolean): Value {
   if (!isReference(value)) throw new Error(t('engine.plain_39'));
   const kind = value.$ref, id = value.id;
-  if (!objectProperties[kind].some(p => p.id === key)) throw new Error(`对象没有属性 ${key}`);
+  if (!objectProperties[kind].some(p => p.id === key)) throw new Error(t('enginegraph.11148', { p0: key }));
   const object = resolveObject(s, kind, id, ctx) as Record<string, unknown> | undefined;
   if (!object) throw new Error(t('engine.plain_40'));
   const reference = (type: ObjectKind, target: unknown) => typeof target === 'string' ? lookupObject(s, type, target, ctx) : null;

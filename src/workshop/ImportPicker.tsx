@@ -110,7 +110,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
         return <li key={definition.id} className={`import-pick-row ${item.revision !== undefined ? 'is-overwrite' : ''} ${forced ? 'is-forced' : ''}`}>
           {/* FB-045：行里只显示中文名与类型，内部 ID 收进悬停提示（同名同 ID 才能对上覆盖关系）。 */}
           <label title={t('workshopx.9262', { p0: definition.id })}>
-            <input type="checkbox" checked={checked} disabled={forced} aria-label={`导入 ${definition.name}`} onChange={() => toggle(definition.id)} />
+            <input type="checkbox" checked={checked} disabled={forced} aria-label={t('workshopx.9288', { p0: definition.name })} onChange={() => toggle(definition.id)} />
             <span className="import-pick-name"><strong>{definition.name}</strong>
               {item.revision !== undefined && <em className="import-pick-badge is-overwrite" title={t('workshopx.9263', { p0: item.revision })}>会覆盖现有作品（当前 r{item.revision}）</em>}
               {item.readonly && <em className="import-pick-badge is-readonly" title={t('workshop.s160')}>只读</em>}

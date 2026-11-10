@@ -100,7 +100,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   useEffect(() => {
     if (!draft || !dirty) return;
     setDraftStatus(t('workshop.value_9.4'));
-    const timer = setTimeout(() => { void writeGraphDraft(draft).then(() => { setDraftStatus(t('workshop.s132')); setSavedDrafts(previous => [draft, ...previous.filter(d => d.id !== draft.id)]); }).catch(error => setDraftStatus(`草稿保存失败：${String(error)}`)); }, 500);
+    const timer = setTimeout(() => { void writeGraphDraft(draft).then(() => { setDraftStatus(t('workshop.s132')); setSavedDrafts(previous => [draft, ...previous.filter(d => d.id !== draft.id)]); }).catch(error => setDraftStatus(t('workshopx.9284', { p0: String(error) }))); }, 500);
     return () => clearTimeout(timer);
   }, [draft, dirty]);
   const pressWork = useInspectPress<HTMLButtonElement>();
@@ -125,7 +125,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     if (kind === 'reserve') edit(newReserve());
     else {
       const sample = samplePack().definitions.find(d => d.kind === kind)!;
-      edit({ ...structuredClone(sample), id: newId(kind), name: `我的新${kindLabels[kind]}`, author: t('workshop.value_5.5'), revision: 1 });
+      edit({ ...structuredClone(sample), id: newId(kind), name: t('workshopx.9285', { p0: kindLabels[kind] }), author: t('workshop.value_5.5'), revision: 1 });
     }
     setDirty(true);
   }
@@ -423,8 +423,8 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     setSaveLocation({ definitionId: sourceId, blockId });
     setCompileError('');
     if (!blockId) notify(t('workshop.value_35'));
-    else if (switched && other) notify(`出错来自「${other.name}」，已切到该作品并定位出错节点 ${blockId}`);
-    else if (inlineOwner || sourceId === draft?.id) notify(`已返回编辑并定位出错节点 ${blockId}`);
+    else if (switched && other) notify(t('workshopx.9286', { p0: other.name, p1: blockId }));
+    else if (inlineOwner || sourceId === draft?.id) notify(t('workshopx.9287', { p0: blockId }));
     else notify(t('workshopx.9255', { p0: blockId, p1: other?.name ?? sourceId }));
   }} />;
   if (draft) return <div className={`workshop-editor ${draft.locked ? 'is-locked' : ''} `}><div className="editor-header"><div><button className="icon-button" onClick={() => { if (dirty && !confirm(t('workshop.s133'))) return; setDraft(undefined); }} aria-label={t('workshop.arialabel')}><ArrowLeft size={20} /></button><div><h1>{draft.name}<span className="editor-state">{draft.locked ? t('workshop.s134') : dirty ? (draftStatus || t('workshop.s135')) : t('workshop.s136')}</span></h1></div></div><div className="inline-actions"><button className="button secondary" disabled={!!draft.locked} title={draft.locked ? t('workshop.s137') : undefined} onClick={() => { edit(copyDefinitions([draft])[0]); setDirty(true); }}><Copy size={16} />复制</button><button className="button secondary" onClick={() => test()} disabled={!!compileError}><FlaskConical size={16} />调试节点</button><button className="button secondary" onClick={openSandbox} disabled={!!compileError}>对局沙盒</button><button className="button primary" disabled={saving || !!draft.locked} title={draft.locked ? t('workshop.s138') : undefined} onClick={save}><Save size={16} />{saving ? t('workshop.s139') : t('workshop.s140')}</button></div></div>

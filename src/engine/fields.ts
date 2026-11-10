@@ -45,7 +45,7 @@ export function chapterEvents(s: GameState): HookEvent[] {
       const panels=shuffle(s,map.panels.filter(p=>!s.pickups.some(c=>c.panel===p.id)));
       for(const panel of panels.slice(0,Math.max(1,Math.floor(map.panels.length/8)))) s.pickups.push({panel:panel.id,kind:'spore',cardId:map.sporeCardIds[integer(s,0,map.sporeCardIds.length-1)]});
     }
-    if (event !== 'battlefield' || s.chapter % 6 === 0) log(s, `场地事件 · ${FIELD_LABELS[event]}`);
+    if (event !== 'battlefield' || s.chapter % 6 === 0) log(s, t('enginegraph.11146', { p0: FIELD_LABELS[event] }));
   }
   const explosions = s.bombs.filter(b=>b.chapter<=s.chapter);
   const exploded=new Set<typeof s.bombs[number]>();

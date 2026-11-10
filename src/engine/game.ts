@@ -29,7 +29,7 @@ export function validateDeck(catalog: Catalog, deck: string[], complete = true, 
     if (!Object.hasOwn(catalog.cards, id) || catalog.cards[id].hyper) throw new Error(t('engine.error_deck_invalid_card'));
     const c = catalog.cards[id];
     const count = (counts.get(id) ?? 0) + 1;
-    if (count > c.maxCopies) throw new Error(`「${c.name}」超过携带上限 ${c.maxCopies}`);
+    if (count > c.maxCopies) throw new Error(t('enginegraph.11142', { p0: c.name, p1: c.maxCopies }));
     counts.set(id, count);
   }
 }
@@ -137,7 +137,7 @@ export function advance(initial: GameState): GameState {
       case 'chapterStart': chapterStart(s); break;
       case 'turnStart': {
         current.cardsPlayed = 0; current.turns++; s.movement = 0; s.movementSteps = 0; delete s.movementOrigin; s.chainSteps=0;
-        log(s, `轮到 ${current.name}`, 'info', { player: current.id, presentation: { type: 'turn', actor: current.id } });
+        log(s, t('enginegraph.11143', { p0: current.name }), 'info', { player: current.id, presentation: { type: 'turn', actor: current.id } });
         prepend(s, hookTask('turnStart', current.id), { type: current.ko ? 'recover' : 'standby' }); break;
       }
       case 'recover': choose(s, current.id, 'recover', t('engine.prompt.recover'), [{ value: 'roll', label: t('engine.label.recovery_roll', { target: recoveryTarget(current.recovery) }), primary: true }]); break;

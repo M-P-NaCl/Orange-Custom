@@ -17,7 +17,7 @@ const identity: [string, string, TypeDescriptor][] = [['id', 'ID', t.text], ['na
 const unitProperties: [string, string, TypeDescriptor][] = [
   ...identity, ['hp', tx('node.unit_properties_hp'), t.number], ['maxHp', tx('node.unit_properties_max_hp'), t.finite], ['handKeep', STAT_LABELS.handKeep, t.finite], ['stars', tx('node.unit_properties_stars'), t.number],
   ...(['atk', 'def', 'evd', 'rec', 'move'] as const).map(key => [key, STAT_LABELS[key], t.number] as [string, string, TypeDescriptor]),
-  ...(['atk', 'def', 'evd', 'rec'] as const).map(key => [`base_${key}`, `基础${STAT_LABELS[key]}`, t.number] as [string, string, TypeDescriptor]),
+  ...(['atk', 'def', 'evd', 'rec'] as const).map(key => [`base_${key}`, tx('enginegraph.11124', { p0: STAT_LABELS[key] }), t.number] as [string, string, TypeDescriptor]),
   ['character', tx('node.unit_properties_character'), t.object('character')], ['reserves', tx('node.unit_properties_reserves'), t.list(t.object('reserve'))],
 ];
 // Unit, player and npc are one merged creature type: every creature reference exposes the same ports,
@@ -121,14 +121,14 @@ export const legacyExpressions = new Set(['literal', 'variable', 'memory', 'cont
 export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: EffectGraphDocument): NodeDefinition {
   if (node.type.startsWith('legacy:')) {
     const op = node.type.slice(7), pure = legacyExpressions.has(op);
-    if (!pure && !['scope', 'set', 'remember', 'if', 'repeat', 'while', 'forEach', 'choose', 'log', ...actions.map(a => a[0])].includes(op)) throw new Error(`未知旧版操作：${op}`);
-    const name = op === 'literal' ? `常量 · ${displayValue(node.config.value as Value)}` : op === 'context' ? contexts[node.config.key as keyof typeof contexts] ?? String(node.config.key) : op === 'read' ? `读取 · ${STAT_LABELS[String(node.config.stat)]}` : nodes.find(n => n.type === op || n.type === `action:${op}`)?.label ?? ({ memory: tx('engine.s81'), set: tx('engine.s82'), remember: tx('engine.s83'), reserveLayers: tx('engine.s84'), length: tx('engine.s85'), at: tx('engine.s86'), scope: tx('engine.s87') } as Record<string, string>)[op] ?? op;
+    if (!pure && !['scope', 'set', 'remember', 'if', 'repeat', 'while', 'forEach', 'choose', 'log', ...actions.map(a => a[0])].includes(op)) throw new Error(tx('enginegraph.11125', { p0: op }));
+    const name = op === 'literal' ? tx('enginegraph.11126', { p0: displayValue(node.config.value as Value) }) : op === 'context' ? contexts[node.config.key as keyof typeof contexts] ?? String(node.config.key) : op === 'read' ? tx('enginegraph.11127', { p0: STAT_LABELS[String(node.config.stat)] }) : nodes.find(n => n.type === op || n.type === `action:${op}`)?.label ?? ({ memory: tx('engine.s81'), set: tx('engine.s82'), remember: tx('engine.s83'), reserveLayers: tx('engine.s84'), length: tx('engine.s85'), at: tx('engine.s86'), scope: tx('engine.s87') } as Record<string, string>)[op] ?? op;
     const inputLabels: Record<string, string> = { target: tx('node.node_definition_target'), amount: tx('node.target_amount'), value: tx('node.define_value.2'), condition: tx('node.define_condition'), count: tx('node.node_definition_count'), list: tx('node.define_list'), index: tx('node.define_index'), min: tx('node.define_min'), max: tx('node.define_max'), left: tx('node.define_left'), right: tx('node.define_right'), options: tx('node.define_options'), duration: tx('node.actions_duration'), layers: tx('node.object_properties_layers'), hp: tx('node.unit_properties_hp'), card: tx('node.creature_properties_hand'), panel: tx('node.actions_panel.3') };
     const inputs = (op === 'list' ? Array.from({ length: Number(node.config.count ?? 0) }, (_, i) => `item${i}`) : legacyInputs[op] ?? []).map(key => port(key, inputLabels[key] ?? key, t.any));
     return { type: node.type, label: `${name}`, category: tx('engine.s88'), description: tx('engine.s89'), mode: pure ? 'pure' : 'action', passive: pure ? !['random', 'rollDie'].includes(op) : ['set', 'if', 'repeat', 'while', 'forEach', 'passiveModifier'].includes(op), inputs: pure ? inputs : [execIn, ...inputs], outputs: pure ? [result()] : [next, ...(['if'].includes(op) ? ['then', 'else'] : ['repeat', 'while', 'forEach', 'scope'].includes(op) ? ['body'] : []).map(key => port(key, key, t.exec))] };
   }
   const original = nodes.find(n => n.type === node.type);
-  if (!original) throw new Error(`未知节点：${node.type}`);
+  if (!original) throw new Error(tx('enginegraph.11128', { p0: node.type }));
   const definition = structuredClone(original);
   const choices: Record<string, [string, readonly string[]]> = {
     binary: ['operator', ['+', '-', '*', '/', '%', '==', '!=', '<', '<=', '>', '>=', 'and', 'or', 'contains']],
@@ -166,7 +166,7 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
     const inputType = ['==', '!=', 'contains'].includes(operator) ? t.any : ['and', 'or'].includes(operator) ? t.boolean : t.number;
     definition.inputs = [port('left', tx('node.define_left'), inputType, 0), port('right', tx('node.define_right'), inputType, 0)];
     definition.outputs = [result(['==', '!=', '>', '<', '>=', '<=', 'and', 'or', 'contains'].includes(operator) ? t.boolean : t.number)];
-    definition.label = operator === 'contains' ? tx('engine.s91') : `计算 ${operator}`;
+    definition.label = operator === 'contains' ? tx('engine.s91') : tx('enginegraph.11129', { p0: operator });
   }
   if (node.type === 'variable' || node.type === 'setVariable') {
     const variable = document.variables.find(v => v.id === node.config.variableId);
@@ -200,7 +200,7 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
     if (!fn || !['function', 'procedure'].includes(fn.kind)) throw new Error(tx('node.node_definition_.10'));
     definition.mode = fn.kind === 'function' ? 'pure' : 'action'; definition.passive = fn.kind === 'function';
     definition.inputs = [...(fn.kind === 'procedure' ? [execIn] : []), ...fn.inputs];
-    definition.outputs = [...(fn.kind === 'procedure' ? [next] : []), ...fn.outputs]; definition.label = `调用 · ${fn.name}`;
+    definition.outputs = [...(fn.kind === 'procedure' ? [next] : []), ...fn.outputs]; definition.label = tx('enginegraph.11130', { p0: fn.name });
   }
   if (node.type.startsWith('kit:')) {
     const config = { ...definition.config, ...node.config };

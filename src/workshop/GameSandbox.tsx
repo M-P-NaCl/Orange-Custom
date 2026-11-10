@@ -16,7 +16,7 @@ export function initialScene(catalog: Catalog, draft: Definition, mapId: string,
   const characterId = Object.values(catalog.characters).find(character => character.role === 'player')!.id;
   const deck = defaultDeck(catalog);
   const players = Array.from({ length: seats }, (_, index) => ({
-    id: `sandbox-${index}`, name: `玩家 ${index + 1}`,
+    id: `sandbox-${index}`, name: t('workshopx.9292', { p0: index + 1 }),
     characterId: index === 0 && draft.kind === 'character' && draft.role === 'player' ? draft.id : characterId, deck,
   }));
   const state = createGame(setupCatalog, mapId, players, 42, 'workshop-sandbox', true);

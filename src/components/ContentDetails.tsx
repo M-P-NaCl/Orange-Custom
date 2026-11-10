@@ -14,7 +14,7 @@ export interface Inspection { title: string; description: string; facts?: string
 
 export function inspectDefinition(definition: Definition): Inspection {
   let facts: string | undefined;
-  if (definition.kind === 'card') facts = `${cardTypeLabel(definition)} · 等级 ${definition.level} · 费用 ${definition.cost} 星 · 携带上限 ${definition.maxCopies}`;
+  if (definition.kind === 'card') facts = t('roomx.5274', { p0: cardTypeLabel(definition), p1: definition.level, p2: definition.cost, p3: definition.maxCopies });
   if (definition.kind === 'reserve') facts = `${definition.stacking === 'cross' ? '交叉型' : '堆叠型'} · 按${DURATION_LABELS[definition.unit]}计时`;
   const passive = Object.entries(definition.passive ?? {}).filter(([, value]) => value !== 0);
   if (passive.length) facts = [facts, `${definition.kind === 'reserve' ? '每层常驻' : '常驻'} · 对象 ${passiveTargetLabel(definition.passiveTarget)} · ${passive.map(([key, value]) => `${STAT_LABELS[key]} ${value >= 0 ? '+' : ''}${value}`).join(' · ')}`].filter(Boolean).join(' · ');
@@ -36,7 +36,7 @@ export function inspectPanel(map: MapDefinition, panel: Panel, type: PanelType, 
   const quantity = type === 'draw' ? t('roomx.5256', { p0: count })
     : type === 'heal' || type === 'damage' ? t('roomx.5257', { p0: count })
     : type === 'bonus' || type === 'drop' ? t('roomx.5258', { p0: count }) : '';
-  const group = type === 'warpNode' ? ` · 组别 ${(panel.warpGroup ?? 0) + 1}` : '';
+  const group = type === 'warpNode' ? t('roomx.5275', { p0: (panel.warpGroup ?? 0) + 1 }) : '';
   return {
     title: `${panel.label || panel.id} · ${PANEL_LABELS[type]}`, description: map.description,
     facts: `${panelRules[type]}${quantity} 出口 ${panel.exits.join('、')}${group}`,

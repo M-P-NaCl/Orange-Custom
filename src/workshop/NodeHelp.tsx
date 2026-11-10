@@ -16,7 +16,7 @@ export function NodeHelp({ spec, config, graph }: { spec: NodeDefinition; config
         <b>{direction === 'inputs' ? t('workshop.s220') : t('workshop.s221')}</b>
         {spec[direction].length ? spec[direction].map(port => <p key={port.id}>
           <strong>{port.label}</strong> · {typeLabel(port.type)}
-          {port.default !== undefined && ` · 默认 ${displayValue(port.default)}`}
+          {port.default !== undefined && t('workshopx.9296', { p0: displayValue(port.default) })}
           {spec.outputRegions?.[port.id] && t('workshop.s222')}
           <br />{portHelp(spec.type, direction, port, config, graph)}
         </p>) : <p>无</p>}

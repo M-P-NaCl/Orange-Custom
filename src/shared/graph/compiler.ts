@@ -32,9 +32,9 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
   const compilation: GraphCompilation = { scripts: [], program: document, diagnostics: [], sourceMap: {} };
   const issue = (message: string, graphId?: string, nodeId?: string, portId?: string, warning = false) => compilation.diagnostics.push({ severity: warning ? 'warning' : 'error', message, graphId, nodeId, portId });
   const parsed = graphDocumentSchema.safeParse(document);
-  if (!parsed.success) { issue(`节点文档无效：${parsed.error.issues[0]?.message}`); return compilation; }
+  if (!parsed.success) { issue(tx('enginegraph.11136', { p0: parsed.error.issues[0]?.message })); return compilation; }
   const allIds = new Set<string>();
-  const unique = (id: string) => { if (allIds.has(id)) issue(`标识重复：${id}`); allIds.add(id); };
+  const unique = (id: string) => { if (allIds.has(id)) issue(tx('enginegraph.11137', { p0: id })); allIds.add(id); };
   for (const variable of document.variables) {
     unique(variable.id);
     if (variable.scope !== 'local' && transient(variable.type, document)) issue(tx('enginegraph.11111', { p0: variable.name }));
@@ -49,7 +49,7 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
     if (stack.includes(id)) { issue(tx('engine.compile_record_recursive')); return; }
     if (checkedRecords.has(id)) return;
     const record = document.records.find(r => r.id === id);
-    if (!record) { issue(`结构不存在：${id}`); return; }
+    if (!record) { issue(tx('enginegraph.11138', { p0: id })); return; }
     const visit = (type: TypeDescriptor) => { if (type.kind === 'record') recordCycle(type.id, [...stack, id]); else if (type.kind === 'list' || type.kind === 'optional') visit(type.item); };
     record.fields.forEach(f => visit(f.type));
     checkedRecords.add(id);
@@ -137,8 +137,8 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
         for (const input of spec.inputs.filter(p => p.type.kind !== 'exec')) {
           if (graph.edges.some(e => e.target === node.id && e.targetPort === input.id && e.kind === 'data')) continue;
           const value = Object.hasOwn(node.values, input.id) ? node.values[input.id] : input.default;
-          if (value === undefined && !node.type.startsWith('legacy:')) issue(`缺少输入：${input.label}`, graph.id, node.id, input.id);
-          else if (value !== undefined && !node.type.startsWith('legacy:') && !validValue(value, input.type, document)) issue(`输入类型错误：${input.label}`, graph.id, node.id, input.id);
+          if (value === undefined && !node.type.startsWith('legacy:')) issue(tx('enginegraph.11139', { p0: input.label }), graph.id, node.id, input.id);
+          else if (value !== undefined && !node.type.startsWith('legacy:') && !validValue(value, input.type, document)) issue(tx('enginegraph.11134', { p0: input.label }), graph.id, node.id, input.id);
         }
         if (node.type === 'call' && node.config.graphId === graph.id) issue(tx('engine.plain_56'), graph.id, node.id);
         if (node.type === 'collection' && ['filter', 'map', 'find', 'count', 'sort', 'sum'].includes(String(node.config.operation))) {

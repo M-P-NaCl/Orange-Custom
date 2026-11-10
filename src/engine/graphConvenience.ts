@@ -144,6 +144,6 @@ export function runConvenience(node: GraphNode, input: Record<string, Value>, ho
     case 'slice': { const values = list(), count = integer(input.count); return result(count === 0 ? [] : cfg.end ? values.slice(-count) : values.slice(0, count)); }
     case 'quantify': { const matches = list().map(predicate); return { outputs: { any: matches.some(Boolean), all: matches.every(Boolean) } }; }
     case 'partition': { const matching: Value[] = [], remaining: Value[] = []; for (const v of list()) (predicate(v) ? matching : remaining).push(v); return { outputs: { matching, remaining } }; }
-    default: throw new Error(`未知功能节点：${id}`);
+    default: throw new Error(t('enginegraph.11147', { p0: id }));
   }
 }

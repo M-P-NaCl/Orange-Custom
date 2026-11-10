@@ -43,7 +43,7 @@ export function CardChoice({ choice, cards, enabled, onInspect, onConfirm, onClo
         const card = option.cardId ? cards[option.cardId] : undefined;
         // 来源只在下发时显示；隐藏信息（混乱）或旧客户端发的选项都没有这两个字段。
         const zone = option.cardZone ? CARD_ZONE_LABELS[option.cardZone] : undefined;
-        const source = zone && <span className="card-choice-source">{`来源 · ${zone}`}</span>;
+        const source = zone && <span className="card-choice-source">{t('roomx.5279', { p0: zone })}</span>;
         if (!card) return <div key={option.value} className="card-choice-item">
           <button type="button" className={`button ${selected === option.value ? 'primary' : 'secondary'}`}
             disabled={!enabled} onClick={() => setSelected(option.value)}>{option.label}</button>

@@ -128,12 +128,12 @@ export function extractSubgraph(document: EffectGraphDocument, graph: EffectGrap
   } else fn.edges.push(add(entry.id, 'next', end.id, 'in', 'exec'));
   const replacement = [];
   for (const edge of incoming.filter(e => e.kind === 'data')) {
-    const parameter = { id: graphId('p'), label: `输入 ${fn.inputs.length + 1}`, type: outputType(graph.nodes.find(n => n.id === edge.source)!, edge.sourcePort, graph, document) };
+    const parameter = { id: graphId('p'), label: tx('enginegraph.11140', { p0: fn.inputs.length + 1 }), type: outputType(graph.nodes.find(n => n.id === edge.source)!, edge.sourcePort, graph, document) };
     fn.inputs.push(parameter); fn.edges.push(add(entry.id, parameter.id, edge.target, edge.targetPort, 'data'));
     replacement.push(add(edge.source, edge.sourcePort, call.id, parameter.id, 'data'));
   }
   for (const edge of outgoing.filter(e => e.kind === 'data')) {
-    const parameter = { id: graphId('p'), label: `输出 ${fn.outputs.length + 1}`, type: outputType(graph.nodes.find(n => n.id === edge.source)!, edge.sourcePort, graph, document) };
+    const parameter = { id: graphId('p'), label: tx('enginegraph.11141', { p0: fn.outputs.length + 1 }), type: outputType(graph.nodes.find(n => n.id === edge.source)!, edge.sourcePort, graph, document) };
     fn.outputs.push(parameter); fn.edges.push(add(edge.source, edge.sourcePort, end.id, parameter.id, 'data'));
     replacement.push(add(call.id, parameter.id, edge.target, edge.targetPort, 'data'));
   }

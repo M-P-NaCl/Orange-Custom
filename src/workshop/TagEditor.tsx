@@ -32,7 +32,7 @@ export function TagEditor({ label = t('workshop.s224'), tags, onChange }: {
     <div className="tag-editor-chips">
       {tags.map((tag, index) => <span className="tag-editor-chip" key={`${tag}:${index}`}>
         <em>#{tag}</em>
-        <button type="button" aria-label={`删除标签 ${tag}`} title={`删除标签 ${tag}`} onClick={() => onChange(tags.filter((_, position) => position !== index))}><X size={12} /></button>
+        <button type="button" aria-label={t('workshopx.9295', { p0: tag })} title={t('workshopx.9295', { p0: tag })} onClick={() => onChange(tags.filter((_, position) => position !== index))}><X size={12} /></button>
       </span>)}
       {adding
         ? <input className="tag-editor-input" autoFocus type="text" aria-label={t('workshop.s225')} placeholder={t('workshop.s226')}
