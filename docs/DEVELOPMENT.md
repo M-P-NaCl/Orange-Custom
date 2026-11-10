@@ -35,6 +35,31 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
 - 对局引擎的随机状态和事件顺序需可复现。暂停选择后从同一状态重放，完成才提交。房间开局冻结内容，按席位发送专属视图。
 - 本地管理和工坊使用回环端口 24566，外部房间默认使用 24567。使用独立的 `FORGE_DATA_DIR` 做验证。交接只记录路径和行为，凭证、API 密钥及真实对局存档留在本机。
 
+## 文本词条层（FB-046，进行中）
+
+游戏内**可见文本**（除纯数字与作者内容）不再直接写在逻辑里，一律从词条字典拼装：
+
+- 词条层在 `src/shared/text/`：`core.ts` 提供 `t(key, params?)`、别名 `tx`（文件里已有一个叫 `t`
+  的类型工厂时用它，如 `shared/graph/types.ts`、`shared/graph/registry.ts`、
+  `workshop/GraphEditor.tsx`）、`textRaw(key)`（只取原文、不填占位符，供按段拼装）、
+  `textPlaceholders` / `textCount`。域文件按界面与逻辑分区：`common / engine / engineGenerated /
+  engineGraph / engineConvenience / engineInput / graph / graphNode / nodeDocs / effect / room /
+  server / lobby / ai / uiRoom / workshop / validate`，由 `entries.ts` 合并（key 重复即抛错），
+  **新增域文件必须同时改 `entries.ts` 的 import 与 `domains` 数组**。只有一份中文，留了后续
+  resolve 接口。
+- 相对 import 按目录深度算，别猜：`src/shared/*.ts` → `./text`；`src/shared/<子目录>/*.ts` →
+  `../text`；`src/<别的一层>/*` → `../shared/text`；`src/*.tsx`（应用根）→ `./shared/text`；
+  `server/*.ts` → `../src/shared/text`。写错会被 `tsc` 的 TS2307 当场抓住。
+- 字典规范由 `tests/text.test.ts` 强制：key 形如 `域.语义名`（小写字母数字下划线、必须带点、
+  不得有连续下划线），值非空。带占位符的词条调用 `t(key)` 会抛「缺少占位符参数」，所以整段模板句
+  要先 `textRaw()` 再按段拼（见 `src/shared/effectText.ts`）。
+- 核对闸门：`npm.cmd run check:text`（`scripts/check-text.mjs`，配 `scripts/text-allow.json`）。
+  它做四件事：逻辑侧不许有未登记的写死中文、字典不许有死 key、代码不许引用不存在的 key、
+  豁免清单里已无命中的条目要销号。`--report` 看账面，`--baseline` 回写清单（只保留仍有命中的条目）。
+- 措辞一字不改是硬约束：e2e 与单测大量按中文整句定位与断言。作者内容（内置作品名、说明、标签，
+  如 `src/shared/sample.ts`）按口径豁免，不词条化。判定为「这是数据不是文案」的行，行尾写
+  `// text-allow` 并留理由，工具会自动跳过。
+
 ## 最近一次验证
 
 | 检查 | 结果与范围 |
