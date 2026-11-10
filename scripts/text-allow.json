@@ -1,6 +1,6 @@
 {
   "src/shared/sample.ts": "作者内容：内置作品的名字、说明、图名与标签（不是写在逻辑里的文案），按 FB-046 口径不词条化",
-  "src/shared/aiEffects.ts": "待迁：本波未处理（18 处）",
+  "src/shared/aiEffects.ts": "真人定过口径（2026-11-11）：这份喂给模型的长提示词与目录数据不词条化（现在的模型能直接应付原文），保持原文字面量",
   "src/shared/graph/registry.ts": "待迁：本波未处理（327 处）",
   "src/workshop/Workshop.tsx": "待迁：本波未处理（118 处）",
   "src/components/Play.tsx": "待迁：本波未处理（62 处）",
