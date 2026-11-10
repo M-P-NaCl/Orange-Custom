@@ -127,7 +127,10 @@ export const engineGraphTexts = {
   'enginegraph.11119': '数量必须是 0–{p0} 的整数',
   'enginegraph.11120': '此入口不能读取「{p0}」',
   'enginegraph.11121': '这个范围里的作品都没有{p0}。',
+  'enginegraph.11122': '和常驻效果',
+  'enginegraph.11123': '已转换 {p0} 个事件入口{p1}，保留旧版求值语义。',
 } as const;
+
 
 
 
