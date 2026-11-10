@@ -1,16 +1,13 @@
 {
   "src/shared/sample.ts": "作者内容：内置作品的名字、说明、图名与标签（不是写在逻辑里的文案），按 FB-046 口径不词条化",
   "src/shared/aiEffects.ts": "真人定过口径（2026-11-11）：这份喂给模型的长提示词与目录数据不词条化（现在的模型能直接应付原文），保持原文字面量",
-  "src/guest.tsx": "待迁：本波未处理（5 处）",
   "src/components/GamePresentation.tsx": "待迁：本波未处理（22 处）",
   "src/components/Play.tsx": "待迁：本波未处理（62 处）",
-  "src/App.tsx": "待迁：本波未处理（15 处）",
   "src/shared/graph/registry.ts": "待迁：本波未处理（327 处）",
   "src/workshop/ImportPicker.tsx": "待迁：本波未处理（30 处）",
   "src/workshop/Workshop.tsx": "待迁：本波未处理（118 处）",
   "src/components/Board.tsx": "待迁：本波未处理（8 处）",
   "src/components/ContentDetails.tsx": "待迁：本波未处理（34 处）",
-  "src/shared/graph/editing.ts": "待迁：本波未处理（11 处）",
   "src/workshop/portHelp.ts": "待迁：本波未处理（272 处）",
   "server/ai.ts": "待迁：本波未处理（11 处）"
 }

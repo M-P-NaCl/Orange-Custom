@@ -50,7 +50,7 @@ export function App() {
   const catalog = toCatalog(library);
   return <div className="app-shell">
     <aside className="sidebar">
-      <button className="brand" onClick={() => setPage('home')} aria-label="Orange Custom 首页">Orange Custom</button>
+      <button className="brand" onClick={() => setPage('home')} aria-label={t('room.ui.s310')}>Orange Custom</button>
       <nav>{([
         ['home', Home, t('room.ui.value_4.5')], ['play', Gamepad2, t('room.ui.value_5.5')], ['workshop', Hammer, t('room.ui.value_6.4')], ['help', BookOpen, t('room.ui.value_7.3')], ['settings', SettingsIcon, t('room.ui.value_8.4')],
       ] as const).map(([id, Icon, label]) => <button key={id} aria-label={label} title={label} className={`nav-item ${page === id ? 'active' : ''}`} onClick={() => { setPage(id); if (id === 'workshop') setEditing(undefined); }}><Icon size={19} /><span>{label}</span>{id === 'play' && room.room && <span className="live-dot" />}</button>)}</nav>
@@ -71,7 +71,7 @@ export function App() {
       {page === 'settings' && <Settings theme={theme} preference={preference} setPreference={setPreference} />}
     </main>
     {showcase && <ContentDetails item={inspectDefinition(showcase)} catalog={catalog} close={() => setShowcase(undefined)} />}
-    {toast && <div className="toast" role="status"><span>{toast}</span><button onClick={() => setToast('')} aria-label="关闭消息"><X size={16} /></button></div>}
+    {toast && <div className="toast" role="status"><span>{toast}</span><button onClick={() => setToast('')} aria-label={t('room.ui.s309')}><X size={16} /></button></div>}
   </div>;
 }
 

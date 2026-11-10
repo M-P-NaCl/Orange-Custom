@@ -1,8 +1,8 @@
 import { assignable, requiredType, createGraph, createNode, graphId, type EffectGraphDocument, type EffectGraph, type GraphNode } from './types';
 import { tx } from '../text';
-import { t } from '../text';
 import { outputType } from './compiler';
 import { nodeDefinition, propertyInputType, propertyPorts } from './registry';
+import { t } from '../text';
 
 /** One edit/undo transaction for a connection, including automatic optional-value and finite-value adapters. */
 export function connectGraphPorts(document: EffectGraphDocument, graph: EffectGraph, sourceId: string, sourcePort: string, targetId: string, targetPort: string, replacedEdgeId?: string): string[] {
@@ -122,7 +122,7 @@ export function extractSubgraph(document: EffectGraphDocument, graph: EffectGrap
     if (execOut[0]) fn.edges.push(add(execOut[0].source, execOut[0].sourcePort, end.id, 'in', 'exec'));
     else {
       const tails = fn.nodes.filter(n => selected.has(n.id) && !fn.edges.some(e => e.kind === 'exec' && e.source === n.id));
-      if (tails.length !== 1) throw new Error('请包含整个分支或循环，并选取明确的完成节点');
+      if (tails.length !== 1) throw new Error(tx('room.ui.s311'));
       fn.edges.push(add(tails[0].id, 'next', end.id, 'in', 'exec'));
     }
   } else fn.edges.push(add(entry.id, 'next', end.id, 'in', 'exec'));

@@ -8,6 +8,7 @@ import './styles.css';
 import './minimal.css';
 import './guest.css';
 import './theme-dark.css';
+import { t } from './shared/text';
 
 function GuestApp() {
   const [toast, setToast] = useState('');
@@ -21,10 +22,10 @@ function GuestApp() {
   }, [toast]);
   return <div className="app-shell guest-shell">
     <main className="main-content">
-      <header className="topbar"><strong>Orange Custom</strong><span>网页访客<button className="icon-button theme-toggle" aria-label={theme === 'dark' ? '切换到浅色模式' : '切换到黑夜模式'} title={theme === 'dark' ? '切换到浅色模式' : '切换到黑夜模式'} onClick={toggle}>{theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}</button></span></header>
+      <header className="topbar"><strong>Orange Custom</strong><span>网页访客<button className="icon-button theme-toggle" aria-label={theme === 'dark' ? t('room.ui.value_9.4') : t('room.ui.value_10.4')} title={theme === 'dark' ? t('room.ui.value_9.4') : t('room.ui.value_10.4')} onClick={toggle}>{theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}</button></span></header>
       <Play network={network} guest={{ inviteCode }} notify={setToast} />
     </main>
-    {toast && <div className="toast" role="status"><span>{toast}</span><button onClick={() => setToast('')} aria-label="关闭消息"><X size={16} /></button></div>}
+    {toast && <div className="toast" role="status"><span>{toast}</span><button onClick={() => setToast('')} aria-label={t('room.ui.s309')}><X size={16} /></button></div>}
   </div>;
 }
 
