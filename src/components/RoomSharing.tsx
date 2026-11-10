@@ -100,12 +100,12 @@ export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, li
         自己的提案只给「加入本局房间」——那批本来就在这台电脑的库里，再抄进工坊会白白变成只读。 */}
     <div className="inline-actions">
       <button type="button" className="button secondary" disabled={running || !library.definitions.length} onClick={() => { setAdopt({}); setPicking(true); }}><Upload size={15} />{isHost ? t('room.ui.value_6.2') : t('room.ui.value_7.2')}</button>
-      <span className="subtle">{running ? '本局已经开始，内容已经固定。' : `本机作品库 ${library.definitions.length} 项可提交`}</span>
+      <span className="subtle">{running ? t('room.ui.s189') : `本机作品库 ${library.definitions.length} 项可提交`}</span>
     </div>
     <ul className="room-proposal-list" aria-label={t('room.ui_proposals_aria_label')}>
       {proposals.map(proposal => <li key={proposal.id} className="room-proposal">
         <div className="room-proposal-head">
-          <div><strong>{proposal.authorName}</strong><small>{proposal.count} 项内容 · {new Date(proposal.submittedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 提交{proposal.authorId === selfId ? ' · 你提交的' : ''}</small></div>
+          <div><strong>{proposal.authorName}</strong><small>{proposal.count} 项内容 · {new Date(proposal.submittedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 提交{proposal.authorId === selfId ? t('room.ui.s190') : ''}</small></div>
           {isHost ? <div className="inline-actions">
             <button type="button" className="text-button" onClick={() => setOpen(previous => ({ ...previous, [proposal.id]: !previous[proposal.id] }))}>{open[proposal.id] ? t('room.ui.value_8.2') : t('room.ui.value_9.2')}</button>
             <button type="button" className="button secondary" onClick={() => openProposal(proposal, 'room')}>挑选加入房间…</button>
@@ -138,7 +138,7 @@ export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, li
           return { definition: item.definition, pack: `${proposal.authorName}的提案`, readonly: false, revision: current && !same ? current.revision : undefined } satisfies ImportCandidate;
         })}
         title={target === 'room' ? t('room.ui.value_13.2') : t('room.ui.value_14.2')}
-        closeLabel={t('room.ui_adopt_close')} confirmLabel={target === 'room' ? '加入本局房间' : '加入我的工坊'}
+        closeLabel={t('room.ui_adopt_close')} confirmLabel={target === 'room' ? t('room.ui.s191') : t('room.ui_adopt_room_confirm')}
         intro={target === 'workshop'
           ? `这份提案共 ${proposal.items.length} 项。勾上要收进工坊的那几件：**加入工坊的作品一律只读**（不能编辑 / 复制 / 导出）。撞上别人版本的作品会在行里让你选保留哪一版（也可以保留双方）。`
           : `这份提案共 ${proposal.items.length} 项。勾上要收的那几件；撞上别人版本的作品会在行里让你选保留哪一版（也可以保留双方）。`}
@@ -171,7 +171,7 @@ export function RoomWorksSection({ roomCatalog, library, running, send, notify }
     const usable = roomWorks.filter(definition => !broken.has(definition.id));
     const bytes = await encodePack({ format: 'orange-forge', version: CONTENT_VERSION, name: t('room.ui.text_0.4'), definitions: usable });
     const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/zip' }));
-    const anchor = document.createElement('a'); anchor.href = url; anchor.download = '房间作品.ojpack'; anchor.click();
+    const anchor = document.createElement('a'); anchor.href = url; anchor.download = t('room.ui.s192'); anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     notify(`已导出 ${usable.length} 项房间作品到本机下载`);
   }

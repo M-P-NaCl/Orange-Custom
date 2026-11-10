@@ -92,14 +92,14 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
     <div className="section-heading"><h2>{title}</h2><button className="icon-button" onClick={close} aria-label={closeLabel}><X size={16} /></button></div>
     <p>{intro ?? `${candidates.length} 项作品来自 ${packs.length} 个内容包${packs.length === 1 ? `（${packs[0]}）` : `（${packs.slice(0, 4).join('、')}${packs.length > 4 ? '…' : ''}）`}。勾上你要的那几项再点「导入所选」；被引用而本机还没有的作品会跟着一起导入，否则会因为引用缺失整个包都进不来。`}</p>
     <div className="import-pick-toolbar">
-      <label className="search-box"><Search size={16} /><input placeholder="搜索名称、作者或 ID" aria-label="按名称、作者或 ID 搜索" value={query} onChange={event => setQuery(event.target.value)} /></label>
+      <label className="search-box"><Search size={16} /><input placeholder={t('workshop.s157')} aria-label={t('workshop.s158')} value={query} onChange={event => setQuery(event.target.value)} /></label>
       <div className="tabs import-pick-tabs">{(['all', 'card', 'character', 'map', 'reserve'] as const).map(key => <button type="button" key={key} className={kind === key ? 'active' : ''} onClick={() => setKind(key)}>{key === 'all' ? t('workshop.value_4.4') : CONTENT_KIND_LABELS[key]}<span>{candidates.filter(item => key === 'all' || item.definition.kind === key).length}</span></button>)}</div>
       <div className="inline-actions import-pick-bulk">
         <button type="button" className="button secondary" disabled={!visible.length} onClick={() => pickVisible(true)}>勾选当前结果</button>
         <button type="button" className="button secondary" disabled={!visibleChecked} onClick={() => pickVisible(false)}>取消勾选当前结果</button>
       </div>
     </div>
-    <ul className="import-pick-list" aria-label="可导入作品">
+    <ul className="import-pick-list" aria-label={t('workshop.s159')}>
       {visible.map(item => {
         const definition = item.definition;
         const checked = selected.has(definition.id);
@@ -113,7 +113,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
             <input type="checkbox" checked={checked} disabled={forced} aria-label={`导入 ${definition.name}`} onChange={() => toggle(definition.id)} />
             <span className="import-pick-name"><strong>{definition.name}</strong>
               {item.revision !== undefined && <em className="import-pick-badge is-overwrite" title={`本机已有同 ID 作品（第 ${item.revision} 版）。勾上会被这份新版本覆盖；不勾就保留旧版，引用它的新作品仍能用那份老作品。`}>会覆盖现有作品（当前 r{item.revision}）</em>}
-              {item.readonly && <em className="import-pick-badge is-readonly" title="只读导入的作品：能用、能删，但不能编辑、复制或导出。">只读</em>}
+              {item.readonly && <em className="import-pick-badge is-readonly" title={t('workshop.s160')}>只读</em>}
             </span>
             <small>{contentWorkLabel(definition)}
               {definition.kind === 'card' && ` · ${CARD_LABELS[definition.cardType]}${definition.hyper ? ' · Hyper' : ''} · 等级 ${definition.level} · ${definition.cost} 星`}
@@ -121,7 +121,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
               {!!definition.tags?.length && <span className="tag-chips">{definition.tags.map(tag => <em key={tag}>#{tag}</em>)}</span>}
             </small>
             <small className="import-pick-from">来自 {item.pack}{definition.kind === 'card' && definition.inlineReserves?.length ? ` · 含 ${definition.inlineReserves.length} 项卡内储备，随卡片一起导入` : ''}</small>
-            {forced && <small className="import-pick-note">被「{by.slice(0, 2).join('、')}{by.length > 2 ? '…' : ''}」引用，随引用作品自动勾选{item.revision !== undefined ? '（本机那份会被覆盖）' : ''}。要取消它，得同时取消勾选引用它的那几项。</small>}
+            {forced && <small className="import-pick-note">被「{by.slice(0, 2).join('、')}{by.length > 2 ? '…' : ''}」引用，随引用作品自动勾选{item.revision !== undefined ? t('workshop.s161') : ''}。要取消它，得同时取消勾选引用它的那几项。</small>}
             {/* FB-047：一件作品一局只有一个生效版本；勾上后又与他人撞版时，这里给出明显的选择提示。 */}
             {checked && conflictById.has(definition.id) && (() => {
               const conflict = conflictById.get(definition.id)!;
@@ -129,16 +129,16 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
               const loser = conflict.options.find(option => option.key !== chosen);
               const keepingRoom = chosen === 'room';
               return <span className="import-pick-conflict" role="group" aria-label={`${definition.name} 的版本选择`}>
-                <small className="import-pick-conflict-title">这件作品有多个版本（{conflict.options.length} 版），只能保留一个生效版本{loser ? '，也可以保留双方' : ''}：</small>
+                <small className="import-pick-conflict-title">这件作品有多个版本（{conflict.options.length} 版），只能保留一个生效版本{loser ? t('workshop.s162') : ''}：</small>
                 {conflict.options.map(option => <label className="checkbox-label" key={option.key} title={option.detail}>
                   <input type="radio" name={`adopt-${definition.id}`} checked={chosen === option.key}
                     onChange={() => onAdopt?.({ ...adopt, [definition.id]: option.key })} />
-                  用这版：{option.label}{option.key === 'room' ? '（房间里正在用的）' : ''}
+                  用这版：{option.label}{option.key === 'room' ? t('workshop.s163') : ''}
                 </label>)}
                 {!!loser && <label className="checkbox-label import-pick-both" title={`把没选中的「${loser.label}」另存成新 ID 加入房间，它自己的引用会跟着改到副本上。`}>
                   <input type="checkbox" checked={adopt[`keep:${definition.id}`] === '1'}
                     onChange={event => onAdopt?.({ ...adopt, [`keep:${definition.id}`]: event.target.checked ? '1' : '' })} />
-                  保留双方：把{keepingRoom ? '这份提案那版' : '房里那一版'}另存副本加入房间（引用自动重映射）
+                  保留双方：把{keepingRoom ? t('workshop.s164') : t('workshop.s165')}另存副本加入房间（引用自动重映射）
                 </label>}
                 {keepingRoom && !adopt[`keep:${definition.id}`] && <small className="import-pick-note">选了房里那一版，这份提案里的{contentWorkLabel(definition)}不会进入本局。</small>}
               </span>;
