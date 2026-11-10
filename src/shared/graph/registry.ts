@@ -1,4 +1,5 @@
 import { enrichNodeDefinition } from './nodeHelp';
+import { tx } from '../text';
 import { convenienceNodes, variableKits, propertyKits, predicateKits } from './convenience';
 import { HOOK_LABELS, PANEL_LABELS, STAT_LABELS, EVENT_FIELD_LABELS } from '../labels';
 import { contexts, effectEventParameters, effectContextLabel } from '../effectContext';
@@ -8,108 +9,108 @@ import { displayValue } from '../effectValues';
 import type { Value } from '../types';
 
 export const port = (id: string, label: string, type: TypeDescriptor, value?: GraphPort['default']): GraphPort => ({ id, label, type, ...(value !== undefined ? { default: value } : {}) });
-const execIn = port('in', '执行', t.exec), next = port('next', '然后', t.exec), result = (type = t.any) => port('value', '结果', type);
+const execIn = port('in', tx('node.exec_in_in'), t.exec), next = port('next', tx('node.exec_in_next'), t.exec), result = (type = t.any) => port('value', tx('node.exec_in_value'), type);
 const unit = t.object('unit'), player = t.object('player');
 export interface ObjectProperty { id: string; label: string; type: TypeDescriptor }
 const props = (items: [string, string, TypeDescriptor][]): ObjectProperty[] => items.map(([id, label, type]) => ({ id, label, type }));
-const identity: [string, string, TypeDescriptor][] = [['id', 'ID', t.text], ['name', '名称', t.text]];
+const identity: [string, string, TypeDescriptor][] = [['id', 'ID', t.text], ['name', tx('node.identity_name'), t.text]];
 const unitProperties: [string, string, TypeDescriptor][] = [
-  ...identity, ['hp', '生命', t.number], ['maxHp', '生命上限', t.finite], ['handKeep', STAT_LABELS.handKeep, t.finite], ['stars', '星星', t.number],
+  ...identity, ['hp', tx('node.unit_properties_hp'), t.number], ['maxHp', tx('node.unit_properties_max_hp'), t.finite], ['handKeep', STAT_LABELS.handKeep, t.finite], ['stars', tx('node.unit_properties_stars'), t.number],
   ...(['atk', 'def', 'evd', 'rec', 'move'] as const).map(key => [key, STAT_LABELS[key], t.number] as [string, string, TypeDescriptor]),
   ...(['atk', 'def', 'evd', 'rec'] as const).map(key => [`base_${key}`, `基础${STAT_LABELS[key]}`, t.number] as [string, string, TypeDescriptor]),
-  ['character', '角色定义', t.object('character')], ['reserves', '储备实例', t.list(t.object('reserve'))],
+  ['character', tx('node.unit_properties_character'), t.object('character')], ['reserves', tx('node.unit_properties_reserves'), t.list(t.object('reserve'))],
 ];
 // Unit, player and npc are one merged creature type: every creature reference exposes the same ports,
 // fields that do not apply to the actual kind read as null, and the isPlayer / isWild / boss flags mark the difference.
 const creatureProperties: [string, string, TypeDescriptor][] = [
   ...unitProperties,
-  ['level', '等级', t.finite], ['wins', '胜利数', t.finite], ['norma', 'Norma', { kind: 'enum', values: ['stars', 'wins'] }], ['ko', '已倒地', t.boolean], ['recovery', '恢复值', t.number], ['position', '所在格子', t.object('panel')], ['home', '基地', t.object('panel')], ['hand', '手牌', t.list(t.object('card'))], ['seat', '席位（从 0 开始）', t.finite], ['turns', '回合数', t.finite], ['usedCard', '本回合已用卡', t.boolean], ['cardsPlayed', '本回合已用卡次数', t.finite], ['cardUses', '可用卡片次数（当前上限）', t.finite],
-  ['boss', '是 Boss', t.boolean], ['defeats', '被击败次数', t.finite],
-  ['isPlayer', '是玩家', t.boolean], ['isWild', '是野怪（不含 Boss）', t.boolean],
+  ['level', tx('node.creature_properties_level'), t.finite], ['wins', tx('node.creature_properties_wins'), t.finite], ['norma', 'Norma', { kind: 'enum', values: ['stars', 'wins'] }], ['ko', tx('node.creature_properties_ko'), t.boolean], ['recovery', tx('node.creature_properties_recovery'), t.number], ['position', tx('node.creature_properties_position'), t.object('panel')], ['home', tx('node.creature_properties_home'), t.object('panel')], ['hand', tx('node.creature_properties_hand'), t.list(t.object('card'))], ['seat', tx('node.creature_properties_seat'), t.finite], ['turns', tx('node.creature_properties_turns'), t.finite], ['usedCard', tx('node.creature_properties_used_card'), t.boolean], ['cardsPlayed', tx('node.creature_properties_cards_played'), t.finite], ['cardUses', tx('node.creature_properties_card_uses'), t.finite],
+  ['boss', tx('node.creature_properties_boss'), t.boolean], ['defeats', tx('node.creature_properties_defeats'), t.finite],
+  ['isPlayer', tx('node.creature_properties_is_player'), t.boolean], ['isWild', tx('node.creature_properties_is_wild'), t.boolean],
 ];
 export const objectProperties: Record<ObjectKind, ObjectProperty[]> = {
   unit: props(creatureProperties),
   player: props(creatureProperties),
   npc: props(creatureProperties),
-  character: props([...identity, ['role', '角色类型', { kind: 'enum', values: ['player', 'wild', 'boss'] }], ['hp', '基础生命上限', t.finite], ['handKeep', STAT_LABELS.handKeep, t.finite], ...(['atk', 'def', 'evd', 'rec'] as const).map(key => [key, STAT_LABELS[key], t.number] as [string, string, TypeDescriptor]), ['hyper', 'Hyper 定义', t.optional(t.object('cardDefinition'))], ['cardUses', '可用卡片次数', t.finite], ['tags', '标签', t.list(t.text)]]),
-  card: props([['id', '实例 ID', t.text], ['definition', '卡片定义', t.object('cardDefinition')], ['owner', '持有者', t.optional(player)], ['location', '所在区域', { kind: 'enum', values: ['hand', 'deck', 'discard', 'trap', 'banner'] }], ['panel', '所在格子', t.optional(t.object('panel'))], ['generated', '效果生成', t.boolean], ['blank', '空白 Hyper', t.boolean], ['tags', '标签（取自定义）', t.list(t.text)]]),
-  cardDefinition: props([...identity, ['cardType', '卡片类型', { kind: 'enum', values: ['boost', 'battle', 'trap', 'event', 'gift', 'banner'] }], ['cost', '费用', t.finite], ['level', '等级', t.finite], ['hyper', '是 Hyper', t.boolean], ['maxCopies', '携带上限', t.finite], ['inlineReserves', '卡内储备定义', t.list(t.object('reserveDefinition'))], ['tags', '标签', t.list(t.text)]]),
-  panel: props([['id', 'ID', t.text], ['label', '名称', t.text], ['type', '当前类型', t.text], ['baseType', '基础类型', t.text], ['exits', '出口', t.list(t.object('panel'))], ['players', '所在玩家', t.list(player)], ['owners', '基地归属玩家', t.list(player)], ['multiplier', '倍率', t.finite], ['warpGroup', '传送组', t.optional(t.finite)], ['x', '横坐标', t.finite], ['y', '纵坐标', t.finite]]),
-  map: props([...identity, ['panels', '全部格子', t.list(t.object('panel'))], ['wilds', '野怪定义', t.list(t.object('character'))], ['boss', 'Boss 定义', t.object('character')]]),
-  reserve: props([['id', '实例 ID', t.text], ['owner', '拥有者', unit], ['definition', '储备定义', t.object('reserveDefinition')], ['layers', '层数', t.finite], ['remaining', '剩余时间', t.number], ['permanent', '永久', t.boolean]]),
-  reserveDefinition: props([...identity, ['unit', '计时单位', { kind: 'enum', values: ['turn', 'chapter', 'battle'] }], ['stacking', '叠加方式', { kind: 'enum', values: ['cross', 'stack'] }]]),
-  game: props([['chapter', '当前轮次', t.finite], ['currentPlayer', '当前玩家', player], ['players', '玩家列表', t.list(player)], ['npcs', '野怪与 Boss', t.list(t.object('npc'))], ['map', '当前地图', t.object('map')], ['battle', '当前战斗', t.optional(t.object('battle'))], ['fieldEvents', '场地事件', t.list(t.text)], ['movement', '剩余移动点', t.finite], ['deckCount', '剩余卡组张数', t.finite], ['discardCount', '弃牌堆张数', t.finite], ['bossActive', 'Boss 已出现', t.boolean]]),
-  event: props(Object.entries(EVENT_FIELD_LABELS).map(([key, label]): [string, string, TypeDescriptor] => [key, label, ['eventHp', 'eventLevel', 'eventRollTotal', 'eventDiceCount'].includes(key) ? t.number : key === 'eventMethod' ? t.text : t.optional(t.object(key === 'eventCard' ? 'cardDefinition' : key === 'eventCardUid' ? 'card' : key === 'eventFromPanel' ? 'panel' : 'unit'))]).concat([['amount', '事件数值', t.number], ['panel', '触发格子', t.optional(t.object('panel'))]])),
-  battle: props([['attacker', '攻击方', unit], ['defender', '防御方', unit], ['currentAttacker', '当前攻击者', t.optional(unit)], ['strike', '当前攻击序号', t.finite], ['attackRoll', '攻击掷骰', t.optional(t.number)], ['revealed', '防御选择已公开', t.boolean]]),
+  character: props([...identity, ['role', tx('node.object_properties_role'), { kind: 'enum', values: ['player', 'wild', 'boss'] }], ['hp', tx('node.object_properties_hp'), t.finite], ['handKeep', STAT_LABELS.handKeep, t.finite], ...(['atk', 'def', 'evd', 'rec'] as const).map(key => [key, STAT_LABELS[key], t.number] as [string, string, TypeDescriptor]), ['hyper', tx('node.object_properties_hyper'), t.optional(t.object('cardDefinition'))], ['cardUses', tx('node.object_properties_card_uses'), t.finite], ['tags', tx('node.object_properties_tags'), t.list(t.text)]]),
+  card: props([['id', tx('node.object_properties_id'), t.text], ['definition', tx('node.object_properties_definition'), t.object('cardDefinition')], ['owner', tx('node.object_properties_owner'), t.optional(player)], ['location', tx('node.object_properties_location'), { kind: 'enum', values: ['hand', 'deck', 'discard', 'trap', 'banner'] }], ['panel', tx('node.creature_properties_position'), t.optional(t.object('panel'))], ['generated', tx('node.object_properties_generated'), t.boolean], ['blank', tx('node.object_properties_blank'), t.boolean], ['tags', tx('node.object_properties_tags.2'), t.list(t.text)]]),
+  cardDefinition: props([...identity, ['cardType', tx('node.object_properties_card_type'), { kind: 'enum', values: ['boost', 'battle', 'trap', 'event', 'gift', 'banner'] }], ['cost', tx('node.object_properties_cost'), t.finite], ['level', tx('node.creature_properties_level'), t.finite], ['hyper', tx('node.object_properties_hyper.2'), t.boolean], ['maxCopies', tx('node.object_properties_max_copies'), t.finite], ['inlineReserves', tx('node.object_properties_inline_reserves'), t.list(t.object('reserveDefinition'))], ['tags', tx('node.object_properties_tags'), t.list(t.text)]]),
+  panel: props([['id', 'ID', t.text], ['label', tx('node.identity_name'), t.text], ['type', tx('node.object_properties_type'), t.text], ['baseType', tx('node.object_properties_base_type'), t.text], ['exits', tx('node.object_properties_exits'), t.list(t.object('panel'))], ['players', tx('node.object_properties_players'), t.list(player)], ['owners', tx('node.object_properties_owners'), t.list(player)], ['multiplier', tx('node.object_properties_multiplier'), t.finite], ['warpGroup', tx('node.object_properties_warp_group'), t.optional(t.finite)], ['x', tx('node.object_properties_x'), t.finite], ['y', tx('node.object_properties_y'), t.finite]]),
+  map: props([...identity, ['panels', tx('node.object_properties_panels'), t.list(t.object('panel'))], ['wilds', tx('node.object_properties_wilds'), t.list(t.object('character'))], ['boss', tx('node.object_properties_boss'), t.object('character')]]),
+  reserve: props([['id', tx('node.object_properties_id'), t.text], ['owner', tx('node.object_properties_owner.2'), unit], ['definition', tx('node.object_properties_definition.2'), t.object('reserveDefinition')], ['layers', tx('node.object_properties_layers'), t.finite], ['remaining', tx('node.object_properties_remaining'), t.number], ['permanent', tx('node.object_properties_permanent'), t.boolean]]),
+  reserveDefinition: props([...identity, ['unit', tx('node.object_properties_unit'), { kind: 'enum', values: ['turn', 'chapter', 'battle'] }], ['stacking', tx('node.object_properties_stacking'), { kind: 'enum', values: ['cross', 'stack'] }]]),
+  game: props([['chapter', tx('node.object_properties_chapter'), t.finite], ['currentPlayer', tx('node.object_properties_current_player'), player], ['players', tx('node.object_properties_players.2'), t.list(player)], ['npcs', tx('node.object_properties_npcs'), t.list(t.object('npc'))], ['map', tx('node.object_properties_map'), t.object('map')], ['battle', tx('node.object_properties_battle'), t.optional(t.object('battle'))], ['fieldEvents', tx('node.object_properties_field_events'), t.list(t.text)], ['movement', tx('node.object_properties_movement'), t.finite], ['deckCount', tx('node.object_properties_deck_count'), t.finite], ['discardCount', tx('node.object_properties_discard_count'), t.finite], ['bossActive', tx('node.object_properties_boss_active'), t.boolean]]),
+  event: props(Object.entries(EVENT_FIELD_LABELS).map(([key, label]): [string, string, TypeDescriptor] => [key, label, ['eventHp', 'eventLevel', 'eventRollTotal', 'eventDiceCount'].includes(key) ? t.number : key === 'eventMethod' ? t.text : t.optional(t.object(key === 'eventCard' ? 'cardDefinition' : key === 'eventCardUid' ? 'card' : key === 'eventFromPanel' ? 'panel' : 'unit'))]).concat([['amount', tx('node.object_properties_amount'), t.number], ['panel', tx('node.object_properties_panel'), t.optional(t.object('panel'))]])),
+  battle: props([['attacker', tx('node.object_properties_attacker'), unit], ['defender', tx('node.object_properties_defender'), unit], ['currentAttacker', tx('node.object_properties_current_attacker'), t.optional(unit)], ['strike', tx('node.object_properties_strike'), t.finite], ['attackRoll', tx('node.object_properties_attack_roll'), t.optional(t.number)], ['revealed', tx('node.object_properties_revealed'), t.boolean]]),
 };
 
 const nodes: NodeDefinition[] = [];
 function define(type: string, label: string, category: string, mode: NodeDefinition['mode'], inputs: GraphPort[], outputs: GraphPort[], config: Record<string, unknown> = {}, passive = mode === 'pure', description = '') {
   nodes.push({ type, label, category, mode, inputs: mode === 'action' || mode === 'control' ? [execIn, ...inputs] : inputs, outputs: mode === 'action' ? [next, ...outputs] : outputs, config, passive, description: description || label });
 }
-define('entry', '入口', '流程', 'entry', [], [next], {}, true);
-define('return', '返回 / 完成', '流程', 'control', [], [], {}, true);
-define('if', '条件分支', '流程', 'control', [port('condition', '条件', t.boolean, false)], [port('then', '成立', t.exec), port('else', '不成立', t.exec), next], {}, true);
-define('repeat', '重复次数', '流程', 'control', [port('count', '次数', t.finite, 1)], [port('body', '循环体', t.exec), next], {}, true);
-define('while', '条件循环', '流程', 'control', [port('condition', '继续条件', t.boolean, false)], [port('condition', '检查前', t.exec), port('body', '循环体', t.exec), next], {}, true);
-define('forEach', '逐项遍历', '流程', 'control', [port('list', '列表', t.list(t.any))], [port('body', '循环体', t.exec), next, port('item', '当前项', t.any), port('index', '索引', t.finite)], {}, true);
-define('literal', '常量', '数据', 'pure', [], [result()], { valueType: 'finite' });
-define('context', '上下文对象', '对象', 'pure', [], [result(unit)], { key: 'self' });
-define('properties', '获取属性', '对象', 'pure', [port('object', '类型实例', t.any)], [], {}, true, '连接对象或结构实例后显示其全部属性。连接可选实例时自动插入取值节点，为空时执行报错；输入类型变化会断开旧输出连线。单位、玩家与野怪已统合为同一套属性端口：不适用的属性读为空值，需要按类型分支时使用「是玩家」「是野怪」「是 Boss」或「判断 / 转换对象类型」。');
-define('property', '读取对象属性', '对象', 'pure', [port('object', '对象', unit)], [result(t.number)], { object: 'unit', property: 'hp' });
-define('lookup', '按 ID 查找对象', '对象', 'pure', [port('id', 'ID', t.text, '')], [result(t.optional(unit))], { object: 'unit' });
-define('cast', '判断 / 转换对象类型', '对象', 'pure', [port('object', '对象', unit)], [result(t.optional(player))], { object: 'player' });
-define('exists', '存在', '数据', 'pure', [port('value', '可选值', t.any)], [result(t.boolean)]);
-define('unwrap', '取出可选值（为空时报错）', '数据', 'pure', [port('value', '可选值', t.any)], [result()], {}, true, '将可选值转换为必需值：有值时原样输出；为空时报告错误并回滚本次效果，不会自动跳过或提供默认值。希望空值走其他逻辑时，先使用「存在」和条件分支；需要备用值时使用「缺省值」。可选输出连接必填输入时会自动插入此节点。');
-define('coalesce', '缺省值', '数据', 'pure', [port('value', '可选值', t.any), port('fallback', '缺省值', t.any, 0)], [result()]);
-define('binary', '计算 / 比较', '数据', 'pure', [port('left', '左值', t.number, 0), port('right', '右值', t.number, 0)], [result(t.number)], { operator: '+' });
-define('not', '取反', '数据', 'pure', [port('value', '条件', t.boolean, false)], [result(t.boolean)]);
-define('capture', '保存值', '变量', 'action', [port('value', '值', t.any, 0)], [result()], {}, true);
-define('random', '随机整数', '操作', 'action', [port('min', '下限', t.finite, 1), port('max', '上限', t.finite, 6)], [result(t.finite)]);
-define('rollDie', '投掷一枚骰子', '操作', 'action', [port('target', '掷骰单位', unit)], [result(t.finite)]);
-define('choose', '玩家选择', '操作', 'action', [port('options', '选项', t.list(t.any))], [result()], { label: '请选择' });
-define('variable', '读取变量', '变量', 'pure', [], [result()], { variableId: '' }, true, '读取所选变量的当前值。在右侧选择变量；尚无变量时，先在左侧「变量」面板新建。');
-define('setVariable', '写入变量', '变量', 'action', [port('value', '值', t.any, 0)], [], { variableId: '' }, true, '沿执行线将输入值写入所选变量。先在左侧「变量」面板创建变量，再在右侧选择；输入类型跟随变量类型。');
-define('record', '构造结构', '结构', 'pure', [], [result()], { recordId: '' });
-define('field', '读取结构字段', '结构', 'pure', [port('record', '结构', t.any)], [result()], { recordId: '', field: '' });
-define('updateField', '更新结构字段', '结构', 'pure', [port('record', '结构', t.any), port('value', '新值', t.any)], [result()], { recordId: '', field: '' });
-define('list', '创建列表', '列表', 'pure', [port('item0', '第 1 项', t.any, 0)], [result(t.list(t.any))], { count: 1 });
-define('collection', '列表查询', '列表', 'pure', [port('list', '列表', t.list(t.any))], [result()], { operation: 'length', functionId: '' });
-define('call', '调用子图', '子图', 'pure', [], [], { graphId: '' });
-define('reroute', '转接点', '整理', 'pure', [port('value', '输入', t.any)], [result()]);
-define('comment', '注释 / 分组', '整理', 'pure', [], [], { text: '' });
+define('entry', tx('node.define_entry'), tx('node.define_'), 'entry', [], [next], {}, true);
+define('return', tx('node.define_return'), tx('node.define_'), 'control', [], [], {}, true);
+define('if', tx('node.define_if'), tx('node.define_'), 'control', [port('condition', tx('node.define_condition'), t.boolean, false)], [port('then', tx('node.define_then'), t.exec), port('else', tx('node.define_else'), t.exec), next], {}, true);
+define('repeat', tx('node.define_repeat'), tx('node.define_'), 'control', [port('count', tx('node.define_count'), t.finite, 1)], [port('body', tx('node.define_body'), t.exec), next], {}, true);
+define('while', tx('node.define_while'), tx('node.define_'), 'control', [port('condition', tx('node.define_condition.2'), t.boolean, false)], [port('condition', tx('node.define_condition.3'), t.exec), port('body', tx('node.define_body'), t.exec), next], {}, true);
+define('forEach', tx('node.define_for_each'), tx('node.define_'), 'control', [port('list', tx('node.define_list'), t.list(t.any))], [port('body', tx('node.define_body'), t.exec), next, port('item', tx('node.define_item'), t.any), port('index', tx('node.define_index'), t.finite)], {}, true);
+define('literal', tx('node.define_literal'), tx('node.define_.2'), 'pure', [], [result()], { valueType: 'finite' });
+define('context', tx('node.define_context'), tx('node.define_.3'), 'pure', [], [result(unit)], { key: 'self' });
+define('properties', tx('node.define_properties'), tx('node.define_.3'), 'pure', [port('object', tx('node.define_object'), t.any)], [], {}, true, tx('node.define_.4'));
+define('property', tx('node.define_property'), tx('node.define_.3'), 'pure', [port('object', tx('node.define_.3'), unit)], [result(t.number)], { object: 'unit', property: 'hp' });
+define('lookup', tx('node.define_lookup'), tx('node.define_.3'), 'pure', [port('id', 'ID', t.text, '')], [result(t.optional(unit))], { object: 'unit' });
+define('cast', tx('node.define_cast'), tx('node.define_.3'), 'pure', [port('object', tx('node.define_.3'), unit)], [result(t.optional(player))], { object: 'player' });
+define('exists', tx('node.define_exists'), tx('node.define_.2'), 'pure', [port('value', tx('node.define_value'), t.any)], [result(t.boolean)]);
+define('unwrap', tx('node.define_unwrap'), tx('node.define_.2'), 'pure', [port('value', tx('node.define_value'), t.any)], [result()], {}, true, tx('node.define_.5'));
+define('coalesce', tx('node.define_coalesce'), tx('node.define_.2'), 'pure', [port('value', tx('node.define_value'), t.any), port('fallback', tx('node.define_coalesce'), t.any, 0)], [result()]);
+define('binary', tx('node.define_binary'), tx('node.define_.2'), 'pure', [port('left', tx('node.define_left'), t.number, 0), port('right', tx('node.define_right'), t.number, 0)], [result(t.number)], { operator: '+' });
+define('not', tx('node.define_not'), tx('node.define_.2'), 'pure', [port('value', tx('node.define_condition'), t.boolean, false)], [result(t.boolean)]);
+define('capture', tx('node.define_capture'), tx('node.define_.6'), 'action', [port('value', tx('node.define_value.2'), t.any, 0)], [result()], {}, true);
+define('random', tx('node.define_random'), tx('node.define_.7'), 'action', [port('min', tx('node.define_min'), t.finite, 1), port('max', tx('node.define_max'), t.finite, 6)], [result(t.finite)]);
+define('rollDie', tx('node.define_roll_die'), tx('node.define_.7'), 'action', [port('target', tx('node.define_target'), unit)], [result(t.finite)]);
+define('choose', tx('node.define_choose'), tx('node.define_.7'), 'action', [port('options', tx('node.define_options'), t.list(t.any))], [result()], { label: tx('node.define_label') });
+define('variable', tx('node.define_variable'), tx('node.define_.6'), 'pure', [], [result()], { variableId: '' }, true, tx('node.define_.8'));
+define('setVariable', tx('node.define_set_variable'), tx('node.define_.6'), 'action', [port('value', tx('node.define_value.2'), t.any, 0)], [], { variableId: '' }, true, tx('node.define_.9'));
+define('record', tx('node.define_record'), tx('node.define_.10'), 'pure', [], [result()], { recordId: '' });
+define('field', tx('node.define_field'), tx('node.define_.10'), 'pure', [port('record', tx('node.define_.10'), t.any)], [result()], { recordId: '', field: '' });
+define('updateField', tx('node.define_update_field'), tx('node.define_.10'), 'pure', [port('record', tx('node.define_.10'), t.any), port('value', tx('node.define_value.3'), t.any)], [result()], { recordId: '', field: '' });
+define('list', tx('node.define_list.2'), tx('node.define_list'), 'pure', [port('item0', tx('node.define_item0'), t.any, 0)], [result(t.list(t.any))], { count: 1 });
+define('collection', tx('node.define_collection'), tx('node.define_list'), 'pure', [port('list', tx('node.define_list'), t.list(t.any))], [result()], { operation: 'length', functionId: '' });
+define('call', tx('node.define_call'), tx('node.define_.11'), 'pure', [], [], { graphId: '' });
+define('reroute', tx('node.define_reroute'), tx('node.define_.12'), 'pure', [port('value', tx('node.define_value.4'), t.any)], [result()]);
+define('comment', tx('node.define_comment'), tx('node.define_.12'), 'pure', [], [], { text: '' });
 
-const target = port('target', '目标单位', unit), amount = port('amount', '数值', t.number, 1), count = port('count', '数量', t.finite, 1);
+const target = port('target', tx('node.target_target'), unit), amount = port('amount', tx('node.target_amount'), t.number, 1), count = port('count', tx('node.target_count'), t.finite, 1);
 const actions: [string, string, GraphPort[], Record<string, unknown>?][] = [
-  ['damage', '造成伤害', [target, amount]], ['heal', '治疗', [target, amount]], ['change', '调整属性', [target, amount], { stat: 'stars' }],
-  ['draw', '抽牌 / 取牌', [port('target', '目标玩家', player), count], { mode: 'draw' }],
-  ['discard', '弃掉若干手牌', [port('target', '目标玩家', player), count]],
-  ['giveCard', '生成卡片', [port('target', '目标玩家', player), port('definition', '卡片定义', t.object('cardDefinition'))]],
-  ['transferCard', '转交指定手牌', [port('card', '手牌实例', t.object('card')), port('target', '接收玩家', player)]],
-  ['discardCard', '弃置指定手牌', [port('card', '手牌实例', t.object('card'))]],
+  ['damage', tx('node.actions_damage'), [target, amount]], ['heal', tx('node.actions_heal'), [target, amount]], ['change', tx('node.actions_change'), [target, amount], { stat: 'stars' }],
+  ['draw', tx('node.actions_draw'), [port('target', tx('node.actions_target'), player), count], { mode: 'draw' }],
+  ['discard', tx('node.actions_discard'), [port('target', tx('node.actions_target'), player), count]],
+  ['giveCard', tx('node.actions_give_card'), [port('target', tx('node.actions_target'), player), port('definition', tx('node.object_properties_definition'), t.object('cardDefinition'))]],
+  ['transferCard', tx('node.actions_transfer_card'), [port('card', tx('node.actions_card'), t.object('card')), port('target', tx('node.actions_target.2'), player)]],
+  ['discardCard', tx('node.actions_discard_card'), [port('card', tx('node.actions_card'), t.object('card'))]],
   // FB-018：公共牌堆（卡组）的查询与整理。
-  ['deckToHand', '将卡组卡片加入手牌', [port('target', '目标玩家', player), port('cards', '卡组卡片列表', t.list(t.object('card')))]],
-  ['deckToDiscard', '将卡组卡片弃置', [port('target', '目标玩家', player), port('cards', '卡组卡片列表', t.list(t.object('card')))]],
-  ['addToDeck', '加入卡组', [port('cards', '卡片列表', t.optional(t.list(t.object('card'))), null), port('definition', '卡片定义', t.optional(t.object('cardDefinition')), null)], { position: 'top' }],
-  ['shuffleDeck', '洗切卡组', []],
+  ['deckToHand', tx('node.actions_deck_to_hand'), [port('target', tx('node.actions_target'), player), port('cards', tx('node.actions_cards'), t.list(t.object('card')))]],
+  ['deckToDiscard', tx('node.actions_deck_to_discard'), [port('target', tx('node.actions_target'), player), port('cards', tx('node.actions_cards'), t.list(t.object('card')))]],
+  ['addToDeck', tx('node.actions_add_to_deck'), [port('cards', tx('node.actions_cards.2'), t.optional(t.list(t.object('card'))), null), port('definition', tx('node.object_properties_definition'), t.optional(t.object('cardDefinition')), null)], { position: 'top' }],
+  ['shuffleDeck', tx('node.actions_shuffle_deck'), []],
   // FB-020：在手触发记录的手牌标记（写入卡片实例 __marker，手牌区显示）。
-  ['setMarker', '设置手牌标记', [port('value', '标记文本', t.text, '')]],
-  ['move', '移动玩家', [port('target', '玩家', player), port('panel', '目的格子', t.object('panel'))]],
-  ['battle', '发起战斗', [target]], ['knockOut', '直接倒地', [target]], ['revive', '复活', [port('target', '玩家', player), port('hp', '生命', t.number, 1)]],
-  ['panel', '修改格子', [port('panel', '格子', t.object('panel'))], { panelType: 'neutral' }],
-  ['grantReserve', '授予储备', [target, port('definition', '储备定义', t.object('reserveDefinition')), port('duration', '时长', t.number, 1), port('layers', '层数', t.finite, 1)]],
-  ['endReserve', '结束同类储备', [target, port('definition', '储备定义', t.object('reserveDefinition'))]],
-  ['consumeReserve', '消耗同类储备', [target, port('definition', '储备定义', t.object('reserveDefinition')), port('amount', '数量', t.finite, 1)], { mode: 'layers' }],
-  ['endReserveInstance', '结束指定储备', [port('reserve', '储备实例', t.object('reserve'))]],
-  ['consumeReserveInstance', '消耗指定储备', [port('reserve', '储备实例', t.object('reserve')), port('amount', '数量', t.finite, 1)], { mode: 'layers' }],
-  ['passiveModifier', '常驻属性修正', [target, port('amount', '修正', t.finite, 1)], { stat: 'atk' }],
-  ['log', '记录消息', [port('text', '文字', t.text, '')]],
+  ['setMarker', tx('node.actions_set_marker'), [port('value', tx('node.actions_value'), t.text, '')]],
+  ['move', tx('node.actions_move'), [port('target', tx('node.actions_target.3'), player), port('panel', tx('node.actions_panel'), t.object('panel'))]],
+  ['battle', tx('node.actions_battle'), [target]], ['knockOut', tx('node.actions_knock_out'), [target]], ['revive', tx('node.actions_revive'), [port('target', tx('node.actions_target.3'), player), port('hp', tx('node.unit_properties_hp'), t.number, 1)]],
+  ['panel', tx('node.actions_panel.2'), [port('panel', tx('node.actions_panel.3'), t.object('panel'))], { panelType: 'neutral' }],
+  ['grantReserve', tx('node.actions_grant_reserve'), [target, port('definition', tx('node.object_properties_definition.2'), t.object('reserveDefinition')), port('duration', tx('node.actions_duration'), t.number, 1), port('layers', tx('node.object_properties_layers'), t.finite, 1)]],
+  ['endReserve', tx('node.actions_end_reserve'), [target, port('definition', tx('node.object_properties_definition.2'), t.object('reserveDefinition'))]],
+  ['consumeReserve', tx('node.actions_consume_reserve'), [target, port('definition', tx('node.object_properties_definition.2'), t.object('reserveDefinition')), port('amount', tx('node.target_count'), t.finite, 1)], { mode: 'layers' }],
+  ['endReserveInstance', tx('node.actions_end_reserve_instance'), [port('reserve', tx('node.unit_properties_reserves'), t.object('reserve'))]],
+  ['consumeReserveInstance', tx('node.actions_consume_reserve_instance'), [port('reserve', tx('node.unit_properties_reserves'), t.object('reserve')), port('amount', tx('node.target_count'), t.finite, 1)], { mode: 'layers' }],
+  ['passiveModifier', tx('node.actions_passive_modifier'), [target, port('amount', tx('node.actions_amount'), t.finite, 1)], { stat: 'atk' }],
+  ['log', tx('node.actions_log'), [port('text', tx('node.actions_text'), t.text, '')]],
   // FB-032：纯演出节点，文字弹一次窗，不进任何规则结算。
-  ['notice', '弹窗提示', [port('text', '文字', t.text, '')]],
+  ['notice', tx('node.actions_notice'), [port('text', tx('node.actions_text'), t.text, '')]],
 ];
 for (const [op, label, inputs, config] of actions) define(`action:${op}`, label, '游戏操作', 'action', inputs, [], config, op === 'passiveModifier', `${label}。按游戏规则结算，事件顺序与同名规则操作一致。`);
 // FB-021（复验改进）：点数限定独立成节点——不吃「修正数值」输入，节点里只见场合与点数勾选框。
-define('action:restrictDiceFaces', '限制骰子点数', '随机与选择/骰子', 'action', [port('target', '目标单位', unit)], [], { faces: [], purposes: [] }, true, '常驻生效：限定该单位每次投掷只能投出勾选的点数（至少勾选一个）。可限定只对勾选的投掷场合计入，全不选＝所有场合通用；同时存在多个点数限定时，以最后结算到的一个为准。');
+define('action:restrictDiceFaces', tx('node.actions_action_restrict_dice_faces'), tx('node.help.folders_roll_die'), 'action', [port('target', tx('node.target_target'), unit)], [], { faces: [], purposes: [] }, true, tx('node.actions_'));
 nodes.push(...convenienceNodes);
 nodes.forEach(enrichNodeDefinition);
 export const nodeDefinitions = nodes;
@@ -122,7 +123,7 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
     const op = node.type.slice(7), pure = legacyExpressions.has(op);
     if (!pure && !['scope', 'set', 'remember', 'if', 'repeat', 'while', 'forEach', 'choose', 'log', ...actions.map(a => a[0])].includes(op)) throw new Error(`未知旧版操作：${op}`);
     const name = op === 'literal' ? `常量 · ${displayValue(node.config.value as Value)}` : op === 'context' ? contexts[node.config.key as keyof typeof contexts] ?? String(node.config.key) : op === 'read' ? `读取 · ${STAT_LABELS[String(node.config.stat)]}` : nodes.find(n => n.type === op || n.type === `action:${op}`)?.label ?? ({ memory: '存储变量', set: '设置变量', remember: '写入存储', reserveLayers: '储备总层数', length: '列表长度', at: '列表项', scope: '回合范围' } as Record<string, string>)[op] ?? op;
-    const inputLabels: Record<string, string> = { target: '目标', amount: '数值', value: '值', condition: '条件', count: '次数 / 数量', list: '列表', index: '索引', min: '下限', max: '上限', left: '左值', right: '右值', options: '选项', duration: '时长', layers: '层数', hp: '生命', card: '手牌', panel: '格子' };
+    const inputLabels: Record<string, string> = { target: tx('node.node_definition_target'), amount: tx('node.target_amount'), value: tx('node.define_value.2'), condition: tx('node.define_condition'), count: tx('node.node_definition_count'), list: tx('node.define_list'), index: tx('node.define_index'), min: tx('node.define_min'), max: tx('node.define_max'), left: tx('node.define_left'), right: tx('node.define_right'), options: tx('node.define_options'), duration: tx('node.actions_duration'), layers: tx('node.object_properties_layers'), hp: tx('node.unit_properties_hp'), card: tx('node.creature_properties_hand'), panel: tx('node.actions_panel.3') };
     const inputs = (op === 'list' ? Array.from({ length: Number(node.config.count ?? 0) }, (_, i) => `item${i}`) : legacyInputs[op] ?? []).map(key => port(key, inputLabels[key] ?? key, t.any));
     return { type: node.type, label: `${name}`, category: '旧作兼容', description: '迁移节点保留旧版的输入求值顺序。可逐步替换为类型化对象节点。', mode: pure ? 'pure' : 'action', passive: pure ? !['random', 'rollDie'].includes(op) : ['set', 'if', 'repeat', 'while', 'forEach', 'passiveModifier'].includes(op), inputs: pure ? inputs : [execIn, ...inputs], outputs: pure ? [result()] : [next, ...(['if'].includes(op) ? ['then', 'else'] : ['repeat', 'while', 'forEach', 'scope'].includes(op) ? ['body'] : []).map(key => port(key, key, t.exec))] };
   }
@@ -138,51 +139,51 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
     'action:consumeReserveInstance': ['mode', ['layers', 'duration']], 'action:panel': ['panelType', Object.keys(PANEL_LABELS)],
   };
   const choice = choices[node.type];
-  if (choice && node.config[choice[0]] !== undefined && !choice[1].includes(String(node.config[choice[0]]))) throw new Error('节点选项无效');
-  if (node.type === 'context' && node.config.key === 'event' && graph.kind !== 'event') throw new Error('本次事件仅在事件图中可用');
+  if (choice && node.config[choice[0]] !== undefined && !choice[1].includes(String(node.config[choice[0]]))) throw new Error(tx('node.node_definition_'));
+  if (node.type === 'context' && node.config.key === 'event' && graph.kind !== 'event') throw new Error(tx('node.node_definition_.2'));
   if (node.type === 'action:change' && node.config.stat === 'wins') definition.inputs = definition.inputs.map(p => p.id === 'target' ? { ...p, type: player } : p);
 
   if (node.type === 'properties') { const type = propertyInputType(node, graph, document); definition.outputs = propertyPorts(type, document); definition.label = `获取属性${type.kind === 'object' ? ` · ${objectLabels[type.object]}` : type.kind === 'record' ? ` · ${document.records.find(r => r.id === type.id)?.name ?? '结构'}` : ''}`; }
-  if (node.type === 'entry') definition.outputs = [next, ...graph.inputs, ...(['event', 'passive'].includes(graph.kind) ? [port('self', '效果拥有者', unit), port('game', '对局', t.object('game'))] : []), ...(graph.kind === 'event' && graph.hook ? [port('event', '本次事件', t.object('event')), ...effectEventParameters(graph.hook).map(([key]) => port(key, effectContextLabel(key, graph.hook), objectProperties.event.find(p => p.id === key)?.type ?? t.any))] : [])];
+  if (node.type === 'entry') definition.outputs = [next, ...graph.inputs, ...(['event', 'passive'].includes(graph.kind) ? [port('self', tx('node.node_definition_self'), unit), port('game', tx('node.node_definition_game'), t.object('game'))] : []), ...(graph.kind === 'event' && graph.hook ? [port('event', tx('node.node_definition_event'), t.object('event')), ...effectEventParameters(graph.hook).map(([key]) => port(key, effectContextLabel(key, graph.hook), objectProperties.event.find(p => p.id === key)?.type ?? t.any))] : [])];
   if (node.type === 'return') definition.inputs = [execIn, ...graph.outputs];
   if (node.type === 'literal') definition.outputs = [result(({ number: t.number, finite: t.finite, boolean: t.boolean, text: t.text } as Record<string, TypeDescriptor>)[String(node.config.valueType)] ?? t.any)];
   if (node.type === 'context') {
     const key = String(node.config.key ?? 'self');
-    definition.label = ({ self: '效果拥有者', game: '对局', event: '本次事件', reserve: '当前储备实例', battle: '当前战斗', cardInstance: '这张卡片实例 ID' } as Record<string, string>)[key] ?? contexts[key as keyof typeof contexts] ?? key;
+    definition.label = ({ self: tx('node.node_definition_self'), game: tx('node.node_definition_game'), event: tx('node.node_definition_event'), reserve: tx('node.node_definition_reserve'), battle: tx('node.object_properties_battle'), cardInstance: tx('node.node_definition_card_instance') } as Record<string, string>)[key] ?? contexts[key as keyof typeof contexts] ?? key;
     definition.outputs = [result(key === 'game' || key === 'event' ? t.object(key) : key === 'reserve' || key === 'battle' ? t.optional(t.object(key)) : key === 'cardInstance' ? t.text : unit)];
   }
   if (['property', 'lookup', 'cast'].includes(node.type)) {
     const kind = String(node.config.object ?? 'unit') as ObjectKind;
-    if (!objectProperties[kind]) throw new Error('未知对象类型');
+    if (!objectProperties[kind]) throw new Error(tx('node.node_definition_.3'));
     if (node.type === 'property') {
       const property = objectProperties[kind].find(p => p.id === node.config.property);
-      if (!property) throw new Error('请选择有效属性');
+      if (!property) throw new Error(tx('node.node_definition_.4'));
       definition.inputs = [port('object', objectLabels[kind], t.object(kind))]; definition.outputs = [result(property.type)]; definition.label = `${objectLabels[kind]} · ${property.label}`;
     } else definition.outputs = [result(t.optional(t.object(kind)))];
   }
   if (node.type === 'binary') {
     const operator = String(node.config.operator ?? '+');
     const inputType = ['==', '!=', 'contains'].includes(operator) ? t.any : ['and', 'or'].includes(operator) ? t.boolean : t.number;
-    definition.inputs = [port('left', '左值', inputType, 0), port('right', '右值', inputType, 0)];
+    definition.inputs = [port('left', tx('node.define_left'), inputType, 0), port('right', tx('node.define_right'), inputType, 0)];
     definition.outputs = [result(['==', '!=', '>', '<', '>=', '<=', 'and', 'or', 'contains'].includes(operator) ? t.boolean : t.number)];
     definition.label = operator === 'contains' ? '包含？（列表含值 / 文本含子串）' : `计算 ${operator}`;
   }
   if (node.type === 'variable' || node.type === 'setVariable') {
     const variable = document.variables.find(v => v.id === node.config.variableId);
-    if (!variable) throw new Error(node.config.variableId ? '所选变量已不存在，请重新选择变量' : '请选择变量');
+    if (!variable) throw new Error(node.config.variableId ? tx('node.node_definition_.5') : tx('node.node_definition_.6'));
     definition.label = `${node.type === 'variable' ? '读取' : '写入'} · ${variable.name}`;
     definition.passive = node.type === 'variable' || variable.scope === 'local';
     if (node.type === 'variable') definition.outputs = [result(variable.type)];
-    else definition.inputs = [execIn, port('value', '值', variable.type, variable.default)];
+    else definition.inputs = [execIn, port('value', tx('node.define_value.2'), variable.type, variable.default)];
   }
   if (['record', 'field', 'updateField'].includes(node.type)) {
     const record = document.records.find(r => r.id === node.config.recordId);
-    if (!record) throw new Error('请选择结构');
+    if (!record) throw new Error(tx('node.node_definition_.7'));
     const type: TypeDescriptor = { kind: 'record', id: record.id };
     const field = record.fields.find(f => f.id === node.config.field);
     if (node.type === 'record') { definition.inputs = record.fields; definition.outputs = [result(type)]; }
     else {
-      if (!field) throw new Error('请选择结构字段');
+      if (!field) throw new Error(tx('node.node_definition_.8'));
       definition.inputs = [port('record', record.name, type), ...(node.type === 'updateField' ? [port('value', field.label, field.type, field.default)] : [])];
       definition.outputs = [result(node.type === 'field' ? field.type : type)];
     }
@@ -190,54 +191,54 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
   if (node.type === 'list') definition.inputs = Array.from({ length: Math.max(0, Math.min(256, Number(node.config.count ?? 1))) }, (_, i) => port(`item${i}`, `第 ${i + 1} 项`, t.any, 0));
   if (node.type === 'collection') {
     const operation = String(node.config.operation ?? 'length');
-    if (['at', 'contains'].includes(operation)) definition.inputs.push(port(operation === 'at' ? 'index' : 'value', operation === 'at' ? '索引' : '查找值', operation === 'at' ? t.finite : t.any, 0));
+    if (['at', 'contains'].includes(operation)) definition.inputs.push(port(operation === 'at' ? 'index' : 'value', operation === 'at' ? tx('node.define_index') : tx('node.node_definition_.9'), operation === 'at' ? t.finite : t.any, 0));
     const fn = document.graphs.find(g => g.id === node.config.functionId);
     definition.outputs = [result(operation === 'sum' ? t.number : operation === 'length' || operation === 'count' ? t.finite : operation === 'contains' ? t.boolean : operation === 'at' || operation === 'find' ? t.optional(t.any) : operation === 'map' ? t.list(fn?.outputs[0]?.type ?? t.any) : t.list(t.any))];
   }
   if (node.type === 'call') {
     const fn = document.graphs.find(g => g.id === node.config.graphId);
-    if (!fn || !['function', 'procedure'].includes(fn.kind)) throw new Error('请选择子图');
+    if (!fn || !['function', 'procedure'].includes(fn.kind)) throw new Error(tx('node.node_definition_.10'));
     definition.mode = fn.kind === 'function' ? 'pure' : 'action'; definition.passive = fn.kind === 'function';
     definition.inputs = [...(fn.kind === 'procedure' ? [execIn] : []), ...fn.inputs];
     definition.outputs = [...(fn.kind === 'procedure' ? [next] : []), ...fn.outputs]; definition.label = `调用 · ${fn.name}`;
   }
   if (node.type.startsWith('kit:')) {
     const config = { ...definition.config, ...node.config };
-    for (const [key, options] of Object.entries(definition.configOptions ?? {})) if (!options.some(([id]) => id === config[key])) throw new Error('节点选项无效');
-    for (const [key, value] of Object.entries(definition.config ?? {})) if (typeof value === 'boolean' && typeof config[key] !== 'boolean') throw new Error('开关配置必须为布尔值');
-    if (node.type === 'kit:compareUnits' && !objectProperties.unit.some(p => p.id === config.property && ['number','finite'].includes(p.type.kind))) throw new Error('请选择单位的数值属性');
+    for (const [key, options] of Object.entries(definition.configOptions ?? {})) if (!options.some(([id]) => id === config[key])) throw new Error(tx('node.node_definition_'));
+    for (const [key, value] of Object.entries(definition.config ?? {})) if (typeof value === 'boolean' && typeof config[key] !== 'boolean') throw new Error(tx('node.node_definition_.11'));
+    if (node.type === 'kit:compareUnits' && !objectProperties.unit.some(p => p.id === config.property && ['number','finite'].includes(p.type.kind))) throw new Error(tx('node.node_definition_.12'));
     if (variableKits.has(node.type)) {
       const variable = document.variables.find(v => v.id === config.variableId);
-      if (!variable) throw new Error('请选择变量');
-      if (node.type === 'kit:firstTime' ? variable.type.kind !== 'boolean' : !['number', 'finite'].includes(variable.type.kind)) throw new Error('变量类型不适用于此节点');
+      if (!variable) throw new Error(tx('node.node_definition_.6'));
+      if (node.type === 'kit:firstTime' ? variable.type.kind !== 'boolean' : !['number', 'finite'].includes(variable.type.kind)) throw new Error(tx('node.node_definition_.13'));
       definition.passive = variable.scope === 'local';
     }
     if (propertyKits.has(node.type)) {
       const kind = String(config.object) as ObjectKind;
       const property = objectProperties[kind]?.find(p => p.id === config.property);
-      if (!property) throw new Error('请选择有效属性');
-      if ((node.type === 'kit:sortProperty' || node.type === 'kit:filterProperty' && !['==', '!=', 'contains', 'notContains'].includes(String(config.operator))) && !['number','finite','text','enum'].includes(property.type.kind)) throw new Error('排序和大小比较需要数值或文本属性');
-      if (node.type === 'kit:filterProperty' && ['contains', 'notContains'].includes(String(config.operator)) && !['list','text'].includes(property.type.kind)) throw new Error('「包含」筛选需要列表或文本属性');
-      if (['kit:aggregateProperty', 'kit:extremeProperty'].includes(node.type) && !['number','finite'].includes(property.type.kind)) throw new Error('请选择数值属性');
+      if (!property) throw new Error(tx('node.node_definition_.4'));
+      if ((node.type === 'kit:sortProperty' || node.type === 'kit:filterProperty' && !['==', '!=', 'contains', 'notContains'].includes(String(config.operator))) && !['number','finite','text','enum'].includes(property.type.kind)) throw new Error(tx('node.node_definition_.14'));
+      if (node.type === 'kit:filterProperty' && ['contains', 'notContains'].includes(String(config.operator)) && !['list','text'].includes(property.type.kind)) throw new Error(tx('node.node_definition_.15'));
+      if (['kit:aggregateProperty', 'kit:extremeProperty'].includes(node.type) && !['number','finite'].includes(property.type.kind)) throw new Error(tx('node.node_definition_.16'));
       if (node.type === 'kit:filterProperty' && ['contains','notContains'].includes(String(config.operator))) definition.inputs = definition.inputs.map(p => p.id === 'compare' ? { ...p, type: t.text, default: '' } : p);
       else
       definition.inputs = definition.inputs.map(p => p.id === 'list' ? { ...p, type: t.list(t.object(kind)) } : p.id === 'compare' ? { ...p, type: property.type, default: property.type.kind === 'boolean' ? false : property.type.kind === 'text' ? '' : property.type.kind === 'enum' ? property.type.values[0] : property.type.kind === 'optional' ? null : property.type.kind === 'list' ? [] : property.type.kind === 'object' ? undefined : 0 } : p);
     }
     if (predicateKits.has(node.type)) {
       const fn = document.graphs.find(g => g.id === config.functionId);
-      if (!fn || fn.kind !== 'function' || fn.inputs.length !== 1 || fn.outputs.length !== 1 || fn.outputs[0].type.kind !== 'boolean') throw new Error('请选择一个输入、一个布尔输出的计算子图');
+      if (!fn || fn.kind !== 'function' || fn.inputs.length !== 1 || fn.outputs.length !== 1 || fn.outputs[0].type.kind !== 'boolean') throw new Error(tx('node.node_definition_.17'));
       definition.inputs = definition.inputs.map(p => p.id === 'list' ? { ...p, type: t.list(fn.inputs[0].type) } : p);
     }
     if (['kit:whenPresent', 'kit:chooseOrOnly'].includes(node.type)) definition.outputRegions = { value: ['then'] };
     if (['kit:rangeSwitch', 'kit:enumSwitch'].includes(node.type)) {
       const values = config[node.type === 'kit:rangeSwitch' ? 'ranges' : 'cases'];
-      if (!Array.isArray(values) || values.length > 16 || values.some(v => node.type === 'kit:rangeSwitch' ? !v || !Number.isFinite(v.min) || !Number.isFinite(v.max) || v.min > v.max : typeof v !== 'string') || node.type === 'kit:enumSwitch' && new Set(values).size !== values.length) throw new Error('最多 16 个有效且不重复的分支');
+      if (!Array.isArray(values) || values.length > 16 || values.some(v => node.type === 'kit:rangeSwitch' ? !v || !Number.isFinite(v.min) || !Number.isFinite(v.max) || v.min > v.max : typeof v !== 'string') || node.type === 'kit:enumSwitch' && new Set(values).size !== values.length) throw new Error(tx('node.node_definition_.18'));
       definition.outputs = [...values.map((v, i) => port(`case${i}`, node.type === 'kit:rangeSwitch' ? String(v.label || `${v.min}–${v.max}`) : v, t.exec)), port('otherwise', '其他', t.exec), next];
     }
   }
   return definition;
 }
-export function graphTitle(graph: EffectGraph) { return graph.name || (graph.hook ? HOOK_LABELS[graph.hook] : graph.kind === 'passive' ? '常驻生效' : '子图'); }
+export function graphTitle(graph: EffectGraph) { return graph.name || (graph.hook ? HOOK_LABELS[graph.hook] : graph.kind === 'passive' ? tx('node.graph_title_') : tx('node.define_.11')); }
 
 export function outputType(node: GraphNode, output: string, graph: EffectGraph, document: EffectGraphDocument, visited = new Set<string>()): TypeDescriptor {
   if (visited.has(node.id)) return t.any;

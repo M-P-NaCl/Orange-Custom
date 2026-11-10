@@ -1,9 +1,5 @@
 {
-  "src/shared/graph/convenience.ts": "待迁：本波未处理（338 处）",
-  "src/shared/graph/registry.ts": "待迁：本波未处理（327 处）",
-  "src/workshop/portHelp.ts": "待迁：本波未处理（272 处）",
   "src/workshop/Workshop.tsx": "待迁：本波未处理（118 处）",
-  "src/shared/graph/nodeHelp.ts": "待迁：本波未处理（87 处）",
   "src/components/Play.tsx": "待迁：本波未处理（62 处）",
   "src/components/RoomSharing.tsx": "待迁：本波未处理（45 处）",
   "src/shared/graph/compiler.ts": "待迁：本波未处理（47 处）",
@@ -12,6 +8,7 @@
   "src/components/ContentDetails.tsx": "待迁：本波未处理（34 处）",
   "src/workshop/ImportPicker.tsx": "待迁：本波未处理（30 处）",
   "src/workshop/WorkshopFilters.tsx": "待迁：本波未处理（27 处）",
+  "src/shared/graph/registry.ts": "待迁：本波未处理（327 处）",
   "src/shared/sample.ts": "待迁：本波未处理（24 处）",
   "src/workshop/AiComposer.tsx": "待迁：本波未处理（23 处）",
   "src/components/GamePresentation.tsx": "待迁：本波未处理（22 处）",
@@ -23,6 +20,7 @@
   "src/client/useRoom.ts": "待迁：本波未处理（14 处）",
   "src/shared/effectInputs.ts": "待迁：本波未处理（14 处）",
   "src/components/Settings.tsx": "待迁：本波未处理（13 处）",
+  "src/workshop/portHelp.ts": "待迁：本波未处理（272 处）",
   "src/shared/graph/editing.ts": "待迁：本波未处理（11 处）",
   "src/workshop/NodeHelp.tsx": "待迁：本波未处理（11 处）",
   "server/ai.ts": "待迁：本波未处理（11 处）",
@@ -54,6 +52,7 @@
   "src/components/MatchLog.tsx": "待迁：本波未处理（1 处）",
   "src/engine/reserves.ts": "待迁：本波未处理（1 处）",
   "src/shared/effectValues.ts": "待迁：本波未处理（1 处）",
+  "src/shared/graph/convenience.ts": "待迁：本波未处理（338 处）",
   "src/workshop/copyWorks.ts": "待迁：本波未处理（1 处）",
   "src/workshop/NodeLibrary.tsx": "待迁：本波未处理（1 处）"
 }
