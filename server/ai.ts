@@ -1,4 +1,5 @@
 import { EffectLocationError } from '../src/shared/effectErrors';
+import { t } from '../src/shared/text';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import ELK from 'elkjs/lib/elk.bundled.js';
@@ -11,14 +12,14 @@ import { nodeDefinition } from '../src/shared/graph/registry';
 export class AiService {
   private jobs = new Map<string, { view: AiJob; abort: AbortController }>();
   constructor(private catalog: () => Definition[]) {}
-  get(id: string) { const job = this.jobs.get(id); if (!job) throw new Error('生成任务不存在或服务已重启'); return structuredClone(job.view); }
-  cancel(id: string) { const job = this.jobs.get(id); if (!job) throw new Error('生成任务不存在'); if (job.view.status === 'running') { job.view.status = 'cancelled'; job.abort.abort(); } return this.get(id); }
+  get(id: string) { const job = this.jobs.get(id); if (!job) throw new Error(t('ai.job_missing_or_restarted')); return structuredClone(job.view); }
+  cancel(id: string) { const job = this.jobs.get(id); if (!job) throw new Error(t('ai.job_missing')); if (job.view.status === 'running') { job.view.status = 'cancelled'; job.abort.abort(); } return this.get(id); }
   private prepare(value: unknown) {
     const request = aiRequestSchema.parse(value), definition = definitionSchema.parse(request.definition) as Definition;
-    if (JSON.stringify(request.messages).length > 1_500_000) throw new Error('会话过长，请新建会话');
+    if (JSON.stringify(request.messages).length > 1_500_000) throw new Error(t('ai.conversation_too_long'));
     const available = this.catalog().flatMap(d => [d, ...(d.kind === 'card' ? d.inlineReserves ?? [] : [])]);
     const required = new Set([...request.referenceIds,...effectReferenceIds(definition)]);
-    if (required.size > 128) throw new Error('引用作品数量超过 128');
+    if (required.size > 128) throw new Error(t('ai.references_over_limit'));
     const references = [...required].map(id => { const d = available.find(d => d.id === id); if (!d) throw new Error(`引用作品不存在：${id}`); return d; });
     const system = aiSystemPrompt(definition,references);
     return {request,definition,references,system};
@@ -68,7 +69,7 @@ ${conversation}
     });
   }
   private startJob(run: (job: { view:AiJob; abort:AbortController }) => Promise<void>) {
-    if ([...this.jobs.values()].filter(j => j.view.status === 'running').length >= 2) throw new Error('已有两个 AI 任务正在进行，请先完成或取消');
+    if ([...this.jobs.values()].filter(j => j.view.status === 'running').length >= 2) throw new Error(t('ai.too_many_jobs'));
     if (this.jobs.size >= 64) for (const [id,job] of this.jobs) { if (job.view.status !== 'running') { this.jobs.delete(id); break; } }
     const id = randomUUID(), job = { view:{ id,status:'running' } as AiJob, abort:new AbortController() }; this.jobs.set(id,job);
     void run(job).then(() => { if (job.view.status === 'running') job.view.status = 'done'; }).catch(error => { if (job.view.status === 'running') { job.view.status = 'error'; job.view.error = error instanceof Error ? error.message : '导入任务失败，请重新上传 AI 回复'; } });

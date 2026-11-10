@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { t } from '../shared/text';
 import { BUILD_ID, KICKED_MESSAGE, PROTOCOL_VERSION, ROOM_CLEARED_MESSAGE, RULE_VERSION, type ClientMessage, type Definition, type PlayerView, type RoomView, type ServerMessage } from '../shared/types';
 import { contentHash } from '../shared/content';
 import { toCatalog } from '../shared/sample';
@@ -8,7 +9,7 @@ export interface LocalConfig { hostKey: string; localPort: number; roomPort: num
 export const CREATE_AFTER_RELOAD = 'orange-custom:create-after-reload';
 export function socketAddress(input: string, guest = false) {
   const value = input.trim(); const url = new URL(/^\w+:\/\//.test(value) ? value : `ws://${value}`);
-  if (!['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol)) throw new Error('请输入有效的房主地址');
+  if (!['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol)) throw new Error(t('lobby.address_invalid'));
   url.protocol = ['https:', 'wss:'].includes(url.protocol) ? 'wss:' : 'ws:'; url.pathname = guest ? '/guest-room' : '/room'; url.search = ''; url.hash = ''; return url.toString();
 }
 export function useRoom(config: LocalConfig | undefined, notify: (message: string) => void, guest = false) {
@@ -25,7 +26,7 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
     return () => { desired.current = undefined; clearTimeout(reconnect.current); socket.current?.close(); };
   }, []);
   const connect = useCallback((address: string, name: string, after?: ClientMessage, localConfig = config, resumeToken?: string) => {
-    if (!guest && !localConfig) throw new Error('本机服务尚未准备完成');
+    if (!guest && !localConfig) throw new Error(t('lobby.service_not_ready'));
     const url = socketAddress(address, guest);
     const tokenKey = guest && after?.type === 'join' ? `forge-token:${url}:${after.roomId.trim().toUpperCase()}` : guest && after?.type === 'watch' ? `forge-watch:${url}:${after.roomId.trim().toUpperCase()}` : `forge-token:${url}`;
     const hosting = after?.type === 'create' || resumeToken !== undefined;
@@ -67,7 +68,7 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
           if (!guest && !goal.hosting) goal.after = undefined;
         }
         if (message.type === 'content') {
-          for (const entry of message.entries) { if (crypto.subtle && await contentHash(entry.definition) !== entry.hash) throw new Error('收到的内容校验失败'); cache.current.set(entry.hash, entry.definition); }
+          for (const entry of message.entries) { if (crypto.subtle && await contentHash(entry.definition) !== entry.hash) throw new Error(t('lobby.payload_invalid')); cache.current.set(entry.hash, entry.definition); }
           if (crypto.subtle) await writeCache(message.entries).catch(() => {});
         }
         if (message.type === 'room') {

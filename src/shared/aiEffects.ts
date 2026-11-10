@@ -1,4 +1,5 @@
 import { effectRoots, acceptsEffectHook } from './effectRoots';
+import { t } from './text';
 import { effectEventParameters } from './effectContext';
 import type { Hook } from './types';
 import { shareGraphLibrary } from './graph/library';
@@ -60,7 +61,7 @@ export function effectReferenceIds(definition: Definition): string[] {
 }
 export function referenceSummary(d: Definition) { return { id: d.id, kind: d.kind, name: d.name, description: d.description, ...(d.kind === 'card' ? { cardType: d.cardType, cost: d.cost, level: d.level, hyper: d.hyper, inlineReserves: d.inlineReserves?.map(r => ({ id: r.id, name: r.name, unit: r.unit, stacking: r.stacking })) } : d.kind === 'reserve' ? { unit: d.unit, stacking: d.stacking } : {}) }; }
 export function parseAiResponse(text: string) {
-  if (text.length > 2_000_000) throw new Error('模型响应超过大小限制');
+  if (text.length > 2_000_000) throw new Error(t('ai.response_too_large'));
   const trimmed = text.trim(), fenced = /^```(?:json)?\s*\n([\s\S]*?)\n```$/.exec(trimmed);
   return responseSchema.parse(JSON.parse(fenced ? fenced[1] : trimmed));
 }
@@ -68,8 +69,8 @@ export function decodeAiEffects(exchange: AiExchange, original: Definition, refe
   const parsed = exchangeSchema.parse(exchange), { ids } = encodeAiEffects(original), reverse = new Map([...ids].map(([a,b]) => [b,a]));
   const existing = new Map(documents(original).flatMap(d => migrateLegacyEffects(d).document.graphs.flatMap(g => g.nodes.map(n => [n.id,n] as const))));
   const contentIds = new Map<string,string>(), used = new Set<string>();
-  if (original.kind !== 'card' && parsed.reserves.length) throw new Error('只有卡片可以包含卡内储备');
-  for (const r of parsed.reserves) { if (used.has(r.id)) throw new Error('卡内储备标识重复'); used.add(r.id); contentIds.set(r.id, original.kind === 'card' && original.inlineReserves?.some(v => v.id === r.id) ? r.id : graphId('reserve')); }
+  if (original.kind !== 'card' && parsed.reserves.length) throw new Error(t('ai.reserve_needs_card'));
+  for (const r of parsed.reserves) { if (used.has(r.id)) throw new Error(t('ai.reserve_id_duplicated')); used.add(r.id); contentIds.set(r.id, original.kind === 'card' && original.inlineReserves?.some(v => v.id === r.id) ? r.id : graphId('reserve')); }
   const known = new Map<string,string>([...references, original].flatMap(d => [[d.id,d.kind] as const, ...(d.kind === 'card' && d.id !== original.id ? (d.inlineReserves ?? []).map(r => [r.id, 'reserve'] as const) : [])]));
   contentIds.forEach(id => known.set(id,'reserve'));
   const convert = (raw: z.infer<typeof documentSchema>, owner: Definition, shared?: EffectGraphDocument) => {
@@ -78,10 +79,10 @@ export function decodeAiEffects(exchange: AiExchange, original: Definition, refe
     if (shared) doc = shareGraphLibrary(doc,shared);
     for (const g of doc.graphs) for (const n of g.nodes) {
       const old = existing.get(n.id); n.position = old?.position ?? { x: 0, y: 0 };
-      if (n.type.startsWith('legacy:') && (!old || JSON.stringify({ type: old.type, config: old.config }) !== JSON.stringify({ type: n.type, config: n.config }))) throw new Error('不能新建或改写旧版兼容节点，请使用类型化节点');
-      if (n.type === 'lookup' && ['cardDefinition','character','map','reserveDefinition'].includes(String(n.config.object))) { if (g.edges.some(e => e.target === n.id && e.targetPort === 'id') || typeof n.values.id !== 'string' || !known.has(n.values.id)) throw new Error('按 ID 查找定义必须使用已选作品的固定 ID'); }
+      if (n.type.startsWith('legacy:') && (!old || JSON.stringify({ type: old.type, config: old.config }) !== JSON.stringify({ type: n.type, config: n.config }))) throw new Error(t('ai.legacy_node_forbidden'));
+      if (n.type === 'lookup' && ['cardDefinition','character','map','reserveDefinition'].includes(String(n.config.object))) { if (g.edges.some(e => e.target === n.id && e.targetPort === 'id') || typeof n.values.id !== 'string' || !known.has(n.values.id)) throw new Error(t('ai.lookup_needs_chosen_id')); }
     }
-    const walk = (v: unknown) => { if (!v || typeof v !== 'object') return; const o = v as Record<string,unknown>; const check = (id: unknown, kind: string) => { if (typeof id !== 'string' || known.get(id) !== kind) throw new Error(`引用未获允许或类型不符：${String(id)}`); }; if (o.$ref) { const kind = ({ cardDefinition:'card', character:'character', map:'map', reserveDefinition:'reserve' } as Record<string,string>)[String(o.$ref)]; if (kind) check(o.id,kind); else throw new Error('不能写入固定运行时实例，请通过上下文或查询取得对象'); } if (o.reserveId) check(o.reserveId,'reserve'); if (o.cardId) check(o.cardId,'card'); Object.values(o).forEach(walk); };
+    const walk = (v: unknown) => { if (!v || typeof v !== 'object') return; const o = v as Record<string,unknown>; const check = (id: unknown, kind: string) => { if (typeof id !== 'string' || known.get(id) !== kind) throw new Error(`引用未获允许或类型不符：${String(id)}`); }; if (o.$ref) { const kind = ({ cardDefinition:'card', character:'character', map:'map', reserveDefinition:'reserve' } as Record<string,string>)[String(o.$ref)]; if (kind) check(o.id,kind); else throw new Error(t('ai.runtime_instance_not_literal')); } if (o.reserveId) check(o.reserveId,'reserve'); if (o.cardId) check(o.cardId,'card'); Object.values(o).forEach(walk); };
     walk(doc); const compiled = requireCompiledGraph(doc, owner);
     return { ...owner, effectGraph: doc, scripts: compiled.scripts, passiveEffect: compiled.passiveEffect, passive: undefined, passiveTarget: undefined, workspace: undefined } as Definition;
   };

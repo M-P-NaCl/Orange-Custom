@@ -1,4 +1,5 @@
 import { assignable, requiredType, createGraph, createNode, graphId, type EffectGraphDocument, type EffectGraph, type GraphNode } from './types';
+import { tx } from '../text';
 import { t } from '../text';
 import { outputType } from './compiler';
 import { nodeDefinition, propertyInputType, propertyPorts } from './registry';
@@ -15,7 +16,7 @@ export function connectGraphPorts(document: EffectGraphDocument, graph: EffectGr
   if (target.type === 'properties' && !['object', 'record'].includes(requiredType(type).kind)) throw new Error(t('engine.edit_needs_object'));
   const legacyEdge = source.type.startsWith('legacy:') || target.type.startsWith('legacy:');
   const finiteAdapter = kind === 'data' && !legacyEdge && to.type.kind === 'finite' && requiredType(type).kind === 'number';
-  if (kind === 'data' && !legacyEdge && !assignable(type, to.type) && !finiteAdapter) throw new Error('端口类型不兼容');
+  if (kind === 'data' && !legacyEdge && !assignable(type, to.type) && !finiteAdapter) throw new Error(tx('engine.edit_port_type_mismatch'));
   graph.edges = graph.edges.filter(e => e.id !== replacedEdgeId && (kind === 'data' ? e.target !== targetId || e.targetPort !== targetPort : e.source !== sourceId || e.sourcePort !== sourcePort));
   const inserted: string[] = [];
   let previous = sourceId, previousPort = sourcePort;
@@ -92,10 +93,10 @@ export function importGraphTemplate(document: EffectGraphDocument, template: Eff
     const existing = document.graphs.find(g => g.kind === graph.kind && (g.kind === 'event' ? g.hook === graph.hook : g.kind === 'passive'));
     if (!existing) { document.graphs.push(graph); continue; }
     const entry = graph.nodes.find(n => n.type === 'entry'), targetEntry = existing.nodes.find(n => n.type === 'entry');
-    if (!entry || !targetEntry) throw new Error('模板缺少入口');
+    if (!entry || !targetEntry) throw new Error(tx('engine.edit_template_no_entry'));
     let tail = targetEntry.id; const visited = new Set<string>();
     while (true) {
-      if (visited.has(tail)) throw new Error('当前图有循环连接，不能插入模板'); visited.add(tail);
+      if (visited.has(tail)) throw new Error(tx('engine.edit_template_needs_acyclic')); visited.add(tail);
       const edge = existing.edges.find(e => e.kind === 'exec' && e.source === tail && e.sourcePort === 'next'); if (!edge) break; tail = edge.target;
     }
     existing.nodes.push(...graph.nodes.filter(n => n.id !== entry.id));
@@ -105,12 +106,12 @@ export function importGraphTemplate(document: EffectGraphDocument, template: Eff
 }
 
 export function extractSubgraph(document: EffectGraphDocument, graph: EffectGraph, selected: Set<string>, name: string): string {
-  if (graph.nodes.some(n => selected.has(n.id) && ['entry', 'return'].includes(n.type))) throw new Error('不能提取入口或返回节点');
+  if (graph.nodes.some(n => selected.has(n.id) && ['entry', 'return'].includes(n.type))) throw new Error(tx('engine.edit_extract_excludes_entry'));
   const incoming = graph.edges.filter(e => !selected.has(e.source) && selected.has(e.target));
   const outgoing = graph.edges.filter(e => selected.has(e.source) && !selected.has(e.target));
   const execIn = incoming.filter(e => e.kind === 'exec'), execOut = outgoing.filter(e => e.kind === 'exec');
   const hasExecution = execIn.length || execOut.length || graph.edges.some(e => e.kind === 'exec' && selected.has(e.source));
-  if (hasExecution && (execIn.length !== 1 || execOut.length > 1)) throw new Error('提取执行子图需要一个执行入口和最多一个完成出口');
+  if (hasExecution && (execIn.length !== 1 || execOut.length > 1)) throw new Error(tx('engine.edit_extract_needs_exec_pair'));
   const fn = createGraph(hasExecution ? 'procedure' : 'function', name), entry = fn.nodes[0], end = createNode('return', { x: 900, y: 120 });
   const call = createNode('call', graph.nodes.find(n => selected.has(n.id))?.position); call.config.graphId = fn.id;
   fn.nodes.push(...graph.nodes.filter(n => selected.has(n.id)), end);

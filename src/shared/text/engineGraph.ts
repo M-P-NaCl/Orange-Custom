@@ -49,4 +49,9 @@ export const engineGraphTexts = {
   'engine.compile_edge_endpoint_missing': '连线端点不存在',
   'engine.compile_port_fanout_limit': '端口连接数量超过限制',
   'engine.compile_port_missing': '连接使用了不存在的端口',
+  'engine.edit_port_type_mismatch': '端口类型不兼容',
+  'engine.edit_template_no_entry': '模板缺少入口',
+  'engine.edit_template_needs_acyclic': '当前图有循环连接，不能插入模板',
+  'engine.edit_extract_excludes_entry': '不能提取入口或返回节点',
+  'engine.edit_extract_needs_exec_pair': '提取执行子图需要一个执行入口和最多一个完成出口',
 } as const;
