@@ -7,6 +7,7 @@ import { commonTexts } from './common';
 import { effectTexts } from './effect';
 import { engineTexts } from './engine';
 import { engineGeneratedTexts } from './engineGenerated';
+import { engineGraphTexts } from './engineGraph';
 import { graphTexts } from './graph';
 import { graphNodeTexts } from './graphNode';
 import { lobbyTexts } from './lobby';
@@ -14,7 +15,7 @@ import { roomTexts } from './room';
 import { serverTexts } from './server';
 import { validateTexts } from './validate';
 
-const domains = [commonTexts, effectTexts, engineTexts, engineGeneratedTexts, graphTexts, graphNodeTexts, lobbyTexts, roomTexts, serverTexts, validateTexts];
+const domains = [commonTexts, effectTexts, engineTexts, engineGeneratedTexts, engineGraphTexts, graphTexts, graphNodeTexts, lobbyTexts, roomTexts, serverTexts, validateTexts];
 
 function merge(): Record<string, string> {
   const out: Record<string, string> = {};

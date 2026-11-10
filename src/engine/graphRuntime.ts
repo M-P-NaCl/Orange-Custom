@@ -1,4 +1,5 @@
 import { runConvenience, type ConvenienceHost } from './graphConvenience';
+import { t } from '../shared/text';
 import type { Definition, EffectContext, Expr, GameState, Statement, Value } from '../shared/types';
 import type { EffectGraph, EffectGraphDocument, GraphNode, ObjectKind } from '../shared/graph/types';
 import { isReference } from '../shared/graph/types';
@@ -18,8 +19,8 @@ export interface GraphHost {
   operation(op: string, inputs: Record<string, Value>, config: Record<string, unknown>, vars: Record<string, Value>, id: string): Value;
 }
 const literal = (value: Value): Expr => ({ op: 'literal', value });
-const number = (value: Value) => { if (isInfinite(value)) return asNumber(value); if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('需要数值'); return value; };
-const list = (value: Value) => { if (!Array.isArray(value) || value.length > 256) throw new Error('需要最多 256 项的列表'); return value; };
+const number = (value: Value) => { if (isInfinite(value)) return asNumber(value); if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(t('engine.graph_value_not_number')); return value; };
+const list = (value: Value) => { if (!Array.isArray(value) || value.length > 256) throw new Error(t('engine.graph_list_too_long')); return value; };
 const equal = (a: Value, b: Value) => JSON.stringify(a) === JSON.stringify(b);
 function temporary(value: Value): boolean {
   if (Array.isArray(value)) return value.some(temporary);
@@ -30,14 +31,14 @@ function temporary(value: Value): boolean {
 export function executeGraph(document: EffectGraphDocument, graphId: string, host: GraphHost, sharedLegacyVars: Record<string, Value> = {}) {
   const locateCard = (state: GameState, id: string) => host.findCard?.(state, id) ?? findCard(state, id);
   function call(id: string, parameters: Record<string, Value>, path: string[], legacyVars: Record<string, Value>): Record<string, Value> {
-    if (path.length > 32 || path.includes(id)) throw new Error('子图递归或调用深度超过限制');
-    const graph = document.graphs.find(g => g.id === id); if (!graph) throw new Error('子图不存在');
+    if (path.length > 32 || path.includes(id)) throw new Error(t('engine.graph_recursion_limit'));
+    const graph = document.graphs.find(g => g.id === id); if (!graph) throw new Error(t('engine.graph_subgraph_missing'));
     const currentGraph = graph;
     for (const port of graph.inputs) if (!Object.hasOwn(parameters, port.id) || !validValue(parameters[port.id], port.type, document)) throw new Error(`子图输入类型错误：${port.label}`);
     const callPath = [...path, id], nodes = new Map(graph.nodes.map(n => [n.id, n]));
     const locals: Record<string, Value> = Object.create(null), produced = new Map<string, Record<string, Value>>();
     for (const variable of document.variables.filter(v => v.scope === 'local')) locals[variable.id] = structuredClone(variable.default);
-    const entry = graph.nodes.find(n => n.type === 'entry'); if (!entry) throw new Error('图没有入口');
+    const entry = graph.nodes.find(n => n.type === 'entry'); if (!entry) throw new Error(t('engine.graph_entry_missing'));
     const entryValues = { ...parameters };
     if (graph.kind === 'event' || graph.kind === 'passive') {
       entryValues.self = lookupObject(host.state, 'unit', host.context.self, host.context); entryValues.game = ref('game', host.state.id);
@@ -58,21 +59,21 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
       host.tick(node, currentGraph, variables, { graphId: id, nodeId: node.id, callPath, inputs, outputs });
     };
     function memory(variableId: string, write = false) {
-      const variable = document.variables.find(v => v.id === variableId); if (!variable) throw new Error('变量不存在');
+      const variable = document.variables.find(v => v.id === variableId); if (!variable) throw new Error(t('engine.graph_variable_missing'));
       if (variable.scope === 'local') return { store: locals, variable };
       // FB-020：scope 'card' 的变量读写卡片实例随行的记录。
       if (variable.scope === 'card') {
-        if (!host.context.cardInstanceId) throw new Error('卡片记录变量只能用于卡片实例');
+        if (!host.context.cardInstanceId) throw new Error(t('engine.graph_card_variable_needs_instance'));
         const found = locateCard(host.state, host.context.cardInstanceId);
-        if (!found) throw new Error('卡片实例已失效');
+        if (!found) throw new Error(t('engine.graph_card_instance_gone'));
         return { store: found.card.memory ??= Object.create(null), variable };
       }
       if (host.context.reserveInstanceId) {
         const reserve = host.state.reserves?.find(r => r.id === host.context.reserveInstanceId);
-        if (!reserve) throw new Error('当前储备实例已失效');
+        if (!reserve) throw new Error(t('engine.graph_reserve_instance_gone'));
         return { store: reserve.memory ?? (write ? reserve.memory = Object.create(null) : Object.create(null)), variable };
       }
-      if (variable.scope === 'reserve') throw new Error('没有当前储备实例');
+      if (variable.scope === 'reserve') throw new Error(t('engine.graph_no_current_reserve'));
       const key = `${host.definition.id}:${host.context.self}`;
       return { store: host.state.memory[key] ?? (write ? host.state.memory[key] = Object.create(null) : Object.create(null)), variable };
     }
@@ -83,9 +84,9 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
         random: (min, max) => number(host.evaluate({ op: 'random', min: literal(min), max: literal(max) }, legacyVars)),
         roll: target => host.evaluate({ op: 'rollDie', target: literal(isReference(target) ? target.id : target) }, legacyVars),
         choose: (options, label) => { const temp: Record<string, Value> = {}; host.execute({ op: 'choose', name: '__answer', label, options: literal(options), id: node.id }, temp); return temp.__answer; },
-        predicate: (id, value) => { const fn = document.graphs.find(g => g.id === id); if (!fn) throw new Error('子图不存在'); return call(id, { [fn.inputs[0].id]: value }, callPath, Object.create(null))[fn.outputs[0].id]; },
+        predicate: (id, value) => { const fn = document.graphs.find(g => g.id === id); if (!fn) throw new Error(t('engine.graph_subgraph_missing')); return call(id, { [fn.inputs[0].id]: value }, callPath, Object.create(null))[fn.outputs[0].id]; },
         readVariable: id => { const { store, variable } = memory(id); return structuredClone(Object.hasOwn(store, id) ? store[id] : variable.default); },
-        writeVariable: (id, value) => { const { store, variable } = memory(id, true); if ((host.passive || currentGraph.kind === 'function') && variable.scope !== 'local') throw new Error('只读图不能写入存储'); if (variable.scope === 'card' && !Object.hasOwn(store, id) && Object.keys(store).length >= 64) throw new Error('卡片记录超过 64 项'); if (!validValue(value, variable.type, document)) throw new Error('变量值类型不匹配'); store[id] = structuredClone(value); },
+        writeVariable: (id, value) => { const { store, variable } = memory(id, true); if ((host.passive || currentGraph.kind === 'function') && variable.scope !== 'local') throw new Error(t('engine.graph_readonly_write_denied')); if (variable.scope === 'card' && !Object.hasOwn(store, id) && Object.keys(store).length >= 64) throw new Error(t('engine.graph_card_memory_too_many')); if (!validValue(value, variable.type, document)) throw new Error('变量值类型不匹配'); store[id] = structuredClone(value); },
       };
       return runConvenience({ ...node, config: { ...spec.config, ...node.config } }, values, adapter);
     }
@@ -111,23 +112,23 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
       return result as unknown as Expr;
     }
     function data(nodeId: string, portId: string, cache: Map<string, Record<string, Value>>): Value {
-      const node = nodes.get(nodeId); if (!node) throw new Error('数据节点不存在');
+      const node = nodes.get(nodeId); if (!node) throw new Error(t('engine.graph_data_node_missing'));
       const ready = produced.get(nodeId);
-      if (ready) { if (!Object.hasOwn(ready, portId)) throw new Error('子图没有返回此输出'); return ready[portId]; }
+      if (ready) { if (!Object.hasOwn(ready, portId)) throw new Error(t('engine.graph_subgraph_output_missing')); return ready[portId]; }
       if (node.type === 'properties') {
         const values = cache.get(nodeId) ?? {};
         if (Object.hasOwn(values, portId)) return values[portId];
         tick(node);
-        if (!nodeDefinition(node, currentGraph, document).outputs.some(p => p.id === portId)) throw new Error('此类型没有该属性');
+        if (!nodeDefinition(node, currentGraph, document).outputs.some(p => p.id === portId)) throw new Error(t('engine.graph_object_property_missing'));
         const object = input(node, 'object', cache);
-        if (object === null) throw new Error('必填输入为空：类型实例');
+        if (object === null) throw new Error(t('engine.graph_required_input_empty'));
         const value = object && typeof object === 'object' && '$record' in object ? structuredClone(object.fields[portId]) : objectProperty(host.state, object, portId, host.context, host.passive);
         values[portId] = value; cache.set(nodeId, values); tick(node, { object }, { [portId]: value }); return value;
       }
       if (cache.has(nodeId)) return cache.get(nodeId)![portId];
       if (node.type.startsWith('legacy:')) return host.evaluate(legacyExpr(node, cache), legacyVars);
       const spec = nodeDefinition(node, currentGraph, document);
-      if (spec.mode !== 'pure') throw new Error('执行节点的结果尚未产生');
+      if (spec.mode !== 'pure') throw new Error(t('engine.graph_exec_result_pending'));
       tick(node);
       const inputs = Object.fromEntries(spec.inputs.map(p => [p.id, input(node, p.id, cache)]));
       for (const port of spec.inputs) if (!validValue(inputs[port.id], port.type, document)) throw new Error(`输入类型错误：${port.label}`);
@@ -142,7 +143,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
         case 'lookup': value = lookupObject(host.state, node.config.object as ObjectKind, String(inputs.id), host.context); break;
         case 'cast': value = isReference(inputs.object) ? lookupObject(host.state, node.config.object as ObjectKind, inputs.object.id, host.context) : null; break;
         case 'exists': value = inputs.value !== null && (!isReference(inputs.value) || !!lookupObject(host.state, inputs.value.$ref, inputs.value.id, host.context)); break;
-        case 'unwrap': if (inputs.value === null) { tick(node, inputs); throw new Error('可选值为空：取出可选值失败，可使用缺省值或存在判断处理'); } value = inputs.value; break;
+        case 'unwrap': if (inputs.value === null) { tick(node, inputs); throw new Error(t('engine.graph_optional_value_empty')); } value = inputs.value; break;
         case 'coalesce': value = inputs.value ?? inputs.fallback; break;
         case 'reroute': value = inputs.value; break;
         case 'not': value = !inputs.value; break;
@@ -158,7 +159,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
         case 'variable': { const { store, variable } = memory(String(node.config.variableId)); value = structuredClone(Object.hasOwn(store, variable.id) ? store[variable.id] : variable.default); break; }
         case 'record': value = { $record: String(node.config.recordId), fields: structuredClone(inputs) }; break;
         case 'field': case 'updateField': {
-          const record = inputs.record; if (!record || typeof record !== 'object' || !('$record' in record)) throw new Error('需要结构值');
+          const record = inputs.record; if (!record || typeof record !== 'object' || !('$record' in record)) throw new Error(t('engine.graph_value_not_record'));
           value = node.type === 'field' ? record.fields[String(node.config.field)] : { $record: record.$record, fields: { ...structuredClone(record.fields), [String(node.config.field)]: structuredClone(inputs.value) } }; break;
         }
         case 'list': value = Object.values(inputs); break;
@@ -166,7 +167,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
           const items = list(inputs.list), op = String(node.config.operation), fn = document.graphs.find(g => g.id === node.config.functionId);
           const evaluateItem = (item: Value) => {
             tick(node);
-            if (!fn || fn.inputs.length !== 1 || fn.outputs.length !== 1) throw new Error('列表查询子图签名无效');
+            if (!fn || fn.inputs.length !== 1 || fn.outputs.length !== 1) throw new Error(t('engine.graph_list_query_signature_invalid'));
             return call(fn.id, { [fn.inputs[0].id]: item }, callPath, Object.create(null))[fn.outputs[0].id];
           };
           if (op === 'length') value = items.length;
@@ -179,7 +180,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
           else if (op === 'count') value = items.filter(item => !!evaluateItem(item)).length;
           else if (op === 'sum') value = storeNumber(items.reduce<number>((sum, item) => sum + number(evaluateItem(item)), 0));
           else if (op === 'sort') value = items.map((item, index) => ({ item, index, key: evaluateItem(item) })).sort((a, b) => { tick(node); return (typeof a.key === 'string' && typeof b.key === 'string' ? a.key < b.key ? -1 : a.key > b.key ? 1 : 0 : number(a.key) - number(b.key)) || a.index - b.index; }).map(v => v.item);
-          else throw new Error('未知列表操作');
+          else throw new Error(t('engine.graph_list_operation_unknown'));
           break;
         }
         case 'call': outputs = call(String(node.config.graphId), inputs, callPath, Object.create(null)); break;
@@ -188,10 +189,10 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
       outputs ??= { value }; cache.set(nodeId, outputs); tick(node, inputs, outputs); return outputs[portId];
     }
     function chain(start: string | undefined, depth = 0): Record<string, Value> | undefined {
-      if (depth > 32) throw new Error('流程嵌套超过 32 层');
+      if (depth > 32) throw new Error(t('engine.graph_flow_too_deep'));
       let cursor = start;
       while (cursor) {
-        const node = nodes.get(cursor); if (!node) throw new Error('执行节点不存在');
+        const node = nodes.get(cursor); if (!node) throw new Error(t('engine.graph_exec_node_missing'));
         const cache = new Map<string, Record<string, Value>>(); tick(node);
         if (node.type.startsWith('legacy:')) {
           const op = node.type.slice(7), expr = legacyExpr(node, cache) as unknown as Statement;
@@ -207,7 +208,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
         }
         if (node.type === 'entry') { cursor = next(node); continue; }
         const spec = nodeDefinition(node, currentGraph, document);
-        if ((host.passive || graph!.kind === 'function') && !spec.passive) throw new Error('只读图不能改变状态');
+        if ((host.passive || graph!.kind === 'function') && !spec.passive) throw new Error(t('engine.graph_readonly_mutation_denied'));
         // Loop predicates must be reevaluated after every iteration.
         const inputs = () => Object.fromEntries(spec.inputs.filter(p => p.type.kind !== 'exec').map(p => [p.id, input(node, p.id, new Map())]));
         if (node.type === 'if') { const result = chain(next(node, inputs().condition ? 'then' : 'else'), depth + 1); if (result) return result; }
@@ -227,8 +228,8 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
           else if (node.type === 'capture') outputs = { value: structuredClone(values.value) };
           else if (node.type === 'setVariable') {
             const { store, variable } = memory(String(node.config.variableId), true);
-            if (!validValue(values.value, variable.type, document)) throw new Error('变量值类型不匹配');
-            if (variable.scope !== 'local' && temporary(values.value)) throw new Error('事件和战斗上下文不能持久保存');
+            if (!validValue(values.value, variable.type, document)) throw new Error(t('engine.graph_variable_type_mismatch'));
+            if (variable.scope !== 'local' && temporary(values.value)) throw new Error(t('engine.graph_context_not_persistable'));
             store[variable.id] = structuredClone(values.value);
           } else if (node.type === 'call') outputs = call(String(node.config.graphId), values, callPath, Object.create(null));
           else if (node.type === 'random' || node.type === 'rollDie') {
@@ -238,7 +239,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
             const temp = Object.create(null) as Record<string, Value>;
             host.execute({ op: 'choose', name: '__answer', label: String(node.config.label ?? '请选择'), options: literal(values.options), id: node.id }, temp); outputs = { value: temp.__answer };
           } else if (node.type.startsWith('action:')) outputs = { value: host.operation(node.type.slice(7), values, node.config, legacyVars, node.id) };
-          else throw new Error('数据节点不能接入执行线');
+          else throw new Error(t('engine.graph_data_node_on_exec_wire'));
           produced.set(node.id, outputs); tick(node, values, outputs);
         }
         cursor = next(node);

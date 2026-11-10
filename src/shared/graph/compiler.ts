@@ -1,4 +1,5 @@
 import { kitBranches, predicateKits } from './convenience';
+import { tx } from '../text';
 import { z } from 'zod';
 import type { Definition, PassiveStat, Value } from '../types';
 import { acceptsEffectHook, effectRoots, passiveStats, validateEffectProgram, isRecordOnlyCard } from '../effectRoots';
@@ -37,15 +38,15 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
   for (const variable of document.variables) {
     unique(variable.id);
     if (variable.scope !== 'local' && transient(variable.type, document)) issue(`变量「${variable.name}」不能持久保存事件或战斗上下文`);
-    if (variable.scope === 'reserve' && definition.kind !== 'reserve') issue('储备实例变量只能在储备效果中使用');
+    if (variable.scope === 'reserve' && definition.kind !== 'reserve') issue(tx('engine.compile_reserve_variable_scope'));
     // FB-020：卡片记录变量只在卡片作品里有效。
-    if (variable.scope === 'card' && definition.kind !== 'card') issue('卡片记录变量只能在卡片效果中使用');
+    if (variable.scope === 'card' && definition.kind !== 'card') issue(tx('engine.compile_card_variable_scope'));
     if (!validValue(variable.default, variable.type, document)) issue(`变量「${variable.name}」的默认值类型错误`);
   }
-  for (const record of document.records) { unique(record.id); const seen = new Set<string>(); for (const field of record.fields) { if (seen.has(field.id)) issue('结构字段 ID 重复'); seen.add(field.id); if (!validValue(field.default, field.type, document)) issue(`结构「${record.name}」字段默认值类型错误`); } }
+  for (const record of document.records) { unique(record.id); const seen = new Set<string>(); for (const field of record.fields) { if (seen.has(field.id)) issue(tx('engine.compile_record_field_duplicated')); seen.add(field.id); if (!validValue(field.default, field.type, document)) issue(`结构「${record.name}」字段默认值类型错误`); } }
   const checkedRecords = new Set<string>();
   function recordCycle(id: string, stack: string[]): void {
-    if (stack.includes(id)) { issue('自定义结构不能递归'); return; }
+    if (stack.includes(id)) { issue(tx('engine.compile_record_recursive')); return; }
     if (checkedRecords.has(id)) return;
     const record = document.records.find(r => r.id === id);
     if (!record) { issue(`结构不存在：${id}`); return; }
