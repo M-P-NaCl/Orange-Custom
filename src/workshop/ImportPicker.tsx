@@ -90,7 +90,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
 
   return <div className="import-lock-scrim"><div className="import-lock-panel import-pick-panel" role="dialog" aria-modal="true" aria-label={title}>
     <div className="section-heading"><h2>{title}</h2><button className="icon-button" onClick={close} aria-label={closeLabel}><X size={16} /></button></div>
-    <p>{intro ?? `${candidates.length} 项作品来自 ${packs.length} 个内容包${packs.length === 1 ? `（${packs[0]}）` : `（${packs.slice(0, 4).join('、')}${packs.length > 4 ? '…' : ''}）`}。勾上你要的那几项再点「导入所选」；被引用而本机还没有的作品会跟着一起导入，否则会因为引用缺失整个包都进不来。`}</p>
+    <p>{intro ?? t('workshopx.9313', { p0: candidates.length, p1: packs.length, p2: packs.length === 1 ? t('workshopx.9314', { p0: packs[0] }) : packs.length > 4 ? t('workshopx.9315', { p0: packs.slice(0, 4).join('、') }) : t('workshopx.9314', { p0: packs.slice(0, 4).join('、') }) })}</p>
     <div className="import-pick-toolbar">
       <label className="search-box"><Search size={16} /><input placeholder={t('workshop.s157')} aria-label={t('workshop.s158')} value={query} onChange={event => setQuery(event.target.value)} /></label>
       <div className="tabs import-pick-tabs">{(['all', 'card', 'character', 'map', 'reserve'] as const).map(key => <button type="button" key={key} className={kind === key ? 'active' : ''} onClick={() => setKind(key)}>{key === 'all' ? t('workshop.value_4.4') : CONTENT_KIND_LABELS[key]}<span>{candidates.filter(item => key === 'all' || item.definition.kind === key).length}</span></button>)}</div>

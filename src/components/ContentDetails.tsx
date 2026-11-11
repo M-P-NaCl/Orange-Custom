@@ -17,7 +17,7 @@ export function inspectDefinition(definition: Definition): Inspection {
   if (definition.kind === 'card') facts = t('roomx.5274', { p0: cardTypeLabel(definition), p1: definition.level, p2: definition.cost, p3: definition.maxCopies });
   if (definition.kind === 'reserve') facts = t('roomx.5284', { p0: definition.stacking === 'cross' ? t('roomx.5282') : t('roomx.5283'), p1: DURATION_LABELS[definition.unit] });
   const passive = Object.entries(definition.passive ?? {}).filter(([, value]) => value !== 0);
-  if (passive.length) facts = [facts, `${definition.kind === 'reserve' ? t('room.ui.detail_layered') : '常驻'} · 对象 ${passiveTargetLabel(definition.passiveTarget)} · ${passive.map(([key, value]) => `${STAT_LABELS[key]} ${value >= 0 ? '+' : ''}${value}`).join(' · ')}`].filter(Boolean).join(' · ');
+  if (passive.length) facts = [facts, t('roomx.5288', { p0: definition.kind === 'reserve' ? t('room.ui.detail_layered') : t('roomx.5289'), p1: passiveTargetLabel(definition.passiveTarget), p2: passive.map(([key, value]) => `${STAT_LABELS[key]} ${value >= 0 ? '+' : ''}${value}`).join(' · ') })].filter(Boolean).join(' · ');
   return { title: definition.name, description: definition.description, facts, scripts: definition.scripts, cardType: definition.kind === 'card' ? definition.cardType : undefined, character: definition.kind === 'character' ? definition : undefined, definition };
 }
 

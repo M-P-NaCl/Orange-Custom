@@ -310,6 +310,15 @@ export const workshopTexts = {
   'workshopx.9308': '上限',
   'workshopx.9309': '区间 {p0} {p1}',
   'workshopm.9310': '导出所选',
+  'workshopx.9311': '已导出所选 {p0} 项作品{p1}，可在任意端用「导入内容包」读取',
+  'workshopx.9312': '（跳过 {p0} 项只读作品）',
+  'workshopx.9313': '{p0} 项作品来自 {p1} 个内容包{p2}。勾上你要的那几项再点「导入所选」；被引用而本机还没有的作品会跟着一起导入，否则会因为引用缺失整个包都进不来。',
+  'workshopx.9314': '（{p0}）',
+  'workshopx.9315': '（{p0}…）',
+  'workshopx.9316': '作品定义',
+  'workshopx.9317': '实例',
+  'workshopx.9318': '空值',
+  'workshopx.9319': '{p0}。',
 } as const;
 
 

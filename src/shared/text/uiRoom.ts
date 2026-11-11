@@ -335,6 +335,13 @@ export const uiRoomTexts = {
   'room.ui.bodytail.5': '{p0} 点',
   'room.ui.bodytail.6': '{p0} 位 CPU 将加入',
   'room.ui.bodytail.7': '{p0} 位观众',
+  'roomx.5288': '{p0} · 对象 {p1} · {p2}',
+  'roomx.5289': '常驻',
+  'roomx.5290': '倒地 · 恢复目标 {p0}',
+  'roomx.5291': '已获得',
+  'roomx.5292': '已获得 {p0} 层',
+  'roomx.5293': '被消耗',
+  'roomx.5294': '被消耗 {p0} {p1}',
 } as const;
 
 

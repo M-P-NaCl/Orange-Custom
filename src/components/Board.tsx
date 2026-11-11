@@ -123,7 +123,7 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
         inspect.onPointerDown?.(event);
         if (onMove && event.button === 0) { event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); setDrag(p.id); onSelect?.(p.id); }
       }}>
-        <title>{p.id} · {PANEL_LABELS[panel]}{home ? t('roomx.5262', { p0: home.name }) : ''}{highlight ? ` · ${choiceTag ?? '可选择'}` : ''}</title>
+        <title>{p.id} · {PANEL_LABELS[panel]}{home ? t('roomx.5262', { p0: home.name }) : ''}{highlight ? ` · ${choiceTag ?? t('room.ui.s218')}` : ''}</title>
         {/* FB-031：分叉口 / 虫洞的候选格——透明大命中区（格子本体只有 34×34，手机上很难点准）、
             呼吸描边与角标写明这里能点，配合下面的路线箭头让人一眼看出「点这块就是往这边走」。 */}
         {highlight && <circle className="board-choice-hit" r="27" fill="transparent" />}

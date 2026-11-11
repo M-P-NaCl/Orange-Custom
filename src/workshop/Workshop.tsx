@@ -479,7 +479,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
         // FB-040：只读作品不能被单独导出，先排除掉再打包。
         const { kept, skipped } = withoutReadOnly(selectedWorks);
         if (!kept.length) { notify(skipped ? t('workshopx.9256', { p0: skipped }) : t('workshop.s154')); return; }
-        offerExport({ format: 'orange-forge', version: CONTENT_VERSION, name: t('workshopx.9257', { p0: kept.length }), definitions: kept }, t('workshopx.9258', { p0: kept.length }), skipped, `已导出所选 ${kept.length} 项作品${skipped ? `（跳过 ${skipped} 项只读作品）` : ''}，可在任意端用「导入内容包」读取`);
+        offerExport({ format: 'orange-forge', version: CONTENT_VERSION, name: t('workshopx.9257', { p0: kept.length }), definitions: kept }, t('workshopx.9258', { p0: kept.length }), skipped, t('workshopx.9311', { p0: kept.length, p1: skipped ? t('workshopx.9312', { p0: skipped }) : '' }));
       }}><Download size={16} />导出所选</button>
       <button className="button secondary" disabled={managingBusy || !selectedWorks.length} onClick={() => void manageWorks('copy')}><Copy size={16} />复制所选</button>
       <button className="button secondary danger" disabled={managingBusy || !selectedWorks.length} onClick={() => void manageWorks('delete')}><Trash2 size={16} />删除所选</button>

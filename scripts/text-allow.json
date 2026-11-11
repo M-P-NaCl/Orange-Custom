@@ -1,13 +1,5 @@
 {
   "src/shared/sample.ts": "作者内容：内置作品的名字、说明、图名与标签（不是写在逻辑里的文案），按 FB-046 口径不词条化",
   "src/shared/aiEffects.ts": "真人定过口径（2026-11-11）：这份喂给模型的长提示词与目录数据不词条化（现在的模型能直接应付原文），保持原文字面量",
-  "src/components/GamePresentation.tsx": "待迁：本波未处理（22 处）",
-  "src/components/Play.tsx": "待迁：本波未处理（62 处）",
-  "src/shared/graph/registry.ts": "待迁：本波未处理（327 处）",
-  "src/workshop/ImportPicker.tsx": "待迁：本波未处理（30 处）",
-  "src/workshop/Workshop.tsx": "待迁：本波未处理（118 处）",
-  "src/components/Board.tsx": "待迁：本波未处理（8 处）",
-  "src/components/ContentDetails.tsx": "待迁：本波未处理（34 处）",
-  "src/workshop/portHelp.ts": "待迁：本波未处理（272 处）",
-  "server/ai.ts": "待迁：本波未处理（11 处）"
+  "server/ai.ts": "真人定过口径（2026-11-11）：喂给模型的提示词不词条化（现在的模型能直接应付原文）。这份文档整体是一个多行模板串，行级扫描只看到其中一行（对话标签「用户需求 / AI 之前的回复」），同一段里还有几十行没被计数口径覆盖的中文正文，搬掉这一行只会让同一份提示词分成两处来源"
 }

@@ -208,7 +208,10 @@ export function portHelp(type: string, direction: Direction, port: GraphPort, co
       if (graph.kind === 'event' && graph.hook) {
         if (id === 'event') return t('port.port_help_.9');
         const eventNote = effectEventParameters(graph.hook).find(([key]) => key === id)?.[1];
-        if (eventNote) return `${eventNote.replace(/作品 ID/g, '作品定义').replace(/实例 ID/g, '实例').replace('空文本', '空值')}。`;
+        // 事件参数说明取自字典（graph.param.*），那几句写给「效果说明」看，用词与端口悬停不同：
+        // 三个搜索词都是字典原文里的字样（数据不是文案，按 /g 统一处理，空文本原本只替换首处），
+        // 换过去的三个说法已词条化。
+        if (eventNote) return t('workshopx.9319', { p0: eventNote.replace(/作品 ID/g, t('workshopx.9316')).replace(/实例 ID/g, t('workshopx.9317')).replace(/空文本/g, t('workshopx.9318')) });
       }
       return t('enginegraph.11114', { p0: label });
     }

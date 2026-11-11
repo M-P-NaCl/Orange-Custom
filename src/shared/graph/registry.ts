@@ -143,7 +143,7 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
   if (node.type === 'context' && node.config.key === 'event' && graph.kind !== 'event') throw new Error(tx('node.node_definition_.2'));
   if (node.type === 'action:change' && node.config.stat === 'wins') definition.inputs = definition.inputs.map(p => p.id === 'target' ? { ...p, type: player } : p);
 
-  if (node.type === 'properties') { const type = propertyInputType(node, graph, document); definition.outputs = propertyPorts(type, document); definition.label = `获取属性${type.kind === 'object' ? ` · ${objectLabels[type.object]}` : type.kind === 'record' ? ` · ${document.records.find(r => r.id === type.id)?.name ?? tx('engine.s90')}` : ''}`; }
+  if (node.type === 'properties') { const type = propertyInputType(node, graph, document); definition.outputs = propertyPorts(type, document); definition.label = type.kind === 'object' ? tx('enginegraph.11152', { p0: objectLabels[type.object] }) : type.kind === 'record' ? tx('enginegraph.11152', { p0: document.records.find(r => r.id === type.id)?.name ?? tx('engine.s90') }) : tx('node.define_properties'); }
   if (node.type === 'entry') definition.outputs = [next, ...graph.inputs, ...(['event', 'passive'].includes(graph.kind) ? [port('self', tx('node.node_definition_self'), unit), port('game', tx('node.node_definition_game'), t.object('game'))] : []), ...(graph.kind === 'event' && graph.hook ? [port('event', tx('node.node_definition_event'), t.object('event')), ...effectEventParameters(graph.hook).map(([key]) => port(key, effectContextLabel(key, graph.hook), objectProperties.event.find(p => p.id === key)?.type ?? t.any))] : [])];
   if (node.type === 'return') definition.inputs = [execIn, ...graph.outputs];
   if (node.type === 'literal') definition.outputs = [result(({ number: t.number, finite: t.finite, boolean: t.boolean, text: t.text } as Record<string, TypeDescriptor>)[String(node.config.valueType)] ?? t.any)];
@@ -171,7 +171,7 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
   if (node.type === 'variable' || node.type === 'setVariable') {
     const variable = document.variables.find(v => v.id === node.config.variableId);
     if (!variable) throw new Error(node.config.variableId ? tx('node.node_definition_.5') : tx('node.node_definition_.6'));
-    definition.label = `${node.type === 'variable' ? '读取' : '写入'} · ${variable.name}`;
+    definition.label = node.type === 'variable' ? tx('enginegraph.11127', { p0: variable.name }) : tx('enginegraph.11153', { p0: variable.name });
     definition.passive = node.type === 'variable' || variable.scope === 'local';
     if (node.type === 'variable') definition.outputs = [result(variable.type)];
     else definition.inputs = [execIn, port('value', tx('node.define_value.2'), variable.type, variable.default)];

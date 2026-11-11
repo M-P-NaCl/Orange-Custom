@@ -157,6 +157,8 @@ export const engineGraphTexts = {
   'enginegraph.11149': '此输入需要{p0}',
   'enginegraph.11150': '{p0}的{p1}',
   'enginegraph.11151': '这个范围里出现过{p0} {p1}{p2}；上下限都含端点，留空一端＝不限。',
+  'enginegraph.11152': '获取属性 · {p0}',
+  'enginegraph.11153': '写入 · {p0}',
 } as const;
 
 
