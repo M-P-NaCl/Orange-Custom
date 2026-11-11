@@ -65,7 +65,7 @@ export const engineGeneratedTexts = {
   'engine.prompt.norma': '等级 {level}：选择下一项 Norma',
   'engine.label.norma_stars': '{target} 颗星星',
   'engine.label.norma_wins': '{target} 胜利数',
-  'engine.prompt.battle_card': '秘密选择一张战斗卡，或跳过',
+  'engine.prompt.battle_card': '选择一张战斗卡，或跳过',
   'engine.label.no_battle_card': '不使用卡片',
   'engine.prompt.defense': '攻击值 {attack}，选择防御或闪避',
   'engine.label.defense_option': '防御 {value} · 至少受 1 伤害',

@@ -9,8 +9,8 @@ export const roomTexts = {
   'room.field_hint.author': '作者',
   'room.field_hint.tags': '标签',
   'room.field_hint.card_type': '卡片类型',
-  'room.field_hint.cost': '使用费用',
-  'room.field_hint.level': '最低使用等级',
+  'room.field_hint.cost': '费用',
+  'room.field_hint.level': '使用等级',
   'room.field_hint.max_copies': '可携带张数',
   'room.field_hint.hyper': 'Hyper 标记',
   'room.field_hint.hp': '生命',
@@ -41,8 +41,8 @@ export const roomTexts = {
 
   // 版本说明（房主挑版本时悬停在某一版上看到的那句）
   'room.share_version.new_in_room': '房间里还没有这件{kind}，是新增内容。',
-  'room.share_version.room_current': '房间里正在用的这一版。',
-  'room.share_version.identical': '与房内那版内容一字不差，不算冲突。',
+  'room.share_version.room_current': '房内目前版本。',
+  'room.share_version.identical': '与房内版本相同。',
   'room.share_version.diff': '与房内那版的差异（只比到顶层字段）：{fields}。',
   'room.share_version.diff_separator': '、',
   'room.share_version.same_as_room': '与房内那版内容一致。',

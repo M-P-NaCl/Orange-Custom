@@ -105,7 +105,7 @@ export const engineGraphTexts = {
   'engine.s93': '名称',
   'engine.s94': '作者',
   'engine.s95': '卡片类型',
-  'engine.s96': '最低使用等级',
+  'engine.s96': '使用等级',
   'engine.s97': '星星',
   'engine.s98': '你已被房主移出房间',
   'engine.s99': '房主已清空该房间，本房间已关闭',
