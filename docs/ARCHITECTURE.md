@@ -14,6 +14,8 @@ UI 使用 React、SVG、React Flow 和 ELK，依赖均随游戏包提供，没�
 
 FB-052 的空白 Hyper 卡是这套版本口径里的一个特例，值得单独写清：**它不是一件作品，而是一个引擎保留的卡片身份**。牌堆里的空白实例仍是 `{uid, definitionId:'__hyper', blank:true}`（实例形状一字未改），但 `__hyper` 现在对应一张**按视角现合成的定义**（`src/shared/blankHyper.ts` 的 `blankHyperDefinition` / `resolveCardDefinition`）：数值抄自「读它的那个席位」角色的 `hyperId` 那张真 Hyper 卡（类型 / 费用 / 等级 / 标签 / 效果都跟着走），名称、种类标签与说明换成空白那一份（`common.card_type.blank_hyper_*`），好让界面与成品卡分得开。这份合成定义**只存在于两处**——服务端按席位下发的视图目录（`getPlayerView` 往 `PlayerView.catalog.cards['__hyper']` 注入一份，卡片弹窗、明细、日志都从这份目录渲染）与效果结算现取（`resolveObject` 的 `cardDefinition` 分支、卡片实例的 `definition` / `tags` 属性、手牌筛选三处）；**不进 `GameState.catalog`、不进存档、不进房间内容、不进作品库与导出**，所以四个版本号与 `CONTENT_VERSION` 一律不动，也不需要迁移。视角角色的取法：界面按查看者自己的角色，结算按执行效果的玩家（`ctx.self`），野怪 / Boss 与观战这类没有自己角色的视角兜到本局第一个带 Hyper 卡的玩家角色——同一张公共牌堆里的空白卡因此在不同席位眼里数值可以不同，这是「公共牌堆不认主人」的必然结果。`__hyper` 以 `__` 开头，而作品 ID 的校验本来就禁止这个前缀（`validate.id_engine_reserved`），所以作者既造不出一件撞车的作品、也钉不死它（`validateScriptReferences` 按「卡片定义不存在」拦下，运行时 `addToDeck` 那条也报错），只能筛不能引用。旧的向下不兼容点一个没有：旧客户端读到 `cardId:'__hyper'` 只是查不到定义、退回通用按钮（标签已是「空白 · X」这类可读文字），旧存档与旧房间快照里的空白实例原样能跑。「是空白 Hyper」这条属性读的是实例**当前**是否还是空白（`definitionId === '__hyper'`），不是那个要留到弃牌时还原身份的内部 `blank` 标记，免得作者拿它筛手牌时把已经变成成品 Hyper 的那张也算进去。
 
+FB-053 给演出判别联合加了第五个变体 `{ type:'fieldEvent', actor:'', event, name, text, source? }`：场地事件在轮次开始**发动**的那一刻，一项弹一次窗（真人 2026-11-12 04:48 拍的口径：不做同回合并、不用横幅）。措辞全在引擎侧拼好——正文 `engine.field_event.popup`「X 发动了」、来源行沿用 FB-004 那份 `engineconv.1050`「场地事件「X」」，神秘抽中的那项改弹 `engine.field_event.mystery_popup`「神秘事件抽中「X」」并用 `mysteryPick` 让主循环对它只补日志、不再补第二个窗；中文名只取 `FIELD_LABELS` 一处，界面不另写一套。它是**公告级**演出：`presentationQueue` 给它与资源 / 抽牌 / 储备 / 弹窗提示同一档最低优先级（队列被裁剪时先牺牲它，掷骰与战斗结算那批照旧保留到最后），并加进 `blocksChoice` 的例外名单（弹窗期间玩家的待选择照样能点）。兼容口径与 `discard` / `reserve` / `notice` 三次完全一样：变体只加不改，事件与存档格式一字不动，旧客户端读到不认识的 `type` 只是不弹这个窗，四个版本号一律不动。
+
 校验包括输入长度、结构深度、数值、节点类型与端口、引用、地图连通性、有效 WebP 尺寸与内容总量。图片不接受远程 URL、SVG 或 HTML。解释器不调用 eval、Function、JavaScript 代码生成器、网络或文件 API。
 
 每个作品按键排序的规范 JSON 计算 SHA-256，图片也属于其哈希的一部分。浏览器在安全上下文中验证内容并在 IndexedDB 按哈希缓存。局域网 HTTP 等非安全上下文使用页面内存缓存。房主仅发送缺少的作品，状态快照不重复包含整个内容库。
@@ -65,6 +67,8 @@ FB-047 把「整包分享」换成「按作品分享」，协议不留旧面（�
 会被当行注释起点。现扫与批注用的管理工具在 `tools/texts/`（与 `tools/feedback/` 同性质，
 不进构建、不进包、不进 `build-id` 哈希）。
 细则与命令见 [项目进度与交接](DEVELOPMENT.md) 的「文本词条层」。
+
+FB-055 结的是这条链上最后一个没兜住的洞：图里「读取变量 / 写入变量」没选变量、或所选变量已被删时，`src/shared/graph/registry.ts` 的 `nodeDefinition` 是**用抛错表达**「还没配好」的（节点图那侧靠 `workshop/nodePresentation.ts` 与 `shared/graph/configuration.ts` 两层 try/catch 把它显示成节点上一行提示），而界面那行「节点生成的效果文本」走 `shared/effectText.ts` → `shared/graph/text.ts` → `nodeDefinition`，原先一处没兜——React 19 对渲染期未捕获的错误会卸载整棵树，于是「作品属性」标签页一点就整页空白，刷新后再点自动保存的 IndexedDB 草稿还是空白（草稿就是那份图）。现在 `graphEffectText` 统一走 `fallbackNodeDefinition`（取不到就用 `nodeDefinitions` 里同 `type` 的基线定义，名字退回类型名），变量没配好那一行直接写成新词条 `effect.text.variable_unselected`「（变量未选择）」。要分清两件事：**效果文本只是预览，不是校验**——`compileEffectGraph` 的诊断照旧报「请选择变量」，服务端保存照旧用 `requireCompiledGraph` 拒收，所以这种图进不了作品库、只能活在草稿里，本波没有放宽任何校验。另一条兜底是应用根的 `src/ErrorBoundary.tsx`（`main.tsx` 与 `guest.tsx` 各包一层）：它只兜显示，给一句人话、错误原文与「退回概览 / 重新载入本页」两个出口，控制台仍留完整堆栈；数据、存档与保存路径都不经过它。同一个道理也解释了词条层为什么对 `null` / `undefined` 当场抛错——一句没值的可选字段就足以把一屏变成空白页。
 
 ## 存档与测试
 
