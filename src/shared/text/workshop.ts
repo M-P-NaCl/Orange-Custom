@@ -237,7 +237,7 @@ export const workshopTexts = {
   'workshop.s235': '名称、ID 或类型',
   'workshop.s236': '可引用作品',
   'workshop.s237': '已复制作品 ID',
-  'workshop.s238': '的最低使用等级',
+  'workshop.s238': '的使用等级',
   'workshop.s239': '的星星（使用费用）',
   'workshop.s240': '节点指南',
   'workshop.s241': '搜索节点指南',
