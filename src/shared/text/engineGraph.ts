@@ -54,6 +54,10 @@ export const engineGraphTexts = {
   'engine.edit_template_needs_acyclic': '当前图有循环连接，不能插入模板',
   'engine.edit_extract_excludes_entry': '不能提取入口或返回节点',
   'engine.edit_extract_needs_exec_pair': '提取执行子图需要一个执行入口和最多一个完成出口',
+  // 这条源码以前写的是 `tx('room.ui.s311')`，而那个 key 从来没进过字典：核对闸门只匹配 `t(`，
+  // 别名 `tx(` 的引用不在口径里，所以只有走到「选中节点有多条未收尾的执行线」这条错误分支时
+  // 才会当场抛「词条缺失或为空」。2026-11-11 由 tools/texts 现扫挖出，改成与上一条同域的 key。
+  'engine.edit_extract_single_tail': '提取执行子图需要选中节点里只剩一条未接出的执行线，才能自动接到完成出口',
   'engine.plain_49': '执行线与数据线不能混接',
   'engine.plain_50': '端口类型不兼容：数值接入有限数值输入请使用「数值转换为有限数」节点',
   'engine.plain_51': '未连接到入口的素材不参与执行',

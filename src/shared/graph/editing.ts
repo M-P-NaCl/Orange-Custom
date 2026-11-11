@@ -122,7 +122,7 @@ export function extractSubgraph(document: EffectGraphDocument, graph: EffectGrap
     if (execOut[0]) fn.edges.push(add(execOut[0].source, execOut[0].sourcePort, end.id, 'in', 'exec'));
     else {
       const tails = fn.nodes.filter(n => selected.has(n.id) && !fn.edges.some(e => e.kind === 'exec' && e.source === n.id));
-      if (tails.length !== 1) throw new Error(tx('room.ui.s311'));
+      if (tails.length !== 1) throw new Error(tx('engine.edit_extract_single_tail'));
       fn.edges.push(add(tails[0].id, 'next', end.id, 'in', 'exec'));
     }
   } else fn.edges.push(add(entry.id, 'next', end.id, 'in', 'exec'));

@@ -66,7 +66,12 @@ const keys = Object.keys(texts);
 const keyPattern = /['"`]([a-z][a-z0-9_]*\.[a-z0-9_.]+)['"`]/g;
 const referenced = new Set();
 for (const file of [...files, ...readdirSync(TEXT_DIR).filter(name => name.endsWith('.ts')).map(name => `${TEXT_DIR}/${name}`)]) {
-  const source = readFileSync(file, 'utf8');
+  // 字典文件里每行的开头就是 `'key':`，那一条**不算引用**。以前没把它剥掉，
+  // 于是每个 key 都被自己那行「引用」了一次，「没人引用的 key」这一项永远是 0，等于没查。
+  // 字典之间把某个 key 当值引用（拼句、回退表）仍然算引用。
+  const source = file.startsWith(`${TEXT_DIR}/`)
+    ? readFileSync(file, 'utf8').replace(/^ {2}'[a-z][a-z0-9_.]*' ?: ?/gm, '')
+    : readFileSync(file, 'utf8');
   for (const match of source.matchAll(keyPattern)) if (keys.includes(match[1])) referenced.add(match[1]);
 }
 const unused = keys.filter(key => !referenced.has(key));
@@ -75,7 +80,7 @@ for (const file of files) {
   // 只认真正在调用的 t(...)：注释里举的例子（core.ts 的用法说明）不算引用。
   for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
     if (!codeOnly(line)) continue;
-    for (const match of line.matchAll(/\bt\(\s*['"`]([a-z0-9_.]+)['"`]/g)) if (!keys.includes(match[1])) bogus.add(`${file}: ${match[1]}`);
+    for (const match of line.matchAll(/\b(?:t|tx|textRaw)\(\s*['"`]([a-z0-9_.]+)['"`]/g)) if (!keys.includes(match[1])) bogus.add(`${file}: ${match[1]}`);
   }
 }
 

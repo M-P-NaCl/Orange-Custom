@@ -9,7 +9,6 @@ export const engineGeneratedTexts = {
   'engine.log.battle_start': '{attacker} 向 {defender} 发起战斗',
   'engine.log.move_roll': '{name} 掷出 {raw}{modifier}，向前移动',
   'engine.log.roll_modifier': '，修正后 {total}',
-  'engine.log.purpose_forward': '前进',
   'engine.log.purpose_bonus': '奖励',
   'engine.log.purpose_loss': '损失',
   'engine.log.pickup': '{name} 拾取了{what}',
@@ -37,7 +36,6 @@ export const engineGeneratedTexts = {
   // 储备效果的日志与计时措辞
   'engine.log.reserve_gain': '{owner} 获得储备效果「{name}」（{layers} 层 · {duration}）',
   'engine.log.reserve_ended_all': '{owner} 的储备效果「{name}」全部结束',
-  'engine.log.reserve_instance_ended': '{owner} 的储备效果「{name}」实例结束了',
   'engine.log.reserve_consumed': '消耗 {owner} 的储备效果「{name}」 {count} {unit}',
   'engine.reserve.unit_layers': '层',
   'engine.reserve.unit_duration': '计时单位',
@@ -74,7 +72,6 @@ export const engineGeneratedTexts = {
   'engine.label.evade_option': '闪避 {value} · 必须大于攻击值',
   'engine.prompt.discard': '手牌 {count}/{limit}，选择一张弃掉',
   'engine.label.unknown_card': '未知卡片',
-  'engine.error_random_range_inverted': '随机数上限小于下限',
   'engine.error_value_not_finite': '需要有限数值',
   'engine.error_id_not_text': 'ID 必须是文本',
   'engine.error_list_too_long': '需要最多包含 256 项的列表',
