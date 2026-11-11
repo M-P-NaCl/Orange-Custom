@@ -147,6 +147,9 @@ html[data-theme="dark"] .game-page .hand-hint{color:#d7a274}
 html[data-theme="dark"] .hand-card{background:#2f2f2f;border-color:#4a4a4a}
 html[data-theme="dark"] .hand-card.usable:hover{background:#363636}
 html[data-theme="dark"] .hand-card.selected,html[data-theme="dark"] .hand-card.selected:hover{border-color:#95a590;outline-color:#95a590;background:#363636}
+/* FB-052 空白 Hyper 卡：纯深灰下也淡一档，徽标换成冷灰底，别和橙色的手牌标记混成一种东西。 */
+html[data-theme="dark"] .hand-card.is-blank-hyper{background:#282828;box-shadow:inset 0 0 0 1px #4a4a4a}
+html[data-theme="dark"] .blank-hyper-badge{background:#5c615a;color:#e9e9e9}
 html[data-theme="dark"] .empty-hand{color:#8e8e8e}
 html[data-theme="dark"] .game-page .board-stage .board-legend{background:#252525;color:#969696}
 html[data-theme="dark"] .board-legend{color:#969696}

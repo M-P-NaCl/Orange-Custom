@@ -4,6 +4,7 @@ import type { CardInstance, Definition, EffectContext, EffectNumber, EventData, 
 import { DEFAULT_CARD_USES, DEFAULT_HAND_KEEP } from '../shared/types';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { contentWorkLabel } from '../shared/labels';
+import { BLANK_HYPER_ID } from '../shared/blankHyper';
 import { t } from '../shared/text';
 import { findReserve } from './reserves';
 import { inlineReservesOf } from '../shared/inlineReserves';
@@ -116,9 +117,17 @@ export function context(s: GameState, id: string, target = id, amount: EffectNum
 export function cardEvent(card: CardInstance) {
   return { eventCard: card.definitionId, eventCardUid: card.uid };
 }
+/**
+ * FB-052：读公共牌堆里那张空白 Hyper 卡时，按「哪个角色的 Hyper 卡」现取数值。
+ * 执行效果的是玩家就按他自己的角色；是野怪 / Boss（没有自己的 Hyper 卡）就落到本局第一个玩家角色兜底，
+ * 保证同一局里读数稳定。界面侧同一条口径由 `getPlayerView` 按查看者角色合成。
+ */
+export function perspectiveCharacterId(s: GameState, unitId: string | null | undefined): string | undefined {
+  return s.players.find(p => p.id === unitId)?.characterId ?? s.players.find(p => !!p.characterId)?.characterId;
+}
 export function discardCard(s: GameState, card: CardInstance) {
   if (s.disabled.includes(card.definitionId) || card.generated) return;
-  s.discard.push(card.blank ? { uid: card.uid, definitionId: '__hyper', blank: true } : card);
+  s.discard.push(card.blank ? { uid: card.uid, definitionId: BLANK_HYPER_ID, blank: true } : card);
 }
 /**
  * 弃牌演出。使用卡片与触发陷阱的弃牌由各自的出卡演出呈现，不走这里；

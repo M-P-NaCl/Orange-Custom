@@ -3,7 +3,8 @@ import { t } from '../shared/text';
 import { EVENT_FIELD_DEFAULTS } from '../shared/types';
 import { isReference, type ObjectKind, type ObjectReference } from '../shared/graph/types';
 import { objectProperties } from '../shared/graph/registry';
-import { stat } from './helpers';
+import { BLANK_HYPER_ID, blankHyperDefinition, resolveCardDefinition } from '../shared/blankHyper';
+import { perspectiveCharacterId, stat } from './helpers';
 import { findReserve } from './reserves';
 
 export const ref = ($ref: ObjectKind, id: string): ObjectReference => ({ $ref, id });
@@ -19,7 +20,9 @@ export function resolveObject(s: GameState, kind: ObjectKind, id: string, ctx: E
     case 'npc': return s.npcs.find(p => p.id === id);
     case 'character': return s.catalog.characters[id];
     case 'card': return findCard(s, id);
-    case 'cardDefinition': return s.catalog.cards[id];
+    // FB-052：牌堆里那张空白 Hyper 卡（ID `__hyper`）在目录里没有作品，按视角角色现取合成定义，
+    // 「获取属性 → 定义 → 名称 / 类型 / 费用 / 标签」才不会报「对象不存在」。作者钉不到它（见 shared/blankHyper.ts）。
+    case 'cardDefinition': return id === BLANK_HYPER_ID ? blankHyperDefinition(s.catalog, perspectiveCharacterId(s, ctx.self)) : s.catalog.cards[id];
     case 'panel': return s.catalog.maps[s.mapId].panels.find(p => p.id === id);
     case 'map': return s.catalog.maps[id];
     case 'reserve': return s.reserves?.find(r => r.id === id);
@@ -65,9 +68,12 @@ export function objectProperty(s: GameState, value: Value, key: string, ctx: Eff
     if (key === 'owner') return found.owner ? ref('player', found.owner.id) : null;
     if (key === 'location') return found.location;
     if (key === 'panel') return reference('panel', found.panel);
-    // 卡片实例本身不存标签，读 tags 时回落到其卡片定义（FB-019）。
-    if (key === 'tags') return s.catalog.cards[found.card.definitionId]?.tags ?? [];
-    return !!found.card[key as 'blank' | 'generated'];
+    // 卡片实例本身不存标签，读 tags 时回落到其卡片定义（FB-019）；空白 Hyper 回落到它将要变成的那张真卡（FB-052）。
+    if (key === 'tags') return resolveCardDefinition(s.catalog, found.card.definitionId, perspectiveCharacterId(s, ctx.self))?.tags ?? [];
+    // FB-052：「是空白 Hyper」读的是**当前**还是不是牌堆里那张空白卡（实例上的 blank 标记要留到弃牌时还原空白身份，
+    // 所以不能直接照它回答），免得作者拿它筛手牌时把已经变成成品 Hyper 的那张也算进去。
+    if (key === 'blank') return found.card.definitionId === BLANK_HYPER_ID;
+    return !!found.card[key as 'generated'];
   }
   // FB-054：「获取属性 → 卡内储备定义」对卡片定义与角色定义都可用（角色这一侧的对象种类就叫 character）。
   if ((kind === 'cardDefinition' || kind === 'character') && key === 'inlineReserves') return ((object.inlineReserves ?? []) as { id: string }[]).map(r => ref('reserveDefinition', r.id));

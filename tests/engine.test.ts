@@ -4,8 +4,11 @@ import { applyCommand, cpuCommand, createGame, getPlayerView, advance, STAR_GOAL
 import { executeEffect, evaluatePassiveModifier } from '../src/engine/effects';
 import { damageHp, context, drawCards, discardCard, expire, expireReserves, roll, stat, type HookEvent } from '../src/engine/helpers';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
-import { ref } from '../src/engine/graphObjects';
+import { ref, objectProperty } from '../src/engine/graphObjects';
+import { BLANK_HYPER_ID, blankHyperBadge } from '../src/shared/blankHyper';
+import { cardTypeLabel } from '../src/shared/labels';
 import { RULE_VERSION, type CardDefinition, type GameState, type Hook, type PassiveEffect, type PlayerSetup, type Statement } from '../src/shared/types';
+import type { ObjectReference } from '../src/shared/graph/types';
 
 function game(count = 1, cpu = false, seed = 42) {
   const catalog = toCatalog(samplePack());
@@ -531,5 +534,123 @@ describe('effect sandbox and transactional isolation', () => {
   it('transforms blank Hyper cards and preserves their identity on discard', () => {
     const s=game();s.deck=[{uid:'h-test',definitionId:'__hyper',blank:true}];const hooks: import('../src/engine/helpers').HookEvent[]=[];drawCards(s,'u0',1,'draw',hooks);
     const hyper=s.players[0].hand.at(-1)!;expect(hyper.definitionId).toBe('seed-hyper');discardCard(s,hyper);expect(s.discard.at(-1)?.definitionId).toBe('__hyper');expect(hooks[0].hook).toBe('onDraw');
+  });
+});
+
+describe('blank Hyper cards are a special card of their own before entering hand (FB-052)', () => {
+  // 内置示例 seed-wanderer 的 Hyper 卡是 seed-hyper「目标恢复」（增益 / 费用 10 / 等级 2）。
+  // 这里再造一件玩家角色 alt-hero 和它的 Hyper 卡 alt-hyper（陷阱 / 费用 3 / 等级 4 / 标签「异」），
+  // 用来钉住「空白 Hyper 的数值跟着读它的那个席位走」这条口径。
+  function twoCharacterGame() {
+    const catalog = toCatalog(samplePack());
+    catalog.cards['alt-hyper'] = { ...catalog.cards['seed-hyper'], id: 'alt-hyper', name: '另一张 Hyper', cardType: 'trap', cost: 3, level: 4, tags: ['异'] };
+    catalog.characters['alt-hero'] = { ...catalog.characters['seed-wanderer'], id: 'alt-hero', name: '另一角色', hyperId: 'alt-hyper' };
+    const seats: PlayerSetup[] = [
+      { id: 'u0', name: '玩家0', characterId: 'seed-wanderer', deck: defaultDeck(catalog) },
+      { id: 'u1', name: '玩家1', characterId: 'alt-hero', deck: defaultDeck(catalog) },
+    ];
+    return createGame(catalog, 'seed-orbit', seats, 42);
+  }
+
+  it('lists deck blanks in a card choice as 空白 Hyper instead of their instance id', () => {
+    const s = twoCharacterGame();
+    // 自己塞一张进公共牌堆，免得结论被开局抽牌抽走了哪张影响。
+    s.deck.push({ uid: 'h-fb052', definitionId: BLANK_HYPER_ID, blank: true });
+    const blanks = s.deck.filter(entry => entry.blank);
+    // 每席往公共牌堆塞两张空白 Hyper（补满四席共八张），开局抽牌可能带走其中一两张，所以只钉「还剩多张」与总数。
+    expect(blanks.length).toBeGreaterThanOrEqual(2);
+    expect(s.deck.length + s.players.reduce((n, p) => n + p.hand.length, 0)).toBe(12 * s.players.length + 1);
+    const act = card(s, [{ op: 'choose', options: { op: 'literal', value: [ref('card', 'h-fb052')] }, name: '卡', label: '挑一张空白 Hyper' }]);
+    const options = executeEffect(s, act).state.pending!.options;
+    // 原来这里回落成实例 ID（真人看到的「h36」），现在必须是那张内置空白定义给的名字。
+    expect(options.map(option => option.label)).toEqual(['空白 · 目标恢复']);
+    expect(options.some(option => /^h\d+$/.test(option.label))).toBe(false);
+    expect(options.map(option => option.cardId)).toEqual([BLANK_HYPER_ID]);
+    expect(options.map(option => option.cardZone)).toEqual(['deck']);
+    expect(options.every(option => option.card === true)).toBe(true);
+  });
+
+  it('injects the blank definition into the per-seat view and follows that seat character', () => {
+    const s = twoCharacterGame();
+    const seedHyper = s.catalog.cards['seed-hyper']!;
+    const altHyper = s.catalog.cards['alt-hyper']!;
+    // 合成定义只存在于按席位下发的视图目录里，对局状态本身不带这件「作品」，版本号一律不动。
+    expect(s.catalog.cards[BLANK_HYPER_ID]).toBeUndefined();
+    const mine = getPlayerView(s, 'u0').catalog.cards[BLANK_HYPER_ID]!;
+    const other = getPlayerView(s, 'u1').catalog.cards[BLANK_HYPER_ID]!;
+    expect(mine.name).toBe('空白 · 目标恢复');
+    expect(mine.cardType).toBe(seedHyper.cardType);
+    expect(mine.cost).toBe(seedHyper.cost);
+    expect(mine.level).toBe(seedHyper.level);
+    expect(mine.hyper).toBe(true);
+    expect(mine.maxCopies).toBe(0);
+    expect(other.name).toBe('空白 · 另一张 Hyper');
+    expect(other.cardType).toBe(altHyper.cardType);
+    expect(other.cost).toBe(altHyper.cost);
+    expect(other.tags).toEqual(altHyper.tags);
+    // 与成品 Hyper 卡在显示上必须分开：名称带「空白 · 」，种类标签另写一句，徽标另有一枚词条。
+    expect(cardTypeLabel(mine)).toBe('空白 Hyper · 增益');
+    expect(cardTypeLabel(other)).toBe('空白 Hyper · 陷阱');
+    expect(cardTypeLabel(seedHyper)).toBe('Hyper · 增益');
+    expect(blankHyperBadge()).toBe('空白');
+    // 观战这类没有自己角色的视角也给一份，界面不许又退回实例 ID。
+    const watching = getPlayerView(s, 'spectator-1').catalog.cards[BLANK_HYPER_ID]!;
+    expect(watching.id).toBe(BLANK_HYPER_ID);
+    expect(watching.name).toBe('空白 · 目标恢复');
+  });
+
+  it('lets the effect layer read a deck blank definition, tags and blank flag without errors', () => {
+    const s = twoCharacterGame();
+    const blank = s.deck.find(entry => entry.blank)!;
+    const instance = ref('card', blank.uid);
+    const asPlayer = context(s, 'u0');
+    const definition = objectProperty(s, instance, 'definition', asPlayer, false) as ObjectReference;
+    expect(definition).toEqual({ $ref: 'cardDefinition', id: BLANK_HYPER_ID });
+    // 这两处原来一个抛「对象不存在」、一个读成空列表。
+    expect(objectProperty(s, definition, 'name', asPlayer, false)).toBe('空白 · 目标恢复');
+    expect(objectProperty(s, definition, 'cost', asPlayer, false)).toBe(s.catalog.cards['seed-hyper']!.cost);
+    expect(objectProperty(s, definition, 'hyper', asPlayer, false)).toBe(true);
+    expect(objectProperty(s, instance, 'tags', asPlayer, false)).toEqual(s.catalog.cards['seed-hyper']!.tags ?? []);
+    expect(objectProperty(s, instance, 'blank', asPlayer, false)).toBe(true);
+    // 换席位读数就换：同一个实例在 u1 眼里是 alt-hyper 那一份。
+    const asOther = context(s, 'u1');
+    expect(objectProperty(s, instance, 'tags', asOther, false)).toEqual(s.catalog.cards['alt-hyper']!.tags);
+    expect(objectProperty(s, instance, 'definition', asOther, false)).toEqual({ $ref: 'cardDefinition', id: BLANK_HYPER_ID });
+    // 执行者是野怪时兜到本局第一个玩家角色，同一局里读数稳定。
+    const asNpc = context(s, s.npcs[0].id);
+    expect(objectProperty(s, instance, 'tags', asNpc, false)).toEqual(s.catalog.cards['seed-hyper']!.tags ?? []);
+    // 已经进手变成成品 Hyper 的那张，「是空白 Hyper」要答 false（实例上的 blank 标记仍留着好还原身份）。
+    const inHand = s.players[0].hand[0];
+    expect(objectProperty(s, ref('card', inHand.uid), 'blank', asPlayer, false)).toBe(false);
+  });
+
+  it('refuses an effect that pins the blank Hyper definition when it runs (FB-052)', () => {
+    const s = twoCharacterGame();
+    // 可筛不可钉：作品目录里没有这件东西，所以「加入卡组」写死它当场报错（保存时也被静态校验拦下，见 tests/content.test.ts）。
+    const act = card(s, [{ op: 'addToDeck', cardId: BLANK_HYPER_ID }]);
+    const r = executeEffect(s, act, [], true);
+    expect(r.trace.error).toContain('卡片 __hyper 不存在');
+    expect(r.state.disabled).toContain('test-effect');
+  });
+
+  it('still converts blanks on entering hand and restores blank identity on discard', () => {
+    const s = twoCharacterGame();
+    const blank = s.deck.find(entry => entry.blank)!;
+    const act = card(s, [{ op: 'deckToHand', target: { op: 'context', key: 'self' }, cards: { op: 'literal', value: [ref('card', blank.uid)] } }]);
+    const next = executeEffect(s, act).state;
+    const taken = next.players[0].hand.find(entry => entry.uid === blank.uid)!;
+    expect(taken.definitionId).toBe('seed-hyper');
+    expect(objectProperty(next, ref('card', taken.uid), 'blank', context(next, 'u0'), false)).toBe(false);
+    // 同一份空白卡到了别的席位手里就变成那个角色的 Hyper。
+    const second = next.deck.find(entry => entry.blank)!;
+    const toOther = card(next, [{ op: 'deckToHand', target: { op: 'literal', value: next.players[1].id }, cards: { op: 'literal', value: [ref('card', second.uid)] } }]);
+    const moved = executeEffect(next, toOther).state;
+    const back = moved.players[1].hand.find(entry => entry.uid === second.uid)!;
+    expect(back.definitionId).toBe('alt-hyper');
+    // 弃回公共牌堆又变回空白，uid 与实例记录都留着。
+    discardCard(moved, back);
+    expect(moved.discard.at(-1)?.definitionId).toBe(BLANK_HYPER_ID);
+    expect(moved.discard.at(-1)?.blank).toBe(true);
+    expect(moved.discard.at(-1)?.uid).toBe(second.uid);
   });
 });

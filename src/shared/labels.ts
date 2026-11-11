@@ -1,4 +1,5 @@
 import type { CardDefinition, CardType, CharacterDefinition, ContentKind, EventField, FieldEvent, Hook, PanelType, PassiveTarget } from './types';
+import { isBlankHyperId } from './blankHyper';
 import { t } from './text';
 
 /**
@@ -22,7 +23,12 @@ export const CARD_ZONE_LABELS = {
   ownHand: t('common.card_zone.own_hand'), otherHand: t('common.card_zone.other_hand'), deck: t('common.card_zone.deck'), discard: t('common.card_zone.discard'),
   trap: t('common.card_zone.trap'), banner: t('common.card_zone.banner'), playing: t('common.card_zone.playing'), definition: t('common.card_zone.definition'),
 } satisfies Record<import('./types').CardZone, string>;
-export function cardTypeLabel({ cardType, hyper }: Pick<CardDefinition, 'cardType' | 'hyper'>) {
+/**
+ * FB-052：卡片种类标签。带 `id` 时先认那张内置空白 Hyper 卡——它的数值跟着角色的真 Hyper 走，
+ * 但标签必须写成「空白 Hyper · 增益」这种另起一句的样子，免得在卡组里看着跟成品卡一模一样。
+ */
+export function cardTypeLabel({ cardType, hyper, id }: Pick<CardDefinition, 'cardType' | 'hyper'> & Partial<Pick<CardDefinition, 'id'>>) {
+  if (isBlankHyperId(id)) return t('common.card_type.blank_hyper_prefix', { label: CARD_LABELS[cardType] });
   return hyper ? t('common.card_type.hyper_prefix', { label: CARD_LABELS[cardType] }) : CARD_LABELS[cardType];
 }
 export const CONTENT_KIND_LABELS = {

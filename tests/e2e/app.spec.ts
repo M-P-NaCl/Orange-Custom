@@ -232,6 +232,57 @@ test('the sandbox card popup shows each card source zone (FB-025, FB-027)', asyn
   await expect(log).toContainText('使用了');
   await expect(log).not.toContainText('已禁用');
 });
+test('the deck confirmation shows blank Hyper cards as their own special card (FB-052)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  // 「查看卡组顶 64 张」→「玩家选择」：整个公共牌堆都进弹窗，里面必然有牌堆里那两张空白 Hyper 卡。
+  // 它们原来既没有卡面、也只写着一串实例 ID（真人报的是「h36」），现在要走内置「空白 Hyper 卡」那份合成定义。
+  const deckTop = { id: 'fb52-decktop', type: 'kit:deckTop', position: { x: 380, y: 300 }, config: {}, values: { count: 64 } };
+  const chooser = { id: 'fb52-chooser', type: 'choose', position: { x: 720, y: 300 }, config: { label: '挑一张卡组的牌' }, values: {} };
+  const graph = {
+    id: 'fb52-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay',
+    nodes: [{ id: 'fb52-entry', type: 'entry', position: { x: 60, y: 300 }, config: {}, values: {} }, deckTop, chooser],
+    edges: [
+      { id: 'fb52-e1', source: 'fb52-entry', sourcePort: 'next', target: chooser.id, targetPort: 'in', kind: 'exec' },
+      { id: 'fb52-e2', source: deckTop.id, sourcePort: 'value', target: chooser.id, targetPort: 'options', kind: 'data' },
+    ],
+    inputs: [], outputs: [],
+  };
+  const card = { kind: 'card', id: 'fb52-card', name: '空白挑选测试', author: '', revision: 1, description: '把整个卡组摊开让你挑一张。', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
+    effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await page.locator('.hand-card', { hasText: card.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+
+  const picker = page.locator('.card-choice');
+  await expect(picker).toBeVisible();
+  // 空白 Hyper 那张走卡片弹窗（有卡面），名字带「空白 · 」前缀，跟角色的成品 Hyper 卡分得开。
+  const blank = picker.locator('.hand-card.is-blank-hyper');
+  await expect(blank.first()).toBeVisible();
+  await expect(blank.first().locator('h3')).toHaveText('空白 · 目标恢复');
+  await expect(blank.first().locator('.blank-hyper-badge')).toHaveText('空白');
+  await expect(blank.first().locator('.small-label')).toContainText('空白 Hyper · 增益');
+  // 没有任何一项退化成实例 ID（这就是真人报的那条）。
+  await expect(picker.locator('.hand-card h3', { hasText: /^h\d+$/ })).toHaveCount(0);
+  // 长按空白卡面照样能开明细，里面写明它会变成什么。
+  await blank.first().click({ button: 'right' });
+  const details = page.locator('.content-details');
+  await expect(details).toContainText('空白 Hyper 卡：抽到或用效果加入手牌时会变成「目标恢复」');
+  await details.getByRole('button', { name: '关闭明细' }).click();
+  // 选它、提交：弹窗收起来，这一选在引擎那边落得下去（进手换真 Hyper 的结算由单测钉，见 tests/engine.test.ts）。
+  await blank.first().click();
+  await picker.getByRole('button', { name: '确认选择' }).click();
+  await expect(page.locator('.card-choice')).toHaveCount(0);
+  await expect(page.getByLabel('对局日志，最新记录在前')).toContainText('使用了');
+  await expect(page.getByLabel('对局日志，最新记录在前')).not.toContainText('已禁用');
+});
 test('the sandbox error log entry jumps back to the failing node in the editor (FB-026)', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
   // 「玩家选择」的选项列表为空 → 使用这张卡时引擎报「没有可选择的目标」，错误落在玩家选择节点上。

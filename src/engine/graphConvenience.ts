@@ -3,6 +3,7 @@ import { t } from '../shared/text';
 import { isReference, type GraphNode } from '../shared/graph/types';
 import { asNumber, isInfinite, storeNumber } from '../shared/effectValues';
 import { lookupObject, objectProperty, ref } from './graphObjects';
+import { resolveCardDefinition } from '../shared/blankHyper';
 
 export interface ConvenienceHost {
   state: GameState; context: EffectContext; passive: boolean;
@@ -65,7 +66,8 @@ export function runConvenience(node: GraphNode, input: Record<string, Value>, ho
     let min = 0, max = Infinity;
     if (id !== 'hasCard') { min = num(input.minCost); max = num(input.maxCost); if (min > max) throw new Error(t('engine.cost_range_inverted')); }
     const cards = player.hand.filter(c => {
-      host.tick(); const d = state.catalog.cards[c.definitionId]; if (!d) throw new Error(t('engine.card_definition_missing'));
+      // FB-052：手牌里的卡片按实例上的 definitionId 现取定义（万一是空白 Hyper 也不会当场报「卡片定义不存在」）。
+      host.tick(); const d = resolveCardDefinition(state.catalog, c.definitionId, player.characterId); if (!d) throw new Error(t('engine.card_definition_missing'));
       return (!definition || d.id === definition) && (id === 'hasCard' || (cfg.cardType === 'all' || d.cardType === cfg.cardType) && (cfg.hyper === 'all' || d.hyper === (cfg.hyper === 'yes')) && d.cost >= min && d.cost <= max);
     });
     return result(id === 'filterHand' ? cards.map(c => ref('card', c.uid)) : id === 'countHand' ? cards.length : cards.length >= integer(input.minimum));

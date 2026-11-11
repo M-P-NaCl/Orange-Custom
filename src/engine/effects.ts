@@ -5,7 +5,8 @@ import { consumeReserves, endReserves, findReserve, grantReserve } from './reser
 import { inlineReservesOf } from '../shared/inlineReserves';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, isRecordOnlyCard, passiveRecipient } from '../shared/effectRoots';
-import { bounded, cardEvent, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, logDiscard, moveUnit, log, player, reconcileMaxHp, removeDisabled, roll, stat, presentationOrigin, uid, unit, unitName, type HookEvent } from './helpers';
+import { bounded, cardEvent, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, logDiscard, moveUnit, log, player, reconcileMaxHp, removeDisabled, roll, stat, presentationOrigin, perspectiveCharacterId, uid, unit, unitName, type HookEvent } from './helpers';
+import { BLANK_HYPER_ID, resolveCardDefinition } from '../shared/blankHyper';
 import { executeGraph, type GraphTraceData } from './graphRuntime';
 import { DURATION_LABELS } from '../shared/labels';
 import { findCard, objectId } from './graphObjects';
@@ -21,7 +22,7 @@ function diceFacesMask(faces?: string[]): number { return (faces ?? []).reduce((
 interface Job { source: Definition; hook: Hook; context: EffectContext }
 export function findDefinition(s: GameState, id: string): Definition | undefined { return s.catalog.cards[id] ?? s.catalog.characters[id] ?? s.catalog.maps[id] ?? findReserve(s.catalog, id); }
 
-function effectChoices(s: GameState, values: Exclude<Value, Value[]>[]) {
+function effectChoices(s: GameState, values: Exclude<Value, Value[]>[], characterId?: string) {
   const groups = new Map<string, Set<string>>();
   const distinct: { text: string; kind: string; value: Exclude<Value, Value[]> }[] = [];
   for (const value of values) {
@@ -42,7 +43,9 @@ function effectChoices(s: GameState, values: Exclude<Value, Value[]>[]) {
       do { id = `effect-option-${sequence++}`; } while (groups.has(id));
     }
     used.add(id);
-    const label = isReference(value) ? s.players.find(p => p.id === value.id)?.name ?? s.catalog.cards[findCard(s, value.id)?.card.definitionId ?? value.id]?.name ?? findReserve(s.catalog, s.reserves?.find(r => r.id === value.id)?.definitionId ?? value.id)?.name ?? value.id : typeof value === 'string'
+    // FB-052：卡片引用先按实例上的 definitionId 现取定义（空白 Hyper 走合成那份），取不到才回落成引用原文。
+    const cardName = (instanceUid: string) => resolveCardDefinition(s.catalog, findCard(s, instanceUid)?.card.definitionId ?? instanceUid, characterId)?.name;
+    const label = isReference(value) ? s.players.find(p => p.id === value.id)?.name ?? cardName(value.id) ?? findReserve(s.catalog, s.reserves?.find(r => r.id === value.id)?.definitionId ?? value.id)?.name ?? value.id : typeof value === 'string'
       ? s.players.find(p => p.id === value)?.name ?? s.npcs.find(n => n.id === value)?.characterId ?? (text || t('engine.plain_33'))
       : text;
     return { value, option: { value: id, label: groups.get(text)!.size > 1 ? `${label}（${kind}）` : label } };
@@ -443,7 +446,7 @@ function effectRunner(
             const index = s.deck.findIndex(card => card.uid === objectId(item));
             if (index < 0) throw new Error(t('engine.error_card_not_in_deck'));
             const [card] = s.deck.splice(index, 1);
-            s.discard.push(card.blank ? { uid: card.uid, definitionId: '__hyper', blank: true } : card);
+            s.discard.push(card.blank ? { uid: card.uid, definitionId: BLANK_HYPER_ID, blank: true } : card);
             discarded++;
             hooks.push({ hook: 'onDiscard', context: context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self }) });
           }
@@ -495,7 +498,7 @@ function effectRunner(
             if (Array.isArray(value)) throw new Error(t('engine.error_choice_value_type'));
             return value;
           });
-          const choices = effectChoices(s, values);
+          const choices = effectChoices(s, values, perspectiveCharacterId(s, ctx.self));
           if (!choices.length) throw new Error(t('engine.error_no_choices'));
           if (answerIndex >= 64) throw new Error(t('engine.error_choice_limit'));
           const answer = answers[answerIndex++];
@@ -519,8 +522,9 @@ function effectRunner(
           };
           const picked = choices.map(choice => cardPickOf(choice.value));
           const allCards = choices.length > 0 && picked.every(card => card !== undefined);
+          // FB-052：卡名按视角角色的定义现取，空白 Hyper 那份写「空白 · X」而不是实例 ID（原来是 h36 这种）。
           if (answer === undefined) throw new NeedChoice(ctx.self, choices.map((choice, index) => allCards
-            ? { ...choice.option, label: s.catalog.cards[picked[index]!.definitionId]?.name ?? choice.option.label, card: true, cardId: picked[index]!.definitionId, cardZone: picked[index]!.zone }
+            ? { ...choice.option, label: resolveCardDefinition(s.catalog, picked[index]!.definitionId, perspectiveCharacterId(s, ctx.self))?.name ?? choice.option.label, card: true, cardId: picked[index]!.definitionId, cardZone: picked[index]!.zone }
             : choice.option), node.label);
           const chosen = choices.find(choice => choice.option.value === answer)
             ?? (answer.length > COMMAND_VALUE_LIMIT ? choices.find(choice => displayValue(choice.value) === answer) : undefined);

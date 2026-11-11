@@ -7,6 +7,7 @@ import { unavailableCardIds, validateReferences } from '../shared/content';
 import { inlineReservesOf } from '../shared/inlineReserves';
 import { integer, shuffle } from '../shared/random';
 import { PANEL_LABELS } from '../shared/labels';
+import { BLANK_HYPER_ID, blankHyperDefinition } from '../shared/blankHyper';
 import { executeEffect } from './effects';
 import { chapterEvents } from './fields';
 import { bounded, cardEvent, changeStars, combatDisplay, context, damageHp, discardCard, drawCards, expire, expireReserves, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
@@ -54,7 +55,7 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
     const c = catalog.characters[setup.characterId]; const home = map.spawns[seats.length][seat];
     s.players.push({ id: setup.id, name: setup.name, characterId: c.id, seat, cpu: !!setup.cpu, disconnected: false, hp: c.hp, stars: c.stars, wins: 0, level: 1, norma: 'stars', position: home, home, hand: [], statuses: [], ko: false, recovery: c.rec, cardsPlayed: 0, turns: 0 });
     for (const id of setup.deck) s.deck.push({ uid: uid(s, 'c'), definitionId: id });
-    for (let i = 0; i < 2; i++) s.deck.push({ uid: uid(s, 'h'), definitionId: '__hyper', blank: true });
+    for (let i = 0; i < 2; i++) s.deck.push({ uid: uid(s, 'h'), definitionId: BLANK_HYPER_ID, blank: true });
   });
   for (const wildId of map.wildIds) { const c = catalog.characters[wildId]; s.npcs.push({ id: `npc-${wildId}`, characterId: wildId, hp: c.hp, stars: c.stars, statuses: [], boss: false, defeats: 0 }); }
   const boss = catalog.characters[map.bossId]; s.npcs.push({ id: 'npc-boss', characterId: boss.id, hp: boss.hp, stars: boss.stars, statuses: [], boss: true, defeats: 0 });
@@ -396,6 +397,10 @@ export function getPlayerView(s: GameState, viewer: string): PlayerView {
   if (publicState.pending && publicState.pending.actor !== viewer) publicState.pending.options = [];
   const confused = s.activeFieldEvents.includes('confusion');
   if (confused && publicState.pending?.actor === viewer) publicState.pending.options = publicState.pending.options.map(o => players.find(p=>p.id===viewer)?.hand.some(c=>c.uid===o.value) ? { ...o, label: t('engine.plain_29'), card: undefined, cardId: undefined, cardZone: undefined } : o);
+  // FB-052：给这个席位注入内置「空白 Hyper 卡」的定义，按查看者角色的 Hyper 卡合成。
+  // 卡片选择弹窗、明细、日志都按 `catalog.cards[definitionId]` 渲染，注入之后卡组里那两张不再显示成 `h36` 这种实例 ID。
+  // 只写在这份按席位下发的视图目录里：对局状态、存档、房间内容、作品库都不带这件「作品」，版本号一律不动。
+  publicState.catalog.cards[BLANK_HYPER_ID] = blankHyperDefinition(s.catalog, players.find(p => p.id === viewer)?.characterId);
   return {
     ...publicState, events: publicState.events.map(event => event.snapshot ? { ...event, snapshot: projectPresentation(event.snapshot, viewer) } : event), you: viewer, deckCount: deck.length, discardCount: discard.length,
     reserves: reserves?.map(({ memory: _private, ...effect }) => effect),

@@ -7,6 +7,7 @@ import { createGame } from '../src/engine/game';
 import { context } from '../src/engine/helpers';
 import { ref } from '../src/engine/graphObjects';
 import { defaultDeck, samplePack, toCatalog } from '../src/shared/sample';
+import { BLANK_HYPER_ID } from '../src/shared/blankHyper';
 import type { Value } from '../src/shared/types';
 
 function setup() {
@@ -64,6 +65,20 @@ describe('convenience nodes', () => {
     expect(run('deckTop', { count: 2 }).outputs.value).toEqual(top);
     expect(run('deckTop', { count: 999 }).outputs.value).toHaveLength(Math.min(64, state.deck.length));
     expect(state.deck.length).toBeGreaterThan(0);
+  });
+  it('filters the deck top by the blank Hyper card and its derived definition (FB-052)', () => {
+    const { run, state } = setup();
+    const list = run('deckTop', { count: 999 }).outputs.value as Value[];
+    const blanks = state.deck.filter(card => card.definitionId === BLANK_HYPER_ID).map(card => ref('card', card.uid));
+    expect(blanks.length).toBeGreaterThan(0);
+    // 「是空白 Hyper」这条属性筛得出来（原来靠实例标记，现在仍成立）。
+    expect(run('filterProperty', { list, compare: true }, { object: 'card', property: 'blank', operator: '==' }).outputs.value).toEqual(blanks);
+    // 「定义」这条属性原来是个悬空引用（筛不到、还会报「对象不存在」），现在是一张按视角合成的定义。
+    expect(run('filterProperty', { list, compare: ref('cardDefinition', BLANK_HYPER_ID) }, { object: 'card', property: 'definition', operator: '==' }).outputs.value).toEqual(blanks);
+    // 那张内置定义跟着本席位角色的 Hyper 卡走：费用、标签这类属性都读得到（原来整条线是悬空的）。
+    const hyper = state.catalog.characters['seed-wanderer']!.hyperId!;
+    expect(run('filterProperty', { list: [ref('cardDefinition', BLANK_HYPER_ID)], compare: state.catalog.cards[hyper]!.cost }, { object: 'cardDefinition', property: 'cost', operator: '==' }).outputs.value).toEqual([ref('cardDefinition', BLANK_HYPER_ID)]);
+    expect(run('filterProperty', { list: [ref('cardDefinition', BLANK_HYPER_ID)], compare: true }, { object: 'cardDefinition', property: 'hyper', operator: '==' }).outputs.value).toEqual([ref('cardDefinition', BLANK_HYPER_ID)]);
   });
   it('filters lists by tag membership with contains and notContains (FB-019)', () => {    const { run, state } = setup();
     state.catalog.cards['seed-pocket']!.tags = ['近战', '星纹'];

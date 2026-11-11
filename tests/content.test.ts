@@ -6,10 +6,31 @@ import { authoredContentLinks, collectDefinitionReferences, emptyContentReferenc
 import { effectTextParts } from '../src/shared/effectText';
 import { graphEffectText } from '../src/shared/graph/text';
 import type { EffectGraphDocument } from '../src/shared/graph/types';
-import { samplePack, toCatalog } from '../src/shared/sample';
+import { samplePack, toCatalog, definitions } from '../src/shared/sample';
+import { BLANK_HYPER_ID } from '../src/shared/blankHyper';
 import type { CardDefinition, CharacterDefinition, Definition, MapDefinition, ReserveDefinition, Script } from '../src/shared/types';
 
 describe('portable, validated content',()=>{
+  it('refuses works that pin or impersonate the built-in blank Hyper id (FB-052)',()=>{
+    const catalog=toCatalog(samplePack());
+    // 内置空白 Hyper 只在按席位下发的视图与结算里现取，作品目录里从来没有这件东西。
+    expect(catalog.cards[BLANK_HYPER_ID]).toBeUndefined();
+    // 「给予卡片」这类语句里的卡片 ID 字段走的是同一条 ID 校验：`__` 开头是引擎保留段，保存时就进不来
+    // （比「引用了不存在的卡片」更早一层，作者连写死的机会都没有；运行时兜底见 tests/engine.test.ts）。
+    const pack=structuredClone(samplePack());
+    const giver=pack.definitions.find(d=>d.kind==='card')! as CardDefinition;
+    giver.effectGraph=undefined;
+    giver.scripts=[{event:'onPlay',id:'pin-blank',body:[{op:'giveCard',target:{op:'context',key:'self'},cardId:BLANK_HYPER_ID}]} as never];
+    expect(()=>validatePack(pack)).toThrow(/由引擎保留/);
+    // 也不能造一件 ID 撞车的作品：`__` 开头本来就是引擎保留段。
+    const clash=structuredClone(samplePack());
+    clash.definitions.push({...clash.definitions.find(d=>d.kind==='card')!, id:BLANK_HYPER_ID, name:'我自己也叫空白'} as CardDefinition);
+    expect(()=>validatePack(clash)).toThrow(/由引擎保留/);
+    // 空白 Hyper 不进作品库、不进导出：内容包里没有它，四个版本号与 `.ojpack` 格式都不用动。
+    expect(definitions(catalog).some(definition=>definition.id===BLANK_HYPER_ID)).toBe(false);
+    expect(decodePack(encodePack(samplePack())).definitions.some(definition=>definition.id===BLANK_HYPER_ID)).toBe(false);
+  });
+
   it('keeps optional work tags on round trip and accepts works without them (FB-019)',()=>{
     const pack=structuredClone(samplePack());
     const card=pack.definitions.find(d=>d.kind==='card')! as CardDefinition;
