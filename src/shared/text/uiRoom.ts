@@ -334,7 +334,9 @@ export const uiRoomTexts = {
   'room.ui.bodytail.4': '{p0} · 提示',
   'room.ui.bodytail.5': '{p0} 点',
   'room.ui.bodytail.6': '{p0} 位 CPU 将加入',
+  'room.ui.bodytail.7': '{p0} 位观众',
 } as const;
+
 
 
 
