@@ -7,7 +7,7 @@ import { grantReserve } from '../engine/reserves';
 import { defaultDeck, definitions } from '../shared/sample';
 import { PANEL_LABELS } from '../shared/labels';
 import type { Catalog, Definition, GameState, Player, Task } from '../shared/types';
-import { t } from '../shared/text';
+import { t, tp } from '../shared/text';
 
 export function initialScene(catalog: Catalog, draft: Definition, mapId: string, seats: number): GameState {
   const setupCatalog = structuredClone(catalog);
@@ -122,7 +122,7 @@ export function GameSandbox({ draft, initial, close, onFault }: { draft: Definit
   }
 
   return <section className="card-sandbox">
-    <header className="sandbox-header"><h1>对局沙盒 · {draft.name}</h1><button className="button secondary" onClick={close}>{t('workshop.jsx.24')}</button></header>
+    <header className="sandbox-header"><h1>{t('workshop.jsxp.2', { p0: tp(draft.name) })}</h1><button className="button secondary" onClick={close}>{t('workshop.jsx.24')}</button></header>
     <details className="panel sandbox-setup" open>
       <summary>{t('workshop.jsx.25')}</summary>
       <p>{t('workshop.jsx.26')}</p>
@@ -134,7 +134,7 @@ export function GameSandbox({ draft, initial, close, onFault }: { draft: Definit
           {maps.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>
         <label>{t('workshop.jsx.27')}<select value={scene.players.length} onChange={event => changeBoard(scene.mapId, Number(event.target.value))}>
-          {Object.keys(map.spawns).map(count => <option key={count} value={count}>{count} 席</option>)}
+          {Object.keys(map.spawns).map(count => <option key={count} value={count}>{t('workshop.jsxp.3', { p0: tp(count) })}</option>)}
         </select></label>
         <label>{t('workshop.jsx.28')}<input type="number" min={0} max={4294967295} value={scene.rng} onChange={event => setScene({ ...scene, rng: Number(event.target.value) >>> 0 })} /></label>
         <label>{t('workshop.jsx.29')}<input type="number" min={1} max={10000} value={scene.chapter} onChange={event => setScene({ ...scene, chapter: Math.max(1, Math.min(10000, Math.trunc(Number(event.target.value)))) })} /></label>

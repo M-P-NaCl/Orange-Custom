@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { t } from '../shared/text';
+import { t, tp } from '../shared/text';
 import { Search, X } from 'lucide-react';
 import type { ContentKind, Definition } from '../shared/types';
 import { CARD_LABELS, CONTENT_KIND_LABELS, contentWorkLabel } from '../shared/labels';
@@ -112,7 +112,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
           <label title={t('workshopx.9262', { p0: definition.id })}>
             <input type="checkbox" checked={checked} disabled={forced} aria-label={t('workshopx.9288', { p0: definition.name })} onChange={() => toggle(definition.id)} />
             <span className="import-pick-name"><strong>{definition.name}</strong>
-              {item.revision !== undefined && <em className="import-pick-badge is-overwrite" title={t('workshopx.9263', { p0: item.revision })}>会覆盖现有作品（当前 r{item.revision}）</em>}
+              {item.revision !== undefined && <em className="import-pick-badge is-overwrite" title={t('workshopx.9263', { p0: item.revision })}>{t('workshop.jsxp.9', { p0: tp(item.revision) })}</em>}
               {item.readonly && <em className="import-pick-badge is-readonly" title={t('workshop.s160')}>{t('workshop.s134')}</em>}
             </span>
             <small>{contentWorkLabel(definition)}
@@ -120,8 +120,8 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
               {` · r${definition.revision} · ${definition.author}`}
               {!!definition.tags?.length && <span className="tag-chips">{definition.tags.map(tag => <em key={tag}>#{tag}</em>)}</span>}
             </small>
-            <small className="import-pick-from">来自 {item.pack}{definition.kind === 'card' && definition.inlineReserves?.length ? t('workshopx.9264', { p0: definition.inlineReserves.length }) : ''}</small>
-            {forced && <small className="import-pick-note">被「{by.slice(0, 2).join('、')}{by.length > 2 ? '…' : ''}」引用，随引用作品自动勾选{item.revision !== undefined ? t('workshop.s161') : ''}。要取消它，得同时取消勾选引用它的那几项。</small>}
+            <small className="import-pick-from">{t('workshop.jsxp.10', { p0: tp(item.pack), p1: tp(definition.kind === 'card' && definition.inlineReserves?.length ? t('workshopx.9264', { p0: definition.inlineReserves.length }) : '') })}</small>
+            {forced && <small className="import-pick-note">{t('workshop.jsxp.11', { p0: tp(by.slice(0, 2).join('、')), p1: tp(by.length > 2 ? '…' : ''), p2: tp(item.revision !== undefined ? t('workshop.s161') : '') })}</small>}
             {/* FB-047：一件作品一局只有一个生效版本；勾上后又与他人撞版时，这里给出明显的选择提示。 */}
             {checked && conflictById.has(definition.id) && (() => {
               const conflict = conflictById.get(definition.id)!;
@@ -129,7 +129,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
               const loser = conflict.options.find(option => option.key !== chosen);
               const keepingRoom = chosen === 'room';
               return <span className="import-pick-conflict" role="group" aria-label={t('workshopx.9265', { p0: definition.name })}>
-                <small className="import-pick-conflict-title">这件作品有多个版本（{conflict.options.length} 版），只能保留一个生效版本{loser ? t('workshop.s162') : ''}：</small>
+                <small className="import-pick-conflict-title">{t('workshop.jsxp.12', { p0: tp(conflict.options.length), p1: tp(loser ? t('workshop.s162') : '') })}</small>
                 {conflict.options.map(option => <label className="checkbox-label" key={option.key} title={option.detail}>
                   <input type="radio" name={`adopt-${definition.id}`} checked={chosen === option.key}
                     onChange={() => onAdopt?.({ ...adopt, [definition.id]: option.key })} />
@@ -140,7 +140,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
                     onChange={event => onAdopt?.({ ...adopt, [`keep:${definition.id}`]: event.target.checked ? '1' : '' })} />
                   保留双方：把{keepingRoom ? t('workshop.s164') : t('workshop.s165')}另存副本加入房间（引用自动重映射）
                 </label>}
-                {keepingRoom && !adopt[`keep:${definition.id}`] && <small className="import-pick-note">选了房里那一版，这份提案里的{contentWorkLabel(definition)}不会进入本局。</small>}
+                {keepingRoom && !adopt[`keep:${definition.id}`] && <small className="import-pick-note">{t('workshop.jsxp.13', { p0: tp(contentWorkLabel(definition)) })}</small>}
               </span>;
             })()}
           </label>
@@ -152,7 +152,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
       {!!selectedTags.size && <span className="import-pick-tags">本次导入会带来这些标签：{[...selectedTags].sort((a, b) => a.localeCompare(b, 'zh-CN')).slice(0, 16).map(tag => <em className="tag-chips" key={tag}>#{tag}</em>)}</span>}
     </p>
     <div className="inline-actions">
-      <button type="button" className="button primary" disabled={!selected.size} onClick={submit}>{confirmLabel}（{selected.size} 项）</button>
+      <button type="button" className="button primary" disabled={!selected.size} onClick={submit}>{t('workshop.jsxp.14', { p0: tp(confirmLabel), p1: tp(selected.size) })}</button>
       <button type="button" className="button secondary" onClick={close}>{t('workshop.jsx.103')}</button>
     </div>
     {note !== undefined ? <p className="subtle">{note}</p> : <p className="subtle">{t('room.ui.text_1.5')}</p>}

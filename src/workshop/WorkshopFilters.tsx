@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { t } from '../shared/text';
+import { t, tp } from '../shared/text';
 import { Search, X } from 'lucide-react';
 import type { CardType } from '../shared/types';
 import { CARD_LABELS, CONTENT_KIND_LABELS } from '../shared/labels';
@@ -68,7 +68,7 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
 
   return <div className="import-lock-scrim"><div className="import-lock-panel work-filter-panel" role="dialog" aria-modal="true" aria-label={t('workshop.arialabel.10')}>
     <div className="section-heading"><h2>{t('workshop.jsx.114')}</h2><button className="icon-button" onClick={close} aria-label={t('workshop.arialabel.11')}><X size={16} /></button></div>
-    <p>排序与筛选跟当前标签页「{kind === 'all' ? t('workshop.value_0') : CONTENT_KIND_LABELS[kind]}」以及搜索框同时生效，只改这里的显示顺序，不动作品本身。</p>
+    <p>{t('workshop.jsxp.28', { p0: tp(kind === 'all' ? t('workshop.value_0') : CONTENT_KIND_LABELS[kind]) })}</p>
     <div className="work-filter-columns">
       <section className="work-filter-group">
         <h3>{t('workshop.jsx.115')}</h3>

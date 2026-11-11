@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import type { CardDefinition, PlayerView } from '../shared/types';
 import { HandCard } from './HandCard';
 import { useInspectPress } from './useInspectPress';
-import { t } from '../shared/text';
+import { t, tp } from '../shared/text';
 
 type HandMode = 'collapsed' | 'compact' | 'expanded';
 // FB-025：只有这三类系统选择是「从手牌里挑」；「玩家选择」节点的卡片选项走卡片专用弹窗（CardChoice），
@@ -30,7 +30,7 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
   }, [choice?.id, needsHand]);
 
   return <section className={`hand-section hand-${mode}`} aria-label={t('room.ui.s221')}>
-    <div className="hand-heading"><h3>{t('room.ui.jsx.15')}<span>{me.handCount} 张 · 回合结束保留 {me.handKeep} 张</span></h3>
+    <div className="hand-heading"><h3>{t('room.ui.jsx.15')}<span>{t('room.ui.jsxp.2', { p0: tp(me.handCount), p1: tp(me.handKeep) })}</span></h3>
       <div className="hand-actions" role="group" aria-label={t('room.ui.s222')}>
         {([['collapsed', t('room.ui.s223')], ['compact', t('room.ui.s224')], ['expanded', t('room.ui.s225')]] as const).map(([value, label]) =>
           <button key={value} type="button" className="button secondary" aria-pressed={mode === value}

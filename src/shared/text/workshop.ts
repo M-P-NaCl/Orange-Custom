@@ -512,7 +512,46 @@ export const workshopTexts = {
   'workshop.jsx.191': '出生点配置',
   'workshop.jsx.192': '格子 ID（英文逗号分隔，按座位顺序）',
   'workshop.jsx.193': '连接路线：先选择起点，再点“连接路线”，最后点终点。保存时检查所有出口和出生点的连通性。',
+  'workshop.jsxp': '本次导出的作品：{p0} ＋ {p1} 个引用',
+  'workshop.jsxp.2': '对局沙盒 · {p0}',
+  'workshop.jsxp.3': '{p0} 席',
+  'workshop.jsxp.4': '{p0} · 在右侧检查器中配置',
+  'workshop.jsxp.5': '{p0} 个节点 · {p1} 条连接',
+  'workshop.jsxp.6': '通过数据线提供{p0}',
+  'workshop.jsxp.7': '作品已缺失：{p0}',
+  'workshop.jsxp.8': '示例：{p0}',
+  'workshop.jsxp.9': '会覆盖现有作品（当前 r{p0}）',
+  'workshop.jsxp.10': '来自 {p0}{p1}',
+  'workshop.jsxp.11': '被「{p0}{p1}」引用，随引用作品自动勾选{p2}。要取消它，得同时取消勾选引用它的那几项。',
+  'workshop.jsxp.12': '这件作品有多个版本（{p0} 版），只能保留一个生效版本{p1}：',
+  'workshop.jsxp.13': '选了房里那一版，这份提案里的{p0}不会进入本局。',
+  'workshop.jsxp.14': '{p0}（{p1} 项）',
+  'workshop.jsxp.15': '可选 · {p0}',
+  'workshop.jsxp.16': '{p0} 个事件 · {p1} 字节脚本',
+  'workshop.jsxp.17': '{p0} / 10,000 步',
+  'workshop.jsxp.18': '节点：{p0}',
+  'workshop.jsxp.19': 'HP {p0} · ✦ {p1} · 手牌 {p2}',
+  'workshop.jsxp.20': '作品 {p0} 转换失败，原数据已保留：{p1}',
+  'workshop.jsxp.21': '继续草稿 · {p0}',
+  'workshop.jsxp.22': '「{p0}」里的 {p1} 共 {p2} 项作品。密码正确就能照常编辑；不知道密码可以只读导入，导入后能使用、能删除，但不能编辑、复制或导出。解出来的作品接着会让你挑要导入哪几项。',
+  'workshop.jsxp.23': '导出「{p0}」',
+  'workshop.jsxp.24': '{p0} 项作品会被写进一个 .ojpack 文件。{p1}',
+  'workshop.jsxp.25': '{p0} 格',
+  'workshop.jsxp.26': '第 {p0} 组',
+  'workshop.jsxp.27': '{p0} 人',
+  'workshop.jsxp.28': '排序与筛选跟当前标签页「{p0}」以及搜索框同时生效，只改这里的显示顺序，不动作品本身。',
+  'workshop.jsx.194': '打开编辑 ',
+  // 最后两处尺子吃不掉的 JSX 正文，手工搬（第 73 轮）：
+  // ①「排序 · 筛选」那颗按钮的正文后面紧跟徽标表达式 `{filterConditionCount ? <span>…</span> : ''}`，
+  //    表达式里有 JSX，参数化会把 React 元素塞进 t() 的参数位（core.ts 的 TextParam 只收标量），
+  //    所以只把正文这一段搬走，徽标照旧留在 JSX 里。
+  'workshop.jsx.195': '排序 · 筛选',
+  // ② 标签那行说明里写的是 JSX 实体 `&nbsp;`（编译成 U+00A0），字典里直接把那个字符写成转义，
+  //    渲染结果一字不差；句末那个空格原本就贴在后面的 <code> 前，照抄不 trim。
+  'workshop.jsx.196': '标签供效果节点判断（读取对象属性 → 包含）与作品库筛选使用，规则上没有额外含义；最多 16 个、每个 24 字。\u00A0可用 ',
 } as const;
+
+
 
 
 

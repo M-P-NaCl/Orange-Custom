@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Send } from 'lucide-react';
 import type { ChatMessage } from '../shared/types';
-import { t } from '../shared/text';
+import { t, tp } from '../shared/text';
 
 /**
  * FB-029：局内文字聊天。消息由服务端清洗后随房间快照广播（最近 60 条），
@@ -28,7 +28,7 @@ export function GameChat({ messages, me, canSend, onSend }: {
     setDraft('');
   }
   return <details className="panel chat-panel" open>
-    <summary>{t('room.ui.jsx.11')}<span>{messages.length} 条</span></summary>
+    <summary>{t('room.ui.jsx.11')}<span>{t('room.ui.jsxp', { p0: tp(messages.length) })}</span></summary>
     <div className="chat-log" ref={list} tabIndex={0} aria-label={t('room.ui.s234')}>
       {messages.length === 0 && <p>{t('room.ui.jsx.12')}</p>}
       {messages.map(message => <div key={message.id} className={`chat-entry ${message.from === me ? 'mine' : ''}`} title={new Date(message.at).toLocaleString()}>

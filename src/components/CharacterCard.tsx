@@ -1,4 +1,5 @@
 import type { CharacterDefinition } from '../shared/types';
+import { t, tp } from '../shared/text';
 import { displayValue } from '../shared/effectValues';
 import { CHARACTER_ROLE_LABELS } from '../shared/labels';
 import { CardArt } from './CardArt';
@@ -10,7 +11,7 @@ export function CharacterCard({ character, withDescription = true }: { character
     <div className="character-card-info">
       <span className="small-label">{CHARACTER_ROLE_LABELS[character.role]}</span>
       <strong>{character.name}</strong>
-      <span className="character-card-stats">HP {character.hp} · ATK {displayValue(character.atk)} · DEF {displayValue(character.def)} · EVD {displayValue(character.evd)} · REC {displayValue(character.rec)}{character.role === 'player' && <> · 手牌上限 {character.handKeep} · 出卡次数 {character.cardUses}</>}</span>
+      <span className="character-card-stats">HP {character.hp} · ATK {displayValue(character.atk)} · DEF {displayValue(character.def)} · EVD {displayValue(character.evd)} · REC {displayValue(character.rec)}{character.role === 'player' && <>{t('room.ui.jsxp.29', { p0: tp(character.handKeep), p1: tp(character.cardUses) })}</>}</span>
       {withDescription && character.description && <p>{character.description}</p>}
     </div>
   </div>;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { nodeDefinitions, objectProperties } from '../shared/graph/registry';
 import { objectLabels, typeLabel, type ObjectKind } from '../shared/graph/types';
-import { t } from '../shared/text';
+import { t, tp } from '../shared/text';
 
 export function GraphGuide({ close }: { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null), [search, setSearch] = useState('');
@@ -15,7 +15,7 @@ export function GraphGuide({ close }: { close: () => void }) {
     <h3>{t('workshop.jsx.95')}</h3><p>{t('workshop.jsx.96')}</p>
     <h3>{t('workshop.jsx.97')}</h3><p>{t('workshop.jsx.98')}</p>
     <input aria-label={t('workshop.s241')} placeholder={t('workshop.s242')} value={search} onChange={e => setSearch(e.target.value)} />
-    <h3>{t('workshop.jsx.99')}</h3>{nodeDefinitions.filter(n => `${n.label} ${n.category} ${n.description}`.includes(search)).map(n => <p key={n.type}><strong>{n.label}</strong> · {n.category}<br />{n.description}{n.help && <><br />示例：{n.help.example}<br />{n.help.notes.join('；')}</>}</p>)}
+    <h3>{t('workshop.jsx.99')}</h3>{nodeDefinitions.filter(n => `${n.label} ${n.category} ${n.description}`.includes(search)).map(n => <p key={n.type}><strong>{n.label}</strong> · {n.category}<br />{n.description}{n.help && <><br />{t('workshop.jsxp.8', { p0: tp(n.help.example) })}<br />{n.help.notes.join('；')}</>}</p>)}
     <h3>{t('workshop.jsx.100')}</h3>{Object.entries(objectProperties).map(([kind, fields]) => <section key={kind}><h4>{objectLabels[kind as ObjectKind]}</h4><ul>{fields.filter(p => `${objectLabels[kind as ObjectKind]} ${p.label}`.includes(search)).map(p => <li key={p.id}>{p.label}：{typeLabel(p.type)}</li>)}</ul></section>)}
   </dialog>;
 }

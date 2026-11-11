@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { t, textPlaceholders, textCount } from '../src/shared/text';
+import { t, tp, textPlaceholders, textCount } from '../src/shared/text';
 import { texts } from '../src/shared/text/entries';
 
 /**
@@ -27,6 +27,20 @@ describe('词条取词接口', () => {
 
   it('textPlaceholders 按出现顺序去重', () => {
     expect(textPlaceholders('「{a}」和「{b}」，再说一次「{a}」')).toEqual(['a', 'b']);
+  });
+
+  it('界面表达式搬成参数走 tp()：null / undefined / 布尔渲染成空，数字与字符串照原样', () => {
+    expect(tp(null)).toBe('');
+    expect(tp(undefined)).toBe('');
+    expect(tp(false)).toBe('');
+    expect(tp(true)).toBe('');
+    expect(tp(0)).toBe('0');
+    expect(tp('只读')).toBe('只读');
+    // t() 自己遇到 null / undefined 是抛错（上面钉过），而 JSX 把它们渲染成空。
+    // 「最近 {events.length} 条」这类正文搬成带参数词条后一律包一层 tp()，
+    // 值恰好没有时照旧显示成空，而不是把整棵子树崩成空白页。
+    expect(t('common.passive_target.seat_numbered', { seat: tp(null) })).toBe('第  席玩家');
+    expect(t('common.passive_target.seat_numbered', { seat: tp(2) })).toBe('第 2 席玩家');
   });
 });
 

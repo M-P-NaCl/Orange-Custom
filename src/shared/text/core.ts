@@ -54,6 +54,23 @@ export function t(key: TextKey, params?: TextParams): string {
 export const tx = t;
 
 /**
+ * 把界面上的表达式转成词条参数——JSX 正文里夹表达式（`最近 {events.length} 条`）搬成
+ * `t(key, { p0: tp(events.length) })` 时用。
+ *
+ * 为什么要有这一个而不是直接传：
+ * - `t()` 对 `null` / `undefined` 是**当场抛错**（见上面的口径第 5 条），而 JSX 原本把这两种值渲染成空。
+ *   可选字段直接贴在正文里（`{event.blockId}`、`{definition?.name}`）在界面上是「没有就不显示」，
+ *   搬进词条后不兜这一下就会让整棵子树崩成空白页。
+ * - 布尔值同理：React 渲染 `{true}` / `{false}` 是什么都不显示，`String(false)` 却会变成「false」。
+ *   工具侧已经把顶层 `&&` / `||` 挡掉，这里再兜一层，双保险。
+ * - 其余值（数字、字符串）按 `String()` 呈现，与 JSX 原来的渲染一致（`0` 仍显示成「0」）。
+ */
+export function tp(value: unknown): string {
+  if (value === null || value === undefined || typeof value === 'boolean') return '';
+  return String(value);
+}
+
+/**
  * 只取词条原文、不填占位符（key 不存在仍然抛错）。
  * 给「参数本身可能是可点段落」的地方用：src/shared/effectText.ts 的 se() 先拿原文，再把每个
  * {占位符} 换成文本段或作品链接对象——t() 只会把参数写成字符串，那样明细里的链接就点不动了。

@@ -15,7 +15,7 @@ export function WebInvite({ roomId, port, notify }: { roomId: string; port: numb
   } catch { /* Wait for a complete address. */ }
   return <section className="panel web-invite">
     <div className="section-heading"><h2>{t('room.ui.jsx.64')}</h2></div>
-    <p className="subtle">{t('room.ui.jsx.65')}<code>http://192.168.1.8:{port}</code>，或你配置的 HTTPS 域名。</p>
+    <p className="subtle">{t('room.ui.jsx.65')}<code>http://192.168.1.8:{port}</code>{t('room.ui.jsx.76')}</p>
     <label>{t('room.ui.jsx.66')}<input type="url" placeholder={`http://192.168.1.8:${port}`} value={address} onChange={event => {
       setAddress(event.target.value);
       localStorage.setItem('forge-invite-address', event.target.value);

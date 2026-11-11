@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Dice1, Dice2, Dice3, Dice4, Dice5, Dice6 } from 'lucide-react';
 import type { EffectNumber } from '../shared/types';
 import { displayValue } from '../shared/effectValues';
-import { t } from '../shared/text';
+import { t, tp } from '../shared/text';
 
 const faces = [Dice1, Dice2, Dice3, Dice4, Dice5, Dice6];
 export function PresentationDice({ waiting, rolling, raw, total, dice = 1, onRoll, rollId }: {
@@ -26,6 +26,6 @@ export function PresentationDice({ waiting, rolling, raw, total, dice = 1, onRol
       <strong>{waiting ? t('room.ui.s214') : rolling ? t('room.ui.s215') : dice > 1 ? t('roomx.5266', { p0: dice }) : t('room.ui.s216')}</strong>
     </button>
     {/* FB-014：修正后的最终值是主角（大号），原始骰点降为小字注记。 */}
-    <div className="dice-result-slot">{!waiting && !rolling && <strong className="cue-result"><span className="cue-result-final">最终值 {displayValue(total)}</span><span className="cue-result-raw">{dice === 1 ? t('roomx.5277', { p0: raw }) : t('roomx.5278', { p0: raw })}</span></strong>}</div>
+    <div className="dice-result-slot">{!waiting && !rolling && <strong className="cue-result"><span className="cue-result-final">{t('room.ui.jsxp.25', { p0: tp(displayValue(total)) })}</span><span className="cue-result-raw">{dice === 1 ? t('roomx.5277', { p0: raw }) : t('roomx.5278', { p0: raw })}</span></strong>}</div>
   </div>;
 }

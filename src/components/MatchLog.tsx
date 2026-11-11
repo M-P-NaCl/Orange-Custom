@@ -1,7 +1,7 @@
 import type { Catalog, GameEvent } from '../shared/types';
 import { contentWorkLabel } from '../shared/labels';
 import { findReserve } from '../engine/reserves';
-import { t } from '../shared/text';
+import { t, tp } from '../shared/text';
 
 /**
  * FB-033：对局日志也要写明来源。
@@ -27,14 +27,14 @@ export function MatchLog({ events, open = true, catalog, onInspectFault, onInspe
   onInspectCard: (cardId: string) => void;
 }) {
   return <details className="panel match-log" open={open}>
-    <summary>{t('room.ui.jsx.23')}<span>最近 {events.length} 条</span></summary>
+    <summary>{t('room.ui.jsx.23')}<span>{t('room.ui.jsxp.9', { p0: tp(events.length) })}</span></summary>
     <div className="event-log" tabIndex={0} aria-label={t('room.ui.s240')}>
       {events.length === 0 && <p>{t('room.ui.jsx.24')}</p>}
       {[...events].reverse().map(event => <div className={`log-entry log-${event.kind}`} key={event.seq}>
-        <span>第 {event.chapter} 轮</span>
+        <span>{t('roomx.5260', { p0: tp(event.chapter) })}</span>
         <p>{event.text}{event.card && <> <button type="button" className="text-button log-card-link" onClick={() => onInspectCard(event.card!.id)}>{event.card.name}</button></>}</p>
         {(() => { const source = logEventSource(event, catalog); return source ? <small className="log-source">{source}</small> : null; })()}
-        {event.blockId && <small>节点 {event.blockId}</small>}
+        {event.blockId && <small>{t('room.ui.jsxp.10', { p0: tp(event.blockId) })}</small>}
         {onInspectFault && event.kind === 'error' && event.sourceId && <button className="text-button" onClick={() => onInspectFault(event.sourceId!, event.blockId)}>{t('room.ui.jsx.25')}</button>}
       </div>)}
     </div>

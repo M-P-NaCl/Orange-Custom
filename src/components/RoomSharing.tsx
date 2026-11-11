@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { t } from '../shared/text';
+import { t, tp } from '../shared/text';
 import { Download, Upload } from 'lucide-react';
 import type { Catalog, ClientMessage, ContentPack, Definition, RoomView } from '../shared/types';
 import { CONTENT_VERSION } from '../shared/types';
@@ -105,13 +105,13 @@ export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, li
     <ul className="room-proposal-list" aria-label={t('room.ui_proposals_aria_label')}>
       {proposals.map(proposal => <li key={proposal.id} className="room-proposal">
         <div className="room-proposal-head">
-          <div><strong>{proposal.authorName}</strong><small>{proposal.count} 项内容 · {new Date(proposal.submittedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 提交{proposal.authorId === selfId ? t('room.ui.s190') : ''}</small></div>
+          <div><strong>{proposal.authorName}</strong><small>{t('room.ui.jsxp.26', { p0: tp(proposal.count), p1: tp(new Date(proposal.submittedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })), p2: tp(proposal.authorId === selfId ? t('room.ui.s190') : '') })}</small></div>
           {isHost ? <div className="inline-actions">
             <button type="button" className="text-button" onClick={() => setOpen(previous => ({ ...previous, [proposal.id]: !previous[proposal.id] }))}>{open[proposal.id] ? t('room.ui.value_8.2') : t('room.ui.value_9.2')}</button>
             <button type="button" className="button secondary" onClick={() => openProposal(proposal, 'room')}>{t('room.ui.jsx.47')}</button>
             {proposal.authorId !== selfId && <button type="button" className="button secondary" onClick={() => openProposal(proposal, 'workshop')}>{t('room.ui.jsx.48')}</button>}
             <button type="button" className="text-button" onClick={() => send({ type: 'proposeRespond', proposalId: proposal.id, accept: false })}>{t('room.ui.jsx.49')}</button>
-          </div> : <small className="subtle">待房主确认（{proposal.count} 项）</small>}
+          </div> : <small className="subtle">{t('room.ui.jsxp.27', { p0: tp(proposal.count) })}</small>}
         </div>
         {open[proposal.id] && <ul className="room-proposal-items">{proposal.items.map(item => <li key={item.definition.id}>
           <span>{item.definition.name}</span>
@@ -180,7 +180,7 @@ export function RoomWorksSection({ roomCatalog, library, running, send, notify }
     <div className="inline-actions">
       <button type="button" className="button secondary" disabled={running} onClick={() => setPicking(true)}><Upload size={15} />{t('room.ui.jsx.51')}</button>
       <button type="button" className="button secondary" onClick={() => void downloadRoomWorks()}><Download size={15} />{t('room.ui.jsx.52')}</button>
-      <span className="subtle">房间里共 {roomWorks.length} 项{broken.size ? t('roomx.5253', { p0: broken.size }) : ''}</span>
+      <span className="subtle">{t('room.ui.jsxp.28', { p0: tp(roomWorks.length), p1: tp(broken.size ? t('roomx.5253', { p0: broken.size }) : '') })}</span>
     </div>
     {picking && <ImportPicker
       candidates={roomWorks.filter(definition => !broken.has(definition.id)).map(definition => {

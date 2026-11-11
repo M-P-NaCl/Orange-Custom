@@ -1,5 +1,5 @@
 import { nodeConfigFields } from '../shared/graph/configuration';
-import { tx } from '../shared/text';
+import { tx, tp } from '../shared/text';
 export { nodeConfigFields } from '../shared/graph/configuration';
 import { useEffect, useRef, useState } from 'react';
 import { NodeHelp } from './NodeHelp';
@@ -82,8 +82,8 @@ export function ObjectConstant({ type, catalog, label, value, change }: { type: 
   const inner = type.kind === 'optional' ? type.item : type;
   if (inner.kind !== 'object') return null;
   const definitions = inner.object === 'cardDefinition' ? Object.values(catalog.cards) : inner.object === 'character' ? Object.values(catalog.characters) : inner.object === 'map' ? Object.values(catalog.maps) : inner.object === 'reserveDefinition' ? [...Object.values(catalog.reserves ?? {}), ...Object.values(catalog.cards).flatMap(c => c.inlineReserves ?? [])] : null;
-  if (!definitions) return <span>通过数据线提供{type.kind === 'optional' ? tx('workshop.value_8.2') : ''}</span>;
-  return <select className="content-value nodrag nowheel nopan" aria-label={label} value={isReference(value) ? value.id : ''} onChange={e => change(e.target.value ? { $ref: inner.object, id: e.target.value } : null)}><option value="">{type.kind === 'optional' ? tx('workshop.value_9.2') : tx('workshop.value_10.2')}</option>{isReference(value) && !definitions.some(d => d.id === value.id) && <option value={value.id} disabled>作品已缺失：{value.id}</option>}{definitions.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>;
+  if (!definitions) return <span>{tx('workshop.jsxp.6', { p0: tp(type.kind === 'optional' ? tx('workshop.value_8.2') : '') })}</span>;
+  return <select className="content-value nodrag nowheel nopan" aria-label={label} value={isReference(value) ? value.id : ''} onChange={e => change(e.target.value ? { $ref: inner.object, id: e.target.value } : null)}><option value="">{type.kind === 'optional' ? tx('workshop.value_9.2') : tx('workshop.value_10.2')}</option>{isReference(value) && !definitions.some(d => d.id === value.id) && <option value={value.id} disabled>{tx('workshop.jsxp.7', { p0: tp(value.id) })}</option>}{definitions.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>;
 }
 
 function BranchFields({ kind, value, change }: { kind: 'ranges' | 'cases'; value: unknown[]; change: (value: unknown[]) => void }) {

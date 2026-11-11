@@ -4,7 +4,7 @@ import type { Definition, MapDefinition } from '../shared/types';
 import { contentWorkLabel } from '../shared/labels';
 import { Board } from './Board';
 import { CardArt } from './CardArt';
-import { t } from '../shared/text';
+import { t, tp } from '../shared/text';
 
 /**
  * FB-037：主页随机展示一件本机作品，免得概览页只是一句口号加两个按钮。
@@ -33,7 +33,7 @@ export function HomeShowcase({ works, onEdit, onInspect }: {
         ? <div className="home-showcase-map" aria-label={t('roomx.5268', { p0: map.name })}><Board map={map} small /></div>
         : <div className="home-showcase-art"><CardArt item={work} large /></div>}
       <div className="home-showcase-copy">
-        <span className="small-label">{contentWorkLabel(work)} · 第 {work.revision} 版</span>
+        <span className="small-label">{t('room.ui.jsxp.8', { p0: tp(contentWorkLabel(work)), p1: tp(work.revision) })}</span>
         <h3>{work.name}</h3>
         <p>{work.description || t('room.ui.s228')}</p>
         <div className="home-showcase-meta"><span>{work.author ? t('roomx.5280', { p0: work.author }) : t('room.ui.s229')}</span><span>{work.id}</span></div>
