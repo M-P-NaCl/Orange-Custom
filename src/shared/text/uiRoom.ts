@@ -333,7 +333,9 @@ export const uiRoomTexts = {
   'room.ui.bodytail.3': '{p0} 秒',
   'room.ui.bodytail.4': '{p0} · 提示',
   'room.ui.bodytail.5': '{p0} 点',
+  'room.ui.bodytail.6': '{p0} 位 CPU 将加入',
 } as const;
+
 
 
 
