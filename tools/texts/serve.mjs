@@ -3,7 +3,8 @@
  * 文本词条管理工具的本地服务：把表格界面（`web/`）和读写接口跑起来。
  *
  * 只用 Node.js 内置模块。端口默认 127.0.0.1:24571（24566/24567 是游戏，24570 是反馈表）。
- * 启动：`node tools/texts/serve.mjs`（加 `--open` 顺带打开浏览器）。
+ * 启动：双击同目录的 `打开文本表.cmd`（起服务并开浏览器），或
+ * `node tools/texts/serve.mjs --open`；只起服务不开浏览器就设 `FORGE_TEXTS_NO_OPEN=1`。
  *
  * 接口一览（都是本机同源，无鉴权）：
  *   GET    /healthz                 存活探测
@@ -27,7 +28,7 @@ import { dirname, extname, join } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import {
   COLUMNS, EXPORT_COLUMNS, GROUPS, dataDir, dropNote, exportJson, importRows, noteEntry,
-  pathsFor, rowsToCsv, tableFor,
+  pathsFor, repoRoot, rowsToCsv, tableFor,
 } from './lib.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -41,7 +42,9 @@ function flagValue(name) {
 
 const port = Number(flagValue('--port') || process.env.FORGE_TEXTS_PORT || 24571);
 const host = flagValue('--host') || process.env.FORGE_TEXTS_HOST || '127.0.0.1';
-const root = flagValue('--root') || process.cwd();
+// 默认从**仓库根**现扫，不吃当前目录：双击 `打开文本表.cmd` 会先 cd 到 tools/texts，
+// 那时候如果按 process.cwd() 找 src/shared/text，扫到的是 0 条词条，表就是空白的。
+const root = flagValue('--root') || repoRoot;
 const paths = pathsFor(flagValue('--data') || dataDir(root));
 const webRoot = join(here, 'web');
 const MAX_BODY = 8 * 1024 * 1024;

@@ -23,7 +23,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   COLUMNS, EXPORT_COLUMNS, GROUPS, dataDir, dropNote, exportJson, importRows, noteEntry,
-  pathsFor, tableFor,
+  pathsFor, repoRoot, tableFor,
 } from './lib.mjs';
 
 const argv = process.argv.slice(2);
@@ -35,7 +35,9 @@ function flagValue(name) {
   return inline ? inline.slice(name.length + 1) : undefined;
 }
 const has = name => argv.includes(name);
-const root = flagValue('--root') || process.cwd();
+// 仓库根从脚本位置往上两级算，不用 process.cwd()：双击 `打开文本表.cmd` 会先 cd 进 tools/texts，
+// 那种时候按 cwd 找 src/shared/text 会扫出 0 条词条（serve.mjs 同一个坑，一起改了）。
+const root = flagValue('--root') || repoRoot;
 const paths = pathsFor(flagValue('--data') || dataDir(root));
 
 const table = tableFor(root, paths);

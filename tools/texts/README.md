@@ -9,14 +9,21 @@ FB-046 第 4 波。给「界面文案全部走 `src/shared/text/` 词条」这�
 
 ## 启动
 
+**双击 `tools/texts/打开文本表.cmd`** —— 与 `tools/feedback/打开反馈表.cmd` 同一个用法：起服务 + 自动开浏览器。
+命令行等价：
+
 ```powershell
 node tools/texts/serve.mjs --open         # 网页表格，默认 http://127.0.0.1:24571
 node tools/texts/cli.mjs stats            # 命令行汇总
 node tools/texts/cli.mjs check --soft     # 只报问题（闸门口径）
-node tools/texts/selftest.mjs             # 自检（23 项，不碰游戏测试）
+node tools/texts/selftest.mjs             # 自检（24 项，不碰游戏测试）
 ```
 
 端口：24566 / 24567 是游戏，24570 是反馈表，这里用 **24571**（`--port` 或 `FORGE_TEXTS_PORT` 可改）。
+`.cmd` 会把多余参数原样转给 `serve.mjs`，所以 `打开文本表.cmd --port 24581 --data D:\tmp\texts-data` 也管用；
+不想弹浏览器（agent 或后台跑）就先设 `$env:FORGE_TEXTS_NO_OPEN = '1'`，那样只起服务。
+服务与命令行都从**仓库根**现扫（按脚本位置往上两级算，不看当前目录）——`.cmd` 会先 `cd` 进 `tools/texts`，
+早先按 `process.cwd()` 找字典的话，双击打开的就是一张空表，这条已经改掉并实测过。
 
 ## 这张表跟别的清单有什么不一样
 
