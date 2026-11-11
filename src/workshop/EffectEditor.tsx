@@ -1,4 +1,5 @@
 import { forwardRef, lazy, Suspense, useImperativeHandle, useRef } from 'react';
+import { t } from '../shared/text';
 import type { Catalog, Definition } from '../shared/types';
 import type { EffectLocation } from '../shared/effectErrors';
 import type { GraphEditorHandle } from './GraphEditor';
@@ -14,5 +15,5 @@ interface EditorProps {
 export const EffectEditor = forwardRef<EditorHandle, EditorProps>(function EffectEditor(props, ref) {
   const editor = useRef<GraphEditorHandle>(null);
   useImperativeHandle(ref, () => ({ highlight: id => editor.current?.highlight(id) }), []);
-  return <Suspense fallback={<p>载入节点编辑器…</p>}><GraphEditor key={props.definition.id} ref={editor} {...props} /></Suspense>;
+  return <Suspense fallback={<p>{t('workshop.jsx.23')}</p>}><GraphEditor key={props.definition.id} ref={editor} {...props} /></Suspense>;
 });

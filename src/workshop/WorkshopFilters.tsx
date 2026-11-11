@@ -67,12 +67,12 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
   const toggle = <T extends string,>(list: T[], value: T, on: boolean): T[] => (on ? [...list, value] : list.filter(item => item !== value));
 
   return <div className="import-lock-scrim"><div className="import-lock-panel work-filter-panel" role="dialog" aria-modal="true" aria-label={t('workshop.arialabel.10')}>
-    <div className="section-heading"><h2>排序与筛选</h2><button className="icon-button" onClick={close} aria-label={t('workshop.arialabel.11')}><X size={16} /></button></div>
+    <div className="section-heading"><h2>{t('workshop.jsx.114')}</h2><button className="icon-button" onClick={close} aria-label={t('workshop.arialabel.11')}><X size={16} /></button></div>
     <p>排序与筛选跟当前标签页「{kind === 'all' ? t('workshop.value_0') : CONTENT_KIND_LABELS[kind]}」以及搜索框同时生效，只改这里的显示顺序，不动作品本身。</p>
     <div className="work-filter-columns">
       <section className="work-filter-group">
-        <h3>排序</h3>
-        <label className="checkbox-label"><input type="radio" name="work-sort-field" checked={sort === null} onChange={() => onSort(null)} />不排序（保持现在的顺序）</label>
+        <h3>{t('workshop.jsx.115')}</h3>
+        <label className="checkbox-label"><input type="radio" name="work-sort-field" checked={sort === null} onChange={() => onSort(null)} />{t('workshop.jsx.116')}</label>
         {SORT_FIELDS.map(field => <label className="checkbox-label" key={field}
           title={CARD_ONLY_SORTS.includes(field) && !cardsOnly ? t('workshop.value_1') : undefined}>
           <input type="radio" name="work-sort-field" disabled={CARD_ONLY_SORTS.includes(field) && !cardsOnly}
@@ -84,11 +84,11 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
             onChange={event => sort && onSort({ ...sort, reverse: event.target.checked })} />
           {t('workshop.line_0')}
         </label>
-        {!cardsOnly && <small className="subtle">按卡片类型、等级、星星排序只在「卡片」标签页可选；角色、地图与储备效果没有这些字段。</small>}
+        {!cardsOnly && <small className="subtle">{t('workshop.jsx.117')}</small>}
       </section>
       <section className="work-filter-group">
         {options.cardTypes.length > 0 && <div className="work-filter-block">
-          <h3>卡片类型</h3>
+          <h3>{t('workshop.text_1')}</h3>
           <div className="work-filter-choices">{options.cardTypes.map((type: CardType) => <label className="checkbox-label" key={type}>
             <input type="checkbox" checked={filter.cardTypes.includes(type)}
               onChange={event => onFilter({ ...filter, cardTypes: toggle<CardType>(filter.cardTypes, type, event.target.checked) })} />
@@ -96,7 +96,7 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
           </label>)}</div>
         </div>}
         {(options.levels.length > 0 || cardsOnly) && <div className="work-filter-block">
-          <h3>最低使用等级</h3>
+          <h3>{t('workshop.jsx.118')}</h3>
           <div className="work-filter-bounds">
             <NumberBound label={t('workshop.label.5')} value={filter.levels.min} hint={workRangeHint(options.levels, t('workshop.s238'))}
               onChange={raw => onFilter({ ...filter, levels: rangeBound(filter.levels, 'min', raw) })} />
@@ -105,11 +105,11 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
               onChange={raw => onFilter({ ...filter, levels: rangeBound(filter.levels, 'max', raw) })} />
           </div>
           <small className="subtle">{workRangeHint(options.levels, t('workshop.value_4'))}
-            {levelsInvalid && <span className="work-filter-range-warn"> 下限比上限大，现在这一条没生效。</span>}
+            {levelsInvalid && <span className="work-filter-range-warn">{t('workshop.jsx.119')}</span>}
           </small>
         </div>}
         {(options.stars.length > 0 || cardsOnly) && <div className="work-filter-block">
-          <h3>星星（卡片使用费用）</h3>
+          <h3>{t('workshop.jsx.120')}</h3>
           <div className="work-filter-bounds">
             <NumberBound label={t('workshop.label.7')} value={filter.stars.min} hint={workRangeHint(options.stars, t('workshop.s239'))}
               onChange={raw => onFilter({ ...filter, stars: rangeBound(filter.stars, 'min', raw) })} />
@@ -118,26 +118,26 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
               onChange={raw => onFilter({ ...filter, stars: rangeBound(filter.stars, 'max', raw) })} />
           </div>
           <small className="subtle">卡片上那枚星星就是使用费用，所以按星星排序、按星星筛都取这个数。{workRangeHint(options.stars, t('workshop.value_5'))}
-            {starsInvalid && <span className="work-filter-range-warn"> 下限比上限大，现在这一条没生效。</span>}
+            {starsInvalid && <span className="work-filter-range-warn">{t('workshop.jsx.119')}</span>}
           </small>
         </div>}
-        {!options.cardTypes.length && !options.levels.length && !options.stars.length && <><h3>筛选</h3>
+        {!options.cardTypes.length && !options.levels.length && !options.stars.length && <><h3>{t('workshop.jsx.121')}</h3>
           <p className="subtle">{cardsOnly ? t('workshop.value_6') : t('workshop.value_7')}</p></>}
       </section>
       <div className="work-filter-text-columns">
         <section className="work-filter-group work-filter-authors">
-          <h3>作者</h3>
+          <h3>{t('workshop.jsx.122')}</h3>
           <label className="search-box work-filter-text-search"><Search size={16} /><input type="search" placeholder={t('workshop.placeholder.4')} aria-label={t('workshop.arialabel.12')} value={authorQuery} onChange={event => setAuthorQuery(event.target.value)} /></label>
           <div className="work-filter-choices">
             {authorChoices.map(author => <label className="checkbox-label" key={author}><input type="checkbox" checked={filter.authors.includes(author)}
               onChange={event => onFilter({ ...filter, authors: toggle(filter.authors, author, event.target.checked) })} />{author}</label>)}
-            {!authorChoices.length && <small className="subtle">没有匹配的作者。</small>}
+            {!authorChoices.length && <small className="subtle">{t('workshop.jsx.123')}</small>}
           </div>
-          {!options.authors.length && <small className="subtle">当前范围里的作品都没有作者名。</small>}
+          {!options.authors.length && <small className="subtle">{t('workshop.jsx.124')}</small>}
           {!!filter.authors.length && <div className="tag-chips work-filter-active-values">{filter.authors.map(author => <em key={author}>{author}</em>)}</div>}
         </section>
         <section className="work-filter-group work-filter-tags">
-          <h3>标签</h3>
+          <h3>{t('workshop.s224')}</h3>
           <label className="search-box work-filter-text-search"><Search size={16} /><input type="search" placeholder={t('workshop.placeholder.5')} aria-label={t('workshop.arialabel.13')} value={tagQuery} onChange={event => setTagQuery(event.target.value)} /></label>
           <div className="work-filter-choices">
             <label className="checkbox-label" title={options.tags.length ? t('workshop.value_8') : t('workshop.value_9')}>
@@ -147,9 +147,9 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
             </label>
             {tagChoices.map(tag => <label className="checkbox-label" key={tag}><input type="checkbox" checked={filter.tags.includes(tag)}
               onChange={event => onFilter({ ...filter, tags: toggle(filter.tags, tag, event.target.checked) })} />#{tag}</label>)}
-            {!tagChoices.length && <small className="subtle">没有匹配的标签。</small>}
+            {!tagChoices.length && <small className="subtle">{t('workshop.jsx.125')}</small>}
           </div>
-          {!options.tags.length && <small className="subtle">当前范围里的作品都还没打标签；标签在作品编辑页的「标签」一处添加。</small>}
+          {!options.tags.length && <small className="subtle">{t('workshop.jsx.126')}</small>}
           {!!filter.tags.length && <div className="tag-chips work-filter-active-values">{filter.tags.map(tag => <em key={tag}>#{tag === NO_TAG ? t('workshop.value_10') : tag}</em>)}</div>}
         </section>
       </div>
@@ -158,8 +158,8 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
       {kind === 'all' && cardAttributeOn && t('workshop.value_11')}
     </p>
     <div className="inline-actions">
-      <button type="button" className="button secondary" disabled={!conditionCount} onClick={clear}>清除排序与筛选</button>
-      <button type="button" className="button primary" onClick={close}>完成</button>
+      <button type="button" className="button secondary" disabled={!conditionCount} onClick={clear}>{t('workshop.jsx.127')}</button>
+      <button type="button" className="button primary" onClick={close}>{t('workshop.jsx.128')}</button>
     </div>
   </div></div>;
 }

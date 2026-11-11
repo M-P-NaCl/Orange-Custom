@@ -36,20 +36,20 @@ export function ReferenceBrowser({ catalog, draft, notify }: { catalog: Catalog;
   }
 
   return <details className="reserve-references" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>查找作品 ID</summary>
+    <summary>{t('workshop.jsx.108')}</summary>
     {open && <>
-    <label>搜索作品 ID<input type="search" placeholder={t('workshop.s235')} value={search} onChange={event => setSearch(event.target.value)} /></label>
+    <label>{t('workshop.jsx.109')}<input type="search" placeholder={t('workshop.s235')} value={search} onChange={event => setSearch(event.target.value)} /></label>
     {matches.length ? <ul className="reference-results" aria-label={t('workshop.s236')}>
       {matches.map(({ item, kind, owner }) => <li key={`${kind}:${owner}:${item.id}`} className="reference-row">
         <div><strong>{item.name}</strong><small>{kind}{owner && ` · ${owner}`}</small></div>
         <input aria-label={t('workshopx.9283', { p0: item.name })} readOnly value={item.id} onFocus={event => event.target.select()} />
         <button type="button" className="button secondary" onClick={event => {
           void copy(item.id, t('workshop.s237'), event.currentTarget.parentElement?.querySelector('input') ?? null);
-        }}>复制 ID</button>
-        <button type="button" className="text-button" onClick={() => void copy(contentLinkMarkup(item.kind, item.name, item.id), t('workshop.value_13'), null)}>复制卡文链接</button>
+        }}>{t('workshop.jsx.110')}</button>
+        <button type="button" className="text-button" onClick={() => void copy(contentLinkMarkup(item.kind, item.name, item.id), t('workshop.value_13'), null)}>{t('workshop.jsx.111')}</button>
       </li>)}
-    </ul> : <p>没有匹配的作品。</p>}
-    <small>其他卡片的卡内储备效果可查询、消耗或结束，只有所属卡片可以授予。</small>
+    </ul> : <p>{t('workshop.jsx.112')}</p>}
+    <small>{t('workshop.jsx.113')}</small>
     </>}
   </details>;
 }

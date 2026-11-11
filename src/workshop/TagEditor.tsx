@@ -46,7 +46,7 @@ export function TagEditor({ label = t('workshop.s224'), tags, onChange }: {
           }} />
         : <button type="button" className="tag-editor-add" disabled={tags.length >= MAX_TAGS}
           aria-label={t('workshop.s227')} title={tags.length >= MAX_TAGS ? t('workshopx.9282', { p0: MAX_TAGS }) : t('workshop.s228')}
-          onClick={() => setAdding(true)}><Plus size={12} />添加标签</button>}
+          onClick={() => setAdding(true)}><Plus size={12} />{t('workshop.s227')}</button>}
     </div>
   </div>;
 }

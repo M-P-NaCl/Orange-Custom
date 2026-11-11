@@ -95,8 +95,8 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
       <label className="search-box"><Search size={16} /><input placeholder={t('workshop.s157')} aria-label={t('workshop.s158')} value={query} onChange={event => setQuery(event.target.value)} /></label>
       <div className="tabs import-pick-tabs">{(['all', 'card', 'character', 'map', 'reserve'] as const).map(key => <button type="button" key={key} className={kind === key ? 'active' : ''} onClick={() => setKind(key)}>{key === 'all' ? t('workshop.value_4.4') : CONTENT_KIND_LABELS[key]}<span>{candidates.filter(item => key === 'all' || item.definition.kind === key).length}</span></button>)}</div>
       <div className="inline-actions import-pick-bulk">
-        <button type="button" className="button secondary" disabled={!visible.length} onClick={() => pickVisible(true)}>勾选当前结果</button>
-        <button type="button" className="button secondary" disabled={!visibleChecked} onClick={() => pickVisible(false)}>取消勾选当前结果</button>
+        <button type="button" className="button secondary" disabled={!visible.length} onClick={() => pickVisible(true)}>{t('workshop.jsx.101')}</button>
+        <button type="button" className="button secondary" disabled={!visibleChecked} onClick={() => pickVisible(false)}>{t('workshop.jsx.102')}</button>
       </div>
     </div>
     <ul className="import-pick-list" aria-label={t('workshop.s159')}>
@@ -113,7 +113,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
             <input type="checkbox" checked={checked} disabled={forced} aria-label={t('workshopx.9288', { p0: definition.name })} onChange={() => toggle(definition.id)} />
             <span className="import-pick-name"><strong>{definition.name}</strong>
               {item.revision !== undefined && <em className="import-pick-badge is-overwrite" title={t('workshopx.9263', { p0: item.revision })}>会覆盖现有作品（当前 r{item.revision}）</em>}
-              {item.readonly && <em className="import-pick-badge is-readonly" title={t('workshop.s160')}>只读</em>}
+              {item.readonly && <em className="import-pick-badge is-readonly" title={t('workshop.s160')}>{t('workshop.s134')}</em>}
             </span>
             <small>{contentWorkLabel(definition)}
               {definition.kind === 'card' && t('workshopx.9301', { p0: CARD_LABELS[definition.cardType], p1: definition.hyper ? ' · Hyper' : '', p2: definition.level, p3: definition.cost })}
@@ -153,7 +153,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
     </p>
     <div className="inline-actions">
       <button type="button" className="button primary" disabled={!selected.size} onClick={submit}>{confirmLabel}（{selected.size} 项）</button>
-      <button type="button" className="button secondary" onClick={close}>取消</button>
+      <button type="button" className="button secondary" onClick={close}>{t('workshop.jsx.103')}</button>
     </div>
     {note !== undefined ? <p className="subtle">{note}</p> : <p className="subtle">{t('room.ui.text_1.5')}</p>}
   </div></div>;

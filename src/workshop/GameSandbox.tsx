@@ -122,35 +122,35 @@ export function GameSandbox({ draft, initial, close, onFault }: { draft: Definit
   }
 
   return <section className="card-sandbox">
-    <header className="sandbox-header"><h1>对局沙盒 · {draft.name}</h1><button className="button secondary" onClick={close}>返回编辑</button></header>
+    <header className="sandbox-header"><h1>对局沙盒 · {draft.name}</h1><button className="button secondary" onClick={close}>{t('workshop.jsx.24')}</button></header>
     <details className="panel sandbox-setup" open>
-      <summary>局面设置</summary>
-      <p>修改后点击「应用局面」。对局自动切换到当前需要选择的玩家。</p>
+      <summary>{t('workshop.jsx.25')}</summary>
+      <p>{t('workshop.jsx.26')}</p>
       <div className="sandbox-fields">
-        <label>地图<select value={scene.mapId} onChange={event => {
+        <label>{t('workshop.value_2.4')}<select value={scene.mapId} onChange={event => {
           const next = catalog.maps[event.target.value];
           changeBoard(next.id, Number(Object.keys(next.spawns)[0]));
         }}>
           {maps.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select></label>
-        <label>席位数<select value={scene.players.length} onChange={event => changeBoard(scene.mapId, Number(event.target.value))}>
+        <label>{t('workshop.jsx.27')}<select value={scene.players.length} onChange={event => changeBoard(scene.mapId, Number(event.target.value))}>
           {Object.keys(map.spawns).map(count => <option key={count} value={count}>{count} 席</option>)}
         </select></label>
-        <label>随机种子<input type="number" min={0} max={4294967295} value={scene.rng} onChange={event => setScene({ ...scene, rng: Number(event.target.value) >>> 0 })} /></label>
-        <label>轮次<input type="number" min={1} max={10000} value={scene.chapter} onChange={event => setScene({ ...scene, chapter: Math.max(1, Math.min(10000, Math.trunc(Number(event.target.value)))) })} /></label>
-        <label>起始阶段<select value={phase} onChange={event => setPhase(event.target.value as Phase)}>
-          <option value="chapterStart">轮次开始</option><option value="turnStart">回合开始</option><option value="standby">待机出卡</option><option value="battle">开始战斗</option><option value="land">结算停格</option>
+        <label>{t('workshop.jsx.28')}<input type="number" min={0} max={4294967295} value={scene.rng} onChange={event => setScene({ ...scene, rng: Number(event.target.value) >>> 0 })} /></label>
+        <label>{t('workshop.jsx.29')}<input type="number" min={1} max={10000} value={scene.chapter} onChange={event => setScene({ ...scene, chapter: Math.max(1, Math.min(10000, Math.trunc(Number(event.target.value)))) })} /></label>
+        <label>{t('workshop.jsx.30')}<select value={phase} onChange={event => setPhase(event.target.value as Phase)}>
+          <option value="chapterStart">{t('workshop.jsx.31')}</option><option value="turnStart">{t('workshop.jsx.32')}</option><option value="standby">{t('workshop.jsx.33')}</option><option value="battle">{t('workshop.jsx.34')}</option><option value="land">{t('workshop.jsx.35')}</option>
         </select></label>
-        <label>行动玩家<select value={actor} onChange={event => setActor(event.target.value)}>{scene.players.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-        {phase === 'battle' && <label>战斗对手<select value={opponent} onChange={event => setOpponent(event.target.value)}>
+        <label>{t('workshop.jsx.36')}<select value={actor} onChange={event => setActor(event.target.value)}>{scene.players.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+        {phase === 'battle' && <label>{t('workshop.jsx.37')}<select value={opponent} onChange={event => setOpponent(event.target.value)}>
           {scene.players.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           {scene.npcs.map(npc => <option key={npc.id} value={npc.id}>{catalog.characters[npc.characterId].name}</option>)}
         </select></label>}
-        <label>编辑玩家<select value={selected} onChange={event => setSelected(event.target.value)}>{scene.players.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-        <label>所在格子<select value={player.position} onChange={event => updatePlayer(p => { p.position = event.target.value; })}>
+        <label>{t('workshop.jsx.38')}<select value={selected} onChange={event => setSelected(event.target.value)}>{scene.players.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+        <label>{t('workshop.jsx.39')}<select value={player.position} onChange={event => updatePlayer(p => { p.position = event.target.value; })}>
           {map.panels.map(panel => <option key={panel.id} value={panel.id}>{panel.id} · {PANEL_LABELS[panel.type]}</option>)}
         </select></label>
-        <label>角色<select value={player.characterId} onChange={event => updatePlayer((p, draft) => {
+        <label>{t('workshop.value_1.5')}<select value={player.characterId} onChange={event => updatePlayer((p, draft) => {
           p.characterId = event.target.value;
           p.hp = Math.min(asNumber(p.hp), Number(stat(draft, p.id, 'maxHp')));
           p.recovery = stat(draft, p.id, 'rec');
@@ -165,17 +165,17 @@ export function GameSandbox({ draft, initial, close, onFault }: { draft: Definit
         })}
       </div>
       <div className="inline-actions sandbox-hand">
-        <label>添加手牌<select value={addCard} onChange={event => setAddCard(event.target.value)}>{Object.values(catalog.cards).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        <button className="button secondary" disabled={player.hand.length >= 256} onClick={() => updatePlayer((p, draft) => p.hand.push({ uid: uid(draft, 'sandbox-card'), definitionId: addCard, generated: true }))}>加入手牌</button>
+        <label>{t('workshop.jsx.40')}<select value={addCard} onChange={event => setAddCard(event.target.value)}>{Object.values(catalog.cards).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <button className="button secondary" disabled={player.hand.length >= 256} onClick={() => updatePlayer((p, draft) => p.hand.push({ uid: uid(draft, 'sandbox-card'), definitionId: addCard, generated: true }))}>{t('workshop.jsx.41')}</button>
       </div>
-      <ul className="sandbox-hand-list">{player.hand.map(item => <li key={item.uid}>{catalog.cards[item.definitionId]?.name ?? item.definitionId} <button className="text-button" onClick={() => updatePlayer(p => { p.hand = p.hand.filter(c => c.uid !== item.uid); })}>移除</button></li>)}</ul>
+      <ul className="sandbox-hand-list">{player.hand.map(item => <li key={item.uid}>{catalog.cards[item.definitionId]?.name ?? item.definitionId} <button className="text-button" onClick={() => updatePlayer(p => { p.hand = p.hand.filter(c => c.uid !== item.uid); })}>{t('workshop.jsx.42')}</button></li>)}</ul>
       <div className="inline-actions">
-        <button className="button primary" onClick={applyScene}>应用局面</button>
-        <button className="button secondary" onClick={() => setScene(structuredClone(state))}>载入当前局面</button>
+        <button className="button primary" onClick={applyScene}>{t('workshop.jsx.43')}</button>
+        <button className="button secondary" onClick={() => setScene(structuredClone(state))}>{t('workshop.jsx.44')}</button>
       </div>
       {error && <p role="alert">{error}</p>}
     </details>
-    {state.ended && <p role="status">对局结束。可重新应用局面继续测试。</p>}
+    {state.ended && <p role="status">{t('workshop.jsx.45')}</p>}
     <Game key={sceneEpoch} game={getPlayerView(state, viewer)} connected sendChoice={choose} onDisconnect={close} onInspectFault={onFault ? (sourceId, blockId) => onFault(sourceId, blockId) : (_, blockId) => setError(t('workshopx.9302', { p0: blockId ?? t('workshop.s152') }))} sandbox />
   </section>;
 }

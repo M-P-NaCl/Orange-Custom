@@ -12,5 +12,5 @@ export function NodeLibrary({ items, search, add }: { items: LibraryItem[]; sear
       return <div className="node-folder" key={id}><button className="node-folder-toggle" aria-expanded={open} onClick={() => setExpanded(old => { const next = new Set(old); if (next.has(id)) next.delete(id); else next.add(id); return next; })}><span>{open ? '▾' : '▸'} {name}</span><small>{group.length}</small></button>{open && <div className="node-folder-content">{nested ? render(group, depth + 1, id) : group.map(item => <button className="node-library-item" key={item.key} title={item.category.replaceAll('/', ' › ')} onClick={() => add(item.type, item.config)}>{item.label}</button>)}</div>}</div>;
     });
   }
-  return <div className="node-library">{items.length ? render(items) : <p>没有符合条件的节点</p>}</div>;
+  return <div className="node-library">{items.length ? render(items) : <p>{t('workshop.jsx.107')}</p>}</div>;
 }
