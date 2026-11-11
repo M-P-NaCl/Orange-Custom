@@ -167,7 +167,7 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
   `server/ai.ts` AI 生成文档 1），**待迁 0 个文件**、未登记 0。起点 2535 处 → 按核对口径已清零。
   这条「逻辑里不留写死的中文」只是引号串那一层，**JSX 正文不在这套计数口径里**（见下面第二条）。
 - **还剩两层要做，别和核对口径混起来**：
-  ① **JSX 裸正文**：第 70-72 波已搬掉 **299 处**（`a8309aa` 对局与外壳 86：Play 26、Settings 14、
+  ① **JSX 裸正文**：第 70-72 轮（＝FB-046 口径里的第 2、3 波）已搬掉 **299 处**（`a8309aa` 对局与外壳 86：Play 26、Settings 14、
   App 7、RoomSharing 6、WebInvite 5、Board 4、ContentDetails 4、GameChat 4、HomeShowcase 4、
   GameHand 3、MatchLog 3、GamePresentation 2、CardChoice / GameActions / HandCard / guest 各 1；
   `34988c8` 工坊侧 140：GameSandbox 24、AiComposer 22、GraphEditor 22、GraphFields 19、
@@ -221,7 +221,7 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
   `fb21-quote-scan.mjs`（逐字符扫引号状态，吃混排行；属性自动出 `{t('key')}`）、
   `fb21-param-plain.mjs`（带参数模板句 → `t(key, { p0: … })`，会连插值里的条件片段一起搬）、
   `fb21-ui-attrs.mjs`（只搬白名单可见属性）、`fb21-ui-text.mjs`（JSX 正文，按标签边界复核，
-  `--whole-line` 处理独占一行的正文）、**`fb21-jsx-text.mjs`（第 70 波起的主力：整份源码逐字符算
+  `--whole-line` 处理独占一行的正文）、**`fb21-jsx-text.mjs`（第 70 轮起的主力：整份源码逐字符算
   「字符串 / 模板串 / 注释」掩码用的是上下文栈，不是单层 mode；认 `/>` 与属性表达式收尾的 `}` 当标签收尾；
   一行多处逐个复核；正文含 `&` 一律跳过；写盘前自检每行尖括号数量不变、不许 `t()` 套 `t()`；
   字典写盘前重读再追加；`--dry` 先把每处连上下文打出来给人看）**、
@@ -258,7 +258,7 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
   整套 `npm.cmd run test:e2e` **80 条里 79 绿**（日志 `.cache/e2e-fb046-final.log`、
   `.cache/e2e-fb046-final2.log`，都是 2.8-2.9 分钟），唯一红的还是台账里「待确认」的 FB-041 那条
   `presentation.spec.ts:852`「切走标签页再切回来要补播弹窗」。
-- **第 70-72 波（JSX 正文 299 处）的验证结果**：三批各自跑一遍完整收口，数字相同——
+- **第 70-72 轮（JSX 正文 299 处，对应 FB-046 口径里的第 2、3 波）的验证结果**：三批各自跑一遍完整收口，数字相同——
   `tsc --noEmit` 0 错；`npm.cmd run check` exit 0（字典 2477 → 2605 → 2670 条，待迁 0、未登记 0、
   无死 key、无引用不存在的 key）；`npm.cmd test` **14 文件 239 项全绿**（每批之后都重跑）；
   `npm.cmd run build` 通过，三批的 build-id 依次是 `4c39dfbb893e7d44`、`f16d7126b0e55f3d`、
