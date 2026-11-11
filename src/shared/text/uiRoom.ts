@@ -323,7 +323,13 @@ export const uiRoomTexts = {
   'room.ui.impact_counter': '反击',
   'room.ui.detail_layered': '每层常驻',
   'room.deck_count_of_ten': '携带卡组',
+  'room.ui.body1': '已选 {p0} 项',
+  'room.ui.text_1.4': '没有匹配的作品。',
+  'room.ui.body1.2': '受到 {p0} 点伤害',
+  'room.ui.body1.3': '消耗 {p0} 星星',
+  'room.ui.text_1.5': '同 ID 的作品导入后会覆盖本机那一份（版本号加 1）；被引用的作品若在别的内容包里，选文件时把那些包一起选上。',
 } as const;
+
 
 
 

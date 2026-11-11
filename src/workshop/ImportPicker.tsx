@@ -146,7 +146,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
           </label>
         </li>;
       })}
-      {!visible.length && <li className="import-pick-empty">没有匹配的作品。</li>}
+      {!visible.length && <li className="import-pick-empty">{t('room.ui.text_1.4')}</li>}
     </ul>
     <p className="subtle import-pick-summary" role="status">{summaryText({ selected: selected.size, overwrittenSelected, forced: auto.size, readonlySelected, conflicts: conflictSelected, keepingBoth: conflicts.filter(conflict => selected.has(conflict.id) && adopt[`keep:${conflict.id}`] === '1').length })}
       {!!selectedTags.size && <span className="import-pick-tags">本次导入会带来这些标签：{[...selectedTags].sort((a, b) => a.localeCompare(b, 'zh-CN')).slice(0, 16).map(tag => <em className="tag-chips" key={tag}>#{tag}</em>)}</span>}
@@ -155,7 +155,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
       <button type="button" className="button primary" disabled={!selected.size} onClick={submit}>{confirmLabel}（{selected.size} 项）</button>
       <button type="button" className="button secondary" onClick={close}>取消</button>
     </div>
-    {note !== undefined ? <p className="subtle">{note}</p> : <p className="subtle">同 ID 的作品导入后会覆盖本机那一份（版本号加 1）；被引用的作品若在别的内容包里，选文件时把那些包一起选上。</p>}
+    {note !== undefined ? <p className="subtle">{note}</p> : <p className="subtle">{t('room.ui.text_1.5')}</p>}
   </div></div>;
 }
 
