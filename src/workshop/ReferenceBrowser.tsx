@@ -14,13 +14,15 @@ export function ReferenceBrowser({ catalog, draft, notify }: { catalog: Catalog;
   const reserves: ReserveDefinition[] = [...others(Object.values(catalog.reserves ?? {})), ...(draft.kind === 'reserve' ? [draft] : [])];
   const characters: CharacterDefinition[] = [...others(Object.values(catalog.characters)), ...(draft.kind === 'character' ? [draft] : [])];
   const maps: MapDefinition[] = [...others(Object.values(catalog.maps)), ...(draft.kind === 'map' ? [draft] : [])];
-  const inlineEntries = (card: CardDefinition) => (card.inlineReserves ?? []).map(item => ({ item, kind: t('workshop.s234'), owner: card.name }));
+  // FB-054：卡内储备这个容器卡片与角色都有，「查找作品 ID」清单两边都要列出来。
+  const inlineEntries = (owner: CardDefinition | CharacterDefinition) => (owner.inlineReserves ?? []).map(item => ({ item, kind: t('workshop.s234'), owner: owner.name }));
   const entries = [
     ...cards.map(item => ({ item, kind: CONTENT_KIND_LABELS.card, owner: '' })),
     ...characters.map(item => ({ item, kind: contentWorkLabel(item), owner: '' })),
     ...maps.map(item => ({ item, kind: CONTENT_KIND_LABELS.map, owner: '' })),
     ...reserves.map(item => ({ item, kind: CONTENT_KIND_LABELS.reserve, owner: '' })),
     ...cards.flatMap(inlineEntries),
+    ...characters.flatMap(inlineEntries),
   ];
   const query = search.trim().toLowerCase();
   const matches = entries.filter(({ item, kind, owner }) => `${item.name} ${item.id} ${kind} ${owner}`.toLowerCase().includes(query));

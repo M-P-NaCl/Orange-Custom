@@ -8,6 +8,7 @@ import { definitionSchema, validatePack } from '../src/shared/content';
 import { CONTENT_VERSION, type Definition } from '../src/shared/types';
 import { migrateLegacyEffects } from '../src/shared/graph/migration';
 import { nodeDefinition } from '../src/shared/graph/registry';
+import { inlineReservesOf } from '../src/shared/inlineReserves';
 
 export class AiService {
   private jobs = new Map<string, { view: AiJob; abort: AbortController }>();
@@ -17,7 +18,8 @@ export class AiService {
   private prepare(value: unknown) {
     const request = aiRequestSchema.parse(value), definition = definitionSchema.parse(request.definition) as Definition;
     if (JSON.stringify(request.messages).length > 1_500_000) throw new Error(t('ai.conversation_too_long'));
-    const available = this.catalog().flatMap(d => [d, ...(d.kind === 'card' ? d.inlineReserves ?? [] : [])]);
+    // FB-054：可作为引用出现的卡内储备，卡片与角色两边都要收进来。
+    const available = this.catalog().flatMap(d => [d, ...inlineReservesOf(d)]);
     const required = new Set([...request.referenceIds,...effectReferenceIds(definition)]);
     if (required.size > 128) throw new Error(t('ai.references_over_limit'));
     const references = [...required].map(id => { const d = available.find(d => d.id === id); if (!d) throw new Error(t('enginegraph.11144', { p0: id })); return d; });
@@ -80,10 +82,10 @@ function diagnosticsFor(error:unknown) {
   return error instanceof z.ZodError ? error.issues.slice(0,12).map(v=>({path:v.path.join('.'),message:v.message})) : [{message:error instanceof Error?error.message:t('server.plain_81'),...(error instanceof EffectLocationError?{graphId:error.location.graphId,nodeId:error.location.nodeId,portId:error.location.portId}:{})}];
 }
 async function layoutCandidate(candidate: Definition, previous: Definition, signal: AbortSignal) {
-  const previousDocs = [previous, ...(previous.kind === 'card' ? previous.inlineReserves ?? [] : [])].map(d => migrateLegacyEffects(d).document);
+  const previousDocs = [previous, ...inlineReservesOf(previous)].map(d => migrateLegacyEffects(d).document);
   const oldNodes = new Map(previousDocs.flatMap(doc => doc.graphs.flatMap(g => g.nodes.map(n => [n.id,n] as const))));
   const elk = new ELK();
-  for (const owner of [candidate,...(candidate.kind === 'card' ? candidate.inlineReserves ?? [] : [])]) for (const graph of owner.effectGraph!.graphs) {
+  for (const owner of [candidate,...inlineReservesOf(candidate)]) for (const graph of owner.effectGraph!.graphs) {
     if (signal.aborted) return;
     const layout = await elk.layout({ id:graph.id, layoutOptions:{ 'elk.algorithm':'layered','elk.direction':'RIGHT','elk.spacing.nodeNode':'70','elk.layered.spacing.nodeNodeBetweenLayers':'100' }, children:graph.nodes.map(n => { const spec = nodeDefinition(n,graph,owner.effectGraph!); return { id:n.id,width:290,height:Math.max(spec.inputs.length,spec.outputs.length)*40 + 130 }; }), edges:graph.edges.map(e => ({ id:e.id,sources:[e.source],targets:[e.target] })) });
     for (const n of graph.nodes) { const old = oldNodes.get(n.id); const same = old && JSON.stringify({type:old.type,config:old.config,values:old.values}) === JSON.stringify({type:n.type,config:n.config,values:n.values}); const pos = layout.children?.find(p => p.id === n.id); n.position = same ? old.position : {x:pos?.x ?? 0,y:pos?.y ?? 0}; }

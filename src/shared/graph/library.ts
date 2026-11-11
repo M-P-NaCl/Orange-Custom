@@ -1,4 +1,5 @@
 import type { Definition } from '../types';
+import { supportsInlineReserves } from '../inlineReserves';
 import { graphId, type EffectGraphDocument } from './types';
 import { migrateLegacyEffects } from './migration';
 
@@ -18,8 +19,12 @@ export function shareGraphLibrary(document: EffectGraphDocument, shared: EffectG
   }
   return { ...document, graphs: [...roots, ...structuredClone(functions)], records: structuredClone(shared.records), variables: [...document.variables.filter(v => v.scope !== 'local'), ...structuredClone(localVariables)] };
 }
+/**
+ * 作品主图编辑后，把子图 / 结构 / local 变量同步给它携带的每一张卡内储备。
+ * FB-054：卡片与角色都有这个容器，函数名里的 card 是历史叫法，判定按 `supportsInlineReserves` 走。
+ */
 export function synchronizeCardLibrary(definition: Definition, edited: EffectGraphDocument): Definition {
-  if (definition.kind !== 'card') return definition;
+  if (!supportsInlineReserves(definition)) return definition;
   return { ...definition,
     effectGraph: shareGraphLibrary(migrateLegacyEffects(definition).document, edited),
     inlineReserves: definition.inlineReserves?.map(r => ({ ...r, effectGraph: shareGraphLibrary(migrateLegacyEffects(r).document, edited) })),

@@ -7,6 +7,7 @@ import { canonical, mergePack, upgradeStoredDefinition, unavailableCardIds, upgr
 // FB-047：房间分享的判定（版本冲突结算、只读落库）与客户端共用同一份口径。
 import { definitionFieldDiff, readOnlyWorks, resolveShareAdoption } from '../src/shared/roomSharing';
 import { EVASION_STAT, LEGACY_EVASION_STAT } from '../src/shared/legacyStats';
+import { inlineReservesOf } from '../src/shared/inlineReserves';
 import { t } from '../src/shared/text';
 import { defaultDeck, definitions, samplePack, toCatalog } from '../src/shared/sample';
 import { advance, applyCommand, cpuCommand, createGame, getPlayerView, validateDeck } from '../src/engine/game';
@@ -99,7 +100,8 @@ export class RoomManager {
               }
               for (const id of unavailableCardIds(room.game.catalog)) {
                 removeDisabled(room.game, id);
-                for (const reserve of room.game.catalog.cards[id].inlineReserves ?? []) {
+                // FB-054：卡内储备不再只有卡片有，续局禁用清单里也要按「卡片或角色」去找那一层。
+                for (const reserve of inlineReservesOf(room.game.catalog.cards[id] ?? room.game.catalog.characters[id])) {
                   if (!room.game.disabled.includes(reserve.id)) room.game.disabled.push(reserve.id);
                 }
               }

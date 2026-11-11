@@ -329,6 +329,36 @@ test('the workshop saves standalone and inline reserve node documents', async ({
   expect(card.inlineReserves[0].effectGraph.graphs.some((g: {hook: string}) => g.hook === 'turnStart')).toBe(true);
   expect(library.definitions.some((d: {name: string}) => d.name === '随卡储备测试')).toBe(false);
 });
+test('the workshop lets a character carry its own inline reserves (FB-054)', async ({ page, request }) => {
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新角色', exact: true }).click();
+  await page.getByLabel('作品名称').fill('角色卡内储备测试');
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  // FB-054：这块编辑器原本只在卡片下渲染。角色这边控件一份不加，只多一行「谁来授予」的说明。
+  await expect(page.getByRole('button', { name: '新建卡内储备效果', exact: true })).toBeVisible();
+  await expect(page.getByText(/角色的卡内储备只有这个角色自己能授予/)).toBeVisible();
+  await page.getByRole('button', { name: '新建卡内储备效果', exact: true }).click();
+  await page.getByLabel('储备效果名称').fill('随角色储备测试');
+  await page.getByLabel('计时单位').selectOption('chapter');
+  await page.getByLabel('新建图').selectOption('turnStart');
+  // 「节点页面」第一项按作品种类写「角色效果」，卡片那边仍写「卡片效果」（selectOption 按 label 选不到就报错）。
+  await page.getByLabel('节点页面').selectOption({ label: '角色效果' });
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/library') && response.request().method() === 'POST' && response.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+  const library = await (await request.get('/api/library')).json();
+  const hero = library.definitions.find((d: {name: string}) => d.name === '角色卡内储备测试');
+  expect(hero.kind).toBe('character');
+  expect(hero.inlineReserves[0].unit).toBe('chapter');
+  expect(hero.inlineReserves[0].effectGraph.graphs.some((g: {hook: string}) => g.hook === 'turnStart')).toBe(true);
+  // 卡内储备随角色本体存，作品库不多出一项。
+  expect(library.definitions.some((d: {name: string}) => d.name === '随角色储备测试')).toBe(false);
+  // 只有卡片与角色有这个容器：地图的效果页仍然不该出现这块控件。
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await page.getByRole('button', { name: '新地图', exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await expect(page.getByRole('button', { name: '新建卡内储备效果', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+});
 test('card details open reserve references in authored text, generated text and blocks', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
   const reserve = { kind: 'reserve', author: '', revision: 1, stacking: 'stack', unit: 'chapter', description: '', scripts: [] };

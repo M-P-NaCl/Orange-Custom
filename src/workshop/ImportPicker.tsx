@@ -4,6 +4,7 @@ import { Search, X } from 'lucide-react';
 import type { ContentKind, Definition } from '../shared/types';
 import { CARD_LABELS, CONTENT_KIND_LABELS, contentWorkLabel } from '../shared/labels';
 import { definitionReferenceIds, importReferenceClosure, pickPack } from '../client/importPlan';
+import { inlineReservesOf } from '../shared/inlineReserves';
 
 // FB-042：批量导入的作品勾选面板。
 // 需求三条都在这里落地：① 可搜索、可按作品类型筛、一键勾选 / 取消当前结果；
@@ -120,7 +121,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
               {` · r${definition.revision} · ${definition.author}`}
               {!!definition.tags?.length && <span className="tag-chips">{definition.tags.map(tag => <em key={tag}>#{tag}</em>)}</span>}
             </small>
-            <small className="import-pick-from">{t('workshop.jsxp.10', { p0: tp(item.pack), p1: tp(definition.kind === 'card' && definition.inlineReserves?.length ? t('workshopx.9264', { p0: definition.inlineReserves.length }) : '') })}</small>
+            <small className="import-pick-from">{t('workshop.jsxp.10', { p0: tp(item.pack), p1: tp(inlineReservesOf(definition).length ? t('workshopx.9264', { p0: inlineReservesOf(definition).length }) : '') })}</small>
             {forced && <small className="import-pick-note">{t('workshop.jsxp.11', { p0: tp(by.slice(0, 2).join('、')), p1: tp(by.length > 2 ? '…' : ''), p2: tp(item.revision !== undefined ? t('workshop.s161') : '') })}</small>}
             {/* FB-047：一件作品一局只有一个生效版本；勾上后又与他人撞版时，这里给出明显的选择提示。 */}
             {checked && conflictById.has(definition.id) && (() => {

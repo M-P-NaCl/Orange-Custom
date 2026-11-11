@@ -3,6 +3,7 @@ import { authoredContentLinks, contentLinkMarkup } from '../shared/contentLinks'
 import { walkEffectNodes } from '../shared/effectNodes';
 import { cloneGraphDocument } from '../shared/graph/editing';
 import { remapGraphReferences } from '../shared/graph/migration';
+import { supportsInlineReserves } from '../shared/inlineReserves';
 import { t } from '../shared/text';
 
 // 复制作品并自动重映射引用：批量复制（Workshop）与 FB-047 的「保留双方：未采用的版本另存副本加入房间」
@@ -14,7 +15,8 @@ export function copyDefinitions(items: Definition[], nameSuffix = t('workshop.s2
   const ids = new Map<string, string>();
   for (const item of items) {
     ids.set(item.id, newId(item.kind));
-    if (item.kind === 'card') for (const reserve of item.inlineReserves ?? []) ids.set(reserve.id, newId('reserve'));
+    // FB-054：卡片与角色都能带卡内储备，复制时这一层的 ID 同样要换（否则副本会指回原作的储备）。
+    if (supportsInlineReserves(item)) for (const reserve of item.inlineReserves ?? []) ids.set(reserve.id, newId('reserve'));
   }
   const remap = (id: string) => ids.get(id) ?? id;
   function rewrite(definition: Definition) {
@@ -33,7 +35,7 @@ export function copyDefinitions(items: Definition[], nameSuffix = t('workshop.s2
     copy.name = `${item.name.slice(0, 75)}${nameSuffix}`;
     copy.revision = 1;
     rewrite(copy);
-    if (copy.kind === 'card') for (const reserve of copy.inlineReserves ?? []) rewrite(reserve);
+    if (supportsInlineReserves(copy)) for (const reserve of copy.inlineReserves ?? []) rewrite(reserve);
     if (copy.kind === 'character' && copy.hyperId) copy.hyperId = remap(copy.hyperId);
     if (copy.kind === 'map') {
       copy.bossId = remap(copy.bossId);

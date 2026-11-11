@@ -69,7 +69,8 @@ export function objectProperty(s: GameState, value: Value, key: string, ctx: Eff
     if (key === 'tags') return s.catalog.cards[found.card.definitionId]?.tags ?? [];
     return !!found.card[key as 'blank' | 'generated'];
   }
-  if (kind === 'cardDefinition' && key === 'inlineReserves') return ((object.inlineReserves ?? []) as { id: string }[]).map(r => ref('reserveDefinition', r.id));
+  // FB-054：「获取属性 → 卡内储备定义」对卡片定义与角色定义都可用（角色这一侧的对象种类就叫 character）。
+  if ((kind === 'cardDefinition' || kind === 'character') && key === 'inlineReserves') return ((object.inlineReserves ?? []) as { id: string }[]).map(r => ref('reserveDefinition', r.id));
   if (kind === 'panel') {
     if (key === 'type') {
       if (s.players.some(p => p.home === id)) return 'home';

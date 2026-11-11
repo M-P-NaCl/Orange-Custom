@@ -15,9 +15,9 @@ function card(id: string, extra: Partial<CardDefinition> = {}): CardDefinition {
 function map(id: string, extra: Partial<MapDefinition> = {}): MapDefinition {
   return { id, kind: 'map', name: `地图 ${id}`, description: '', author: 'a', revision: 1, panels: [], spawns: {}, wildIds: [], bossId: '', events: [], scripts: [], ...extra } as MapDefinition;
 }
-function character(id: string, hyperId?: string): Definition {
+function character(id: string, hyperId?: string, extra: Record<string, unknown> = {}): Definition {
   return { id, kind: 'character', name: `角色 ${id}`, description: '', author: 'a', revision: 1, role: 'player', hp: 5, handKeep: 3, cardUses: 1,
-    atk: 3, def: 2, evd: 1, rec: 1, stars: 20, hyperId, scripts: [] } as unknown as Definition;
+    atk: 3, def: 2, evd: 1, rec: 1, stars: 20, hyperId, scripts: [], ...extra } as unknown as Definition;
 }
 
 describe('import selection dependency closure (FB-042)', () => {
@@ -48,7 +48,7 @@ describe('import selection dependency closure (FB-042)', () => {
     expect(definitionReferenceIds(character('hero-1', 'hyper-1'))).toEqual(['hyper-1']);
   });
 
-  it('ignores self references and inline reserves, which travel with their own card', () => {
+  it('ignores self references and inline reserves, which travel with their own work', () => {
     const inline = reserve('res-inline', '卡内储备');
     const owner = card('card-own', {
       inlineReserves: [inline],
@@ -58,6 +58,15 @@ describe('import selection dependency closure (FB-042)', () => {
       ] }],
     });
     expect(definitionReferenceIds(owner)).toEqual([]);
+    // FB-054：角色的卡内储备同样随本体走，不因「自己引用自己那份」多带一项，也不进引用闭包。
+    const hero = character('hero-own', undefined, {
+      inlineReserves: [reserve('res-hero', '角色的卡内储备')],
+      scripts: [{ event: 'chapterStart', id: 's', body: [
+        { op: 'grantReserve', target: { op: 'context', key: 'self' }, reserveId: 'res-hero', duration: { op: 'literal', value: 1 }, layers: { op: 'literal', value: 1 } },
+        { op: 'giveCard', target: { op: 'context', key: 'self' }, cardId: 'hero-own' },
+      ] }],
+    });
+    expect(definitionReferenceIds(hero)).toEqual([]);
   });
 
   it('pulls referenced candidates along, but not ones the local library already has', () => {

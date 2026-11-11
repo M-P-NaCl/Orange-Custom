@@ -2,6 +2,7 @@ import { COMMAND_VALUE_LIMIT, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activatio
 import { t } from '../shared/text';
 import { integer, shuffle } from '../shared/random';
 import { consumeReserves, endReserves, findReserve, grantReserve } from './reserves';
+import { inlineReservesOf } from '../shared/inlineReserves';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, isRecordOnlyCard, passiveRecipient } from '../shared/effectRoots';
 import { bounded, cardEvent, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, logDiscard, moveUnit, log, player, reconcileMaxHp, removeDisabled, roll, stat, presentationOrigin, uid, unit, unitName, type HookEvent } from './helpers';
@@ -284,7 +285,8 @@ function effectRunner(
         }
         case 'grantReserve': {
           const target = unit(s, textId(ev(node.target)));
-          const definition = s.catalog.reserves?.[node.reserveId] ?? s.catalog.cards[currentSource]?.inlineReserves?.find(reserve => reserve.id === node.reserveId);
+          // FB-054：与卡片同一条口径——独立储备谁都能授予，卡内储备只有正在执行的这件作品（卡片或角色）自己授予得了。
+          const definition = s.catalog.reserves?.[node.reserveId] ?? inlineReservesOf(findDefinition(s, currentSource)).find(reserve => reserve.id === node.reserveId);
           if (!definition) throw new Error(t('engineconv.1041', { p0: node.reserveId }));
           const time = ev(node.duration);
           const duration = isInfinite(time) && time.infinity === 1 ? 'permanent' : bounded(numeric(time), 1, 9999);

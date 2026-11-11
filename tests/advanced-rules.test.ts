@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { asNumber } from '../src/shared/effectValues';
 import { createGame, applyCommand, advance, getPlayerView, recoveryTarget } from '../src/engine/game';
 import { executeEffect } from '../src/engine/effects';
-import { damageHp, context, expire, stat } from '../src/engine/helpers';
+import { damageHp, context, expire, removeDisabled, stat } from '../src/engine/helpers';
 import { chapterEvents } from '../src/engine/fields';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
 import type { Expr, GameState, ReserveDefinition, Statement, Value } from '../src/shared/types';
@@ -279,6 +279,43 @@ describe('modern mechanics and creative content',()=>{
     expect(stat(response, 'u0', 'move')).toBe(7);
     expire(response, 'turn', 'u0');
     expect(stat(response, 'u0', 'move')).toBe(2);
+  });
+  // FB-054：角色也能拥有卡内储备。引擎这一侧与卡片同一条路——由所属角色自己的效果图授予、
+  // 储备按独立储备效果结算、作品被禁用或出错时那一层实例一起撤走。
+  it('runs inline reserves carried by a character and clears them together with it', () => {
+    const s = game();
+    const rage: ReserveDefinition = {
+      id: 'hero-rage', kind: 'reserve', author: '', revision: 1, name: '角色狂暴', description: '', unit: 'chapter', stacking: 'cross',
+      passive: { atk: 2 }, passiveTarget: { kind: 'self' },
+      scripts: [{ event: 'turnStart', turnScope: 'self', body: [{ op: 'remember', name: '响应过', value: literal(1) }] }],
+    };
+    const hero = s.catalog.characters['seed-wanderer'];
+    hero.effectGraph = undefined;
+    hero.inlineReserves = [rage];
+    // 角色没有「使用卡片时」，自带常驻走事件图：章节开始后授予自己，时长 3 个轮次。
+    hero.scripts = [{ event: 'chapterStart', turnScope: 'self', body: [
+      { op: 'grantReserve', target: self, reserveId: 'hero-rage', duration: literal(3), layers: literal(1) },
+    ] }];
+    validatePack({ ...samplePack(), definitions: definitions(s.catalog) });
+    validateReferences(s.catalog);
+    const mine = asNumber(stat(s, 'u0', 'atk'));
+    const others = asNumber(stat(s, 'u1', 'atk'));
+    const granted = executeEffect(s, { sourceId: 'seed-wanderer', hook: 'chapterStart', context: context(s, 'u0') }).state;
+    expect(granted.reserves?.map(effect => [effect.definitionId, effect.owner, effect.remaining, effect.layers])).toEqual([['hero-rage', 'u0', 3, 1]]);
+    expect(asNumber(stat(granted, 'u0', 'atk'))).toBe(mine + 2);
+    expect(asNumber(stat(granted, 'u1', 'atk'))).toBe(others);
+    // 储备图自己也是一个执行源：下一次回合开始照常跑，记录写在这份实例上。
+    const responded = executeEffect(granted, { sourceId: '__hook', hook: 'turnStart', context: context(granted, 'u0') }).state;
+    expect(responded.reserves?.[0].memory).toMatchObject({ 响应过: 1 });
+    // 作品被禁用 / 出错时的清理：卡片与角色同一条口径，它携带的储备实例一并撤掉。
+    removeDisabled(responded, 'seed-wanderer');
+    expect(responded.reserves ?? []).toEqual([]);
+    // 别的作品想授予这份储备：运行时报「不存在或不可引用」，状态不动。
+    const denied = executeEffect(responded, withScript(responded, [
+      { op: 'grantReserve', target: self, reserveId: 'hero-rage', duration: literal(1), layers: literal(1) },
+    ]));
+    expect(denied.trace.error).toContain('hero-rage');
+    expect(denied.state.reserves ?? []).toEqual([]);
   });
   it('commits a deterministic effect die and sends the same result to its listeners', () => {
     const s = game();

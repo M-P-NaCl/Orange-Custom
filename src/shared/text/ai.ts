@@ -5,7 +5,8 @@
  */
 export const aiTexts = {
   'ai.response_too_large': '模型响应超过大小限制',
-  'ai.reserve_needs_card': '只有卡片可以包含卡内储备',
+  // FB-054：卡内储备不再限定卡片，key 沿用旧名（不改 key，只改说法），角色也可以带。
+  'ai.reserve_needs_card': '只有卡片与角色可以包含卡内储备',
   'ai.reserve_id_duplicated': '卡内储备标识重复',
   'ai.legacy_node_forbidden': '不能新建或改写旧版兼容节点，请使用类型化节点',
   'ai.lookup_needs_chosen_id': '按 ID 查找定义必须使用已选作品的固定 ID',

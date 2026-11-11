@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CardDefinition, Definition } from '../src/shared/types';
+import type { CardDefinition, CharacterDefinition, Definition } from '../src/shared/types';
 import { contentHash } from '../src/shared/content';
 import { samplePack, toCatalog } from '../src/shared/sample';
 import {
@@ -96,6 +96,24 @@ describe('room sharing decisions (FB-047)', () => {
     const newReserveId = (copy.inlineReserves as Definition[])[0].id;
     expect(newReserveId).not.toBe('copy-reserve');
     // 脚本里的储备 ID 跟着改到副本自己那份，不会回头指原作的储备。
+    const body = (copy.scripts as unknown as { body: { reserveId: string }[] }[])[0].body;
+    expect(body[0].reserveId).toBe(newReserveId);
+  });
+
+  // FB-054：角色也能带卡内储备，复制（含房间「保留双方」）时这一层要换 ID，副本不能回头指原作的储备。
+  it('remaps a copied character own inline reserves the same way it does for cards', () => {
+    const heroBase = samplePack().definitions.find(definition => definition.kind === 'character')!;
+    const hero = {
+      ...heroBase, id: 'copy-hero', name: '要复制的角色',
+      inlineReserves: [{ id: 'copy-hero-reserve', kind: 'reserve', name: '角色卡内储备', description: '', author: '甲', revision: 1, stacking: 'cross', unit: 'turn', scripts: [] } as unknown as Definition],
+      scripts: [{ event: 'chapterStart', id: 's1', body: [{ op: 'grantReserve', target: { op: 'context', key: 'self' }, reserveId: 'copy-hero-reserve', duration: { op: 'literal', value: 1 }, layers: { op: 'literal', value: 1 } }] }],
+    } as unknown as Definition;
+    const result = resolveShareAdoption([], {}, [{ definition: hero, proposalId: 'p' }]);
+    const copy = result.definitions[0] as CharacterDefinition;
+    expect(copy.id).not.toBe('copy-hero');
+    const newReserveId = (copy.inlineReserves as unknown as { id: string }[])[0].id;
+    expect(newReserveId).not.toBe('copy-hero-reserve');
+    expect(newReserveId).toMatch(/^reserve-/);
     const body = (copy.scripts as unknown as { body: { reserveId: string }[] }[])[0].body;
     expect(body[0].reserveId).toBe(newReserveId);
   });

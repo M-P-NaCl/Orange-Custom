@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { encodePack, decodePack, validatePack, mergePack, contentHash, upgradePackGraphs } from '../src/shared/content';
+import { encodePack, decodePack, validatePack, mergePack, contentHash, upgradePackGraphs, upgradeStoredDefinition, validateReferences } from '../src/shared/content';
+import { findReserve } from '../src/engine/reserves';
 import { upgradeLegacyStats } from '../src/shared/legacyStats';
 import { authoredContentLinks, collectDefinitionReferences, emptyContentReferences } from '../src/shared/contentLinks';
 import { effectTextParts } from '../src/shared/effectText';
 import { graphEffectText } from '../src/shared/graph/text';
 import type { EffectGraphDocument } from '../src/shared/graph/types';
 import { samplePack, toCatalog } from '../src/shared/sample';
-import type { CardDefinition, CharacterDefinition, Definition, MapDefinition } from '../src/shared/types';
+import type { CardDefinition, CharacterDefinition, Definition, MapDefinition, ReserveDefinition, Script } from '../src/shared/types';
 
 describe('portable, validated content',()=>{
   it('keeps optional work tags on round trip and accepts works without them (FB-019)',()=>{
@@ -159,5 +160,37 @@ describe('content links into other definitions',()=>{
     const parts=effectTextParts([{event:'onPlay',body:[{op:'giveCard',target:{op:'context',key:'self'},cardId:'legacy-target'}]}],'boost');
     expect(parts.some(part=>typeof part!=='string'&&part.kind==='card'&&part.id==='legacy-target')).toBe(true);
     expect(effectTextParts([{event:'onPlay',body:[{op:'giveCard',target:{op:'context',key:'self'},cardId:'legacy-target'}]}],'boost').map(part=>typeof part==='string'?part:part.label).join('')).toContain('legacy-target');
+  });
+  // FB-054：角色也能拥有卡内储备——数据面、引用面与存档面都与卡片同一条口径。
+  it('lets characters carry inline reserves, with the owning work still the only granter',()=>{
+    const pack=structuredClone(samplePack());
+    const hero=pack.definitions.find(d=>d.kind==='character'&&d.role==='player')! as CharacterDefinition;
+    const rage={ id:'hero-rage', kind:'reserve', name:'角色狂暴', description:'', author:'', revision:1, stacking:'cross', unit:'chapter',
+      scripts:[{event:'turnStart',turnScope:'self',body:[{op:'log',text:'狂暴中'}]}] } as unknown as ReserveDefinition;
+    hero.effectGraph=undefined;
+    hero.inlineReserves=[rage];
+    hero.scripts=[{event:'chapterStart',turnScope:'self',body:[{op:'grantReserve',target:{op:'context',key:'self'},reserveId:'hero-rage',duration:{op:'literal',value:1},layers:{op:'literal',value:1}}]}] as Script[];
+    const validated=validatePack(pack);
+    const saved=validated.definitions.find(d=>d.id===hero.id) as CharacterDefinition;
+    expect(saved.inlineReserves?.[0].id).toBe('hero-rage');
+    // 卡内储备随本体存，不在包里单独成项。
+    expect(validated.definitions.some(d=>d.id==='hero-rage')).toBe(false);
+    const catalog=toCatalog(validated);
+    expect(findReserve(catalog,'hero-rage')?.name).toBe('角色狂暴');
+    expect(()=>validateReferences(catalog)).not.toThrow();
+    // 别的作品只能查询 / 消耗 / 结束：授予别人那份在保存这一步就该被拦下。
+    const stranger={ ...(catalog.cards['seed-pocket'] as CardDefinition), scripts:[{event:'onPlay',body:[{op:'grantReserve',target:{op:'context',key:'self'},reserveId:'hero-rage',duration:{op:'literal',value:1},layers:{op:'literal',value:1}}]}] as Script[] };
+    expect(()=>validateReferences({ ...catalog, cards:{ ...catalog.cards, 'seed-pocket': stranger } })).toThrow(/hero-rage/);
+    // 作品 ID 仍然全局唯一：角色的卡内储备撞上现有作品同样报。
+    const clash=structuredClone(validated) as any;
+    clash.definitions.find((d:{id:string})=>d.id===hero.id).inlineReserves[0].id='seed-pocket';
+    expect(()=>validatePack(clash)).toThrow();
+    // 续局与房间快照那条路：内层储备里的旧 scripts 形状不因严格校验判死（与卡片 storedCardSchema 同口径）。
+    const stored=structuredClone(validated) as any;
+    stored.definitions.find((d:{id:string})=>d.id===hero.id).inlineReserves[0].scripts=[{event:'turnStart',body:[{op:'clearEffects',target:{op:'context',key:'self'}}]}];
+    expect(()=>validatePack(stored)).toThrow();
+    expect(validatePack(stored,true).definitions.some((d:{id:string})=>d.id===hero.id)).toBe(true);
+    const upgraded=upgradeStoredDefinition(stored.definitions.find((d:{id:string})=>d.id===hero.id)) as CharacterDefinition;
+    expect(upgraded.inlineReserves?.[0].scripts?.[0]?.body).toEqual([]);
   });
 });

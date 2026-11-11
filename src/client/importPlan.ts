@@ -1,12 +1,13 @@
 import { CONTENT_VERSION, type ContentPack, type Definition } from '../shared/types';
 import { validatePack } from '../shared/content';
+import { inlineReservesOf } from '../shared/inlineReserves';
 
 /**
  * FB-042：批量导入时的「作品 + 它需要的别的作品」闭包。
  * 导入面板要求：勾上一条作品，同批候选里被它引用、而且本地库里又没有替身可退回的作品要跟着勾上；
  * 判定范围与 confirm 写的一致——效果引用（脚本与节点图里的 reserveId / cardId、按 ID 查找对象的 values.id）
  * 加上结构性引用（地图 bossId / wildIds / mineCardId / sporeCardIds、角色 hyperId）。
- * 卡内储备随卡片本体一起进，不在这里出现。
+ * 卡内储备随所属作品（FB-054 之后卡片与角色都能带）本体一起进，不在这里出现。
  */
 export function definitionReferenceIds(definition: Definition): string[] {
   const found = new Set<string>();
@@ -15,7 +16,7 @@ export function definitionReferenceIds(definition: Definition): string[] {
     if (value && typeof value === 'object' && (value as Record<string, unknown>).op === 'literal') add((value as Record<string, unknown>).value);
     else add(value);
   };
-  const own = new Set<string>([definition.id, ...(definition.kind === 'card' ? (definition.inlineReserves ?? []).map(reserve => reserve.id) : [])]);
+  const own = new Set<string>([definition.id, ...inlineReservesOf(definition).map(reserve => reserve.id)]);
   // 与 AI 导出清单（shared/aiEffects.effectReferenceIds）同一套认法：任何一层里出现的
   // reserveId / cardId 字符串，以及 { $ref: 种类, id: 作品 ID } 这种对象引用。
   const walk = (value: unknown) => {
@@ -27,7 +28,7 @@ export function definitionReferenceIds(definition: Definition): string[] {
       walk(child);
     }
   };
-  for (const owner of [definition, ...(definition.kind === 'card' ? definition.inlineReserves ?? [] : [])]) {
+  for (const owner of [definition, ...inlineReservesOf(definition)]) {
     for (const script of owner.scripts ?? []) walk(script);
     if (owner.passiveEffect) walk(owner.passiveEffect);
     for (const graph of owner.effectGraph?.graphs ?? []) for (const node of graph.nodes) {

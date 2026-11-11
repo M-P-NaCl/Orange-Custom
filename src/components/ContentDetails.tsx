@@ -8,6 +8,7 @@ import { hasValidEffectScripts } from '../shared/content';
 import { cardTypeLabel, contentWorkLabel, DURATION_LABELS, PANEL_LABELS, passiveTargetLabel, STAT_LABELS } from '../shared/labels';
 import type { CardType, Catalog, CharacterDefinition, Definition, MapDefinition, Panel, PanelType, Script } from '../shared/types';
 import { authoredContentLinks, collectDefinitionReferences, emptyContentReferences, isContentLinkPart, type ContentLinkKind, type ContentLinkPart } from '../shared/contentLinks';
+import { supportsInlineReserves } from '../shared/inlineReserves';
 import { CharacterCard } from './CharacterCard';
 
 export interface Inspection { title: string; description: string; facts?: string; scripts: Script[]; scriptLabel?: string; cardType?: CardType; character?: CharacterDefinition; definition?: Definition }
@@ -66,8 +67,8 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
   const currentDefinition = current.definition;
   const rootDefinition = item.definition;
   const resolve = useCallback((kind: ContentLinkKind, id: string): Definition | undefined => {
-    // Card-internal reserves only exist inside the work being inspected.
-    if (kind === 'reserve' && rootDefinition?.kind === 'card' && id !== rootDefinition.id) {
+    // Card-internal reserves only exist inside the work being inspected（FB-054：卡片与角色都有这一层）。
+    if (kind === 'reserve' && supportsInlineReserves(rootDefinition) && id !== rootDefinition.id) {
       const inline = rootDefinition.inlineReserves?.find(effect => effect.id === id);
       if (inline) return inline;
     }
@@ -76,8 +77,9 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
       const stored = catalog.reserves?.[id];
       if (stored) return stored;
       // Cross-work references to another card's inline reserve resolve through that owning card.
-      for (const card of Object.values(catalog.cards)) {
-        const inline = card.inlineReserves?.find(effect => effect.id === id);
+      // FB-054：角色同样可能成为「所属作品」，两边都要查到，否则明细里那条链接点了没反应。
+      for (const owner of [...Object.values(catalog.cards), ...Object.values(catalog.characters)]) {
+        const inline = owner.inlineReserves?.find(effect => effect.id === id);
         if (inline) return inline;
       }
       return undefined;

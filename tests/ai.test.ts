@@ -48,6 +48,25 @@ describe('AI effect authoring',()=>{
     const result=decodeAiEffects(effects,d,[]);expect(result.kind==='card'&&result.inlineReserves?.[0].id).not.toBe('poison');
     expect(result.kind==='card'&&result.inlineReserves?.[0].effectGraph?.graphs[0].hook).toBe('turnStart');
   });
+  // FB-054：AI 那条通道不再限定卡片——角色也能读写卡内储备，交换格式仍是 version:1 的 {effect,reserves}。
+  it('round trips inline reserves on a character and still rejects them on other kinds of work',()=>{
+    const hero=structuredClone(samplePack().definitions.find(d=>d.kind==='character'&&d.role==='player')!) as Definition;
+    hero.effectGraph={version:2,graphs:[createGraph('event','章节开始','chapterStart')],variables:[],records:[]}; hero.scripts=[];
+    const {effects}=encodeAiEffects(hero);
+    expect(effects.reserves).toEqual([]);
+    effects.reserves.push({id:'hero-rage',name:'角色狂暴',description:'',unit:'chapter',stacking:'cross',effect:{version:2,graphs:[createGraph('event','回合','turnStart')],variables:[],records:[]}});
+    const decoded=decodeAiEffects(effects,hero,[]);if(decoded.kind!=='character')throw new Error();
+    expect(decoded.inlineReserves?.[0].name).toBe('角色狂暴');
+    expect(decoded.inlineReserves?.[0].id).toMatch(/^reserve-/);
+    // 再走一遍：沿用现有那份保持原 ID，不该每次都换个新号。
+    const again=decodeAiEffects(encodeAiEffects(decoded).effects,decoded,[]);if(again.kind!=='character')throw new Error();
+    expect(again.inlineReserves?.[0].id).toBe(decoded.inlineReserves?.[0].id);
+    // 地图仍然没有这个容器。
+    const stage=structuredClone(samplePack().definitions.find(d=>d.kind==='map')!) as Definition;
+    const stageEffects=encodeAiEffects(stage).effects;
+    stageEffects.reserves.push({id:'stage-rage',name:'场地储备',description:'',unit:'turn',stacking:'cross',effect:{version:2,graphs:[],variables:[],records:[]}});
+    expect(()=>decodeAiEffects(stageEffects,stage,[])).toThrow(/卡内储备/);
+  });
   it('does not confuse short node or edge IDs with builtin field and port names',()=>{
     const d=fixture(),{effects}=encodeAiEffects(d),g=effects.effect.graphs[0];
     const first=g.nodes[0].id,last=g.nodes[1].id;
@@ -70,8 +89,9 @@ describe('AI effect authoring',()=>{
   });
   it('compacts the catalog and candidate history without dropping user requirements',()=>{
     const d=fixture(),prompt=aiSystemPrompt(d,[]);
-    // 规范正文改成编号说明书后变长，上限只用来兜住节点目录与当前快照这些数据块膨胀（卡组节点、手牌标记、点数限定与卡片事件订阅词表并入后仍在 52000 内）。
-    expect(prompt.length).toBeLessThan(52000);
+    // 规范正文改成编号说明书后变长，上限只用来兜住节点目录与当前快照这些数据块膨胀（卡组节点、手牌标记、点数限定与卡片事件订阅词表并入后仍在 52000 内；
+    // FB-054 又把「卡内储备也开放给角色」写进 reserves 那两行，余量提到 52400，仍然只是兜底、不是目标值）。
+    expect(prompt.length).toBeLessThan(52400);
     expect(prompt).toContain('optional<');expect(prompt).toContain('action:change');expect(prompt).not.toContain('undefined');
     expect(prompt).toContain('config 与 values 的分工');expect(prompt).toContain('返回前自查');
     const messages=[{role:'user' as const,content:'保持原条件'}, {role:'assistant' as const,content:JSON.stringify({kind:'candidate',message:'修改摘要',effects:encodeAiEffects(d).effects})}, {role:'assistant' as const,content:'目标是谁？'}];

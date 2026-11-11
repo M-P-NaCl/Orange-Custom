@@ -34,6 +34,7 @@ import { ReferenceBrowser } from './ReferenceBrowser';
 import { EffectLocationError, type EffectLocation } from '../shared/effectErrors';
 import { readGraphDraft, writeGraphDraft, listGraphDrafts } from '../client/graphDrafts';
 import { synchronizeCardLibrary } from '../shared/graph/library';
+import { inlineReservesOf, supportsInlineReserves } from '../shared/inlineReserves';
 import { cloneGraphDocument } from '../shared/graph/editing';
 import { remapGraphReferences } from '../shared/graph/migration';
 // FB-047：复制作品并自动重映射引用的那份口径挪到了 copyWorks.ts（房间分享也要用）。
@@ -110,7 +111,8 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   // 改为重试到编辑器句柄出现为止。
   useEffect(()=>{if(faultBlockId&&tab==='effects'){let tries=0;const timer=setInterval(()=>{if(editor.current){clearInterval(timer);editor.current.highlight(faultBlockId);}},80);const stop=setTimeout(()=>clearInterval(timer),4000);return()=>{clearInterval(timer);clearTimeout(stop);};}},[faultBlockId,tab,draft?.id]);
   const catalog = toCatalog(library);
-  const inlineReserves = draft?.kind === 'card' ? draft.inlineReserves ?? [] : [];
+  // FB-054：卡内储备这个容器卡片与角色共用，派生清单只看这件作品带没带（判定收在 shared/inlineReserves.ts）。
+  const inlineReserves = inlineReservesOf(draft);
   const inline = inlineReserves.find(reserve => reserve.id === inlineId);
   const activeDefinition = inline ?? draft;
   const testHooks = [...new Set(activeDefinition?.scripts.map(script => script.event))];
@@ -156,7 +158,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     setSaveLocation(undefined);
     setDraft(previous => {
       if (!previous) return previous;
-      const next = !inline ? { ...previous, ...patch } as Definition : previous.kind === 'card'
+      const next = !inline ? { ...previous, ...patch } as Definition : supportsInlineReserves(previous)
         ? { ...previous, inlineReserves: previous.inlineReserves?.map(reserve => reserve.id === inline.id ? { ...reserve, ...patch } as ReserveDefinition : reserve) } : previous;
       return patch.effectGraph ? synchronizeCardLibrary(next, patch.effectGraph) : next;
     });
@@ -414,7 +416,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     // FB-026：沙盒里点「查看出错节点」→ 返回编辑、切到效果页，并把位置交给节点图去选中。
     // 走 saveLocation 而不是定时器：节点图是懒加载的，挂载时机不固定，等 ref 会偶发抓空。
     setSandbox(undefined);
-    const inlineOwner = !!draft && draft.kind === 'card' && (draft.inlineReserves ?? []).some(reserve => reserve.id === sourceId);
+    const inlineOwner = !!draft && inlineReservesOf(draft).some(reserve => reserve.id === sourceId);
     // 出错来自别的作品（内置卡 / 地图事件 / 储备）时顺带切过去；当前有未保存改动则不切，免得吞掉草稿。
     const other = sourceId !== draft?.id && !inlineOwner ? library.definitions.find(item => item.id === sourceId) : undefined;
     const switched = !!other && !dirty;
@@ -440,14 +442,16 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       {draft.kind === 'map' && draft.events.includes('spores') && <label>{t('workshop.text_15')}<input value={draft.sporeCardIds?.join(',') ?? ''} onChange={e => update({ sporeCardIds: e.target.value.split(',').map(v => v.trim()).filter(Boolean) })} placeholder="seed-pocket,seed-rest" /></label>}<details className="effect-text-preview"><summary>{t('workshop.text_16')}</summary><pre className="generated-effect">{effectText(draft.scripts, draft.kind === 'card' ? draft.cardType : undefined, passiveProgram(draft), draft.effectGraph)}</pre></details><div className="image-control"><label className="button secondary"><ImagePlus size={16} />{t('workshop.jsx.143')}<input hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => void imageFile(e.target.files?.[0])} /></label>{draft.image && <button className="text-button" onClick={() => update({ image: undefined })}>{t('workshop.jsx.144')}</button>}<small>{t('workshop.jsxp.15', { p0: tp(draft.kind === 'card' || draft.kind === 'character' ? t('workshop.s146') : t('workshop.s147')) })}</small></div></section>
       {draft.kind === 'map' ? <MapEditor map={draft} onChange={patch => update(patch)} /> : null}
     </div> : null}{(tab === 'effects' || compileError) && <div style={tab === 'effects' ? undefined : { display: 'none' }} className={`effects-layout ${testOpen ? 'with-test' : ''}`}><div className="effects-main">
-      {draft.kind === 'card' && <section className="inline-reserve-editor" aria-label={t('workshop.arialabel.3')}>
+      {/* FB-054：这块卡内储备编辑器原本只在卡片下渲染，现在角色同样能带——控件一份不改，只放开种类判定。 */}
+      {supportsInlineReserves(draft) && <section className="inline-reserve-editor" aria-label={t('workshop.arialabel.3')}>
         <div className="inline-actions">
           <label>{t('workshop.text_17')}<select value={inline?.id ?? ''} onChange={event => selectPage(event.target.value)}>
-            <option value="">{t('workshop.text_18')}</option>
+            <option value="">{draft.kind === 'character' ? t('workshop.text_18.2') : t('workshop.text_18')}</option>
             {inlineReserves.map(reserve => <option key={reserve.id} value={reserve.id}>{reserve.name || t('workshop.value_36')}</option>)}
           </select></label>
           <button className="button secondary" disabled={!!compileError || inlineReserves.length >= 16} onClick={addInlineReserve}>{t('workshop.jsx.145')}</button>
         </div>
+        {draft.kind === 'character' && <small className="subtle inline-reserve-hint">{t('workshop.inline_reserve_hint_character')}</small>}
         {inline && <>
           <div className="form-columns">
             <label>{t('workshop.text_19')}<input value={inline.name} maxLength={80} onChange={event => updateEffectPage({ name: event.target.value })} /></label>

@@ -3,6 +3,7 @@ import { t } from './text';
 import { walkEffectNodes } from './effectNodes';
 import { EffectLocationError, type EffectPath } from './effectErrors';
 import { validateEffectInputs } from './effectInputs';
+import { inlineReservesOf } from './inlineReserves';
 
 export function effectRoots(definition: Definition) {
   const sustainedCard = definition.kind === 'card' && (definition.cardType === 'gift' || definition.cardType === 'banner');
@@ -103,7 +104,8 @@ export function validateEffectRoots(definition: Definition) {
     });
   }
   validateEffectProgram(definition);
-  if (definition.kind === 'card') for (const reserve of definition.inlineReserves ?? []) validateEffectRoots(reserve);
+  // FB-054：卡内储备这个容器卡片与角色都有，内层那一份的事件入口与常驻入口同样要校验。
+  for (const reserve of inlineReservesOf(definition)) validateEffectRoots(reserve);
 }
 
 export function validateEffectProgram(definition: Definition) {

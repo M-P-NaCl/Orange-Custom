@@ -4,8 +4,9 @@ import { t } from '../shared/text';
 export function findReserve(catalog: Catalog, id: string): ReserveDefinition | undefined {
   const independent = catalog.reserves?.[id];
   if (independent) return independent;
-  for (const card of Object.values(catalog.cards)) {
-    const inline = card.inlineReserves?.find(reserve => reserve.id === id);
+  // FB-054：卡内储备不再只有卡片能带——角色（玩家角色 / 野怪 / Boss）身上同样有这一层，两边都要查到。
+  for (const owner of [...Object.values(catalog.cards), ...Object.values(catalog.characters)]) {
+    const inline = owner.inlineReserves?.find(reserve => reserve.id === id);
     if (inline) return inline;
   }
 }

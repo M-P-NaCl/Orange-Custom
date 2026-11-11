@@ -9,6 +9,7 @@ import { passiveStats, validateEffectRoots } from './effectRoots';
 import { graphDocumentSchema, requireCompiledGraph } from './graph/compiler';
 import { migrateLegacyEffects } from './graph/migration';
 import { upgradeLegacyStats } from './legacyStats';
+import { inlineReservesOf, isOwnInlineReserve, supportsInlineReserves } from './inlineReserves';
 import type { EffectGraphDocument } from './graph/types';
 import { t } from './text';
 
@@ -112,11 +113,15 @@ const passiveEffect = z.object({ target: passiveTarget, body: statements, id: no
 const base = { id, name, locked: z.boolean().optional(), passive, passiveTarget, passiveEffect, description: z.string().max(2000), author: z.string().max(80), revision: z.number().int().min(1).max(1_000_000), image, tags: z.array(z.string().min(1).max(24)).max(16).optional(), scripts: z.array(z.object({ event: z.enum(hookNames), body: statements, turnScope: z.enum(['all', 'others', 'self']).optional(), id: nodeId })).max(32).default([]), workspace: z.record(z.unknown()).optional(), effectGraph: graphDocumentSchema.optional() };
 export const hasValidEffectScripts = (scripts: unknown) => base.scripts.safeParse(scripts).success;
 const reserveSchema = z.object({ ...base, kind: z.literal('reserve'), stacking: z.enum(['cross', 'stack']), unit: durationUnit });
-const cardSchema = z.object({ ...base, kind: z.literal('card'), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), inlineReserves: z.array(reserveSchema).max(16).optional() });
+// FB-054：卡内储备这个容器卡片与角色共用同一份口径——同名、同 16 项上限、同一条内层储备校验。
+const inlineReserveList = z.array(reserveSchema).max(16).optional();
+const storedInlineReserveList = z.array(reserveSchema.extend({ scripts: z.unknown() })).max(16).optional();
+const cardSchema = z.object({ ...base, kind: z.literal('card'), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), inlineReserves: inlineReserveList });
+const characterSchema = z.object({ ...base, kind: z.literal('character'), role: z.enum(['player', 'wild', 'boss']), hp: number.min(1), handKeep: number.min(1).max(256).default(DEFAULT_HAND_KEEP), cardUses: number.min(1).max(64).default(DEFAULT_CARD_USES), atk: combatAttribute, def: combatAttribute, evd: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0), inlineReserves: inlineReserveList });
 export const definitionSchema = z.discriminatedUnion('kind', [
   reserveSchema,
   cardSchema,
-  z.object({ ...base, kind: z.literal('character'), role: z.enum(['player', 'wild', 'boss']), hp: number.min(1), handKeep: number.min(1).max(256).default(DEFAULT_HAND_KEEP), cardUses: number.min(1).max(64).default(DEFAULT_CARD_USES), atk: combatAttribute, def: combatAttribute, evd: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0) }),
+  characterSchema,
   z.object({ ...base, kind: z.literal('map'), panels: z.array(z.object({ id, x: z.number().finite().min(0).max(2000), y: z.number().finite().min(0).max(1600), type: z.enum(panelTypes), exits: z.array(id).min(1).max(8), label: z.string().max(40).optional(), warpGroup: z.number().int().min(0).max(3).optional(), multiplier: z.number().int().min(1).max(2).optional() })).min(4).max(256), spawns: z.record(z.array(id).min(4).max(8)), wildIds: z.array(id).min(1).max(16), bossId: id, events: z.array(z.enum(fieldEvents)).max(18), mineCardId: id.optional(), sporeCardIds: z.array(id).max(32).optional() }),
 ]);
 // FB-040：包上的口令校验值。旧包没有这个字段照常通过，新包被旧版读到会被 zod 剥掉，
@@ -125,9 +130,15 @@ const packLockSchema = z.object({ salt: z.string().min(8).max(64), hash: z.strin
 const packSchema = z.object({ format: z.literal('orange-forge'), version: z.union([z.literal(1), z.literal(CONTENT_VERSION)]), name, definitions: z.array(definitionSchema).min(1).max(512), lock: packLockSchema.optional() });
 const storedCardSchema = cardSchema.extend({
   scripts: z.unknown(),
-  inlineReserves: z.array(reserveSchema.extend({ scripts: z.unknown() })).max(16).optional(),
+  inlineReserves: storedInlineReserveList,
 });
-const storedPackSchema = packSchema.extend({ definitions: z.array(z.union([definitionSchema, storedCardSchema])).min(1).max(512) });
+// FB-054：角色的卡内储备同样会随房间快照与提案包落盘，续局读回时内层那份的旧 scripts 也按 unknown 收下
+// （与 storedCardSchema 同一口径：老存档里可能是已废弃的语句形状，不能在载入这一步判死）。
+const storedCharacterSchema = characterSchema.extend({
+  scripts: z.unknown(),
+  inlineReserves: storedInlineReserveList,
+});
+const storedPackSchema = packSchema.extend({ definitions: z.array(z.union([definitionSchema, storedCardSchema, storedCharacterSchema])).min(1).max(512) });
 
 function checkDepth(input: unknown, depth = 0, count = { n: 0 }): void {
   if (++count.n > 150_000 || depth > 64) throw new Error(t('validate.content_too_deep'));
@@ -183,7 +194,7 @@ export function validatePack(input: unknown, allowStoredCardScripts = false): Co
     if (!item.effectGraph) return raw;
     const compiled = requireCompiledGraph(item.effectGraph, item);
     return { ...item, scripts: compiled.scripts, passiveEffect: compiled.passiveEffect, passive: undefined, passiveTarget: undefined, workspace: undefined,
-      ...(item.kind === 'card' ? { inlineReserves: item.inlineReserves?.map(prepare) } : {}) };
+      ...(supportsInlineReserves(item) ? { inlineReserves: item.inlineReserves?.map(prepare) } : {}) };
   };
   const cleaned = Array.isArray(packInput?.definitions) ? { ...packInput, definitions: packInput.definitions.map(prepare) } : input;
   const result = (allowStoredCardScripts ? storedPackSchema : packSchema).safeParse(cleaned);
@@ -203,7 +214,7 @@ export function validatePack(input: unknown, allowStoredCardScripts = false): Co
   }
   const pack = result.data as ContentPack;
   pack.version = CONTENT_VERSION;
-  const ids = pack.definitions.flatMap(d => [d.id, ...(d.kind === 'card' ? (d.inlineReserves ?? []).map(reserve => reserve.id) : [])]);
+  const ids = pack.definitions.flatMap(d => [d.id, ...inlineReservesOf(d).map(reserve => reserve.id)]);
   if (new Set(ids).size !== ids.length) throw new Error(t('validate.definition_id_duplicated'));
   for (const definition of pack.definitions) {
     if (!allowStoredCardScripts) validateEffectRoots(definition);
@@ -247,11 +258,11 @@ function validateScriptReferences(catalog: Catalog, definition: Definition) {
   const visit = (nodes: Statement[], owner: Definition, parentPath: EffectPath) => walkEffectNodes(nodes, (node, relativePath) => {
     const path: EffectPath = [...parentPath, ...relativePath];
     const fail = (message: string) => { throw new EffectLocationError(message, { definitionId: owner.id, blockId: node.id, path }); };
-    if (node.op === 'grantReserve' && !catalog.reserves?.[node.reserveId] && !(owner.kind === 'card' && owner.inlineReserves?.some(reserve => reserve.id === node.reserveId))) fail(t('validate.reference_reserve_missing', { owner: owner.name, reserveId: node.reserveId }));
+    if (node.op === 'grantReserve' && !catalog.reserves?.[node.reserveId] && !isOwnInlineReserve(owner, node.reserveId)) fail(t('validate.reference_reserve_missing', { owner: owner.name, reserveId: node.reserveId }));
     if ((node.op === 'endReserve' || node.op === 'reserveLayers' || node.op === 'consumeReserve') && !findReserve(catalog, node.reserveId)) fail(t('validate.reference_reserve_missing', { owner: owner.name, reserveId: node.reserveId }));
     if (node.op === 'giveCard' && !catalog.cards[node.cardId]) fail(t('validate.reference_card_missing', { owner: owner.name, cardId: node.cardId }));
   });
-  for (const owner of [definition, ...(definition.kind === 'card' ? definition.inlineReserves ?? [] : [])]) {
+  for (const owner of [definition, ...inlineReservesOf(definition)]) {
     if (owner.effectGraph) for (const graph of owner.effectGraph.graphs) for (const node of graph.nodes) {
       const fail = (message: string) => { throw new EffectLocationError(message, { definitionId: owner.id, graphId: graph.id, nodeId: node.id, blockId: node.id }); };
       const refs: { kind: string; id: string }[] = [];
@@ -291,7 +302,7 @@ export function upgradePackGraphs(pack: ContentPack): ContentPack {
     const graph: EffectGraphDocument = migrateLegacyEffects(definition).document;
     const compiled = requireCompiledGraph(graph, definition);
     return { ...definition, effectGraph: graph, scripts: compiled.scripts, passiveEffect: compiled.passiveEffect, passive: undefined, passiveTarget: undefined, workspace: undefined,
-      ...(definition.kind === 'card' ? { inlineReserves: definition.inlineReserves?.map(upgrade) } : {}) } as Definition;
+      ...(supportsInlineReserves(definition) ? { inlineReserves: definition.inlineReserves?.map(upgrade) } : {}) } as Definition;
   };
   return { ...pack, version: CONTENT_VERSION, definitions: pack.definitions.map(upgrade) };
 }

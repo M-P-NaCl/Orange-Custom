@@ -4,6 +4,7 @@ import { RULE_VERSION, type Activation, type EffectContext, type EffectNumber, t
 import { addNumbers, asNumber, displayValue, storeNumber } from '../shared/effectValues';
 import { defaultDeck } from '../shared/sample';
 import { unavailableCardIds, validateReferences } from '../shared/content';
+import { inlineReservesOf } from '../shared/inlineReserves';
 import { integer, shuffle } from '../shared/random';
 import { PANEL_LABELS } from '../shared/labels';
 import { executeEffect } from './effects';
@@ -46,7 +47,7 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
   for (const setup of seats) { validateDeck(catalog, setup.deck, true, unavailable); if (catalog.characters[setup.characterId]?.role !== 'player') throw new Error(t('engine.error_player_role_missing')); }
   const s: GameState = {
     capturePresentation, id: gameId, rules: RULE_VERSION, catalog: structuredClone(catalog), mapId, rng: seed >>> 0, chapter: 1, turn: 0,
-    players: [], deck: [], discard: [], traps: [], banners: [], npcs: [], disabled: unavailable.flatMap(id => [id, ...(catalog.cards[id].inlineReserves ?? []).map(reserve => reserve.id)]), memory: {}, events: [], nextId: 1, revision: 0,
+    players: [], deck: [], discard: [], traps: [], banners: [], npcs: [], disabled: unavailable.flatMap(id => [id, ...inlineReservesOf(catalog.cards[id] ?? catalog.characters[id]).map(reserve => reserve.id)]), memory: {}, events: [], nextId: 1, revision: 0,
     tasks: [], movement: 0, movementSteps: 0, chainSteps: 0, panelOverrides: {}, chapterOverrides: {}, activeFieldEvents: [], bombs: [], pickups: [], bossActive: false, bossDefeated: false, bossScheduled: false, ended: false,
   };
   seats.forEach((setup, seat) => {

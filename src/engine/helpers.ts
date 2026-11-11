@@ -6,6 +6,7 @@ import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../
 import { contentWorkLabel } from '../shared/labels';
 import { t } from '../shared/text';
 import { findReserve } from './reserves';
+import { inlineReservesOf } from '../shared/inlineReserves';
 import { evaluatePassiveModifier } from './effects';
 
 export interface HookEvent { hook: Hook; context: EffectContext }
@@ -252,7 +253,8 @@ export function removeDisabled(s: GameState, sourceId: string) {
   s.traps = s.traps.filter(t => t.card.definitionId !== sourceId);
   s.banners = s.banners.filter(t => t.card.definitionId !== sourceId);
   if (s.reserves) {
-    const removed = new Set([sourceId, ...(s.catalog.cards[sourceId]?.inlineReserves ?? []).map(reserve => reserve.id)]);
+    // FB-054：一件作品结束时，它自己携带的卡内储备实例一并清掉——卡片与角色同一条口径。
+    const removed = new Set([sourceId, ...inlineReservesOf(s.catalog.cards[sourceId] ?? s.catalog.characters[sourceId]).map(reserve => reserve.id)]);
     s.reserves = s.reserves.filter(effect => !removed.has(effect.definitionId));
   }
 }

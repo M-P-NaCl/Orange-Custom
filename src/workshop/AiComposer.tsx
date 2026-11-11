@@ -6,6 +6,7 @@ import { canonical } from '../shared/content';
 import { migrateLegacyEffects } from '../shared/graph/migration';
 import type { Definition, Catalog } from '../shared/types';
 import { definitions } from '../shared/sample';
+import { inlineReservesOf, supportsInlineReserves } from '../shared/inlineReserves';
 // FB-045：AI 面板里露内部名的两处（引用清单每行的 `d.kind`、锁定清单里紧跟名字的裸 ID）改成中文显示名；
 // ID 仍然要给（AI 文档里按 ID 引用作品），所以收进悬停提示，不再当正文展示。
 import { contentWorkLabel } from '../shared/labels';
@@ -15,7 +16,7 @@ import { ContentDetails, inspectDefinition, type Inspection } from '../component
 import { useInspectPress } from '../components/useInspectPress';
 import '../components/ai.css';
 const Preview = lazy(() => import('./GraphEditor').then(m => ({default:m.GraphEditor})));
-export function aiFingerprint(d: Definition): string { const normalize = (v: Definition): unknown => ({ ...v, workspace:undefined,scripts:[],passive:undefined,passiveTarget:undefined,passiveEffect:undefined,effectGraph:migrateLegacyEffects(v).document,...(v.kind === 'card' ? {inlineReserves:v.inlineReserves?.map(normalize)} : {}) }); return canonical(JSON.parse(JSON.stringify(normalize(d),(key,value)=>key === 'viewport' ? undefined : value))); }
+export function aiFingerprint(d: Definition): string { const normalize = (v: Definition): unknown => ({ ...v, workspace:undefined,scripts:[],passive:undefined,passiveTarget:undefined,passiveEffect:undefined,effectGraph:migrateLegacyEffects(v).document,...(supportsInlineReserves(v) ? {inlineReserves:v.inlineReserves?.map(normalize)} : {}) }); return canonical(JSON.parse(JSON.stringify(normalize(d),(key,value)=>key === 'viewport' ? undefined : value))); }
 interface ManualExport { document:string; baseline:string; request:{definition:Definition;referenceIds:string[];messages:AiMessage[]} }
 interface Session { manual?:ManualExport; contextStart?:number; text: string; messages: AiMessage[]; selected: string[]; baseline?: string; job?: AiJob; history: AiResult[]; historyBaselines?: string[]; active: number; error?: string; base?: Definition }
 const sessions = new Map<string,Session>();
@@ -32,7 +33,7 @@ export function AiComposer({ definition, catalog, open, close, apply }: { defini
     else set({job,error:job.error});
   }).catch(e => set({job:undefined,error:e.message})); },700); return () => clearTimeout(timer); },[session.job]);
   const result = session.history[session.active], resultBaseline = session.historyBaselines?.[session.active] ?? session.baseline, currentFingerprint = aiFingerprint(definition), stale = !!resultBaseline && resultBaseline !== currentFingerprint, running = submitting || session.job?.status === 'running';
-  const available = definitions(catalog).flatMap(d => [d,...(d.kind === 'card' ? d.inlineReserves ?? [] : [])]).filter(d => d.id !== definition.id && !(definition.kind === 'card' && definition.inlineReserves?.some(r => r.id === d.id)));
+  const available = definitions(catalog).flatMap(d => [d,...inlineReservesOf(d)]).filter(d => d.id !== definition.id && !inlineReservesOf(definition).some(r => r.id === d.id));
   const required = [...new Set([...effectReferenceIds(definition),...(result?.candidate ? effectReferenceIds(result.candidate) : [])])];
   const selected = [...new Set([...required,...session.selected])];
   async function exportManual() {
@@ -62,7 +63,7 @@ export function AiComposer({ definition, catalog, open, close, apply }: { defini
     }catch(e){set({error:(e as Error).message});}finally{setSubmitting(false);}
   }
   if (!open) return null;
-  const candidate = result?.candidate, previews = candidate ? [candidate,...(candidate.kind === 'card' ? candidate.inlineReserves ?? [] : [])] : [], preview = previews.find(d => d.id === previewId) ?? previews[0];
+  const candidate = result?.candidate, previews = candidate ? [candidate,...inlineReservesOf(candidate)] : [], preview = previews.find(d => d.id === previewId) ?? previews[0];
   return <section className="ai-composer" aria-label={t('workshop.s167')} data-inspecting={referenceInspection ? 'true' : undefined}><div className="section-heading"><h2>{t('workshop.jsx')}</h2><button className="button secondary" onClick={close}>{t('workshop.jsx.2')}</button></div><p>{t('workshop.jsx.3')}</p><details><summary>{t('workshop.jsxp', { p0: tp(definition.name), p1: tp(selected.length) })}</summary><ul>{selected.map(id => { const known = available.find(d => d.id === id) ?? definitions(catalog).find(d => d.id === id); return <li key={id} title={id}>{known ? `${known.name} · ${contentWorkLabel(known)}` : t('workshopx.9289', { p0: id })}{required.includes(id) ? t('workshop.s168') : ''}</li>; })}</ul><label>{t('workshop.jsx.4')}<input value={search} onChange={e => setSearch(e.target.value)} /></label><div className="ai-reference-list">{available.filter(d => `${d.name} ${d.id}`.includes(search)).map(d => <label key={d.id} className="ai-reference-row" title={t('workshopx.9279', { p0: contentWorkLabel(d), p1: d.id })} aria-label={`${d.name} · ${contentWorkLabel(d)}`} {...pressReference(() => setReferenceInspection(inspectDefinition(d)))}><input type="checkbox" checked={selected.includes(d.id)} disabled={running || required.includes(d.id)} onChange={e => set({selected:e.target.checked ? [...session.selected,d.id] : session.selected.filter(id => id !== d.id)})} />{d.name} · {contentWorkLabel(d)}
 {/* FB-036：勾不掉的引用要就地写明原因——这些 ID 来自当前作品效果里的引用（effectReferenceIds），
       取消导出会让 AI 看不懂效果中的引用，所以复选框是禁用的；短标签放得下，全长解释在 title 里。 */}

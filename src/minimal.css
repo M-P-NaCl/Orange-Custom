@@ -153,6 +153,8 @@
 .editor-tabs > .block-guide-button { display: inline-flex; align-items: center; gap: 5px; }
 .inline-reserve-editor { padding: 12px 16px; border-bottom: 1px solid var(--line, #e1e5db); }
 .inline-reserve-editor .form-columns { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+/* FB-054：角色那条「谁来授予」的说明独占一行，跟着面板走，不与按钮挤在一起。 */
+.inline-reserve-hint { display: block; margin-block: 0 10px; line-height: 1.55; }
 .reserve-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .reserve-block-link { cursor: pointer; }
 .reserve-block-link:focus-visible { outline: 2px solid #d28d42; }

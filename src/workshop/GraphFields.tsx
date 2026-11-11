@@ -9,6 +9,7 @@ import { objectLabels, t, typeLabel, graphId, isReference, type TypeDescriptor, 
 import type { Catalog, Value } from '../shared/types';
 import { displayValue, isInfinite } from '../shared/effectValues';
 import { HOOK_LABELS, PANEL_LABELS, STAT_LABELS, DICE_PURPOSES } from '../shared/labels';
+import { allInlineReserves } from '../shared/inlineReserves';
 import type { Hook } from '../shared/types';
 
 export function InlineValue({ value, type, change, document, depth = 0 }: { value: Value; type: TypeDescriptor; change: (value: Value) => void; document?: EffectGraphDocument; depth?: number }) {
@@ -81,7 +82,7 @@ export function isContentType(type: TypeDescriptor): boolean {
 export function ObjectConstant({ type, catalog, label, value, change }: { type: TypeDescriptor; catalog: Catalog; label: string; value: Value; change: (value: Value) => void }) {
   const inner = type.kind === 'optional' ? type.item : type;
   if (inner.kind !== 'object') return null;
-  const definitions = inner.object === 'cardDefinition' ? Object.values(catalog.cards) : inner.object === 'character' ? Object.values(catalog.characters) : inner.object === 'map' ? Object.values(catalog.maps) : inner.object === 'reserveDefinition' ? [...Object.values(catalog.reserves ?? {}), ...Object.values(catalog.cards).flatMap(c => c.inlineReserves ?? [])] : null;
+  const definitions = inner.object === 'cardDefinition' ? Object.values(catalog.cards) : inner.object === 'character' ? Object.values(catalog.characters) : inner.object === 'map' ? Object.values(catalog.maps) : inner.object === 'reserveDefinition' ? [...Object.values(catalog.reserves ?? {}), ...allInlineReserves([...Object.values(catalog.cards), ...Object.values(catalog.characters)])] : null;
   if (!definitions) return <span>{tx('workshop.jsxp.6', { p0: tp(type.kind === 'optional' ? tx('workshop.value_8.2') : '') })}</span>;
   return <select className="content-value nodrag nowheel nopan" aria-label={label} value={isReference(value) ? value.id : ''} onChange={e => change(e.target.value ? { $ref: inner.object, id: e.target.value } : null)}><option value="">{type.kind === 'optional' ? tx('workshop.value_9.2') : tx('workshop.value_10.2')}</option>{isReference(value) && !definitions.some(d => d.id === value.id) && <option value={value.id} disabled>{tx('workshop.jsxp.7', { p0: tp(value.id) })}</option>}{definitions.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>;
 }

@@ -53,6 +53,10 @@ export const workshopTexts = {
   'workshop.text_16': '节点生成的效果文本',
   'workshop.text_17': '节点页面',
   'workshop.text_18': '卡片效果',
+  // FB-054：角色的卡内储备编辑器复用卡片那块控件，「节点页面」第一项按作品种类换个说法。
+  'workshop.text_18.2': '角色效果',
+  // FB-054：角色没有「使用卡片时」这个入口，就地写清这份储备由谁、在哪个时机授予。
+  'workshop.inline_reserve_hint_character': '角色的卡内储备只有这个角色自己能授予：在该角色的事件图（例如「章节开始后」）里接「授予储备」，时长填 +∞ 即整局都在。',
   'workshop.text_19': '储备效果名称',
   'workshop.text_21': '交叉型',
   'workshop.text_22': '堆叠型',
@@ -263,7 +267,7 @@ export const workshopTexts = {
   'workshopx.9261': '移除到{p0}的路线',
   'workshopx.9262': '内容 ID：{p0}（与库里同 ID 的作品导入时会互相覆盖）',
   'workshopx.9263': '本机已有同 ID 作品（第 {p0} 版）。勾上会被这份新版本覆盖；不勾就保留旧版，引用它的新作品仍能用那份老作品。',
-  'workshopx.9264': ' · 含 {p0} 项卡内储备，随卡片一起导入',
+  'workshopx.9264': ' · 含 {p0} 项卡内储备，随所属作品一起导入',
   'workshopx.9265': '{p0} 的版本选择',
   'workshopx.9266': '把没选中的「{p0}」另存成新 ID 加入房间，它自己的引用会跟着改到副本上。',
   'workshopx.9267': '已勾 {p0} 项',
@@ -431,7 +435,7 @@ export const workshopTexts = {
   'workshop.jsx.110': '复制 ID',
   'workshop.jsx.111': '复制卡文链接',
   'workshop.jsx.112': '没有匹配的作品。',
-  'workshop.jsx.113': '其他卡片的卡内储备效果可查询、消耗或结束，只有所属卡片可以授予。',
+  'workshop.jsx.113': '其他卡片与角色的卡内储备效果可查询、消耗或结束，只有所属作品（那张卡片或那个角色）自己可以授予。',
   'workshop.jsx.114': '排序与筛选',
   'workshop.jsx.115': '排序',
   'workshop.jsx.116': '不排序（保持现在的顺序）',

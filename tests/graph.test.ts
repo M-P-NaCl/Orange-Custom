@@ -17,7 +17,7 @@ import { defaultDeck, samplePack, toCatalog, literal, self } from '../src/shared
 import { decodePack, encodePack, upgradePackGraphs, validatePack } from '../src/shared/content';
 import { upgradeLegacyStats } from '../src/shared/legacyStats';
 import { lookupObject, objectProperty, ref } from '../src/engine/graphObjects';
-import type { CardDefinition, Definition, Statement, Value } from '../src/shared/types';
+import type { CardDefinition, CharacterDefinition, Definition, Statement, Value } from '../src/shared/types';
 
 function setup() {
   const catalog = toCatalog(samplePack());
@@ -321,6 +321,25 @@ describe('typed graph compiler and runtime', () => {
     const updated = synchronizeCardLibrary(s.definition, s.document) as CardDefinition;
     expect(updated.inlineReserves![0].effectGraph!.graphs.some(g => g.id === fn.id)).toBe(true);
     expect(requireCompiledGraph(updated.inlineReserves![0].effectGraph!, updated.inlineReserves![0]).scripts[0].body[0]).toMatchObject({ op: 'log', text: '保留此响应' });
+  });
+  // FB-054：角色也能带卡内储备——主图里的子图 / 结构 / local 变量同样要同步给内层那几份，其余种类原样不动。
+  it('shares the same library with a character own inline reserves', () => {
+    const s = setup(), fn = createGraph('function', '共享函数'); s.document.graphs.push(fn);
+    const hero = structuredClone(Object.values(s.state.catalog.characters).find(c => c.role === 'player')!) as CharacterDefinition;
+    hero.effectGraph = s.document;
+    hero.inlineReserves = [{ id: 'inside-hero', kind: 'reserve', name: '储备', author: '', description: '', revision: 1, unit: 'turn', stacking: 'stack', scripts: [{ event: 'turnStart', body: [{ op: 'log', text: '角色响应' }] }] }];
+    const synced = synchronizeCardLibrary(hero, s.document) as CharacterDefinition;
+    expect(synced.inlineReserves![0].effectGraph!.graphs.some(g => g.id === fn.id)).toBe(true);
+    expect(requireCompiledGraph(synced.inlineReserves![0].effectGraph!, synced.inlineReserves![0]).scripts[0].body[0]).toMatchObject({ op: 'log', text: '角色响应' });
+    // 没有这个容器的种类原样返回，不会凭空多出 inlineReserves 字段。
+    const stage = structuredClone(s.state.catalog.maps[s.state.mapId]);
+    expect(synchronizeCardLibrary(stage, s.document)).toBe(stage);
+    expect('inlineReserves' in stage).toBe(false);
+    // 节点库这一侧：角色定义也要能读出「卡内储备定义」列表（与卡片定义同一个属性名）。
+    expect(objectProperties.character.some(p => p.id === 'inlineReserves')).toBe(true);
+    s.state.catalog.characters[synced.id] = synced;
+    expect(objectProperty(s.state, ref('character', synced.id), 'inlineReserves', context(s.state, 'u0'), false))
+      .toEqual([ref('reserveDefinition', 'inside-hero')]);
   });
   it('requires return values on every possible procedure path', () => {
     const s = setup(), fn = createGraph('procedure', '可能遗漏'); fn.outputs = [{ id: 'value', label: '值', type: t.number }];

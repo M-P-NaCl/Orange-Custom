@@ -11,6 +11,7 @@ import { migrateLegacyEffects } from './graph/migration';
 import { nodeDefinitions, objectProperties, propertyInputType } from './graph/registry';
 import { nodeConfigFields } from './graph/configuration';
 import { HOOK_LABELS } from './labels';
+import { inlineReservesOf, isOwnInlineReserve, supportsInlineReserves } from './inlineReserves';
 
 export interface AiMessage { role: 'user' | 'assistant'; content: string }
 export interface AiResult { kind: 'clarify' | 'unsupported' | 'candidate'; message: string; candidate?: Definition; diagnostics?: { message:string; graphId?:string; nodeId?:string; portId?:string; path?:string }[] }
@@ -21,7 +22,8 @@ const exchangeSchema = z.object({ version: z.literal(1), effect: documentSchema,
 const responseSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('clarify'), message: z.string().min(1).max(10000) }), z.object({ kind: z.literal('unsupported'), message: z.string().min(1).max(10000) }), z.object({ kind: z.literal('candidate'), message: z.string().max(10000), effects: exchangeSchema })]);
 export type AiExchange = z.infer<typeof exchangeSchema>;
 
-function documents(definition: Definition) { return [definition, ...(definition.kind === 'card' ? definition.inlineReserves ?? [] : [])]; }
+// FB-054：卡片与角色都能带卡内储备，AI 那条通道两边都要把内层那几份一起算进文档。
+function documents(definition: Definition) { return [definition, ...inlineReservesOf(definition)]; }
 function portIds(doc: EffectGraphDocument): Set<string> { return new Set([...doc.graphs.flatMap(g => [...g.inputs,...g.outputs].map(p=>p.id)),...doc.records.flatMap(r=>r.fields.map(f=>f.id))]); }
 function graphIds(doc: EffectGraphDocument): string[] { return [...doc.graphs.flatMap(g => [g.id, ...g.nodes.map(n => n.id), ...g.edges.map(e => e.id), ...g.inputs.map(p => p.id), ...g.outputs.map(p => p.id)]), ...doc.variables.map(v => v.id), ...doc.records.flatMap(r => [r.id, ...r.fields.map(f => f.id)])]; }
 function rewrite(value: unknown, ids: Map<string,string>, contentIds = new Map<string,string>(), key = '', ports = new Set<string>()): unknown {
@@ -51,7 +53,7 @@ export function encodeAiEffects(definition: Definition): { effects: AiExchange; 
   const docs = documents(definition).map(d => migrateLegacyEffects(d).document), ids = new Map<string,string>();
   docs.forEach(doc => graphIds(doc).forEach(id => { if (!ids.has(id)) ids.set(id, `a${ids.size + 1}`); }));
   const compact = (doc: EffectGraphDocument) => { const result = rewriteDocument(doc, ids); result.graphs.forEach(g => { delete g.viewport; g.nodes.forEach(n => { delete (n as Partial<typeof n>).position; }); }); return result; };
-  return { effects: { version: 1, effect: compact(docs[0]), reserves: definition.kind === 'card' ? (definition.inlineReserves ?? []).map((r,i) => ({ id: r.id, name: r.name, description: r.description, unit: r.unit, stacking: r.stacking, effect: compact(docs[i+1]) })) : [] }, ids };
+  return { effects: { version: 1, effect: compact(docs[0]), reserves: inlineReservesOf(definition).map((r,i) => ({ id: r.id, name: r.name, description: r.description, unit: r.unit, stacking: r.stacking, effect: compact(docs[i+1]) })) }, ids };
 }
 export function effectReferenceIds(definition: Definition): string[] {
   const found = new Set<string>();
@@ -59,7 +61,8 @@ export function effectReferenceIds(definition: Definition): string[] {
   documents(definition).forEach(d => walk(migrateLegacyEffects(d).document));
   documents(definition).forEach(d => found.delete(d.id)); return [...found];
 }
-export function referenceSummary(d: Definition) { return { id: d.id, kind: d.kind, name: d.name, description: d.description, ...(d.kind === 'card' ? { cardType: d.cardType, cost: d.cost, level: d.level, hyper: d.hyper, inlineReserves: d.inlineReserves?.map(r => ({ id: r.id, name: r.name, unit: r.unit, stacking: r.stacking })) } : d.kind === 'reserve' ? { unit: d.unit, stacking: d.stacking } : {}) }; }
+// FB-054：给 AI 的引用摘要里，角色的卡内储备要和卡片一样列出来（没有时不带这个字段，输出形状不变）。
+export function referenceSummary(d: Definition) { const inline = inlineReservesOf(d).map(r => ({ id: r.id, name: r.name, unit: r.unit, stacking: r.stacking })); return { id: d.id, kind: d.kind, name: d.name, description: d.description, ...(d.kind === 'card' ? { cardType: d.cardType, cost: d.cost, level: d.level, hyper: d.hyper, inlineReserves: d.inlineReserves?.map(r => ({ id: r.id, name: r.name, unit: r.unit, stacking: r.stacking })) } : d.kind === 'character' ? { role: d.role, ...(inline.length ? { inlineReserves: inline } : {}) } : d.kind === 'reserve' ? { unit: d.unit, stacking: d.stacking } : {}) }; }
 export function parseAiResponse(text: string) {
   if (text.length > 2_000_000) throw new Error(t('ai.response_too_large'));
   const trimmed = text.trim(), fenced = /^```(?:json)?\s*\n([\s\S]*?)\n```$/.exec(trimmed);
@@ -69,9 +72,10 @@ export function decodeAiEffects(exchange: AiExchange, original: Definition, refe
   const parsed = exchangeSchema.parse(exchange), { ids } = encodeAiEffects(original), reverse = new Map([...ids].map(([a,b]) => [b,a]));
   const existing = new Map(documents(original).flatMap(d => migrateLegacyEffects(d).document.graphs.flatMap(g => g.nodes.map(n => [n.id,n] as const))));
   const contentIds = new Map<string,string>(), used = new Set<string>();
-  if (original.kind !== 'card' && parsed.reserves.length) throw new Error(t('ai.reserve_needs_card'));
-  for (const r of parsed.reserves) { if (used.has(r.id)) throw new Error(t('ai.reserve_id_duplicated')); used.add(r.id); contentIds.set(r.id, original.kind === 'card' && original.inlineReserves?.some(v => v.id === r.id) ? r.id : graphId('reserve')); }
-  const known = new Map<string,string>([...references, original].flatMap(d => [[d.id,d.kind] as const, ...(d.kind === 'card' && d.id !== original.id ? (d.inlineReserves ?? []).map(r => [r.id, 'reserve'] as const) : [])]));
+  // FB-054：卡内储备不再限定卡片——角色也能带；「是不是这件作品自己的内层储备」这条判定收进 shared/inlineReserves.ts。
+  if (!supportsInlineReserves(original) && parsed.reserves.length) throw new Error(t('ai.reserve_needs_card'));
+  for (const r of parsed.reserves) { if (used.has(r.id)) throw new Error(t('ai.reserve_id_duplicated')); used.add(r.id); contentIds.set(r.id, isOwnInlineReserve(original, r.id) ? r.id : graphId('reserve')); }
+  const known = new Map<string,string>([...references, original].flatMap(d => [[d.id,d.kind] as const, ...(d.id !== original.id ? inlineReservesOf(d).map(r => [r.id, 'reserve'] as const) : [])]));
   contentIds.forEach(id => known.set(id,'reserve'));
   const convert = (raw: z.infer<typeof documentSchema>, owner: Definition, shared?: EffectGraphDocument) => {
     graphIds(raw as EffectGraphDocument).forEach(id => { if (!reverse.has(id)) reverse.set(id, graphId('ai')); });
@@ -87,7 +91,7 @@ export function decodeAiEffects(exchange: AiExchange, original: Definition, refe
     return { ...owner, effectGraph: doc, scripts: compiled.scripts, passiveEffect: compiled.passiveEffect, passive: undefined, passiveTarget: undefined, workspace: undefined } as Definition;
   };
   const result = convert(parsed.effect, original);
-  if (result.kind === 'card') result.inlineReserves = parsed.reserves.map(r => convert(r.effect, { kind: 'reserve', author: original.author, revision: 1, ...(original.kind === 'card' ? original.inlineReserves?.find(old => old.id === r.id) : {}), id: contentIds.get(r.id)!, name:r.name, description:r.description, unit: r.unit, stacking: r.stacking, scripts: [] }, result.effectGraph) as ReserveDefinition);
+  if (supportsInlineReserves(result)) result.inlineReserves = parsed.reserves.map(r => convert(r.effect, { kind: 'reserve', author: original.author, revision: 1, ...(inlineReservesOf(original).find(old => old.id === r.id) ?? {}), id: contentIds.get(r.id)!, name:r.name, description:r.description, unit: r.unit, stacking: r.stacking, scripts: [] }, result.effectGraph) as ReserveDefinition);
   return result;
 }
 export function compactAiMessages(messages: AiMessage[]): AiMessage[] {
@@ -126,7 +130,7 @@ const AUTHORING_GUIDE = `你是 Orange Custom 的效果节点作者。任务：�
 
 effects = {"version":1,"effect":节点文档,"reserves":[卡内储备,…]}
 
-- version 固定写数字 1。只有主作品 kind 为 card 时 reserves 才可以有元素，其他作品必须写空数组。
+- version 固定写数字 1。只有主作品 kind 为 card（卡片）或 character（角色，FB-054）时 reserves 才可以有元素，其他作品必须写空数组。
 - 卡内储备 = {"id","name","description","unit","stacking","effect":节点文档}。
   - unit 取 "turn"（按持有者回合计时）｜"chapter"（按轮次）｜"battle"（按战斗）。
   - stacking 取 "cross"（并存多个实例）｜"stack"（同类叠加层数）。
@@ -245,7 +249,7 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 - 优先使用节点目录里的 kit: 便捷节点，它们的边界行为已经封装好；一个节点能完成的不要拆成多个。
 - 只做用户要求的事：不要顺手添加未要求的筛选、日志、注释节点或额外子图。
 - 只在逻辑会被复用两次以上、或用户明确要通用计算时才抽 function 子图。
-- 卡片本体与各卡内储备共享主 effect 里的计算子图、执行子图、结构和 local 变量：只把它们写在主 effect 的 graphs / records / variables 里，游戏会同步给每个卡内储备，不要在各储备里重复一遍。各储备的 memory 与 reserve 变量彼此独立，需要就自己声明。
+- 卡片与角色的本体效果同各自的各卡内储备共享主 effect 里的计算子图、执行子图、结构和 local 变量：只把它们写在主 effect 的 graphs / records / variables 里，游戏会同步给每个卡内储备，不要在各储备里重复一遍。各储备的 memory 与 reserve 变量彼此独立，需要就自己声明。
 
 ## 11 返回前自查
 
