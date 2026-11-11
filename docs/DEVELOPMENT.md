@@ -60,13 +60,14 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
   如 `src/shared/sample.ts`）按口径豁免，不词条化。判定为「这是数据不是文案」的行，行尾写
   `// text-allow` 并留理由，`.cache/` 里的搬运器会跳过这些行；**核对闸门 `scripts/text-audit.mjs`
   只认 `scripts/text-allow.json` 的文件级豁免，行内标记不会让它放行**（实测过，别再当捷径）。
-- **账面进度（2026-11-11 实测）**：逻辑侧引号字符串已清零——`npm.cmd run check:text` 报「残留 36 处 /
-  3 个文件，待迁 0 个文件」，那 36 处全是已登记豁免（作者内容 24 + 两份 AI 提示词 12）。
-  核对脚本看不见的 JSX 正文层也已推过大半：新尺子 `.cache/fb21-jsx-text.mjs` 一天内搬掉 299 处
-  （对局与外壳 86 → 提交 `a8309aa`、工坊侧 140 → `34988c8`、Workshop.tsx 73 → `814c2d3`），
-  字典 2402 → 2670 条；「纯文字」那一类正文在全部 33 个 tsx 上已跑到 **0 新增**，粗测只剩约 60 处
-  「带表达式混排 / 带 HTML 实体 / 跨行」的形状。仍未开工的是 FB-046 第 4 波的文本管理工具
-  `tools/texts/`。细节写在下面「FB-046 文本词条化 · 当前进度与下一步」。
+- **账面进度（2026-11-11 第 74 轮实测）**：两层都已清零。逻辑侧引号字符串——`npm.cmd run check:text`
+  报「残留 36 处 / 3 个文件，待迁 0 个文件」，那 36 处全是已登记豁免（作者内容 24 + 两份 AI 提示词 12）。
+  核对脚本本来数不到的 **JSX 正文层也已全部搬完**：`.cache/fb21-jsx-text.mjs` 一天搬掉 360 处
+  （对局与外壳 86 → `a8309aa`、工坊侧 140 → `34988c8`、Workshop.tsx 73 → `814c2d3`、
+  「正文 + 表达式」61 处 → `219f9e5`），最后 2 处（`&nbsp;` 那句与「排序 · 筛选」按钮）手工搬，
+  `.cache/jsx-left.mjs` 粗测 **0 处**。字典现 **2729 条 / 17 个域文件**。
+  第 4 波的管理工具 **`tools/texts/` 已上线**（网页表格 + 命令行 + 自检 24 项，见下面那一节），
+  它顺手挖出并修掉了核对闸门三处看不见的洞。细节写在「FB-046 文本词条化 · 当前进度与下一步」。
 
 ## 最近一次验证
 
@@ -162,36 +163,49 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
 ### FB-046 文本词条化 · 当前进度与下一步（给接手的会话，避免重复摸索）
 
 - **账面以 `npm.cmd run check:text`（= `node scripts/check-text.mjs --report`）为准**，别引用记忆里的数字。
-  第 69 轮实测（2026-11-11）：字典 **2402 条 / 17 个域文件**；逻辑侧引号字符串残留 **36 处 / 3 个文件，
+  第 74 轮实测（2026-11-11）：字典 **2729 条 / 17 个域文件**；逻辑侧引号字符串残留 **36 处 / 3 个文件，
   全部是已登记豁免**（`src/shared/sample.ts` 作者内容 24、`src/shared/aiEffects.ts` AI 提示词 11、
-  `server/ai.ts` AI 生成文档 1），**待迁 0 个文件**、未登记 0。起点 2535 处 → 按核对口径已清零。
-  这条「逻辑里不留写死的中文」只是引号串那一层，**JSX 正文不在这套计数口径里**（见下面第二条）。
-- **还剩两层要做，别和核对口径混起来**：
-  ① **JSX 裸正文**：第 70-72 轮（＝FB-046 口径里的第 2、3 波）已搬掉 **299 处**（`a8309aa` 对局与外壳 86：Play 26、Settings 14、
-  App 7、RoomSharing 6、WebInvite 5、Board 4、ContentDetails 4、GameChat 4、HomeShowcase 4、
-  GameHand 3、MatchLog 3、GamePresentation 2、CardChoice / GameActions / HandCard / guest 各 1；
-  `34988c8` 工坊侧 140：GameSandbox 24、AiComposer 22、GraphEditor 22、GraphFields 19、
-  GraphGuide 18、WorkshopFilters 18、ReferenceBrowser 6、ImportPicker 4、NodeHelp 4、
-  EffectEditor / NodeLibrary / TagEditor 各 1；`814c2d3` Workshop.tsx 73），字典 2402 → 2670 条。
-  新尺子 `.cache/fb21-jsx-text.mjs`（逐字符上下文栈掩码 + 认 `/>` 与属性表达式收尾的 `}` 当标签收尾）
-  在全部 33 个 tsx 上已跑到 **0 新增**，也就是「两个标签之间纯中文」这一类清空了；
-  `.cache/jsx-left.mjs` 粗测只剩约 **60 处**，全是这三种形状：正文里带 `{表达式}`（`可选 · {n}`、
-  `{a} 个事件 · {b} 字节脚本`、`会覆盖现有作品（当前 r{n}）`）、带 HTML 实体（`&nbsp;`，
-  搬进字典会变成字面量，尺子按规则主动跳过）、以及跨行的正文。
-  **下一波的靶子**：给这把尺子补「正文 + 恰好一个 `{表达式}`」的规则（沿用同一张掩码判边界，
-  表达式段内不许有引号 / 反引号 / 尖括号），编成 `t(key, { p0: 表达式 })`；`&nbsp;` 那两处要么把实体
-  换成 U+00A0 再搬、要么留着，别直接当普通字符搬进字典。
-  ② **第 4 波的文本管理工具 `tools/texts/`**（台账 FB-046 第 ⑩ 条）：本机网页表格 + 命令行，不进
-  `npm.cmd run build` / `package:win`、不进 `scripts/build-id.mjs` 的哈希范围、不进发布包，数据在
-  `tools/texts/data/` 并 `.gitignore`；一张表列 key、分组、当前中文、占位符、引用位置（file:line 只读）、
-  备注，支持搜索 / 按分组筛 / 导出 JSON·CSV / 按 key 合并导入，重复 key、缺 key、占位符不符、死 key 标红。
-  **所以 FB-046 现在还不能 `resolve`**：引号串层清零只是核对口径那层的收尾，JSX 剩的 60 处与第 4 波
-  那条工具都还在，而工具本身是这条需求的本体之一。
-- **JSX 正文这波的新词条命名**：批量生成的是 `room.ui.jsx.N` / `workshop.jsx.N` 这种序号名（共 268 条），
-  同一句话自动复用已有 key（「设置」= `room.ui.value_8.4`、「作品密码」= `room.ui.s210`、
-  「节点说明」= `workshop.s213`、「导出所选」= `workshopm.9310` 等）。**带表达式的正文一律不搬**：
-  JSX 里的 `{' '}`、`&nbsp;`、尾随空格都会影响渲染，值按源码原样存（不 trim、不补空格），
-  所以「你的手牌 」这种带尾空格的标题渲染一字不差。序号名等第 4 波的工具上线后按屏幕位置改成语义名。
+  `server/ai.ts` AI 生成文档 1），**待迁 0 个文件**、未登记 0、死 key 0、引用不存在的 key 0。
+  这条「逻辑里不留写死的中文」是引号串那一层；JSX 正文层见下面第二条（也已清零，不在这套计数口径里）。
+- **两层都已结，不再有「核对口径之外」的欠账**：
+  ① **JSX 裸正文 362 处全部搬完**：`a8309aa` 对局与外壳 86、`34988c8` 工坊侧 140、`814c2d3` Workshop.tsx 73、
+  `219f9e5` 「正文 + 表达式」63 处（同一条提交新增 `core.ts` 的 `tp()` 接口），最后 2 处手工。
+  表达式批的做法：`.cache/fb21-jsx-text.mjs` 把表达式按同一张上下文栈掩码**整段黑盒**搬进参数位
+  （`t(key, { p0: tp(表达式), … })`），所以 `{(a ? b : c)}`、`.map(…).join(…)`、
+  `toLocaleTimeString('zh-CN', { hour: '2-digit' })` 都不会被切错；段内有尖括号（嵌套 JSX，如
+  `{tags.map(tag => <em …/>)}`）或顶层逗号就只搬前缀、剩下的手工。**为什么参数要包 `tp()`**：
+  JSX 把 `null` / `undefined` / 布尔渲染成空，而 `t()` 对它们是当场抛错，不包就会让一句可选字段
+  没值把整棵子树崩成空白页；直接在源码写 `表达式 ?? ''` 又被 tsc 的 TS2869 判掉（右操作数不可达）。
+  `&nbsp;` 这类 HTML 实体按 U+00A0 存进字典（`workshop.jsx.196`），渲染一字不差。
+  `.cache/jsx-left.mjs` 现在粗测 **0 处**——界面上两个标签之间已经没有直接写死的中文。
+  ② **第 4 波的 `tools/texts/` 已上线**（台账 FB-046 第 ⑩ 条）：`lib.mjs` 现扫与判定、`cli.mjs` 命令行
+  （list / search / show / stats / check / export / import / note / ignore / unignore / forget / refresh）、
+  `serve.mjs` + `web/` 网页表格（默认 `127.0.0.1:24571`，24566/24567 是游戏、24570 是反馈表）、
+  `selftest.mjs` 24 项、`README.md`。key / 分组 / 当前中文 / 占位符 / 引用位置（file:line 只读）
+  **每次请求从源码现扫**，不落中间清单，所以不会有「清单与代码脱节」；只有备注与「故意如此」的
+  忽略标记落在本机 `tools/texts/data/`（已 `.gitignore`）。搜索、按分组与字典文件筛、导出 CSV·JSON、
+  按 key 合并导入都有；重复 key、缺 key、占位符不符、死 key、值里出现 `undefined` 这类字样标红
+  （闸门口径会判失败那类），同句两条 / 只在字典互引标橙（提醒）。确认过它不进构建也不进包：
+  `scripts/build-id.mjs` 只 `visit('src')` 与 `visit('server')` 加两个 package 文件，
+  `scripts/package-win.mjs` 按白名单只拷 `dist`、`node_modules/ws`、运行时、`licenses`、`docs` 与三份根文件。
+- **工具上线当天挖出并修掉闸门三处看不见的洞**（提交 `4546e00`）：
+  ① 闸门只匹配 `t(`，别名 `tx(` / `textRaw(` 的引用从来不查 → `src/shared/graph/editing.ts:125` 那句
+  `tx('room.ui.s311')` 里的 key **从来没进过字典**（`git log -S` 只有改调用点那次提交，字典侧没有任何
+  对应提交），走到「提取执行子图时选中节点有多条未接出的执行线」这条错误分支就当场抛
+  「词条缺失或为空」。现改成与相邻那条同域同前缀的 `engine.edit_extract_single_tail`，闸门扩到三种入口。
+  ② 统计引用时把字典目录也扫了一遍、却没剥掉每行开头的 `'key':`，于是每个 key 都被自己那一行
+  「引用」了一次，「字典里没人引用的 key」永远报 0，等于没查。剥掉定义行后现出 3 条真死 key
+  （`engine.log.purpose_forward`、`engine.log.reserve_instance_ended`、`engine.error_random_range_inverted`），
+  脚本逐目录确认源码与测试里都不再出现，已删（字典 2732 → 2729）。
+  ③ 行注释起点：`//` 前一个字符是冒号时不能当注释，否则 `WebInvite.tsx` 那行的 `http://192.168.1.8:{port}`
+  会把后半行的引用吃掉（搬运尺子早先踩过同一个坑，扫描口径要对齐）。
+- **JSX 正文这批新词条的命名还是序号名，是留给改名的债**：`room.ui.jsx.N` / `workshop.jsx.N` /
+  `*.jsxp.N` 共 **325 条**（jsx 270、jsxp 55），同一句话自动复用已有 key（「设置」= `room.ui.value_8.4`、
+  「作品密码」= `room.ui.s210`、「节点说明」= `workshop.s213`、「导出所选」= `workshopm.9310` 等）。
+  值按源码原样存（不 trim、不补空格，`{' '}`、`&nbsp;` 存成 U+00A0、尾随空格都算内容），
+  所以「你的手牌 」这种带尾空格的标题渲染一字不差——`tests/text.test.ts` 把这条钉住了。
+  `tools/texts/` 已上线，改名随时能做：表里筛 key 前缀就拉出这 325 条，按「在哪一屏、说什么」改成语义名
+  （改字典那一行 + 一次引用替换，漏改会被 `npm.cmd run check` 抓住）。
 - **第 69 轮做的事（最后 15 处，逐行手工）**：Board 1、ContentDetails 1、GamePresentation 3、Play 3、
   registry 2、ImportPicker 2、Workshop 2、portHelp 1 = 15 处（第 16 处 `server/ai.ts` 改成豁免，见下）。
   三重混排（正文 + 引号 + 插值）的机械尺子吃不到，所以逐行改，并把 6 处直接复用**现成词条**：
@@ -207,9 +221,12 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
 - 顺手修掉一处旧写法：`src/workshop/portHelp.ts` 的 `.replace('空文本', '空值')` 原本只替换**首处**，
   与前两条 `/作品 ID/g`、`/实例 ID/g` 不一致，改成 `/空文本/g`；实测字典里没有任何一条 value 出现两次
   「空文本」，显示一字不变。那三个搜索词是**字典原文里的字样**（数据不是文案），留在源码并写了说明注释。
-- 定完口径之后的收口动作：`check:text --baseline` + `check` → `npm.cmd run check` 全量 →
-  整套浏览器用例 → 台账 `note`（本轮已发）；**`resolve FB-046` 要等 JSX 正文与 `tools/texts/` 都结掉**
-  → 需要的话重打 Windows 预览包。
+- 每一波的收口动作（第 73、74 轮都照它走完全程）：改 → `tsc --noEmit` → `npm.cmd test` →
+  `.cache/compare-text.mts` 逐句对照（新增 0 句）→ `check:text --baseline` + `npm.cmd run check` 全量 →
+  `npm.cmd run build` → 整套 `npm.cmd run test:e2e` → 提交 → 台账 `note`。
+  **FB-046 的四条（引号串、JSX 正文、两份口径、`tools/texts/` 工具）都已入库，台账已 `resolve` 到「待验证」**
+  （修复标识提交 `cc1e930`、构建 `916e0a0221e54441`），等真人在源码版复验界面文案是否一字未改之后 `close`；
+  要不要随下一版重打包由真人定。
 - **两条口径已由真人拍板（2026-11-11）**：
   ① `src/shared/aiEffects.ts` 里喂给模型的长提示词与目录数据**不词条化**（原话：现在的 AI 能应付外语），
   已按「已豁免」登记在 `scripts/text-allow.json`；这也解释了此前每次搬它都会让
@@ -266,6 +283,19 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
   `.cache/e2e-jsx-A.log`、`.cache/e2e-jsx-B1.log`、`.cache/e2e-jsx-B2.log`），唯一红的始终是
   FB-041 那条切回前台补播弹窗——**e2e 就是这一层的措辞闸门**：界面用例大量按中文文本定位控件，
   搬错一个字或把实体当普通字符搬进字典，当场就会红。
+- **第 73-74 轮（表达式批 63 处 + `tools/texts/` 工具 + 闸门三处修补）的验证结果**：
+  `tsc --noEmit` 0 错；`npm.cmd run check` exit 0（字典 2731 → 2729 条 / 17 个域文件，待迁 0、未登记 0、
+  死 key 0、引用不存在的 key 0——后两项是闸门收紧之后才真查得出来的）；`npm.cmd test`
+  **14 文件 240 项全绿**（比上一波多一条 `tp()` 用例：`tp(null)===''`、`tp(true)===''`、`tp(0)==='0'`
+  与 `t('common.passive_target.seat_numbered', { seat: tp(null) })==='第  席玩家'`）；
+  `npm.cmd run build` 通过，`dist/build-id.txt` = `916e0a0221e54441`（表达式批那版是 `54d8dbf593f243b3`）；
+  整套 `npm.cmd run test:e2e` **80 条里 79 绿**（2.8-2.9 分钟，日志 `.cache/e2e-jsx-C.log`、
+  `.cache/e2e-texts.log`），唯一红的仍是 FB-041 那条切回前台补播弹窗；本轮改到的 `GamePresentation.tsx`
+  五处都在眉标 / 抽牌 / 弃牌 / 储备与攻击值那几行，资源弹窗那条断言走的是另一行（本轮没碰）。
+  工具侧另跑 `node tools/texts/selftest.mjs` **24 项全过**（含「带 `http://` 那行要能扫到引用」
+  「参数名不能把属性的值当成参数」两条防误报钉子），serve 的 healthz / meta / rows / note / ignore /
+  import / export.csv / export.json 逐个实测，网页用浏览器实测：筛 `edit_extract_single_tail` 出 1 条，
+  详情面板能看到值、字典行号、`src/shared/graph/editing.ts:125` 的引用和已写好的备注。
 - **FB-041 这次多一组数据**：本轮确实动了 `GamePresentation.tsx`，所以按同一条命令做了对照——
   单独重跑 `playwright test tests/e2e/presentation.spec.ts:852 --repeat-each=5`，**改后红 3 / 绿 2**，
   `git stash` 到 HEAD（`393bead`）重新 build 后同样跑 **红 4 / 绿 1**（日志
@@ -296,7 +326,7 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
 | DEV-21 | 已完成 | 反馈表第十八波：真人 2026-11-09 晚连提的三条全部实现并 `resolve`（修复标识 `5775de6`、构建 `91e285bc31a1c831`）。 FB-042「批量导入作品时可以选择导入哪些」（严重）：文件框加 `multiple`，解出 2 项以上弹新文件 `src/workshop/ImportPicker.tsx`，引用判定与闭包落在新文件 `src/client/importPlan.ts`。实测出两处口径修正——被引用项一开始不能算进「人自己勾的」集合（否则永远标不出、也锁不住「随引用自动勾选」），以及取消引用方时被引用项必须回到「未勾 + 可点」（对应需求那句「除非有其它新作品引用了更新的老作品」）。确认了一件事：服务端 `saveLibrary` 走 `mergePack` 之后还有 `validateReferences`，缺被引用的作品整包报「储备定义不存在 / 卡片定义不存在」——这才是被引用项必须跟着进来的硬理由，已写进面板顶部说明。 FB-044「作品工坊新增排序&筛选」：界面 `src/workshop/WorkshopFilters.tsx`、口径 `src/shared/workshopQuery.ts`（单测直接钉这份）。星星取 `card.cost`（卡面那枚星星就是使用费用，明细行写「费用 N 星」）；角色自己的 `stars` 没进作品卡面也没进本条，若要按角色星星排序请另开一条。两处返工：可筛条件必须从「标签页 + 搜索框的结果」现采（跟着已生效筛选收缩会让别组条件整组消失或变灰勾，第一版就这样），「无标签」在范围内一个标签都没有时也要可用（等同不过滤）。 FB-043「AI 编辑选择引用部分增加明细」：`AiComposer.tsx` 复用 `useInspectPress` + `ContentDetails`，长按 / 右键 / Shift+F10 三个入口，明细只读、不改 `selected`、不改 `request.referenceIds`、不改导出文档。顺带修一处界面问题：面板内 label 沿用 `.import-lock-panel` 的竖排样式会把复选框与文字切成两截，改横排（浅色与纯深灰两套配色同步）；标签搜索框占位从「搜索标签」改成「筛选标签」并加 `aria-label`——原名与效果节点页「查找作品 ID」里的「搜索作品 ID」在可访问名上是包含关系，`getByLabel` 会撞车。 | 三口径达成：`npm.cmd run check` 0 错、`npm.cmd test` 12 文件 215 项（+11）、`npm.cmd run build` 通过（`91e285bc31a1c831`）、整套 `npm.cmd run test:e2e` 连续两轮各 79 项全通过（`.cache/e2e-r46A.log`、`.cache/e2e-r46B.log`；本波新增 4 条 e2e 全绿，FB-041 未红）。浅色 / 纯深灰巡检八张在 `.cache/screenshots/第十八波-*.png`（脚本 `.cache/wave18-shots.mjs`），已核对覆盖徽标、自动勾选说明与面板三列排版。调试留了四份探针（`.cache/probe-fb044*.mjs`），记下「面板是模态的、点它背后的标签页会被遮罩吃掉」这个坑的定位过程。数据面一字未动、四个版本号不变；下一次按 DEV-03 重打时随包发出。三条待真人复验后 `close`，本波不代替真人 close。 |
 | DEV-22 | 已完成 | 反馈表第十九波：FB-044 按真人 2026-11-10 11:37 的意见返工 + 新提的 FB-045（修复标识 `f90ca33`、构建 `946e083d9b50dfbe`）。本波没加新文件，改动集中在口径文件与两块面板。 FB-044 的两条意见：① 等级与星星不再「把出现过的值列成复选框」（作品一多就是十几个勾、看不出筛了啥），改成上下限（含）两个数字输入；出现过的值仍从当前范围现采，但只用来挂提示（「这个范围里出现过 1 / 2 级」）。② 加作者筛选，操作与标签一致（输入框筛候选 + 复选列表）；没加「无作者」，因为作品校验里 `author` 必填。口径全在 `src/shared/workshopQuery.ts`（`WorkRange`、`authors`、`workRangeInvalid`），界面只摊控件。 实测出的口径修正一处：填反了（下限 > 上限）第一版会把非卡片作品也筛掉——因为「启用卡片属性就排除非卡片」那道判断没先看区间是否生效；现在写反的区间不生效、不计数、也不影响别的组，代码与单测都钉了这条。 FB-045：AI 面板两处内部名改中文显示名（走现成 `contentWorkLabel`），裸 ID 收进悬停；批量导入面板每行补 ID 悬停。复查过效果节点的下拉与节点 / 端口显示，都早已走 `PANEL_LABELS` / `STAT_LABELS` / `objectLabels`，没发现别的显眼位置。 | 三处 CSS 根因（第十八波埋的，本波巡检才看出来）都在 `.import-lock-panel` 那几条通配规则上：`input{flex:1;min-width:0}` 的 flex-basis:0% 会盖过 `input[type=checkbox]{width:15px}` → **面板里的复选框宽 0**（看着只有文字没有勾，e2e 判 hidden）；`label{flex:1}` 把「等级下限」这种小标题拉成一个字一行；`input[type=number]{flex:1;padding:9px 12px}` 又与后写的 `.work-filter-bound input` 同优先级、更靠后，把数字框吃回大 padding → 顶破列宽。修法分别是从拉伸列表里摘掉 checkbox / radio、给面板小标题钉回内容宽、上下限改成竖排两行（输入框 96px）。教训：给面板写通配的 `label` / `input` 规则前先想清楚里面还有多少种控件。调试与实拍留档 `.cache/probe-fb044g.mjs`、`.cache/wave19-shots.mjs`、`.cache/fb19-css*.mjs`。三口径达成：check 0 错、单测 12 文件 216 项、build 通过（`946e083d9b50dfbe`）、整套 e2e 连续两轮各 79 项全通过（`.cache/e2e-r60A.log`、`.cache/e2e-r61B.log`）。两处改动没进包，等真人复验后 close，本波不代替真人 close。 |
 | DEV-23 | 已完成 | 反馈表第二十波的料（本波已 confirm，实现待下一波）：FB-047「在房间内增加可选择部分作品分享的功能」（严重）与 FB-046「制作文本管理功能」（一般）。 FB-047：现在建房 / 续局是把整个 `library`（`/api/library` 全量）当房间内容发出去，`src/client/useRoom.ts` 整包应用。做法是「分享作品」先弹一份作品清单（复用 `src/workshop/WorkshopFilters.tsx` 那颗「排序 · 筛选」与 `src/shared/workshopQuery.ts` 的口径，含本波加的上下限与作者筛选），默认全选、按 FB-042 那份引用闭包把被引用的作品一起带上（否则对方 `validateReferences` 会拦）；地图、玩家角色与能凑满 10 张的普通卡片是开局硬要求（`server/rooms.ts` 的删除校验就是这口径），清单里要写明「至少保留一份」而不是提交后才报错；房主接受分享时走同一份「选择要导入的作品」面板（`src/workshop/ImportPicker.tsx`）。只决定「这份房间内容带哪些作品」，不动 `.ojpack` 结构、`PROTOCOL_VERSION`、存档与 `CONTENT_VERSION`；旧客户端读到新房间内容要照常工作（不带新字段，或把选择结果直接落成一份普通 `ContentPack`），并按 DEV-03 重打包后让真人验旧版能否建房 / 续局。联机几条用例（建房 / 访客 / 手机）要跟着加一条「只分享一张卡」。 FB-046：显示文本现在分两类——集中的（`src/shared/labels.ts` 里 `CARD_LABELS` / `PANEL_LABELS` / `STAT_LABELS` / `HOOK_LABELS` / `FIELD_LABELS` / `DURATION_LABELS` / `CONTENT_KIND_LABELS` / `CARD_ZONE_LABELS` / `CHARACTER_ROLE_LABELS` / `cardTypeLabel` 等）与散落的（`src/shared/graph/configuration.ts` 里 `key` / `valueType` / `operation` / `mode` / `position` 的下拉项与 `labels` 那一串、`src/workshop/` 与 `src/components/` 里大量硬编码句子、引擎与校验的报错文案）。工具按 `tools/feedback/` 同性质做：`tools/texts/` 独立小工具，**不进** `npm.cmd run build` / `package:win`、不进 `scripts/build-id.mjs` 的哈希范围、不进发布包，本机数据在 `tools/texts/data/` 并 `.gitignore`。一张表：key、分组、当前中文、备注、出现位置（源码 file:line 只读）；支持搜索、按分组筛、导出 JSON / CSV、按 key 合并导入；重复 key / 缺 key / 同 key 多文案标红。 FB-046 拆给 DEV-24。| 三口径达成：`npm.cmd run check` 0 错、`npm.cmd test` 13 文件 226 项（+10：`tests/roomSharing.test.ts` 5 项与 `tests/rooms.test.ts` 6 项，去掉旧的 submit / approve 一条）、`npm.cmd run build` 通过（`e079bfc6ebd97e86`）、整套 `npm.cmd run test:e2e` 80 项里 79 绿（唯一红是 FB-002 演出弹窗那条已知偶发，第十九波基线同样红；日志 `.cache/e2e-r92C.log` / `.cache/e2e-r97E.log`）。浅色 / 纯深灰巡检各 6 张在 `.cache/screenshots/第二十波-分享-*.png`（脚本 `.cache/wave20-shots.mjs`），已核对冲突单选、「保留双方」与工坊只读徽标。顺带修的两处界面缺陷都写在工作树行：挑选项行内容挤进 20px 复选框列、`src/styles.css` 收尾 `@media` 少右括号导致桌面纯深灰整套失效（修后 `.cache/find-css-brace.mjs` 自检深度 0，`.cache/probe-theme.mjs` 实测深色计算色）。数据面只动房间协议、四个版本号不变；待真人复验后 `close`，本波不代替真人 close。 |
-| DEV-24 | 进行中 | FB-046「游戏内可见文本全部词条化 + 文本管理工具」（真人 2026-11-10 扩写口径、2026-11-11 又拍两条口径，全文见台账 `node tools/feedback/cli.mjs show FB-046`）。分 4 波：第 1-3 波把散落在 `src/shared/labels.ts`、`src/shared/graph/configuration.ts`、`src/engine/`、`src/components/`、`src/workshop/`、`server/` 里的写死中文改从 `src/shared/text/` 的按域字典拼装（`t(key, params)` / 别名 `tx` / `textRaw`），闸门是 `npm.cmd run check:text`（`scripts/text-audit.mjs` + `scripts/text-allow.json`）与 `tests/text.test.ts`。**2026-11-11 第 69 轮：引号字符串这一层按核对口径已清零**——字典 2402 条 / 17 个域文件，逻辑侧残留 36 处 / 3 个文件且**全部是已登记豁免**（作者内容 `src/shared/sample.ts` 24、AI 提示词 `src/shared/aiEffects.ts` 11 与 `server/ai.ts` 1），待迁 0 个文件、未登记 0、死 key 0。已拍的两条口径：AI 喂给模型的提示词与目录数据不词条化；`shared/graph/registry.ts` 里按数据拼出来的节点标签要搬（已搬空）。还没结的两件事：① 核对脚本数不到的 **JSX 裸正文**——2026-11-11 已搬 299 处（`a8309aa` 对局与外壳 86、`34988c8` 工坊侧 140、`814c2d3` Workshop.tsx 73；字典 2402 → 2670 条），新尺子 `.cache/fb21-jsx-text.mjs` 在全部 33 个 tsx 上跑到 0 新增，`.cache/jsx-left.mjs` 粗测只剩约 **60 处**，全是「正文里带 `{表达式}`」「带 `&nbsp;` 这类 HTML 实体」「跨行」三种形状，各要各的规则（实体那两处要么换成 U+00A0 再搬，要么留着）；② 第 4 波的 `tools/texts/` 管理工具（网页表格 + 命令行，**不进** `npm.cmd run build` / `package:win`、不进 `scripts/build-id.mjs` 的哈希范围、不进发布包，数据在本机 `tools/texts/data/` 并 `.gitignore`）——一张表列 key、分组、当前中文、占位符、引用位置（源码 file:line 只读）、备注，支持搜索 / 按分组筛 / 导出 JSON·CSV / 按 key 合并导入，重复 key / 缺 key / 占位符不符 / 死 key 标红；这批新词条现在是 `room.ui.jsx.N` / `workshop.jsx.N` 这样的序号名（268 条），等这份工具上线按屏幕位置改成语义名。 | 剩两道闸：① JSX 正文换一把按标签配对逐个替换的尺子（或逐行）清到 0，每清一批跑一次整套浏览器；② 做 `tools/texts/` 工具，扫描要能重跑、源码改了能看出新增 key。两步都结完才 `resolve FB-046`，真人复验后 `close`，随下一次重打包 `publish`。多语言运行时本轮不做（只一份中文字典，留 `t()` 的 resolve 口子）。 |
+| DEV-24 | 已完成 | FB-046「游戏内可见文本全部词条化 + 文本管理工具」**四波全部入库**（2026-11-11 第 69-74 轮：引号串按核对口径清零、JSX 正文 362 处搬完、`tools/texts/` 管理工具上线、核对闸门补上 `tx(` / `textRaw(` 别名引用与真正的死 key 检测；实质提交 `219f9e5` / `4546e00` / `cc1e930`，构建 `916e0a0221e54441`，台账已 `resolve` 到「待验证」等真人 close）。以下原文保留当时的口径与过程（真人 2026-11-10 扩写口径、2026-11-11 又拍两条口径，全文见台账 `node tools/feedback/cli.mjs show FB-046`）。分 4 波：第 1-3 波把散落在 `src/shared/labels.ts`、`src/shared/graph/configuration.ts`、`src/engine/`、`src/components/`、`src/workshop/`、`server/` 里的写死中文改从 `src/shared/text/` 的按域字典拼装（`t(key, params)` / 别名 `tx` / `textRaw`），闸门是 `npm.cmd run check:text`（`scripts/text-audit.mjs` + `scripts/text-allow.json`）与 `tests/text.test.ts`。**2026-11-11 第 69 轮：引号字符串这一层按核对口径已清零**——字典 2402 条 / 17 个域文件，逻辑侧残留 36 处 / 3 个文件且**全部是已登记豁免**（作者内容 `src/shared/sample.ts` 24、AI 提示词 `src/shared/aiEffects.ts` 11 与 `server/ai.ts` 1），待迁 0 个文件、未登记 0、死 key 0。已拍的两条口径：AI 喂给模型的提示词与目录数据不词条化；`shared/graph/registry.ts` 里按数据拼出来的节点标签要搬（已搬空）。还没结的两件事：① 核对脚本数不到的 **JSX 裸正文**——2026-11-11 已搬 299 处（`a8309aa` 对局与外壳 86、`34988c8` 工坊侧 140、`814c2d3` Workshop.tsx 73；字典 2402 → 2670 条），新尺子 `.cache/fb21-jsx-text.mjs` 在全部 33 个 tsx 上跑到 0 新增，`.cache/jsx-left.mjs` 粗测只剩约 **60 处**，全是「正文里带 `{表达式}`」「带 `&nbsp;` 这类 HTML 实体」「跨行」三种形状，各要各的规则（实体那两处要么换成 U+00A0 再搬，要么留着）；② 第 4 波的 `tools/texts/` 管理工具（网页表格 + 命令行，**不进** `npm.cmd run build` / `package:win`、不进 `scripts/build-id.mjs` 的哈希范围、不进发布包，数据在本机 `tools/texts/data/` 并 `.gitignore`）——一张表列 key、分组、当前中文、占位符、引用位置（源码 file:line 只读）、备注，支持搜索 / 按分组筛 / 导出 JSON·CSV / 按 key 合并导入，重复 key / 缺 key / 占位符不符 / 死 key 标红；这批新词条现在是 `room.ui.jsx.N` / `workshop.jsx.N` 这样的序号名（268 条），等这份工具上线按屏幕位置改成语义名。 | 剩两道闸：① JSX 正文换一把按标签配对逐个替换的尺子（或逐行）清到 0，每清一批跑一次整套浏览器；② 做 `tools/texts/` 工具，扫描要能重跑、源码改了能看出新增 key。两步都结完才 `resolve FB-046`，真人复验后 `close`，随下一次重打包 `publish`。多语言运行时本轮不做（只一份中文字典，留 `t()` 的 resolve 口子）。 |
 | DEV-18 | 已完成 | 反馈表第十六波：FB-039 第二次返工。真人反馈第十五波那版「圆调成透明之后完全点不了了」，并要求「改回上一次的大小，但调到基本不可见的透明度」——照做：圆点重新画出（白心 + 橙圈）、判定半径回默认 10、不透明度 .18，`:hover` 提到 .62 且心填橙、`:active` .8；黑夜配色同套（.26 / .7 / .85）。另外主动撤掉挂在端口那一行上的 `:has()` 抓取手型与淡提示：只有那颗端点能拖，行上的手型会让人以为整行可拖（很可能正是「点不了」的来源之一）。显式写 `pointer-events:all` 与 `touch-action:none`，避免依赖库默认值、也避免手机上一按就滚动。第十五波试过又退回的「整行都能拖」这条仍未做，理由与探针证据记在 DEV-17。 | 三条检查全绿：check 0 错、单测 204 项、build 通过（`0fff30e94614dbc0`），整套 e2e 三轮各 74 项通过、只余 FB-041 那条已知偶发（`.cache/e2e-r32A.log`、`.cache/e2e-r32B.log`、`.cache/e2e-r33C.log`），app.spec 单独 31 项全绿，FB-039 用例加固后连跑 8 次全绿（`.cache/e2e-r29-fb039.log`）；判定范围探针复测：端口左移 8px（落在圆点上）能起拖并删线、端口正中仍归节点拖动、右移 30px 不误删（`.cache/probe-fb039-zone.mjs`）；巡检图十二张加端口特写四张（常态 / 悬停 × 浅色 / 纯深灰）在 `.cache/screenshots/第十六波-*.png`（脚本 `.cache/wave16-shots.mjs`、`.cache/fb039-crop-shots.mjs`），已肉眼核对：常态下只剩一点淡淡的橙环、悬停时才实。待真人复验后 `close`，与 FB-040 一起随 `0.1.1-preview.4` `publish`。 |
 | DEV-17 | 已完成 | 反馈表第十五波：真人把 FB-039（连线端点圆圈突兀）与 FB-040（加密导出勾选位置突兀）打回并各给建议，按建议返工后重新 `resolve`（修复标识 `d42717f`、构建 `b1aeed479a7ef1cb`）。FB-039 采「更自然的样式 + 把端口那片判定区放大」（端点改回透明、CSS `r:18px`、端口行 `:has()` 给手型与淡提示）；他更推荐的「整行都能拖」我先实现过一版（按下端口行时直接调用 React 挂在端点元素上的按下处理），端口行确实能起拖、端点也找得到、处理函数也调到，但重连交互起不来（同一段调用在 `page.evaluate` 里能用，`probe-fb039-two-ways.mjs` 与 `probe-fb039-hit-test.mjs` 留了命中链与 props 证据），判断是节点拖动与画布平移在抢同一次按下，继续挖会牵动更多地方，故本波换成稳的那条并记在这里，若他仍要整行起拖再单开一条专治。FB-040 采「点导出后再决定是否加密」：面板里没设密码时「加密导出」禁用 + 「去设置」，比原来点了才提示更符合他写的「引导用户前往设置」。踩到的坑：CSS 里 `pointer-events:none` 的元素不会有 `:hover`，提示必须挂在父级用 `:has()`；`r` / `cx` 这类 SVG 几何属性可以写进 CSS，用它扩判定区不用改组件。 | 三条检查全绿：check 0 错、单测 204 项、build 通过（`b1aeed479a7ef1cb`），整套 e2e 连续两轮各 75 项全绿（`.cache/e2e-r27A.log`、`.cache/e2e-r27B.log`）；判定范围用探针量过（端口左 8px 能起拖删线、右 30px 不误删，`.cache/probe-fb039-zone.mjs`）；十二张巡检图在 `.cache/screenshots/第十五波-*.png`。待真人复验后 `close`，随下一版预览包 `publish`。 |
 | DEV-16 | 已完成 | Windows 预览包 `0.1.1-preview.3`：按 DEV-03 用当前源码重打（发行版本 bump 是唯一的源码面改动），包内独立运行冒烟通过，补写 `.sha256` 校验文件，并把真人已 close 的 11 条 `publish`、剩余 5 条「待验证」的修复标识追平到构建 `c8abb51f45c7b123`。旧 preview.2 / preview.1 包都保留在同目录便于回滚。 | 见「最近一次验证」的 Windows 包行：`npm.cmd run package:win` 通过（含 `tsc --noEmit` 与 Vite 构建）、ZIP 38,118,965 字节 / 47 条目、`VERSION.txt` 的 Build 与源码哈希一致、`node scripts/smoke-package.mjs` exit 0、`.sha256` 与 `Get-FileHash` 相符。真人在包里复验 5 条「待验证」后逐条 `close`（再随下一版包 `publish`）。 |
@@ -331,6 +361,17 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
 ```
 
 ## 交接记录
+### 2026-11-11 · FB-046 第 2-4 波收尾（JSX 正文清零、`tools/texts/` 上线、补上核对闸门的三处洞）
+
+- 基线：开工时 HEAD `2c18d1f`（FB-046 文档轮）、工作树干净；本波三条实质提交 `219f9e5`（界面正文里「文字 + 表达式」63 处 + `core.ts` 的 `tp()` + 23 个文件的词条 import 归一）、`4546e00`（核对闸门补别名引用与真死 key 检测，补 `engine.edit_extract_single_tail`，删 3 条死 key）、`cc1e930`（新增 `tools/texts/` 九文件与 `.gitignore` 一行），随后是本页文档提交。没重打 Windows 包，`release/` 里仍是 `0.1.1-preview.4`。
+- 进展一：**JSX 裸正文这一层结掉**。`.cache/fb21-jsx-text.mjs` 补了「正文里夹 `{表达式}`」的规则——表达式按同一张逐字符上下文栈掩码**整段黑盒**搬进参数位，所以 `{(a ? b : c)}`、`{list.map(…).join(…)}`、`new Date(…).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })` 都不会被切错；段内有尖括号（嵌套 JSX，如 `{tags.map(tag => <em …/>)}`）或顶层逗号就只搬前缀、剩下的手工。61 处批量 + 2 处手工（`&nbsp;` 那句按 U+00A0 存字典、渲染一字不差；「排序 · 筛选」按钮后面的徽标留在 JSX），`.cache/jsx-left.mjs` 粗测 **0 处**：界面上两个标签之间不再直接写死中文。为此在 `core.ts` 加 `tp()` 并由 `tests/text.test.ts` 钉住——JSX 把 `null` / `undefined` / 布尔渲染成空，而 `t()` 对前两者是当场抛错，不包这层就会让一句可选字段没值把整棵子树崩成空白页（在源码直接写 `表达式 ?? ''` 又被 tsc 的 TS2869「右操作数不可达」判掉）。
+- 进展二：**FB-046 第 4 波工具交付** `tools/texts/`（`lib.mjs` 现扫与判定 / `cli.mjs` 命令行 / `serve.mjs` + `web/` 网页表格 / `selftest.mjs` 24 项 / `README.md`）。表里的行不另存清单，每次从源码现扫：当前中文来自字典那一行，引用位置来自 `src/` `server/` `tests/` `scripts/` 的调用（file:line 只读），占位符与调用点实参对一遍；只有备注与「故意如此」的忽略标记落在本机 `tools/texts/data/`（已 `.gitignore`）。搜索、按分组与字典文件筛、导出 CSV·JSON、按 key 合并导入都在；重复 key、缺 key、占位符不符、死 key、值里出现 `undefined` 这类字样标红（闸门会判失败那类），同句两条 / 只在字典互引标橙（提醒）。确认过它不进构建也不进包：`scripts/build-id.mjs` 只 `visit('src')` 与 `visit('server')` 加两个 package 文件，`scripts/package-win.mjs` 按白名单只拷 `dist`、`node_modules/ws`、运行时、`licenses`、`docs` 与三份根文件，`tsconfig` / `vitest` / `playwright` 都不收 `tools/`。
+- 进展三：**工具第一次现扫就挖出闸门看不见的两处**，都修在 `4546e00`：① 核对闸门只匹配 `t(`，别名 `tx(` / `textRaw(` 的引用从来不查，于是 `src/shared/graph/editing.ts:125` 那句 `tx('room.ui.s311')` 一路漏过——那个 key **从来没进过字典**（`git log -S` 只有 6c202a1 改调用点那次，字典侧没有任何对应提交），走到「提取执行子图时选中节点有多条未接出的执行线」这条错误分支就抛「词条缺失或为空」；改成与相邻那条同域同前缀的 `engine.edit_extract_single_tail`，闸门扩到三种入口。② 统计引用时把字典目录也扫了一遍、却没剥掉每行开头的 `'key':`，于是每个 key 都被自己那一行「引用」了一次，「字典里没人引用的 key」永远报 0 等于没查；剥掉定义行后现出 3 条真死 key（`engine.log.purpose_forward`、`engine.log.reserve_instance_ended`、`engine.error_random_range_inverted`），逐目录确认源码与测试都不再出现后删掉，字典 2732 → 2729 条。③ 顺带把「`//` 前一个字符是冒号就不算行注释」（`http://192.168.1.8:{port}` 会吃掉后半行）对齐进扫描口径。
+- 踩坑（下次别再撞）：参数名只能取每条属性冒号**左边**的名字，取到值就一片假硬伤（`{ count: drawn }` 报出个不存在的参数 `drawn`，一度 70 条）；测试与脚本里的引用不参与判定（`tests/text.test.ts` 故意引用不存在的 key `common.hook.no_such_hook`、故意多传参数验 `t()` 抛错）；PowerShell 5 不认 `&&`；`Set-Content -Encoding UTF8` 给 md 塞 BOM，要用 `[IO.File]::WriteAllText(..., UTF8Encoding($false))`；Windows 上子进程里 `import 'D:\...'` 要写成 `file:///` URL；`node -e` 带的额外参数落在 `process.argv[1]` 不是 `[2]`；模板串里别放反引号（会提前收尾）。
+- 验证：`tsc --noEmit` 0 错；`npm.cmd run check` exit 0（2729 条 / 17 个域文件、待迁 0、未登记 0、死 key 0、引用不存在的 key 0）；`npm.cmd test` 14 文件 240 项全绿；`npm.cmd run build` 通过（`916e0a0221e54441`，表达式批那版 `54d8dbf593f243b3`）；整套 `npm.cmd run test:e2e` 80 条里 79 绿（2.8-2.9 分钟，日志 `.cache/e2e-jsx-C.log`、`.cache/e2e-texts.log`），唯一红是 FB-041 那条切回前台补播弹窗的已知偶发，本轮改到的 `GamePresentation.tsx` 五处都在眉标 / 抽牌 / 弃牌 / 储备与攻击值那几行，资源弹窗那条断言走的是另一行；`node tools/texts/selftest.mjs` 24 项全过；serve 的 healthz / meta / rows / row / note / ignore / import / export.csv / export.json 逐个实测，网页用浏览器实测：筛 `edit_extract_single_tail` 出 1 条，详情面板能看到值、字典行号、`editing.ts:125` 的引用与已写好的备注。仍待验证的是真人眼里的「文案一字未改」与工具好不好用。
+- 台账：FB-046 四条 `progress`（第 70-74 轮）→ `resolve` 进「待验证」；FB-041 仍「待确认」，本轮那条偶发再多一个数据点。
+- 下一步：真人在源码版复验 FB-046（随便点几屏，重点工坊筛选与标签、房间分享两条面板、AI 面板、设置页——这些本轮都搬过文案），通过就 `close`；325 条序号名词条（`*.jsx.N` / `*.jsxp.N`）可借这张表改成语义名，不急、不影响功能；要发给试玩者按 DEV-03 重打包即可带上这三条提交。
+
 ### 2026-11-10 · 反馈表第二十波（FB-047 房间里按作品分享：参与者挑着提交，房主两种落点，冲突留一版或留双方）
 
 本轮只做真人点名的一条（他写「其余问题先暂缓，先集中处理 B」）。做法不是照我自己先前的方案，而是先按他的三轮补充口径把 confirm 全文重写一遍（十条，逐字进台账），再实现。源码提交 `cee6c04`、构建 `e079bfc6ebd97e86`；没有重打 Windows 包。
