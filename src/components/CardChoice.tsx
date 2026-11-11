@@ -59,7 +59,7 @@ export function CardChoice({ choice, cards, enabled, onInspect, onConfirm, onClo
     </div>
     <footer className="card-choice-actions">
       <button type="button" className="button primary" disabled={!selected || !enabled}
-        onClick={() => { if (selected) onConfirm(selected); }}>确认选择</button>
+        onClick={() => { if (selected) onConfirm(selected); }}>{t('room.ui.jsx.5')}</button>
     </footer>
   </dialog>;
 }

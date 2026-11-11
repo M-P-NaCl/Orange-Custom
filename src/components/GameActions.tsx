@@ -22,7 +22,7 @@ export function GameActions({ label, own, options, enabled, selectedCard, confir
     </div>
     {own && <div className="action-options">
       {confirmCard && <button type="button" className="button primary" disabled={!selectedCard || !enabled} onClick={confirmCard}>{confirmLabel}</button>}
-      {openCardPicker && <button type="button" className="button primary" disabled={!enabled} onClick={openCardPicker}>选择卡片</button>}
+      {openCardPicker && <button type="button" className="button primary" disabled={!enabled} onClick={openCardPicker}>{t('room.ui.jsx.10')}</button>}
       {options.map((option) => <button type="button" key={option.value}
         className={`button ${option.primary && !selectedCard ? 'primary' : 'secondary'}`}
         disabled={!enabled} onClick={() => sendChoice(option.value)}>

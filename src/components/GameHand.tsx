@@ -30,14 +30,14 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
   }, [choice?.id, needsHand]);
 
   return <section className={`hand-section hand-${mode}`} aria-label={t('room.ui.s221')}>
-    <div className="hand-heading"><h3>你的手牌 <span>{me.handCount} 张 · 回合结束保留 {me.handKeep} 张</span></h3>
+    <div className="hand-heading"><h3>{t('room.ui.jsx.15')}<span>{me.handCount} 张 · 回合结束保留 {me.handKeep} 张</span></h3>
       <div className="hand-actions" role="group" aria-label={t('room.ui.s222')}>
         {([['collapsed', t('room.ui.s223')], ['compact', t('room.ui.s224')], ['expanded', t('room.ui.s225')]] as const).map(([value, label]) =>
           <button key={value} type="button" className="button secondary" aria-pressed={mode === value}
             aria-controls={cardsId} onClick={() => setMode(value)}>{label}</button>)}
       </div>
     </div>
-    {own && choice.kind === 'discard' && <p className="hand-hint">选择一张弃掉</p>}
+    {own && choice.kind === 'discard' && <p className="hand-hint">{t('room.ui.jsx.16')}</p>}
     <div id={cardsId} className="hand-cards" hidden={mode === 'collapsed'}>
       {me.hand.map(item => {
         const known = game.catalog.cards[item.definitionId];
@@ -51,7 +51,7 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
           {...press(known ? () => onInspect(card) : undefined)}
           onClick={() => { if (usable && enabled) onSelect(item.uid); }} />;
       })}
-      {!me.hand.length && <div className="empty-hand">无手牌</div>}
+      {!me.hand.length && <div className="empty-hand">{t('room.ui.jsx.17')}</div>}
     </div>
   </section>;
 }

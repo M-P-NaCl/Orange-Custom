@@ -60,8 +60,8 @@ export function App() {
       {page === 'home' && <section className="page-inner home-page">
         <h1>Orange Custom</h1>
         <div className="inline-actions">
-          <button className="button primary" onClick={() => setPage('play')}>创建或加入房间</button>
-          <button className="button secondary" onClick={() => { setEditing(undefined); setPage('workshop'); }}>打开工坊</button>
+          <button className="button primary" onClick={() => setPage('play')}>{t('room.ui.jsx.69')}</button>
+          <button className="button secondary" onClick={() => { setEditing(undefined); setPage('workshop'); }}>{t('room.ui.jsx.70')}</button>
         </div>
         <HomeShowcase works={definitions(catalog)} onEdit={work => { setEditing(work); setInspection(undefined); setPage('workshop'); }} onInspect={work => setShowcase(work)} />
       </section>}
@@ -76,12 +76,12 @@ export function App() {
 }
 
 function Help() {
-  return <div className="page-inner help-page"><h1>规则与指南</h1><p className="lead">所有创作与游戏数据都保存在本机。对局联网发生在你与房主之间；使用「AI 编写」时，游戏只导出文档并检查你上传的回复，不会主动联系第三方服务。</p><div className="help-grid">
+  return <div className="page-inner help-page"><h1>{t('room.ui.value_7.3')}</h1><p className="lead">{t('room.ui.jsx.71')}</p><div className="help-grid">
     <article><h2>{t('roomm.5288')}</h2><p>{t('roomm.5289')}</p><p>{t('roomm.5290')}</p><p>{t('roomm.5291')}</p></article>
     <article><h2>{t('roomm.5292')}</h2><p>{t('roomm.5293')}</p><p>{t('roomm.5294')}</p><p>{t('roomm.5295')}</p></article>
     <article><h2>{t('roomm.5296')}</h2><p>{t('roomm.5297')}</p><p>{t('roomm.5298')}</p><p>{t('roomm.5299')}</p></article>
     <article><h2>{t('roomm.5300')}</h2><p>{t('roomm.5301')}</p><p>{t('roomm.5302')}</p></article>
     <article><h2>{t('roomm.5303')}</h2><p>{t('roomm.5304')}</p><p>{t('roomm.5305')}</p></article>
     <article><h2>{t('roomm.5306')}</h2><p>{t('roomm.5307')}</p><p>{t('roomm.5308')}</p></article>
-  </div><div className="help-reference"><BookOpen size={18} /><span>Orange Custom 以本项目的规则为准，设计参考《100% Orange Juice》普通对战。</span><a href="https://fruitbatfactory.com/100orange/userguide2.html" target="_blank" rel="noreferrer">官方手册 ↗</a><a href="https://steamcommunity.com/app/282800/discussions/0/690871474424173350/" target="_blank" rel="noreferrer">开发者更新记录 ↗</a></div></div>;
+  </div><div className="help-reference"><BookOpen size={18} /><span>{t('room.ui.jsx.72')}</span><a href="https://fruitbatfactory.com/100orange/userguide2.html" target="_blank" rel="noreferrer">{t('room.ui.jsx.73')}</a><a href="https://steamcommunity.com/app/282800/discussions/0/690871474424173350/" target="_blank" rel="noreferrer">{t('room.ui.jsx.74')}</a></div></div>;
 }

@@ -27,15 +27,15 @@ export function MatchLog({ events, open = true, catalog, onInspectFault, onInspe
   onInspectCard: (cardId: string) => void;
 }) {
   return <details className="panel match-log" open={open}>
-    <summary>对局日志 <span>最近 {events.length} 条</span></summary>
+    <summary>{t('room.ui.jsx.23')}<span>最近 {events.length} 条</span></summary>
     <div className="event-log" tabIndex={0} aria-label={t('room.ui.s240')}>
-      {events.length === 0 && <p>暂无记录</p>}
+      {events.length === 0 && <p>{t('room.ui.jsx.24')}</p>}
       {[...events].reverse().map(event => <div className={`log-entry log-${event.kind}`} key={event.seq}>
         <span>第 {event.chapter} 轮</span>
         <p>{event.text}{event.card && <> <button type="button" className="text-button log-card-link" onClick={() => onInspectCard(event.card!.id)}>{event.card.name}</button></>}</p>
         {(() => { const source = logEventSource(event, catalog); return source ? <small className="log-source">{source}</small> : null; })()}
         {event.blockId && <small>节点 {event.blockId}</small>}
-        {onInspectFault && event.kind === 'error' && event.sourceId && <button className="text-button" onClick={() => onInspectFault(event.sourceId!, event.blockId)}>查看出错节点</button>}
+        {onInspectFault && event.kind === 'error' && event.sourceId && <button className="text-button" onClick={() => onInspectFault(event.sourceId!, event.blockId)}>{t('room.ui.jsx.25')}</button>}
       </div>)}
     </div>
   </details>;

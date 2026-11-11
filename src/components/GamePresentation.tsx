@@ -64,7 +64,7 @@ export function GamePresentation({ game, cue, reduced, onFinish, exiting = false
         : data?.type === 'notice' ? <><span className="cue-eyebrow">{t('room.ui.bodytail.4', { p0: name(data.actor) })}</span><strong className="cue-notice">{data.text}</strong>{data.source && <small className="cue-resource-source">{data.source}</small>}</>
         : data?.type === 'battleEnd' ? <strong>{t('room.ui.text_0')}</strong>
         : data ? <>{portrait(data.actor)}<strong className="cue-title">{data.type === 'turn' ? t('room.ui.s198') : data.type === 'ko' ? t('room.ui.s199') : data.type === 'revive' ? t('room.ui.s200') : data.type === 'boss' ? t('room.ui.s201') : data.type === 'norma' ? t('roomx.5276', { p0: data.level }) : t('room.ui.text_1')}</strong>{['norma', 'victory'].includes(type) && <><Icon size={40} /><div className="cue-confetti" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <i key={i} style={{ '--i': i } as React.CSSProperties} />)}</div></>}</>
-        : battleWindow ? battleActions ? null : battleSettled ? null : <span className="battle-waiting">等待战斗选择…</span> : <><Icon size={32} /><strong>{cue?.text}{cue?.card && ` ${cue.card.name}`}</strong></>}</div>
+        : battleWindow ? battleActions ? null : battleSettled ? null : <span className="battle-waiting">{t('room.ui.jsx.18')}</span> : <><Icon size={32} /><strong>{cue?.text}{cue?.card && ` ${cue.card.name}`}</strong></>}</div>
       <div key="dice-slot" className="dice-slot">{diceData && <PresentationDice rollId={cue?.seq} waiting={waitingForRoll} rolling={rolling} raw={diceData.raw} total={diceData.total} dice={diceData.dice} onRoll={onRoll} />}</div>
       {battleActions && <div key="battle-actions" className="battle-actions">
         {game.battle?.attackRoll !== undefined && <strong className="battle-attack-value">攻击值 {displayValue(game.battle.attackRoll)}</strong>}
@@ -72,7 +72,7 @@ export function GamePresentation({ game, cue, reduced, onFinish, exiting = false
       </div>}
     </div>}
 
-    {isolatedKO && cue && <div className="ko-overlay"><div key={cue.seq} className={`presentation-cue presentation-ko ${exiting ? 'is-exiting' : ''}`} role="status" onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === 'presentation-leave') onExitComplete(cue.seq); }}>{portrait(data.actor)}<strong className="cue-title">倒地</strong></div></div>}
+    {isolatedKO && cue && <div className="ko-overlay"><div key={cue.seq} className={`presentation-cue presentation-ko ${exiting ? 'is-exiting' : ''}`} role="status" onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === 'presentation-leave') onExitComplete(cue.seq); }}>{portrait(data.actor)}<strong className="cue-title">{t('room.ui.s199')}</strong></div></div>}
     {winner && !cue && <div className="victory-result" role="status"><Crown size={38} />{portrait(game.winner!)}<h2>{t('room.ui.text_1')}</h2><button className="button primary" onClick={onFinish}>{onFinish ? t('room.ui.s202') : t('room.ui.value_11.3')}</button></div>}
   </div>;
 }

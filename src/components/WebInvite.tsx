@@ -14,16 +14,16 @@ export function WebInvite({ roomId, port, notify }: { roomId: string; port: numb
     }
   } catch { /* Wait for a complete address. */ }
   return <section className="panel web-invite">
-    <div className="section-heading"><h2>网页邀请</h2></div>
-    <p className="subtle">朋友可用浏览器打开链接。填写朋友能访问的房主地址，例如局域网的 <code>http://192.168.1.8:{port}</code>，或你配置的 HTTPS 域名。</p>
-    <label>网页访问地址<input type="url" placeholder={`http://192.168.1.8:${port}`} value={address} onChange={event => {
+    <div className="section-heading"><h2>{t('room.ui.jsx.64')}</h2></div>
+    <p className="subtle">{t('room.ui.jsx.65')}<code>http://192.168.1.8:{port}</code>，或你配置的 HTTPS 域名。</p>
+    <label>{t('room.ui.jsx.66')}<input type="url" placeholder={`http://192.168.1.8:${port}`} value={address} onChange={event => {
       setAddress(event.target.value);
       localStorage.setItem('forge-invite-address', event.target.value);
     }} /></label>
-    {link && <><label>网页邀请链接<input readOnly value={link} onFocus={event => event.target.select()} /></label>
+    {link && <><label>{t('room.ui.jsx.67')}<input readOnly value={link} onFocus={event => event.target.select()} /></label>
       <button className="button secondary" onClick={async () => {
         try { await navigator.clipboard.writeText(link); notify(t('room.ui.s237')); }
         catch { notify(t('room.ui.s238')); }
-      }}><Copy size={16} />复制邀请链接</button></>}
+      }}><Copy size={16} />{t('room.ui.jsx.68')}</button></>}
   </section>;
 }

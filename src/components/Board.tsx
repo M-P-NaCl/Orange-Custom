@@ -94,10 +94,10 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
     return game?.bossActive && base === 'encounter' ? 'boss' : base;
   }
   return <>{game && <div className="board-camera" aria-label={t('room.ui.s217')}>
-    <button className="button secondary" onClick={() => camera.scale(1.4)}>放大</button>
-    <button className="button secondary" onClick={() => camera.scale(1 / 1.4)}>缩小</button>
-    <button className="button secondary" onClick={camera.reset}>全图</button>
-    <button className="button secondary" onClick={camera.recenter}>当前玩家</button>
+    <button className="button secondary" onClick={() => camera.scale(1.4)}>{t('room.ui.jsx')}</button>
+    <button className="button secondary" onClick={() => camera.scale(1 / 1.4)}>{t('room.ui.jsx.2')}</button>
+    <button className="button secondary" onClick={camera.reset}>{t('room.ui.jsx.3')}</button>
+    <button className="button secondary" onClick={camera.recenter}>{t('room.ui.jsx.4')}</button>
   </div>}<svg ref={svg} className={`board-svg ${game ? 'game-board' : ''} ${small ? 'small' : ''} ${onMove ? 'editable' : ''}`} viewBox={camera.viewBox} onPointerDown={camera.pointerDown}
     onPointerMove={game ? camera.pointerMove : move}
     onPointerUp={event => { camera.pointerEnd(event); setDrag(undefined); }}

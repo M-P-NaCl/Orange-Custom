@@ -28,11 +28,11 @@ export function GameChat({ messages, me, canSend, onSend }: {
     setDraft('');
   }
   return <details className="panel chat-panel" open>
-    <summary>局内聊天 <span>{messages.length} 条</span></summary>
+    <summary>{t('room.ui.jsx.11')}<span>{messages.length} 条</span></summary>
     <div className="chat-log" ref={list} tabIndex={0} aria-label={t('room.ui.s234')}>
-      {messages.length === 0 && <p>还没有人发言。</p>}
+      {messages.length === 0 && <p>{t('room.ui.jsx.12')}</p>}
       {messages.map(message => <div key={message.id} className={`chat-entry ${message.from === me ? 'mine' : ''}`} title={new Date(message.at).toLocaleString()}>
-        <span>{message.name}{message.from === me && <small> · 你</small>}</span>
+        <span>{message.name}{message.from === me && <small>{t('room.ui.jsx.13')}</small>}</span>
         <p>{message.text}</p>
       </div>)}
     </div>
@@ -43,7 +43,7 @@ export function GameChat({ messages, me, canSend, onSend }: {
           // 输入法组词期间的回车属于选词，不能当发送。
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); send(); }
         }} />
-      <button type="button" className="button secondary" disabled={!draft.trim()} onClick={send}><Send size={14} />发送</button>
+      <button type="button" className="button secondary" disabled={!draft.trim()} onClick={send}><Send size={14} />{t('room.ui.jsx.14')}</button>
     </div>}
   </details>;
 }

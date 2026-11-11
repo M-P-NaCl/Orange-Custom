@@ -11,7 +11,7 @@ export function HandCard({ card, selected, marker, className, ...props }: Compon
     <div><span className="small-label">{cardTypeLabel(card)} · LV.{card.level}<b>✦ {card.cost}</b></span>
       <h3>{card.name}</h3><p>{authoredReserveLinks(card.description).map(part => typeof part === 'string' ? part : part.label).join('')}</p>
       {marker && <span className="hand-card-marker" title={t('room.ui.s239')}>{marker}</span>}
-      {selected && <span className="use-card-label">已选中</span>}
+      {selected && <span className="use-card-label">{t('room.ui.jsx.19')}</span>}
     </div>
   </button>;
 }

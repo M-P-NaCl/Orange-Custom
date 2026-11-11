@@ -108,15 +108,15 @@ export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, li
           <div><strong>{proposal.authorName}</strong><small>{proposal.count} 项内容 · {new Date(proposal.submittedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 提交{proposal.authorId === selfId ? t('room.ui.s190') : ''}</small></div>
           {isHost ? <div className="inline-actions">
             <button type="button" className="text-button" onClick={() => setOpen(previous => ({ ...previous, [proposal.id]: !previous[proposal.id] }))}>{open[proposal.id] ? t('room.ui.value_8.2') : t('room.ui.value_9.2')}</button>
-            <button type="button" className="button secondary" onClick={() => openProposal(proposal, 'room')}>挑选加入房间…</button>
-            {proposal.authorId !== selfId && <button type="button" className="button secondary" onClick={() => openProposal(proposal, 'workshop')}>挑选加入工坊…</button>}
-            <button type="button" className="text-button" onClick={() => send({ type: 'proposeRespond', proposalId: proposal.id, accept: false })}>退回</button>
+            <button type="button" className="button secondary" onClick={() => openProposal(proposal, 'room')}>{t('room.ui.jsx.47')}</button>
+            {proposal.authorId !== selfId && <button type="button" className="button secondary" onClick={() => openProposal(proposal, 'workshop')}>{t('room.ui.jsx.48')}</button>}
+            <button type="button" className="text-button" onClick={() => send({ type: 'proposeRespond', proposalId: proposal.id, accept: false })}>{t('room.ui.jsx.49')}</button>
           </div> : <small className="subtle">待房主确认（{proposal.count} 项）</small>}
         </div>
         {open[proposal.id] && <ul className="room-proposal-items">{proposal.items.map(item => <li key={item.definition.id}>
           <span>{item.definition.name}</span>
           <small>{contentWorkLabel(item.definition)}{item.definition.kind === 'card' ? t('roomx.5247', { p0: CARD_LABELS[item.definition.cardType], p1: item.definition.level, p2: item.definition.cost }) : ''} · r{item.definition.revision}</small>
-          {conflictGroups.get(item.definition.id)?.conflict && <em className="room-proposal-conflict" title={t('room.ui_conflict_hint')}>有版本冲突</em>}
+          {conflictGroups.get(item.definition.id)?.conflict && <em className="room-proposal-conflict" title={t('room.ui_conflict_hint')}>{t('room.ui.jsx.50')}</em>}
         </li>)}</ul>}
       </li>)}
       {!waiting && <li className="subtle room-proposal-empty">{isHost ? t('room.ui.value_10.2') : t('room.ui.value_11.2')}</li>}
@@ -178,8 +178,8 @@ export function RoomWorksSection({ roomCatalog, library, running, send, notify }
   return <section className="panel room-share"><div className="section-heading"><h2>{t('room.ui.text_0.4')}</h2></div>
     <p className="subtle">{t('room.ui.text_1.3')}</p>
     <div className="inline-actions">
-      <button type="button" className="button secondary" disabled={running} onClick={() => setPicking(true)}><Upload size={15} />选择作品加入工坊…</button>
-      <button type="button" className="button secondary" onClick={() => void downloadRoomWorks()}><Download size={15} />下载房间作品</button>
+      <button type="button" className="button secondary" disabled={running} onClick={() => setPicking(true)}><Upload size={15} />{t('room.ui.jsx.51')}</button>
+      <button type="button" className="button secondary" onClick={() => void downloadRoomWorks()}><Download size={15} />{t('room.ui.jsx.52')}</button>
       <span className="subtle">房间里共 {roomWorks.length} 项{broken.size ? t('roomx.5253', { p0: broken.size }) : ''}</span>
     </div>
     {picking && <ImportPicker

@@ -27,7 +27,7 @@ export function HomeShowcase({ works, onEdit, onInspect }: {
   const work = pool[(salt + draw * 7919) % pool.length];
   const map = work.kind === 'map' ? work as MapDefinition : undefined;
   return <section className="panel home-showcase" aria-label={t('room.ui.s227')}>
-    <div className="section-heading"><h2>随机作品</h2><button className="button secondary" onClick={() => setDraw(value => value + 1)}><Dices size={15} />换一件</button></div>
+    <div className="section-heading"><h2>{t('room.ui.s227')}</h2><button className="button secondary" onClick={() => setDraw(value => value + 1)}><Dices size={15} />{t('room.ui.jsx.20')}</button></div>
     <div className="home-showcase-body">
       {map
         ? <div className="home-showcase-map" aria-label={t('roomx.5268', { p0: map.name })}><Board map={map} small /></div>
@@ -38,8 +38,8 @@ export function HomeShowcase({ works, onEdit, onInspect }: {
         <p>{work.description || t('room.ui.s228')}</p>
         <div className="home-showcase-meta"><span>{work.author ? t('roomx.5280', { p0: work.author }) : t('room.ui.s229')}</span><span>{work.id}</span></div>
         <div className="inline-actions">
-          <button className="button secondary" onClick={() => onInspect(work)}>查看明细</button>
-          <button className="button primary" onClick={() => onEdit(work)}><Wrench size={15} />去工坊编辑</button>
+          <button className="button secondary" onClick={() => onInspect(work)}>{t('room.ui.jsx.21')}</button>
+          <button className="button primary" onClick={() => onEdit(work)}><Wrench size={15} />{t('room.ui.jsx.22')}</button>
         </div>
       </div>
     </div>

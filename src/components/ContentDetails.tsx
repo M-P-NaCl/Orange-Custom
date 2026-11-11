@@ -127,8 +127,8 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => { dialog.current?.scrollTo(0, 0); }, [view]);
   return <dialog className={`content-details ${closing ? 'is-closing' : ''}`} ref={dialog} aria-labelledby={heading} onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === 'details-leave') closeRef.current(); }} onClose={close} onCancel={event => { event.preventDefault(); requestClose(); }}>
-    <header><h2 id={heading}>{current.title}</h2><button className="button secondary" onClick={requestClose} disabled={closing}>关闭明细</button></header>
-    {view && <button className="button secondary" onClick={() => { setHistory(previous => previous.slice(0, -1)); setShowBlocks(false); }}>返回上一项</button>}
+    <header><h2 id={heading}>{current.title}</h2><button className="button secondary" onClick={requestClose} disabled={closing}>{t('room.ui.jsx.6')}</button></header>
+    {view && <button className="button secondary" onClick={() => { setHistory(previous => previous.slice(0, -1)); setShowBlocks(false); }}>{t('room.ui.jsx.7')}</button>}
     {current.facts && <p>{current.facts}</p>}
     {/* FB-019：明细里展示作品标签（仅信息展示，规则无额外含义）。 */}
     {!!(currentDefinition && 'tags' in currentDefinition && (currentDefinition.tags as string[] | undefined)?.length) && <p className="tag-chips">{(currentDefinition.tags as string[]).map(tag => <em key={tag}>#{tag}</em>)}</p>}
@@ -139,7 +139,7 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
     {relatedReserves.length > 0 && <section aria-label={t('room.arialabel.2')}><h3>{t('room.arialabel.2')}</h3><ul>{relatedReserves.map(effect =>
       <li key={effect.id}><a className="reserve-link" href={`#reserve-${effect.id}`} onClick={event => { event.preventDefault(); openReserve(effect); }}>{effect.name}</a></li>)}</ul></section>}
     {relatedWorks.length > 0 && <section aria-label={t('room.arialabel.3')}><h3>{t('room.arialabel.3')}</h3><ul>{relatedWorks.map(work =>
-      <li key={`${work.kind}:${work.id}`}><a className="reserve-link" href={`#${work.kind}-${work.id}`} onClick={event => { event.preventDefault(); open(work); }}>{work.name}</a><small>　{contentWorkLabel(work)}</small>{hyperCards.includes(work) && <small>　Hyper 卡</small>}{hyperUsers.includes(work) && <small>　使用此 Hyper 卡</small>}</li>)}</ul></section>}
+      <li key={`${work.kind}:${work.id}`}><a className="reserve-link" href={`#${work.kind}-${work.id}`} onClick={event => { event.preventDefault(); open(work); }}>{work.name}</a><small>　{contentWorkLabel(work)}</small>{hyperCards.includes(work) && <small>{t('room.ui.jsx.8')}</small>}{hyperUsers.includes(work) && <small>{t('room.ui.jsx.9')}</small>}</li>)}</ul></section>}
     {scriptsValid && (current.scripts.length > 0 || passive) && <>
       <button className="button secondary" aria-expanded={showBlocks} onClick={() => setShowBlocks(!showBlocks)}>{showBlocks ? t('room.ui.value_22') : t('room.ui.value_23')}</button>
       {showBlocks && <Suspense fallback={<p>{t('room.ui.text_3.2')}</p>}><GraphEditor key={current.definition?.id ?? current.title} readOnly definition={current.definition ?? { id: "inspection", kind: "card", cardType: current.cardType ?? "boost", name: current.title, description: current.description, author: "", revision: 1, scripts: current.scripts, cost: 0, level: 1, maxCopies: 1, hyper: false }} catalog={catalog} onReference={(kind, id) => { const found = resolve(kind, id); if (found) open(found); }} /></Suspense>}
