@@ -23,17 +23,19 @@
  *   edit <key> <新文案> [--sync k1 k2 | --all] [--allow-risk] [--yes]
  *                          改词条值：默认只打印预览（每条改前改后与所在行），
  *                          加 --yes 才真写进字典（写前逐行复核、备份、写完跑核对，不过就回滚）
+ *   apply [--build] [--dry]  看有没有改动还没进产物；--build 才真跑 npm run build
  *   refresh                只跑一遍扫描，打印条数（配合 CI 冒烟用）
  * 通用选项：--data <目录>（默认 tools/texts/data）、--root <仓库根>、--all（list 连没标记的一起列）
  */
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
-  COLUMNS, EXPORT_COLUMNS, GROUPS, dataDir, dropNote, exportJson, importRows, noteEntry,
+  COLUMNS, EXPORT_COLUMNS, GROUPS, appendJournal, dataDir, dropNote, exportJson, importRows, noteEntry,
   pathsFor, repoRoot, tableFor,
 } from './lib.mjs';
 import { applyEdits, planEdits } from './edit.mjs';
 import { dropGroup, excludeAutoGroup, linkKeys, readLinks, unexcludeAutoGroup, unlinkKeys } from './links.mjs';
+import { describePending, pendingChanges, runBuild } from './apply.mjs';
 
 const argv = process.argv.slice(2);
 const command = argv[0] ?? 'help';
@@ -319,7 +321,28 @@ switch (command) {
     const result = applyEdits(root, plan, { paths });
     if (!result.ok) { console.log(`\n没写入：${result.reason}`); for (const line of result.stale) console.log(`  ${line}`); process.exit(1); }
     console.log(`\n已写入：${result.written.join('；')}\n改前的整份文件备份在 ${result.backup}`);
+    console.log('注意：写进字典 ≠ 界面已生效。界面上看到要跑 `cli.mjs apply --build` 重新构建（或 npm run dev 走源码）；');
+    console.log('引擎与日志类文案还要重启本机游戏服务进程才换，旧房间里已经打出来的那句不会回溯。');
     break;
+  }
+  case 'apply': {
+    const state = pendingChanges(paths, root);
+    console.log(describePending(paths, root));
+    if (has('--dry')) { const dry = runBuild({ root, dry: true }); console.log(`只打印命令：${dry.command}（在 ${dry.cwd}）`); break; }
+    if (!has('--build')) {
+      console.log(state.pendingCount ? '加 --build 才真的跑构建（npm run build，约 15 秒）。' : '没什么要应用的。要重跑也可以加 --build。');
+      break;
+    }
+    console.log('跑构建中（tsc --noEmit + vite build + scripts/build-server.mjs）…');
+    const result = runBuild({ root });
+    appendJournal(paths, { action: 'build', ok: result.ok, buildId: result.buildId, seconds: result.seconds });
+    console.log(result.ok
+      ? `构建通过（${result.seconds} 秒）：build-id ${result.buildIdBefore} → ${result.buildId}${result.changed ? '' : '（产物标识没变，说明源码与上次构建一致）'}`
+      : `构建没过：${result.reason}`);
+    for (const line of result.logTail) console.log(`  ${line}`);
+    for (const note of result.notes) console.log(`· ${note}`);
+    if (!result.ok) console.log('字典没有回滚，改动还在源码里；构建失败一般是别处编译不过。');
+    process.exit(result.ok ? 0 : 1);
   }
   default: {
     console.log('文本词条管理工具（FB-046 第 4 波 + FB-048 分组与同步改）\n\n命令：');
@@ -331,6 +354,7 @@ switch (command) {
       'groups [--min N] [--limit N]', 'links [key]', 'link <k1> <k2> […]', 'unlink <k1> […]', 'drop-group <id>',
       'keep-apart <key> [--note 理由]', 'keep-together <key>',
       'edit <key> <新文案> [--sync k1 k2 | --all] [--allow-risk] [--yes]',
+      'apply [--build] [--dry]',
       'refresh',
     ]) console.log(`  ${usage}`);
     console.log('\n网页表格：双击 打开文本表.cmd，或 node tools/texts/serve.mjs --open');

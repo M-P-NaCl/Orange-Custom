@@ -5,6 +5,7 @@ const els = {
   refresh: $('refresh'), toggleImport: $('toggleImport'), importPanel: $('importPanel'), importText: $('importText'),
   importFile: $('importFile'), replaceMode: $('replaceMode'), doImport: $('doImport'), importState: $('importState'),
   head: $('head'), body: $('body'), empty: $('empty'),
+  applyBtn: $('applyBtn'), applyBadge: $('applyBadge'), applyNote: $('applyNote'),
   detail: $('detail'), detailKey: $('detailKey'), detailBody: $('detailBody'), closeDetail: $('closeDetail'),
 };
 
@@ -214,6 +215,10 @@ function openDetail(key, row) {
         return;
       }
       editState().textContent = `已写入 ${data.written.length} 条，改前的文件备份在 ${String(data.backup).split(/[\\/]+/).pop()}`;
+      // 写进字典 ≠ 界面上已经生效：界面读的是 dist 产物，要点顶部「应用文本」重新构建
+      els.applyNote.dataset.pinned = '1';
+      els.applyNote.textContent = `${data.written.length} 条已写进字典。界面上要看到，点顶部「应用文本（重新构建）」；`
+        + '其中引擎与日志类的文案还要重启本机游戏服务进程才换，旧房间里已经打出来的那句不会回溯。';
       $('previewBox').classList.add('hidden');
       $('applyEdit').classList.add('hidden');
       pendingPlan = null;
@@ -281,4 +286,38 @@ els.body.addEventListener('click', event => {
   openDetail(row.dataset.key, rows.find(item => item.key === row.dataset.key));
 });
 
+// ---- FB-049：正式应用文本 = 跑一次 npm run build（不动游戏进程、不碰 git）
+async function loadApplyStatus() {
+  try {
+    const { state, summary } = await json('api/apply-status');
+    els.applyBadge.textContent = state.pendingCount ? `待应用 ${state.pendingCount} 条` : '';
+    els.applyBadge.classList.toggle('hidden', !state.pendingCount);
+    els.applyBtn.classList.toggle('needs', state.pendingCount > 0);
+    if (!els.applyNote.dataset.pinned) els.applyNote.textContent = summary;
+    return state;
+  } catch { return null; }
+}
+
+els.applyBtn.onclick = async () => {
+  const label = els.applyBtn.childNodes[0];
+  const original = label.textContent;
+  els.applyBtn.disabled = true;
+  label.textContent = '构建中…（约 15 秒）';
+  els.applyNote.dataset.pinned = '1';
+  els.applyNote.textContent = '正在跑 npm run build（tsc --noEmit + vite build + scripts/build-server.mjs）…';
+  try {
+    const { ok, data } = await postJson('api/apply-build', {});
+    els.applyNote.textContent = ok
+      ? `构建通过（${data.seconds} 秒）：build-id ${data.buildIdBefore} → ${data.buildId}${data.changed ? '' : '（标识没变，说明源码与上次构建一致）'}。${data.notes[2]}`
+      : `构建没过：${data.reason}；字典没有回滚，你的改动还在源码里。\n${(data.logTail ?? []).join('\n')}`;
+    await load({ refresh: true });
+  } finally {
+    label.textContent = original;
+    els.applyBtn.disabled = false;
+    await loadApplyStatus();
+    els.applyNote.dataset.pinned = '1';
+  }
+};
+
+loadApplyStatus();
 load();

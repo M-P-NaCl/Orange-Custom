@@ -32,6 +32,7 @@ import {
 } from './lib.mjs';
 import { applyEdits, planEdits } from './edit.mjs';
 import { excludeAutoGroup, linkKeys, unexcludeAutoGroup, unlinkKeys } from './links.mjs';
+import { pendingChanges, runBuild, describePending } from './apply.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -151,6 +152,17 @@ const server = createServer(async (req, res) => {
       const store = (body.restore ? unexcludeAutoGroup : excludeAutoGroup)(paths, body.keys ?? [], { note: body.note ?? '', editor: body.by || 'agent' });
       cache = { at: 0, table: null };
       return send(res, 200, { excluded: store.excluded });
+    }
+
+    // ---- FB-049：正式应用文本（只重新构建，不动进程、不碰 git）
+    if (path === '/api/apply-status') {
+      return send(res, 200, { state: pendingChanges(paths, root), summary: describePending(paths, root) });
+    }
+    if (path === '/api/apply-build' && req.method === 'POST') {
+      const result = runBuild({ root });
+      appendJournalSafe({ action: 'build', ok: result.ok, buildId: result.buildId, seconds: result.seconds });
+      cache = { at: 0, table: null };
+      return send(res, result.ok ? 200 : 500, result);
     }
 
     if (path === '/api/note' && req.method === 'POST') {

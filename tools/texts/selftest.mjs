@@ -9,7 +9,7 @@
  * 全部通过打印「自检通过」并 exit 0。
  */
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -20,6 +20,7 @@ import {
 import { decodeDictValue, encodeDictValue, reviewValue } from './value.mjs';
 import { excludeAutoGroup, groupSignature, groupsFor, linkKeys, readLinks, unexcludeAutoGroup, unlinkKeys } from './links.mjs';
 import { applyEdits, planEdits } from './edit.mjs';
+import { buildCommand, describePending, pendingChanges, runBuild } from './apply.mjs';
 
 let passed = 0;
 const check = (name, run) => { run(); passed += 1; console.log(`  ok  ${name}`); };
@@ -384,6 +385,84 @@ check('本仓库此刻确实有可成组的同句词条（工具不会空转）'
       assert.ok(table.rows.find(other => other.key === item.key), `${row.key} 的相关词条 ${item.key} 不在表里`);
       assert.ok(['同句', '手工'].includes(item.source), `来源不明：${item.source}`);
     }
+  }
+});
+
+section('⑤ FB-049：正式应用文本（只重新构建，不动进程、不碰 git）');
+
+check('待应用清单按「构建时间 vs 写入流水」算，构建过就归零', () => {
+  const root = mkdtempSync(join(tmpdir(), 'texts-apply-root-'));
+  const paths = freshPaths('apply-data');
+  mkdirSync(join(root, 'dist'), { recursive: true });
+  const buildIdFile = join(root, 'dist', 'build-id.txt');
+  const pad = value => String(value).padStart(2, '0');
+  const at = offsetMinutes => {
+    const when = new Date(Date.now() + offsetMinutes * 60 * 1000);
+    return `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} ${pad(when.getHours())}:${pad(when.getMinutes())}:${pad(when.getSeconds())}`;
+  };
+  const writeJournal = lines => {
+    mkdirSync(paths.dir, { recursive: true });
+    writeFileSync(paths.journal, lines.map(entry => JSON.stringify(entry)).join('\n') + '\n', 'utf8');
+  };
+
+  // 还没构建过：全都算待应用
+  writeJournal([{ at: at(-10), action: 'edit', entries: ['a.b（src/shared/text/x.ts:1）'] }]);
+  let state = pendingChanges(paths, root);
+  assert.equal(state.pendingCount, 1, JSON.stringify(state));
+  assert.equal(state.buildId, '');
+
+  // 构建时间晚于写入 → 归零
+  writeFileSync(buildIdFile, 'abcd1234abcd1234\n', 'utf8');
+  const future = new Date(Date.now() + 60 * 60 * 1000);
+  utimesSync(buildIdFile, future, future);
+  state = pendingChanges(paths, root);
+  assert.equal(state.pendingCount, 0, `构建之后不该还有待应用：${JSON.stringify(state.pending)}`);
+  assert.equal(state.buildId, 'abcd1234abcd1234');
+
+  // 构建之后又写了一条（还有一条是构建之前的）→ 只数新那条，且 apply 流水不重复计数
+  writeJournal([
+    { at: at(-120), action: 'edit', entries: ['old.key（src/shared/text/x.ts:2）'] },
+    { at: at(120), action: 'edit', entries: ['new.one（src/shared/text/x.ts:3）', 'new.two（src/shared/text/x.ts:4）'] },
+    { at: at(120), action: 'apply', entries: ['new.one（src/shared/text/x.ts:3）', 'new.two（src/shared/text/x.ts:4）'] },
+  ]);
+  state = pendingChanges(paths, root);
+  assert.equal(state.pendingCount, 2, `同一次写入的两条流水只该数一次：${JSON.stringify(state.pending)}`);
+  assert.ok(describePending(paths, root).includes('2 条'));
+  // 同一条改几遍只算一条（流水是按写入记的，界面上要数的是「还有几条词条没进产物」）
+  writeJournal([
+    { at: at(130), action: 'edit', entries: ['same.key（src/shared/text/x.ts:5）'] },
+    { at: at(131), action: 'edit', entries: ['same.key（src/shared/text/x.ts:5）'] },
+  ]);
+  state = pendingChanges(paths, root);
+  assert.equal(state.pendingCount, 1, `重复写入被数成 ${state.pendingCount} 条`);
+  assert.equal(state.writes, 2);
+  assert.equal(state.pending[0].where, 'same.key（src/shared/text/x.ts:5）');
+  rmSync(root, { recursive: true, force: true });
+  rmSync(paths.dir, { recursive: true, force: true });
+});
+
+check('构建命令按平台拼对，dry 模式绝不真跑', () => {
+  const command = buildCommand('C:/repo');
+  assert.deepEqual(command.args, ['run', 'build']);
+  assert.equal(command.cwd, 'C:/repo');
+  assert.ok(process.platform === 'win32' ? command.file === 'npm.cmd' : command.file === 'npm');
+  const dry = runBuild({ root: 'C:/repo', dry: true });
+  assert.ok(dry.dry && dry.command.includes('run build'));
+});
+
+check('构建失败也不炸，并把「字典没回滚 + 三类生效边界」说清楚', () => {
+  const broken = mkdtempSync(join(tmpdir(), 'texts-apply-broken-'));
+  try {
+    // 空目录里没有 package.json，npm run build 必然非零退出——正好验失败路径
+    const result = runBuild({ root: broken });
+    assert.equal(result.ok, false, '空目录里跑构建应该判失败而不是抛异常');
+    assert.ok(result.reason, '要给出失败原因');
+    assert.ok(result.notes.some(text => text.includes('重启')), '少了「服务端文案要重启进程」这条说明');
+    assert.ok(result.notes.some(text => text.includes('rooms.json')), '少了「旧存档里的句子不回溯」这条说明');
+    assert.ok(result.notes.some(text => text.includes('dev')), '少了「npm run dev 本来就热更新」这条说明');
+    assert.ok(result.command.includes('run build'));
+  } finally {
+    rmSync(broken, { recursive: true, force: true });
   }
 });
 

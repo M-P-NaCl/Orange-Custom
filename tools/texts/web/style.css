@@ -57,3 +57,7 @@ dd { margin: 0; word-break: break-word; }
 .preview { margin: 10px 0 0; padding: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
 #linkKeys { flex: 1 1 320px; }
 button:disabled { opacity: .5; cursor: default; }
+/* FB-049：正式应用文本（重新构建） */
+button.apply.needs { border-color: var(--soft); color: var(--soft); }
+.badge { margin-left: 6px; padding: 1px 6px; border-radius: 9px; background: var(--soft); color: #1c2230; font-size: 12px; }
+.applyNote { margin: 0 0 12px; white-space: pre-wrap; }
