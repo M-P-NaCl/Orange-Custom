@@ -9,3 +9,5 @@ playwright-report/
 .cache/
 # 优化项与 Bug 反馈表的数据只留本机（工具代码入库，记录不入库）：tools/feedback/data/
 tools/feedback/data/
+# 文本词条表（tools/texts）的批注只留本机，工具代码入库：tools/texts/data/
+tools/texts/data/

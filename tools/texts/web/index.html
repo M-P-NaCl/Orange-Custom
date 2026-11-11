@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>文本词条表 · Orange Custom</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>文本词条表</h1>
+    <p class="subtle">
+      每次请求都从 <code>src/shared/text/</code> 现扫，引用位置只读。改文案是改字典那一个文件，这张表跟着变。
+      备注与忽略的标记存在 <code>tools/texts/data/notes.json</code>（只在本机，不进仓库、不进游戏包）。
+    </p>
+    <div class="summary" id="summary">载入中…</div>
+  </header>
+
+  <section class="controls">
+    <input id="search" type="search" placeholder="搜 key 或中文，回车即筛" autocomplete="off" />
+    <select id="group"><option value="">全部分组</option></select>
+    <select id="file"><option value="">全部字典文件</option></select>
+    <select id="flagFilter">
+      <option value="">全部词条</option>
+      <option value="hard">只有硬伤（闸门会判失败）</option>
+      <option value="soft">只有提醒（同句两条 / 只在字典互引）</option>
+      <option value="any">有任何标记</option>
+      <option value="noted">写过备注</option>
+    </select>
+    <button id="refresh" type="button">重新扫一遍</button>
+    <a class="button" href="api/export.csv">导出 CSV</a>
+    <a class="button" href="api/export.json">导出 JSON</a>
+    <button id="toggleImport" type="button">导入</button>
+  </section>
+
+  <section id="importPanel" class="import hidden">
+    <p class="subtle">按 key 合并导入：粘贴导出的 JSON 或 CSV 文本，也可以选文件。只落备注与忽略标记，<b>不会</b>改字典文件。</p>
+    <textarea id="importText" rows="6" placeholder='[{"key":"engine.label.demo","note":"这条是示例文案"}]'></textarea>
+    <div class="row">
+      <input id="importFile" type="file" accept=".json,.csv,text/plain" />
+      <label class="keep"><input id="replaceMode" type="checkbox" /> 整表替换（默认是按 key 合并）</label>
+      <button id="doImport" type="button">导入</button>
+      <span id="importState" class="subtle"></span>
+    </div>
+  </section>
+
+  <main>
+    <table id="grid">
+      <thead><tr id="head"></tr></thead>
+      <tbody id="body"></tbody>
+    </table>
+    <p id="empty" class="subtle hidden">没有符合条件的词条。</p>
+  </main>
+
+  <aside id="detail" class="detail hidden">
+    <div class="detail-head">
+      <h2 id="detailKey">key</h2>
+      <button id="closeDetail" type="button" class="close" title="关闭">×</button>
+    </div>
+    <div id="detailBody"></div>
+  </aside>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>

@@ -1,0 +1,51 @@
+/* 文本词条表的样式：跟反馈表同一套配色，窄屏也能看。 */
+:root {
+  --bg: #16181d; --panel: #1e222a; --line: #2c3140; --text: #e6e8ee; --muted: #9aa3b2;
+  --hard: #ff6b6b; --soft: #ffb454; --ok: #64c98f; --accent: #6ea8fe;
+}
+@media (prefers-color-scheme: light) {
+  :root { --bg: #f6f7fa; --panel: #fff; --line: #d9dde6; --text: #1c2230; --muted: #5d6675; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 18px; background: var(--bg); color: var(--text); font: 14px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif; }
+h1 { margin: 0 0 4px; font-size: 20px; }
+h2 { margin: 0; font-size: 15px; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; word-break: break-all; }
+code, .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px; }
+.subtle { color: var(--muted); }
+.hidden { display: none; }
+header p { margin: 4px 0 10px; max-width: 110ch; }
+.summary { padding: 8px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-variant-numeric: tabular-nums; }
+.controls, .import .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; align-items: center; }
+input, select, textarea, button, .button { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 7px 10px; }
+input[type="search"] { flex: 1 1 260px; }
+textarea { width: 100%; resize: vertical; }
+button, .button { cursor: pointer; text-decoration: none; display: inline-block; }
+button:hover, .button:hover { border-color: var(--accent); }
+button.ghost { background: transparent; }
+.import { padding: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 12px; }
+main { overflow: auto; }
+table { border-collapse: collapse; width: 100%; min-width: 1500px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+th, td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { position: sticky; top: 0; background: var(--panel); font-size: 12px; color: var(--muted); z-index: 1; }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: rgba(110, 168, 254, .08); }
+tbody tr.is-hard { box-shadow: inset 3px 0 0 var(--hard); }
+tbody tr.is-soft { box-shadow: inset 3px 0 0 var(--soft); }
+td.value { word-break: break-word; }
+td.value.big { font-size: 15px; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; }
+td.locs, td.note { color: var(--muted); word-break: break-all; }
+span.hard, span.soft, span.ignored { display: block; margin-bottom: 2px; }
+span.hard { color: var(--hard); }
+span.soft { color: var(--soft); }
+span.ignored { color: var(--muted); font-size: 12px; }
+.detail { position: fixed; inset: 12px auto 12px 12px; width: min(720px, calc(100vw - 24px)); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; box-shadow: 0 18px 40px rgba(0, 0, 0, .35); z-index: 5; }
+.detail-head { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+button.close { font-size: 18px; line-height: 1; padding: 2px 10px; }
+dl { display: grid; grid-template-columns: 132px 1fr; gap: 6px 10px; margin: 0 0 12px; }
+dt { color: var(--muted); font-size: 12.5px; }
+dd { margin: 0; word-break: break-word; }
+.ignore, .noteEdit { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+.ignore label { display: block; margin: 3px 0; }
+.noteEdit label { display: block; color: var(--muted); font-size: 12.5px; margin-bottom: 4px; }
+#noteBy { width: 160px; }
