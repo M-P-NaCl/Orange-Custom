@@ -15,13 +15,15 @@
  * 标记（flags）就是台账 FB-046 第 ⑦ 条要的那几样红格：重复 key、缺 key、占位符对不上、死 key、
  * 值里出现不该有的字样。`check` 命令与网页表格共用这一份判定。
  */
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { appendJournal, atomicWrite, dataDir, ensureDir, lock, pathsFor, readJsonSafe, repoRoot, stamp, unlock } from './store.mjs';
+import { groupsFor, readLinks } from './links.mjs';
+import { decodeDictValue, placeholdersOf } from './value.mjs';
 
-const here = dirname(fileURLToPath(import.meta.url));
-/** 仓库根（tools/texts/ 的上两级）。 */
-export const repoRoot = join(here, '..', '..');
+// 存储底座在 store.mjs（与 links.mjs、edit.mjs 共用），这里原样转出去，
+// 免得命令行与界面还要记着去另一个文件找这些函数。
+export { repoRoot, dataDir, pathsFor, stamp, appendJournal, ensureDir, readJsonSafe, placeholdersOf, decodeDictValue };
 
 /** 词条层目录与其中不参与「内容」的三个文件。 */
 export const TEXT_DIR = 'src/shared/text';
@@ -65,15 +67,11 @@ export const COLUMNS = [
   { key: 'refs', label: '引用数', type: 'text', width: 70, readOnly: true },
   { key: 'locations', label: '引用位置（只读）', type: 'multiline', width: 300, readOnly: true },
   { key: 'flags', label: '标记', type: 'multiline', width: 220, readOnly: true },
+  { key: 'relatedText', label: '相关词条（同句 / 手工）', type: 'multiline', width: 240, readOnly: true },
   { key: 'note', label: '备注', type: 'multiline', width: 260 },
 ];
 
-/** 词条 value 里的占位符名（与 core.ts 的 PLACEHOLDER 同一口径）。 */
-export function placeholdersOf(value) {
-  const found = [];
-  for (const match of String(value).matchAll(/\{([A-Za-z0-9_]+)\}/g)) if (!found.includes(match[1])) found.push(match[1]);
-  return found;
-}
+/** 词条 value 里的占位符名与编解码都在 value.mjs（写字典时必须与读字典互逆）。 */
 
 function walk(dir, filter, skip = []) {
   const out = [];
@@ -114,8 +112,8 @@ export function readDictionaryFiles(root = repoRoot) {
         file: rel,
         group: groupOfFile(rel),
         line: index + 1,
-        value: match[2].replace(/\\'/g, "'"),
-        placeholders: placeholdersOf(match[2].replace(/\\'/g, "'")),
+        value: decodeDictValue(match[2]),
+        placeholders: placeholdersOf(decodeDictValue(match[2])),
       });
     });
   }
@@ -319,34 +317,12 @@ export function buildRows(root = repoRoot) {
 
 /* ------------------------------------------------------------------ 本机批注存储 */
 
-export function dataDir(root = repoRoot) { return process.env.FORGE_TEXTS_DATA || join(root, 'tools', 'texts', 'data'); }
-export function pathsFor(dir) { return { dir, notes: join(dir, 'notes.json'), csv: join(dir, 'texts.csv'), journal: join(dir, 'journal.jsonl') }; }
+// dataDir / pathsFor / repoRoot / stamp / appendJournal / lock / unlock / readJsonSafe / atomicWrite
+// 都在 store.mjs（notes.json、links.json 与 edit.mjs 的备份共用同一套写法），上面原样转出。
+// pathsFor 这一版比早先多两个字段：links（手工关系与「故意不合并」的记录）与 backups（写字典前的备份）。
 
-function ensureDir(dir) { if (!existsSync(dir)) mkdirSync(dir, { recursive: true }); }
-
-/**
- * 读批注表：{ key: { note, ignored, updatedAt, editor } }。文件坏了不炸，备份后重来。
- */
-export function readNotes(paths) {
-  if (!existsSync(paths.notes)) return {};
-  try {
-    const parsed = JSON.parse(readFileSync(paths.notes, 'utf8'));
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    const broken = `${paths.notes}.bad`;
-    writeFileSync(broken, readFileSync(paths.notes, 'utf8'), 'utf8');
-    return {};
-  }
-}
-
-const LOCK_RETRY = 40;
-function lock(dir) {
-  const file = join(dir, '.lock');
-  for (let attempt = 0; attempt < LOCK_RETRY; attempt += 1) {
-    try { const fd = openSync(file, 'wx'); closeSync(fd); return file; } catch { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25); }
-  }
-  return '';
-}
+/** 读批注表：{ key: { note, ignored, updatedAt, editor } }。文件坏了不炸，存成 .bad 后按空表继续。 */
+export function readNotes(paths) { return readJsonSafe(paths.notes, {}); }
 
 /** 跨进程安全写入：文件锁 + 临时文件原子替换，网页与命令行可以同时用同一份数据。 */
 export function mutateNotes(paths, edit) {
@@ -355,19 +331,11 @@ export function mutateNotes(paths, edit) {
   try {
     const current = readNotes(paths);
     const next = edit(structuredClone(current)) ?? current;
-    const tmp = `${paths.notes}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
-    renameSync(tmp, paths.notes);
+    atomicWrite(paths.notes, `${JSON.stringify(next, null, 2)}\n`);
     return next;
   } finally {
-    if (lockFile) rmSync(lockFile, { force: true });
+    unlock(lockFile);
   }
-}
-
-export function stamp() {
-  const now = new Date();
-  const pad = value => String(value).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
 }
 
 export function noteEntry(paths, key, { note, ignored, editor = 'agent' } = {}) {
@@ -387,23 +355,22 @@ export function dropNote(paths, key) {
   return mutateNotes(paths, store => { delete store[key]; return store; });
 }
 
-export function appendJournal(paths, record) {
-  ensureDir(paths.dir);
-  appendFileSync(paths.journal, `${JSON.stringify({ at: stamp(), ...record })}\n`, 'utf8');
-}
-
 /* ------------------------------------------------------------------ 导出与导入 */
 
 /** 把现扫结果与批注合成「表」——网页、CSV、JSON 三种出口共用这一份。 */
 export function tableFor(root = repoRoot, paths = pathsFor(dataDir(root))) {
   const { rows, duplicates, missing } = buildRows(root);
   const notes = readNotes(paths);
+  // 相关关系（FB-048）：同句是现算的，手工组与「故意不合并」的排除记在 links.json，改了文案也不散
+  const links = readLinks(paths);
+  const groups = groupsFor(rows, links);
   const merged = rows.map(row => {
     const note = notes[row.key] ?? {};
     const ignored = (note.ignored ?? []).map(String);
     const kept = level => row[level].filter(flag => !ignored.some(label => flag.startsWith(label)));
     const hard = kept('hard');
     const soft = kept('soft');
+    const related = groups.byKey.get(row.key) ?? [];
     return {
       key: row.key,
       group: row.group,
@@ -420,6 +387,9 @@ export function tableFor(root = repoRoot, paths = pathsFor(dataDir(root))) {
       soft: soft.join('；'),
       allHard: row.hard.join('；'),
       allSoft: row.soft.join('；'),
+      related,
+      relatedText: related.map(item => `${item.key}（${item.source}）`).join('\n'),
+      groupIds: [...new Set(related.map(item => item.groupId))].join(' '),
       note: note.note ?? '',
       ignored,
       updatedAt: note.updatedAt ?? '',
@@ -432,6 +402,10 @@ export function tableFor(root = repoRoot, paths = pathsFor(dataDir(root))) {
     duplicates,
     missing,
     problems: [...duplicates, ...missing],
+    groups: groups.groups,
+    manualGroups: links.groups,
+    excludedGroups: links.excluded,
+    relatedCount: merged.filter(item => item.related.length).length,
     hardCount: merged.filter(item => item.hard).length,
     softCount: merged.filter(item => item.soft).length,
   };
@@ -442,8 +416,8 @@ const csvCell = value => {
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
 
-/** 导出 CSV（带 BOM，Excel / WPS 直接打开不乱码）。列是「key / 分组 / 字典文件 / 中文 / 占位符 / 备注」，改完再 import 回来只动批注。 */
-export const EXPORT_COLUMNS = ['key', 'group', 'file', 'value', 'placeholders', 'note'];
+/** 导出 CSV（带 BOM，Excel / WPS 直接打开不乱码）。相关词条那一列也带上，方便离线整组对照着改。 */
+export const EXPORT_COLUMNS = ['key', 'group', 'file', 'value', 'placeholders', 'relatedText', 'note'];
 export function rowsToCsv(rows, columns = EXPORT_COLUMNS) {
   const header = columns.map(name => COLUMNS.find(column => column.key === name)?.label ?? name);
   const lines = [header.map(csvCell).join(',')];

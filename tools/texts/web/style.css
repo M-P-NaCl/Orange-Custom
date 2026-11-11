@@ -49,3 +49,11 @@ dd { margin: 0; word-break: break-word; }
 .ignore label { display: block; margin: 3px 0; }
 .noteEdit label { display: block; color: var(--muted); font-size: 12.5px; margin-bottom: 4px; }
 #noteBy { width: 160px; }
+/* FB-048：改值（预览 → 确认）与手工关联 */
+.editBlock, .linkBlock { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+.editBlock label, .linkBlock > label { display: block; color: var(--muted); font-size: 12.5px; margin-bottom: 4px; }
+.sync { margin: 8px 0; }
+.sync label { display: block; margin: 2px 0; }
+.preview { margin: 10px 0 0; padding: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12.5px; white-space: pre-wrap; word-break: break-word; }
+#linkKeys { flex: 1 1 320px; }
+button:disabled { opacity: .5; cursor: default; }

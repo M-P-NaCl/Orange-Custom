@@ -65,6 +65,39 @@ import <路径> [--replace]         # 按 key 合并，只落备注与忽略标�
 note <key> <文字> [--by 名字] / ignore <key> <标记…> / unignore <key> / forget <key>
 ```
 
+## 同句分组与同步修改（FB-048）
+
+表里多一列**相关词条（同句 / 手工）**，筛选里多一项「有相关词条」。相关关系有两种：
+
+- **同句**——字典里值完全相同的几条，每次现算、不落盘。现在 2729 条里有 130 组、涉及 337 条
+  （最大一组是「星星」，跨 common / engine / node / room / workshop 六个文件）。
+- **手工**——字面不同但你认为是一个意思，`link` 或详情面板里输入别的 key 加进去，
+  落在 `data/links.json`。**改了文案也不会散**（这是要的效果：关系不跟着值走）。
+
+详情面板里「当前中文」可以改了，但**写字典要两步**：
+
+1. 改文本框 → 勾选要一起改的相关词条 → 点**预览改动**。预览列出每条的改前 / 改后与所在行号，
+   一个字都不写。新值丢了或多了占位符会被**拦下**（调用点还照旧传参，`t()` 会当场抛错），
+   确信要那么写就勾上「我知道后果」。
+2. 点**确认写入字典**才真的写。写入前会重新读文件、逐行核对那一行仍是预览时看到的原文——
+   预览期间有人手工改过字典就整批不写，并说清哪一行变了；写之前整份文件备份到
+   `data/backups/<时间戳>/`；写完立刻跑 `scripts/check-text.mjs`，不过就从备份回滚。
+   工具只动字典那一个文件的对应那一行：不重排、不碰注释、不动别的 key、不改 key 名。
+
+界面上那条「这组本来就该各留一条」是把当前的同句组标成**故意分开**（引擎的展示回退表与界面标签
+同词就是这种情况），之后不再提示；`keep-together <key>` 取消。命令：
+
+```powershell
+node tools/texts/cli.mjs groups --min 3      # 看分组
+node tools/texts/cli.mjs links <key>         # 某条的相关词条（同句 / 手工都标出来）
+node tools/texts/cli.mjs link <k1> <k2> --note 理由     # 手工归组（key 不在字典里会被拒）
+node tools/texts/cli.mjs unlink <k1> / drop-group <id>
+node tools/texts/cli.mjs keep-apart <key> / keep-together <key>
+node tools/texts/cli.mjs edit <key> <新文案> [--sync k1 k2 | --all] [--allow-risk] [--yes]
+```
+
+`edit` 默认**只打印预览**，加 `--yes` 才写入——和界面一样的两步。
+
 ## 这工具上线当天挖出来的东西
 
 1. **`tx()` 别名不在核对闸门的口径里**：`scripts/text-audit.mjs` 以前只匹配 `t(`，

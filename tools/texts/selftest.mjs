@@ -9,14 +9,17 @@
  * 全部通过打印「自检通过」并 exit 0。
  */
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
-  domainOf, dropNote, exportJson, groupOf, importRows, mutateNotes, noteEntry, parseCsv,
+  buildRows, domainOf, dropNote, exportJson, groupOf, importRows, mutateNotes, noteEntry, parseCsv,
   pathsFor, placeholdersOf, readNotes, rowsToCsv, tableFor, topLevelParamNames,
 } from './lib.mjs';
+import { decodeDictValue, encodeDictValue, reviewValue } from './value.mjs';
+import { excludeAutoGroup, groupSignature, groupsFor, linkKeys, readLinks, unexcludeAutoGroup, unlinkKeys } from './links.mjs';
+import { applyEdits, planEdits } from './edit.mjs';
 
 let passed = 0;
 const check = (name, run) => { run(); passed += 1; console.log(`  ok  ${name}`); };
@@ -218,6 +221,170 @@ check('导出 JSON 的结构可直接回灌', () => {
   const json = JSON.parse(exportJson(table));
   assert.equal(json.length, table.rows.length);
   for (const item of json) assert.ok(item.key && item.value && item.source);
+});
+
+section('④ FB-048：相关关系与「预览 → 确认」的安全写盘');
+
+check('字典行的编解码互逆（引号、反斜杠、换行、看不见的 U+00A0）', () => {
+  const cases = ["含'引号'的值", '反斜杠 \\ 与 \\\\ 混排', '两行\n第二行', '尾随\u00A0空格\u00A0', '普通中文 {count}', '带\t制表符'];
+  for (const value of cases) assert.equal(decodeDictValue(encodeDictValue(value)), value, `不互逆：${JSON.stringify(value)}`);
+  assert.ok(encodeDictValue('a\u00A0b').includes('\\u00A0'), 'U+00A0 要写成转义，源码里才看得见');
+  assert.ok(!encodeDictValue('换行\n第二行').includes('\n'), '值里的换行不能真换行，否则字典那一行的结构就散了');
+});
+
+check('reviewValue：占位符增减是硬伤，可疑写法只提醒', () => {
+  const row = { key: 'x.y', value: '获得 {count} 张' };
+  assert.ok(reviewValue(row, '只说名字').hard.some(text => text.includes('{count}')), '丢了调用点还要传的参数');
+  assert.equal(reviewValue(row, '获得 {count} 张卡片').hard.length, 0);
+  assert.ok(reviewValue(row, '获得 {count} 张 {extra}').hard.some(text => text.includes('{extra}')));
+  assert.ok(reviewValue(row, '   ').hard.some(text => text.includes('空的')));
+  assert.ok(reviewValue(row, '花括号 { 没名字 }').warn.length > 0, '不成名的花括号要提醒（与核对闸门同一口径）');
+  assert.ok(reviewValue(row, '获得 {count} 张，值里带"引号"').warn.length === 0);
+});
+
+const fixture = mkdtempSync(join(tmpdir(), 'texts-fixture-'));
+const fixtureData = mkdtempSync(join(tmpdir(), 'texts-fixture-data-'));
+const freshPaths = tag => pathsFor(mkdtempSync(join(tmpdir(), `texts-fixture-${tag}-`)));
+const dictRowsOf = root => buildRows(root).rows.map(row => ({ key: row.key, file: row.file, line: row.line, value: row.value }));
+const alphaFile = join(fixture, 'src', 'shared', 'text', 'alpha.ts');
+try {
+  mkdirSync(join(fixture, 'src', 'shared', 'text'), { recursive: true });
+  writeFileSync(alphaFile, [
+    'export const alphaTexts: Record<string, string> = {',
+    "  'alpha.ok': '增益',",
+    "  'alpha.twin': '增益',",
+    "  'alpha.count': '获得 {count} 张',",
+    '};',
+    '',
+  ].join('\n'), 'utf8');
+  writeFileSync(join(fixture, 'src', 'shared', 'text', 'beta.ts'), [
+    'export const betaTexts: Record<string, string> = {',
+    "  'beta.other': '另一个意思',",
+    '};',
+    '',
+  ].join('\n'), 'utf8');
+  writeFileSync(join(fixture, 'src', 'caller.ts'), [
+    "import { t } from './shared/text';",
+    "export const a = t('alpha.ok');",
+    "export const b = t('alpha.count', { count: 3 });",
+    "export const c = t('alpha.twin');",
+    "export const d = t('beta.other');",
+    '',
+  ].join('\n'), 'utf8');
+  const fixtureRows = buildRows(fixture).rows;
+
+  check('夹具本身扫得动（3 + 1 条词条、没有死 key）', () => {
+    assert.equal(fixtureRows.length, 4, fixtureRows.map(row => row.key).join(','));
+    assert.deepEqual(buildRows(fixture).missing, []);
+  });
+
+  check('值完全相同自动成「同句」组；手工组把字面不同的也算相关', () => {
+    const plain = groupsFor(fixtureRows);
+    const same = plain.groups.filter(group => group.source === '同句');
+    assert.deepEqual(same.map(group => group.keys), [['alpha.ok', 'alpha.twin']]);
+    const paths2 = freshPaths('group');
+    linkKeys(paths2, ['alpha.ok', 'beta.other'], { note: '同义' });
+    const linked = groupsFor(fixtureRows, readLinks(paths2));
+    assert.ok(linked.byKey.get('alpha.ok').some(item => item.key === 'beta.other' && item.source === '手工'));
+    assert.ok(linked.byKey.get('beta.other').some(item => item.key === 'alpha.ok' && item.source === '手工'), '关系要双向都能查到');
+    assert.equal(groupsFor(fixtureRows, readLinks(paths2)).groups.filter(group => group.source === '手工').length, 1,
+      '手工关系不该因为值不同就消失');
+    // 字典里删掉一条之后，手工组不能靠一个不存在的成员继续撑着
+    const staleMember = groupsFor(fixtureRows, { groups: [{ id: 'mX', keys: ['alpha.ok', 'alpha.gone'] }], excluded: [] });
+    assert.equal(staleMember.groups.filter(group => group.source === '手工').length, 0, '成员只剩一条就不算一组');
+    assert.ok(!staleMember.byKey.has('alpha.ok') || !staleMember.byKey.get('alpha.ok').some(item => item.key === 'alpha.gone'));
+  });
+
+  check('「故意分开」挡掉同句组，取消后又回来', () => {
+    const paths3 = freshPaths('exclude');
+    excludeAutoGroup(paths3, ['alpha.ok', 'alpha.twin'], { note: '一个是界面标签，一个是引擎回退' });
+    assert.equal(groupsFor(fixtureRows, readLinks(paths3)).groups.filter(group => group.source === '同句').length, 0);
+    unexcludeAutoGroup(paths3, ['alpha.ok', 'alpha.twin']);
+    assert.equal(groupsFor(fixtureRows, readLinks(paths3)).groups.filter(group => group.source === '同句').length, 1);
+    // 命令行只给一个 key 也要能取消（早先只比对整组签名，结果报「已取消」而记录还在）
+    excludeAutoGroup(paths3, ['alpha.ok', 'alpha.twin']);
+    assert.equal(readLinks(paths3).excluded.length, 1);
+    unexcludeAutoGroup(paths3, ['alpha.twin']);
+    assert.equal(readLinks(paths3).excluded.length, 0, '按成员里的任意一个 key 就该删掉那条排除记录');
+    assert.equal(groupsFor(fixtureRows, readLinks(paths3)).groups.filter(group => group.source === '同句').length, 1);
+    // 签名跟着成员走：成员换了就该不再命中那条排除
+    excludeAutoGroup(paths3, ['alpha.ok', 'alpha.twin']);
+    const moved = fixtureRows.map(row => row.key === 'alpha.twin' ? { ...row, value: '增益（引擎回退）' } : row);
+    assert.ok(!groupsFor(moved, readLinks(paths3)).groups.some(group => group.keys.includes('alpha.twin')),
+      '两条已经不是一句了，不该还成组');
+    assert.ok(groupSignature(['a', 'b']) !== groupSignature(['a', 'c']), '签名要随成员变');
+  });
+
+  check('unlink 摘到只剩一条就把手工组删掉', () => {
+    const paths4 = freshPaths('unlink');
+    linkKeys(paths4, ['alpha.ok', 'alpha.twin', 'beta.other']);
+    unlinkKeys(paths4, ['beta.other']);
+    assert.deepEqual(readLinks(paths4).groups[0].keys, ['alpha.ok', 'alpha.twin']);
+    unlinkKeys(paths4, ['alpha.twin']);
+    assert.equal(readLinks(paths4).groups.length, 0);
+  });
+
+  check('预览一个字都不写；确认写入才改，并留下改前的整份备份', () => {
+    const before = readFileSync(alphaFile, 'utf8');
+    const plan = planEdits(fixture, dictRowsOf(fixture), [{ key: 'alpha.ok', value: '增益（新）' }]);
+    assert.equal(plan.items.length, 1);
+    assert.ok(plan.items[0].newLine.includes("'alpha.ok': '增益（新）',"));
+    assert.equal(readFileSync(alphaFile, 'utf8'), before, '预览阶段绝不能动文件');
+    const result = applyEdits(fixture, plan, { paths: pathsFor(fixtureData), check: false });
+    assert.ok(result.ok, result.reason);
+    const after = readFileSync(alphaFile, 'utf8');
+    assert.ok(after.includes('增益（新）') && after.includes("'alpha.twin': '增益',"), '只能动那一行');
+    assert.equal(readFileSync(join(result.backup, 'alpha.ts'), 'utf8'), before, '备份里要能看到改前的整份文件');
+    writeFileSync(alphaFile, before, 'utf8');
+  });
+
+  check('预览之后文件被别人改过 → 整批不写，并说清哪一行变了', () => {
+    const plan = planEdits(fixture, dictRowsOf(fixture), [{ key: 'alpha.twin', value: '一起改' }]);
+    const mine = readFileSync(alphaFile, 'utf8');
+    writeFileSync(alphaFile, mine.replace("'alpha.twin': '增益',", "'alpha.twin': '别人先改了',"), 'utf8');
+    const result = applyEdits(fixture, plan, { paths: pathsFor(fixtureData), check: false });
+    assert.equal(result.ok, false);
+    assert.equal(result.stale.length, 1, JSON.stringify(result.stale));
+    assert.ok(result.stale[0].includes('别人先改了'));
+    assert.ok(readFileSync(alphaFile, 'utf8').includes('别人先改了'), '别人的改动不能被覆盖');
+    writeFileSync(alphaFile, mine, 'utf8');
+  });
+
+  check('丢占位符的改动默认拦下，明确允许后才写', () => {
+    const blocked = planEdits(fixture, dictRowsOf(fixture), [{ key: 'alpha.count', value: '只说名字' }]);
+    assert.equal(blocked.items.length, 0);
+    assert.ok(blocked.blockers[0].includes('{count}'), JSON.stringify(blocked.blockers));
+    const forced = planEdits(fixture, dictRowsOf(fixture), [{ key: 'alpha.count', value: '只说名字' }], { allowHard: ['alpha.count'] });
+    assert.equal(forced.items.length, 1);
+    const before = readFileSync(alphaFile, 'utf8');
+    assert.ok(applyEdits(fixture, forced, { paths: pathsFor(fixtureData), check: false }).ok);
+    writeFileSync(alphaFile, before, 'utf8');
+  });
+
+  check('写进去的引号 / 换行 / U+00A0 再扫回来一字不差', () => {
+    const tricky = "叫「增益」的 带 空格 与'引号' 还有\\反斜杠";
+    const plan = planEdits(fixture, dictRowsOf(fixture), [{ key: 'alpha.twin', value: tricky }]);
+    assert.ok(applyEdits(fixture, plan, { paths: pathsFor(fixtureData), check: false }).ok);
+    const line = readFileSync(alphaFile, 'utf8').split('\n')[2];
+    assert.ok(!line.includes('\u00A0'), `U+00A0 要以转义留在源码里：${JSON.stringify(line)}`);
+    const back = buildRows(fixture).rows.find(row => row.key === 'alpha.twin');
+    assert.equal(back.value, tricky, `往返不一致：${JSON.stringify(back.value)}`);
+    writeFileSync(alphaFile, readFileSync(alphaFile, 'utf8').replace(line, "  'alpha.twin': '增益',"), 'utf8');
+  });
+} finally {
+  rmSync(fixture, { recursive: true, force: true });
+  rmSync(fixtureData, { recursive: true, force: true });
+}
+
+check('本仓库此刻确实有可成组的同句词条（工具不会空转）', () => {
+  assert.ok(table.groups.length >= 100, `分组太少：${table.groups.length}`);
+  assert.ok(table.relatedCount >= 300, `相关条目太少：${table.relatedCount}`);
+  for (const row of table.rows.filter(item => item.related.length).slice(0, 6)) {
+    for (const item of row.related) {
+      assert.ok(table.rows.find(other => other.key === item.key), `${row.key} 的相关词条 ${item.key} 不在表里`);
+      assert.ok(['同句', '手工'].includes(item.source), `来源不明：${item.source}`);
+    }
+  }
 });
 
 console.log(`\n自检通过：${passed} 项。`);

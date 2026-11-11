@@ -28,8 +28,10 @@ import { dirname, extname, join } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import {
   COLUMNS, EXPORT_COLUMNS, GROUPS, dataDir, dropNote, exportJson, importRows, noteEntry,
-  pathsFor, repoRoot, rowsToCsv, tableFor,
+  pathsFor, repoRoot, rowsToCsv, tableFor, buildRows,
 } from './lib.mjs';
+import { applyEdits, planEdits } from './edit.mjs';
+import { excludeAutoGroup, linkKeys, unexcludeAutoGroup, unlinkKeys } from './links.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -103,6 +105,54 @@ const server = createServer(async (req, res) => {
       const row = currentTable().rows.find(item => item.key === key);
       return row ? send(res, 200, { row }) : send(res, 404, { error: `字典里没有 ${key}` });
     }
+    // ---- FB-048：相关关系与「预览 → 确认才写字典」
+    if (path === '/api/groups') {
+      const table = currentTable(req.url.includes('refresh=1'));
+      return send(res, 200, {
+        groups: table.groups, manualGroups: table.manualGroups, excludedGroups: table.excludedGroups,
+        relatedCount: table.relatedCount,
+      });
+    }
+    if (path === '/api/preview' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req) || '{}');
+      const keys = [...new Set([body.key, ...(body.syncKeys ?? [])].map(String).filter(Boolean))];
+      if (!keys.length) return send(res, 400, { error: '缺 key' });
+      const dict = buildRows(root).rows.map(row => ({ key: row.key, file: row.file, line: row.line, value: row.value, source: `${row.file}:${row.line}` }));
+      const value = String(body.value ?? '');
+      const plan = planEdits(root, dict, keys.map(key => ({ key, value })), { allowHard: body.allowRisk ?? [] });
+      return send(res, 200, { plan });
+    }
+    if (path === '/api/apply' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req) || '{}');
+      const result = applyEdits(root, body.plan, { paths, expectedToken: body.token ?? '' });
+      cache = { at: 0, table: null };                  // 字典刚变过，下一次请求要重扫
+      appendJournalSafe({ action: result.ok ? 'apply' : 'apply-failed', entries: result.written ?? [], reason: result.reason ?? '' });
+      return send(res, result.ok ? 200 : 409, result);
+    }
+    if (path === '/api/link' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req) || '{}');
+      const wanted = [...new Set((body.keys ?? []).map(String))];
+      const known = new Set(currentTable().rows.map(row => row.key));
+      const unknown = wanted.filter(key => !known.has(key));
+      if (unknown.length) return send(res, 400, { error: `字典里没有这些 key：${unknown.join('、')}` });
+      const store = linkKeys(paths, wanted, { note: body.note ?? '', editor: body.by || 'agent' });
+      appendJournalSafe({ action: 'link', keys: body.keys ?? [], by: body.by || 'agent' });
+      cache = { at: 0, table: null };
+      return send(res, 200, { groups: store.groups });
+    }
+    if (path === '/api/unlink' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req) || '{}');
+      const store = unlinkKeys(paths, body.keys ?? [], { editor: body.by || 'agent' });
+      cache = { at: 0, table: null };
+      return send(res, 200, { groups: store.groups });
+    }
+    if (path === '/api/exclude' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req) || '{}');
+      const store = (body.restore ? unexcludeAutoGroup : excludeAutoGroup)(paths, body.keys ?? [], { note: body.note ?? '', editor: body.by || 'agent' });
+      cache = { at: 0, table: null };
+      return send(res, 200, { excluded: store.excluded });
+    }
+
     if (path === '/api/note' && req.method === 'POST') {
       const body = JSON.parse(await readBody(req) || '{}');
       if (!body.key) return send(res, 400, { error: '缺 key' });
