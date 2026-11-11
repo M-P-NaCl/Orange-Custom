@@ -318,6 +318,111 @@ test('the player panel displays held gift cards', async ({ page }) => {
   await page.getByRole('button', { name: '对局沙盒' }).click();
   await page.locator('.player-status').first().click();
   await expect(page.locator('.status-details')).toContainText('GIFT · 玩家面板礼物');
+  // FB-050：这一行不再只是文字——点开这张 GIFT 的明细，同时不把玩家面板收起。
+  await page.locator('.status-effect', { hasText: 'GIFT · 玩家面板礼物' }).click();
+  const details = page.locator('.content-details');
+  await expect(details).toBeVisible();
+  await expect(details).toContainText('玩家面板礼物');
+  await expect(page.locator('.status-details')).toContainText('GIFT · 玩家面板礼物');
+});
+test('the player panel opens details for the reserves a seat holds (FB-050)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const literal = { op: 'literal', value: 1 };
+  const reserve = { kind: 'reserve', id: 'fb50-reserve', name: '面板储备明细', author: '', revision: 1, stacking: 'stack', unit: 'turn', description: '这条储备的说明', scripts: [] };
+  const grant = { kind: 'card', id: 'fb50-grant', name: '面板授储卡', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false,
+    scripts: [{ event: 'onPlay', body: [{ op: 'grantReserve', target: { op: 'context', key: 'self' }, duration: literal, layers: literal, reserveId: reserve.id }] }] };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: '面板储备明细', definitions: [reserve, grant] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: grant.name, exact: true }).click();
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await page.locator('.hand-card', { hasText: grant.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  await page.locator('.player-status').first().click();
+  // 原来这行只能看个名字，长按整块面板只会打开角色明细。
+  const line = page.locator('.status-effect', { hasText: reserve.name });
+  await expect(line).toBeVisible();
+  await expect(line).toHaveAttribute('title', /点击查看.*明细/);
+  await line.click();
+  const details = page.locator('.content-details');
+  await expect(details).toContainText(reserve.name);
+  await expect(details).toContainText('这条储备的说明');
+});
+test('the doubled panel marks ×2 inside the tile toward its lower-right (FB-051)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const library = await (await request.get('/api/library')).json();
+  const board = structuredClone(library.definitions.find((d: { kind: string }) => d.kind === 'map'));
+  board.id = 'fb51-map'; board.name = '倍率角标测试'; board.revision = 1;
+  const panel = board.panels[0];
+  panel.multiplier = 2;
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: board.name, definitions: [board] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: board.name, exact: true }).click();
+  const mark = page.locator('.board-double-mark');
+  await expect(mark).toHaveCount(1);
+  const glyph = await mark.boundingBox();
+  const tile = await page.locator(`.board-panel[data-panel="${panel.id}"] .panel-body`).boundingBox();
+  expect(glyph && tile).toBeTruthy();
+  // 真人 2026-11-12 00:07 说的是「偏外、辨识度很低」：角标必须整个落在格子内部，并且在右下角一带。
+  expect(glyph!.x).toBeGreaterThan(tile!.x);
+  expect(glyph!.x + glyph!.width).toBeLessThan(tile!.x + tile!.width + 1);
+  expect(glyph!.y).toBeGreaterThan(tile!.y + tile!.height / 2);
+  expect(glyph!.y + glyph!.height).toBeLessThan(tile!.y + tile!.height + 1);
+});
+test('the workshop survives an unconfigured variable node and shows it in the generated text (FB-055)', async ({ page }) => {
+  // 真人 2026-11-12 04:14 那一步：图里有个没选变量的「读取变量」节点，没保存也没测试，直接点卡片信息标签页 →
+  // 整页空白；刷新后再点那条自动保存的草稿，还是空白。服务端保存会把这种图拦下（所以作品库存不进），
+  // 能走到这一屏的只有本机 IndexedDB 里那份草稿——这里就按草稿这条路复现。
+  const definition = {
+    kind: 'card', id: 'fb55-card', name: '白屏回归卡片', author: '', revision: 1, description: '',
+    cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false,
+    // 曾经编译通过、后来被改坏的图：脚本里留着那条 graph，预览就是拿着它去读现在没配好的节点。
+    scripts: [{ event: 'onPlay', body: [{ op: 'graph', graphId: 'fb55-graph', id: 'fb55-graph' }] }],
+    effectGraph: {
+      version: 2, variables: [], records: [],
+      graphs: [{
+        id: 'fb55-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay', inputs: [], outputs: [],
+        nodes: [
+          { id: 'fb55-entry', type: 'entry', position: { x: 60, y: 300 }, config: {}, values: {} },
+          { id: 'fb55-heal', type: 'action:heal', position: { x: 380, y: 300 }, config: {}, values: { amount: 1 } },
+          { id: 'fb55-read', type: 'variable', position: { x: 380, y: 520 }, config: { variableId: '' }, values: {} },
+        ],
+        edges: [
+          { id: 'fb55-e1', source: 'fb55-entry', sourcePort: 'next', target: 'fb55-heal', targetPort: 'in', kind: 'exec' },
+          { id: 'fb55-e2', source: 'fb55-entry', sourcePort: 'self', target: 'fb55-heal', targetPort: 'target', kind: 'data' },
+          { id: 'fb55-e3', source: 'fb55-read', sourcePort: 'value', target: 'fb55-heal', targetPort: 'amount', kind: 'data' },
+        ],
+      }],
+    },
+  };
+  await page.goto('/');
+  await page.evaluate((draft) => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open('orange-forge-drafts', 1);
+    open.onupgradeneeded = () => { open.result.createObjectStore('drafts', { keyPath: 'id' }); };
+    open.onsuccess = () => {
+      const database = open.result;
+      const transaction = database.transaction('drafts', 'readwrite');
+      transaction.objectStore('drafts').put({ id: draft.id, definition: draft, updated: Date.now() });
+      transaction.oncomplete = () => { database.close(); resolve(); };
+      transaction.onerror = () => { database.close(); reject(transaction.error); };
+    };
+    open.onerror = () => reject(open.error);
+  }), definition);
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '继续草稿 · 白屏回归卡片', exact: true }).click();
+  // 「作品属性」正是默认标签页，那一屏要生成效果文本预览——修复前这里整片空白（React 19 把抛错的树全卸了）。
+  await expect(page.locator('.property-form')).toBeVisible();
+  await expect(page.locator('.error-boundary')).toHaveCount(0);
+  await page.locator('.effect-text-preview summary').click();
+  await expect(page.locator('.generated-effect')).toContainText('（变量未选择）');
+  // 节点图那一侧本来就有兜底：节点上写提示、不进执行结算（这条顺带钉住「不是把校验放宽」）。
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await expect(page.locator('.react-flow__node[data-id="fb55-read"]')).toContainText('请选择变量');
+  await expect(page.getByLabel('对局日志，最新记录在前')).toHaveCount(0);
 });
 test('the workshop copies and deletes selected works together with their references intact', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();

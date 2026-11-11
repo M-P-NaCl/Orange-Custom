@@ -5,6 +5,7 @@ import { upgradeLegacyStats } from '../src/shared/legacyStats';
 import { authoredContentLinks, collectDefinitionReferences, emptyContentReferences } from '../src/shared/contentLinks';
 import { effectTextParts } from '../src/shared/effectText';
 import { graphEffectText } from '../src/shared/graph/text';
+import { compileEffectGraph } from '../src/shared/graph/compiler';
 import type { EffectGraphDocument } from '../src/shared/graph/types';
 import { samplePack, toCatalog, definitions } from '../src/shared/sample';
 import { BLANK_HYPER_ID } from '../src/shared/blankHyper';
@@ -176,6 +177,37 @@ describe('content links into other definitions',()=>{
     expect(parts.some(part=>typeof part!=='string'&&part.kind==='card'&&part.id==='link-target')).toBe(true);
     expect(parts.some(part=>typeof part!=='string'&&part.kind==='reserve'&&part.id==='link-external')).toBe(true);
     expect(parts.some(part=>typeof part!=='string'&&part.kind==='character'&&part.id==='link-hero')).toBe(true);
+  });
+  // FB-055：图里有没配好的变量节点时，生成效果文本不能抛错——工坊「作品属性」页与明细弹窗都走这条路，
+  // 抛错会让 React 把整页卸掉（真人 2026-11-12 04:14 的「作品编辑偶发白屏」）。
+  it('renders unconfigured or dangling variable nodes in generated graph text instead of throwing (FB-055)',()=>{
+    const build=(variableId:string,withEdge:boolean)=>{
+      const graph={id:'g',name:'g',kind:'event',hook:'onPlay',nodes:[
+        {id:'e',type:'entry',position:{x:0,y:0},config:{},values:{}},
+        {id:'heal',type:'action:heal',position:{x:300,y:0},config:{},values:{amount:1}},
+        {id:'read',type:'variable',position:{x:300,y:200},config:{variableId},values:{}},
+      ],edges:[
+        {id:'x',source:'e',sourcePort:'next',target:'heal',targetPort:'in',kind:'exec'},
+        {id:'y',source:'e',sourcePort:'self',target:'heal',targetPort:'target',kind:'data'},
+        ...(withEdge?[{id:'z',source:'read',sourcePort:'value',target:'heal',targetPort:'amount',kind:'data' as const}]:[]),
+      ],inputs:[],outputs:[]} ;
+      return {version:2,graphs:[graph],variables:[],records:[]} as EffectGraphDocument;
+    };
+    const card={kind:'card',id:'fb055',name:'fb055',author:'',revision:1,description:'',cardType:'boost',cost:1,level:1,maxCopies:1,hyper:false,scripts:[]} as unknown as Definition;
+    for(const [variableId,withEdge] of [['',true],['gone-variable',true],['',false],['gone-variable',false]] as [string,boolean][]){
+      const document=build(variableId,withEdge);
+      const compiled=compileEffectGraph(document,card);
+      // 编译侧：连着执行线的没选变量节点报错；挂在半空的也照样生成 graph 语句——预览正是拿着它崩的。
+      expect(compiled.scripts.some(script=>script.body.some(node=>node.op==='graph'))).toBe(true);
+      if(withEdge)expect(compiled.diagnostics.some(item=>item.severity==='error'&&/变量/.test(item.message))).toBe(true);
+      const text=graphEffectText(document,'g');
+      // 挂进执行链 / 当作输入用的变量节点没选变量时，这一行写成占位话术而不是抛错。
+      if(withEdge){
+        expect(text).toContain('（变量未选择）');
+        const parts=effectTextParts(compiled.scripts,'boost',undefined,document);
+        expect(parts.some(part=>typeof part==='string'&&part.includes('变量未选择'))).toBe(true);
+      }else expect(text).toContain('治疗');
+    }
   });
   it('keeps legacy giveCard script text as a resolvable card link',()=>{
     const parts=effectTextParts([{event:'onPlay',body:[{op:'giveCard',target:{op:'context',key:'self'},cardId:'legacy-target'}]}],'boost');

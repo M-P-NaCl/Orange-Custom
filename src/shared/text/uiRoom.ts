@@ -26,6 +26,9 @@ export const uiRoomTexts = {
   'room.title': '移出房间',
   'room.title.2': '长按查看角色明细',
   'room.title.3': '本回合已用 / 可用的出卡次数',
+  // FB-050：玩家展开面板里的 GIFT / 储备条目现在可点开对应明细（短按即开，不收起面板）。
+  'room.title.gift_detail': '点击查看这张 GIFT 的明细',
+  'room.title.reserve_detail': '点击查看「{name}」的明细',
   'room.arialabel.2': '相关储备效果',
   'room.arialabel.3': '关联作品',
   'workshop.arialabel': '返回作品库',
@@ -335,6 +338,13 @@ export const uiRoomTexts = {
   'room.ui.bodytail.5': '{p0} 点',
   'room.ui.bodytail.6': '{p0} 位 CPU 将加入',
   'room.ui.bodytail.7': '{p0} 位观众',
+  // FB-053：场地事件发动弹窗的眉行（正文由引擎拼好的事件文字给出）。
+  'room.ui.field_event_eyebrow': '场地事件',
+  // FB-055：错误隔离带的整页提示（界面不再空白，也给一个能走的出口）。
+  'room.ui.boundary_title': '这一页刚才没载入出来',
+  'room.ui.boundary_note': '界面的一处显示错误已经停在下面这行，作品与存档数据没有受影响；可以先退回概览，或直接重新载入本页。',
+  'room.ui.boundary_back': '退回概览',
+  'room.ui.boundary_reload': '重新载入本页',
   'roomx.5288': '{p0} · 对象 {p1} · {p2}',
   'roomx.5289': '常驻',
   'roomx.5290': '倒地 · 恢复目标 {p0}',

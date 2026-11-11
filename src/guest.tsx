@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Moon, Sun, X } from 'lucide-react';
 import { useRoom } from './client/useRoom';
 import { useTheme } from './client/theme';
+import { ErrorBoundary } from './ErrorBoundary';
 import { Play } from './components/Play';
 import './styles.css';
 import './minimal.css';
@@ -29,4 +30,4 @@ function GuestApp() {
   </div>;
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><GuestApp /></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><ErrorBoundary><GuestApp /></ErrorBoundary></StrictMode>);

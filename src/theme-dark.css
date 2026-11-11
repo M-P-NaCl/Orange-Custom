@@ -362,4 +362,10 @@ html[data-theme="dark"] .room-proposal-empty{color:#9a9a9a}
 html[data-theme="dark"] .import-pick-conflict{background:#241d17;border-left-color:#c2734b;grid-column:2}
 html[data-theme="dark"] .import-pick-conflict-title{color:#e8bb86}
 html[data-theme="dark"] .import-pick-both{color:#c8c8c8}
+/* 本轮三处新样式在纯深灰下的对应面（FB-050 / FB-051 / FB-055）。 */
+html[data-theme="dark"] .board-double-mark{fill:#e4d79a}
+html[data-theme="dark"] .status-effect{border-left-color:#5f6f52}
+html[data-theme="dark"] .status-effect:hover{background:#3a3a3a}
+html[data-theme="dark"] .error-boundary p{color:#9f9a90}
+html[data-theme="dark"] .error-boundary-detail{background:#2b2b2b;border-color:#3b3b3b;color:#c8c8c8}
 

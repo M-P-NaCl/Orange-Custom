@@ -1,4 +1,4 @@
-import { ArrowRight, Copy, Crown, Flag, Heart, Shield, Sparkles, Star, Swords, Trash2 } from 'lucide-react';
+import { ArrowRight, Copy, Crown, Flag, Heart, Shield, Sparkles, Star, Swords, Trash2, Wind } from 'lucide-react';
 import { t, tp } from '../shared/text';
 import type { ReactNode } from 'react';
 import { displayValue, asNumber } from '../shared/effectValues';
@@ -62,6 +62,8 @@ export function GamePresentation({ game, cue, reduced, onFinish, exiting = false
         : data?.type === 'reserve' ? <><div className="cue-card-back cue-reserve-back"><Sparkles size={40} /><Flag size={20} /></div><strong>{t('room.ui.jsxp.6', { p0: tp(name(data.actor)), p1: tp(data.name), p2: tp(data.action === 'gain' ? data.amount ? t('roomx.5292', { p0: data.amount }) : t('roomx.5291') : data.action === 'consume' ? data.amount ? t('roomx.5294', { p0: data.amount, p1: data.detail ?? t('room.ui.s195') }) : t('roomx.5293') : data.action === 'expire' ? t('room.ui.s196') : t('room.ui.s197')) })}</strong>{data.source && <small className="cue-resource-source">{data.source}</small>}</>
         // FB-032：「弹窗提示」节点——作者写的文字原样弹一次，署名与被标注的来源与其他弹窗同一口径。
         : data?.type === 'notice' ? <><span className="cue-eyebrow">{t('room.ui.bodytail.4', { p0: name(data.actor) })}</span><strong className="cue-notice">{data.text}</strong>{data.source && <small className="cue-resource-source">{data.source}</small>}</>
+        // FB-053：场地事件发动——一轮开始把发动的项目一项弹一次，正文由引擎拼好（含「神秘」抽中的句式）。
+        : data?.type === 'fieldEvent' ? <><span className="cue-eyebrow">{t('room.ui.field_event_eyebrow')}</span><strong className="cue-field-event"><Wind size={34} />{data.text}</strong>{data.source && <small className="cue-resource-source">{data.source}</small>}</>
         : data?.type === 'battleEnd' ? <strong>{t('room.ui.text_0')}</strong>
         : data ? <>{portrait(data.actor)}<strong className="cue-title">{data.type === 'turn' ? t('room.ui.s198') : data.type === 'ko' ? t('room.ui.s199') : data.type === 'revive' ? t('room.ui.s200') : data.type === 'boss' ? t('room.ui.s201') : data.type === 'norma' ? t('roomx.5276', { p0: data.level }) : t('room.ui.text_1')}</strong>{['norma', 'victory'].includes(type) && <><Icon size={40} /><div className="cue-confetti" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <i key={i} style={{ '--i': i } as React.CSSProperties} />)}</div></>}</>
         : battleWindow ? battleActions ? null : battleSettled ? null : <span className="battle-waiting">{t('room.ui.jsx.18')}</span> : <><Icon size={32} /><strong>{cue?.text}{cue?.card && ` ${cue.card.name}`}</strong></>}</div>

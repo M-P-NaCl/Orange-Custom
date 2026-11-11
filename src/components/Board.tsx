@@ -131,7 +131,9 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
         <rect className="panel-body" x="-17" y="-18" width="34" height="34" rx="10" fill={home ? SEAT_COLORS[home.seat] : PANEL_COLORS[panel]} stroke={selected === p.id || highlight ? '#385b42' : '#ffffff'} strokeWidth={selected === p.id || highlight ? 3 : 2} />
         {highlight && <circle className="board-choice-ring" r="23" fill="none" />}
         <text textAnchor="middle" y="5" fontSize="22" fill="#49594a" fontWeight="600">{PANEL_SYMBOLS[panel]}</text>
-        {(p.multiplier===2 || (game?.activeFieldEvents.includes('miracle')&&['bonus','drop','draw','move','warpMove','encounter','heal','damage'].includes(panel)))&&<text x="12" y="-12" fontSize="9" fill="#665d39" fontWeight="700">×2</text>}
+        {/* FB-051：×2 原本画在格子右上角偏外（x=12 / y=-12，字从锚点往右伸出格边），真人说辨识度很低——
+            搬到格子内部的右下角（格子是 -17…17 / -18…16，故 x=10 居中、y=12 基线），与右侧的旗标 ⚑ 也不打架。 */}
+        {(p.multiplier===2 || (game?.activeFieldEvents.includes('miracle')&&['bonus','drop','draw','move','warpMove','encounter','heal','damage'].includes(panel)))&&<text x="10" y="12" fontSize="9" textAnchor="middle" className="board-double-mark" fontWeight="700">×2</text>}
         {panel==='warpNode'&&<text x="12" y="-12" fontSize="9" fill="#665d79">{(p.warpGroup??0)+1}</text>}
         {game?.banners.some(b=>b.panel===p.id)&&<text x="18" y="9" fontSize="15" fill="#6b8f55">⚑</text>}
         {game?.traps.some(b=>b.panel===p.id)&&<text x="-25" y="9" fontSize="13" fill="#8a4b3f">▲</text>}

@@ -1,8 +1,18 @@
 import type { EffectGraphDocument, EffectGraph, GraphNode } from './types';
 import { t } from '../text';
-import { nodeDefinition } from './registry';
+import { nodeDefinition, nodeDefinitions } from './registry';
 import { contentLinkMarkup, definitionReferenceKind } from '../contentLinks';
 import { displayValue } from '../effectValues';
+
+/**
+ * FB-055：生成效果文本时，节点可能还没配好（变量没选、属性没选、子图没挑），
+ * `nodeDefinition` 对这种情况是抛错的。节点图自己渲染时有兜底（`nodePresentation` / `configuration`），
+ * 这里也得同样兜住——否则一句「请选择变量」会把整页连 React 树一起崩掉（真人 2026-11-12 04:14 的白屏）。
+ */
+function fallbackNodeDefinition(node: GraphNode, graph: EffectGraph, document: EffectGraphDocument) {
+  try { return nodeDefinition(node, graph, document); }
+  catch { return nodeDefinitions.find(definition => definition.type === node.type); }
+}
 
 export function graphEffectText(document: EffectGraphDocument, graphId: string): string {
   const graph = document.graphs.find(g => g.id === graphId); if (!graph) return t('engine.plain_74');
@@ -13,14 +23,16 @@ export function graphEffectText(document: EffectGraphDocument, graphId: string):
     const edge = graph!.edges.find(e => e.kind === 'data' && e.target === node.id && e.targetPort === port);
     if (edge) {
       const source = nodes.get(edge.source); if (!source) return t('engine.plain_75');
-      const spec = nodeDefinition(source, graph!, document);
+      const spec = fallbackNodeDefinition(source, graph!, document);
       if (source.type === 'literal') return displayValue(source.values.value ?? 0);
-      if (source.type === 'properties') return t('enginegraph.11150', { p0: value(source, 'object', depth + 1), p1: spec.outputs.find(p => p.id === edge.sourcePort)?.label ?? edge.sourcePort });
-      if (source.type === 'property') return t('enginegraph.11150', { p0: value(source, 'object', depth + 1), p1: spec.label.split(' · ')[1] });
+      // FB-055：变量没选（或所选变量已删）——与节点图上的提示同一意思，写在这一行里而不是抛错。
+      if ((source.type === 'variable' || source.type === 'setVariable') && !document.variables.some(v => v.id === source.config.variableId)) return t('effect.text.variable_unselected');
+      if (source.type === 'properties') return t('enginegraph.11150', { p0: value(source, 'object', depth + 1), p1: spec?.outputs.find(p => p.id === edge.sourcePort)?.label ?? edge.sourcePort });
+      if (source.type === 'property') return t('enginegraph.11150', { p0: value(source, 'object', depth + 1), p1: spec?.label.split(' · ')[1] ?? String(source.config.property ?? '') });
       if (source.type === 'binary') return `（${value(source, 'left', depth + 1)} ${String(source.config.operator)} ${value(source, 'right', depth + 1)}）`;
-      return source.label ?? (source.type === 'entry' ? spec.outputs.find(p => p.id === edge.sourcePort)?.label ?? t('engine.plain_76') : spec.label);
+      return source.label ?? (source.type === 'entry' ? spec?.outputs.find(p => p.id === edge.sourcePort)?.label ?? t('engine.plain_76') : spec?.label ?? source.type);
     }
-    const input = nodeDefinition(node, graph!, document).inputs.find(p => p.id === port);
+    const input = fallbackNodeDefinition(node, graph!, document)?.inputs.find(p => p.id === port);
     const constant = Object.hasOwn(node.values, port) ? node.values[port] : input?.default;
     // A constant that pins a stored work becomes a details link for that kind of work.
     if (constant && typeof constant === 'object' && '$ref' in constant && typeof constant.id === 'string') {
@@ -35,10 +47,10 @@ export function graphEffectText(document: EffectGraphDocument, graphId: string):
     while (cursor && lines.length < 300) {
       if (visited.has(cursor)) { lines.push(t('engine.plain_78')); return; } visited.add(cursor);
       const node = nodes.get(cursor); if (!node) return;
-      const spec = nodeDefinition(node, graph!, document), prefix = '　'.repeat(depth);
-      const inputs = spec.inputs.filter(p => p.type.kind !== 'exec').map(p => `${p.label}：${value(node, p.id)}`).join('；');
-      if (node.type !== 'entry') lines.push(`${prefix}${node.label ?? spec.label}${inputs ? `（${inputs}）` : ''}`);
-      for (const port of spec.outputs.filter(p => p.type.kind === 'exec' && p.id !== 'next')) {
+      const spec = fallbackNodeDefinition(node, graph!, document), prefix = '　'.repeat(depth);
+      const inputs = (spec?.inputs ?? []).filter(p => p.type.kind !== 'exec').map(p => `${p.label}：${value(node, p.id)}`).join('；');
+      if (node.type !== 'entry') lines.push(`${prefix}${node.label ?? spec?.label ?? node.type}${inputs ? `（${inputs}）` : ''}`);
+      for (const port of (spec?.outputs ?? []).filter(p => p.type.kind === 'exec' && p.id !== 'next')) {
         if (!next(node.id, port.id)) continue;
         lines.push(`${prefix} ${port.label}：`); walk(next(node.id, port.id), depth + 1);
       }

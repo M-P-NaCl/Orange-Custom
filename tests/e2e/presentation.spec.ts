@@ -893,6 +893,21 @@ test('an author-written notice pops in the standard cue shell without touching a
   await expect(page.locator('.presentation-cue')).toHaveCount(0);
 });
 
+// FB-053：场地事件发动时不再只留一行日志——发动的项目一项弹一次窗（正文与来源行都由引擎给）。
+test('an activated field event pops its own announcement window (FB-053)', async ({ page }) => {
+  const { emit } = await match(page);
+  emit({ type: 'fieldEvent', actor: '', event: 'sprint', name: '冲刺', text: '冲刺 发动了', source: '场地事件「冲刺」' });
+  await page.clock.runFor(320);
+  const cue = page.locator('.presentation-fieldEvent');
+  await expect(cue).toBeVisible();
+  await expect(cue.locator('.cue-eyebrow')).toHaveText('场地事件');
+  await expect(cue.locator('.cue-field-event')).toContainText('冲刺 发动了');
+  await expect(cue.locator('.cue-resource-source')).toHaveText('场地事件「冲刺」');
+  // 公告级弹窗自己会收起，也不会把玩家的待选择压住（后者由 blocksChoice 的口径钉在单测里）。
+  await page.clock.runFor(3600);
+  await expect(page.locator('.presentation-cue')).toHaveCount(0);
+});
+
 test('the match log carries the same source label as the popups (FB-033)', async ({ page }) => {
   const { emit } = await match(page);
   emit({ type: 'resource', actor: 'u0', resource: 'stars', delta: 2, source: '卡片「测试作品」' });

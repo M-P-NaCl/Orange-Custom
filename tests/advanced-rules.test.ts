@@ -4,8 +4,9 @@ import { createGame, applyCommand, advance, getPlayerView, recoveryTarget } from
 import { executeEffect } from '../src/engine/effects';
 import { damageHp, context, expire, removeDisabled, stat } from '../src/engine/helpers';
 import { chapterEvents } from '../src/engine/fields';
+import { blocksChoice, enqueuePresentation } from '../src/components/presentationQueue';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
-import type { Expr, GameState, ReserveDefinition, Statement, Value } from '../src/shared/types';
+import type { Expr, GameEvent, GameState, ReserveDefinition, Statement, Value } from '../src/shared/types';
 import { definitions } from '../src/shared/sample';
 import { validatePack, validateReferences } from '../src/shared/content';
 
@@ -403,6 +404,35 @@ describe('modern mechanics and creative content',()=>{
   it('freezes a third of panels while preserving homes and expires next chapter',()=>{const s=game();s.catalog.maps[s.mapId].events=['freeze'];s.chapter=5;chapterEvents(s);expect(Object.values(s.chapterOverrides).filter(v=>v==='ice')).toHaveLength(16);for(const p of s.players)expect(s.chapterOverrides[p.home]).toBeUndefined();s.chapter=6;chapterEvents(s);expect(s.chapterOverrides).toEqual({});});
   it('sprint activates every sixth chapter and home roulette every ninth',()=>{const s=game();s.catalog.maps[s.mapId].events=['sprint','homeRoulette'];s.chapter=5;chapterEvents(s);expect(s.activeFieldEvents).toEqual([]);s.chapter=6;chapterEvents(s);expect(s.activeFieldEvents).toEqual(['sprint']);s.chapter=9;chapterEvents(s);expect(s.activeFieldEvents).toEqual(['homeRoulette']);});
   it('conceals even the owner card definitions during confusion',()=>{const s=game();s.catalog.maps[s.mapId].events=['confusion'];s.chapter=7;chapterEvents(s);const view=getPlayerView(s,'u0');expect(view.players[0].hand.every(c=>c.definitionId==='__hidden')).toBe(true);expect(s.players[0].hand.every(c=>c.definitionId!=='__hidden')).toBe(true);});
+  // FB-053：场地事件发动不再只留一行日志——发动的项目一项弹一次窗（中文名不在测试里抄字典，只比 event 代码与句式）。
+  it('pops one presentation window per activated field event (FB-053)',()=>{
+    // 第 18 轮：加速（每 6 轮）与家园轮盘（每 9 轮）同时发动，就该弹两条。
+    const s=game();s.catalog.maps[s.mapId].events=['sprint','homeRoulette'];s.chapter=18;chapterEvents(s);
+    const popped=s.events.filter(e=>e.presentation?.type==='fieldEvent');
+    expect(s.activeFieldEvents).toEqual(expect.arrayContaining(['sprint','homeRoulette']));
+    expect(popped).toHaveLength(s.activeFieldEvents.length);
+    expect(popped.map(e=>(e.presentation as {event:string}).event)).toEqual(expect.arrayContaining(['sprint','homeRoulette']));
+    for(const event of popped){
+      const data=event.presentation as {name:string;text:string;source:string};
+      expect(data.name).toBeTruthy();
+      expect(data.text).toContain('发动了');
+      expect(data.source).toContain(data.name);
+    }
+    // 没发动的那一轮不弹任何东西；抽中神秘的那一项只弹一窗（「神秘事件抽中…」），不补第二窗。
+    const quiet=game();quiet.catalog.maps[quiet.mapId].events=['sprint','homeRoulette'];quiet.chapter=7;chapterEvents(quiet);
+    expect(quiet.events.some(e=>e.presentation?.type==='fieldEvent')).toBe(false);
+    const odd=game();odd.catalog.maps[odd.mapId].events=['mystery'];odd.chapter=5;chapterEvents(odd);
+    const drawn=odd.events.filter(e=>e.presentation?.type==='fieldEvent');
+    expect(drawn.length).toBe(1);
+    expect((drawn[0]!.presentation as {text:string}).text).toContain('神秘事件抽中');
+    // 公告级弹窗：队列被裁剪时先牺牲它，且不压住玩家的待选择。
+    const announcement={seq:1,chapter:6,text:'',kind:'info' as const,presentation:{type:'fieldEvent' as const,actor:'',event:'sprint',name:'加速',text:'加速 发动了'}};
+    const keep={seq:2,chapter:6,text:'',kind:'roll' as const,presentation:{type:'roll' as const,actor:'u0',purpose:'move',raw:3,total:3,dice:1}};
+    let queue: GameEvent[] = [keep, announcement];
+    for(let index=0;index<6;index++)queue=enqueuePresentation(queue,[{...announcement,seq:10+index}]);
+    expect(queue.some(e=>e.presentation?.type==='roll')).toBe(true);
+    expect(blocksChoice(announcement)).toBe(false);
+  });
   it('requires same-group warp nodes and retains movement after teleport',()=>{
     let s=game();const panels=s.catalog.maps[s.mapId].panels;panels.find(p=>p.id==='p1')!.type='warpNode';panels.find(p=>p.id==='p10')!.type='warpNode';panels.find(p=>p.id==='p20')!.type='warpNode';panels.find(p=>p.id==='p20')!.warpGroup=1;s.players[0].position='p1';s.movement=3;s.pending=undefined;s.tasks=[{type:'arrive'}];s=advance(s);expect(s.pending?.kind).toBe('warpNode');expect(s.pending?.options.map(o=>o.value)).toEqual(['p1','p10']);expect(s.movement).toBe(3);s=choose(s,'p10');expect(s.players[0].position).not.toBe('p1');
   });

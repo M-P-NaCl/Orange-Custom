@@ -8,7 +8,7 @@ const priority = (event: GameEvent) => {
   return type === 'victory' ? 4 : type === 'norma' || type === 'boss' || type === 'battleEnd' ? 3
     // 掷骰弹窗必须排在资源/抽牌之类小弹窗之前：队列被裁剪时先牺牲后者，
     // 否则会出现「骰子没弹窗却已经自动投出并结算」。
-    : ['battle', 'attack', 'defend', 'evade', 'ko', 'move', 'roll'].includes(type ?? '') ? 2 : type === 'resource' || type === 'draw' || type === 'reserve' || type === 'notice' ? 0 : 1;
+    : ['battle', 'attack', 'defend', 'evade', 'ko', 'move', 'roll'].includes(type ?? '') ? 2 : type === 'resource' || type === 'draw' || type === 'reserve' || type === 'notice' || type === 'fieldEvent' ? 0 : 1;
 };
 // 掷骰与结算级弹窗不会因为队列裁剪被丢掉，保证每个骰子弹窗都能出现。
 const unprioritized = (event: GameEvent) => hasPresentationRoll(event) || ['norma', 'boss', 'battleEnd', 'victory'].includes(event.presentation?.type ?? '');
@@ -60,7 +60,8 @@ export function presentationDuration(event: GameEvent, reduced: boolean) {
     : event.presentation?.type === 'resource' || event.presentation?.type === 'turn' ? 800 : 1350;
 }
 export function blocksChoice(event?: GameEvent) {
-  return !!event && !['resource', 'turn', 'draw'].includes(event.presentation?.type ?? '');
+  // FB-053：场地事件发动的弹窗只是公告，不该压住玩家的待选择（一轮回合并可能弹好几条）。
+  return !!event && !['resource', 'turn', 'draw', 'fieldEvent'].includes(event.presentation?.type ?? '');
 }
 
 export function hasPresentationRoll(event?: GameEvent) {

@@ -66,6 +66,9 @@
 /* FB-032：「弹窗提示」节点复用这个弹窗外壳，内容换成作者写的一段文字（不改任何结算）。 */
 .cue-notice { display: block; max-width: min(560px, 84vw); margin: 6px auto 0; font-size: clamp(15px, 2.2vw, 22px); line-height: 1.55; color: #4f5a48; text-wrap: balance; }
 .cue-resource small { font-size: 14px; }
+/* FB-053：场地事件发动的弹窗——一轮里发动的项目一项弹一次，沿用同一个弹窗外壳。 */
+.cue-field-event { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 6px auto 0; font-size: clamp(15px, 2.2vw, 24px); color: #6c6440; animation: resource-rise 600ms ease-out 180ms both; text-wrap: balance; }
+.cue-field-event svg { color: #a08a45; flex: none; }
 .resource-loss .cue-resource { color: #b35c4f; }
 .presentation-resource, .presentation-turn, .presentation-reserve { padding: 16px 28px; }
 /* FB-022：储备效果弹窗沿用暗牌卡的堆叠视觉，图标换成星标旗。 */

@@ -11,9 +11,10 @@ export function chapterEvents(s: GameState): HookEvent[] {
   if (s.bossScheduled && !s.bossDefeated) { s.bossActive = true; s.bossScheduled = false; log(s, t('engine.plain_35'), 'battle', { presentation: { type: 'boss', actor: 'npc-boss' } }); }
   const active = map.events.filter(e => s.chapter % FIELD_PERIOD[e] === 0 && e !== 'mystery');
   if (map.events.includes('battlefield') && s.chapter >= 6 && s.chapter % 6 <= 2 && !active.includes('battlefield')) active.push('battlefield');
+  let mysteryPick: FieldEvent | undefined; // FB-053：神秘抽中的那一项已经自己弹过一窗，主循环就不再补第二窗
   if (map.events.includes('mystery') && s.chapter % 5 === 0) {
     const candidates = ORDER.filter(e => !active.includes(e) && (e !== 'mineLayer' || !!map.mineCardId) && (e !== 'spores' || !!map.sporeCardIds?.length));
-    const selected = candidates[integer(s, 0, candidates.length - 1)]; if (selected) { active.push(selected); log(s, t('engineconv.1049', { p0: FIELD_LABELS[selected] })); }
+    const selected = candidates[integer(s, 0, candidates.length - 1)]; if (selected) { active.push(selected); mysteryPick = selected; log(s, t('engineconv.1049', { p0: FIELD_LABELS[selected] }), 'info', { presentation: { type: 'fieldEvent', actor: '', event: selected, name: FIELD_LABELS[selected], text: t('engine.field_event.mystery_popup', { p0: FIELD_LABELS[selected] }) } }); }
   }
   s.activeFieldEvents = [...new Set(active)];
   // FB-004：场地事件造成的资源变动在弹窗里标注来源。
@@ -45,7 +46,13 @@ export function chapterEvents(s: GameState): HookEvent[] {
       const panels=shuffle(s,map.panels.filter(p=>!s.pickups.some(c=>c.panel===p.id)));
       for(const panel of panels.slice(0,Math.max(1,Math.floor(map.panels.length/8)))) s.pickups.push({panel:panel.id,kind:'spore',cardId:map.sporeCardIds[integer(s,0,map.sporeCardIds.length-1)]});
     }
-    if (event !== 'battlefield' || s.chapter % 6 === 0) log(s, t('enginegraph.11146', { p0: FIELD_LABELS[event] }));
+    // FB-053：场地事件发动不只是往日志里写一行——同一个时刻弹一次窗，写清是哪一项发动了
+    // （一项一窗，与真人 2026-11-12 04:48 定的口径一致；来源行仍按 FB-004 那套标注）。
+    // 神秘抽中的那一项在上面已经弹过「神秘事件抽中「X」」，这里只补日志，不再补第二个窗。
+    if (event !== 'battlefield' || s.chapter % 6 === 0) log(s, t('enginegraph.11146', { p0: FIELD_LABELS[event] }), 'info',
+      event === mysteryPick ? undefined : {
+        presentation: { type: 'fieldEvent', actor: '', event, name: FIELD_LABELS[event], text: t('engine.field_event.popup', { p0: FIELD_LABELS[event] }), source: t('engineconv.1050', { p0: FIELD_LABELS[event] }) },
+      });
   }
   const explosions = s.bombs.filter(b=>b.chapter<=s.chapter);
   const exploded=new Set<typeof s.bombs[number]>();

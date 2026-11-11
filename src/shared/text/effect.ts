@@ -28,6 +28,8 @@ export const effectTexts = {
 
   // 语句（效果明细里一行一条的操作）
   'effect.statement.graph_missing': '节点能力（打开节点图查看对象、条件与操作）',
+  // FB-055：生成文本时遇到没选变量（或变量已删）的变量节点，就地写这一句，不再抛错把整页崩掉。
+  'effect.text.variable_unselected': '（变量未选择）',
   'effect.statement.all_players': '所有玩家',
   'effect.statement.dice_scope': '（仅「{purposes}」场合的投掷）',
   'effect.statement.dice_scope_separator': '」「',
