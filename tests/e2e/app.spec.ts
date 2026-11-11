@@ -1124,8 +1124,9 @@ test('the work library sorts works by name, author and card fields (FB-044)', as
   await page.getByRole('button', { name: /排序 · 筛选/ }).click();
   await expect(panel, '面板打开').toBeVisible();
   // 卡片标签页：三种卡片排序可用；「星星」就是卡片的使用费用。
+  // 排序项的名字来自词条（engine.s96 等）：真人 90b3b18 把「最低使用等级」改成「使用等级」，这里跟着改。
   await expect(panel.getByRole('radio', { name: '卡片类型（卡片）' }), '卡片类型可排').toBeEnabled();
-  await expect(panel.getByRole('radio', { name: '最低使用等级（卡片）' }), '等级可排').toBeEnabled();
+  await expect(panel.getByRole('radio', { name: '使用等级（卡片）' }), '等级可排').toBeEnabled();
   await expect(panel.getByRole('radio', { name: '星星（卡片）' }), '星星可排').toBeEnabled();
   await panel.getByRole('radio', { name: '名称' }).check();
   await expect(panel.getByRole('checkbox', { name: '倒序' }), '选了依据后倒序可用').toBeEnabled();
@@ -1218,7 +1219,7 @@ test('the work library filters works by card ranges, authors and tags (FB-044)',
 
   // 等级改成上下限（含）筛：内置卡片只有 1 / 2 级，取 2–9 就只剩 2 级那几张（攻击提升是 1 级、被筛掉）。
   await page.getByRole('button', { name: /排序 · 筛选/ }).click(fast);
-  await expect(panel.getByRole('heading', { name: '最低使用等级' }), '等级一组改成了上下限').toBeVisible(fast);
+  await expect(panel.getByRole('heading', { name: '使用等级' }), '等级一组改成了上下限').toBeVisible(fast);
   const levelMin = panel.getByRole('spinbutton', { name: '等级下限' });
   const levelMax = panel.getByRole('spinbutton', { name: '等级上限' });
   await expect(levelMin, '等级下限输入').toBeVisible(fast);

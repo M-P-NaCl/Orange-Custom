@@ -21,7 +21,8 @@ describe('room sharing decisions (FB-047)', () => {
     const left = card('shared', '共享的卡', { description: '老说明', cost: 2, tags: ['旧标签'] });
     const right = card('shared', '共享的卡', { description: '新说明', cost: 3 });
     const changed = definitionFieldDiff(left, right);
-    expect(changed).toEqual(expect.arrayContaining(['说明', '使用费用', '标签']));
+    // 字段名来自词条（room.field_hint.*）：真人 90b3b18 把「使用费用」改成「费用」，用例跟着改。
+    expect(changed).toEqual(expect.arrayContaining(['说明', '费用', '标签']));
     expect(changed).not.toContain('名称');
     // 只差 revision 不算改动（同一份内容换个版本号不该报警）。
     expect(definitionFieldDiff(left, { ...left, revision: left.revision + 1 })).toEqual([]);
@@ -48,8 +49,10 @@ describe('room sharing decisions (FB-047)', () => {
     // 房里 + 甲 + 乙，其中乙与房里内容一致 → 三种版本、两种内容。
     expect(shared.versions).toHaveLength(3);
     expect(shareVersionNote(groups.get('other') ?? shared, shared.versions[1], roomHash)).toContain('差异');
-    expect(shareVersionNote(shared, shared.versions[2], roomHash)).toContain('一字不差');
-    expect(shareVersionNote(shared, shared.versions[0], roomHash)).toBe('房间里正在用的这一版。');
+    // 同版本提示的措辞由 room.share_version.identical 决定（90b3b18 改成了「与房内版本相同。」）
+    expect(shareVersionNote(shared, shared.versions[2], roomHash)).toContain('与房内版本相同');
+    // 「房里这一版」的提示来自 room.share_version.room_current（90b3b18 改短成「房内目前版本。」）
+    expect(shareVersionNote(shared, shared.versions[0], roomHash)).toContain('房内目前版本');
     // 房里没有的作品：不算冲突，是新增内容。
     const fresh = groups.get(base.id);
     if (fresh) expect(fresh.conflict).toBe(false);
