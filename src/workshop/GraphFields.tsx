@@ -70,7 +70,7 @@ function DiceChecks({ config, change, compact, faces }: { config: Record<string,
   const checked = (key: string) => Array.isArray(config[key]) ? (config[key] as unknown[]).map(String) : [];
   return <fieldset className={`dice-checks ${compact ? 'compact' : ''} nodrag nowheel nopan`} onClick={e => e.stopPropagation()}>
     <div className="dice-check-group"><span>{tx('workshop.text_8.2')}</span>{DICE_PURPOSES.map(purpose => <label key={purpose} title={purpose}><input type="checkbox" checked={checked('purposes').includes(purpose)} onChange={e => toggle('purposes', purpose, e.target.checked)} />{purpose}</label>)}</div>
-    {(faces || config.stat === 'diceFaces') && <div className="dice-check-group"><span>{tx('workshop.text_9.2')}</span>{['1', '2', '3', '4', '5', '6'].map(face => <label key={face}><input type="checkbox" checked={checked('faces').includes(face)} onChange={e => toggle('faces', face, e.target.checked)} />{face} 点</label>)}</div>}
+    {(faces || config.stat === 'diceFaces') && <div className="dice-check-group"><span>{tx('workshop.text_9.2')}</span>{['1', '2', '3', '4', '5', '6'].map(face => <label key={face}><input type="checkbox" checked={checked('faces').includes(face)} onChange={e => toggle('faces', face, e.target.checked)} />{tx('room.ui.bodytail.5', { p0: face })}</label>)}</div>}
   </fieldset>;
 }
 

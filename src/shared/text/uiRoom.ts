@@ -328,7 +328,13 @@ export const uiRoomTexts = {
   'room.ui.body1.2': '受到 {p0} 点伤害',
   'room.ui.body1.3': '消耗 {p0} 星星',
   'room.ui.text_1.5': '同 ID 的作品导入后会覆盖本机那一份（版本号加 1）；被引用的作品若在别的内容包里，选文件时把那些包一起选上。',
+  'room.ui.bodytail': '{p0} 获胜',
+  'room.ui.bodytail.2': '{p0} / 8 位真人',
+  'room.ui.bodytail.3': '{p0} 秒',
+  'room.ui.bodytail.4': '{p0} · 提示',
+  'room.ui.bodytail.5': '{p0} 点',
 } as const;
+
 
 
 
