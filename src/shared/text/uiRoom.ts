@@ -152,6 +152,9 @@ export const uiRoomTexts = {
   'room.ui.value_19': '无。',
   'room.ui.value_20': '效果脚本含失效参数或节点。',
   'room.ui.value_21': '节点生成的效果文本',
+  // FB-068（真人 11-13 02:47）：这段文本挪到「关联作品」之后、「查看效果节点」之前，并默认折叠——两颗按钮的文案。
+  'room.ui.detail_generated_expand': '展开效果文本',
+  'room.ui.detail_generated_collapse': '收起效果文本',
   'room.ui.value_22': '收起效果节点',
   'room.ui.value_23': '查看效果节点',
   'room.ui.value_0.3': '提交给房间的作品',

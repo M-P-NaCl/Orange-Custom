@@ -24,6 +24,8 @@ FB-047 复验返工（真人 2026-11-11 23:55：「重复卡片在选择加入�
 
 卡文互链的统一语法 `[显示文字](kind:id)`，`kind` 取四种作品之一（`card` / `character` / `map` / `reserve`），由 `src/shared/contentLinks.ts` 解析与生成，链接片段统一为 `{ label, kind, id }`，`reserveLinks.ts` 保留旧储备名导出；`graphEffectText` 与 `effectTextParts` 把节点图与脚本里写死的定义常量（`$ref` 为 `cardDefinition` / `character` / `map` / `reserveDefinition`）输出成同一标记，`collectDefinitionReferences` 另收集作品字段里钉住的其他作品（角色的 `hyperId`，地图的 `wildIds` / `bossId` / `mineCardId` / `sporeCardIds`）。明细弹窗 `src/components/ContentDetails.tsx` 按 kind 从房间或库目录解析、渲染链接，支持跨四种作品的多级跳转与「返回上一项」，把引用汇总为「相关储备效果」与「关联作品」两区并标注每条是什么作品，角色与其 Hyper 卡在两个方向都互相列出。链接只是展示层标记，不改内容 schema、版本或结算；未识别的标记仍原样显示。
 
+FB-068（真人 2026-11-13 02:47：「节点生成的效果文本」太长且重要性低于相关作品）只动这份展示层的**段落顺序与折叠**：明细的渲染顺序改成「基本信息 → 作者说明 → 相关储备效果 → 关联作品 → 节点生成的效果文本 → 查看效果节点」，最后两段都默认收起，各由一颗 `button.button secondary` + `aria-expanded` 的按钮展开（「展开 / 收起效果文本」两条新词条；「查看 / 收起效果节点」沿用现成那两条，两者可访问名不撞车），折叠状态是组件内 `useState`，`open()` 跳到另一件作品与「返回上一项」都把它重置回收起——这与「查看效果节点」原本的处理一致，好处是不需要存档、也不需要界面偏好，代价是翻回来时不记住上一次张着。**为什么不做成 `<details>`**：工坊「作品属性」页那行预览确实是 `<details>`（`.effect-text-preview summary`），但同一份明细弹窗里已经有一颗 `aria-expanded` 按钮，两种控件混在一个弹窗里会让读屏听到的结构不一致；折叠只作用于展示，`effectTextParts` / `graphEffectText` 与 FB-055 那两条兜底（没配变量写「（变量未选择）」、作品坏了不白屏）一字未改，只是默认不渲染进 DOM，所以两条 e2e 用例要先点展开再断言。
+
 ## 房间通信
 
 游戏端通过 `/room` WebSocket 连接，网页访客通过与邀请网页同源的 `/guest-room` 连接。`hello` 包含协议版本、规则版本、构建哈希、昵称与可选席位凭证。房主创建房间需要本机独有凭证。访客席位凭证绑定访客入口，服务端只允许其加入、离开、同步目录、使用已有内容配置卡组和角色，以及发送对局操作。

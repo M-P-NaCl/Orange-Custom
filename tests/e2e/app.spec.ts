@@ -550,8 +550,26 @@ test('card details open reserve references in authored text, generated text and 
   await dialog.getByRole('link', { name: '外部说明', exact: true }).click();
   await expect(dialog.getByRole('heading', { name: external.name })).toBeVisible();
   await dialog.getByRole('button', { name: '返回上一项' }).click();
+  // FB-068（真人 11-13 02:47）：这段效果文本挪到「关联作品」之后、「查看效果节点」之前，且默认折叠——
+  // 先确认它收着（正文不在 DOM 里）、这段的小标题是明细里最后一个小标题（相关作品那两节都在它上面）、
+  // 「查看效果节点」那颗按钮在它下面还看得见（折叠时也在），再点开。
+  await expect(dialog.locator('.generated-effect')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: '查看效果节点' })).toBeVisible();
+  expect((await dialog.locator('h3').allInnerTexts()).at(-1)).toBe('节点生成的效果文本');
+  await page.screenshot({ path: '.cache/screenshots/第三十一波/light-01-作品明细默认折叠.png', fullPage: true });
+  await dialog.getByRole('button', { name: '展开效果文本' }).click();
+  await expect(dialog.getByRole('button', { name: '收起效果文本' })).toBeVisible();
+  await page.screenshot({ path: '.cache/screenshots/第三十一波/light-02-作品明细展开效果文本.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await dialog.getByRole('button', { name: '收起效果文本' }).click();
+  await page.screenshot({ path: '.cache/screenshots/第三十一波/dark-01-作品明细默认折叠.png', fullPage: true });
+  await dialog.getByRole('button', { name: '展开效果文本' }).click();
+  await page.screenshot({ path: '.cache/screenshots/第三十一波/dark-02-作品明细展开效果文本.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: null });
   await dialog.locator('.generated-effect').getByRole('link', { name: internal.name }).click();
   await expect(dialog.getByRole('heading', { name: internal.name })).toBeVisible();
+  // 跳到另一件作品之后回到折叠状态（与「查看效果节点」同一处理）。
+  await expect(dialog.locator('.generated-effect')).toHaveCount(0);
   await dialog.getByRole('button', { name: '返回上一项' }).click();
   await dialog.getByRole('region', { name: '相关储备效果' }).getByRole('link', { name: external.name }).click();
   await expect(dialog.getByRole('heading', { name: external.name })).toBeVisible();
@@ -761,6 +779,9 @@ test('a draft can be inspected and played in an adjustable sandbox', async ({ pa
   const details = page.getByRole('dialog');
   await expect(details).toBeVisible();
   await page.mouse.up();
+  // FB-068（真人 11-13 02:47）：这段文本默认折叠了，先确认它收着、再点开读（这条顺带钉住「默认不摊开」）。
+  await expect(details.locator('.generated-effect')).toHaveCount(0);
+  await details.getByRole('button', { name: '展开效果文本' }).click();
   await expect(details).toContainText('治疗（目标单位：效果拥有者；数值：1）');
   await details.getByRole('button', { name: '查看效果节点' }).click();
   await expect(details.locator('.react-flow').first()).toBeVisible();
@@ -778,6 +799,8 @@ test('a draft can be inspected and played in an adjustable sandbox', async ({ pa
   const used = log.getByRole('button', { name: '沙盒恢复测试', exact: true });
   await expect(used.locator('..')).toContainText('使用了');
   await used.click();
+  // 从日志条目点开的是另一件作品的明细，文本段照样默认折叠（FB-068），先展开再读。
+  await details.getByRole('button', { name: '展开效果文本' }).click();
   await expect(details).toContainText('治疗（目标单位：效果拥有者；数值：1）');
   await details.getByRole('button', { name: '关闭明细' }).click();
 
