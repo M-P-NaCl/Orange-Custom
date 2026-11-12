@@ -25,7 +25,13 @@ export function useSynchronizedPresentation(incoming: PlayerView, online: boolea
   useLayoutEffect(() => {
     const wasHidden = hiddenRef.current;
     hiddenRef.current = hidden;
-    if (!wasHidden && hidden) { hiddenAt.current = { id: incoming.id, seq: incoming.events.at(-1)?.seq ?? 0 }; return; }
+    if (!wasHidden && hidden) {
+      // FB-041（就是 FB-002 那条偶发的根因）：标记要取「画面此刻停在第几步」（game），不是「服务端最新到第几步」
+      // （incoming）。切走那一下常与一条新事件挤进同一次提交（真人快速切标签页、观战端刚收到包就切走），
+      // 用 incoming 记会把这条也算成「已经看过」，切回来就没得补播。已反证：换回旧写法同一条用例单跑立刻红。
+      hiddenAt.current = { id: incoming.id, seq: game.events.at(-1)?.seq ?? 0 };
+      return;
+    }
     if (wasHidden && !hidden) {
       const mark = hiddenAt.current; hiddenAt.current = undefined;
       if (!mark || !online || mark.id !== incoming.id) return;

@@ -867,6 +867,22 @@ test('the popup of the next action still appears after switching tabs away and b
   // 补播结束后立刻恢复实时：下一次行动的弹窗照常出现（FB-002 旧 bug 会把这一个吞掉）。
   emit({ type: 'roll', actor: 'u0', purpose: '前进', raw: 4, total: 4, dice: 1 });
   await expect(page.locator('.presentation-roll')).toBeVisible();
+  await page.clock.runFor(1100);
+  // FB-041：把「切走时正好挤进同一次提交」这个竞态多敲几次。`setHidden` 那次 evaluate 返回时 React 的
+  // 提交不一定已经落地，下一条事件常常就跟它并进同一次渲染——旧写法把标记取在 incoming 的最新一步上，
+  // 于是这条会被当成「已经看过」，切回来没得补播（单跑九次红七次就是这么来的）。标记取画面停在的那一步就稳了。
+  for (const delta of [4, 5, 6, 7]) {
+    await setHidden(true);
+    emit({ type: 'resource', actor: 'u0', resource: 'stars', delta });
+    await page.clock.runFor(900);
+    await expect(page.locator('.presentation-cue'), `切走期间不该挂着弹窗（第 ${delta} 星）`).toHaveCount(0);
+    await setHidden(false);
+    await expect(page.locator('.presentation-resource'), `切回来要补播第 ${delta} 星那一步`).toBeVisible();
+    await page.clock.runFor(1100);
+  }
+  // 补播过的那几步不会又变成日志里的重复条目，也不该把实时落下半拍：再来一条照常弹。
+  emit({ type: 'resource', actor: 'u0', resource: 'stars', delta: 8 });
+  await expect(page.locator('.presentation-resource')).toBeVisible();
 });
 
 test('the dice popup makes the modified total the headline (FB-014)', async ({ page }) => {
