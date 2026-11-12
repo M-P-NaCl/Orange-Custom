@@ -50,6 +50,13 @@ FB-041 修的是观战与席位端「切回前台补播」（FB-002 / FB-008）�
 
 事件触发、循环和表达式共享预算；连续引擎事件也累计步数。暂停等待不会重置实际执行路径的预算。运行故障回滚到激活前，再隔离出错作品，保留结构化来源和图、节点、端口与调用路径。
 
+FB-056 定了四条判定基准，写在这里防止将来又出现「一处判、一处显示、另一处再算一遍」：
+
+- **出卡资格与实际扣星只有一个来源**。「使用卡片限制」与「使用费用修正」两条常驻规则由 `engine/helpers.ts` 的 `cardPassiveRules(s, playerId)` 收集，判定、合并与措辞全在 `src/shared/cardUseRules.ts`（`cardUseRestriction` / `effectiveCardCost` / `cardUseFilterSummary`）；`game.ts` 的出卡候选 `usableCards`、实际扣星 `activation.cost`、CPU 挑卡性价比、以及随 `PlayerView` 下发给界面的 `cardCosts` / `cardBlocked` 四者都调它。任何一处自己再读一遍 `def.cost` 或自己判一次条件，就会出现「列表里有这张、点下去才发现扣不起星」这种真人看得见的裂缝。
+- **常驻来源的遍历只有一份**。`helpers.ts` 的 `passiveSources(s, recipient)`（角色 → 在场真人手里那张 GIFT → 参战野怪 / Boss → 横幅 → 储备效果层，顺序固定）同时服务「常驻属性修正」与 FB-056 这两条新规则；「以最后结算到的一个为准」这类顺序语义只此一处，加新常驻规则时扩 `effects.ts` 的收集通道（`passive.rules`）并复用这份遍历，别新开第二条。
+- **空条件的语义钉在判定层，界面只转述**。`cardMatchesUseFilter` 对「一个条件都没填」一律答不命中，于是「只能」＋空条件＝命中集为空（一张都不能用）、「不能」＋空条件＝谁都没被排除（等于没这条），调用处不再各写一份 `if (empty)`；工坊属性页那句提示也调 `cardUseFilterIsEmpty`，保证作者看到的与引擎判的是同一个判据。
+- **常驻查询仍是只读**。`evaluatePassiveCardRules` 与 `evaluatePassiveModifier` 同一套：跑图只是为了收集，任何一步出错都当「这份作品这次没贡献规则」，不把整局带崩；这类语句被放进事件图 / 子图由 `validateEffectPlacement` 在编译期拒掉（`engine.error_card_rule_only_passive`）。
+
 ## 文本拼装层
 
 可见文本（除纯数字与作者内容）的目标是全部来自 `src/shared/text/` 的词条字典：`entries.ts` 把按域拆分的
@@ -95,3 +102,4 @@ Vitest 覆盖完整 CPU 对局、随机复现、规则边界、脚本故障、�
 已废弃的旧语句（`activate` / `status` / `effectRemaining` / `clearEffects`）由 `src/shared/content.ts` 的 `stripLegacyEffects` 在载入时移除，只保留还能结算的部分——旧内置「攻击提升」（修订 2）唯一的 `status` 语句就此被清空，成了一张没有效果的卡。`server/rooms.ts` 用规范哈希识别未编辑过的内置作品副本（当年发布的原始写法与迁移过的图副本都记录在文件内哈希表与 `src/shared/legacySeedHashes.ts`），载入内容库以及已保存房间的冻结目录时都替换为当前内置版本；按哈希判定，用户编辑过的副本与导入的同名作品不会被覆盖。
 
 首次持久化迁移结果前保存 `library.json.pre-nodes.bak`。转换失败作品保留原始数据，并通过 `migrationIssues` 提供修复信息。浏览器草稿存入单独 IndexedDB，不覆盖最后有效版本；草稿不能直接进入对局或导出。React Flow 的坐标、视口、注释与折叠变化不会触发语义重编译。ELK 只在用户请求时布局。
+
