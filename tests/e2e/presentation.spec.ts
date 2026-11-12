@@ -685,6 +685,67 @@ test('the hand shows the adjusted cost and names what blocks a card (FB-056)', a
   await page.screenshot({ path: '.cache/screenshots/第二十五波/light-02-手牌显示修正后费用与被限制的卡片.png', fullPage: true });
 });
 
+// FB-057：公开列表。选择者那一侧与「玩家选择」完全一致（引擎侧同一份 pending，既有用例已覆盖），
+// 这里验观众那一侧：拿到的是一份**只能看**的窗口——卡面与来源标签照常、长按照样开明细，
+// 点卡面不会选中、没有「确认选择」，而且它不是模态窗口（观众正在走自己回合时不被挡住）。
+// 没指定选择者那次由一条公告级演出驱动，弹同样这份窗口、读完自动收，也不挂 pending。
+test('the public list opens a watch-only window for seats that are not the chooser (FB-057)', async ({ page }) => {
+  const { view, update, emit } = await match(page);
+  view.players[0].hand = [{ uid: 'pub-own', definitionId: 'seed-rest' }];
+  view.players[0].handCount = 1;
+  // 被指定选的人取视图里另一位席位（补位 CPU 的 ID 不是 u1 这种），本机这位（u0）只是「其他玩家」。
+  const chooser = view.players.find(p => p.id !== 'u0')?.id ?? 'u1';
+  view.pending = {
+    id: 'ui-public-1', actor: chooser, kind: 'effect', label: '挑一种卡', publicView: true,
+    description: '给大家看一眼再让一个人挑。',
+    options: [
+      { value: 'pub-a', label: '恢复', card: true, cardId: 'seed-rest', cardZone: 'deck' },
+      { value: 'pub-b', label: '获得星星', card: true, cardId: 'seed-pocket', cardZone: 'ownHand' },
+    ],
+  };
+  update();
+  const peek = page.locator('.card-choice.is-peek');
+  await expect(peek).toBeVisible();
+  await expect(peek.locator('.hand-card')).toHaveCount(2);
+  await expect(peek.locator('.card-choice-source')).toHaveText(['来源 · 卡组', '来源 · 手牌']);
+  await expect(peek.locator('.card-choice-hint')).toHaveText('给大家看一眼再让一个人挑。');
+  await expect(peek.locator('.card-choice-peek-hint')).toContainText('这份列表所有玩家都能看到，目前只有');
+  // 只能看：没有「确认选择」，点卡面也不会选中。
+  await expect(peek.getByRole('button', { name: '确认选择' })).toHaveCount(0);
+  await peek.locator('.hand-card').first().click();
+  await expect(peek.locator('.hand-card.selected')).toHaveCount(0);
+  // 长按 / 右键仍能开这张卡的明细。
+  await peek.locator('.hand-card').first().click({ button: 'right' });
+  await expect(page.locator('.content-details')).toBeVisible();
+  await page.locator('.content-details').getByRole('button', { name: '关闭明细' }).click();
+  // 非模态：它不挡观众自己的操作——`:modal` 为假，窗口覆盖区域之外仍能命中棋盘那一片。
+  expect(await page.evaluate(() => document.querySelector('.card-choice.is-peek')?.matches(':modal'))).toBe(false);
+  expect(await page.evaluate(() => {
+    const hit = document.elementFromPoint(360, 210);
+    return !!hit && !hit.closest('.card-choice');
+  })).toBe(true);
+  await page.screenshot({ path: '.cache/screenshots/第二十五波/light-03-公开列表只能看的窗口.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: '.cache/screenshots/第二十五波/dark-03-公开列表只能看的窗口.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: null });
+  // 按「知道了」可以提前收掉（选择者提交后 pending 消失，也一样会收）。
+  await peek.getByRole('button', { name: '知道了' }).click();
+  await expect(page.locator('.card-choice.is-peek')).toHaveCount(0);
+
+  // 没指定选择者那次：公告级演出弹同一份窗口，读完自动收，全程没有 pending。
+  view.pending = undefined; update();
+  emit({ type: 'publicList', actor: 'u0', title: '给大家看看', description: '只是看一眼', items: [{ value: 'x', label: '恢复', cardId: 'seed-rest', cardZone: 'definition' }] });
+  await page.clock.runFor(320);
+  const shown = page.locator('.card-choice.is-peek');
+  await expect(shown).toBeVisible();
+  await expect(shown.locator('.card-choice-peek-hint')).toContainText('这一份没人需要选择');
+  await expect(shown.locator('.hand-card')).toHaveCount(1);
+  await expect(page.locator('.card-choice:not(.is-peek)')).toHaveCount(0);   // 不会再叠一个模态的选择窗
+  await page.screenshot({ path: '.cache/screenshots/第二十五波/light-04-公开列表没人需要选.png', fullPage: true });
+  await page.clock.runFor(4600);
+  await expect(page.locator('.card-choice.is-peek')).toHaveCount(0);
+});
+
 test('battle choices live in the battle window and never appear on a queued older battle', async ({ page }) => {
   const { view, update, emit, commands } = await match(page);
   view.battle = { attacker: 'u0', defender: 'cpu-2', choices: {}, revealed: false, strike: 0 };

@@ -76,6 +76,9 @@ export type Statement =
   | { op: 'while'; condition: Expr; body: Statement[]; id?: string }
   | { op: 'forEach'; list: Expr; name: string; body: Statement[]; id?: string }
   | { op: 'choose'; options: Expr; name: string; label: string; id?: string }
+  // FB-057：「公开列表」——列表对全部席位可见，其中由 target 指定的那个人选（不接＝没人能选、纯展示不阻塞）。
+  // 选择者那条路径与 choose 完全一致（卡片选项照样走卡片专用弹窗），别人那份只能看不能选。
+  | { op: 'choosePublic'; options: Expr; target?: Expr; name: string; label: string; id?: string }
   | { op: 'log'; text: string; id?: string }
   /** FB-032：「弹窗提示」——与 log 同样不改游戏状态，只是除了留一条日志外还在画面中央弹一次文字。 */
   | { op: 'notice'; text: string; id?: string };
@@ -158,12 +161,17 @@ export type PresentationData =
   | { type: 'notice'; actor: string; text: string; source?: string }
   /** FB-053：场地事件发动的弹窗。event 是 `FieldEvent` 代码，name 为发动时快照的中文名（作品改名也不影响旧记录）。 */
   | { type: 'fieldEvent'; actor: string; event: string; name: string; text: string; source?: string }
+  /** FB-057：「公开列表」在**没指定选择者**时的全员展示（真人 2026-11-12 05:1x 第三条：窗口照样全员弹出、
+   *  但没人能选、流程直接走「然后」）。items 复用选项那套字段（含 cardId / cardZone），
+   *  所以观众看到的窗口与「其他人那份只能看的窗口」长得一样。判别联合的新变体：旧客户端读到不认识的
+   *  类型只是不弹这个窗（与 FB-032 / FB-053 同口径），四个版本号一律不动。 */
+  | { type: 'publicList'; actor: string; title: string; description?: string; items: { value: string; label: string; cardId?: string; cardZone?: CardZone }[] }
   | { type: 'turn' | 'ko' | 'revive' | 'norma' | 'victory' | 'boss'; actor: string; level?: number };
 export interface GameEvent { snapshot?: import('./presentationState').PresentationSnapshot; presentation?: PresentationData; seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'hp' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string; card?: { id: string; name: string }; visual?: 'attack' | 'defend' | 'evade'; die?: number }
 export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: EffectNumber; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
 /** FB-027：卡片选项的来源区域代码（界面用 `CARD_ZONE_LABELS` 翻成「来源 · 卡组」这类标签）。 */
 export type CardZone = 'ownHand' | 'otherHand' | 'deck' | 'discard' | 'trap' | 'banner' | 'playing' | 'definition';
-export interface PendingChoice { id: string; actor: string; kind: 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect'; label: string; /** 真人追加（不入库）：触发这次选择的作品说明（卡片 / 储备效果等），没有写说明就没有这个字段，界面不显示。 */ description?: string; options: { value: string; label: string; primary?: boolean; /** FB-025：该选项是一张卡片，界面改用卡片专用弹窗（显示卡面、长按查明细），卡片不一定在选择者手牌里。 */ card?: boolean; /** FB-025：卡面对应的卡片定义 ID（界面据此渲染卡面；隐藏信息时不下发）。 */ cardId?: string; /** FB-027：这张卡片的来源区域（隐藏信息时不下发）。 */ cardZone?: CardZone }[] }
+export interface PendingChoice { id: string; actor: string; kind: 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect'; label: string; /** 真人追加（不入库）：触发这次选择的作品说明（卡片 / 储备效果等），没有写说明就没有这个字段，界面不显示。 */ description?: string; options: { value: string; label: string; primary?: boolean; /** FB-025：该选项是一张卡片，界面改用卡片专用弹窗（显示卡面、长按查明细），卡片不一定在选择者手牌里。 */ card?: boolean; /** FB-025：卡面对应的卡片定义 ID（界面据此渲染卡面；隐藏信息时不下发）。 */ cardId?: string; /** FB-027：这张卡片的来源区域（隐藏信息时不下发）。 */ cardZone?: CardZone }[]; /** FB-057：「公开列表」——这份选项除选择者（actor）外对全部席位可见，别人只能看不能提交。旧客户端读不到这个字段，观众仍看不到选项、选择者照旧能提交，行为回落成从前（四个版本号都不动）。 */ publicView?: boolean }
 export const EVENT_FIELD_DEFAULTS = {
   eventActor: '', eventTarget: '', eventCard: '', eventCardUid: '',
   eventFromPanel: '', eventWinner: '', eventMethod: '', eventTrapOwner: '',

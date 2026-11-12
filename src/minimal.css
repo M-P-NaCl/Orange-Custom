@@ -86,6 +86,19 @@
 .card-choice-source { font-size: 10px; letter-spacing: .4px; color: #626a75; padding-left: 2px; }
 .card-choice-source::before { content: '▸ '; color: #a9a29a; }
 .card-choice-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+/* FB-057：「公开列表」里不是选择者的那些席位看到的是这份只能看的窗口：非模态（不走 showModal），
+   浮在右下角、没有遮罩，观众正在走自己回合时照样能点棋盘与手牌；卡面与长按明细照常，只是点不动选项。 */
+.card-choice.is-peek {
+  position: fixed; inset: auto 18px 18px auto; z-index: 30;
+  width: min(560px, calc(100vw - 36px)); max-height: min(62dvh, 520px);
+  border-style: dashed; box-shadow: 0 12px 28px rgb(21 27 36 / 18%);
+}
+.card-choice.is-peek::backdrop { background: transparent; }
+.card-choice.is-peek .card-choice-peek-hint { margin: 10px 0 12px; font-size: 12px; line-height: 1.55; color: #4c6573; }
+.card-choice.is-peek .card-choice-source::before { content: '▸ '; }
+@media (max-width: 680px) {
+  .card-choice.is-peek { inset: auto 10px 10px auto; max-height: 46dvh; }
+}
 @media (max-width: 680px) {
   .card-choice { padding: 14px; }
   .card-choice-cards { flex-wrap: nowrap; overflow-x: auto; }

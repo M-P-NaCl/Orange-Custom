@@ -238,6 +238,14 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
           } else if (node.type === 'choose') {
             const temp = Object.create(null) as Record<string, Value>;
             host.execute({ op: 'choose', name: '__answer', label: String(node.config.label ?? t('engine.s102')), options: literal(values.options), id: node.id }, temp); outputs = { value: temp.__answer };
+          // FB-057：「公开列表」与「玩家选择」共用这条「执行一条语句、把选中的值取回来」的通道。
+          // 「选择者」那个端口没接线时不传 target（＝纯展示：不挂 pending、直接往下走，取回来的是空值）。
+          } else if (node.type === 'choosePublic') {
+            const temp = Object.create(null) as Record<string, Value>;
+            const chooser = values.target === null || values.target === undefined ? undefined
+              : literal(isReference(values.target) ? values.target.id : values.target);
+            host.execute({ op: 'choosePublic', name: '__answer', label: String(node.config.label ?? t('engine.s102')), options: literal(values.options), ...(chooser ? { target: chooser } : {}), id: node.id }, temp);
+            outputs = { value: temp.__answer };
           } else if (node.type.startsWith('action:')) outputs = { value: host.operation(node.type.slice(7), values, node.config, legacyVars, node.id) };
           else throw new Error(t('engine.graph_data_node_on_exec_wire'));
           produced.set(node.id, outputs); tick(node, values, outputs);

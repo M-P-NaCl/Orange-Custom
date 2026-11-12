@@ -196,6 +196,10 @@ html[data-theme="dark"] .content-details{background:#272727;border-color:#3f3f3f
 html[data-theme="dark"] .content-details::backdrop{background:rgb(7 8 7 / 62%)}
 /* FB-025：卡片专用弹窗的黑夜配色（与明细弹窗同口径，避免深色文字压浅底）。 */
 html[data-theme="dark"] .card-choice{background:#272727;border-color:#3f3f3f;color:#dadada}
+/* FB-057：只能看的那份公开列表在纯深灰下也要能一眼看出「这不是要我选」——虚线边框 + 无遮罩，
+   顶上那句说明用冷灰蓝，不与选择者那份的琥珀主按钮混。 */
+html[data-theme="dark"] .card-choice.is-peek{border-color:#4a5a66;box-shadow:0 12px 28px rgb(0 0 0 / 45%)}
+html[data-theme="dark"] .card-choice.is-peek .card-choice-peek-hint{color:#a8c3cf}
 html[data-theme="dark"] .card-choice::backdrop{background:rgb(7 8 7 / 62%)}
 html[data-theme="dark"] .card-choice-hint{color:#a1a1a1}
 html[data-theme="dark"] .card-choice-source{color:#a1a1a1}

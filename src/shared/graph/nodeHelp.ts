@@ -22,6 +22,8 @@ const descriptions: Record<string, string> = {
   random: t('node.help.descriptions_random'),
   rollDie: t('node.help.descriptions_roll_die'),
   choose: t('node.help.descriptions_choose'),
+  // FB-057：「公开列表」——列表全员可见、由指定的那个人选；不接选择者就是纯展示。
+  choosePublic: t('node.help.desc_choose_public'),
   record: t('node.help.descriptions_record'),
   field: t('node.help.descriptions_field'),
   updateField: t('node.help.descriptions_update_field'),
@@ -63,7 +65,7 @@ const folders: Record<string, string> = {
   context: t('node.help.folders_context'), lookup: t('node.help.folders_context'), cast: t('node.help.folders_cast'), properties: t('node.help.folders_properties'), property: t('node.help.folders_properties'),
   capture: t('node.help.folders_capture'), variable: t('node.help.folders_capture'), setVariable: t('node.help.folders_capture'),
   record: t('node.help.folders_record'), field: t('node.help.folders_record'), updateField: t('node.help.folders_record'),
-  list: t('node.help.folders_list'), collection: t('node.help.folders_collection'), random: t('node.help.folders_random'), rollDie: t('node.help.folders_roll_die'), choose: t('node.help.folders_choose'),
+  list: t('node.help.folders_list'), collection: t('node.help.folders_collection'), random: t('node.help.folders_random'), rollDie: t('node.help.folders_roll_die'), choose: t('node.help.folders_choose'), choosePublic: t('node.help.folders_choose'),
   call: t('node.help.folders_call'), reroute: t('node.help.folders_reroute'), comment: t('node.help.folders_comment'),
 };
 export function enrichNodeDefinition(spec: NodeDefinition): void {

@@ -69,6 +69,9 @@ define('capture', tx('node.define_capture'), tx('node.define_.6'), 'action', [po
 define('random', tx('node.define_random'), tx('node.define_.7'), 'action', [port('min', tx('node.define_min'), t.finite, 1), port('max', tx('node.define_max'), t.finite, 6)], [result(t.finite)]);
 define('rollDie', tx('node.define_roll_die'), tx('node.define_.7'), 'action', [port('target', tx('node.define_target'), unit)], [result(t.finite)]);
 define('choose', tx('node.define_choose'), tx('node.define_.7'), 'action', [port('options', tx('node.define_options'), t.list(t.any))], [result()], { label: tx('node.define_label') });
+// FB-057：「公开列表」——列表对全部席位可见，其中由「选择者」那个输入指定的那个人挑（不接＝纯展示、
+// 不阻塞流程）。选择者一侧的表现与「玩家选择」完全一致（卡片选项照样走卡片专用弹窗），别人那份只能看不能选。
+define('choosePublic', tx('node.define_choose_public'), tx('node.define_.7'), 'action', [port('options', tx('node.define_options'), t.list(t.any)), port('target', tx('node.define_choose_public_target'), t.optional(player), null)], [result()], { label: tx('node.define_label') });
 define('variable', tx('node.define_variable'), tx('node.define_.6'), 'pure', [], [result()], { variableId: '' }, true, tx('node.define_.8'));
 define('setVariable', tx('node.define_set_variable'), tx('node.define_.6'), 'action', [port('value', tx('node.define_value.2'), t.any, 0)], [], { variableId: '' }, true, tx('node.define_.9'));
 define('record', tx('node.define_record'), tx('node.define_.10'), 'pure', [], [result()], { recordId: '' });
@@ -126,7 +129,7 @@ export const legacyExpressions = new Set(['literal', 'variable', 'memory', 'cont
 export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: EffectGraphDocument): NodeDefinition {
   if (node.type.startsWith('legacy:')) {
     const op = node.type.slice(7), pure = legacyExpressions.has(op);
-    if (!pure && !['scope', 'set', 'remember', 'if', 'repeat', 'while', 'forEach', 'choose', 'log', ...actions.map(a => a[0])].includes(op)) throw new Error(tx('enginegraph.11125', { p0: op }));
+    if (!pure && !['scope', 'set', 'remember', 'if', 'repeat', 'while', 'forEach', 'choose', 'choosePublic', 'log', ...actions.map(a => a[0])].includes(op)) throw new Error(tx('enginegraph.11125', { p0: op }));
     const name = op === 'literal' ? tx('enginegraph.11126', { p0: displayValue(node.config.value as Value) }) : op === 'context' ? contexts[node.config.key as keyof typeof contexts] ?? String(node.config.key) : op === 'read' ? tx('enginegraph.11127', { p0: STAT_LABELS[String(node.config.stat)] }) : nodes.find(n => n.type === op || n.type === `action:${op}`)?.label ?? ({ memory: tx('engine.s81'), set: tx('engine.s82'), remember: tx('engine.s83'), reserveLayers: tx('engine.s84'), length: tx('engine.s85'), at: tx('engine.s86'), scope: tx('engine.s87') } as Record<string, string>)[op] ?? op;
     const inputLabels: Record<string, string> = { target: tx('node.node_definition_target'), amount: tx('node.target_amount'), value: tx('node.define_value.2'), condition: tx('node.define_condition'), count: tx('node.node_definition_count'), list: tx('node.define_list'), index: tx('node.define_index'), min: tx('node.define_min'), max: tx('node.define_max'), left: tx('node.define_left'), right: tx('node.define_right'), options: tx('node.define_options'), duration: tx('node.actions_duration'), layers: tx('node.object_properties_layers'), hp: tx('node.unit_properties_hp'), card: tx('node.creature_properties_hand'), panel: tx('node.actions_panel.3') };
     const inputs = (op === 'list' ? Array.from({ length: Number(node.config.count ?? 0) }, (_, i) => `item${i}`) : legacyInputs[op] ?? []).map(key => port(key, inputLabels[key] ?? key, t.any));
@@ -262,7 +265,7 @@ export function outputType(node: GraphNode, output: string, graph: EffectGraph, 
   if (['capture', 'reroute'].includes(node.type)) return inputType('value');
   if (node.type === 'unwrap' || node.type === 'coalesce') { const type = inputType('value'); return type.kind === 'optional' ? type.item : type; }
   if (node.type === 'list') return t.list(inputType('item0'));
-  if (node.type === 'forEach' && output === 'item' || node.type === 'choose' && output === 'value') { const type = inputType(node.type === 'choose' ? 'options' : 'list'); return type.kind === 'list' ? type.item : t.any; }
+  if (node.type === 'forEach' && output === 'item' || ['choose', 'choosePublic'].includes(node.type) && output === 'value') { const type = inputType(['choose', 'choosePublic'].includes(node.type) ? 'options' : 'list'); return type.kind === 'list' ? type.item : t.any; }
   if (node.type === 'collection') {
     const type = inputType('list'), item = type.kind === 'list' ? type.item : t.any;
     if (['at', 'find'].includes(String(node.config.operation))) return t.optional(item);

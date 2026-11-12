@@ -144,6 +144,10 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
       case 'while': return [line(se('effect.statement.while', { condition: e(node.condition) })), ...nested(node.body)];
       case 'forEach': return [line(se('effect.statement.for_each', { list: e(node.list), name: node.name })), ...nested(node.body)];
       case 'choose': return [line(se('effect.statement.choose', { options: e(node.options), name: node.name, label: JSON.stringify(node.label) }))];
+      // FB-057：「公开列表」——接了「选择者」就写明由谁挑，没接就写明「只展示、不等待、变量写空值」。
+      case 'choosePublic': return [line(node.target
+        ? se('effect.statement.choose_public', { options: e(node.options), who: e(node.target), name: node.name, label: JSON.stringify(node.label) })
+        : se('effect.statement.choose_public_no_chooser', { options: e(node.options), name: node.name, label: JSON.stringify(node.label) }))];
       case 'log': return [line(se('effect.statement.log', { text: JSON.stringify(node.text) }))];
       // FB-032：「弹窗提示」只出画面、不进结算，措辞里写明，免得作者以为它会改状态。
       case 'notice': return [line(se('effect.statement.notice', { text: JSON.stringify(node.text) }))];

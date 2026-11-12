@@ -16,7 +16,7 @@ import { isReference } from '../shared/graph/types';
 export interface TraceStep { blockId?: string; op: string; variables: Record<string, Value>; step: number; sourceId: string; graph?: GraphTraceData }
 export interface EffectTrace { steps: TraceStep[]; operations: number; error?: string; blockId?: string; sourceId?: string; waiting?: boolean }
 type ChoiceOption = NonNullable<GameState['pending']>['options'][number];
-class NeedChoice extends Error { constructor(public actor: string, public options: ChoiceOption[], public label: string) { super(label); } }
+class NeedChoice extends Error { constructor(public actor: string, public options: ChoiceOption[], public label: string, /** FB-057：公开列表——这份等待中的选择要对全部席位可见（只有 actor 能提交）。 */ public publicView?: boolean) { super(label); } }
 class ScriptFault extends Error { constructor(message: string, public sourceId: string, public blockId?: string) { super(message); } }
 // FB-021：骰子点数限定的位掩码（1–6 对应 bit 0–5），非法项忽略。
 function diceFacesMask(faces?: string[]): number { return (faces ?? []).reduce((bits, face) => { const value = Number(face); return value >= 1 && value <= 6 ? bits | (1 << (value - 1)) : bits; }, 0); }
@@ -187,6 +187,36 @@ function effectRunner(
   function run(nodes: Statement[], ctx: EffectContext, vars: Record<string, Value>, depth = 0): void {
     if (depth > 32) throw new Error(t('engine.error_node_too_deep'));
     const ev = (expr: Expr) => evaluate(expr, ctx, vars);
+    // FB-057：「玩家选择」与「公开列表」共用这一份选项准备——选项全是卡片时要标出卡片定义与来源区域，
+    // 界面才画得出卡面与「来源 · 卡组」那类标签（FB-025 / 027 / 052 一路口径，这里只是搬出来共用，判据一字未改）。
+    const cardPickOf = (value: Exclude<Value, Value[]>): { definitionId: string; zone: CardZone } | undefined => {
+      const id = typeof value === 'string' ? value : isReference(value) ? value.id : '';
+      if (!id) return undefined;
+      const found = find(s, id);
+      if (found) {
+        const zone: CardZone = found.owner ? (found.owner.id === ctx.self ? 'ownHand' : 'otherHand')
+          : found.location === 'deck' ? 'deck'
+          : found.location === 'discard' ? 'discard'
+          : found.location === 'trap' ? 'trap'
+          : found.location === 'banner' ? 'banner' : 'playing';
+        return { definitionId: found.card.definitionId, zone };
+      }
+      return isReference(value) && value.$ref === 'cardDefinition' && s.catalog.cards[id] ? { definitionId: id, zone: 'definition' } : undefined;
+    };
+    const preparedChoices = (options: Expr) => {
+      const values = list(ev(options)).map(value => { if (Array.isArray(value)) throw new Error(t('engine.error_choice_value_type')); return value; });
+      const choices = effectChoices(s, values, perspectiveCharacterId(s, ctx.self));
+      if (!choices.length) throw new Error(t('engine.error_no_choices'));
+      const picked = choices.map(choice => cardPickOf(choice.value));
+      const allCards = choices.length > 0 && picked.every(card => card !== undefined);
+      // FB-052：卡名按视角角色的定义现取，空白 Hyper 那份写「空白 · X」而不是实例 ID（原来是 h36 这种）。
+      const marked = choices.map((choice, index) => allCards
+        ? { ...choice.option, label: resolveCardDefinition(s.catalog, picked[index]!.definitionId, perspectiveCharacterId(s, ctx.self))?.name ?? choice.option.label, card: true, cardId: picked[index]!.definitionId, cardZone: picked[index]!.zone }
+        : choice.option);
+      return { choices, marked };
+    };
+    const chosenOf = (choices: ReturnType<typeof effectChoices>, answer: string) => choices.find(choice => choice.option.value === answer)
+      ?? (answer.length > COMMAND_VALUE_LIMIT ? choices.find(choice => displayValue(choice.value) === answer) : undefined);
     for (const node of nodes) {
       if (passive && !acceptsPassiveNode(node)) throw new Error(t('engine.error_operation_not_passive'));
       // FB-020：在手触发只执行记录类操作（图入口 'graph' 内部的语句仍逐个过本白名单），任何改变游戏状态的行为都在此拦截。
@@ -525,42 +555,39 @@ function effectRunner(
         case 'while': while (ev(node.condition)) { tick(node); run(node.body, ctx, vars, depth + 1); } break;
         case 'forEach': for (const item of list(ev(node.list))) { tick(node); vars[node.name] = item; run(node.body, ctx, vars, depth + 1); } break;
         case 'choose': {
-          const values = list(ev(node.options)).map(value => {
-            if (Array.isArray(value)) throw new Error(t('engine.error_choice_value_type'));
-            return value;
-          });
-          const choices = effectChoices(s, values, perspectiveCharacterId(s, ctx.self));
-          if (!choices.length) throw new Error(t('engine.error_no_choices'));
+          const { choices, marked } = preparedChoices(node.options);
           if (answerIndex >= 64) throw new Error(t('engine.error_choice_limit'));
           const answer = answers[answerIndex++];
-          // FB-025：全部选项都能解析成卡片时标注为卡片选择——界面改用卡片专用弹窗（显示卡面、长按查明细）。
-          // 卡片可以在任何区域（手牌 / 牌堆顶 / 弃牌堆 / 陷阱 / 横幅），也可以是卡片定义本身，
-          // 所以不能要求「必须从选择者手牌里挑」（真人复验第三轮打回的原因）。
-          // 来源区域一起记下（FB-027）：卡片专用弹窗要在每个卡面下显示「来源 · 卡组」这类标签。
-          const cardPickOf = (value: Exclude<Value, Value[]>): { definitionId: string; zone: CardZone } | undefined => {
-            const id = typeof value === 'string' ? value : isReference(value) ? value.id : '';
-            if (!id) return undefined;
-            const found = find(s, id);
-            if (found) {
-              const zone: CardZone = found.owner ? (found.owner.id === ctx.self ? 'ownHand' : 'otherHand')
-                : found.location === 'deck' ? 'deck'
-                : found.location === 'discard' ? 'discard'
-                : found.location === 'trap' ? 'trap'
-                : found.location === 'banner' ? 'banner' : 'playing';
-              return { definitionId: found.card.definitionId, zone };
-            }
-            return isReference(value) && value.$ref === 'cardDefinition' && s.catalog.cards[id] ? { definitionId: id, zone: 'definition' } : undefined;
-          };
-          const picked = choices.map(choice => cardPickOf(choice.value));
-          const allCards = choices.length > 0 && picked.every(card => card !== undefined);
-          // FB-052：卡名按视角角色的定义现取，空白 Hyper 那份写「空白 · X」而不是实例 ID（原来是 h36 这种）。
-          if (answer === undefined) throw new NeedChoice(ctx.self, choices.map((choice, index) => allCards
-            ? { ...choice.option, label: resolveCardDefinition(s.catalog, picked[index]!.definitionId, perspectiveCharacterId(s, ctx.self))?.name ?? choice.option.label, card: true, cardId: picked[index]!.definitionId, cardZone: picked[index]!.zone }
-            : choice.option), node.label);
-          const chosen = choices.find(choice => choice.option.value === answer)
-            ?? (answer.length > COMMAND_VALUE_LIMIT ? choices.find(choice => displayValue(choice.value) === answer) : undefined);
+          if (answer === undefined) throw new NeedChoice(ctx.self, marked, node.label);
+          const chosen = chosenOf(choices, answer);
           if (!chosen) throw new Error(t('engine.error_choice_invalid'));
           vars[node.name] = chosen.value;
+          break;
+        }
+        case 'choosePublic': {
+          // FB-057：「公开列表」——列表对全部席位可见，其中由「选择者」输入指定的那个人挑。
+          // 选择者那一路与「玩家选择」完全一致（同一份 pending、同一套卡片窗口、同一份答案校验），
+          // 差别只是下发的 pending 带上 publicView：别的席位也看得见这份选项，但只有 actor 提交得动。
+          const { choices, marked } = preparedChoices(node.options);
+          if (answerIndex >= 64) throw new Error(t('engine.error_choice_limit'));
+          const chooser = node.target === undefined ? '' : textId(ev(node.target));
+          if (!chooser) {
+            // 没接选择者＝纯展示（真人 11-12 05:1x 第三条）：不挂 pending、不等答案、直接走「然后」，
+            // 「存入变量」写空值；这份列表靠一条公告级演出全员弹一次，不进思考限时也不会被 CPU 代打。
+            vars[node.name] = '';
+            log(s, t('engine.log.public_list_display', { name: unitName(s, ctx.self), items: marked.map(option => option.label).join(t('effect.statement.card_filter_separator')) }), 'info', {
+              player: ctx.self, sourceId: currentSource,
+              presentation: { type: 'publicList', actor: ctx.self, title: node.label, description: findDefinition(s, currentSource)?.description?.trim() || undefined, items: marked },
+            });
+            break;
+          }
+          const answer = answers[answerIndex++];
+          if (answer === undefined) throw new NeedChoice(chooser, marked, node.label, true);
+          const chosen = chosenOf(choices, answer);
+          if (!chosen) throw new Error(t('engine.error_choice_invalid'));
+          vars[node.name] = chosen.value;
+          // 口径第四条：日志写清是谁选的、选了什么（别人那份窗口随 pending 消失自动收起）。
+          log(s, t('engine.log.public_choice', { name: unitName(s, chooser), label: chosen.option.label }), 'info', { player: chooser, sourceId: currentSource });
           break;
         }
         case 'log': log(s, node.text, 'card', { sourceId: currentSource }); break;
@@ -696,7 +723,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       // 真人追加（不入库）：卡片选择窗口的说明改用「触发这次选择的效果」自己的描述
       // （作品说明，卡片 / 储备效果等），没有写描述就不显示这段文字。
       waiting.pending = { id: `effect-${base.revision}-${answers.length}`, actor: error.actor, kind: 'effect', label: error.label,
-        description: findDefinition(base, activation.sourceId)?.description?.trim() || undefined, options: error.options };
+        description: findDefinition(base, activation.sourceId)?.description?.trim() || undefined, options: error.options, ...(error.publicView ? { publicView: true } : {}) };
       trace.waiting = true; return { state: waiting, trace };
     }
     const failed = structuredClone(base); delete failed.effect; delete failed.pending;

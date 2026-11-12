@@ -400,7 +400,9 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
 }
 export function getPlayerView(s: GameState, viewer: string): PlayerView {
   const { capturePresentation: _capture, rng: _rng, deck, discard, tasks: _tasks, effect: _effect, nextId: _nextId, memory: _memory, chainSteps: _chainSteps, movementOrigin: _movementOrigin, traps, players, npcs, battle, reserves, ...publicState } = structuredClone(s);
-  if (publicState.pending && publicState.pending.actor !== viewer) publicState.pending.options = [];
+  // FB-057：「公开列表」这份等待中的选择标了 publicView，就不再对别人清空选项——所有人看见同一份列表，
+  // 只有 actor 提交得动（`applyCommand` 那句 actor 校验就是关卡）。旧客户端读不到这个字段，行为照旧。
+  if (publicState.pending && publicState.pending.actor !== viewer && !publicState.pending.publicView) publicState.pending.options = [];
   const confused = s.activeFieldEvents.includes('confusion');
   if (confused && publicState.pending?.actor === viewer) publicState.pending.options = publicState.pending.options.map(o => players.find(p=>p.id===viewer)?.hand.some(c=>c.uid===o.value) ? { ...o, label: t('engine.plain_29'), card: undefined, cardId: undefined, cardZone: undefined } : o);
   // FB-052：给这个席位注入内置「空白 Hyper 卡」的定义，按查看者角色的 Hyper 卡合成。

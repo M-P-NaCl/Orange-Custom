@@ -2,7 +2,7 @@ import { asNumber, displayValue } from '../shared/effectValues';
 import { t, tp } from '../shared/text';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, CheckCheck, ChevronRight, Circle, Copy, Dice5, Download, Eye, Flag, Heart, LogOut, Radio, Star, Swords, Timer, Trash2, Upload, UserMinus, Users, Wifi, WifiOff } from 'lucide-react';
-import type { ChatMessage, ContentPack, PlayerView } from '../shared/types';
+import type { ChatMessage, ContentPack, PendingChoice, PlayerView } from '../shared/types';
 import { definitions, toCatalog } from '../shared/sample';
 import { unavailableCardIds } from '../shared/content';
 import { CARD_LABELS, DURATION_LABELS, FIELD_LABELS, SEAT_COLORS } from '../shared/labels';
@@ -202,6 +202,17 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
   const cardChoiceDialog = !!myChoice && choice.kind === 'effect' && choice.options.length > 0 && choice.options.every(option => option.card);
   // 关掉弹窗（Esc / 「稍后再选」）记在 dismissed 里；换一条选择或点坞里的「选择卡片」会重新打开。
   const [cardChoiceDismissed, setCardChoiceDismissed] = useState<string>();
+  // FB-057：「公开列表」——不是选择者的席位（含观战）也弹同一份列表，只是只能看：卡面照常、来源标签照常、
+  // 长按 / 右键照常开明细，点卡面不会选中、没有「确认选择」。它用非模态形态，观众正在走自己回合时不被挡住；
+  // 选择者提交后 pending 消失，这份窗口自动收起。没指定选择者那次由一条公告级演出驱动（同样全员弹一次）。
+  const publicWatcher = !!choice && choice.publicView === true && !myChoice && choice.options.length > 0 && cardChoiceDismissed !== choice.id;
+  const publicListCue = cue?.presentation?.type === 'publicList' ? cue.presentation : undefined;
+  // 演出驱动那份用事件的 seq 当标识：每条公开列表只弹一次，按「知道了」关掉后不会重开。
+  const peekDisplayId = publicListCue ? `public-list-${cue!.seq}` : '';
+  const peekChoice: PendingChoice | undefined = publicWatcher ? choice
+    : publicListCue && cardChoiceDismissed !== peekDisplayId
+      ? { id: peekDisplayId, actor: '', kind: 'effect', label: publicListCue.title, description: publicListCue.description, options: publicListCue.items }
+      : undefined;
   const cardChoiceOpen = cardChoiceDialog && connected && cardChoiceDismissed !== choice?.id;
   const cardChoice = myChoice && (choice.kind === 'standby' || choice.kind === 'battleCard');
   const canSelectCard = !!cardChoice;
@@ -287,5 +298,12 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
     {cardChoiceOpen && choice && <CardChoice choice={choice} cards={game.catalog.cards} enabled={connected}
       onInspect={card => setInspection(inspectDefinition(card))} onConfirm={value => sendChoice(value)}
       onClose={() => setCardChoiceDismissed(choice.id)} />}
+    {/* FB-057：只能看的那一份（公开列表的观众侧 / 没指定选择者那次全员），非模态、只读。 */}
+    {peekChoice && <CardChoice peek choice={peekChoice} cards={game.catalog.cards} enabled={false}
+      watchHint={peekChoice.actor
+        ? t('room.ui.hint_public_choice', { name: game.players.find(p => p.id === peekChoice.actor)?.name ?? '' })
+        : t('room.ui.hint_public_display')}
+      onInspect={card => setInspection(inspectDefinition(card))} onConfirm={() => undefined}
+      onClose={() => setCardChoiceDismissed(peekChoice.id)} />}
   </div>;
 }

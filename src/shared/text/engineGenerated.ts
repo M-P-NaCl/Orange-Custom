@@ -29,6 +29,9 @@ export const engineGeneratedTexts = {
   'engine.log.strike_attack': '攻击',
   'engine.log.attack_modifier': ' ({value})',
   'engine.log.recover_roll': '{name} 恢复掷骰 {raw}，目标 {target}',
+  // FB-057：公开列表的两条日志（谁选了什么 / 没指定选择者时那次纯展示）。
+  'engine.log.public_choice': '{name} 从公开列表里选了「{label}」',
+  'engine.log.public_list_display': '{name} 把一份列表公开给所有玩家：{items}（没指定谁来选，所以没人需要提交）',
   'engine.log.revived': '{name} 复活',
   'engine.log.defend_roll': '{name} {kind}掷骰 {total}{unhurt}',
   'engine.log.unhurt': '，未受伤',
