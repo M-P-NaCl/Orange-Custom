@@ -32,7 +32,9 @@ export type Expr =
   | { op: 'memory'; name: string; scope?: 'card'; id?: string }
   | { op: 'read'; target: Expr; stat: Stat; id?: string }
   | { op: 'context'; key: 'self' | 'amount' | 'chapter' | 'players' | 'opponents' | 'panel' | 'panels' | 'hand' | 'battleOpponent' | 'layers' | 'cardInstance' | EventField; id?: string }
-  | { op: 'binary'; operator: '+' | '-' | '*' | '/' | '%' | '==' | '!=' | '<' | '<=' | '>' | '>=' | 'and' | 'or' | 'contains'; left: Expr; right: Expr; id?: string }
+  // FB-067（真人 11-13 01:23，11-13 02:0x 改口径）：拼接不另开一档模式，就是现有算法表里多一个 'concat'——
+  // 两个操作数按 displayValue 那套现成读法转成文本再首尾相连（对象引用取它的 ID），输出一段文本。
+  | { op: 'binary'; operator: '+' | '-' | '*' | '/' | '%' | '==' | '!=' | '<' | '<=' | '>' | '>=' | 'and' | 'or' | 'contains' | 'concat'; left: Expr; right: Expr; id?: string }
   | { op: 'not'; value: Expr; id?: string }
   | { op: 'random'; min: Expr; max: Expr; id?: string }
   | { op: 'rollDie'; target: Expr; id?: string }
@@ -52,6 +54,9 @@ export type Statement =
   // FB-058：常驻「属性固定」。与常驻属性修正同一条收集通道、同一种收件人口径（默认挂作者自己），
   // 但结算排在那笔合计之后：有固定值就直接顶掉「角色基础 + 状态修正 + 常驻修正」的结果（见 shared/statFixes.ts）。
   | { op: 'fixStat'; stat: FixableStat; amount: Expr; target?: Expr | 'all'; id?: string }
+  // FB-066（真人 11-13 01:19）：泛用的限时属性调整。内部授予一份引擎自带的储备（shared/statTuning.ts），
+  // 层数＝调整幅度的绝对值、方向由增减决定，所以现成的常驻收集通道直接把它算进读数；到期与结束走现成储备规则。
+  | { op: 'adjustStatTimed'; target: Expr; stat: FixableStat; amount: Expr; duration: Expr; unit: DurationUnit; id?: string }
   | { op: 'grantReserve'; target: Expr; reserveId: string; duration: Expr; layers: Expr; id?: string }
   | { op: 'endReserve'; target: Expr; reserveId: string; id?: string }
   | { op: 'consumeReserve'; target: Expr; reserveId: string; mode: 'layers' | 'duration'; amount: Expr; id?: string }
@@ -63,7 +68,8 @@ export type Statement =
   | { op: 'knockOut'; target: Expr; id?: string }
   | { op: 'battle'; target: Expr; id?: string }
   | { op: 'transferCard'; target: Expr; card: Expr; id?: string }
-  | { op: 'change'; target: Expr; stat: 'hp' | 'stars' | 'wins' | 'maxHp' | 'handKeep'; amount: Expr; id?: string }
+  // FB-061：手牌上限已经是角色属性，改它走常驻修正 / 属性固定 / 限时属性调整，不再走这颗「调整属性」。
+  | { op: 'change'; target: Expr; stat: 'hp' | 'stars' | 'wins' | 'maxHp'; amount: Expr; id?: string }
   | { op: 'heal'; target: Expr; amount: Expr; id?: string }
   | { op: 'damage'; target: Expr; amount: Expr; id?: string }
   | { op: 'draw'; target: Expr; count: Expr; mode: 'draw' | 'take'; id?: string }

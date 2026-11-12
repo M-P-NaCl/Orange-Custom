@@ -125,6 +125,103 @@ describe('normal rules and deterministic games', () => {
     s2 = fire(s2);
     expect(asNumber(s2.players[0].hp)).toBe(5); // 5 - 1 伤害 + 2 恢复，封顶 5
     expect(s2.disabled).not.toContain(giftDef.id);
+    // FB-062（真人 11-13 00:18）：BANNER 在手上只响应「使用卡片时」，插到地图上之后才开始响应其余标准事件。
+    let s3 = game(1);
+    const flagCarrier = s3.players[0].hand.find(c => !c.blank && s3.catalog.cards[c.definitionId])!;
+    const bannerDef = s3.catalog.cards[flagCarrier.definitionId];
+    bannerDef.cardType = 'banner';
+    bannerDef.scripts = [
+      { event: 'onDamage', body: [{ op: 'heal', target: { op: 'context', key: 'self' }, amount: { op: 'literal', value: 2 } }] },
+      { event: 'onPlay', body: [{ op: 'change', target: { op: 'context', key: 'self' }, stat: 'stars', amount: { op: 'literal', value: 1 } }] },
+    ];
+    const flagHp = asNumber(s3.players[0].hp);
+    const inHand = fire(s3);
+    expect(asNumber(inHand.players[0].hp)).toBe(flagHp - 1); // 只有伤害那一下，在手的 BANNER 不该跳出恢复
+    // 出牌那一刻这张卡还在手里，onPlay 仍照常响应。
+    const playedFlag = executeEffect(inHand, { sourceId: bannerDef.id, hook: 'onPlay', context: context(inHand, 'u0'), cardUid: flagCarrier.uid }, [], true);
+    expect(playedFlag.trace.error).toBeUndefined();
+    expect(asNumber(playedFlag.state.players[0].stars)).toBe(asNumber(inHand.players[0].stars) + 1);
+    // 插到地图上（s.banners）之后，同一条 onDamage 恢复全功率：-1 伤害 + 2 恢复，净 +1。
+    const placed = structuredClone(inHand);
+    placed.banners.push({ card: { uid: 'placed-flag', definitionId: bannerDef.id }, owner: 'u0', panel: placed.players[0].position, hidden: false });
+    // fire() 直接在传进去的状态上扣血，所以先记下此刻的血量再比对。
+    const placedHp = asNumber(placed.players[0].hp);
+    const afterPlace = fire(placed);
+    expect(asNumber(afterPlace.players[0].hp)).toBe(placedHp + 1);
+  });
+  it('refills the deck the moment it runs empty and clears per-instance records on the way in (FB-063 / FB-064)', () => {
+    const s = game(1);
+    // 造现场：卡组只剩最后一张，其余都在弃牌堆里，其中一张带着作者写的卡片记录与手牌标记。
+    const all = s.deck;
+    const [lastCard] = all;
+    const marked = { ...all[1], memory: { 受伤次数: 2, __marker: '旧标记' } };
+    s.deck = [lastCard];
+    s.discard = [marked, ...all.slice(2)];
+    const hooks: HookEvent[] = [];
+    drawCards(s, 'u0', 1, 'draw', hooks);
+    // FB-064（真人 11-13 00:49）：抽掉最后一张的当场就把弃牌堆洗回来了，不再留着「卡组 0 张」等下次抽牌。
+    expect(s.deck).toHaveLength(all.length - 1);
+    expect(s.discard).toHaveLength(0);
+    expect(s.players[0].hand.map(c => c.uid)).toContain(lastCard.uid);
+    // FB-063（真人 11-13 00:48）：洗进新卡组的每一张剥掉随实例走的记录（卡片记录变量与手牌标记都在 memory 里），身份字段留着。
+    const reborn = s.deck.find(c => c.uid === marked.uid)!;
+    expect(reborn.memory).toBeUndefined();
+    expect(reborn.definitionId).toBe(marked.definitionId);
+    // 日志顺序：先「获得 N 张卡片」，再补一行「卡组被重新洗切」，措辞沿用「洗切卡组」那颗节点那一条。
+    const texts = s.events.map(e => e.text);
+    expect(texts.filter(text => text === '卡组被重新洗切')).toHaveLength(1);
+    expect(texts.indexOf('卡组被重新洗切')).toBeGreaterThan(texts.findIndex(text => text.includes('获得 1 张卡片')));
+    // 「卡组 → 弃牌堆」把卡组抽空时同样当场刷新：刚弃掉那几张随之洗回新卡组，记录也一并清掉。
+    const drained = game(1);
+    const drainedDefinition = drained.deck[0].definitionId;
+    drained.deck = [{ uid: 'top-1', definitionId: drainedDefinition, memory: { 计数: 5 } }];
+    drained.discard = [{ uid: 'gone-1', definitionId: drainedDefinition }];
+    const drainedRun = executeEffect(drained, card(drained, [{ op: 'deckToDiscard', target: self, cards: { op: 'literal', value: [ref('card', 'top-1')] } }]));
+    expect(drainedRun.trace.error).toBeUndefined();
+    expect(drainedRun.state.discard).toHaveLength(0);
+    expect(drainedRun.state.deck.map(c => c.uid).sort()).toEqual(['gone-1', 'top-1']);
+    expect(drainedRun.state.deck.find(c => c.uid === 'top-1')?.memory).toBeUndefined();
+    // 对照组：效果把弃牌堆里那张直接插回卡组（不是刷新）时，记录原样跟着走（真人 11-13 定的「只限刷新那一次重置」）。
+    const moved = game(1);
+    moved.discard = [{ uid: 'keep-1', definitionId: 'seed-rest', memory: { 计数: 7 } }];
+    moved.deck = [];
+    const movedRun = executeEffect(moved, card(moved, [{ op: 'addToDeck', cards: { op: 'literal', value: [ref('card', 'keep-1')] }, position: 'top' }]));
+    expect(movedRun.trace.error).toBeUndefined();
+    expect(movedRun.state.deck.find(c => c.uid === 'keep-1')?.memory?.计数).toBe(7);
+    // 两边都空：卡组留 0 张，不报错也不卡流程。
+    const empty = game(1);
+    empty.deck = [];
+    empty.discard = [];
+    const emptyHooks: HookEvent[] = [];
+    expect(() => drawCards(empty, 'u0', 3, 'draw', emptyHooks)).not.toThrow();
+    expect(empty.deck).toHaveLength(0);
+    expect(empty.discard).toHaveLength(0);
+  });
+  it('concatenates text through the concat operator of the binary expression (FB-067)', () => {
+    const s = game(1);
+    // FB-067（真人 11-13 01:23，11-13 02:0x 改口径：拼接进现有算法表，不另开「数值 / 文本」模式）：
+    // 两个操作数按界面显示读法转成文本再首尾相连，对象引用取它的 ID；数值那一路一字不变。
+    const act = card(s, [
+      { op: 'remember', name: '拼属性', value: { op: 'binary', operator: 'concat', left: { op: 'literal', value: '等级' }, right: { op: 'read', target: self, stat: 'level' } } },
+      { op: 'remember', name: '拼数字', value: { op: 'binary', operator: 'concat', left: { op: 'literal', value: 1 }, right: { op: 'literal', value: '级' } } },
+      { op: 'remember', name: '含', value: { op: 'binary', operator: 'contains', left: { op: 'memory', name: '拼属性' }, right: { op: 'literal', value: '1' } } },
+      { op: 'remember', name: '等', value: { op: 'binary', operator: '==', left: { op: 'literal', value: '等级1' }, right: { op: 'memory', name: '拼属性' } } },
+      { op: 'remember', name: '对象', value: { op: 'binary', operator: 'concat', left: { op: 'literal', value: '单位 ' }, right: { op: 'context', key: 'self' } } },
+      { op: 'remember', name: '数值档', value: { op: 'binary', operator: '+', left: { op: 'literal', value: 2 }, right: { op: 'literal', value: 3 } } },
+    ]);
+    const run = executeEffect(s, act);
+    expect(run.trace.error).toBeUndefined();
+    const stored = run.state.memory['test-effect:u0'];
+    expect(stored.拼属性).toBe('等级1');
+    expect(stored.拼数字).toBe('1级');
+    expect(stored.含).toBe(true);
+    expect(stored.等).toBe(true);
+    expect(stored.对象).toBe('单位 u0');
+    expect(stored.数值档).toBe(5);
+    // 「加法」这一路仍只吃数值：拿文本进去照旧按「需要有限数值」报出来，不会被悄悄拼成字符串。
+    const strict = game(1);
+    const plus = executeEffect(strict, card(strict, [{ op: 'remember', name: '加', value: { op: 'binary', operator: '+', left: { op: 'literal', value: 'a' }, right: { op: 'literal', value: 1 } } }]));
+    expect(plus.trace.error).toContain('需要有限数值');
   });
   it('marks only the fixed system actions as primary options (FB-023)', () => {
     let s = game(2, true);
@@ -326,12 +423,12 @@ describe('normal rules and deterministic games', () => {
     expect(after.players[0].hand).toHaveLength(1);
     expect(after.pending?.kind).not.toBe('discard');
 
-    // 「调整属性」的手牌上限修正长期有效，与其他上限同类。
-    const boosted = game();
-    boosted.catalog.characters['seed-wanderer'].handKeep = 1;
-    const played = executeEffect(boosted, card(boosted, [{ op: 'change', stat: 'handKeep', target: self, amount: literal(2) }])).state;
-    expect(stat(played, 'u0', 'handKeep')).toBe(3);
-    expect(finish(played).pending?.kind).not.toBe('discard');
+    // FB-061（真人 11-12 22:49）：手牌上限不再归「调整属性」管。旧作品或旧存档里真读到这一项，
+    // 执行时按错误报出来（内容与编译期校验本来就拦这一项），不会悄悄落到胜利数上。
+    const legacy = game();
+    const wrong = executeEffect(legacy, card(legacy, [{ op: 'change', stat: 'handKeep' as never, target: self, amount: literal(2) }]));
+    expect(wrong.trace.error).toContain('此属性不能直接调整');
+    expect(wrong.state.players[0].wins).toBe(0);
 
     // 常驻修正同样可以改手牌上限，视图中给出结算后的上限。
     const gifted = game();

@@ -60,6 +60,8 @@ export const effectTexts = {
   'effect.statement.fix_stat': '在常驻生效期间把 {who} 的{stat}固定为 {amount}（结算排在属性修正之后，临时状态与属性修正都不再改变它；同一属性有多条固定时，以最晚结算到的为准）。',
   // 节点图生成的那一行里补的属性名（端口本身只写「修正：数值」，看不出钉的是哪一项）。
   'effect.statement.fix_stat_node': '固定的属性：{stat}',
+  // FB-066（真人 11-13 01:19）：「限时属性调整」在作品明细里那句生成文本。
+  'effect.statement.adjust_stat_timed': '让 {who} 的{stat}在 {duration} 个{unit}内按 {amount} 调整（负值为减少；内部走一份引擎自带的储备，同一属性同一方向重复施加会合并成一条，到期自动结束）。',
   'effect.statement.grant_reserve': '使 {target} 获得储备效果「{reserve}」，持续 {duration} 个该效果的计时单位，增加 {layers} 层。',
   'effect.statement.end_reserve': '结束 {target} 身上所有「{reserve}」储备效果实例。',
   'effect.statement.consume_layers': '层',

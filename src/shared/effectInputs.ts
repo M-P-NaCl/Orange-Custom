@@ -47,7 +47,8 @@ export function validateEffectInputs(definition: Definition, body: Statement[], 
       case 'read':
         if (expr.stat === 'position') return 'panel';
         return ['atk', 'def', 'evd', 'rec'].includes(expr.stat) ? 'number' : 'finite';
-      case 'binary': return comparison.has(expr.operator) ? 'boolean' : 'number';
+      // FB-067（真人 11-13 01:23，11-13 02:0x 改口径）：'concat'（文本拼接）输出一段文本，其余与今天一致。
+      case 'binary': return expr.operator === 'concat' ? 'text' : comparison.has(expr.operator) ? 'boolean' : 'number';
       case 'not': return 'boolean';
       case 'length': case 'random': case 'rollDie': case 'reserveLayers': return 'finite';
       case 'list': return 'list';
@@ -75,6 +76,7 @@ export function validateEffectInputs(definition: Definition, body: Statement[], 
         break;
       }
       case 'binary':
+        // FB-067：'concat' 两个输入收任意值（按界面显示读法转文本），不进这条数值检查；其余照旧。
         if (numericOperators.has(node.operator)) {
           requireInput('left', node.left, 'number');
           requireInput('right', node.right, 'number');

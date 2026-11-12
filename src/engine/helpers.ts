@@ -12,6 +12,8 @@ import { evaluatePassiveCardRules, evaluatePassiveModifier, evaluatePassiveStatF
 import { emptyCardPassiveRules, type CardPassiveRules } from '../shared/cardUseRules';
 // FB-058：「属性固定」的清单与夹取口径在 shared/statFixes.ts，helpers.stat() 与判定层共用一份。
 import { emptyStatFixes, pinnedStatValue, type StatFixes } from '../shared/statFixes';
+// FB-066：「限时属性调整」那份内部储备不弹储备窗，口径集中在 shared/statTuning.ts。
+import { skipsReservePopup } from '../shared/statTuning';
 
 export interface HookEvent { hook: Hook; context: EffectContext }
 export const bounded = (n: number, min = 0, max = 1_000_000) => Math.max(min, Math.min(max, Math.trunc(n)));
@@ -214,14 +216,38 @@ export function presentationOrigin(s: GameState, sourceId: string): string | und
   if (!definition) return undefined;
   return `${contentWorkLabel(definition)}「${definition.name}」`;
 }
+/**
+ * FB-064（真人 11-13 00:49）：卡组一清零就当场把弃牌堆洗回来，不再像以前那样等到下一次抽牌时才刷。
+ * 所以这条不只给抽牌用——凡会让卡组见底的动作（「卡组 → 手牌」「卡组 → 弃牌堆」）都要在自己那一步之后叫一次。
+ * FB-063（真人 11-13 00:48）：洗进新卡组的每一张剥掉实例随行的记录——作者的「卡片记录」变量与界面显示的
+ * 手牌标记都在 CardInstance.memory 里（__marker 是那颗标记），身份字段 uid / definitionId / blank / generated / originId
+ * 一律保留，所以它仍是同一张卡（长按明细、卡片弹窗的「来源 · 卡组」、空白 Hyper 的身份还原都不受影响）。
+ * 弃牌堆也空时什么都不做：卡组留 0 张，不报错也不卡流程。
+ * 刷新时写一行日志（沿用「洗切卡组」那颗节点那句 engine.plain_34），按真人 11-13 定的口径不弹演出。
+ */
+export function refreshDeck(s: GameState, silent = false) {
+  if (s.deck.length) return false;
+  const coming = s.discard.filter(card => !s.disabled.includes(card.definitionId));
+  if (!coming.length) return false;
+  // 与原先那条内联洗切同样：被失效的作品当场从弃牌堆清掉，不跟着洗回卡组。
+  s.discard = [];
+  s.deck = shuffle(s, coming.map(card => { const fresh = { ...card }; delete fresh.memory; return fresh; }));
+  // 抽牌那条路径自己攒着日志，等「抽了 N 张牌」之后才补这一行，读起来才对得上先后（silent 就是这个开关）。
+  if (!silent) log(s, t('engine.plain_34'), 'info');
+  return true;
+}
 export function drawCards(s: GameState, id: string, count: number, mode: 'draw' | 'take', hooks: HookEvent[], actor = id, origin?: string) {
   const p = player(s, id);
   let drawn = 0;
+  // FB-064：刷新在见底那一刻就真做掉（后面的 onDraw / onTake 钩子读到的就是新卡组），日志攒到「抽了 N 张牌」之后补。
+  let refreshes = 0;
+  const refreshIfNeeded = () => { while (!s.deck.length && refreshDeck(s, true)) refreshes++; };
   const report = () => { if (drawn) log(s, t('engine.log.draw_cards', { name: p.name, count: drawn }), 'card', { presentation: { type: 'draw', actor: id, count: drawn, ...(origin && { source: origin }) } }); };
   for (let i = 0; i < bounded(count, 0, 256); i++) {
     if (p.hand.length >= 256) throw new Error(t('engine.error.hand_overflow'));
-    if (!s.deck.length) { s.deck = shuffle(s, s.discard.filter(c => !s.disabled.includes(c.definitionId))); s.discard = []; }
-    const card = s.deck.shift(); if (!card) { report(); return; }
+    // FB-064：正常情况下卡组不会在这里还是空的（见底那一刻已经刷过），留这一句兜「两边都空」与旧存档续局。
+    refreshIfNeeded();
+    const card = s.deck.shift(); if (!card) { report(); logRefreshes(); return; }
     if (card.blank) card.definitionId = s.catalog.characters[p.characterId].hyperId!;
     if (s.disabled.includes(card.definitionId)) continue;
     p.hand.push(card);
@@ -229,8 +255,13 @@ export function drawCards(s: GameState, id: string, count: number, mode: 'draw' 
     const eventContext = context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: actor, eventTarget: p.id, eventMethod: mode });
     if (mode === 'draw') hooks.push({ hook: 'onDraw', context: eventContext });
     hooks.push({ hook: 'onTake', context: eventContext });
+    // FB-064：这张一出去卡组就见底 → 当场刷新，不留「卡组 0 张、等下次抽牌才洗回来」那个空窗。
+    refreshIfNeeded();
   }
   report();
+  logRefreshes();
+  // 一行「卡组被重新洗切」对应一次刷新；一次抽牌里洗两轮（卡组 2 张 + 弃牌堆 3 张这种）就写两行。
+  function logRefreshes() { for (let i = 0; i < refreshes; i++) log(s, t('engine.plain_34'), 'info'); refreshes = 0; }
 }
 export function roll(s: GameState, id: string, kind: 'atk' | 'def' | 'evd' | 'move' | 'none', hooks: HookEvent[], dice = 1, target = id, method: string = kind) {
   // FB-021：按投掷场合结算常驻骰子修正；点数限定生效后只能投出勾选的点数。
@@ -356,6 +387,7 @@ export function expireReserves(s: GameState, scope: 'turn' | 'chapter' | 'battle
   for (const effect of expired) {
     const definition = findReserve(s.catalog, effect.definitionId);
     if (!definition) continue;
-    log(s, t('engine.log.reserve_duration_expired', { name: definition.name }), 'info', { player: effect.owner, presentation: { type: 'reserve', actor: effect.owner, reserveId: definition.id, name: definition.name, action: 'expire' } });
+    // FB-066：「限时属性调整」那份内部储备到期不弹储备窗，只留这一行日志（口径见 shared/statTuning.ts）。
+    log(s, t('engine.log.reserve_duration_expired', { name: definition.name }), 'info', { player: effect.owner, ...(skipsReservePopup(definition.id) ? {} : { presentation: { type: 'reserve', actor: effect.owner, reserveId: definition.id, name: definition.name, action: 'expire' } }) });
   }
 }

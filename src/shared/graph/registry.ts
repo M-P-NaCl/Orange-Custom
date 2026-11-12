@@ -86,6 +86,10 @@ define('comment', tx('node.define_comment'), tx('node.define_.12'), 'pure', [], 
 const target = port('target', tx('node.target_target'), unit), amount = port('amount', tx('node.target_amount'), t.number, 1), count = port('count', tx('node.target_count'), t.finite, 1);
 const actions: [string, string, GraphPort[], Record<string, unknown>?][] = [
   ['damage', tx('node.actions_damage'), [target, amount]], ['heal', tx('node.actions_heal'), [target, amount]], ['change', tx('node.actions_change'), [target, amount], { stat: 'stars' }],
+  // FB-066（真人 11-13 01:19）：泛用的限时属性调整。属性与计时单位写在节点属性里（就是「属性固定」那七项 +
+  // 储备效果那三档），幅度与持续时间走端口；内部授予一份引擎自带的合成储备（shared/statTuning.ts），
+  // 所以作者不必为每个能力单独做一份储备效果。它改的是游戏状态，不进常驻图（effectRoots 的 passiveOps 没列它）。
+  ['adjustStatTimed', tx('node.actions_adjust_stat_timed'), [target, port('amount', tx('node.actions_amount'), t.finite, 1), port('duration', tx('node.actions_duration'), t.number, 1)], { stat: 'atk', unit: 'turn' }],
   ['draw', tx('node.actions_draw'), [port('target', tx('node.actions_target'), player), count], { mode: 'draw' }],
   ['discard', tx('node.actions_discard'), [port('target', tx('node.actions_target'), player), count]],
   ['giveCard', tx('node.actions_give_card'), [port('target', tx('node.actions_target'), player), port('definition', tx('node.object_properties_definition'), t.object('cardDefinition'))]],
@@ -143,7 +147,8 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
   if (!original) throw new Error(tx('enginegraph.11128', { p0: node.type }));
   const definition = structuredClone(original);
   const choices: Record<string, [string, readonly string[]]> = {
-    binary: ['operator', ['+', '-', '*', '/', '%', '==', '!=', '<', '<=', '>', '>=', 'and', 'or', 'contains']],
+    // FB-067：算法表里多一项 'concat'（文本拼接），其余取值与今天一致。
+    binary: ['operator', ['+', '-', '*', '/', '%', '==', '!=', '<', '<=', '>', '>=', 'and', 'or', 'contains', 'concat']],
     literal: ['valueType', ['finite', 'number', 'boolean', 'text']],
     context: ['key', ['self', 'game', 'event', 'reserve', 'battle']],
     collection: ['operation', ['length', 'at', 'contains', 'unique', 'filter', 'map', 'find', 'count', 'sum', 'sort']],
@@ -175,10 +180,15 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
   }
   if (node.type === 'binary') {
     const operator = String(node.config.operator ?? '+');
-    const inputType = ['==', '!=', 'contains'].includes(operator) ? t.any : ['and', 'or'].includes(operator) ? t.boolean : t.number;
+    // FB-067（真人 11-13 01:23，11-13 02:0x 改口径）：文本拼接不另开「数值 / 文本」那种并行模式，
+    // 就是这张算法下拉里多出来的一项（'concat'）：两个输入收任意值、按界面显示读法转成文本再首尾相连，输出一段文本。
+    definition.configOptions = {
+      operator: [...['+', '-', '*', '/', '%', '==', '!=', '<', '<=', '>', '>=', 'and', 'or', 'contains'].map(value => [value, value] as [string, string]), ['concat', tx('node.binary_text_op_concat')]],
+    };
+    const inputType = ['concat', '==', '!=', 'contains'].includes(operator) ? t.any : ['and', 'or'].includes(operator) ? t.boolean : t.number;
     definition.inputs = [port('left', tx('node.define_left'), inputType, 0), port('right', tx('node.define_right'), inputType, 0)];
-    definition.outputs = [result(['==', '!=', '>', '<', '>=', '<=', 'and', 'or', 'contains'].includes(operator) ? t.boolean : t.number)];
-    definition.label = operator === 'contains' ? tx('engine.s91') : tx('enginegraph.11129', { p0: operator });
+    definition.outputs = [result(operator === 'concat' ? t.text : ['==', '!=', '>', '<', '>=', '<=', 'and', 'or', 'contains'].includes(operator) ? t.boolean : t.number)];
+    definition.label = operator === 'concat' ? tx('enginegraph.binary_text_concat') : operator === 'contains' ? tx('engine.s91') : tx('enginegraph.11129', { p0: operator });
   }
   if (node.type === 'variable' || node.type === 'setVariable') {
     const variable = document.variables.find(v => v.id === node.config.variableId);

@@ -14,6 +14,8 @@ import { createGame } from '../src/engine/game';
 import { context, stat } from '../src/engine/helpers';
 import { executeEffect } from '../src/engine/effects';
 import { defaultDeck, samplePack, toCatalog, literal, self } from '../src/shared/sample';
+// FB-066：「限时属性调整」改的是游戏状态，不该进常驻图——判定就在 effectRoots 的常驻白名单那一条。
+import { acceptsPassiveNode } from '../src/shared/effectRoots';
 import { decodePack, encodePack, upgradePackGraphs, validatePack } from '../src/shared/content';
 import { upgradeLegacyStats } from '../src/shared/legacyStats';
 import { lookupObject, objectProperty, ref } from '../src/engine/graphObjects';
@@ -37,18 +39,65 @@ function setup() {
 }
 
 describe('typed graph compiler and runtime', () => {
-  it('raises and reads the hand cap with the unified stat names', () => {
+  it('reads the hand cap with the unified stat names but no longer changes it with action:change', () => {
     const s = setup();
-    const raise = s.node('action:change', { stat: 'handKeep' }, { amount: 2 });
+    // FB-061（真人 11-12 22:49）：「调整属性」的属性候选里不再有手牌上限，它已经是角色属性、走常驻效果那条通道。
+    const raise = s.node('action:change', { stat: 'maxHp' }, { amount: 2 });
     s.edge(s.graph.nodes[0], 'next', raise, 'in', 'exec');
     s.edge(s.graph.nodes[0], 'self', raise, 'target');
     expect(compileEffectGraph(s.document, s.definition).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
-    expect(nodeConfigFields(raise, s.graph, s.document).options.stat.map(([id]) => id)).toContain('handKeep');
+    expect(nodeConfigFields(raise, s.graph, s.document).options.stat.map(([id]) => id)).toEqual(['hp', 'maxHp', 'stars', 'wins']);
     const result = s.run();
     expect(result.trace.error).toBeUndefined();
-    expect(stat(result.state, 'u0', 'handKeep')).toBe(5);
+    expect(stat(result.state, 'u0', 'maxHp')).toBe(7);
+    // 手牌上限仍按同一套名字读得到（角色基础值 3），只是不能再被这颗节点改。
     expect(objectProperties.unit.some(p => p.id === 'handKeep' && p.label === STAT_LABELS.handKeep)).toBe(true);
-    expect(objectProperty(result.state, ref('unit', 'u0'), 'handKeep', context(result.state, 'u0'), false)).toBe(5);
+    expect(objectProperty(result.state, ref('unit', 'u0'), 'handKeep', context(result.state, 'u0'), false)).toBe(3);
+    // 旧图里还选着手牌上限 → 编译期当场报错（措辞沿用「此属性不能直接调整」）。
+    raise.config.stat = 'handKeep';
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.some(d => d.severity === 'error' && d.message === '此属性不能直接调整')).toBe(true);
+  });
+  it('adds text concatenation into the existing operator list of 计算 / 比较 (FB-067)', () => {
+    const s = setup();
+    // FB-067（真人 11-13 01:23，11-13 02:0x 改口径）：拼接不是另开一档模式，就是现有算法表里多出来的一项。
+    const join = s.node('binary', { operator: 'concat' }, { left: '星', right: '纹' });
+    const mark = s.node('action:setMarker');
+    s.edge(join, 'value', mark, 'value');
+    s.edge(s.graph.nodes[0], 'next', mark, 'in', 'exec');
+    const spec = nodeDefinition(join, s.graph, s.document);
+    expect(spec.inputs.map(p => p.type.kind)).toEqual(['any', 'any']);
+    expect(spec.outputs[0].type.kind).toBe('text');
+    expect(spec.label).toBe('文本拼接');
+    const options = nodeConfigFields(join, s.graph, s.document).options.operator;
+    expect(options.map(([id]) => id)).toEqual(['+', '-', '*', '/', '%', '==', '!=', '<', '<=', '>', '>=', 'and', 'or', 'contains', 'concat']);
+    expect(options.find(([id]) => id === 'concat')?.[1]).toBe('拼接');
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    // 其余算法一字不变：默认那颗仍是两个数值端口、输出数值、标签「计算 +」，也没有多出来的模式字段。
+    const plus = s.node('binary', {}, { left: 1, right: 2 });
+    expect(Object.hasOwn(plus.config, 'mode')).toBe(false);
+    const numeric = nodeDefinition(plus, s.graph, s.document);
+    expect(numeric.inputs.map(p => p.type.kind)).toEqual(['number', 'number']);
+    expect(numeric.outputs[0].type.kind).toBe('number');
+    expect(numeric.label).toBe('计算 +');
+  });
+  it('offers the FB-066 timed stat adjustment with the same seven stats and three timing units', () => {
+    const s = setup();
+    // FB-066（真人 11-13 01:19）：节点属性里选属性与计时单位，幅度与持续时间走端口。
+    const tune = s.node('action:adjustStatTimed', {}, { amount: 2 });
+    s.edge(s.graph.nodes[0], 'next', tune, 'in', 'exec');
+    s.edge(s.graph.nodes[0], 'self', tune, 'target');
+    const fields = nodeConfigFields(tune, s.graph, s.document);
+    expect(fields.options.stat.map(([id]) => id)).toEqual(['atk', 'def', 'evd', 'rec', 'move', 'handKeep', 'cardUses']);
+    expect(fields.options.unit.map(([id]) => id)).toEqual(['turn', 'chapter', 'battle']);
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    // 属性或单位写错都在编译期点名，不用等到跑一局才发现。
+    tune.config.stat = 'hp';
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.some(d => d.severity === 'error' && d.message.includes('「限时属性调整」只能调整'))).toBe(true);
+    tune.config.stat = 'atk';
+    tune.config.unit = 'eternal';
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.some(d => d.severity === 'error' && d.message.includes('计时单位只能选'))).toBe(true);
+    // 这颗节点改的是游戏状态，所以不进常驻图（effectRoots 的常驻白名单没列它）。
+    expect(acceptsPassiveNode({ op: 'adjustStatTimed', target: { op: 'literal', value: 'u0' }, stat: 'atk', amount: { op: 'literal', value: 1 }, duration: { op: 'literal', value: 1 }, unit: 'turn' })).toBe(false);
   });
   it('treats unit, player and npc as one interchangeable creature type', () => {
     const s = setup();

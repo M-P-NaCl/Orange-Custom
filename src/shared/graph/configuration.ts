@@ -1,6 +1,6 @@
 import { nodeDefinition, nodeDefinitions, objectProperties } from './registry';
 import { objectLabels, type EffectGraphDocument, type EffectGraph, type GraphNode, type ObjectKind, type NodeDefinition } from './types';
-import { PANEL_LABELS, STAT_LABELS, CARD_LABELS } from '../labels';
+import { PANEL_LABELS, STAT_LABELS, CARD_LABELS, DURATION_LABELS } from '../labels';
 // FB-058：「属性固定」可钉的属性清单与 zod 校验同源（shared/statFixes.ts），这里只负责把它翻成下拉项。
 import { FIXABLE_STATS } from '../statFixes';
 import { t } from '../text';
@@ -14,7 +14,9 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
     variableId: document.variables.map(v => [v.id, v.name]), recordId: document.records.map(r => [r.id, r.name]),
     graphId: document.graphs.filter(g => ['function', 'procedure'].includes(g.kind) && g.id !== graph.id).map(g => [g.id, g.name]), functionId: document.graphs.filter(g => g.kind === 'function' && g.id !== graph.id).map(g => [g.id, g.name]),
     operation: [['length', t('graph.option.operation_length')], ['at', t('graph.option.operation_at')], ['contains', t('graph.option.operation_contains')], ['unique', t('graph.option.operation_unique')], ['filter', t('graph.option.operation_filter')], ['map', t('graph.option.operation_map')], ['find', t('graph.option.operation_find')], ['count', t('graph.option.operation_count')], ['sum', t('graph.option.operation_sum')], ['sort', t('graph.option.operation_sort')]],
-    stat: (node.type.endsWith(':passiveModifier') ? ['atk', 'def', 'evd', 'rec', 'move', 'handKeep', 'cardUses', 'diceCount', 'diceMultiply'] : node.type.endsWith(':fixStat') ? FIXABLE_STATS : node.type.endsWith(':change') ? ['hp', 'maxHp', 'handKeep', 'stars', 'wins'] : ['hp', 'maxHp', 'handKeep', 'cardUses', 'stars', 'wins', 'atk', 'def', 'evd', 'rec', 'move']).map(v => [v, STAT_LABELS[v as keyof typeof STAT_LABELS] ?? v]),
+    // FB-061（真人 11-12 22:49）：「调整属性」的属性下拉去掉手牌上限——它已经是角色属性，改它走常驻效果那条通道。
+    // FB-066（真人 11-13 01:19）：「限时属性调整」的可调属性与「属性固定」同源那七项，共用 FIXABLE_STATS 一份，免得四处各写一套。
+    stat: (node.type.endsWith(':passiveModifier') ? ['atk', 'def', 'evd', 'rec', 'move', 'handKeep', 'cardUses', 'diceCount', 'diceMultiply'] : node.type.endsWith(':fixStat') || node.type.endsWith(':adjustStatTimed') ? FIXABLE_STATS : node.type.endsWith(':change') ? ['hp', 'maxHp', 'stars', 'wins'] : ['hp', 'maxHp', 'handKeep', 'cardUses', 'stars', 'wins', 'atk', 'def', 'evd', 'rec', 'move']).map(v => [v, STAT_LABELS[v as keyof typeof STAT_LABELS] ?? v]),
     mode: node.type === 'action:restrictCardUse' ? [['cannot', t('graph.option.card_mode_cannot')], ['canOnly', t('graph.option.card_mode_can_only')]] : node.type === 'action:adjustCardCost' ? [['add', t('graph.option.card_cost_add')], ['multiply', t('graph.option.card_cost_multiply')]] : node.type.includes('draw') ? [['draw', t('graph.option.mode_draw')], ['take', t('graph.option.mode_take')]] : [['layers', t('graph.option.mode_layers')], ['duration', t('graph.option.mode_duration')]],
     // FB-056：「使用卡片限制」的几颗下拉；费用与等级用数字输入框（-1 是不限），标签是逗号分隔的文本框。
     cardType: node.type === 'action:restrictCardUse' ? [['all', t('graph.option.card_type_all')], ...Object.entries(CARD_LABELS)] : [],
@@ -22,10 +24,12 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
     tagMode: node.type === 'action:restrictCardUse' ? [['any', t('graph.option.tag_mode_any')], ['all', t('graph.option.tag_mode_all')]] : [],
     // FB-018：「加入卡组」的放置位置。
     position: [['top', t('graph.option.position_top')], ['bottom', t('graph.option.position_bottom')]],
+    // FB-066（真人 11-13 01:19）：「限时属性调整」的计时单位，沿用储备效果那三档（DURATION_LABELS 一份，不另写一套措辞）。
+    unit: Object.entries(DURATION_LABELS),
     property: (objectProperties[String(node.config.object ?? 'unit') as ObjectKind] ?? []).map(p => [p.id, p.label]),
     field: document.records.find(r => r.id === node.config.recordId)?.fields.map(f => [f.id, f.label]) ?? [],
   };
-  const labels: Record<string, string> = { cardType: t('graph.field_label.card_type'), hyper: t('graph.field_label.hyper'), excludeKO: t('graph.field_label.exclude_ko'), excludeSelf: t('graph.field_label.exclude_self'), descending: t('graph.field_label.descending'), highest: t('graph.field_label.highest'), reset: t('graph.field_label.reset'), end: t('graph.field_label.end'), includeMin: t('graph.field_label.include_min'), includeMax: t('graph.field_label.include_max'), rounding: t('graph.field_label.rounding'), ranges: t('graph.field_label.ranges'), cases: t('graph.field_label.cases'), object: t('graph.field_label.object'), property: t('graph.field_label.property'), key: t('graph.field_label.key'), valueType: t('graph.field_label.value_type'), operator: t('graph.field_label.operator'), variableId: t('graph.field_label.variable_id'), recordId: t('graph.field_label.record_id'), graphId: t('graph.field_label.graph_id'), functionId: t('graph.field_label.function_id'), operation: t('graph.field_label.operation'), field: t('graph.field_label.field'), count: t('graph.field_label.count'), stat: t('graph.field_label.stat'), mode: t('graph.field_label.mode'), costMin: t('graph.field_label.cost_min'), costMax: t('graph.field_label.cost_max'), levelMin: t('graph.field_label.level_min'), levelMax: t('graph.field_label.level_max'), tags: t('graph.field_label.tags'), tagMode: t('graph.field_label.tag_mode'), label: t('graph.field_label.label'), text: t('graph.field_label.text'), name: t('graph.field_label.name'), reserveId: t('graph.field_label.reserve_id'), cardId: t('graph.field_label.card_id'), panelType: t('graph.field_label.panel_type'), turnScope: t('graph.field_label.turn_scope') };
+  const labels: Record<string, string> = { cardType: t('graph.field_label.card_type'), hyper: t('graph.field_label.hyper'), excludeKO: t('graph.field_label.exclude_ko'), excludeSelf: t('graph.field_label.exclude_self'), descending: t('graph.field_label.descending'), highest: t('graph.field_label.highest'), reset: t('graph.field_label.reset'), end: t('graph.field_label.end'), includeMin: t('graph.field_label.include_min'), includeMax: t('graph.field_label.include_max'), rounding: t('graph.field_label.rounding'), ranges: t('graph.field_label.ranges'), cases: t('graph.field_label.cases'), object: t('graph.field_label.object'), property: t('graph.field_label.property'), key: t('graph.field_label.key'), valueType: t('graph.field_label.value_type'), operator: t('graph.field_label.operator'), variableId: t('graph.field_label.variable_id'), recordId: t('graph.field_label.record_id'), graphId: t('graph.field_label.graph_id'), functionId: t('graph.field_label.function_id'), operation: t('graph.field_label.operation'), field: t('graph.field_label.field'), count: t('graph.field_label.count'), stat: t('graph.field_label.stat'), mode: t('graph.field_label.mode'), costMin: t('graph.field_label.cost_min'), costMax: t('graph.field_label.cost_max'), levelMin: t('graph.field_label.level_min'), levelMax: t('graph.field_label.level_max'), tags: t('graph.field_label.tags'), tagMode: t('graph.field_label.tag_mode'), label: t('graph.field_label.label'), text: t('graph.field_label.text'), name: t('graph.field_label.name'), reserveId: t('graph.field_label.reserve_id'), cardId: t('graph.field_label.card_id'), panelType: t('graph.field_label.panel_type'), turnScope: t('graph.field_label.turn_scope'), unit: t('graph.field_label.duration_unit') };
   const { spec, issue } = configurationPresentation(node, graph, document);
   Object.assign(options, spec.configOptions);
   const config = { ...spec.config, ...node.config };
@@ -34,6 +38,8 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
   if (node.type === 'action:adjustCardCost') labels.mode = t('graph.field_label.cost_mode');
   // FB-058：这颗节点上的「属性」写全一点（共用的两个字在那儿看不出是「要固定的那一项」）。
   if (node.type === 'action:fixStat') labels.stat = t('graph.field_label.stat_fix');
+  // FB-066（真人 11-13 01:19）：这颗节点上的「属性」也写全（共用两个字看不出是「要限时调整的那一项」）。
+  if (node.type === 'action:adjustStatTimed') labels.stat = t('graph.field_label.stat_timed_adjust');
   return { options, labels, spec, issue, config };
 }
 

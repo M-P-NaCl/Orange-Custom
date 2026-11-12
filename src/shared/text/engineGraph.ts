@@ -139,6 +139,8 @@ export const engineGraphTexts = {
   'enginegraph.11127': '读取 · {p0}',
   'enginegraph.11128': '未知节点：{p0}',
   'enginegraph.11129': '计算 {p0}',
+  // FB-067（真人 11-13 01:23，11-13 02:0x 改口径）：算法表里「拼接」这一档的节点标签（输出一段文本）。
+  'enginegraph.binary_text_concat': '文本拼接',
   'enginegraph.11130': '调用 · {p0}',
   'enginegraph.11131': '子图输入类型错误：{p0}',
   'enginegraph.11132': '必填输入为空：{p0}',

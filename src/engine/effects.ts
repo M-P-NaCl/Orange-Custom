@@ -8,10 +8,12 @@ import { consumeReserves, endReserves, findReserve, grantReserve } from './reser
 import { inlineReservesOf } from '../shared/inlineReserves';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, isRecordOnlyCard, passiveRecipient } from '../shared/effectRoots';
-import { bounded, cardEvent, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, logDiscard, moveUnit, log, player, reconcileMaxHp, removeDisabled, roll, stat, presentationOrigin, perspectiveCharacterId, uid, unit, unitName, type HookEvent } from './helpers';
+import { bounded, cardEvent, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, logDiscard, moveUnit, log, player, reconcileMaxHp, refreshDeck, removeDisabled, roll, stat, presentationOrigin, perspectiveCharacterId, uid, unit, unitName, type HookEvent } from './helpers';
 import { BLANK_HYPER_ID, resolveCardDefinition } from '../shared/blankHyper';
 import { executeGraph, type GraphTraceData } from './graphRuntime';
-import { DURATION_LABELS } from '../shared/labels';
+import { DURATION_LABELS, STAT_LABELS } from '../shared/labels';
+// FB-066：「限时属性调整」内部那份合成储备的定义与「不弹储备窗」的口径集中在 shared/statTuning.ts。
+import { skipsReservePopup, statTuneDefinition, statTuneId } from '../shared/statTuning';
 import { findCard, objectId } from './graphObjects';
 import { isReference } from '../shared/graph/types';
 
@@ -59,6 +61,10 @@ function listeners(s: GameState, event: HookEvent): Job[] {
   const jobs: Job[] = [];
   const add = (id: string, self: string, reserveInstanceId?: string, cardInstanceId?: string) => {
     const source = findDefinition(s, id);
+    // FB-062（真人 11-13 00:18）：手牌里的 BANNER 只订阅「使用卡片时」。此前它和 GIFT 一样以全功率订阅标准事件全集，
+    // 卡在手上就能扣血、扣星、移动，比 FB-020 给普通卡片定的「只读记录」还宽；插上地图（下面遍历 s.banners 那条循环）才开始响应其余事件。
+    // GIFT 仍按 FB-020 第六波的既有口径在手上全功率生效；BANNER 的常驻修正本来就只认已放置那份，没在这条循环里。
+    if (cardInstanceId !== undefined && source?.kind === 'card' && source.cardType === 'banner' && event.hook !== 'onPlay') return;
     if (source && !s.disabled.includes(id) && acceptsEffectHook(source, event.hook) && source.scripts.some(v => v.event === event.hook)) {
       // FB-020（第三轮返工）：手牌里的普通卡片（非 GIFT / BANNER）也订阅标准事件，但以「只读记录」模式执行：
       // 绑定这张实例（卡片记录写它自己），triggerRecord 门控禁一切改变游戏状态的操作。GIFT 一并绑定实例便于记录。
@@ -160,6 +166,9 @@ function effectRunner(
       case 'binary': {
         const left = ev(expr.left); const right = ev(expr.right);
         switch (expr.operator) {
+          // FB-067（真人 11-13 01:23，11-13 02:0x 改口径：拼接进现有算法表，不另开一档模式）：
+          // 两个操作数按 displayValue 那套现成读法转成文本再首尾相连（对象引用取它的 ID、数字按界面那样写）。
+          case 'concat': return displayValue(left) + displayValue(right);
           case '==': return isInfinite(left) && isInfinite(right) ? left.infinity === right.infinity : left === right;
           case '!=': return isInfinite(left) && isInfinite(right) ? left.infinity !== right.infinity : left !== right;
           case 'and': return !!left && !!right; case 'or': return !!left || !!right;
@@ -275,7 +284,7 @@ function effectRunner(
                     log(s, op === 'endReserveInstance'
                       ? t('roomx.5263', { p0: unitName(s, reserve.owner), p1: definition.name })
                       : t('engine.log.reserve_consumed', { owner: unitName(s, reserve.owner), name: definition.name, count: before - after, unit: unitLabel }), 'info',
-                    { player: reserve.owner, presentation: { type: 'reserve', actor: reserve.owner, reserveId: definition.id, name: definition.name, action: op === 'endReserveInstance' ? 'end' : 'consume', ...(op === 'endReserveInstance' ? { amount: before } : { amount: before - after, detail: unitLabel }), ...(origin && { source: origin }) } });
+                    { player: reserve.owner, ...(skipsReservePopup(definition.id) ? {} : { presentation: { type: 'reserve', actor: reserve.owner, reserveId: definition.id, name: definition.name, action: op === 'endReserveInstance' ? 'end' : 'consume', ...(op === 'endReserveInstance' ? { amount: before } : { amount: before - after, detail: unitLabel }), ...(origin && { source: origin }) } }) });
                   }
                 }
                 return null;
@@ -388,6 +397,36 @@ function effectRunner(
           }
           break;
         }
+        case 'adjustStatTimed': {
+          // FB-066（真人 11-13 01:19）：一次「限时属性调整」＝授予一份引擎自带的合成储备（shared/statTuning.ts）：
+          // 方向由增 / 减决定、层数＝调整幅度的绝对值、合成定义的 passive 写这一项属性的 ±1，
+          // 于是现成的常驻收集（passiveSources + passiveModifier 的 total + layers * value）直接把它算进读数，
+          // 到期、结束、消耗、叠层（stacking: stack，同一属性同一方向重复调整会合并）全走储备那套现成规则。
+          const target = unit(s, textId(ev(node.target)));
+          const amount = numeric(ev(node.amount));
+          if (!amount) {
+            // 幅度算成 0：什么都不改，只留一行日志说明这次没起作用（不抛错，免得把整段效果带崩）。
+            log(s, t('engine.log.stat_tune_zero', { owner: unitName(s, target.id), stat: STAT_LABELS[node.stat] }), 'info', { player: target.id, sourceId: currentSource });
+            break;
+          }
+          const time = ev(node.duration);
+          const duration = isInfinite(time) && time.infinity === 1 ? 'permanent' : bounded(numeric(time), 1, 9999);
+          const tuned = statTuneDefinition(statTuneId(node.stat, amount > 0 ? 'up' : 'down', node.unit))!;
+          const layers = bounded(Math.abs(amount), 1, 9999);
+          if (!s.disabled.includes(tuned.id)) {
+            grantReserve(s, tuned, target.id, duration, layers);
+            // 这类内部储备不弹储备窗（真人：「该类储备效果可以考虑简化或不进行弹窗演出」），只在日志留一行；
+            // 来源按 FB-033 那条口径由日志条目的 sourceId 现算，正文里不再重复一遍。
+            log(s, t('engine.log.stat_tune_gain', {
+              owner: unitName(s, target.id),
+              stat: STAT_LABELS[node.stat],
+              amount: layers,
+              direction: amount > 0 ? t('engine.stat_tune.rising_word') : t('engine.stat_tune.falling_word'),
+              duration: duration === 'permanent' ? t('engine.reserve.duration_permanent') : t('engine.reserve.duration_counted', { count: duration, unit: DURATION_LABELS[tuned.unit] }),
+            }), 'info', { player: target.id, sourceId: currentSource });
+          }
+          break;
+        }
         case 'endReserve': {
           const target = unit(s, textId(ev(node.target)));
           if (!findReserve(s.catalog, node.reserveId)) throw new Error(t('engineconv.1042', { p0: node.reserveId }));
@@ -396,7 +435,7 @@ function effectRunner(
           if (removed) {
             const definition = findReserve(s.catalog, node.reserveId)!;
             const origin = presentationOrigin(s, currentSource);
-            log(s, t('engine.log.reserve_ended_all', { owner: unitName(s, target.id), name: definition.name }), 'info', { player: target.id, presentation: { type: 'reserve', actor: target.id, reserveId: definition.id, name: definition.name, action: 'end', amount: removed, ...(origin && { source: origin }) } });
+            log(s, t('engine.log.reserve_ended_all', { owner: unitName(s, target.id), name: definition.name }), 'info', { player: target.id, ...(skipsReservePopup(definition.id) ? {} : { presentation: { type: 'reserve', actor: target.id, reserveId: definition.id, name: definition.name, action: 'end', amount: removed, ...(origin && { source: origin }) } }) });
           }
           break;
         }
@@ -414,7 +453,7 @@ function effectRunner(
             if (definition) {
               const origin = presentationOrigin(s, currentSource);
               const unitLabel = node.mode === 'layers' ? t('engine.reserve.unit_layers') : t('engine.reserve.unit_duration');
-              log(s, t('engine.log.reserve_consumed', { owner: unitName(s, target.id), name: definition.name, count: consumed, unit: unitLabel }), 'info', { player: target.id, presentation: { type: 'reserve', actor: target.id, reserveId: definition.id, name: definition.name, action: 'consume', amount: consumed, detail: unitLabel, ...(origin && { source: origin }) } });
+              log(s, t('engine.log.reserve_consumed', { owner: unitName(s, target.id), name: definition.name, count: consumed, unit: unitLabel }), 'info', { player: target.id, ...(skipsReservePopup(definition.id) ? {} : { presentation: { type: 'reserve', actor: target.id, reserveId: definition.id, name: definition.name, action: 'consume', amount: consumed, detail: unitLabel, ...(origin && { source: origin }) } }) });
             }
           }
           break;
@@ -469,12 +508,11 @@ function effectRunner(
             p.statuses.push({ id: uid(s), sourceId: currentSource, sourcePlayer: ctx.self, stat: 'maxHp', amount, remaining: 1_000_000, unit: 'chapter' });
             reconcileMaxHp(s, p, previousMax);
           }
-          else if (node.stat === 'handKeep') {
-            // 手牌上限与生命上限同类：修正长期有效，来源作品失效时一并清除。
-            p.statuses.push({ id: uid(s), sourceId: currentSource, sourcePlayer: ctx.self, stat: 'handKeep', amount, remaining: 1_000_000, unit: 'chapter' });
-          }
           else if (node.stat === 'stars') changeStars(p, amount, s, presentationOrigin(s, currentSource));
-          else { const winner = player(s, id); winner.wins = bounded(winner.wins + amount); }
+          else if (node.stat === 'wins') { const winner = player(s, id); winner.wins = bounded(winner.wins + amount); }
+          // FB-061（真人 11-12 22:49）：手牌上限已经从这颗节点删掉（它走常驻效果那条通道）。
+          // 旧作品或旧存档里真读到这一项就当错误报出来，不再悄悄加到胜利数上。
+          else throw new Error(t('engine.plain_62'));
           break;
         }
         case 'heal': healHp(s, textId(ev(node.target)), ordered(ev(node.amount)), presentationOrigin(s, currentSource)); break;
@@ -514,6 +552,8 @@ function effectRunner(
           const picked = refs.map((item): CardInstance => { const found = findCard(s, objectId(item)); if (found?.location !== 'deck') throw new Error(t('engine.error_card_not_in_deck')); return found.card; });
           const pickedUids = new Set(picked.map(card => card.uid));
           s.deck = s.deck.filter(card => !pickedUids.has(card.uid));
+          // FB-064（真人 11-13 00:49）：这一次把卡组端空了就当场刷新（refreshDeck 自己会先看卡组是否已空）。
+          refreshDeck(s);
           const origin = presentationOrigin(s, currentSource);
           for (const card of picked) {
             if (card.blank) card.definitionId = s.catalog.characters[p.characterId].hyperId!;
@@ -537,6 +577,8 @@ function effectRunner(
             hooks.push({ hook: 'onDiscard', context: context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self }) });
           }
           logDiscard(s, p.id, discarded, presentationOrigin(s, currentSource));
+          // FB-064：这批一弃完卡组就见底 → 当场刷新。刚弃掉的这几张会被洗回新卡组，并按 FB-063 清掉随实例走的记录。
+          refreshDeck(s);
           break;
         }
         case 'addToDeck': {

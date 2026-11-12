@@ -1,4 +1,5 @@
 import { playbackSteps } from '../src/components/playbackSteps';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { logEventSource } from '../src/components/MatchLog';
 import { enqueuePresentation, blocksChoice, presentationDuration, presentationBattleSides } from '../src/components/presentationQueue';
@@ -161,6 +162,29 @@ describe('presentation queue', () => {
     expect(presentationDuration(roll, false)).toBe(1350);
     expect(presentationDuration(roll, true)).toBe(1000);
     expect(presentationDuration(event(3, { type: 'norma', actor: 'u0', level: 3 }), false)).toBe(2050);
+  });
+  it('runs the common draw / discard / reserve popups on the same clock as stars and HP (FB-065)', () => {
+    // 真人 11-13 01:18：这三类一局里最常见，整体时长与星星、HP 那档统一。
+    const resource = event(1, { type: 'resource', actor: 'u0', resource: 'stars', delta: 2 });
+    for (const cue of [
+      event(2, { type: 'draw', actor: 'u0', count: 2 }),
+      event(3, { type: 'discard', actor: 'u0', count: 1 }),
+      event(4, { type: 'reserve', actor: 'u0', reserveId: 'seed-reserve', name: '加速', action: 'gain', amount: 1 }),
+    ]) {
+      expect(presentationDuration(cue, false)).toBe(presentationDuration(resource, false));
+      expect(presentationDuration(cue, true)).toBe(1000);
+    }
+    // 掷骰与结算级没被这条顺手带快；挡不挡选择仍按原口径（只有 resource / turn / draw / 公告类不挡）。
+    expect(presentationDuration(event(5, { type: 'roll', actor: 'u0', purpose: '前进', raw: 6, total: 8, dice: 1 }), false)).toBe(1350);
+    expect(presentationDuration(event(6, { type: 'norma', actor: 'u0', level: 3 }), false)).toBe(2050);
+    expect(blocksChoice(event(7, { type: 'draw', actor: 'u0', count: 1 }))).toBe(false);
+    expect(blocksChoice(event(8, { type: 'reserve', actor: 'u0', reserveId: 'r', name: 'n', action: 'gain' }))).toBe(true);
+    // 出场动画与停留时长同源：这三类共用的暗牌背要在 800 毫秒里走完（600ms + 180ms，与 .cue-resource 同款）。
+    const css = readFileSync(new URL('../src/components/game-presentation.css', import.meta.url), 'utf8');
+    expect(css).toContain('animation: draw-flight 600ms ease-out 180ms both');
+    expect(css).toContain('animation: discard-flight 600ms ease-out 180ms both');
+    expect(css).not.toContain('draw-flight 650ms');
+    expect(css).not.toContain('discard-flight 650ms');
   });
 });
 describe('public presentation facts', () => {

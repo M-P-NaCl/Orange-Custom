@@ -6,6 +6,8 @@ import { acceptsEffectHook, effectRoots, passiveStats, validateEffectProgram, is
 import { HOOK_LABELS } from '../labels';
 // FB-058：「属性固定」可固定的属性清单（与判定层、zod 校验、节点属性页同源）。
 import { isFixableStat } from '../statFixes';
+// FB-066：「限时属性调整」的计时单位三档（与判定层、zod 校验、节点属性页同源，见 shared/statTuning.ts）。
+import { STAT_TUNE_UNITS } from '../statTuning';
 import { lowerLegacyGraph } from './migration';
 import { EffectLocationError } from '../effectErrors';
 import { nodeDefinition, outputType, propertyInputType } from './registry';
@@ -156,12 +158,17 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
           }
         }
         if (['function', 'procedure'].includes(graph.kind) && node.type === 'context') issue(tx('engine.plain_61'), graph.id, node.id);
-        if (node.type === 'action:change' && !['hp', 'maxHp', 'handKeep', 'stars', 'wins'].includes(String(node.config.stat))) issue(tx('engine.plain_62'), graph.id, node.id);
+        // FB-061（真人 11-12 22:49）：「调整属性」的属性候选里没有手牌上限了（与 zod 那四项同源），旧图里选了它的当场报错。
+        if (node.type === 'action:change' && !['hp', 'maxHp', 'stars', 'wins'].includes(String(node.config.stat))) issue(tx('engine.plain_62'), graph.id, node.id);
         if (node.type === 'action:passiveModifier' && !passiveStats.includes(String(node.config.stat) as typeof passiveStats[number])) issue(tx('engine.plain_63'), graph.id, node.id);
         // FB-058（真人 11-12 18:16）：「属性固定」同样只在「常驻生效」图里有意义（放在事件图里执行会当场报错，
         // 作者不该等到跑一局才发现）；可固定的属性也只有那七项——骰子三项另有 FB-021 的合并口径，不参与固定。
         if (graph.kind !== 'passive' && node.type === 'action:fixStat') issue(tx('engine.plain_55'), graph.id, node.id);
         if (node.type === 'action:fixStat' && !isFixableStat(node.config.stat)) issue(tx('engine.error_stat_fix_stat'), graph.id, node.id);
+        // FB-066（真人 11-13 01:19）：「限时属性调整」的可调属性沿用那七项（与 zod、属性页下拉同源），
+        // 计时单位沿用储备效果那三档；填错都在编译期点名，不用等到跑一局。
+        if (node.type === 'action:adjustStatTimed' && !isFixableStat(node.config.stat)) issue(tx('engine.error_stat_tune_stat'), graph.id, node.id);
+        if (node.type === 'action:adjustStatTimed' && !STAT_TUNE_UNITS.includes(String(node.config.unit) as typeof STAT_TUNE_UNITS[number])) issue(tx('engine.error_stat_tune_unit'), graph.id, node.id);
         // FB-020（第三轮）：普通卡片的标准事件图＝在手只读记录，只允许记录 / 标记 / 日志，禁止随机、投掷与一切改变游戏状态的操作。
         if (graph.kind === 'event' && graph.hook && graph.hook !== 'onPlay' && isRecordOnlyCard(definition)) {
           if (node.type.startsWith('action:') && node.type !== 'action:setMarker' && node.type !== 'action:log' && node.type !== 'action:notice') issue(tx('engine.plain_64'), graph.id, node.id);

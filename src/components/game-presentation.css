@@ -50,7 +50,9 @@
 .cue-card-face > strong { display: block; padding: 10px 4px 6px; font-size: 16px; }
 .cue-card-cost { display: flex; align-items: center; justify-content: center; gap: 4px; margin: 6px auto 0; width: fit-content; max-width: 100%; padding: 2px 8px; border-radius: 12px; background: #efe6c8; color: #8a6a33; font-size: 11px; font-weight: 650; white-space: nowrap; }
 .cue-card-cost svg { flex-shrink: 0; }
-.cue-card-back { width: 84px; height: 110px; border: 5px double #d5dfba; background: repeating-linear-gradient(45deg,#5a775b 0 8px,#638262 8px 16px); color: #fff7d6; border-radius: 12px; display: grid; place-items: center; animation: draw-flight 650ms ease-out 180ms both; }
+/* FB-065（真人 11-13 01:18）：这张暗牌背只给抽牌 / 弃牌 / 储备三类弹窗用，动画压到与 .cue-resource 同档（600ms + 180ms 延迟），
+   这样它的飞行在 800 毫秒的停留期内走完，整体节奏与星星 / HP 那类一致。*/
+.cue-card-back { width: 84px; height: 110px; border: 5px double #d5dfba; background: repeating-linear-gradient(45deg,#5a775b 0 8px,#638262 8px 16px); color: #fff7d6; border-radius: 12px; display: grid; place-items: center; animation: draw-flight 600ms ease-out 180ms both; }
 .cue-versus { display: flex; align-items: center; justify-content: center; gap: 22px; }
 .cue-participant { display: grid; justify-items: center; gap: 9px; min-width: 0; max-width: 120px; }
 .cue-participant > strong { font-size: 14px; line-height: 1.4; }
@@ -269,7 +271,8 @@
 .presentation-evade:not(.awaiting-roll) .cue-participant.is-acting .battle-character { animation: evade-afterimage 720ms ease-in-out 120ms both; }
 .presentation-defend:not(.awaiting-roll) .cue-participant.is-acting .battle-character { animation: defender-glow 650ms ease-out 100ms both; }
 /* 弃牌与抽牌同为暗牌：只显示牌背向弃牌堆飞去，不公开弃掉了哪张卡。 */
-.cue-discard-back { animation: discard-flight 650ms ease-out 180ms both; }
+/* FB-065：弃牌那条同样压到 600ms + 180ms，与抽牌、储备、星星 / HP 一个节奏（时长口径见 presentationQueue.ts）。 */
+.cue-discard-back { animation: discard-flight 600ms ease-out 180ms both; }
 @keyframes discard-flight { 40% { opacity: 1; transform: translateY(4px) rotate(2deg); } to { opacity: .35; transform: translate(46px, 26px) rotate(14deg) scale(.72); } }
 @media(max-width:680px) {
   .battle-window .fixed-dice .cue-roll-button { display: grid; grid-template-rows: 40px 16px; justify-items: center; width: 104px; height: 70px; gap: 2px; padding: 4px; }

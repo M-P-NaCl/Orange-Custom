@@ -60,8 +60,10 @@ export function presentationDuration(event: GameEvent, reduced: boolean) {
   // 真人 2026-11-12 16:34 打回「自动关闭有点快」：从「上限 4 秒」放大到「基准 4 秒、每多一项再加 1.2 秒、上限 12 秒」。
   const publicList = event.presentation?.type === 'publicList' ? Math.min(12_000, 4_000 + event.presentation.items.length * 1_200) : 0;
   if (publicList) return publicList;
-  return ['norma', 'victory', 'boss'].includes(event.presentation?.type ?? '') ? 2050
-    : event.presentation?.type === 'resource' || event.presentation?.type === 'turn' ? 800 : 1350;
+  // FB-065（真人 11-13 01:18）：抽卡 / 弃卡 / 储备这三类一局里最常见的演出，整体时长与星星、HP 那档统一（800 毫秒）。
+  // 配套的出场动画在 game-presentation.css 里也压到同一档（600ms + 180ms 延迟），保证在这段停留里走完不被截断。
+  const quick = ['resource', 'turn', 'draw', 'discard', 'reserve'].includes(event.presentation?.type ?? '');
+  return ['norma', 'victory', 'boss'].includes(event.presentation?.type ?? '') ? 2050 : quick ? 800 : 1350;
 }
 export function blocksChoice(event?: GameEvent) {
   // FB-053：场地事件发动的弹窗只是公告，不该压住玩家的待选择（一轮回合并可能弹好几条）。

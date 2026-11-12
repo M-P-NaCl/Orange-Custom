@@ -1,7 +1,11 @@
 import type { Catalog, GameState, ReserveDefinition, ReserveInstance } from '../shared/types';
+// FB-066：「限时属性调整」那份引擎自带的储备不在 catalog 里，按 ID 现合成（清单与口径见 shared/statTuning.ts）。
+import { statTuneDefinition } from '../shared/statTuning';
 import { t } from '../shared/text';
 
 export function findReserve(catalog: Catalog, id: string): ReserveDefinition | undefined {
+  const tuned = statTuneDefinition(id);
+  if (tuned) return tuned;
   const independent = catalog.reserves?.[id];
   if (independent) return independent;
   // FB-054：卡内储备不再只有卡片能带——角色（玩家角色 / 野怪 / Boss）身上同样有这一层，两边都要查到。

@@ -87,6 +87,9 @@ export const graphNodeTexts = {
   'graph.field_label.key': '上下文',
   'graph.field_label.value_type': '常量类型',
   'graph.field_label.operator': '运算',
+  // FB-066（真人 11-13 01:19）：「限时属性调整」节点上的两处字段名（属性沿用「要固定的那一项」同类的写全法，单位三档）。
+  'graph.field_label.stat_timed_adjust': '要限时调整的属性',
+  'graph.field_label.duration_unit': '计时单位',
   'graph.field_label.variable_id': '变量',
   'graph.field_label.record_id': '结构',
   'graph.field_label.graph_id': '子图',

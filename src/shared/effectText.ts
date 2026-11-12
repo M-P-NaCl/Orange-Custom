@@ -1,4 +1,4 @@
-import { HOOK_LABELS, PANEL_LABELS, RESPONSE_EVENT_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from './labels';
+import { DURATION_LABELS, HOOK_LABELS, PANEL_LABELS, RESPONSE_EVENT_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from './labels';
 import type { CardType, Expr, Hook, PassiveEffect, Script, Statement } from './types';
 import { displayValue, isInfinite } from './effectValues';
 import { cardActivationLabel } from './effectRoots';
@@ -61,7 +61,9 @@ function expression(expr: Expr, hook?: Hook, cardType?: CardType): ContentLinkPa
     case 'context': return [effectContextLabel(expr.key, hook, cardType)];
     case 'read': return se('effect.expr.read', { target: e(expr.target), stat: STAT_LABELS[expr.stat] });
     case 'binary': {
-      const op = ({ and: tx('effect.expr.operator_and'), or: tx('effect.expr.operator_or'), '/': tx('effect.expr.operator_divide'), '%': tx('effect.expr.operator_modulo') } as Record<string,string>)[expr.operator] ?? expr.operator;
+      // FB-067（真人 11-13 01:23，11-13 02:0x 改口径）：'concat' 在生成文本里写「拼接」，
+      // 其余照旧用符号与「且 / 或 / 除以 / 取余」。
+      const op = ({ concat: tx('node.binary_text_op_concat'), and: tx('effect.expr.operator_and'), or: tx('effect.expr.operator_or'), '/': tx('effect.expr.operator_divide'), '%': tx('effect.expr.operator_modulo') } as Record<string, string>)[expr.operator] ?? expr.operator;
       return se('effect.expr.binary', { left: e(expr.left), op, right: e(expr.right) });
     }
     case 'not': return se('effect.expr.not', { value: e(expr.value) });
@@ -113,6 +115,14 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
         const who = node.target === 'all' ? tx('effect.statement.all_players') : e(node.target ?? { op: 'context', key: 'self' });
         return [line(se('effect.statement.fix_stat', { who, stat: STAT_LABELS[node.stat], amount: e(node.amount) }))];
       }
+      // FB-066（真人 11-13 01:19）：「限时属性调整」——把属性、幅度、持续时间与计时单位都念出来。
+      case 'adjustStatTimed': return [line(se('effect.statement.adjust_stat_timed', {
+        who: e(node.target ?? { op: 'context', key: 'self' }),
+        stat: STAT_LABELS[node.stat],
+        amount: e(node.amount),
+        duration: e(node.duration),
+        unit: DURATION_LABELS[node.unit],
+      }))];
       case 'grantReserve': return [line(se('effect.statement.grant_reserve', { target: e(node.target), reserve: workLink('reserve', node.reserveId), duration: e(node.duration), layers: e(node.layers) }))];
       case 'endReserve': return [line(se('effect.statement.end_reserve', { target: e(node.target), reserve: workLink('reserve', node.reserveId) }))];
       case 'consumeReserve': return [line(se('effect.statement.consume_reserve', { target: e(node.target), reserve: workLink('reserve', node.reserveId), amount: e(node.amount), unit: node.mode === 'layers' ? tx('effect.statement.consume_layers') : tx('effect.statement.consume_duration') }))];
@@ -125,7 +135,7 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
       case 'transferCard': return [line(se('effect.statement.transfer_card', { card: e(node.card), target: e(node.target) }))];
       case 'change': {
         if (node.stat === 'hp') return [line(se('effect.statement.change_hp', { target: e(node.target), amount: e(node.amount) }))];
-        const cap = node.stat === 'maxHp' || node.stat === 'handKeep' ? tx('effect.statement.change_cap') : '';
+        const cap = node.stat === 'maxHp' ? tx('effect.statement.change_cap') : '';
         return [line(se('effect.statement.change', { target: e(node.target), stat: STAT_LABELS[node.stat], amount: e(node.amount), cap }))];
       }
       case 'heal': return [line(se('effect.statement.heal', { target: e(node.target), amount: e(node.amount) }))];

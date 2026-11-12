@@ -46,7 +46,8 @@ const expression: z.ZodType<Expr> = z.lazy(() => z.discriminatedUnion('op', [
   z.object({ op: z.literal('memory'), name: safeVariable, scope: z.literal('card').optional(), id: nodeId }),
   z.object({ op: z.literal('read'), target: expression, stat: stats, id: nodeId }),
   z.object({ op: z.literal('context'), key: z.enum(['self', 'amount', 'chapter', 'players', 'opponents', 'panel', 'panels', 'hand', 'battleOpponent', 'layers', ...Object.keys(EVENT_FIELD_DEFAULTS) as EventField[]]), id: nodeId }),
-  z.object({ op: z.literal('binary'), operator: z.enum(['+', '-', '*', '/', '%', '==', '!=', '<', '<=', '>', '>=', 'and', 'or', 'contains']), left: expression, right: expression, id: nodeId }),
+  // FB-067（真人 11-13 01:23，11-13 02:0x 改口径）：算法表里多一个 'concat'（文本拼接），不另开模式开关。
+  z.object({ op: z.literal('binary'), operator: z.enum(['+', '-', '*', '/', '%', '==', '!=', '<', '<=', '>', '>=', 'and', 'or', 'contains', 'concat']), left: expression, right: expression, id: nodeId }),
   z.object({ op: z.literal('not'), value: expression, id: nodeId }),
   z.object({ op: z.literal('random'), min: expression, max: expression, id: nodeId }),
   z.object({ op: z.literal('rollDie'), target: expression, id: nodeId }),
@@ -66,6 +67,8 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', 
   // FB-058：常驻「属性固定」。属性写死在 config（七项之一，见 shared/statFixes.ts 的 FIXABLE_STATS），
   // 「固定数值」与「对象」走表达式端口；不引入骰子三项——它们另有 FB-021 的合并口径。
   z.object({ op: z.literal('fixStat'), stat: z.enum(FIXABLE_STATS), amount: expression, target: z.union([expression, z.literal('all')]).optional(), id: nodeId }),
+  // FB-066（真人 11-13 01:19）：「限时属性调整」的三档计时沿用现成储备效果那三个值（shared/statTuning.ts）。
+  z.object({ op: z.literal('adjustStatTimed'), target: expression, stat: z.enum(FIXABLE_STATS), amount: expression, duration: expression, unit: z.enum(['turn', 'chapter', 'battle']), id: nodeId }),
   z.object({ op: z.literal('grantReserve'), target: expression, reserveId: id, duration: expression, layers: expression, id: nodeId }),
   z.object({ op: z.literal('endReserve'), target: expression, reserveId: id, id: nodeId }),
   z.object({ op: z.literal('consumeReserve'), target: expression, reserveId: id, mode: z.enum(['layers', 'duration']), amount: expression, id: nodeId }),
@@ -76,7 +79,8 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', 
   z.object({ op: z.literal('knockOut'), target: expression, id: nodeId }),
   z.object({ op: z.literal('battle'), target: expression, id: nodeId }),
   z.object({ op: z.literal('transferCard'), target: expression, card: expression, id: nodeId }),
-  z.object({ op: z.literal('change'), target: expression, stat: z.enum(['hp', 'stars', 'wins', 'maxHp', 'handKeep']), amount: expression, id: nodeId }),
+  // FB-061：「调整属性」不再能手牌上限（真人 11-12 22:49：它已经是角色属性，走常驻效果修正；不用考虑兼容）。
+  z.object({ op: z.literal('change'), target: expression, stat: z.enum(['hp', 'stars', 'wins', 'maxHp']), amount: expression, id: nodeId }),
   z.object({ op: z.literal('heal'), target: expression, amount: expression, id: nodeId }),
   z.object({ op: z.literal('damage'), target: expression, amount: expression, id: nodeId }),
   z.object({ op: z.literal('draw'), target: expression, count: expression, mode: z.enum(['draw', 'take']), id: nodeId }),

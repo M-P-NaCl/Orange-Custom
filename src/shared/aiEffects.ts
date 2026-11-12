@@ -219,7 +219,7 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 - kit:filterProperty、kit:sortProperty、kit:extremeProperty、kit:aggregateProperty、kit:uniqueProperty、kit:compareUnits：config.object 与 config.property 决定 list 输入的类型和 compare 的类型；排序与大小比较只能选数值或文本属性，汇总与极值只能选数值属性。
 - kit:increment、kit:counter：config.variableId 必须指向数值变量；kit:firstTime 必须指向布尔变量。
 - kit:rangeSwitch：config.ranges = [{"min":1,"max":3,"label":"1-3"},…]，最多 16 段且 min ≤ max；出口为 case0、case1…（按数组顺序）再加 otherwise。kit:enumSwitch：config.cases = ["boost","battle",…]，最多 16 个且不能重复；出口同理。
-- binary：输入类型随 config.operator 变化（"==" 与 "!=" 接受任意值，"and" 与 "or" 要布尔，其余要数值），输出为布尔或数值。
+- binary：输入类型随 config.operator 变化（"=="、"!="、"contains"、"concat" 接受任意值，"and" 与 "or" 要布尔，其余要数值），输出为布尔、数值，或 "concat" 时是一段文本（文本拼接：两个输入按界面显示读法转成文本再首尾相连，对象引用取它的 ID）。要拼字符串就用 operator "concat"，不要用 "contains"（那是判断列表含值 / 文本含子串，输出布尔）。
 - context：config.key 取 self｜game｜event｜reserve｜battle；"event" 只在事件图可用；reserve 与 battle 的输出是可选值。
 - legacy:scope 是旧版的「回合范围」门，原样保留，不要新建。
 
@@ -241,6 +241,7 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 - passive 常驻图和 function 计算子图是只读图：只能使用节点目录里 readonly 为 true 的节点；不能随机、掷骰、玩家选择，不能修改状态，也不能写非 local 变量。
 - action:passiveModifier 只能出现在常驻图，修正量要有限数值。常驻查询读取的是修正前的属性，因此不会自我递归。action:restrictCardUse 与 action:adjustCardCost 同样只能在常驻图：限制条件写在 config（cardType / hyper / costMin / costMax / levelMin / levelMax / tags / tagMode，数值 -1 为不限、tags 是逗号分隔文本），费用修正的 mode 取 add 或 multiply、amount 走 values；不填条件时「不能」等于没这条、「只能」等于一张都不能用。
 - action:fixStat 同样只能在常驻图：config 写 {"stat":"atk"}（可固定 atk / def / evd / rec / move / handKeep / cardUses 七项）、amount 走 values 端口。固定不是加法：它排在常驻属性修正与状态修正之后，整体顶掉那一项属性的读数；同一个属性有多条 fixStat 时以最晚结算到的为准。骰子的数量 / 倍率 / 点数不参与固定（限定骰子点数用 action:restrictDiceFaces）。
+- action:adjustStatTimed 是可执行节点（不能进常驻图）：config 写 {"stat":"atk","unit":"turn"}（属性就是那七项，unit 取 turn / chapter / battle 三档），端口 target / amount / duration（duration 填 {"infinity":1} 表示永久）。它内部授予一份引擎自带的储备：方向随 amount 正负、层数＝绝对值，同一属性同一方向重复施加合并成一条（层数相加、剩余时间取最新一次），到期自动结束。这份储备不进作品库与导出，作者也不能把它的 ID（"__tune:atk:up:turn" 这种，__ 开头是引擎保留段）写死进作品引用；要提前收掉或扣层数，走「获取属性 → 单位 → 储备列表」拿到实例再接 action:endReserveInstance / action:consumeReserveInstance 这条动态路。它获得与到期都不弹储备窗，只在玩家面板的储备行与对局日志里可见；amount 为 0 时不改任何东西。
 - function 用 return 结束：每条完成路径都要 return，并给出全部声明的输出（接数据线或写进 values）。子图不能递归调用自己。
 - function 与 procedure 内不能放 context 节点：需要的对象一律由调用者通过参数传入。
 - procedure 用来组织一串操作：调用点有 in 与 next，内部同样以 return 收尾。
@@ -266,7 +267,7 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 8. 没有从 entry 连不到的孤立节点。
 9. 子图不递归；function 每条路径都 return 且给全输出；列表查询与条件子图满足第 7 节的输入输出要求。
 10. 变量 default 与 type 一致；事件 / 战斗对象没有存进存储变量；结构字段不递归、id 不重复。
-11. action:change 的 stat 只取 hp / maxHp / handKeep / stars / wins（选 wins 时目标必须是玩家）；常驻修正的 stat 只取 atk / def / evd / rec / move / handKeep / cardUses（cardUses 只影响自己回合移动前可使用卡片的次数，默认 1）；action:fixStat 的 stat 取同一批七项，骰子三项不算。
+11. action:change 的 stat 只取 hp / maxHp / stars / wins（选 wins 时目标必须是玩家；手牌上限不在这一项里，要改手牌上限用常驻修正、action:fixStat 或 action:adjustStatTimed）；常驻修正的 stat 只取 atk / def / evd / rec / move / handKeep / cardUses（cardUses 只影响自己回合移动前可使用卡片的次数，默认 1）；action:fixStat 与 action:adjustStatTimed 的 stat 取同一批七项，骰子三项不算。
 12. 所有作品引用都在清单内，并且没有写死运行时实例的 id。
 
 ## 12 示例

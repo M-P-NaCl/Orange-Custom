@@ -93,9 +93,14 @@ describe('AI effect authoring',()=>{
     // FB-054 又把「卡内储备也开放给角色」写进 reserves 那两行，余量提到 52400，仍然只是兜底、不是目标值；
     // FB-056 新增「使用卡片限制 / 使用费用修正」两个常驻节点，目录按节点名 + 一句话说明自动收录，余量提到 53400；
     // FB-057 再加一颗「公开列表」（choosePublic）与那颗可选的「选择者」端口，余量提到 54400，仍然只是兜底、不是目标值；
-    // FB-058 再加一颗「属性固定」（action:fixStat，常驻图专用、结算排在属性修正之后），余量提到 55400）。
-    expect(prompt.length).toBeLessThan(55400);
+    // FB-058 再加一颗「属性固定」（action:fixStat，常驻图专用、结算排在属性修正之后），余量提到 55400；
+    // FB-066 再加一颗「限时属性调整」（action:adjustStatTimed，内部走引擎自带的储备）与 FB-067「计算 / 比较」的文本档说明，余量提到 56400，仍然只是兜底、不是目标值）。
+    expect(prompt.length).toBeLessThan(56400);
     expect(prompt).toContain('optional<');expect(prompt).toContain('action:change');expect(prompt).not.toContain('undefined');
+    // FB-066：这颗节点要在目录与规范正文里，AI 才知道「暂时的属性调整」不必先做一份储备效果。
+    expect(prompt).toContain('action:adjustStatTimed');expect(prompt).toContain('__tune:');
+    // FB-067：拼接是算法表里多出来的一项（不是并行模式），目录与说明书都要写清它输出文本。
+    expect(prompt).toContain('concat');expect(prompt).toContain('文本拼接');
     // FB-056：新节点必须出现在目录里，AI 才写得出这两条；说明文本也在目录里，读者与 AI 看的是同一份措辞。
     expect(prompt).toContain('action:restrictCardUse');expect(prompt).toContain('action:adjustCardCost');
     // FB-057：「公开列表」连同那颗可选的「选择者」端口也要在目录里（AI 只用 nodes/inputs 描述构图）。

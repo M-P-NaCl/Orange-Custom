@@ -331,6 +331,101 @@ test('the FB-058 stat-fix node loads in the passive graph, explains the pin and 
   expect(errors).toEqual([]);
 });
 
+// FB-066 / FB-067 / FB-061（真人 2026-11-12 22:49 – 11-13 01:23 连提的三条工坊侧改动）：
+// ① 新节点「限时属性调整」：属性下拉就是「属性固定」那七项，另有「计时单位」三档，幅度与持续时间走端口；
+// ② 「计算 / 比较」的算法下拉里多一项「拼接」（就在现有那张表里，不是另开一档模式）：选了它节点标签变成「文本拼接」、输出一段文本；
+// ③ 「调整属性」的属性下拉从此没有「手牌上限」（它已经是角色属性，走常驻效果那条通道）。
+test('the FB-066 timed adjustment, the FB-067 concat operator and the FB-061 trimmed stat list load and survive a save', async ({ page, request }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  const graph = createGraph('event', '使用此卡时', 'onPlay');
+  const tune = createNode('action:adjustStatTimed', { x: 420, y: 60 }); tune.config = { stat: 'atk', unit: 'turn' }; tune.values.amount = 2; tune.values.duration = 2;
+  const join = createNode('binary', { x: 420, y: 300 }); join.config = { operator: 'concat' }; join.values.left = '等级 '; join.values.right = 1;
+  const notice = createNode('action:notice', { x: 420, y: 460 });
+  const raise = createNode('action:change', { x: 420, y: 620 }); raise.config = { stat: 'maxHp' }; raise.values.amount = 1;
+  graph.nodes.push(tune, join, notice, raise);
+  graph.edges.push(
+    { id: 'fb66-run', source: graph.nodes[0].id, sourcePort: 'next', target: tune.id, targetPort: 'in', kind: 'exec' },
+    { id: 'fb66-self', source: graph.nodes[0].id, sourcePort: 'self', target: tune.id, targetPort: 'target', kind: 'data' },
+    { id: 'fb66-notice', source: tune.id, sourcePort: 'next', target: notice.id, targetPort: 'in', kind: 'exec' },
+    { id: 'fb66-text', source: join.id, sourcePort: 'value', target: notice.id, targetPort: 'text', kind: 'data' },
+    { id: 'fb66-raise', source: notice.id, sourcePort: 'next', target: raise.id, targetPort: 'in', kind: 'exec' },
+    { id: 'fb66-raise-self', source: graph.nodes[0].id, sourcePort: 'self', target: raise.id, targetPort: 'target', kind: 'data' },
+  );
+  const card = { id: 'fb066-card', kind: 'card', name: '限时调整与文本档', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [graph], records: [], variables: [] } };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  const inspector = page.locator('.graph-inspector');
+
+  // ① 节点库搜得到「限时属性调整」（与「调整属性」同一个大类，因为它是执行节点、不进常驻图）。
+  await page.getByLabel('搜索节点和属性').fill('限时属性调整');
+  await expect(page.locator('.node-library-item', { hasText: '限时属性调整' })).toBeVisible();
+  await page.getByLabel('搜索节点和属性').fill('');
+
+  const tuneNode = page.locator(`.react-flow__node[data-id="${tune.id}"]`);
+  const joinNode = page.locator(`.react-flow__node[data-id="${join.id}"]`);
+  const raiseNode = page.locator(`.react-flow__node[data-id="${raise.id}"]`);
+  // 属性下拉＝那七项（外加「请选择」占位项），与「属性固定」同一份清单；骰子三项不在里面。
+  const tuneStat = tuneNode.getByLabel('要限时调整的属性', { exact: true });
+  await expect(tuneStat.locator('option')).toHaveCount(8);
+  for (const label of ['攻击', '防御', '闪避', '恢复', '移动', '手牌上限', '可用卡片次数']) {
+    await expect(tuneStat.locator('option', { hasText: label })).toHaveCount(1);
+  }
+  await expect(tuneStat.locator('option', { hasText: '骰子' })).toHaveCount(0);
+  // 计时单位沿用储备效果那三档（DURATION_LABELS 那一份措辞：自身回合 / 轮次 / 战斗）。
+  const tuneUnit = tuneNode.getByLabel('计时单位', { exact: true });
+  for (const label of ['自身回合', '轮次', '战斗']) {
+    await expect(tuneUnit.locator('option', { hasText: label })).toHaveCount(1);
+  }
+  // 字段名写全（共用那两个字在这里看不出是「要限时调整的那一项」）。
+  await tuneNode.click(); await tuneNode.locator('header').click();
+  await expect(inspector.getByLabel('要限时调整的属性', { exact: true })).toBeVisible();
+  await inspector.getByLabel('要限时调整的属性', { exact: true }).selectOption('handKeep');
+  await expect(tuneStat).toHaveValue('handKeep');
+  await inspector.getByLabel('计时单位', { exact: true }).selectOption('chapter');
+  await expect(tuneUnit).toHaveValue('chapter');
+
+  // ② 「计算 / 比较」：拼接就在现有那张算法下拉里（真人 11-13 02:0x 改的口径：不另开「数值 / 文本」那种并行模式），
+  // 选了它节点标签就换成「文本拼接」、输出一段文本，下游那颗「弹窗提示」的文字端口正好接得住。
+  //（节点正文里标签与紧跟着的字段名会被无障碍树并成一段文字，所以这里按「包含」而不是「整段等于」比对。）
+  await expect(joinNode.getByText('文本拼接', { exact: false })).toHaveCount(1);
+  const joinOperator = joinNode.getByLabel('运算', { exact: true });
+  await expect(joinOperator).toHaveValue('concat');
+  // 整列候选逐项核对：老算法一个没动、仍按符号写，「拼接」多排在最后（外加「请选择」占位项）。
+  await expect(joinOperator.locator('option')).toHaveText(['请选择', '+', '-', '*', '/', '%', '==', '!=', '<', '<=', '>', '>=', 'and', 'or', 'contains', '拼接']);
+  // 切回加法：标签回到「计算 +」，输出成了数值 → 接文本端口当场报「端口类型不兼容」（两种输出的类型确实不同）。
+  await joinNode.click(); await joinNode.locator('header').click();
+  await inspector.getByLabel('运算', { exact: true }).selectOption('+');
+  await expect(joinNode.getByText('计算 +', { exact: false })).toHaveCount(1);
+  await expect(joinNode.getByText('文本拼接', { exact: false })).toHaveCount(0);
+  await expect(page.locator('.graph-diagnostics')).toContainText('端口类型不兼容');
+  // 再切回「拼接」，这份作品才存得进去（存的就是节点 config）。
+  await inspector.getByLabel('运算', { exact: true }).selectOption('concat');
+
+  // ③ 「调整属性」的属性下拉从此只有四项，手牌上限不在里面（真人 11-12 22:49）。
+  const raiseStat = raiseNode.getByLabel('属性', { exact: true });
+  await expect(raiseStat.locator('option', { hasText: '手牌上限' })).toHaveCount(0);
+  // 整份候选逐项核对（按 hasText 数「生命」会同时命中「生命上限」，所以这里比对整列文本）。
+  await expect(raiseStat.locator('option')).toHaveText(['请选择', '生命', '生命上限', '星星', '胜利数']);
+
+  await page.screenshot({ path: '.cache/screenshots/第三十波/light-01-限时属性调整与文本拼接.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: '.cache/screenshots/第三十波/dark-01-限时属性调整与文本拼接.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: null });
+
+  // 三处配置都要存进作品并读得回来（存的就是节点 config，别被界面层吃掉或改写）。
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  const stored = await (await request.get('/api/library')).json();
+  const nodes = stored.definitions.find((d: { id: string }) => d.id === card.id).effectGraph.graphs[0].nodes;
+  expect(nodes.find((n: { id: string }) => n.id === tune.id)).toMatchObject({ config: { stat: 'handKeep', unit: 'chapter' }, values: { amount: 2, duration: 2 } });
+  expect(nodes.find((n: { id: string }) => n.id === join.id)).toMatchObject({ config: { operator: 'concat' }, values: { left: '等级 ', right: 1 } });
+  expect(nodes.find((n: { id: string }) => n.id === raise.id)).toMatchObject({ config: { stat: 'maxHp' } });
+  expect(errors).toEqual([]);
+});
+
 test('connects execution and object ports, undoes changes, saves and reloads the graph', async ({ page, request }) => {  const graph = createGraph('event', '使用此卡时', 'onPlay'), action = createNode('action:damage', { x: 540, y: 100 }); action.values.amount = 1; graph.nodes.push(action);
   const document: EffectGraphDocument = { version: 2, graphs: [graph], variables: [], records: [] };
   const card = { id: 'graph-wiring', kind: 'card', name: '连线验收', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, hyper: false, maxCopies: 1, scripts: [], effectGraph: document };

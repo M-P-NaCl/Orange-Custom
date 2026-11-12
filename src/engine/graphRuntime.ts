@@ -151,9 +151,8 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
           const a = inputs.left, b = inputs.right, op = String(node.config.operator ?? '+');
           if (op === '==' || op === '!=') value = equal(a, b) === (op === '==');
           else if (op === 'and' || op === 'or') value = op === 'and' ? !!a && !!b : !!a || !!b;
-          else {
-            value = host.evaluate({ op: 'binary', operator: op as Extract<Expr, { op: 'binary' }>['operator'], left: literal(a), right: literal(b) }, legacyVars);
-          }
+          // FB-067：'concat'（文本拼接）与其余算法一样交给 effects 那一份求值，两个输入按界面显示读法转文本。
+          else value = host.evaluate({ op: 'binary', operator: op as Extract<Expr, { op: 'binary' }>['operator'], left: literal(a), right: literal(b) }, legacyVars);
           break;
         }
         case 'variable': { const { store, variable } = memory(String(node.config.variableId)); value = structuredClone(Object.hasOwn(store, variable.id) ? store[variable.id] : variable.default); break; }

@@ -33,7 +33,13 @@ export function graphEffectText(document: EffectGraphDocument, graphId: string):
       if ((source.type === 'variable' || source.type === 'setVariable') && !document.variables.some(v => v.id === source.config.variableId)) return t('effect.text.variable_unselected');
       if (source.type === 'properties') return t('enginegraph.11150', { p0: value(source, 'object', depth + 1), p1: spec?.outputs.find(p => p.id === edge.sourcePort)?.label ?? edge.sourcePort });
       if (source.type === 'property') return t('enginegraph.11150', { p0: value(source, 'object', depth + 1), p1: spec?.label.split(' · ')[1] ?? String(source.config.property ?? '') });
-      if (source.type === 'binary') return `（${value(source, 'left', depth + 1)} ${String(source.config.operator)} ${value(source, 'right', depth + 1)}）`;
+      if (source.type === 'binary') {
+        // FB-067（真人 11-13 01:23，11-13 02:0x 改口径）：'concat' 这一行写「拼接」（与 shared/effectText.ts 同一条口径），
+        // 其余算法仍按符号写，免得整段读起来像换了套记号。
+        const operator = String(source.config.operator ?? '+');
+        const word = operator === 'concat' ? t('node.binary_text_op_concat') : operator;
+        return `（${value(source, 'left', depth + 1)} ${word} ${value(source, 'right', depth + 1)}）`;
+      }
       return source.label ?? (source.type === 'entry' ? spec?.outputs.find(p => p.id === edge.sourcePort)?.label ?? t('engine.plain_76') : spec?.label ?? source.type);
     }
     const input = fallbackNodeDefinition(node, graph!, document)?.inputs.find(p => p.id === port);
