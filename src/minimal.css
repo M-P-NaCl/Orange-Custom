@@ -41,8 +41,12 @@
 .workshop-page .work-card { padding: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; }
 /* FB-060（真人 11-12 18:29）：作品库那一行显示更多作品信息，内容项与主页「随机作品」一致，
    但排版仍是现在的一行行——左边一颗小图（能看见就行），右边原来是那一份文字块。
-   只动 .workshop-page 这一层，styles.css 里的四列大卡（.work-card > .card-art 那套高度）不受影响。 */
-.workshop-page .work-card { display: flex; align-items: stretch; gap: 14px; text-align: left; }
+   只动 .workshop-page 这一层，styles.css 里的四列大卡（.work-card > .card-art 那套高度）不受影响。
+   flex-direction 必须写死 row 并加一条更-specific 的兜底：styles.css 里那几个媒体查询
+   （1600 / 1150 / 900 / 680）都给 .work-card 定过 flex-direction:column，同一条规则里只写
+   display:flex 的话方向仍会被它们带成竖排（实测 boundingBox 复现的，1440 宽下就是竖排）。 */
+.workshop-page .work-card { display: flex; flex-direction: row; align-items: stretch; gap: 14px; text-align: left; }
+.workshop-page .workshop-grid .work-card { flex-direction: row; }
 .workshop-page .work-card-art { flex: 0 0 100px; width: 100px; min-height: 78px; margin: 10px 0 10px 10px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; display: block; }
 .workshop-page .work-card-art > .card-art { min-height: 78px; height: 100%; }
 .workshop-page .work-card-art .board-svg { height: 100%; }

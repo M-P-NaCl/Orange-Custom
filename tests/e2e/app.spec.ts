@@ -1614,7 +1614,15 @@ test('the work library rows show the same content as the home showcase (FB-060)'
   await expect(page.getByRole('status')).toContainText('作品已保存');
   await page.getByRole('button', { name: '返回作品库', exact: true }).click();
   await expect(page.locator('.work-card-desc').filter({ hasText: '还没有写作者说明' }).first(), '没说明的作品也有兜底那句').toBeVisible();
-  // 仍是现在的一行行排版：小图与文字块并排（一行一件作品），不是四列大卡。
-  await expect(page.locator('.workshop-page .work-card').first(), '那一行是图左文右的一行').toHaveCSS('display', 'flex');
+  // 排版按真人要求仍是「一行行」，但那一行内部必须是**图左文右**：
+  // 光断言 display:flex 兜不住方向（styles.css 里几个媒体查询都给 .work-card 定过 flex-direction:column，
+  // 实测 1440 宽下就成了竖排堆），所以这里既断言计算样式里的方向、也比一次 boundingBox。
+  await expect(row, '那一行是横排').toHaveCSS('flex-direction', 'row');
+  const artBox = await row.locator('.work-card-art').boundingBox();
+  const infoBox = await row.locator('.work-card-info').boundingBox();
+  expect(artBox, '小图有位置').not.toBeNull();
+  expect(infoBox, '文字块有位置').not.toBeNull();
+  expect(artBox!.x, '小图在文字块左边').toBeLessThan(infoBox!.x);
+  expect(Math.abs(artBox!.y - infoBox!.y), '小图与文字块大致同一水平带').toBeLessThan(40);
   await page.screenshot({ path: '.cache/screenshots/第二十九波/light-03-作品库一行的内容.png' });
 });
