@@ -57,6 +57,7 @@ export const graphNodeTexts = {
   'graph.field_label.tag_mode': '标签怎么算命中',
   'graph.hint.card_cannot_empty': '「不能」这条一个条件都没填＝不生效；要压住某类卡，至少填一项。',
   'graph.hint.card_can_only_empty': '「只能」这条一个条件都没填＝这个席位一张卡都不能用（真人 2026-11-12 拍的口径）。',
+  'graph.hint.card_cost_merge': '几条费用修正并存时：先把加值累加（可以是负数），再逐条乘倍率，只在最后向下取整一次；算下来不足 1 星就是 0 星（免费）。倍率写小数会按你写的原值参与，不会中途被取整。',
   'graph.option.mode_duration': '时间',
 
   // FB-018：「加入卡组」的放置位置

@@ -164,4 +164,47 @@ describe('card use restrictions and cost adjustments (FB-056)', () => {
     // 被限制那张即便硬发命令也进不了选项（界面不给点，服务端也不放行）。
     expect(() => applyCommand(prompted, 'u0', { id: 'test', choiceId: prompted.pending!.id, value: 'probe-costly' })).toThrow();
   });
+
+  it('lets a fractional multiplier actually multiply instead of being truncated to zero (FB-056 复验返工)', () => {
+    // 真人 11-12 15:29 把这条打回：「使用乘法试图降低费用时（尝试的情况是乘 0.33333），费用会直接变为 0」。
+    // 根因不在合并口径，而在读「修正数值」的那一步用了通用的 numeric()——它 Math.trunc 成整数，
+    // 0.33333 一进门就被压成 0，于是任何倍率都变成「乘 0」。口径要的是只在最后一步向下取整。
+    const s = game();
+    s.catalog.cards['fb056-fraction'] = {
+      ...s.catalog.cards['seed-pocket'], id: 'fb056-fraction', name: '打折作', cardType: 'gift', cost: 0,
+      passiveEffect: { target: { kind: 'self' }, body: [
+        { op: 'adjustCardCost', mode: 'multiply', amount: literal(0.33333) },
+      ] as Statement[] },
+    };
+    s.players[0].hand = [{ uid: 'fraction-gift', definitionId: 'fb056-fraction' }, { uid: 'probe-dear', definitionId: 'seed-rest' }];
+    const rules = cardPassiveRules(s, 'u0');
+    // 收集到的必须是作者写的那个原值，而不是被截断后的 0。
+    expect(rules.adjustments.map(item => item.amount)).toEqual([0.33333]);
+    // 费用 5 × 0.33333 = 1.66665 → 向下取整成 1 星（打回前这里是 0）。
+    expect(effectiveCardCost(5, rules)).toBe(1);
+    const me = getPlayerView(s, 'u0').players.find(player => player.id === 'u0')!;
+    expect(me.cardCosts?.['seed-rest']).toEqual({ cost: 1, from: '打折作' });
+    // 加值同理：-0.5 也按原值参与（5 - 0.5 = 4.5 → 4 星），不会被截成「减 0」。
+    s.catalog.cards['fb056-fraction'].passiveEffect = {
+      target: { kind: 'self' }, body: [{ op: 'adjustCardCost', mode: 'add', amount: literal(-0.5) }],
+    } as NonNullable<CardDefinition['passiveEffect']>;
+    expect(cardPassiveRules(s, 'u0').adjustments.map(item => item.amount)).toEqual([-0.5]);
+    expect(effectiveCardCost(5, cardPassiveRules(s, 'u0'))).toBe(4);
+  });
+
+  it('snaps binary float dust without turning a genuine fraction into a whole star', () => {
+    // 0.1 这种小数在二进制里乘十次会得到 0.9999999999999999，向下取整就白少一星——那是浮点噪声，不是口径。
+    const noisy = rules({ adjustments: [
+      { mode: 'add', amount: 1, ...source },
+      { mode: 'multiply', amount: 0.1, ...source },
+      { mode: 'multiply', amount: 10, ...source },
+    ] });
+    expect(9 + 1).toBe(10);
+    expect(effectiveCardCost(9, noisy)).toBe(10);
+    // 但真的差着一星不会被糊过去：0.33333 乘在费用 3 上就是 0.99999，按真人拍的向下取整仍是 0 星。
+    expect(effectiveCardCost(3, rules({ adjustments: [{ mode: 'multiply', amount: 0.33333, ...source }] }))).toBe(0);
+    expect(effectiveCardCost(6, rules({ adjustments: [{ mode: 'multiply', amount: 0.5, ...source }] }))).toBe(3);
+    // 负倍率这种没意义的写法不参与（口径：只会压价不会倒贴）。
+    expect(effectiveCardCost(4, rules({ adjustments: [{ mode: 'multiply', amount: -2, ...source }] }))).toBe(4);
+  });
 });

@@ -342,7 +342,13 @@ function effectRunner(
           if (passive.rules) {
             const target = node.target ?? passive.defaultTarget;
             if (target === 'all' ? passive.isPlayer : textId(ev(target)) === passive.recipient) {
-              passive.rules.adjustments.push({ mode: node.mode === 'multiply' ? 'multiply' : 'add', amount: numeric(ev(node.amount)), sourceId: sourceId(), sourceName: '' });
+              // 真人 11-12 15:29 复验打回的那条：写「乘 0.33333」想降费用，结果费用直接变 0。
+              // 根因是这里用了通用的 numeric()——它内部走 bounded()，一律 Math.trunc 成整数（那是给
+              // 星级、伤害这类结算数值定的口径），于是 0.33333 一进门就被压成 0，任何倍率都成了「乘 0」。
+              // 费用修正这条要的是「按作者写的原值参与、只在最后一步向下取整」，所以这里只限幅、不取整。
+              const raw = ev(node.amount);
+              if (typeof raw !== 'number' || !Number.isFinite(raw)) throw new Error(t('engine.error_value_not_finite'));
+              passive.rules.adjustments.push({ mode: node.mode === 'multiply' ? 'multiply' : 'add', amount: Math.max(-1000, Math.min(1000, raw)), sourceId: sourceId(), sourceName: '' });
             }
           }
           break;

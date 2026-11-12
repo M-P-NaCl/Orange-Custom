@@ -94,7 +94,8 @@ export function cardUseRestriction(rules: CardPassiveRules, definition: CardDefi
 
 /**
  * 修正后的使用费用：先把加值累加（可为负），再逐条乘倍率，最后向下取整、小于 0 按 0。
- * 倍率取 0 也把费用压成 0（免费），倍率超过 1 才叫涨价；数值非有限时按 1 处理，别把费用乘成 NaN。
+ * 倍率取 0 也把费用压成 0（免费），倍率超过 1 才叫涨价；数值非有限时不参与，别把费用乘成 NaN。
+ * 中间一步都不取整（FB-056 复验：写「乘 0.33333」就得真的乘 0.33333），只在最后向下取整一次。
  */
 export function effectiveCardCost(base: number, rules: CardPassiveRules): number {
   const adds = rules.adjustments.filter(item => item.mode === 'add');
@@ -103,7 +104,17 @@ export function effectiveCardCost(base: number, rules: CardPassiveRules): number
   for (const item of multipliers) {
     if (Number.isFinite(item.amount) && item.amount >= 0) total *= item.amount;
   }
-  return Math.max(0, Math.floor(total));
+  return Math.max(0, floorWithoutFloatDust(total));
+}
+
+/**
+ * 只在最后一步向下取整，顺手把二进制浮点的表示误差抹平：0.1 连乘十次会得到 0.9999999999999999，
+ * 照直取整会白扣一星，那不是口径而是浮点噪声。真差着一星的（0.33333 乘在费用 3 上是 0.99999）
+ * 远大于这个容差，仍按真人拍的口径取整成 0，不会被糊过去。
+ */
+function floorWithoutFloatDust(total: number): number {
+  const nearest = Math.round(total);
+  return Math.floor(Math.abs(total - nearest) < 1e-9 ? nearest : total);
 }
 
 /** 费用被改动的来源名（去重后按出现顺序），给悬停说明与日志尾巴用。 */

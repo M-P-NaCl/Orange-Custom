@@ -255,6 +255,12 @@ test('the card-use passive nodes load in the passive graph, explain empty condit
   await expect(costMode.locator('option', { hasText: '加值' })).toHaveCount(1);
   await expect(costMode.locator('option', { hasText: '倍率' })).toHaveCount(1);
   await expect(costMode).toHaveValue('add');
+  // FB-056 复验返工（真人 11-12 15:29 打回：写「乘 0.33333」结果费用直接变 0）：属性页要写明怎么合并，
+  // 小数倍率也写得进去、存得住，不会被编辑层或存储层中途取整成 0（引擎那侧的用例钉住它按原值参与）。
+  await expect(inspector.getByText('只在最后向下取整一次', { exact: false })).toBeVisible();
+  await expect(inspector.getByText('倍率写小数会按你写的原值参与', { exact: false })).toBeVisible();
+  await costMode.selectOption('multiply');
+  await inspector.locator('.inspector-input', { hasText: '修正' }).locator('input').fill('0.33333');
   await page.screenshot({ path: '.cache/screenshots/第二十五波/light-01-使用卡片常驻节点与空条件提示.png', fullPage: true });
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.screenshot({ path: '.cache/screenshots/第二十五波/dark-01-使用卡片常驻节点与空条件提示.png', fullPage: true });
@@ -264,7 +270,7 @@ test('the card-use passive nodes load in the passive graph, explain empty condit
   const stored = await (await request.get('/api/library')).json();
   const nodes = stored.definitions.find((d: { id: string }) => d.id === card.id).effectGraph.graphs[0].nodes;
   expect(nodes.find((n: { id: string }) => n.id === restrict.id).config).toMatchObject({ mode: 'canOnly', costMin: 5, cardType: 'all' });
-  expect(nodes.find((n: { id: string }) => n.id === cost.id)).toMatchObject({ config: { mode: 'add' }, values: { amount: -1 } });
+  expect(nodes.find((n: { id: string }) => n.id === cost.id)).toMatchObject({ config: { mode: 'multiply' }, values: { amount: 0.33333 } });
   expect(errors).toEqual([]);
 });
 
