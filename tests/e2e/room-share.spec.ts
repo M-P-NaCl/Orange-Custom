@@ -93,6 +93,11 @@ test('the lobby shares chosen works, and the host can put them into the room or 
   await seatA.getByRole('button', { name: '开始游戏', exact: true }).click();
   await seatA.getByRole('button', { name: '选择作品提交…', exact: true }).click();
   const again = seatA.getByRole('dialog', { name: '选择要提交给房间的作品' });
+  // FB-047 返工（真人 2026-11-11 23:55）：这张卡此刻还不在房里，所以它仍是默认勾选的那类；
+  // 而房里已经有那份（建房时房主的整库进了房间）的「分享前就有的卡」必须默认不勾并写明原因。
+  await expect(again.locator('.import-pick-row').filter({ hasText: `分享前就有的卡-${stamp}` }).getByRole('checkbox'), '房里已有那份默认不勾').not.toBeChecked();
+  await expect(again.locator('.import-pick-row').filter({ hasText: `分享前就有的卡-${stamp}` }).locator('.import-pick-badge.is-same')).toHaveText('已在房间内 · 内容相同');
+  await expect(again.getByRole('checkbox', { name: `导入 ${sharedTitle}` }), '房里没有的那张照常默认勾选').toBeChecked();
   await again.getByRole('button', { name: '取消勾选当前结果', exact: true }).click();
   await again.getByPlaceholder('搜索名称、作者或 ID').fill(sharedTitle);
   await again.getByRole('checkbox', { name: `导入 ${sharedTitle}` }).check();
@@ -106,6 +111,31 @@ test('the lobby shares chosen works, and the host can put them into the room or 
   await host.getByRole('button', { name: /^加入本局房间（\d+ 项）$/ }).click();
   await expect(host.getByRole('status')).toContainText('已加入本局房间');
   await expect(host.locator('.deck-row').filter({ hasText: sharedTitle })).toBeVisible();
+
+  // ⑤ FB-047 返工：同一张卡现在房里已经有一份一字不差的，再走一遍提交与接纳，
+  // 接纳面板里它必须默认不勾、写明「已在房间内 · 内容相同」，勾上之后摘要才复述这一项。
+  await seatA.getByRole('button', { name: '开始游戏', exact: true }).click();
+  await seatA.getByRole('button', { name: '选择作品提交…', exact: true }).click();
+  const third = seatA.getByRole('dialog', { name: '选择要提交给房间的作品' });
+  // FB-047 返工：这张卡 ④ 之后已经在房里了，所以提交面板里它一开始就不勾——原来那种「先全取消再单独勾」
+  // 这一步这时反而会点不动（可见项一个都没勾，「取消勾选当前结果」是禁用的），正好当成本条的断言。
+  await third.getByPlaceholder('搜索名称、作者或 ID').fill(sharedTitle);
+  await expect(third.getByRole('checkbox', { name: `导入 ${sharedTitle}` }), '房里已有那份不必再提交').not.toBeChecked();
+  await expect(third.locator('.import-pick-row').filter({ hasText: sharedTitle }).locator('.import-pick-badge.is-same')).toHaveText('已在房间内 · 内容相同');
+  await third.getByRole('checkbox', { name: `导入 ${sharedTitle}` }).check();
+  await seatA.getByRole('button', { name: /^提交所选（1 项）$/ }).click();
+  await host.locator('.room-proposal').filter({ hasText: '分享者甲' }).last().getByRole('button', { name: '挑选加入房间…', exact: true }).click();
+  const dupAdopt = host.getByRole('dialog', { name: '把这份提案的作品加入本局房间' });
+  await dupAdopt.waitFor();
+  const dupRow = dupAdopt.locator('.import-pick-row').filter({ hasText: sharedTitle });
+  await expect(dupRow.locator('.import-pick-badge.is-same'), '一字不差那份的徽标').toHaveText('已在房间内 · 内容相同');
+  await expect(dupRow.getByRole('checkbox'), '一字不差那份默认不勾').not.toBeChecked();
+  await dupRow.getByRole('checkbox').check();
+  await expect(dupAdopt.getByRole('status')).toContainText('1 项已在房间内 · 内容相同');
+  // 徽标的悬停说明要能讲清为什么默认没勾（真人复验时靠这句判断是不是他要的行为）。
+  await expect(dupRow.locator('.import-pick-badge.is-same')).toHaveAttribute('title', /勾上不会改变房间/);
+  await host.getByRole('button', { name: /^加入本局房间（\d+ 项）$/ }).click();
+  await expect(host.getByRole('status')).toContainText('已加入本局房间');
   // 换第三个席位前先把甲的浏览器关掉：这条用例一共只保持两个页面，减轻后续用例启动浏览器的压力。
   await seatA.close();
   const seatB = await joinSeat('分享者乙');

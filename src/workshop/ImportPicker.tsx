@@ -12,8 +12,10 @@ import { inlineReservesOf } from '../shared/inlineReserves';
 // ③ 会导致覆盖的作品专门标出来，默认不勾，除非有别的新作品引用了这份更新过的老作品。
 // 界面落点与「导出方式」「内容包密码」同一层、同一款式（见 styles.css 的 .import-lock-*）。
 
-/** 一份候选作品：来自哪个内容包、是不是只读导入的、库里同 ID 作品现在第几版（undefined = 库里没有）。 */
-export interface ImportCandidate { definition: Definition; pack: string; readonly: boolean; revision?: number; whole?: boolean }
+/** 一份候选作品：来自哪个内容包、是不是只读导入的、库里同 ID 作品现在第几版（undefined = 库里没有）。
+ *  FB-047 返工又加了一个可选面 `same`：与「这份清单要写进的目标」（房间内 / 本机工坊）里那份一字不差。
+ *  它与 `revision` 都不会被默认勾上，区别只在徽标怎么说、勾上之后有没有用。 */
+export interface ImportCandidate { definition: Definition; pack: string; readonly: boolean; revision?: number; whole?: boolean; same?: boolean }
 export interface ImportSummary { total: number; overwritten: number; readonly: number }
 
 /** 一件作品在房间里的版本冲突（FB-047）：房主要选采用哪一版，还能把落选那版另存副本。 */
@@ -30,22 +32,30 @@ interface Props {
   note?: string;
   /** FB-047：版本冲突（按内容 ID）。给了才会渲染「用哪一版」的单选与「保留双方」复选框。 */
   conflicts?: ImportConflict[];
+  /** FB-047 返工：这份清单最终写进哪里（本局房间 / 本机工坊）。只影响「已在 · 内容相同」与「会覆盖」
+   *  两颗徽标和摘要的措辞——判定本身在调用方按目标现算内容哈希，缺省沿用工坊导入那套旧措辞。 */
+  target?: 'workshop' | 'room';
   adopt?: Record<string, string>;
   onAdopt?: (next: Record<string, string>) => void;
 }
 
-export function ImportPicker({ candidates, close, confirm, title = t('workshop.value_0.5'), closeLabel = t('workshop.value_1.4'), confirmLabel = t('workshop.value_2.3'), intro, note, conflicts = [], adopt = {}, onAdopt }: Props) {
+export function ImportPicker({ candidates, close, confirm, title = t('workshop.value_0.5'), closeLabel = t('workshop.value_1.4'), confirmLabel = t('workshop.value_2.3'), intro, note, conflicts = [], target = 'workshop', adopt = {}, onAdopt }: Props) {
   const works = useMemo(() => candidates.map(item => item.definition), [candidates]);
-  const existing = useMemo(() => new Set(candidates.filter(item => item.revision !== undefined).map(item => item.definition.id)), [candidates]);
-  // 默认勾选 = 除「会覆盖现有作品」之外的全部；被别项引用的那些一开始不进勾选集，
+  // 「目标里已经有这件」的两种形态都算已有：一字不差与同 ID 内容不同（FB-047 返工）。
+  const existing = useMemo(() => new Set(candidates
+    .filter(item => item.revision !== undefined || item.same)
+    .map(item => item.definition.id)), [candidates]);
+  // 默认勾选 = 除「目标里已有」之外的全部；被别项引用的那些一开始不进勾选集，
   // 这样它们会由闭包补进来并标成「随引用作品自动勾选」（复选框锁住），而不是让人误以为是自选的。
   const [picked, setPicked] = useState<Set<string>>(() => {
-    const overwritten = new Set(candidates.filter(item => item.revision !== undefined).map(item => item.definition.id));
+    const already = new Set(candidates
+      .filter(item => item.revision !== undefined || item.same)
+      .map(item => item.definition.id));
     const referenced = new Set(candidates
-      .filter(item => !overwritten.has(item.definition.id))
+      .filter(item => !already.has(item.definition.id))
       .flatMap(item => definitionReferenceIds(item.definition)));
     return new Set(candidates
-      .filter(item => item.revision === undefined && !referenced.has(item.definition.id))
+      .filter(item => !already.has(item.definition.id) && !referenced.has(item.definition.id))
       .map(item => item.definition.id));
   });
   const [query, setQuery] = useState('');
@@ -60,6 +70,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
   const selectedWorks = works.filter(definition => selected.has(definition.id));
   const references = useMemo(() => new Map(selectedWorks.map(definition => [definition.id, definitionReferenceIds(definition)])), [selectedWorks]);
   const overwrittenSelected = candidates.filter(item => item.revision !== undefined && selected.has(item.definition.id)).length;
+  const sameSelected = candidates.filter(item => item.same && selected.has(item.definition.id)).length;
   const readonlySelected = candidates.filter(item => item.readonly && selected.has(item.definition.id)).length;
   const selectedTags = new Set(selectedWorks.flatMap(definition => definition.tags ?? []));
   // FB-047：版本冲突。房主没点名时用「这份提案那版」，所以 adopt[id] 为空等同于选中带 forced 标记的那项。
@@ -108,12 +119,15 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
         const by = forced ? selectedWorks
           .filter(candidate => candidate.id !== definition.id && references.get(candidate.id)?.includes(definition.id))
           .map(candidate => candidate.name) : [];
-        return <li key={definition.id} className={`import-pick-row ${item.revision !== undefined ? 'is-overwrite' : ''} ${forced ? 'is-forced' : ''}`}>
+        return <li key={definition.id} className={`import-pick-row ${item.revision !== undefined ? 'is-overwrite' : ''} ${item.same ? 'is-same' : ''} ${forced ? 'is-forced' : ''}`}>
           {/* FB-045：行里只显示中文名与类型，内部 ID 收进悬停提示（同名同 ID 才能对上覆盖关系）。 */}
           <label title={t('workshopx.9262', { p0: definition.id })}>
             <input type="checkbox" checked={checked} disabled={forced} aria-label={t('workshopx.9288', { p0: definition.name })} onChange={() => toggle(definition.id)} />
             <span className="import-pick-name"><strong>{definition.name}</strong>
-              {item.revision !== undefined && <em className="import-pick-badge is-overwrite" title={t('workshopx.9263', { p0: item.revision })}>{t('workshop.jsxp.9', { p0: tp(item.revision) })}</em>}
+              {/* FB-047 返工（真人 2026-11-11 23:55）：「目标里已经有这件」分两种说法——一字不差那份勾了不改变任何东西，
+                  同 ID 内容不同那份勾上才是覆盖；房间里覆盖的是房内正在用的版本，不是本机库里那份，所以措辞按 target 分。 */}
+              {item.same && <em className="import-pick-badge is-same" title={target === 'room' ? t('room.ui.title_same_room') : t('room.ui.title_same_workshop')}>{target === 'room' ? t('room.ui.badge_same_room') : t('room.ui.badge_same_workshop')}</em>}
+              {item.revision !== undefined && <em className="import-pick-badge is-overwrite" title={target === 'room' ? t('room.ui.title_overwrite_room', { p0: item.revision }) : t('workshopx.9263', { p0: item.revision })}>{target === 'room' ? t('room.ui.badge_overwrite_room', { p0: item.revision }) : t('workshop.jsxp.9', { p0: tp(item.revision) })}</em>}
               {item.readonly && <em className="import-pick-badge is-readonly" title={t('workshop.s160')}>{t('workshop.s134')}</em>}
             </span>
             <small>{contentWorkLabel(definition)}
@@ -149,7 +163,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
       })}
       {!visible.length && <li className="import-pick-empty">{t('room.ui.text_1.4')}</li>}
     </ul>
-    <p className="subtle import-pick-summary" role="status">{summaryText({ selected: selected.size, overwrittenSelected, forced: auto.size, readonlySelected, conflicts: conflictSelected, keepingBoth: conflicts.filter(conflict => selected.has(conflict.id) && adopt[`keep:${conflict.id}`] === '1').length })}
+    <p className="subtle import-pick-summary" role="status">{summaryText({ selected: selected.size, overwrittenSelected, sameSelected, forced: auto.size, readonlySelected, conflicts: conflictSelected, target, keepingBoth: conflicts.filter(conflict => selected.has(conflict.id) && adopt[`keep:${conflict.id}`] === '1').length })}
       {!!selectedTags.size && <span className="import-pick-tags">本次导入会带来这些标签：{[...selectedTags].sort((a, b) => a.localeCompare(b, 'zh-CN')).slice(0, 16).map(tag => <em className="tag-chips" key={tag}>#{tag}</em>)}</span>}
     </p>
     <div className="inline-actions">
@@ -160,10 +174,11 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
   </div></div>;
 }
 
-function summaryText(counts: { selected: number; overwrittenSelected: number; forced: number; readonlySelected: number; conflicts?: number; keepingBoth?: number }) {
+function summaryText(counts: { selected: number; overwrittenSelected: number; sameSelected?: number; forced: number; readonlySelected: number; conflicts?: number; keepingBoth?: number; target?: 'workshop' | 'room' }) {
   if (!counts.selected) return t('workshop.value_5.4');
   const parts = [t('workshopx.9267', { p0: counts.selected })];
-  if (counts.overwrittenSelected) parts.push(t('workshopx.9268', { p0: counts.overwrittenSelected }));
+  if (counts.overwrittenSelected) parts.push(counts.target === 'room' ? t('room.ui.summary_overwrite_room', { p0: counts.overwrittenSelected }) : t('workshopx.9268', { p0: counts.overwrittenSelected }));
+  if (counts.sameSelected) parts.push(counts.target === 'room' ? t('room.ui.summary_same_room', { p0: counts.sameSelected }) : t('room.ui.summary_same_workshop', { p0: counts.sameSelected }));
   if (counts.forced) parts.push(t('workshopx.9269', { p0: counts.forced }));
   if (counts.readonlySelected) parts.push(t('workshopx.9270', { p0: counts.readonlySelected }));
   if (counts.conflicts) parts.push(t('workshopx.9271', { p0: counts.conflicts }));

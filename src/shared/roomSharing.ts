@@ -121,6 +121,25 @@ export function resolveShareAdoption(
   return { definitions: [...[...byId.values()].map(entry => entry.definition), ...copies], adoptedFrom: byId, copiedFrom };
 }
 
+/**
+ * 面板默认勾选的判定（FB-047 返工，真人 2026-11-11 23:55：「重复卡片在选择加入房间时没有默认不勾选」）。
+ * 判定基准是「这份清单要写进的那个目标里有没有这件」——加入本局房间就用房间里那份、加入工坊就用本机库里那份，
+ * 之前一律拿本机工坊库比，于是房里已有、库里恰好没有的那份连标记都没有，房里一字不差那份还被当新作品默认勾上。
+ * 返回 `{ same: true }` 表示与目标里那份一字不差（勾了不会改变任何东西），
+ * `{ revision }` 表示同 ID 但内容不同（勾上才是覆盖 / 选版），空对象表示目标里没有。
+ * 哈希还没现算出来时（`existingHash` 或 `incomingHash` 为空）不猜：按「不知道」处理，维持默认勾选。
+ */
+export function sharePickFlags(
+  existing: Definition | undefined,
+  existingHash: string | undefined,
+  incomingHash: string | undefined,
+): { same: boolean; revision?: number } {
+  if (!existing) return { same: false };
+  if (!existingHash || !incomingHash) return { same: false };
+  if (existingHash === incomingHash) return { same: true };
+  return { same: false, revision: existing.revision };
+}
+
 /** 接纳进工坊的口径（FB-047 ②）：一律标成只读，与 FB-040「不知道密码时只读导入」同一形态（不给密码框）。 */
 export function readOnlyWorks(items: Definition[]): Definition[] {
   return readOnlyImport({ format: 'orange-forge', version: 2, name: t('server.share.workshop_pack_name'), definitions: items }).definitions;

@@ -3,7 +3,7 @@ import type { CardDefinition, CharacterDefinition, Definition } from '../src/sha
 import { contentHash } from '../src/shared/content';
 import { samplePack, toCatalog } from '../src/shared/sample';
 import {
-  definitionFieldDiff, groupShareVersions, readOnlyWorks, resolveShareAdoption, shareVersionNote,
+  definitionFieldDiff, groupShareVersions, readOnlyWorks, resolveShareAdoption, sharePickFlags, shareVersionNote,
 } from '../src/shared/roomSharing';
 
 // FB-047：房间分享的判定层（谁提交什么都不重要，重要的是「一件作品一局只有一个版本」这条口径）。
@@ -123,5 +123,25 @@ describe('room sharing decisions (FB-047)', () => {
     expect(works.every(definition => definition.locked === true)).toBe(true);
     // 只加只读标记，不动内容与 ID。
     expect(works.map(definition => definition.id)).toEqual(['a', 'b']);
+  });
+
+  // FB-047 返工（真人 2026-11-11 23:55：「重复卡片在选择加入房间时没有默认不勾选」）：
+  // 「是不是已有」要按这份清单要写进的目标（房内 / 本机库）现算哈希比，判定本身在这个纯函数里，界面只渲染。
+  it('flags a work the panel target already holds so it starts unchecked (FB-047)', async () => {
+    const inRoom = card('dup', '重复的卡', { cost: 2, revision: 3 });
+    const identical = card('dup', '重复的卡', { cost: 2, revision: 3 });
+    const edited = card('dup', '重复的卡', { cost: 5, revision: 3 });
+    const roomHash = await hashOf(inRoom);
+    // 目标里没有这件：既不是 same 也不是覆盖 → 面板默认勾选。
+    expect(sharePickFlags(undefined, undefined, roomHash)).toEqual({ same: false });
+    // 一字不差：比的是内容哈希（`contentHash` 把 revision 也算进去了，所以同一台机器上没改过的作品才判得到相同）。
+    expect(sharePickFlags(inRoom, roomHash, await hashOf(identical))).toEqual({ same: true });
+    // 同 ID 内容不同：报出目标里那版的 revision，让徽标能说清「会覆盖房间内正在用的版本（当前 r3）」。
+    expect(sharePickFlags(inRoom, roomHash, await hashOf(edited))).toEqual({ same: false, revision: 3 });
+    // 只差 revision 号数不算「一字不差」，也不算改动？——算改动：哈希不同就交给选版流程，这条钉住边界。
+    expect(sharePickFlags(inRoom, roomHash, await hashOf({ ...inRoom, revision: 4 }))).toEqual({ same: false, revision: 3 });
+    // 哈希还没现算出来（面板刚打开那一下）不猜：既不报重复也不报覆盖，维持默认勾选。
+    expect(sharePickFlags(inRoom, undefined, roomHash)).toEqual({ same: false });
+    expect(sharePickFlags(inRoom, roomHash, undefined)).toEqual({ same: false });
   });
 });

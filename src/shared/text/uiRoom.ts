@@ -19,6 +19,17 @@ export const uiRoomTexts = {
   'room.ui_adopt_room_close': '关闭房间作品选择',
   'room.ui_adopt_room_confirm': '加入我的工坊',
   'room.ui_adopt_note': '加入工坊的作品一律只读（不能编辑 / 复制 / 导出）；想要可编辑的版本，请联系原作者导出。',
+  // FB-047 返工（真人 2026-11-11 23:55：「重复卡片在选择加入房间时没有默认不勾选」）：
+  // 面板按「这份清单要写进的那个目标里有没有」标重复，两种重复都默认不勾，徽标分开写。
+  'room.ui.badge_same_room': '已在房间内 · 内容相同',
+  'room.ui.title_same_room': '房间里已经有一字不差的这份，勾上不会改变房间，所以默认没勾。',
+  'room.ui.badge_same_workshop': '与工坊里已有内容一字不差',
+  'room.ui.title_same_workshop': '本机作品库里已经有一字不差的这份，勾上只是再写一遍，所以默认没勾。',
+  'room.ui.badge_overwrite_room': '会覆盖房间内正在用的版本（当前 {p0}）',
+  'room.ui.title_overwrite_room': '房间内正在用的是 r{p0} 那一版，勾上并确认会换成这份（同 ID 内容不同时要选保留哪一版）。',
+  'room.ui.summary_same_room': '{p0} 项已在房间内 · 内容相同',
+  'room.ui.summary_same_workshop': '{p0} 项与工坊里已有内容一字不差',
+  'room.ui.summary_overwrite_room': '{p0} 项会覆盖房间内正在用的版本',
   'room.placeholder': '你的名字',
   'room.placeholder.2': '例如 192.168.1.8:24567 或 https://…',
   'room.placeholder.3': '6 位房间码',

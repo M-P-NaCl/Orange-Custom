@@ -7,7 +7,7 @@ import { contentHash, encodePack, unavailableCardIds } from '../shared/content';
 import { definitions } from '../shared/sample';
 import { CARD_LABELS, contentWorkLabel } from '../shared/labels';
 import { definitionReferenceIds } from '../client/importPlan';
-import { groupShareVersions } from '../shared/roomSharing';
+import { groupShareVersions, sharePickFlags } from '../shared/roomSharing';
 import { ImportPicker, type ImportCandidate, type ImportConflict } from '../workshop/ImportPicker';
 
 // FB-047：等待室里的按作品分享。三条通道相互独立，全部只在未开局时开放：
@@ -36,6 +36,20 @@ function proposalPack(works: Definition[]) {
   return { format: 'orange-forge', version: CONTENT_VERSION, name: t('room.ui.value_0.3'), definitions: works } satisfies ContentPack;
 }
 
+/**
+ * FB-047 返工：把「目标里已经有这件」翻成面板要用的两个标记（`same` 与 `revision`，都不会被默认勾上）。
+ * 房间那侧一字不差就是真的一字不差——勾上不会改变房间。工坊那侧还多一层：本机那份原本可编辑的话，
+ * 哪怕内容一字不差，接纳也会把它标成只读（服务端一律走 `readOnlyWorks`），所以那种情况仍按「会覆盖」报，
+ * 别让「内容相同」这颗徽标把变只读这件事盖过去。已是只读的本机那份被覆盖不会发生这种后果，
+ * 口径沿用 FB-042 复验过的样子：不标覆盖、照常默认勾。
+ */
+function pickMarks(flags: { same: boolean; revision?: number }, existing: Definition | undefined, target: 'room' | 'workshop') {
+  if (target === 'room') return { same: flags.same, revision: flags.same ? undefined : flags.revision };
+  if (!existing) return { same: false, revision: undefined };
+  if (flags.same) return existing.locked ? { same: true, revision: undefined } : { same: false, revision: existing.revision };
+  return { same: false, revision: existing.locked ? undefined : flags.revision };
+}
+
 export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, library, running, send, notify }: ProposalProps) {
   const [picking, setPicking] = useState(false);
   const [forProposal, setForProposal] = useState<string>();
@@ -43,14 +57,23 @@ export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, li
   const [adopt, setAdopt] = useState<Record<string, string>>({});
   const [open, setOpen] = useState<Record<string, boolean>>({});
   // 房内每件作品的现算哈希：与提案项的哈希一比就知道「是不是同一份内容」，不算冲突也不警告。
+  // FB-047 返工（真人 2026-11-11 23:55「重复卡片在选择加入房间时没有默认不勾选」）：
+  // 本机工坊库也要一份同样的哈希——「加入我的工坊」那侧的「已有」基准是库，「加入本局房间」那侧是房间。
   const [roomHashes, setRoomHashes] = useState<Map<string, string>>(new Map());
+  const [libraryHashes, setLibraryHashes] = useState<Map<string, string>>(new Map());
   useEffect(() => {
     let active = true;
     const works = definitions(roomCatalog);
     Promise.all(works.map(async definition => [definition.id, await contentHash(definition)] as const)).then(pairs => { if (active) setRoomHashes(new Map(pairs)); }).catch(() => { if (active) setRoomHashes(new Map()); });
     return () => { active = false; };
   }, [roomCatalog]);
+  useEffect(() => {
+    let active = true;
+    Promise.all(library.definitions.map(async definition => [definition.id, await contentHash(definition)] as const)).then(pairs => { if (active) setLibraryHashes(new Map(pairs)); }).catch(() => { if (active) setLibraryHashes(new Map()); });
+    return () => { active = false; };
+  }, [library]);
   const libraryById = new Map(library.definitions.map(definition => [definition.id, definition]));
+  const roomById = new Map(definitions(roomCatalog).map(definition => [definition.id, definition]));
   const waiting = proposals.length;
 
   function submitWorks(works: Definition[]) {
@@ -122,10 +145,17 @@ export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, li
       {!waiting && <li className="subtle room-proposal-empty">{isHost ? t('room.ui.value_10.2') : t('room.ui.value_11.2')}</li>}
     </ul>
     {picking && <ImportPicker
-      candidates={library.definitions.map(definition => ({ definition, pack: t('room.ui.value_12'), readonly: !!definition.locked, revision: undefined }) satisfies ImportCandidate)}
+      candidates={library.definitions.map(definition => {
+        // FB-047 返工：提交侧也按「房间内已有没有」判——房里已经有一字不差那份的默认不勾
+        // （建房时整库已经进了房间，默认全勾等于让人再挑一遍重复项）。内容不同的那份仍然默认勾选，
+        // 因为提交本身不改房间，房主接纳时才定用哪一版，所以这里只取 `same` 不取覆盖标记。
+        const marks = pickMarks(sharePickFlags(roomById.get(definition.id), roomHashes.get(definition.id), libraryHashes.get(definition.id)), roomById.get(definition.id), 'room');
+        return { definition, pack: t('room.ui.value_12'), readonly: !!definition.locked, same: marks.same } satisfies ImportCandidate;
+      })}
       title={t('room.ui_pick_title')} closeLabel={t('room.ui_pick_close')} confirmLabel={t('room.ui_pick_confirm')}
       intro={t('roomx.5248', { p0: library.definitions.length })}
       note={t('room.ui_pick_note')}
+      target="room"
       close={() => setPicking(false)}
       confirm={works => submitWorks(works)} />}
     {forProposal && (() => {
@@ -133,9 +163,18 @@ export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, li
       if (!proposal) return null;
       return <ImportPicker
         candidates={proposal.items.map(item => {
-          const current = libraryById.get(item.definition.id);
-          const same = current && roomHashes.get(current.id) === item.hash;
-          return { definition: item.definition, pack: t('roomx.5249', { p0: proposal.authorName }), readonly: false, revision: current && !same ? current.revision : undefined } satisfies ImportCandidate;
+          // FB-047 返工：判定基准跟着落点走——「加入本局房间」比房间内那份，「加入我的工坊」比本机库里那份。
+          // 一字不差那份默认不勾（勾了不会改变任何东西），同 ID 内容不同那份也默认不勾并写明会覆盖谁。
+          const base = target === 'room' ? roomById.get(item.definition.id) : libraryById.get(item.definition.id);
+          const baseHash = target === 'room' ? roomHashes.get(item.definition.id) : libraryHashes.get(item.definition.id);
+          const marks = pickMarks(sharePickFlags(base, baseHash, item.hash), base, target);
+          return {
+            definition: item.definition,
+            pack: t('roomx.5249', { p0: proposal.authorName }),
+            readonly: false,
+            same: marks.same,
+            revision: marks.revision,
+          } satisfies ImportCandidate;
         })}
         title={target === 'room' ? t('room.ui.value_13.2') : t('room.ui.value_14.2')}
         closeLabel={t('room.ui_adopt_close')} confirmLabel={target === 'room' ? t('room.ui.s191') : t('room.ui_adopt_room_confirm')}
@@ -145,7 +184,7 @@ export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, li
         note={target === 'workshop'
           ? t('room.ui.value_15.2')
           : t('room.ui.value_16.2')}
-        conflicts={conflictsFor(proposal)} adopt={adopt} onAdopt={setAdopt}
+        conflicts={conflictsFor(proposal)} adopt={adopt} onAdopt={setAdopt} target={target}
         close={() => setForProposal(undefined)}
         confirm={works => respond(proposal, works)} />;
     })()}
@@ -167,6 +206,19 @@ export function RoomWorksSection({ roomCatalog, library, running, send, notify }
   // 损坏卡（引用缺失）不进导出清单，也不标成可加入——房主要的是本局真能用的那批。
   const broken = new Set(unavailableCardIds(roomCatalog));
   const libraryById = new Map(library.definitions.map(definition => [definition.id, definition]));
+  // FB-047 返工：这块的「已有」基准是房主本机库，所以库里那份也要现算哈希，才能分出「一字不差」与「内容不同」。
+  const [roomHashes, setRoomHashes] = useState<Map<string, string>>(new Map());
+  const [libraryHashes, setLibraryHashes] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    let active = true;
+    Promise.all(definitions(roomCatalog).map(async definition => [definition.id, await contentHash(definition)] as const)).then(pairs => { if (active) setRoomHashes(new Map(pairs)); }).catch(() => { if (active) setRoomHashes(new Map()); });
+    return () => { active = false; };
+  }, [roomCatalog]);
+  useEffect(() => {
+    let active = true;
+    Promise.all(library.definitions.map(async definition => [definition.id, await contentHash(definition)] as const)).then(pairs => { if (active) setLibraryHashes(new Map(pairs)); }).catch(() => { if (active) setLibraryHashes(new Map()); });
+    return () => { active = false; };
+  }, [library]);
   async function downloadRoomWorks() {
     const usable = roomWorks.filter(definition => !broken.has(definition.id));
     const bytes = await encodePack({ format: 'orange-forge', version: CONTENT_VERSION, name: t('room.ui.text_0.4'), definitions: usable });
@@ -186,11 +238,15 @@ export function RoomWorksSection({ roomCatalog, library, running, send, notify }
       candidates={roomWorks.filter(definition => !broken.has(definition.id)).map(definition => {
         const current = libraryById.get(definition.id);
         // 与本机同 ID 且内容不同才叫「会覆盖」；本机那份原本可编辑的被覆盖后会变成只读，所以默认不勾。
-        return { definition, pack: t('room.ui.text_0.4'), readonly: !!current?.locked, revision: current && !current.locked ? current.revision : undefined } satisfies ImportCandidate;
+        // FB-047 返工：一字不差那份在本机那份已经是只读的情况下才算真重复（默认不勾 + 「与工坊里已有内容一字不差」）；
+        // 本机那份还可编辑时仍按「会覆盖」报，因为接纳会把它的可编辑性吃掉。
+        const marks = pickMarks(sharePickFlags(current, libraryHashes.get(definition.id), roomHashes.get(definition.id)), current, 'workshop');
+        return { definition, pack: t('room.ui.text_0.4'), readonly: !!current?.locked, same: marks.same, revision: marks.revision } satisfies ImportCandidate;
       })}
       title={t('room.ui_adopt_title')} closeLabel={t('room.ui_adopt_room_close')} confirmLabel={t('room.ui_adopt_room_confirm')}
       intro={t('roomx.5254', { p0: roomWorks.length - broken.size })}
       note={t('room.ui_adopt_note')}
+      target="workshop"
       close={() => setPicking(false)}
       confirm={works => { send({ type: 'roomToWorkshop', ids: works.map(definition => definition.id) }); setPicking(false); }} />}
   </section>;
