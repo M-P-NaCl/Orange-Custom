@@ -58,7 +58,6 @@ export const engineConvenienceTexts = {
   'engineconv.1050': '场地事件「{p0}」',
   'engineconv.1051': '炸弹在 {p0} 爆炸',
   // FB-053：场地事件发动弹窗的正文；「神秘」抽中的那一条另有句式（来源行仍用 engineconv.1050）。
-  'engine.field_event.popup': '{p0} 发动了',
   'engine.field_event.mystery_popup': '神秘事件抽中「{p0}」',
 } as const;
 

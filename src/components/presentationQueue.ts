@@ -56,8 +56,9 @@ export function presentationDuration(event: GameEvent, reduced: boolean) {
   // FB-032：「弹窗提示」按文字长度给一点阅读时间，长句不会一闪就没了（上限 3.2 秒）。
   const notice = event.presentation?.type === 'notice' ? Math.min(3_200, 1_350 + (event.presentation.text.length * 90)) : 0;
   if (notice) return notice;
-  // FB-057：没指定选择者的公开列表——一份列表要能读完，按项数给时间（上限 4 秒），它不进 blocksChoice。
-  const publicList = event.presentation?.type === 'publicList' ? Math.min(4_000, 1_800 + event.presentation.items.length * 500) : 0;
+  // FB-057：没指定选择者的公开列表——一份列表要能读完，按项数给时间，它不进 blocksChoice。
+  // 真人 2026-11-12 16:34 打回「自动关闭有点快」：从「上限 4 秒」放大到「基准 4 秒、每多一项再加 1.2 秒、上限 12 秒」。
+  const publicList = event.presentation?.type === 'publicList' ? Math.min(12_000, 4_000 + event.presentation.items.length * 1_200) : 0;
   if (publicList) return publicList;
   return ['norma', 'victory', 'boss'].includes(event.presentation?.type ?? '') ? 2050
     : event.presentation?.type === 'resource' || event.presentation?.type === 'turn' ? 800 : 1350;

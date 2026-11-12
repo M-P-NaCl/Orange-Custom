@@ -368,8 +368,8 @@ html[data-theme="dark"] .room-proposal-empty{color:#9a9a9a}
 html[data-theme="dark"] .import-pick-conflict{background:#241d17;border-left-color:#c2734b;grid-column:2}
 html[data-theme="dark"] .import-pick-conflict-title{color:#e8bb86}
 html[data-theme="dark"] .import-pick-both{color:#c8c8c8}
-/* 本轮三处新样式在纯深灰下的对应面（FB-050 / FB-051 / FB-055）。 */
-html[data-theme="dark"] .board-double-mark{fill:#e4d79a}
+/* 本轮三处新样式在纯深灰下的对应面（FB-050 / FB-055）。×2 角标不再在这里覆盖：
+   FB-051 真人 2026-11-12 16:41 返工「直接显示为黑色即可（与深色模式无关）」。 */
 html[data-theme="dark"] .status-effect{border-left-color:#5f6f52}
 html[data-theme="dark"] .status-effect:hover{background:#3a3a3a}
 html[data-theme="dark"] .error-boundary p{color:#9f9a90}

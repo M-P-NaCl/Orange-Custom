@@ -28,7 +28,7 @@ export const uiRoomTexts = {
   'room.ui.close_public_list': '关闭这份公开列表',
   'room.ui.button_got_it': '知道了',
   'room.ui.hint_public_choice': '这份列表所有玩家都能看到，目前只有 {name} 能选',
-  'room.ui.hint_public_display': '这份列表所有玩家都能看到，这一份没人需要选择',
+  'room.ui.hint_public_display': '对所有玩家公开，不需要玩家选择',
   'room.ui.title_card_blocked': '被「{source}」限制，这张卡现在不能用',
   'room.ui.title_same_room': '房间里已经有一字不差的这份，勾上不会改变房间，所以默认没勾。',
   'room.ui.badge_same_workshop': '与工坊里已有内容一字不差',

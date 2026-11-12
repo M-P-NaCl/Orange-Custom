@@ -189,8 +189,9 @@
 .import-pick-both{color:#4c5b47}
 .import-pick-conflict .checkbox-label{margin:2px 0;display:flex;flex-direction:row;align-items:center;gap:7px;font-size:11px;font-weight:400}
 .import-pick-conflict .checkbox-label input[type=radio],.import-pick-conflict .checkbox-label input[type=checkbox]{width:15px;height:15px;flex:none}
-/* FB-051：格内右下角的 ×2（原先在格子右上角偏外，字都出格边了）。 */
-.board-double-mark{fill:#5c5330}
+/* FB-051：格内右下角的 ×2（位置见第二十三波）。真人 2026-11-12 16:41 返工：写死黑色、与深色模式无关，
+   所以 theme-dark 里没有它的覆盖规则；类名留着给 FB-051 那条 e2e 当定位钩子，颜色与 <text> 上的 fill=#000 同一个口径。 */
+.board-double-mark{fill:#000}
 /* FB-050：玩家展开面板里的 GIFT / 储备条目——短按打开对应明细（原来只是普通文本行）。 */
 .status-effect{display:block;width:100%;text-align:left;background:transparent;border:0;border-left:2px solid #b9c8a8;padding:2px 0 2px 8px;margin:4px 0 0;font:inherit;font-size:11px;color:inherit;cursor:pointer;border-radius:0 6px 6px 0}
 .status-effect:hover{background:#eef1e6}

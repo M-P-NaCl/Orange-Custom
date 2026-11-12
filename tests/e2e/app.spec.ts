@@ -371,6 +371,22 @@ test('the doubled panel marks ×2 inside the tile toward its lower-right (FB-051
   expect(glyph!.x + glyph!.width).toBeLessThan(tile!.x + tile!.width + 1);
   expect(glyph!.y).toBeGreaterThan(tile!.y + tile!.height / 2);
   expect(glyph!.y + glyph!.height).toBeLessThan(tile!.y + tile!.height + 1);
+  // 真人 2026-11-12 16:41 返工：位置已认可，颜色要写死黑色、与深色模式无关（原先是主题各自给色）。
+  expect(await mark.evaluate(el => el.getAttribute('fill'))).toBe('#000');
+  expect(await mark.evaluate(el => getComputedStyle(el).fill)).toBe('rgb(0, 0, 0)');
+  // 纯深灰下同样钉死：这一路没有任何主题覆盖，算出来的还是黑色（fill 属性与计算样式都钉住）。
+  // 巡检图只截那一格：浅色与纯深灰两张字节相同，正好证明这颗角标已经与主题无关（格子本体两边都是浅色面）。
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(mark).toHaveCSS('fill', 'rgb(0, 0, 0)');
+  const tileNode = page.locator(`.board-panel[data-panel="${panel.id}"]`);
+  const shot = async (path: string) => {
+    // 元素截图自己会把目标滚进视野：整套跑时这一格常在折线以下，page.screenshot + clip（页坐标）会报
+    // 「Clipped area is either empty or outside the resulting image」（本轮整套栽过一次）。
+    await tileNode.screenshot({ path, scale: 'device' });
+  };
+  await shot('.cache/screenshots/第二十八波/角标-纯深灰-那一格.png');
+  await page.emulateMedia({ colorScheme: null });
+  await shot('.cache/screenshots/第二十八波/角标-浅色-那一格.png');
 });
 test('the workshop survives an unconfigured variable node and shows it in the generated text (FB-055)', async ({ page }) => {
   // 真人 2026-11-12 04:14 那一步：图里有个没选变量的「读取变量」节点，没保存也没测试，直接点卡片信息标签页 →

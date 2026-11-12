@@ -6,9 +6,13 @@ import { damageHp, context, expire, removeDisabled, stat } from '../src/engine/h
 import { chapterEvents } from '../src/engine/fields';
 import { blocksChoice, enqueuePresentation } from '../src/components/presentationQueue';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
-import type { Expr, GameEvent, GameState, ReserveDefinition, Statement, Value } from '../src/shared/types';
+import { FIELD_LABELS } from '../src/shared/labels';
+import type { Expr, FieldEvent, GameEvent, GameState, ReserveDefinition, Statement, Value } from '../src/shared/types';
 import { definitions } from '../src/shared/sample';
 import { validatePack, validateReferences } from '../src/shared/content';
+
+// FIELD_LABELS 的表是按字面量 key 拼的（少一条就编译报错），按代码取用要过一层 Record。
+const fieldNames: Record<FieldEvent, string> = FIELD_LABELS;
 
 function game(){const c=toCatalog(samplePack());return createGame(c,'seed-orbit',Array.from({length:4},(_,i)=>({id:`u${i}`,name:`旅人${i}`,characterId:'seed-wanderer',deck:defaultDeck(c)})),99);}
 function choose(s:GameState,value:string){return applyCommand(s,s.pending!.actor,{id:'test',choiceId:s.pending!.id,value});}
@@ -414,10 +418,20 @@ describe('modern mechanics and creative content',()=>{
     expect(popped.map(e=>(e.presentation as {event:string}).event)).toEqual(expect.arrayContaining(['sprint','homeRoulette']));
     for(const event of popped){
       const data=event.presentation as {name:string;text:string;source:string};
+      // 真人 2026-11-12 15:41 返工第二条：正文不写「发动了」，直接显示事件名，中文名仍只取 FIELD_LABELS 一处。
       expect(data.name).toBeTruthy();
-      expect(data.text).toContain('发动了');
+      expect(data.text).toBe(fieldNames[(event.presentation as {event:FieldEvent}).event]);
       expect(data.source).toContain(data.name);
     }
+    // 真人返工第一条：弹窗排在该项效果结算之前（客户端按事件顺序播，先弹公告、后见效果）。
+    // 只比「来源挂着这一项」的那些抽牌——开局发牌也带抽牌演出，seq 比发动那轮更早，不能混进来。
+    const first=game();first.catalog.maps[first.mapId].events=['charity'];first.chapter=5;chapterEvents(first);
+    const name=FIELD_LABELS.charity;
+    const popup=first.events.find(e=>e.presentation?.type==='fieldEvent'&&(e.presentation as {event:string}).event==='charity');
+    const draws=first.events.filter(e=>e.presentation?.type==='draw'&&(e.presentation as {source?:string}).source?.endsWith(`${name}」`));
+    expect(popup).toBeTruthy();
+    expect(draws.length).toBeGreaterThan(0);
+    for(const draw of draws)expect(popup!.seq).toBeLessThan(draw.seq);
     // 没发动的那一轮不弹任何东西；抽中神秘的那一项只弹一窗（「神秘事件抽中…」），不补第二窗。
     const quiet=game();quiet.catalog.maps[quiet.mapId].events=['sprint','homeRoulette'];quiet.chapter=7;chapterEvents(quiet);
     expect(quiet.events.some(e=>e.presentation?.type==='fieldEvent')).toBe(false);
@@ -426,7 +440,7 @@ describe('modern mechanics and creative content',()=>{
     expect(drawn.length).toBe(1);
     expect((drawn[0]!.presentation as {text:string}).text).toContain('神秘事件抽中');
     // 公告级弹窗：队列被裁剪时先牺牲它，且不压住玩家的待选择。
-    const announcement={seq:1,chapter:6,text:'',kind:'info' as const,presentation:{type:'fieldEvent' as const,actor:'',event:'sprint',name:'加速',text:'加速 发动了'}};
+    const announcement={seq:1,chapter:6,text:'',kind:'info' as const,presentation:{type:'fieldEvent' as const,actor:'',event:'sprint',name:'疾行',text:'疾行'}};
     const keep={seq:2,chapter:6,text:'',kind:'roll' as const,presentation:{type:'roll' as const,actor:'u0',purpose:'move',raw:3,total:3,dice:1}};
     let queue: GameEvent[] = [keep, announcement];
     for(let index=0;index<6;index++)queue=enqueuePresentation(queue,[{...announcement,seq:10+index}]);

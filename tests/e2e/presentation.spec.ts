@@ -738,11 +738,16 @@ test('the public list opens a watch-only window for seats that are not the choos
   await page.clock.runFor(320);
   const shown = page.locator('.card-choice.is-peek');
   await expect(shown).toBeVisible();
-  await expect(shown.locator('.card-choice-peek-hint')).toContainText('这一份没人需要选择');
+  // 真人 2026-11-12 16:34 改过的措辞（工作树里那两条词条）按实况钉住，不跟他改口。
+  await expect(shown.locator('.card-choice-peek-hint')).toContainText('对所有玩家公开，不需要玩家选择');
   await expect(shown.locator('.hand-card')).toHaveCount(1);
   await expect(page.locator('.card-choice:not(.is-peek)')).toHaveCount(0);   // 不会再叠一个模态的选择窗
   await page.screenshot({ path: '.cache/screenshots/第二十六波/light-02-公开列表没人需要选.png', fullPage: true });
-  await page.clock.runFor(4600);
+  // FB-057 返工：1 项的列表基准从 1.8 秒提到 4 秒（另加进出场各一段）——3 秒时读数仍该在场。
+  await page.clock.runFor(3000);
+  await expect(page.locator('.card-choice.is-peek')).toBeVisible();
+  // 4000 + 1×1200 = 5.2 秒停留 + 300 进场 + 250 退场：5900 毫秒后收起。
+  await page.clock.runFor(2900);
   await expect(page.locator('.card-choice.is-peek')).toHaveCount(0);
 });
 
@@ -1007,13 +1012,15 @@ test('an author-written notice pops in the standard cue shell without touching a
 // FB-053：场地事件发动时不再只留一行日志——发动的项目一项弹一次窗（正文与来源行都由引擎给）。
 test('an activated field event pops its own announcement window (FB-053)', async ({ page }) => {
   const { emit } = await match(page);
-  emit({ type: 'fieldEvent', actor: '', event: 'sprint', name: '冲刺', text: '冲刺 发动了', source: '场地事件「冲刺」' });
+  emit({ type: 'fieldEvent', actor: '', event: 'sprint', name: '疾行', text: '疾行', source: '场地事件「疾行」' });
   await page.clock.runFor(320);
   const cue = page.locator('.presentation-fieldEvent');
   await expect(cue).toBeVisible();
   await expect(cue.locator('.cue-eyebrow')).toHaveText('场地事件');
-  await expect(cue.locator('.cue-field-event')).toContainText('冲刺 发动了');
-  await expect(cue.locator('.cue-resource-source')).toHaveText('场地事件「冲刺」');
+  // 真人 2026-11-12 15:41 返工第二条：正文只有事件名（眉行仍是「场地事件」）。
+  await expect(cue.locator('.cue-field-event')).toHaveText('疾行');
+  await expect(cue.locator('.cue-resource-source')).toHaveText('场地事件「疾行」');
+  await page.screenshot({ path: '.cache/screenshots/第二十八波/light-02-场地事件弹窗只写事件名.png', fullPage: true });
   // 公告级弹窗自己会收起，也不会把玩家的待选择压住（后者由 blocksChoice 的口径钉在单测里）。
   await page.clock.runFor(3600);
   await expect(page.locator('.presentation-cue')).toHaveCount(0);

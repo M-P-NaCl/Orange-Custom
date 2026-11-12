@@ -22,6 +22,14 @@ export function chapterEvents(s: GameState): HookEvent[] {
   for (const p of s.players) changeStars(p, p.level + Math.floor(s.chapter / 5), s, t('engine.plain_36'));
   const homes = new Set(s.players.map(p => p.home));
   for (const event of ORDER.filter(e => active.includes(e))) {
+    // FB-053（真人 2026-11-12 15:41 返工第一条）：弹窗排在该项效果结算之前——客户端按事件顺序播演出，
+    // 所以「场地事件 · X」先弹，随后才轮到这一项带来的掉血 / 回血 / 抽牌那些窗。
+    // 正文按返工第二条直接写事件名（不写「发动了」），来源行仍按 FB-004 那套标注（词条 engineconv.1050）。
+    // 神秘抽中的那一项在上面已经弹过「神秘事件抽中「X」」，这里只补日志，不再补第二个窗。
+    if (event !== 'battlefield' || s.chapter % 6 === 0) log(s, t('enginegraph.11146', { p0: FIELD_LABELS[event] }), 'info',
+      event === mysteryPick ? undefined : {
+        presentation: { type: 'fieldEvent', actor: '', event, name: FIELD_LABELS[event], text: FIELD_LABELS[event], source: fieldOrigin(event) },
+      });
     if (event === 'airRaid') for (const p of s.players) damageHp(s, p.id, 1, p.id, hooks, false, fieldOrigin(event));
     if (event === 'regeneration') for (const p of s.players) healHp(s, p.id, 1, fieldOrigin(event));
     if (event === 'charity') for (const p of s.players) drawCards(s, p.id, 1, 'draw', hooks, p.id, fieldOrigin(event));
@@ -46,13 +54,6 @@ export function chapterEvents(s: GameState): HookEvent[] {
       const panels=shuffle(s,map.panels.filter(p=>!s.pickups.some(c=>c.panel===p.id)));
       for(const panel of panels.slice(0,Math.max(1,Math.floor(map.panels.length/8)))) s.pickups.push({panel:panel.id,kind:'spore',cardId:map.sporeCardIds[integer(s,0,map.sporeCardIds.length-1)]});
     }
-    // FB-053：场地事件发动不只是往日志里写一行——同一个时刻弹一次窗，写清是哪一项发动了
-    // （一项一窗，与真人 2026-11-12 04:48 定的口径一致；来源行仍按 FB-004 那套标注）。
-    // 神秘抽中的那一项在上面已经弹过「神秘事件抽中「X」」，这里只补日志，不再补第二个窗。
-    if (event !== 'battlefield' || s.chapter % 6 === 0) log(s, t('enginegraph.11146', { p0: FIELD_LABELS[event] }), 'info',
-      event === mysteryPick ? undefined : {
-        presentation: { type: 'fieldEvent', actor: '', event, name: FIELD_LABELS[event], text: t('engine.field_event.popup', { p0: FIELD_LABELS[event] }), source: t('engineconv.1050', { p0: FIELD_LABELS[event] }) },
-      });
   }
   const explosions = s.bombs.filter(b=>b.chapter<=s.chapter);
   const exploded=new Set<typeof s.bombs[number]>();
