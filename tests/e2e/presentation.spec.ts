@@ -724,9 +724,9 @@ test('the public list opens a watch-only window for seats that are not the choos
     const hit = document.elementFromPoint(360, 210);
     return !!hit && !hit.closest('.card-choice');
   })).toBe(true);
-  await page.screenshot({ path: '.cache/screenshots/第二十五波/light-03-公开列表只能看的窗口.png', fullPage: true });
+  await page.screenshot({ path: '.cache/screenshots/第二十六波/light-01-公开列表只能看的窗口.png', fullPage: true });
   await page.emulateMedia({ colorScheme: 'dark' });
-  await page.screenshot({ path: '.cache/screenshots/第二十五波/dark-03-公开列表只能看的窗口.png', fullPage: true });
+  await page.screenshot({ path: '.cache/screenshots/第二十六波/dark-01-公开列表只能看的窗口.png', fullPage: true });
   await page.emulateMedia({ colorScheme: null });
   // 按「知道了」可以提前收掉（选择者提交后 pending 消失，也一样会收）。
   await peek.getByRole('button', { name: '知道了' }).click();
@@ -741,7 +741,7 @@ test('the public list opens a watch-only window for seats that are not the choos
   await expect(shown.locator('.card-choice-peek-hint')).toContainText('这一份没人需要选择');
   await expect(shown.locator('.hand-card')).toHaveCount(1);
   await expect(page.locator('.card-choice:not(.is-peek)')).toHaveCount(0);   // 不会再叠一个模态的选择窗
-  await page.screenshot({ path: '.cache/screenshots/第二十五波/light-04-公开列表没人需要选.png', fullPage: true });
+  await page.screenshot({ path: '.cache/screenshots/第二十六波/light-02-公开列表没人需要选.png', fullPage: true });
   await page.clock.runFor(4600);
   await expect(page.locator('.card-choice.is-peek')).toHaveCount(0);
 });

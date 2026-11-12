@@ -57,6 +57,13 @@ FB-056 定了四条判定基准，写在这里防止将来又出现「一处判�
 - **空条件的语义钉在判定层，界面只转述**。`cardMatchesUseFilter` 对「一个条件都没填」一律答不命中，于是「只能」＋空条件＝命中集为空（一张都不能用）、「不能」＋空条件＝谁都没被排除（等于没这条），调用处不再各写一份 `if (empty)`；工坊属性页那句提示也调 `cardUseFilterIsEmpty`，保证作者看到的与引擎判的是同一个判据。
 - **常驻查询仍是只读**。`evaluatePassiveCardRules` 与 `evaluatePassiveModifier` 同一套：跑图只是为了收集，任何一步出错都当「这份作品这次没贡献规则」，不把整局带崩；这类语句被放进事件图 / 子图由 `validateEffectPlacement` 在编译期拒掉（`engine.error_card_rule_only_passive`）。
 
+FB-057 定了「公开列表」的可见性与兼容口径，核心是一条：等待只有一个主人，看见的人多，但能改状态的只有那一个。
+
+- **谁能提交只有一处判定**。`PendingChoice.publicView` 只决定「这份等待的选项要不要发给别人」（`getPlayerView` 里那一句），能不能提交仍然只有 `applyCommand` 开头那句 `choice.actor !== actor` 校验；不要为了观众再开第二条通道，否则「谁能改状态」就会散成两处。
+- **观众那份窗口是 pending 的派生物**，不是独立状态：`Play.tsx` 在「有 pending、标了公开、actor 不是我」时渲染一份只读窗口，所以选择者一提交、pending 一消失，所有人的那份同时收掉——不需要「通知别人关窗」这种额外消息，也不会出现某一边的窗口关不掉。它是非模态浮层（不走 `showModal`），因为观众可能正在走自己的回合，等待不能挡住他的操作（`blocksChoice` 同一条思路）。
+- **没指定选择者时不产生等待**（否则就是挂起一个没人提交的答案）：`choosePublic` 直接给「存入变量」写空值并继续执行，那份列表改由演出判别联合里的 `publicList` 变体全员弹一次，按公告级处理（优先级与 `notice` / `fieldEvent` 同一档、不进 `blocksChoice`、不参与思考限时与 CPU 代打）。
+- **兼容一律靠「可选面 + 未知即忽略」**：旧客户端读到带 `publicView` 的 pending 会当没这个字段，观众看不到选项、选择者照旧提交，行为等于今天；读到不认识的 `publicList` 只是不弹这个窗。四个版本号（RULE / PROTOCOL / CONTENT / APP）、`.ojpack`、房间快照与存档格式都不动，与 FB-032 / FB-053 同一条口径。
+
 ## 文本拼装层
 
 可见文本（除纯数字与作者内容）的目标是全部来自 `src/shared/text/` 的词条字典：`entries.ts` 把按域拆分的
