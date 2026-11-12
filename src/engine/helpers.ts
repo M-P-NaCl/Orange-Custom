@@ -8,7 +8,8 @@ import { BLANK_HYPER_ID } from '../shared/blankHyper';
 import { t } from '../shared/text';
 import { findReserve } from './reserves';
 import { inlineReservesOf } from '../shared/inlineReserves';
-import { evaluatePassiveModifier } from './effects';
+import { evaluatePassiveCardRules, evaluatePassiveModifier } from './effects';
+import { emptyCardPassiveRules, type CardPassiveRules } from '../shared/cardUseRules';
 
 export interface HookEvent { hook: Hook; context: EffectContext }
 export const bounded = (n: number, min = 0, max = 1_000_000) => Math.max(min, Math.min(max, Math.trunc(n)));
@@ -43,40 +44,71 @@ export function uid(s: GameState, prefix = 'i') { return `${prefix}${s.nextId++}
 export function player(s: GameState, id: string): Player { const p = s.players.find(p => p.id === id); if (!p) throw new Error(t('engine.error.player_missing', { id })); return p; }
 export function unit(s: GameState, id: string): Player | Npc { const p = s.players.find(p => p.id === id) ?? s.npcs.find(p => p.id === id); if (!p) throw new Error(t('engine.error.unit_missing', { id })); return p; }
 export function unitName(s: GameState, id: string) { const p = unit(s, id); return 'name' in p ? p.name : s.catalog.characters[p.characterId].name; }
+/**
+ * 一个常驻来源：作品定义、它挂在谁身上（收件人口径要用）、生效层数与储备实例。
+ * FB-056 起「属性修正」与「使用卡片限制 / 使用费用修正」两条查询共用这一份遍历，
+ * 顺序一字未动（角色 → 在场真人手里那张 GIFT → 野怪 / Boss → 横幅 → 储备效果层），
+ * 「以最后结算到的一个为准」这类口径才不会随重构漂移。
+ */
+interface PassiveSource { source: Definition | undefined; owner: string; layers: number; reserveInstanceId?: string }
+function passiveSources(s: GameState, recipient: Player | Npc): PassiveSource[] {
+  const found: PassiveSource[] = [];
+  for (const owner of s.players) {
+    found.push({ source: s.catalog.characters[owner.characterId], owner: owner.id, layers: 1 });
+    for (const item of owner.hand) {
+      const card = s.catalog.cards[item.definitionId];
+      if (card?.cardType === 'gift') found.push({ source: card, owner: owner.id, layers: 1 });
+    }
+  }
+  for (const npc of s.npcs) {
+    if (npc.id === recipient.id || s.battle?.attacker === npc.id || s.battle?.defender === npc.id) {
+      found.push({ source: s.catalog.characters[npc.characterId], owner: npc.id, layers: 1 });
+    }
+  }
+  for (const banner of s.banners) found.push({ source: s.catalog.cards[banner.card.definitionId], owner: banner.owner, layers: 1 });
+  for (const effect of s.reserves ?? []) found.push({ source: findReserve(s.catalog, effect.definitionId), owner: effect.owner, layers: effect.layers, reserveInstanceId: effect.id });
+  return found;
+}
+
 function passiveModifier(s: GameState, recipient: Player | Npc, key: PassiveStat, purpose?: string) {
   // FB-021：骰子类常驻修正语义不同——数量累加、倍率相乘、点数限定「以最后结算到的一个为准」。
   const merge = (total: number, value: number, layers: number) => key === 'diceFaces'
     ? (value > 0 ? value : total)
     : key === 'diceMultiply' ? (value >= 1 ? total * Math.min(12, Math.floor(value)) : total) : total + layers * value;
   let total = key === 'diceMultiply' ? 1 : 0;
-  function add(source: Definition | undefined, owner: string, layers = 1, reserveInstanceId?: string) {
-    if (!source || (!source.passiveEffect && !source.passive?.[key]) || s.disabled.includes(source.id)) return;
+  for (const { source, owner, layers, reserveInstanceId } of passiveSources(s, recipient)) {
+    if (!source || (!source.passiveEffect && !source.passive?.[key]) || s.disabled.includes(source.id)) continue;
     if (source.passiveEffect) {
       total = merge(total, evaluatePassiveModifier(s, source.id, source.passiveEffect,
         { ...context(s, owner), reserveInstanceId }, key, recipient.id, 'seat' in recipient, purpose), layers);
-      return;
+      continue;
     }
     const target = source.passiveTarget;
     const applies = !target || target.kind === 'self' ? owner === recipient.id
       : 'seat' in recipient && (target.kind === 'all' || target.seat === recipient.seat + 1);
     if (applies) total = merge(total, source.passive?.[key] ?? 0, layers);
   }
-
-  for (const owner of s.players) {
-    add(s.catalog.characters[owner.characterId], owner.id);
-    for (const item of owner.hand) {
-      const card = s.catalog.cards[item.definitionId];
-      if (card?.cardType === 'gift') add(card, owner.id);
-    }
-  }
-  for (const npc of s.npcs) {
-    if (npc.id === recipient.id || s.battle?.attacker === npc.id || s.battle?.defender === npc.id) {
-      add(s.catalog.characters[npc.characterId], npc.id);
-    }
-  }
-  for (const banner of s.banners) add(s.catalog.cards[banner.card.definitionId], banner.owner);
-  for (const effect of s.reserves ?? []) add(findReserve(s.catalog, effect.definitionId), effect.owner, effect.layers, effect.id);
   return total;
+}
+
+/**
+ * FB-056：收集压在这个席位身上的「使用卡片限制」与「使用费用修正」。
+ * 与属性修正同一条通道、同一批来源、同一种只读语义（图里出错就当这份作品这次没贡献规则）；
+ * 简单数值常驻（`source.passive`）里没有这两类规则，所以只走 `passiveEffect` 那张图。
+ * 每条规则都署上来源作品名，界面与日志要写「被谁限制 / 费用被谁改了」。
+ */
+export function cardPassiveRules(s: GameState, target: string): CardPassiveRules {
+  const recipient = unit(s, target);
+  const all = emptyCardPassiveRules();
+  for (const { source, owner } of passiveSources(s, recipient)) {
+    if (!source?.passiveEffect || s.disabled.includes(source.id)) continue;
+    const rules = evaluatePassiveCardRules(s, source.id, source.passiveEffect, { ...context(s, owner) }, recipient.id, 'seat' in recipient);
+    for (const rule of rules.restrictions) if (!rule.sourceName) { rule.sourceName = source.name; rule.sourceId = source.id; }
+    for (const item of rules.adjustments) if (!item.sourceName) { item.sourceName = source.name; item.sourceId = source.id; }
+    all.restrictions.push(...rules.restrictions);
+    all.adjustments.push(...rules.adjustments);
+  }
+  return all;
 }
 
 type CombatStat = 'atk' | 'def' | 'evd' | 'rec';

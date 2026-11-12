@@ -49,6 +49,9 @@ const descriptions: Record<string, string> = {
   'action:endReserveInstance': t('node.help.descriptions_.17'),
   'action:consumeReserveInstance': t('node.help.descriptions_.18'),
   'action:passiveModifier': t('node.help.descriptions_.19'),
+  // FB-056：两条「使用卡片」常驻节点。措辞按 FB-024 的教训压到最短——这份目录要整份塞进 AI 提示词，有体积上限。
+  'action:restrictCardUse': t('node.help.desc_restrict_card_use'),
+  'action:adjustCardCost': t('node.help.desc_adjust_card_cost'),
   'action:log': t('node.help.descriptions_.20'),
   // FB-032：纯演出节点。措辞保持短句——AI 生成文档的目录要装进提示词，有体积上限。
   'action:notice': t('node.help.descriptions_.21'),
@@ -69,6 +72,6 @@ export function enrichNodeDefinition(spec: NodeDefinition): void {
   if (spec.type.startsWith('action:')) {
     const op = spec.type.slice(7);
     // FB-024：常驻专用节点独立大类，不与执行节点混排。
-    spec.category = op === 'passiveModifier' ? t('node.help.enrich_node_definition_') : op === 'restrictDiceFaces' ? t('node.help.enrich_node_definition_.2') : /Reserve/.test(op) ? t('node.help.enrich_node_definition_.3') : ['deckToHand', 'deckToDiscard', 'addToDeck', 'shuffleDeck'].includes(op) ? t('node.help.enrich_node_definition_.4') : ['draw','discard','giveCard','transferCard','discardCard','setMarker'].includes(op) ? t('node.help.enrich_node_definition_.5') : ['move','panel'].includes(op) ? t('node.help.enrich_node_definition_.6') : op === 'log' || op === 'notice' ? t('node.help.enrich_node_definition_.7') : t('node.help.enrich_node_definition_.8');
+    spec.category = op === 'passiveModifier' ? t('node.help.enrich_node_definition_') : op === 'restrictDiceFaces' ? t('node.help.enrich_node_definition_.2') : op === 'restrictCardUse' || op === 'adjustCardCost' ? t('node.help.category_card_use') : /Reserve/.test(op) ? t('node.help.enrich_node_definition_.3') : ['deckToHand', 'deckToDiscard', 'addToDeck', 'shuffleDeck'].includes(op) ? t('node.help.enrich_node_definition_.4') : ['draw','discard','giveCard','transferCard','discardCard','setMarker'].includes(op) ? t('node.help.enrich_node_definition_.5') : ['move','panel'].includes(op) ? t('node.help.enrich_node_definition_.6') : op === 'log' || op === 'notice' ? t('node.help.enrich_node_definition_.7') : t('node.help.enrich_node_definition_.8');
   }
 }

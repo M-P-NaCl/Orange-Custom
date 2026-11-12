@@ -208,8 +208,67 @@ test('folders organize existing and convenience nodes, search opens matches and 
   expect(errors).toEqual([]);
 });
 
-test('connects execution and object ports, undoes changes, saves and reloads the graph', async ({ page, request }) => {
-  const graph = createGraph('event', '使用此卡时', 'onPlay'), action = createNode('action:damage', { x: 540, y: 100 }); action.values.amount = 1; graph.nodes.push(action);
+// FB-056：两个「使用卡片」常驻节点。真人 2026-11-12 05:1x 拍的两条空条件口径（「不能」不填＝没这条限制、
+// 「只能」不填＝一张都不能用）必须写在属性页上，作者不用跑到对局里才发现自己填错；顺带钉住两个节点归在
+// 「常驻效果」大类（FB-024 的口径）、config 存得进去也读得回来（服务端 zod 与编译通路都认这两个新 op）。
+test('the card-use passive nodes load in the passive graph, explain empty conditions and survive a save (FB-056)', async ({ page, request }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  const graph = createGraph('passive', '常驻生效');
+  const restrict = createNode('action:restrictCardUse', { x: 400, y: 60 });
+  // 与编辑器新建节点时同一份默认 config（条件一个都没填），这样空条件提示正好落在默认态上。
+  restrict.config = { mode: 'cannot', cardType: 'all', hyper: 'all', costMin: -1, costMax: -1, levelMin: -1, levelMax: -1, tags: '', tagMode: 'any' };
+  const cost = createNode('action:adjustCardCost', { x: 400, y: 320 }); cost.config = { mode: 'add' }; cost.values.amount = -1;
+  graph.nodes.push(restrict, cost);
+  graph.edges.push(
+    { id: 'fb56-run', source: graph.nodes[0].id, sourcePort: 'next', target: restrict.id, targetPort: 'in', kind: 'exec' },
+    { id: 'fb56-self', source: graph.nodes[0].id, sourcePort: 'self', target: restrict.id, targetPort: 'target', kind: 'data' },
+    { id: 'fb56-next', source: restrict.id, sourcePort: 'next', target: cost.id, targetPort: 'in', kind: 'exec' },
+    { id: 'fb56-self2', source: graph.nodes[0].id, sourcePort: 'self', target: cost.id, targetPort: 'target', kind: 'data' },
+  );
+  const card = { id: 'fb056-card', kind: 'card', name: '出卡限制验收', description: '', author: '', revision: 1, cardType: 'gift', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [graph], records: [], variables: [] } };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  const library = page.locator('.graph-navigation .node-library'), inspector = page.locator('.graph-inspector');
+  await expect(library.getByRole('button', { name: /▸ 常驻效果/ })).toHaveCount(1);
+  await page.getByLabel('搜索节点和属性').fill('使用卡片');
+  await expect(page.locator('.node-library-item', { hasText: '使用卡片限制' })).toBeVisible();
+  await expect(page.locator('.node-library-item', { hasText: '使用费用修正' })).toBeVisible();
+  await page.getByLabel('搜索节点和属性').fill('');
+
+  await page.locator(`.react-flow__node[data-id="${restrict.id}"] header`).click();
+  const mode = inspector.getByLabel('怎么限制', { exact: true });
+  await expect(mode.locator('option', { hasText: '不能' })).toHaveCount(1);
+  await expect(mode.locator('option', { hasText: '只能' })).toHaveCount(1);
+  await expect(inspector.getByText('一个条件都没填＝不生效', { exact: false })).toBeVisible();
+  await mode.selectOption('canOnly');
+  await expect(inspector.getByText('＝这个席位一张卡都不能用', { exact: false })).toBeVisible();
+  // 填上任意一个条件（这里用费用下限），提示就该收掉；卡片类型下拉给的就是筛选那套取值。
+  await inspector.getByLabel('费用下限（-1 为不限）').fill('5');
+  await expect(inspector.getByText('一个条件都没填')).toHaveCount(0);
+  await expect(inspector.getByLabel('卡片类型', { exact: true }).locator('option', { hasText: '增益' })).toHaveCount(1);
+  await page.locator(`.react-flow__node[data-id="${cost.id}"] header`).click();
+  const costMode = inspector.getByLabel('怎么改费用', { exact: true });
+  await expect(costMode.locator('option', { hasText: '加值' })).toHaveCount(1);
+  await expect(costMode.locator('option', { hasText: '倍率' })).toHaveCount(1);
+  await expect(costMode).toHaveValue('add');
+  await page.screenshot({ path: '.cache/screenshots/第二十五波/light-01-使用卡片常驻节点与空条件提示.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: '.cache/screenshots/第二十五波/dark-01-使用卡片常驻节点与空条件提示.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: null });
+
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  const stored = await (await request.get('/api/library')).json();
+  const nodes = stored.definitions.find((d: { id: string }) => d.id === card.id).effectGraph.graphs[0].nodes;
+  expect(nodes.find((n: { id: string }) => n.id === restrict.id).config).toMatchObject({ mode: 'canOnly', costMin: 5, cardType: 'all' });
+  expect(nodes.find((n: { id: string }) => n.id === cost.id)).toMatchObject({ config: { mode: 'add' }, values: { amount: -1 } });
+  expect(errors).toEqual([]);
+});
+
+test('connects execution and object ports, undoes changes, saves and reloads the graph', async ({ page, request }) => {  const graph = createGraph('event', '使用此卡时', 'onPlay'), action = createNode('action:damage', { x: 540, y: 100 }); action.values.amount = 1; graph.nodes.push(action);
   const document: EffectGraphDocument = { version: 2, graphs: [graph], variables: [], records: [] };
   const card = { id: 'graph-wiring', kind: 'card', name: '连线验收', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, hyper: false, maxCopies: 1, scripts: [], effectGraph: document };
   const { hostKey } = await (await request.get('/api/config')).json();

@@ -10,7 +10,8 @@ import { PANEL_LABELS } from '../shared/labels';
 import { BLANK_HYPER_ID, blankHyperDefinition } from '../shared/blankHyper';
 import { executeEffect } from './effects';
 import { chapterEvents } from './fields';
-import { bounded, cardEvent, changeStars, combatDisplay, context, damageHp, discardCard, drawCards, expire, expireReserves, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
+import { bounded, cardEvent, cardPassiveRules, changeStars, combatDisplay, context, damageHp, discardCard, drawCards, expire, expireReserves, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
+import { cardCostSources, cardUseRestriction, effectiveCardCost } from '../shared/cardUseRules';
 
 export const STAR_GOALS = [10, 30, 70, 120, 200];
 export const WIN_GOALS = [0, 2, 5, 9, 14];
@@ -80,14 +81,19 @@ export function panelType(s: GameState, panelId: string) {
 }
 function usableCards(s: GameState, id: string, battle = false) {
   const p = player(s, id);
+  // FB-056：「使用卡片限制」与「使用费用修正」都判在这一个函数里——三个调用点（待机候选、战斗卡候选、
+  // 执行前复查）跟着一起生效，界面能不能点也由这份候选列表决定，不会「列表里有、点下去才发现扣不起星」。
+  const rules = cardPassiveRules(s, id);
   return p.hand.filter(item => {
     const c = s.catalog.cards[item.definitionId];
-    return c && !s.disabled.includes(c.id) && p.level >= c.level && asNumber(p.stars) >= c.cost && (battle ? c.cardType === 'battle' : c.cardType !== 'battle');
+    return !!c && !s.disabled.includes(c.id) && p.level >= c.level && asNumber(p.stars) >= effectiveCardCost(c.cost, rules)
+      && !cardUseRestriction(rules, c) && (battle ? c.cardType === 'battle' : c.cardType !== 'battle');
   });
 }
 function activation(s: GameState, id: string, cardUid: string): Activation {
   const p = player(s, id); const card = p.hand.find(c => c.uid === cardUid)!; const def = s.catalog.cards[card.definitionId];
-  return { sourceId: def.id, hook: 'onPlay', context: context(s, id, s.battle ? (s.battle.attacker === id ? s.battle.defender : s.battle.attacker) : id), cost: def.cost, cardUid, discard: true, place: def.cardType === 'trap' ? 'trap' : def.cardType === 'banner' ? 'banner' : undefined };
+  // FB-056：实付费用与候选判据同源（effectiveCardCost），扣星在这儿走的就是修正后的数。
+  return { sourceId: def.id, hook: 'onPlay', context: context(s, id, s.battle ? (s.battle.attacker === id ? s.battle.defender : s.battle.attacker) : id), cost: effectiveCardCost(def.cost, cardPassiveRules(s, id)), cardUid, discard: true, place: def.cardType === 'trap' ? 'trap' : def.cardType === 'banner' ? 'banner' : undefined };
 }
 function startBattle(s: GameState, attacker: string, defender: string) {
   const resumeMovement = ['ice','slide'].includes(panelType(s, player(s, attacker).position)) ? s.movement : undefined;
@@ -415,6 +421,22 @@ export function getPlayerView(s: GameState, viewer: string): PlayerView {
         ...p, handCount: p.hand.length, handKeep: Number(stat(s, p.id, 'handKeep')), cardUses: Number(stat(s, p.id, 'cardUses')), combat: combatDisplay(s, p.id),
         hand: p.id === viewer ? p.hand.map(card => confused ? { uid: card.uid, definitionId: '__hidden' } : card) : [],
         gifts: [...gifts].map(([definitionId, count]) => ({ definitionId, count })),
+        // FB-056：只给看自己手牌的那一位下发「修正后的使用费用」和「被谁限制」，
+        // 界面（手牌卡面与悬停说明）不再自己重复一遍规则；迷雾状态下这两份都不必给。
+        ...(() => {
+          if (p.id !== viewer || confused) return {};
+          const rules = cardPassiveRules(s, p.id);
+          const costs: Record<string, { cost: number; from: string }> = {}, blocked: Record<string, string> = {};
+          for (const card of p.hand) {
+            const definition = s.catalog.cards[card.definitionId];
+            if (!definition) continue;
+            const cost = effectiveCardCost(definition.cost, rules);
+            if (cost !== definition.cost) costs[definition.id] = { cost, from: cardCostSources(rules).join(t('effect.statement.card_filter_separator')) || t('engine.label.unknown_source') };
+            const restriction = cardUseRestriction(rules, definition);
+            if (restriction) blocked[definition.id] = restriction.sourceName || t('engine.label.unknown_source');
+          }
+          return { cardCosts: costs, cardBlocked: blocked };
+        })(),
       };
     }),
     traps: traps.map(t => t.hidden ? { panel: t.panel } : { panel: t.panel, owner: t.owner, card: t.card }),
@@ -449,10 +471,12 @@ export function cpuCommand(s: GameState): PlayerCommand | undefined {
   }
   if (choice.kind === 'norma' && me) value = me.wins / WIN_GOALS[me.level - 1] > asNumber(me.stars) / STAR_GOALS[me.level - 1] ? 'wins' : 'stars';
   if ((choice.kind === 'standby' || choice.kind === 'battleCard') && me) {
+    // FB-056：CPU 的性价比也算修正后的费用，否则它会挑一张其实付不起的卡，落到人手里反而更差。
+    const rules = cardPassiveRules(s, me.id);
     const candidates = choice.options.filter(o => o.value !== 'move' && o.value !== 'skip');
     const candidate = candidates.find(o => {
       const c = view.catalog.cards[me.hand.find(c => c.uid === o.value)?.definitionId ?? ''];
-      return c && c.cost <= Math.max(5, asNumber(me.stars) / 4) && (!c.scripts.some(s => s.body.length > 0 && s.body.every(node => node.op === 'heal' && node.target.op === 'context' && node.target.key === 'self')) || asNumber(me.hp) < Number(stat(s, me.id, 'maxHp')) || choice.kind === 'battleCard');
+      return c && effectiveCardCost(c.cost, rules) <= Math.max(5, asNumber(me.stars) / 4) && (!c.scripts.some(s => s.body.length > 0 && s.body.every(node => node.op === 'heal' && node.target.op === 'context' && node.target.key === 'self')) || asNumber(me.hp) < Number(stat(s, me.id, 'maxHp')) || choice.kind === 'battleCard');
     });
     value = candidate?.value ?? (choice.kind === 'standby' ? 'move' : 'skip');
   }

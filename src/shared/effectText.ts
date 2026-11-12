@@ -2,6 +2,8 @@ import { HOOK_LABELS, PANEL_LABELS, RESPONSE_EVENT_LABELS, STAT_LABELS, TURN_SCO
 import type { CardType, Expr, Hook, PassiveEffect, Script, Statement } from './types';
 import { displayValue, isInfinite } from './effectValues';
 import { cardActivationLabel } from './effectRoots';
+// FB-056：「使用卡片限制」的条件摘要与引擎判定共用一份措辞（cardUseRules 是这条链上唯一的口径来源）。
+import { cardUseFilterSummary } from './cardUseRules';
 import type { ContentLink, ContentLinkKind, ContentLinkPart } from './contentLinks';
 
 import { effectContextLabel } from './effectContext';
@@ -92,6 +94,19 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
         const who = node.target === 'all' ? tx('effect.statement.all_players') : e(node.target ?? { op: 'context', key: 'self' });
         const scope = Array.isArray(node.purposes) && node.purposes.length ? tx('effect.statement.dice_scope', { purposes: node.purposes.join(tx('effect.statement.dice_scope_separator')) }) : '';
         return [line(se('effect.statement.dice_faces', { who, scope, faces: node.faces?.length ? node.faces.join('、') : tx('effect.statement.dice_faces_missing') }))];
+      }
+      // FB-056：两条「使用卡片」常驻语句——读者在作品明细里要能看出压了谁、怎么压的（条件摘要出自 cardUseRules）。
+      case 'restrictCardUse': {
+        const who = node.target === 'all' ? tx('effect.statement.all_players') : e(node.target ?? { op: 'context', key: 'self' });
+        return [line(se(node.mode === 'canOnly' ? 'effect.statement.restrict_card_use_can_only' : 'effect.statement.restrict_card_use_cannot',
+          { who, conditions: cardUseFilterSummary(node) }))];
+      }
+      case 'adjustCardCost': {
+        const who = node.target === 'all' ? tx('effect.statement.all_players') : e(node.target ?? { op: 'context', key: 'self' });
+        const paid = e(node.amount);
+        return [line(se('effect.statement.adjust_card_cost', { who, change: node.mode === 'multiply'
+          ? se('effect.statement.card_cost_multiply', { amount: paid })
+          : se('effect.statement.card_cost_add', { amount: paid }) }))];
       }
       case 'grantReserve': return [line(se('effect.statement.grant_reserve', { target: e(node.target), reserve: workLink('reserve', node.reserveId), duration: e(node.duration), layers: e(node.layers) }))];
       case 'endReserve': return [line(se('effect.statement.end_reserve', { target: e(node.target), reserve: workLink('reserve', node.reserveId) }))];

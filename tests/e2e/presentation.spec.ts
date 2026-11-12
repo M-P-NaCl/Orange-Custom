@@ -651,6 +651,40 @@ test('hand modes retain inspection and confirmation, reopen on a new choice and 
   await expect(page.locator('.empty-hand')).toHaveText('无手牌');
 });
 
+// FB-056：手牌卡面上的费用数字与「这张被谁限制」都是引擎随视图下发的（cardCosts / cardBlocked），
+// 界面只负责显示。真人复验时最先看见的正是这两处（费用被改过、某张卡点不动），所以在真浏览器里钉一遍。
+test('the hand shows the adjusted cost and names what blocks a card (FB-056)', async ({ page }) => {
+  const { view, update } = await match(page);
+  view.players[0].hand = [
+    { uid: 'card-priced', definitionId: 'seed-rest' },
+    { uid: 'card-blocked', definitionId: 'seed-brave' },
+    { uid: 'card-plain', definitionId: 'seed-trip' },
+  ];
+  view.players[0].handCount = 3;
+  // 引擎那份口径：「恢复」原价 5 星、被改成 4 星；「攻击提升」被「限制作」压住，压根没进候选。
+  view.players[0].cardCosts = { 'seed-rest': { cost: 4, from: '限制作' } };
+  view.players[0].cardBlocked = { 'seed-brave': '限制作' };
+  view.pending = { id: 'ui-fb056', actor: 'u0', kind: 'standby', label: '选择卡片', options: [{ value: 'card-priced', label: '恢复' }] };
+  update();
+  const cards = page.locator('.board-stage .hand-card');
+  const priced = cards.filter({ hasText: '恢复' });
+  // 卡面上那颗星星数字就是实际要付的数，原价只在悬停里留一份。
+  await expect(priced.locator('.small-label b')).toHaveText('✦ 4');
+  await expect(priced).toHaveAttribute('title', '现在使用要 4 星（原本 5 星，被「限制作」改动）');
+  const blocked = cards.filter({ hasText: '攻击提升' });
+  await expect(blocked).toHaveClass(/restricted/);
+  await expect(blocked).toHaveAttribute('title', '被「限制作」限制，这张卡现在不能用');
+  // 没被改过也没被限制的卡片一切照旧，不会误染色。
+  const plain = cards.filter({ hasText: '伤害陷阱' });
+  await expect(plain).not.toHaveClass(/restricted/);
+  // 没被改价的卡片悬停里不该冒出费用那半句。
+  await expect(plain).not.toHaveAttribute('title', /星/);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: '.cache/screenshots/第二十五波/dark-02-手牌显示修正后费用与被限制的卡片.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: null });
+  await page.screenshot({ path: '.cache/screenshots/第二十五波/light-02-手牌显示修正后费用与被限制的卡片.png', fullPage: true });
+});
+
 test('battle choices live in the battle window and never appear on a queued older battle', async ({ page }) => {
   const { view, update, emit, commands } = await match(page);
   view.battle = { attacker: 'u0', defender: 'cpu-2', choices: {}, revealed: false, strike: 0 };

@@ -41,13 +41,17 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
     <div id={cardsId} className="hand-cards" hidden={mode === 'collapsed'}>
       {me.hand.map(item => {
         const known = game.catalog.cards[item.definitionId];
-        const card = known ?? hiddenCard;
+        // FB-056：卡面上的费用数字、以及「这张卡被谁限制、现在不能用」都由引擎随视图下发
+        // （cardCosts / cardBlocked），界面只负责显示，不重复一遍规则。
+        const priced = known ? me.cardCosts?.[item.definitionId] : undefined;
+        const blockedBy = known ? me.cardBlocked?.[item.definitionId] : undefined;
+        const card = known ? priced ? { ...known, cost: priced.cost } : known : hiddenCard;
         const usable = !!handPick && choice!.options.some(option => option.value === item.uid);
         return <HandCard key={item.uid} card={card} selected={selectedCard === item.uid}
           marker={known && typeof item.memory?.__marker === 'string' && item.memory.__marker ? item.memory.__marker : undefined}
-          className={usable ? 'usable' : ''} aria-disabled={!usable || !enabled}
+          className={`${usable ? 'usable' : ''}${blockedBy ? ' restricted' : ''}`.trim()} aria-disabled={!usable || !enabled}
           aria-pressed={!!handPick && ['standby', 'battleCard'].includes(choice!.kind) && usable ? selectedCard === item.uid : undefined}
-          title={known ? t('room.ui.s226') : undefined}
+          title={known ? blockedBy ? t('room.ui.title_card_blocked', { source: blockedBy }) : priced ? t('room.ui.title_cost_adjusted', { cost: String(priced.cost), base: String(known.cost), source: priced.from }) : t('room.ui.s226') : undefined}
           {...press(known ? () => onInspect(card) : undefined)}
           onClick={() => { if (usable && enabled) onSelect(item.uid); }} />;
       })}

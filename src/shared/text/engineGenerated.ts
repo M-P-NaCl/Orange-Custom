@@ -94,6 +94,9 @@ export const engineGeneratedTexts = {
   'engine.error_reserve_instance_gone': '储备实例已失效',
   'engine.error_modifier_only_passive': '常驻修正只能用于常驻效果',
   'engine.error_dice_faces_only_passive': '骰子点数限定只能用于常驻效果',
+    // FB-056：两条常驻语句被放进事件图 / 子图时的那句报错，以及来源作品查不到时的兜底名。
+  'engine.error_card_rule_only_passive': '「使用卡片限制」与「使用费用修正」只能出现在「常驻生效」图里。',
+  'engine.label.unknown_source': '别处的常驻效果',
   'engine.error_card_memory_too_many': '卡片记录超过 64 项',
   'engine.error_memory_too_many': '存储变量超过 128 个',
   'engine.error_battle_not_allowed': '当前不能发起这场战斗',

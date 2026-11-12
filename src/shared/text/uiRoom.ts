@@ -22,6 +22,9 @@ export const uiRoomTexts = {
   // FB-047 返工（真人 2026-11-11 23:55：「重复卡片在选择加入房间时没有默认不勾选」）：
   // 面板按「这份清单要写进的那个目标里有没有」标重复，两种重复都默认不勾，徽标分开写。
   'room.ui.badge_same_room': '已在房间内 · 内容相同',
+    // FB-056：手牌卡面上被改过的费用与被限制的卡片，鼠标停上去看到的两句说明。
+  'room.ui.title_cost_adjusted': '现在使用要 {cost} 星（原本 {base} 星，被「{source}」改动）',
+  'room.ui.title_card_blocked': '被「{source}」限制，这张卡现在不能用',
   'room.ui.title_same_room': '房间里已经有一字不差的这份，勾上不会改变房间，所以默认没勾。',
   'room.ui.badge_same_workshop': '与工坊里已有内容一字不差',
   'room.ui.title_same_workshop': '本机作品库里已经有一字不差的这份，勾上只是再写一遍，所以默认没勾。',

@@ -43,6 +43,10 @@ export type Statement =
   | { op: 'passiveModifier'; stat: PassiveStat; amount: Expr; target?: Expr | 'all'; id?: string; purposes?: string[]; faces?: string[] }
   // FB-021（复验改进）：限制骰子点数的独立常驻节点——不再挤在「常驻属性修正」的数值输入里。
   | { op: 'restrictDiceFaces'; target?: Expr | 'all'; faces?: string[]; purposes?: string[]; id?: string }
+  // FB-056：两个「使用卡片」相关的常驻节点。都只在常驻图里出现，条件写死在 config（没有表达式端口），
+  // 判定与措辞都在 src/shared/cardUseRules.ts，引擎与界面共用一份。
+  | { op: 'restrictCardUse'; target?: Expr | 'all'; mode: 'cannot' | 'canOnly'; cardType?: 'all' | CardType; hyper?: 'all' | 'yes' | 'no'; costMin?: number; costMax?: number; levelMin?: number; levelMax?: number; tags?: string; tagMode?: 'any' | 'all'; id?: string }
+  | { op: 'adjustCardCost'; target?: Expr | 'all'; mode: 'add' | 'multiply'; amount: Expr; id?: string }
   | { op: 'grantReserve'; target: Expr; reserveId: string; duration: Expr; layers: Expr; id?: string }
   | { op: 'endReserve'; target: Expr; reserveId: string; id?: string }
   | { op: 'consumeReserve'; target: Expr; reserveId: string; mode: 'layers' | 'duration'; amount: Expr; id?: string }
@@ -188,7 +192,7 @@ export interface PlayerSetup { id: string; name: string; characterId: string; de
 export interface PlayerCommand { id: string; choiceId: string; value: string }
 export interface PlayerView extends Omit<GameState, 'capturePresentation' | 'rng' | 'deck' | 'discard' | 'players' | 'tasks' | 'effect' | 'nextId' | 'traps' | 'battle' | 'memory' | 'chainSteps' | 'reserves'> {
   reserves?: Omit<ReserveInstance, 'memory'>[];
-  players: (Omit<Player, 'hand'> & { hand: CardInstance[]; handCount: number; handKeep: number; cardUses: number; gifts: { definitionId: string; count: number }[]; combat?: UnitCombat })[];
+  players: (Omit<Player, 'hand'> & { hand: CardInstance[]; handCount: number; handKeep: number; cardUses: number; gifts: { definitionId: string; count: number }[]; combat?: UnitCombat; cardCosts?: Record<string, { cost: number; from: string }>; cardBlocked?: Record<string, string> })[];
   npcs: (Npc & { combat?: UnitCombat })[];
   deckCount: number; discardCount: number; traps: { panel: string; owner?: string; card?: CardInstance }[];
   battle?: Omit<Battle, 'choices'> & { choices: Record<string, string | null> };

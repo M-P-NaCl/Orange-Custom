@@ -111,6 +111,11 @@ const actions: [string, string, GraphPort[], Record<string, unknown>?][] = [
 for (const [op, label, inputs, config] of actions) define(`action:${op}`, label, tx('engine.s80'), 'action', inputs, [], config, op === 'passiveModifier', tx('roomx.5255', { p0: label }));
 // FB-021（复验改进）：点数限定独立成节点——不吃「修正数值」输入，节点里只见场合与点数勾选框。
 define('action:restrictDiceFaces', tx('node.actions_action_restrict_dice_faces'), tx('node.help.folders_roll_die'), 'action', [port('target', tx('node.target_target'), unit)], [], { faces: [], purposes: [] }, true, tx('node.actions_'));
+// FB-056：两条「使用卡片」常驻节点（真人 2026-11-12 04:16 提的 FB-056）。
+// 条件都写死在节点属性里（数值 -1 表示不限、标签是逗号分隔文本），没有表达式端口；
+// 判定、合并口径与措辞都在 src/shared/cardUseRules.ts，引擎与界面共用一份。
+define('action:restrictCardUse', tx('node.actions_restrict_card_use'), tx('node.help.folders_roll_die'), 'action', [port('target', tx('node.target_target'), unit)], [], { mode: 'cannot', cardType: 'all', hyper: 'all', costMin: -1, costMax: -1, levelMin: -1, levelMax: -1, tags: '', tagMode: 'any' }, true, tx('node.actions_restrict_card_use_help'));
+define('action:adjustCardCost', tx('node.actions_adjust_card_cost'), tx('node.help.folders_roll_die'), 'action', [port('target', tx('node.target_target'), unit), port('amount', tx('node.actions_amount'), t.finite, 1)], [], { mode: 'add' }, true, tx('node.actions_adjust_card_cost_help'));
 nodes.push(...convenienceNodes);
 nodes.forEach(enrichNodeDefinition);
 export const nodeDefinitions = nodes;

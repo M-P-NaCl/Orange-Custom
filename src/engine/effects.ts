@@ -1,4 +1,5 @@
 import { COMMAND_VALUE_LIMIT, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type CardZone, type Definition, type EffectContext, type EffectNumber, type EventField, type Expr, type GameState, type Hook, type PassiveEffect, type PassiveStat, type Statement, type Value } from '../shared/types';
+import { emptyCardPassiveRules, type CardPassiveRules } from '../shared/cardUseRules';
 import { t } from '../shared/text';
 import { integer, shuffle } from '../shared/random';
 import { consumeReserves, endReserves, findReserve, grantReserve } from './reserves';
@@ -81,7 +82,9 @@ function effectRunner(
   hooks: HookEvent[],
   jobs: Job[],
   answers: string[],
-  passive?: { stat: PassiveStat; recipient: string; isPlayer: boolean; defaultTarget: Expr | 'all'; total: number; purpose?: string },
+  // FB-056：常驻图里除了「属性修正」这条数值通道，还要能收集「使用卡片限制 / 使用费用修正」这两条规则，
+  // 所以求值上下文既能按 stat 取一个数，也能按 rules 收一批记录（`stat: 'cardRules'` 那趟查询就走后者）。
+  passive?: { stat: PassiveStat | 'cardRules'; recipient: string; isPlayer: boolean; defaultTarget: Expr | 'all'; total: number; purpose?: string; rules?: CardPassiveRules },
   // FB-020：正在使用、已离开手牌与牌堆的卡片实例（出牌瞬间仍要能读写卡片记录）。
   find: (state: GameState, id: string) => ReturnType<typeof findCard> = findCard,
 ) {
@@ -282,6 +285,34 @@ function effectRunner(
             if (target === 'all' ? passive.isPlayer : textId(ev(target)) === passive.recipient) {
               const mask = diceFacesMask(node.faces);
               if (mask) passive.total = mask;
+            }
+          }
+          break;
+        }
+        case 'restrictCardUse': {
+          // FB-056：「使用卡片限制」——只在常驻图里出现，条件写死在节点上，收集成一条规则给判定层。
+          if (!passive) throw new Error(t('engine.error_card_rule_only_passive'));
+          if (passive.rules) {
+            const target = node.target ?? passive.defaultTarget;
+            if (target === 'all' ? passive.isPlayer : textId(ev(target)) === passive.recipient) {
+              passive.rules.restrictions.push({
+                mode: node.mode === 'canOnly' ? 'canOnly' : 'cannot',
+                cardType: node.cardType, hyper: node.hyper,
+                costMin: node.costMin, costMax: node.costMax, levelMin: node.levelMin, levelMax: node.levelMax,
+                tags: node.tags, tagMode: node.tagMode,
+                sourceId: sourceId(), sourceName: '',
+              });
+            }
+          }
+          break;
+        }
+        case 'adjustCardCost': {
+          // FB-056：「使用费用修正」——加值可为负、倍率逐条乘，合并与取整在判定层做（cardUseRules.ts）。
+          if (!passive) throw new Error(t('engine.error_card_rule_only_passive'));
+          if (passive.rules) {
+            const target = node.target ?? passive.defaultTarget;
+            if (target === 'all' ? passive.isPlayer : textId(ev(target)) === passive.recipient) {
+              passive.rules.adjustments.push({ mode: node.mode === 'multiply' ? 'multiply' : 'add', amount: numeric(ev(node.amount)), sourceId: sourceId(), sourceName: '' });
             }
           }
           break;
@@ -543,8 +574,28 @@ function effectRunner(
   return { run, reserveFor };
 }
 
-export function evaluatePassiveModifier(s: GameState, sourceId: string, program: PassiveEffect, ctx: EffectContext, stat: PassiveStat, recipient: string, isPlayer: boolean, purpose?: string) {
-  const passive = { stat, recipient, isPlayer, purpose, defaultTarget: passiveRecipient(program.target), total: stat === 'diceMultiply' ? 1 : 0 };
+/**
+ * FB-056：跑一份常驻图，收集「使用卡片限制 / 使用费用修正」这两类规则（与属性修正是同一条通道、
+ * 另一种收集模式：`stat` 传 'cardRules'，累加器换成 `rules`）。与属性修正一样是只读查询：
+ * 图里任何一步出错都当作「这份作品这次没贡献规则」，不把整局带崩。
+ */
+export function evaluatePassiveCardRules(s: GameState, sourceId: string, program: PassiveEffect, ctx: EffectContext, recipient: string, isPlayer: boolean): CardPassiveRules {
+  const rules = emptyCardPassiveRules();
+  const passive = { stat: 'cardRules' as const, recipient, isPlayer, purpose: undefined, defaultTarget: passiveRecipient(program.target), total: 0, rules };
+  let operations = 0;
+  const tick = () => {
+    if (++operations > EFFECT_LIMIT) throw new Error(t('engineconv.1045', { p0: EFFECT_LIMIT }));
+  };
+  const { run } = effectRunner(s, () => sourceId, tick, [], [], [], passive);
+  try {
+    run(program.body, ctx, Object.create(null));
+    return rules;
+  } catch {
+    return emptyCardPassiveRules();
+  }
+}
+
+export function evaluatePassiveModifier(s: GameState, sourceId: string, program: PassiveEffect, ctx: EffectContext, stat: PassiveStat, recipient: string, isPlayer: boolean, purpose?: string) {  const passive = { stat, recipient, isPlayer, purpose, defaultTarget: passiveRecipient(program.target), total: stat === 'diceMultiply' ? 1 : 0 };
   let operations = 0;
   const tick = () => {
     if (++operations > EFFECT_LIMIT) throw new Error(t('engineconv.1045', { p0: EFFECT_LIMIT }));

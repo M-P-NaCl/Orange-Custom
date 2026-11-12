@@ -3,6 +3,8 @@ import { t } from '../text';
 import { nodeDefinition, nodeDefinitions } from './registry';
 import { contentLinkMarkup, definitionReferenceKind } from '../contentLinks';
 import { displayValue } from '../effectValues';
+// FB-056：常驻「使用卡片」两节点的条件摘要与作品明细同一份措辞（cardUseRules 是口径来源）。
+import { cardUseFilterSummary, type CardUseFilter } from '../cardUseRules';
 
 /**
  * FB-055：生成效果文本时，节点可能还没配好（变量没选、属性没选、子图没挑），
@@ -49,7 +51,11 @@ export function graphEffectText(document: EffectGraphDocument, graphId: string):
       const node = nodes.get(cursor); if (!node) return;
       const spec = fallbackNodeDefinition(node, graph!, document), prefix = '　'.repeat(depth);
       const inputs = (spec?.inputs ?? []).filter(p => p.type.kind !== 'exec').map(p => `${p.label}：${value(node, p.id)}`).join('；');
-      if (node.type !== 'entry') lines.push(`${prefix}${node.label ?? spec?.label ?? node.type}${inputs ? `（${inputs}）` : ''}`);
+      // FB-056：这两条常驻节点的条件与「加值还是倍率」都写在节点属性里（没有端口），生成文本要点出来，
+      // 否则读者在作品详情里只看到「使用卡片限制（对象：自己）」，等于没说。
+      const ruleNote = node.type === 'action:restrictCardUse' ? cardUseFilterSummary(node.config as CardUseFilter)
+        : node.type === 'action:adjustCardCost' ? (node.config.mode === 'multiply' ? t('effect.statement.card_cost_mode_multiply') : t('effect.statement.card_cost_mode_add')) : '';
+      if (node.type !== 'entry') lines.push(`${prefix}${node.label ?? spec?.label ?? node.type}${inputs ? `（${inputs}${ruleNote ? `；${ruleNote}` : ''}）` : ruleNote ? `（${ruleNote}）` : ''}`);
       for (const port of (spec?.outputs ?? []).filter(p => p.type.kind === 'exec' && p.id !== 'next')) {
         if (!next(node.id, port.id)) continue;
         lines.push(`${prefix} ${port.label}：`); walk(next(node.id, port.id), depth + 1);
