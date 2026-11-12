@@ -108,6 +108,11 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
           ? se('effect.statement.card_cost_multiply', { amount: paid })
           : se('effect.statement.card_cost_add', { amount: paid }) }))];
       }
+      // FB-058（真人 11-12 18:16）：「属性固定」——读者要能在明细里看出钉住了谁、把哪一项钉成了多少。
+      case 'fixStat': {
+        const who = node.target === 'all' ? tx('effect.statement.all_players') : e(node.target ?? { op: 'context', key: 'self' });
+        return [line(se('effect.statement.fix_stat', { who, stat: STAT_LABELS[node.stat], amount: e(node.amount) }))];
+      }
       case 'grantReserve': return [line(se('effect.statement.grant_reserve', { target: e(node.target), reserve: workLink('reserve', node.reserveId), duration: e(node.duration), layers: e(node.layers) }))];
       case 'endReserve': return [line(se('effect.statement.end_reserve', { target: e(node.target), reserve: workLink('reserve', node.reserveId) }))];
       case 'consumeReserve': return [line(se('effect.statement.consume_reserve', { target: e(node.target), reserve: workLink('reserve', node.reserveId), amount: e(node.amount), unit: node.mode === 'layers' ? tx('effect.statement.consume_layers') : tx('effect.statement.consume_duration') }))];

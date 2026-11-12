@@ -1,6 +1,8 @@
 import { nodeDefinition, nodeDefinitions, objectProperties } from './registry';
 import { objectLabels, type EffectGraphDocument, type EffectGraph, type GraphNode, type ObjectKind, type NodeDefinition } from './types';
 import { PANEL_LABELS, STAT_LABELS, CARD_LABELS } from '../labels';
+// FB-058：「属性固定」可钉的属性清单与 zod 校验同源（shared/statFixes.ts），这里只负责把它翻成下拉项。
+import { FIXABLE_STATS } from '../statFixes';
 import { t } from '../text';
 function configurationPresentation(node: GraphNode, graph: EffectGraph, document: EffectGraphDocument) { try { return { spec: nodeDefinition(node, graph, document), issue: undefined as string | undefined }; } catch (error) { const spec: NodeDefinition = nodeDefinitions.find(n => n.type === node.type) ?? { type:node.type,label:node.type,category:t('graph.fallback.category'),description:t('graph.fallback.description'),mode:'pure',passive:false,inputs:[],outputs:[] }; return { spec, issue: error instanceof Error ? error.message : t('graph.fallback.issue') }; } }
 export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: EffectGraphDocument) {
@@ -12,7 +14,7 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
     variableId: document.variables.map(v => [v.id, v.name]), recordId: document.records.map(r => [r.id, r.name]),
     graphId: document.graphs.filter(g => ['function', 'procedure'].includes(g.kind) && g.id !== graph.id).map(g => [g.id, g.name]), functionId: document.graphs.filter(g => g.kind === 'function' && g.id !== graph.id).map(g => [g.id, g.name]),
     operation: [['length', t('graph.option.operation_length')], ['at', t('graph.option.operation_at')], ['contains', t('graph.option.operation_contains')], ['unique', t('graph.option.operation_unique')], ['filter', t('graph.option.operation_filter')], ['map', t('graph.option.operation_map')], ['find', t('graph.option.operation_find')], ['count', t('graph.option.operation_count')], ['sum', t('graph.option.operation_sum')], ['sort', t('graph.option.operation_sort')]],
-    stat: (node.type.endsWith(':passiveModifier') ? ['atk', 'def', 'evd', 'rec', 'move', 'handKeep', 'cardUses', 'diceCount', 'diceMultiply'] : node.type.endsWith(':change') ? ['hp', 'maxHp', 'handKeep', 'stars', 'wins'] : ['hp', 'maxHp', 'handKeep', 'cardUses', 'stars', 'wins', 'atk', 'def', 'evd', 'rec', 'move']).map(v => [v, STAT_LABELS[v as keyof typeof STAT_LABELS] ?? v]),
+    stat: (node.type.endsWith(':passiveModifier') ? ['atk', 'def', 'evd', 'rec', 'move', 'handKeep', 'cardUses', 'diceCount', 'diceMultiply'] : node.type.endsWith(':fixStat') ? FIXABLE_STATS : node.type.endsWith(':change') ? ['hp', 'maxHp', 'handKeep', 'stars', 'wins'] : ['hp', 'maxHp', 'handKeep', 'cardUses', 'stars', 'wins', 'atk', 'def', 'evd', 'rec', 'move']).map(v => [v, STAT_LABELS[v as keyof typeof STAT_LABELS] ?? v]),
     mode: node.type === 'action:restrictCardUse' ? [['cannot', t('graph.option.card_mode_cannot')], ['canOnly', t('graph.option.card_mode_can_only')]] : node.type === 'action:adjustCardCost' ? [['add', t('graph.option.card_cost_add')], ['multiply', t('graph.option.card_cost_multiply')]] : node.type.includes('draw') ? [['draw', t('graph.option.mode_draw')], ['take', t('graph.option.mode_take')]] : [['layers', t('graph.option.mode_layers')], ['duration', t('graph.option.mode_duration')]],
     // FB-056：「使用卡片限制」的几颗下拉；费用与等级用数字输入框（-1 是不限），标签是逗号分隔的文本框。
     cardType: node.type === 'action:restrictCardUse' ? [['all', t('graph.option.card_type_all')], ...Object.entries(CARD_LABELS)] : [],
@@ -30,6 +32,8 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
   // FB-056：这两条常驻节点的 mode 换成语义具体的字段名（共用的「方式」在这两个节点上看不出在选什么）。
   if (node.type === 'action:restrictCardUse') labels.mode = t('graph.field_label.card_use_mode');
   if (node.type === 'action:adjustCardCost') labels.mode = t('graph.field_label.cost_mode');
+  // FB-058：这颗节点上的「属性」写全一点（共用的两个字在那儿看不出是「要固定的那一项」）。
+  if (node.type === 'action:fixStat') labels.stat = t('graph.field_label.stat_fix');
   return { options, labels, spec, issue, config };
 }
 

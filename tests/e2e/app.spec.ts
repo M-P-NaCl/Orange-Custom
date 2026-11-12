@@ -1575,7 +1575,9 @@ test('importing several packs lets the player pick works, with references auto-c
   await expect(work('联动储备')).toHaveCount(1);
   await tab('卡片').click();
   await page.getByPlaceholder('搜索作品').fill('攻击提升');
-  const revision = await work('攻击提升').locator('.small-label span').innerText();
+  // FB-060 之后那一行的类型标签换成与主页「随机作品」同一条词条（「卡片 · 第 N 版」），
+  // 修订号不再包在内层 span 里，所以这里直接读整条小标签、抠出数字。
+  const revision = await work('攻击提升').locator('.small-label').innerText();
   await tab('全部').click();
   await page.getByPlaceholder('搜索作品').fill('');
   expect(Number(revision.replace(/\D/g, ''))).toBeGreaterThanOrEqual(1);
@@ -1585,4 +1587,34 @@ test('importing several packs lets the player pick works, with references auto-c
   await expect(page.getByRole('dialog', { name: '选择要导入的作品' })).toHaveCount(0);
   await expect(page.getByRole('status')).toContainText('已导入「单独一份」的 1 项内容');
   await expect(work('单独一份')).toHaveCount(1);
+});
+
+// FB-060（真人 2026-11-12 18:29）：工坊那一行只显示名字与作者，看不出这件作品是什么样子、写了什么。
+// 改成与主页「随机作品」同一批内容（小图 / 类型与修订号 / 名称 / 说明 / 作者），排版仍是一行行。
+test('the work library rows show the same content as the home showcase (FB-060)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  const row = page.locator('.work-card').filter({ hasText: '获得星星' }).first();
+  await expect(row, '内置卡片那一行在').toBeVisible();
+  // 小图：卡片 / 角色走卡面（有插画用插画、没有用占位图形），地图走棋盘整体外观（FB-010：棋盘不随主题变色）。
+  await expect(row.locator('.work-card-art .card-art'), '行里有小图').toBeVisible();
+  // 类型与修订号：与主页那条词条同一份（「卡片 · 第 N 版」）。
+  await expect(row.locator('.small-label')).toHaveText(/卡片 · 第 \d+ 版/);
+  // 名称与说明：与主页一样，正文里有作品说明（不再只有名字与作者）。
+  await expect(row.locator('h3')).toHaveText('获得星星');
+  await expect(row.locator('.work-card-desc')).toContainText('获得 5 颗星星');
+  // 行尾仍是作者与「编辑」入口。
+  await expect(row.locator('.work-card-footer')).toContainText('内置');
+  // 作品 ID 只进悬停提示，不进正文（正文塞 ID 会把「按可见文本筛选」那一类用法带歪）。
+  await expect(row).toHaveAttribute('title', /作品 ID：seed-pocket/);
+  await expect(row.locator('.work-card-info'), '正文里没有 ID').not.toContainText('seed-pocket');
+  // 没有说明的作品用主页那句「还没有写作者说明」兜底，不留空行。
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await expect(page.locator('.work-card-desc').filter({ hasText: '还没有写作者说明' }).first(), '没说明的作品也有兜底那句').toBeVisible();
+  // 仍是现在的一行行排版：小图与文字块并排（一行一件作品），不是四列大卡。
+  await expect(page.locator('.workshop-page .work-card').first(), '那一行是图左文右的一行').toHaveCSS('display', 'flex');
+  await page.screenshot({ path: '.cache/screenshots/第二十九波/light-03-作品库一行的内容.png' });
 });

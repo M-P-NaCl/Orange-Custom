@@ -10,6 +10,8 @@ import { graphDocumentSchema, requireCompiledGraph } from './graph/compiler';
 import { migrateLegacyEffects } from './graph/migration';
 import { upgradeLegacyStats } from './legacyStats';
 import { inlineReservesOf, isOwnInlineReserve, supportsInlineReserves } from './inlineReserves';
+// FB-058：「属性固定」可钉的属性清单只在 statFixes.ts 写一次，zod 校验与节点属性页共用它。
+import { FIXABLE_STATS } from './statFixes';
 import type { EffectGraphDocument } from './graph/types';
 import { t } from './text';
 
@@ -61,6 +63,9 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', 
   // FB-056：两个「使用卡片」常驻节点。条件都是写死的数值 / 选项（没有表达式端口），-1 表示不限。
   z.object({ op: z.literal('restrictCardUse'), target: z.union([expression, z.literal('all')]).optional(), mode: z.enum(['cannot', 'canOnly']), cardType: z.enum(['all', 'boost', 'battle', 'trap', 'event', 'gift', 'banner']).optional(), hyper: z.enum(['all', 'yes', 'no']).optional(), costMin: z.number().finite().min(-1).max(1000000).optional(), costMax: z.number().finite().min(-1).max(1000000).optional(), levelMin: z.number().finite().min(-1).max(1000000).optional(), levelMax: z.number().finite().min(-1).max(1000000).optional(), tags: z.string().max(400).optional(), tagMode: z.enum(['any', 'all']).optional(), id: nodeId }),
   z.object({ op: z.literal('adjustCardCost'), target: z.union([expression, z.literal('all')]).optional(), mode: z.enum(['add', 'multiply']), amount: expression, id: nodeId }),
+  // FB-058：常驻「属性固定」。属性写死在 config（七项之一，见 shared/statFixes.ts 的 FIXABLE_STATS），
+  // 「固定数值」与「对象」走表达式端口；不引入骰子三项——它们另有 FB-021 的合并口径。
+  z.object({ op: z.literal('fixStat'), stat: z.enum(FIXABLE_STATS), amount: expression, target: z.union([expression, z.literal('all')]).optional(), id: nodeId }),
   z.object({ op: z.literal('grantReserve'), target: expression, reserveId: id, duration: expression, layers: expression, id: nodeId }),
   z.object({ op: z.literal('endReserve'), target: expression, reserveId: id, id: nodeId }),
   z.object({ op: z.literal('consumeReserve'), target: expression, reserveId: id, mode: z.enum(['layers', 'duration']), amount: expression, id: nodeId }),

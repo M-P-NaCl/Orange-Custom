@@ -12,12 +12,14 @@ import { decodePack, encodePack, mergePack, panelTypes, validatePack } from '../
 import { createPackLock, readOnlyImport, unlockedImport, verifyPackLock, withoutReadOnly } from '../shared/packLock';
 import { storedPassphrase } from '../client/passphrase';
 import { defaultDeck, definitions, samplePack, toCatalog } from '../shared/sample';
-import { CARD_LABELS, cardTypeLabel, DURATION_LABELS, FIELD_LABELS, HOOK_LABELS, PANEL_LABELS, STAT_LABELS } from '../shared/labels';
+import { CARD_LABELS, cardTypeLabel, contentWorkLabel, DURATION_LABELS, FIELD_LABELS, HOOK_LABELS, PANEL_LABELS, STAT_LABELS } from '../shared/labels';
 import { createGame } from '../engine/game';
 import { executeEffect, type EffectTrace } from '../engine/effects';
 import { context, uid } from '../engine/helpers';
 import { grantReserve } from '../engine/reserves';
 import { Board } from '../components/Board';
+// FB-060：作品库那一行也要能看见卡面／棋盘缩略——复用主页「随机作品」（HomeShowcase）那两份现成组件。
+import { CardArt } from '../components/CardArt';
 import { ContentDetails, inspectDefinition, inspectPanel, type Inspection } from '../components/ContentDetails';
 import { useInspectPress } from '../components/useInspectPress';
 import { GameSandbox, initialScene } from './GameSandbox';
@@ -488,10 +490,30 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       <button className="button secondary" disabled={managingBusy || !selectedWorks.length} onClick={() => void manageWorks('copy')}><Copy size={16} />{t('workshop.jsx.173')}</button>
       <button className="button secondary danger" disabled={managingBusy || !selectedWorks.length} onClick={() => void manageWorks('delete')}><Trash2 size={16} />{t('workshop.jsx.174')}</button>
     </section>}
-    <div className="workshop-grid">{filtered.map(item => <button className="work-card" key={item.id} title={managing ? undefined : t('workshop.value_41')} disabled={managingBusy}
-      aria-pressed={managing ? selection.has(item.id) : undefined}
-      {...(managing ? {} : pressWork(() => setInspection(inspectDefinition(item))))}
-      onClick={() => managing ? toggleSelection([item.id], !selection.has(item.id)) : edit(item)}><div className="work-card-info"><span className="small-label">{item.kind === 'card' ? t('workshopx.9259', { p0: cardTypeLabel(item) }) : item.kind === 'map' ? t('workshop.s155') : item.kind === 'reserve' ? t('workshop.value_3.4') : ({ player: t('workshop.text_7'), wild: t('workshop.text_8'), boss: 'Boss' })[item.role]}<span>r{item.revision}</span></span><h3>{item.name}{item.locked && <span className="work-lock-badge" title={t('workshop.title.2')}>{t('workshop.s134')}</span>}</h3>{item.kind !== 'map' && !!item.tags?.length && <span className="tag-chips">{item.tags.map(tag => <em key={tag}>#{tag}</em>)}</span>}<div className="work-card-footer"><span>{item.author}</span><span>{managing ? (selection.has(item.id) ? <><CheckSquare size={16} />{t('workshop.jsx.175')}</> : <><Square size={16} />{t('workshop.jsx.176')}</>) : <>{t('workshop.jsx.194')}<ArrowRight size={14} /></>}</span></div></div></button>)}{!filtered.length && <div className="empty-state"><p>{t('room.ui.text_1.4')}</p></div>}</div>{pendingImport && <div className="import-lock-scrim"><div className="import-lock-panel" role="dialog" aria-modal="true" aria-label={t('workshop.arialabel.8')}>
+    {/* FB-060（真人 11-12 18:29）：一行一件作品，把要显示的内容与主页「随机作品」（HomeShowcase / FB-037）对齐——
+        小图（卡片 / 角色 / 储备走 CardArt，地图走 Board 的棋盘整体外观，FB-010 口径：棋盘配色不随主题变色）、
+        类型与修订号（与主页同一条词条 room.ui.jsxp.8）、名称（只读徽标照常）、说明（没有说明时那句「暂无说明」）、
+        标签胶囊、行尾作者与「编辑」提示。作品 ID 不进正文、只留在悬停提示里：
+        e2e 大量按 .work-card 的可见文本 filter({hasText}) 定位，正文塞 ID 会把搜索与标签筛选那一类用例带歪。
+        排版仍是一行行：样式只加在 minimal.css 的 .workshop-page .work-card 那一层，styles.css 里的四列大卡不动。 */}
+    <div className="workshop-grid">{filtered.map(item => {
+      const workId = t('workshop.jsx.work_id', { p0: item.id });
+      return <button className="work-card" key={item.id} title={managing ? undefined : `${t('workshop.value_41')}\n${workId}`} disabled={managingBusy}
+        aria-pressed={managing ? selection.has(item.id) : undefined}
+        {...(managing ? {} : pressWork(() => setInspection(inspectDefinition(item))))}
+        onClick={() => managing ? toggleSelection([item.id], !selection.has(item.id)) : edit(item)}>
+        <span className="work-card-art" aria-hidden="true">{item.kind === 'map'
+          ? <Board map={item as MapDefinition} small />
+          : <CardArt item={item} />}</span>
+        <span className="work-card-info">
+          <span className="small-label">{t('room.ui.jsxp.8', { p0: tp(contentWorkLabel(item)), p1: tp(item.revision) })}</span>
+          <h3>{item.name}{item.locked && <span className="work-lock-badge" title={t('workshop.title.2')}>{t('workshop.s134')}</span>}</h3>
+          <p className="work-card-desc">{item.description || t('room.ui.s228')}</p>
+          {item.kind !== 'map' && !!item.tags?.length && <span className="tag-chips">{item.tags.map(tag => <em key={tag}>#{tag}</em>)}</span>}
+          <span className="work-card-footer"><span>{item.author}</span><span>{managing ? (selection.has(item.id) ? <><CheckSquare size={16} />{t('workshop.jsx.175')}</> : <><Square size={16} />{t('workshop.jsx.176')}</>) : <>{t('workshop.jsx.194')}<ArrowRight size={14} /></>}</span></span>
+        </span>
+      </button>;
+    })}{!filtered.length && <div className="empty-state"><p>{t('room.ui.text_1.4')}</p></div>}</div>{pendingImport && <div className="import-lock-scrim"><div className="import-lock-panel" role="dialog" aria-modal="true" aria-label={t('workshop.arialabel.8')}>
     <h2>{t('workshop.text_26')}</h2>
     <p>{t('workshop.jsxp.22', { p0: tp(pendingImport.file), p1: tp(pendingImport.pack.name), p2: tp(pendingImport.pack.definitions.length) })}</p>
     <label>{t('workshop.text_27')}<input type="password" aria-label={t('workshop.arialabel.8')} value={lockPassword} placeholder={t('workshop.placeholder.2')} onChange={event => { setLockPassword(event.target.value); setLockError(''); }} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) void confirmImportLock(false); }} /></label>

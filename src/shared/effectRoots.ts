@@ -23,7 +23,7 @@ export function isRecordOnlyCard(definition: Definition) {
 
 // FB-024：只在「常驻生效」图里有意义的专用节点（执行时要求常驻上下文，放进事件 / 子图必然报错）。
 // 注意不能用 spec.passive 判定——「保存值」等共享节点同样带 passive 标记但两类图都可用。
-export const passiveOnlyNodeTypes = ['action:passiveModifier', 'action:restrictDiceFaces', 'action:restrictCardUse', 'action:adjustCardCost'];
+export const passiveOnlyNodeTypes = ['action:passiveModifier', 'action:restrictDiceFaces', 'action:restrictCardUse', 'action:adjustCardCost', 'action:fixStat'];
 
 export function cardActivationLabel(cardType?: CardType) {
   return cardType === 'trap' ? t('engine.plain_12') : t('engine.plain_13');
@@ -55,7 +55,8 @@ export function passiveProgram(definition: Definition): PassiveEffect | undefine
     const upgraded = structuredClone(body);
     walkEffectNodes(upgraded, node => {
       // FB-056：两条新常驻语句同样吃这份「收件人」默认值，作者不用在节点上再连一遍「获取属性 → 玩家」。
-      if (node.op === 'passiveModifier' || node.op === 'restrictCardUse' || node.op === 'adjustCardCost') node.target ??= passiveRecipient(target);
+      // FB-058：「属性固定」也走这一条——它的作用范围就该和常驻属性修正一致，收件人口径不能另立一套。
+      if (node.op === 'passiveModifier' || node.op === 'restrictCardUse' || node.op === 'adjustCardCost' || node.op === 'fixStat') node.target ??= passiveRecipient(target);
     });
     return { body: upgraded, id };
   }
@@ -69,7 +70,7 @@ export function passiveProgram(definition: Definition): PassiveEffect | undefine
 
 const passiveOps = new Set([
   'graph',
-  'passiveModifier', 'restrictDiceFaces', 'restrictCardUse', 'adjustCardCost', 'set', 'if', 'repeat', 'while', 'forEach',
+  'passiveModifier', 'restrictDiceFaces', 'restrictCardUse', 'adjustCardCost', 'fixStat', 'set', 'if', 'repeat', 'while', 'forEach',
   'literal', 'variable', 'memory', 'read', 'context', 'binary', 'not', 'reserveLayers', 'list', 'length', 'at',
 ]);
 const passiveContexts = new Set(['self', 'chapter', 'players', 'opponents', 'panels', 'hand', 'layers']);

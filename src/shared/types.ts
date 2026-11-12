@@ -19,6 +19,8 @@ export type Hook = 'onPlay' | 'chapterStart' | 'chapterEnd' | 'turnStart' | 'tur
 export type TurnScope = 'all' | 'others' | 'self';
 export type DurationUnit = 'turn' | 'chapter' | 'battle';
 export type PassiveStat = 'atk' | 'def' | 'evd' | 'rec' | 'move' | 'handKeep' | 'cardUses' | 'diceCount' | 'diceMultiply' | 'diceFaces';
+/** FB-058：「属性固定」能钉住的属性＝常驻属性修正实际作用到的那七项（骰子三项另有 FB-021 的口径，不在这里）。 */
+export type FixableStat = 'atk' | 'def' | 'evd' | 'rec' | 'move' | 'handKeep' | 'cardUses';
 export type PassiveTarget = { kind: 'self' } | { kind: 'all' } | { kind: 'seat'; seat: number };
 export type Stat = 'hp' | 'maxHp' | 'stars' | 'wins' | 'atk' | 'def' | 'evd' | 'rec' | 'handKeep' | 'cardUses' | 'level' | 'position' | 'handSize' | 'move';
 export type InfiniteValue = { infinity: 1 | -1 };
@@ -47,6 +49,9 @@ export type Statement =
   // 判定与措辞都在 src/shared/cardUseRules.ts，引擎与界面共用一份。
   | { op: 'restrictCardUse'; target?: Expr | 'all'; mode: 'cannot' | 'canOnly'; cardType?: 'all' | CardType; hyper?: 'all' | 'yes' | 'no'; costMin?: number; costMax?: number; levelMin?: number; levelMax?: number; tags?: string; tagMode?: 'any' | 'all'; id?: string }
   | { op: 'adjustCardCost'; target?: Expr | 'all'; mode: 'add' | 'multiply'; amount: Expr; id?: string }
+  // FB-058：常驻「属性固定」。与常驻属性修正同一条收集通道、同一种收件人口径（默认挂作者自己），
+  // 但结算排在那笔合计之后：有固定值就直接顶掉「角色基础 + 状态修正 + 常驻修正」的结果（见 shared/statFixes.ts）。
+  | { op: 'fixStat'; stat: FixableStat; amount: Expr; target?: Expr | 'all'; id?: string }
   | { op: 'grantReserve'; target: Expr; reserveId: string; duration: Expr; layers: Expr; id?: string }
   | { op: 'endReserve'; target: Expr; reserveId: string; id?: string }
   | { op: 'consumeReserve'; target: Expr; reserveId: string; mode: 'layers' | 'duration'; amount: Expr; id?: string }

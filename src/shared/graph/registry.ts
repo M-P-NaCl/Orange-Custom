@@ -119,6 +119,10 @@ define('action:restrictDiceFaces', tx('node.actions_action_restrict_dice_faces')
 // 判定、合并口径与措辞都在 src/shared/cardUseRules.ts，引擎与界面共用一份。
 define('action:restrictCardUse', tx('node.actions_restrict_card_use'), tx('node.help.folders_roll_die'), 'action', [port('target', tx('node.target_target'), unit)], [], { mode: 'cannot', cardType: 'all', hyper: 'all', costMin: -1, costMax: -1, levelMin: -1, levelMax: -1, tags: '', tagMode: 'any' }, true, tx('node.actions_restrict_card_use_help'));
 define('action:adjustCardCost', tx('node.actions_adjust_card_cost'), tx('node.help.folders_roll_die'), 'action', [port('target', tx('node.target_target'), unit), port('amount', tx('node.actions_amount'), t.finite, 1)], [], { mode: 'add' }, true, tx('node.actions_adjust_card_cost_help'));
+// FB-058（真人 11-12 18:16）：常驻「属性固定」。端口与「常驻属性修正」同款（对象 + 数值），
+// 区别是它不参与累加：生效期间那一项属性直接就是这个数，结算排在属性修正之后（判定与措辞见 shared/statFixes.ts）。
+// 「属性」是节点属性里的下拉（七项，走 configuration.ts 的 stat 一组），骰子三项不在候选里。
+define('action:fixStat', tx('node.actions_fix_stat'), tx('node.help.folders_roll_die'), 'action', [port('target', tx('node.target_target'), unit), port('amount', tx('node.actions_amount'), t.finite, 1)], [], { stat: 'atk' }, true, tx('node.actions_fix_stat_help'));
 nodes.push(...convenienceNodes);
 nodes.forEach(enrichNodeDefinition);
 export const nodeDefinitions = nodes;

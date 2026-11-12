@@ -92,13 +92,16 @@ describe('AI effect authoring',()=>{
     // 规范正文改成编号说明书后变长，上限只用来兜住节点目录与当前快照这些数据块膨胀（卡组节点、手牌标记、点数限定与卡片事件订阅词表并入后仍在 52000 内；
     // FB-054 又把「卡内储备也开放给角色」写进 reserves 那两行，余量提到 52400，仍然只是兜底、不是目标值；
     // FB-056 新增「使用卡片限制 / 使用费用修正」两个常驻节点，目录按节点名 + 一句话说明自动收录，余量提到 53400；
-    // FB-057 再加一颗「公开列表」（choosePublic）与那颗可选的「选择者」端口，余量提到 54400，仍然只是兜底、不是目标值）。
-    expect(prompt.length).toBeLessThan(54400);
+    // FB-057 再加一颗「公开列表」（choosePublic）与那颗可选的「选择者」端口，余量提到 54400，仍然只是兜底、不是目标值；
+    // FB-058 再加一颗「属性固定」（action:fixStat，常驻图专用、结算排在属性修正之后），余量提到 55400）。
+    expect(prompt.length).toBeLessThan(55400);
     expect(prompt).toContain('optional<');expect(prompt).toContain('action:change');expect(prompt).not.toContain('undefined');
     // FB-056：新节点必须出现在目录里，AI 才写得出这两条；说明文本也在目录里，读者与 AI 看的是同一份措辞。
     expect(prompt).toContain('action:restrictCardUse');expect(prompt).toContain('action:adjustCardCost');
     // FB-057：「公开列表」连同那颗可选的「选择者」端口也要在目录里（AI 只用 nodes/inputs 描述构图）。
     expect(prompt).toContain('choosePublic');
+    // FB-058：「属性固定」也要进节点目录与规范正文，AI 才知道有这颗节点、以及它不是加法。
+    expect(prompt).toContain('action:fixStat');
     expect(prompt).toContain('config 与 values 的分工');expect(prompt).toContain('返回前自查');
     const messages=[{role:'user' as const,content:'保持原条件'}, {role:'assistant' as const,content:JSON.stringify({kind:'candidate',message:'修改摘要',effects:encodeAiEffects(d).effects})}, {role:'assistant' as const,content:'目标是谁？'}];
     const compact=compactAiMessages(messages);expect(compact[0]).toEqual(messages[0]);expect(compact[2]).toEqual(messages[2]);expect(compact[1].content).toContain('修改摘要');expect(compact[1].content).not.toContain('graphs');

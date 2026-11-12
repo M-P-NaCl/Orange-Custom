@@ -5,6 +5,8 @@ import { contentLinkMarkup, definitionReferenceKind } from '../contentLinks';
 import { displayValue } from '../effectValues';
 // FB-056：常驻「使用卡片」两节点的条件摘要与作品明细同一份措辞（cardUseRules 是口径来源）。
 import { cardUseFilterSummary, type CardUseFilter } from '../cardUseRules';
+// FB-058：「属性固定」要点名钉住的属性，属性名沿用 STAT_LABELS 那一套（与「获取属性」的写法同源）。
+import { STAT_LABELS } from '../labels';
 
 /**
  * FB-055：生成效果文本时，节点可能还没配好（变量没选、属性没选、子图没挑），
@@ -53,8 +55,10 @@ export function graphEffectText(document: EffectGraphDocument, graphId: string):
       const inputs = (spec?.inputs ?? []).filter(p => p.type.kind !== 'exec').map(p => `${p.label}：${value(node, p.id)}`).join('；');
       // FB-056：这两条常驻节点的条件与「加值还是倍率」都写在节点属性里（没有端口），生成文本要点出来，
       // 否则读者在作品详情里只看到「使用卡片限制（对象：自己）」，等于没说。
+      // FB-058：「属性固定」钉的是哪一项属性写在节点属性里（不是端口），要点名，否则读者只看到「固定数值：3」。
       const ruleNote = node.type === 'action:restrictCardUse' ? cardUseFilterSummary(node.config as CardUseFilter)
-        : node.type === 'action:adjustCardCost' ? (node.config.mode === 'multiply' ? t('effect.statement.card_cost_mode_multiply') : t('effect.statement.card_cost_mode_add')) : '';
+        : node.type === 'action:adjustCardCost' ? (node.config.mode === 'multiply' ? t('effect.statement.card_cost_mode_multiply') : t('effect.statement.card_cost_mode_add'))
+        : node.type === 'action:fixStat' ? t('effect.statement.fix_stat_node', { stat: STAT_LABELS[String(node.config.stat ?? '') as keyof typeof STAT_LABELS] ?? String(node.config.stat ?? '') }) : '';
       if (node.type !== 'entry') lines.push(`${prefix}${node.label ?? spec?.label ?? node.type}${inputs ? `（${inputs}${ruleNote ? `；${ruleNote}` : ''}）` : ruleNote ? `（${ruleNote}）` : ''}`);
       for (const port of (spec?.outputs ?? []).filter(p => p.type.kind === 'exec' && p.id !== 'next')) {
         if (!next(node.id, port.id)) continue;

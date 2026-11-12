@@ -109,6 +109,12 @@ export function validateEffectInputs(definition: Definition, body: Statement[], 
         if (node.target && node.target !== 'all') requireInput('target', node.target, 'unit');
         requireInput('amount', node.amount, 'finite');
         break;
+      // FB-058：「属性固定」的输入要求与常驻属性修正完全一样（收件人可是单位、固定数值必须有限），
+      // 区别只在结算位置：固定值不参与加减，直接顶掉那笔合计（见 shared/statFixes.ts）。
+      case 'fixStat':
+        if (node.target && node.target !== 'all') requireInput('target', node.target, 'unit');
+        requireInput('amount', node.amount, 'finite');
+        break;
       case 'grantReserve':
         requireInput('target', node.target, 'unit');
         requireInput('duration', node.duration, 'duration');

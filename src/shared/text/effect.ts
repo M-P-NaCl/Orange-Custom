@@ -56,6 +56,10 @@ export const effectTexts = {
   'effect.statement.dice_multiply': '将 {who} {scope}每次投掷的骰子数量乘 {amount}（多个倍率相乘，骰子数最少 1 枚、最多 12 枚）。',
   'effect.statement.dice_count': '将 {who} {scope}每次投掷的骰子数量增加 {amount}（负值为减少，最少 1 枚）。',
   'effect.statement.passive_modifier': '将 {who} 的{stat}常驻加上 {amount}。',
+  // FB-058（真人 11-12 18:16）：「属性固定」在作品明细里那句读法——写清它不是加法、也不吃后续修正。
+  'effect.statement.fix_stat': '在常驻生效期间把 {who} 的{stat}固定为 {amount}（结算排在属性修正之后，临时状态与属性修正都不再改变它；同一属性有多条固定时，以最晚结算到的为准）。',
+  // 节点图生成的那一行里补的属性名（端口本身只写「修正：数值」，看不出钉的是哪一项）。
+  'effect.statement.fix_stat_node': '固定的属性：{stat}',
   'effect.statement.grant_reserve': '使 {target} 获得储备效果「{reserve}」，持续 {duration} 个该效果的计时单位，增加 {layers} 层。',
   'effect.statement.end_reserve': '结束 {target} 身上所有「{reserve}」储备效果实例。',
   'effect.statement.consume_layers': '层',

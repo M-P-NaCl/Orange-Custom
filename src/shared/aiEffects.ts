@@ -240,6 +240,7 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 
 - passive 常驻图和 function 计算子图是只读图：只能使用节点目录里 readonly 为 true 的节点；不能随机、掷骰、玩家选择，不能修改状态，也不能写非 local 变量。
 - action:passiveModifier 只能出现在常驻图，修正量要有限数值。常驻查询读取的是修正前的属性，因此不会自我递归。action:restrictCardUse 与 action:adjustCardCost 同样只能在常驻图：限制条件写在 config（cardType / hyper / costMin / costMax / levelMin / levelMax / tags / tagMode，数值 -1 为不限、tags 是逗号分隔文本），费用修正的 mode 取 add 或 multiply、amount 走 values；不填条件时「不能」等于没这条、「只能」等于一张都不能用。
+- action:fixStat 同样只能在常驻图：config 写 {"stat":"atk"}（可固定 atk / def / evd / rec / move / handKeep / cardUses 七项）、amount 走 values 端口。固定不是加法：它排在常驻属性修正与状态修正之后，整体顶掉那一项属性的读数；同一个属性有多条 fixStat 时以最晚结算到的为准。骰子的数量 / 倍率 / 点数不参与固定（限定骰子点数用 action:restrictDiceFaces）。
 - function 用 return 结束：每条完成路径都要 return，并给出全部声明的输出（接数据线或写进 values）。子图不能递归调用自己。
 - function 与 procedure 内不能放 context 节点：需要的对象一律由调用者通过参数传入。
 - procedure 用来组织一串操作：调用点有 in 与 next，内部同样以 return 收尾。
@@ -265,7 +266,7 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 8. 没有从 entry 连不到的孤立节点。
 9. 子图不递归；function 每条路径都 return 且给全输出；列表查询与条件子图满足第 7 节的输入输出要求。
 10. 变量 default 与 type 一致；事件 / 战斗对象没有存进存储变量；结构字段不递归、id 不重复。
-11. action:change 的 stat 只取 hp / maxHp / handKeep / stars / wins（选 wins 时目标必须是玩家）；常驻修正的 stat 只取 atk / def / evd / rec / move / handKeep / cardUses（cardUses 只影响自己回合移动前可使用卡片的次数，默认 1）。
+11. action:change 的 stat 只取 hp / maxHp / handKeep / stars / wins（选 wins 时目标必须是玩家）；常驻修正的 stat 只取 atk / def / evd / rec / move / handKeep / cardUses（cardUses 只影响自己回合移动前可使用卡片的次数，默认 1）；action:fixStat 的 stat 取同一批七项，骰子三项不算。
 12. 所有作品引用都在清单内，并且没有写死运行时实例的 id。
 
 ## 12 示例

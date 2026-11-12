@@ -181,6 +181,9 @@ html[data-theme="dark"] .workshop-page .work-card{background:none;border-color:#
 html[data-theme="dark"] .workshop-page .work-card:hover{background:#2f2f2f}
 html[data-theme="dark"] .workshop-page .work-card[aria-pressed="true"]{background:#333333;box-shadow:inset 3px 0 #95a490}
 html[data-theme="dark"] .work-card-footer{color:#989898}
+/* FB-060：作品库那一行新增的说明文字与那颗小图框在纯深灰下的读感（图本身不随主题变色，FB-010 口径）。 */
+html[data-theme="dark"] .workshop-page .work-card-desc{color:#989898}
+html[data-theme="dark"] .workshop-page .work-card-art{border-color:#3f3f3f}
 html[data-theme="dark"] .work-map-preview{background:#2f2f2f}
 html[data-theme="dark"] .work-card small,html[data-theme="dark"] .small-label,html[data-theme="dark"] .small-label>span{color:#939393}
 html[data-theme="dark"] .search-box{background:#2c2c2c;border-color:#454545}

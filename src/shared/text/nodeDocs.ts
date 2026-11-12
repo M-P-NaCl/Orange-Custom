@@ -314,6 +314,8 @@ export const nodeDocsTexts = {
   'node.help.descriptions_.19': '仅在常驻图中输出单位属性修正，不直接改写基础属性。修正量必须是有限数值。',
   'node.help.desc_restrict_card_use': '声明这个席位能或不能用哪些卡片：「不能」排除命中的卡片，「只能」只放开命中的卡片；不填条件时「不能」等于没这条、「只能」等于一张都不能用。',
   'node.help.desc_adjust_card_cost': '修正这个席位使用卡片的费用：加值可为负，倍率逐条相乘；多条并存时先把加值累加、再乘倍率，向下取整，小于 0 按 0；倍率写小数按原值参与（写 0.33333 就是乘 0.33333），只在最后取整一次。',
+  // FB-058（真人 11-12 18:16）：常驻「属性固定」。措辞照 FB-024 / FB-056 的教训压到最短——这份节点目录要整份塞进 AI 提示词，有体积上限。
+  'node.help.desc_fix_stat': '仅在常驻图中把指定属性固定为有限数值：固定值不参与加减，在属性修正之后整体顶掉该属性的读数；同一属性有多条固定时以最晚结算的为准。骰子数量 / 倍率 / 点数不在这颗节点范围内。',
   'node.help.descriptions_.20': '在效果执行记录中写入文字，便于测试和定位逻辑。',
   'node.help.descriptions_.21': '把文字在画面上弹一次提示（与星星、伤害那类弹窗同样式），同时留一条对局日志。不改变任何数值与事件顺序；要长期留档用「记录消息」。',
   'node.help.folders_entry': '流程/入口与返回',
@@ -339,6 +341,8 @@ export const nodeDocsTexts = {
   'node.help.enrich_node_definition_': '常驻效果/属性修正',
   'node.help.enrich_node_definition_.2': '常驻效果/骰子点数限定',
   'node.help.category_card_use': '常驻效果/使用卡片',
+  // FB-058：「属性固定」单独一类（与「属性修正」两颗节点、两种结算位置，混排会被当成同一种加法）。
+  'node.help.category_stat_fix': '常驻效果/属性固定',
   'node.help.enrich_node_definition_.3': '储备/修改与消耗',
   'node.help.enrich_node_definition_.4': '卡片/卡组操作',
   'node.help.enrich_node_definition_.5': '卡片/手牌操作',
@@ -538,6 +542,9 @@ export const nodeDocsTexts = {
   'node.actions_restrict_card_use_help': '常驻生效：按卡片类型 / 是否 Hyper / 费用与等级区间 / 标签，指定这个席位不能或只能用哪些卡片。',
   'node.actions_adjust_card_cost': '使用费用修正',
   'node.actions_adjust_card_cost_help': '常驻生效：给这个席位使用卡片的费用加一段（可为负）或乘一个倍率；多条一起时先累加再加乘，向下取整，小于 0 按 0。',
+  // FB-058（真人 11-12 18:16）：常驻「属性固定」的名字与悬停说明（同样短——AI 节点目录有体积上限）。
+  'node.actions_fix_stat': '属性固定',
+  'node.actions_fix_stat_help': '常驻生效：把指定属性固定为你填的这个数；结算排在属性修正之后，不会再被属性修正改变，同一个属性有多条固定时以最晚结算到的为准。',
   'node.actions_': '常驻生效：限定该单位每次投掷只能投出勾选的点数（至少勾选一个）。可限定只对勾选的投掷场合计入，全不选＝所有场合通用；同时存在多个点数限定时，以最后结算到的一个为准。',
   'node.node_definition_target': '目标',
   'node.node_definition_count': '次数 / 数量',

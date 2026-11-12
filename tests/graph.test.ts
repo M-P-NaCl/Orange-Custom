@@ -576,4 +576,50 @@ describe('convenience graph integration', () => {
     bad.edge(bad.graph.nodes[0], 'self', badToHand, 'target');
     expect(bad.run().trace.error).toMatch(/不在卡组中/);
   });
+
+  // FB-058（真人 11-12 18:16 提的新需求）：常驻节点「属性固定」在节点语言这一侧的接线——
+  // 工坊与 AI 走同一条编译通道，所以这里钉三件事：属性页给的是哪几项、事件图里拦不拦、编译出的语句形状。
+  it('wires the FB-058 stat-fix node through the graph layer', () => {
+    const s = setup();
+    // ① 属性候选只有那七项：骰子三项不在这颗节点里（它们另有 FB-021 的合并口径，硬套「固定」会打架）。
+    const fix = s.node('action:fixStat', { stat: 'atk' }, { amount: 4 });
+    const fields = nodeConfigFields(fix, s.graph, s.document);
+    const statOptions = fields.options.stat.map(([id]) => id);
+    expect(statOptions).toEqual(['atk', 'def', 'evd', 'rec', 'move', 'handKeep', 'cardUses']);
+    expect(statOptions).not.toContain('diceCount');
+    expect(statOptions).not.toContain('diceFaces');
+    // 「属性」这个字段名在这颗节点上要写全（共用的两个字在那儿看不出是「要固定的那一项」）。
+    expect(fields.labels.stat).toBe('要固定的属性');
+    // ② 常驻图（工坊与 AI 的同一条编译通道）编译得过去，并且真的编译出这条常驻语句。
+    const passiveDoc: EffectGraphDocument = { version: 2, graphs: [createGraph('passive', '常驻生效')], records: [], variables: [] };
+    const passiveGraph = passiveDoc.graphs[0], entry = passiveGraph.nodes[0];
+    const pin = createNode('action:fixStat');
+    pin.config = { stat: 'handKeep' };
+    pin.values = { amount: 1 };
+    passiveGraph.nodes.push(pin);
+    passiveGraph.edges.push({ id: 'fix-exec', kind: 'exec', source: entry.id, sourcePort: 'next', target: pin.id, targetPort: 'in' });
+    passiveGraph.edges.push({ id: 'fix-self', kind: 'data', source: entry.id, sourcePort: 'self', target: pin.id, targetPort: 'target' });
+    const gift: CardDefinition = { ...s.definition, cardType: 'gift', id: 'test-fix-graph', name: '固定测试', scripts: [] };
+    expect(compileEffectGraph(passiveDoc, gift).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    const compiled = requireCompiledGraph(passiveDoc, gift);
+    // 常驻图编译成一条 graph 调度语句（节点图都在图里执行），所以这里看有没有诊断、读数准不准，而不是语句列表。
+    expect(compiled.passiveEffect?.body.map(node => node.op)).toEqual(['graph']);
+    // 编译出来的这份常驻图确实把读数钉住（引擎接线整段钉在 tests/stat-fixes.test.ts，这里只走同一条通道）。
+    s.state.catalog.cards[gift.id] = { ...gift, effectGraph: passiveDoc, scripts: compiled.scripts, passiveEffect: compiled.passiveEffect };
+    s.state.players[0].hand = [{ uid: 'fix-gift', definitionId: gift.id }];
+    expect(stat(s.state, 'u0', 'handKeep')).toBe(1);
+    // ③ 放进事件图（不是「常驻生效」图）要当场报错，不该等作者跑完一局才发现这条白写。
+    const wrong = setup();
+    const stray = wrong.node('action:fixStat', { stat: 'atk' }, { amount: 2 });
+    wrong.edge(wrong.graph.nodes[0], 'next', stray, 'in', 'exec');
+    wrong.edge(wrong.graph.nodes[0], 'self', stray, 'target');
+    const wrongErrors = compileEffectGraph(wrong.document, wrong.definition).diagnostics.filter(d => d.severity === 'error');
+    expect(wrongErrors.map(d => d.message)).toContain('常驻修正只能用于常驻图');
+    // ④ 选了骰子那三项（不走属性读数）同样在编译期就拦下来。
+    const dice = setup();
+    const diceNode = dice.node('action:fixStat', { stat: 'diceCount' }, { amount: 2 });
+    dice.edge(dice.graph.nodes[0], 'next', diceNode, 'in', 'exec');
+    dice.edge(dice.graph.nodes[0], 'self', diceNode, 'target');
+    expect(compileEffectGraph(dice.document, dice.definition).diagnostics.filter(d => d.severity === 'error').map(d => d.message).join('；')).toContain('不支持「属性固定」');
+  });
 });

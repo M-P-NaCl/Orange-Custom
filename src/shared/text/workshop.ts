@@ -131,6 +131,9 @@ export const workshopTexts = {
   'workshop.value_39': '取消选择当前结果',
   'workshop.value_40': '选择当前结果',
   'workshop.value_41': '长按查看明细',
+  // FB-060：作品库那一行的悬停提示里带上作品 ID——正文不放 ID（e2e 与筛选都按可见文本定位），
+  // 但排查「同 ID 覆盖 / 引用」这类问题时总得有个地方能一眼看到它。
+  'workshop.jsx.work_id': '作品 ID：{p0}',
   'workshop.value_0.7': ' · 已连接：拖住端口外侧那个小圆头就能改接到别的输入端，落在空白处松开则删除这条连线（鼠标经过时它会变大变亮）',
   'workshop.value_1.6': '只读能力节点图',
   'workshop.value_2.5': '能力节点编辑器',
@@ -158,7 +161,8 @@ export const workshopTexts = {
   'workshop.s152': '未知',
   'workshop.s153': '我的工坊.ojpack',
   'workshop.s154': '没有选中作品',
-  'workshop.s155': '自定义地图',
+  // FB-060：作品库那一行改成与主页「随机作品」同一份类型标签（room.ui.jsxp.8），
+  // 这两条只给旧那一行用过的词条随之下线（留着就是死 key，核对闸门会报）。
   'workshop.s156': '先在「设置」里填写作品密码',
   'workshop.s157': '搜索名称、作者或 ID',
   'workshop.s158': '按名称、作者或 ID 搜索',
@@ -262,7 +266,7 @@ export const workshopTexts = {
   'workshopx.9256': '选中的 {p0} 项都是只读作品，不能导出',
   'workshopx.9257': '作品导出（{p0} 项）',
   'workshopx.9258': '作品导出（{p0} 项）.ojpack',
-  'workshopx.9259': '{p0}卡片',
+  // FB-060：「{p0}卡片」这条（原作品库那一行的「增益卡 / 陷阱卡」标签）随那一行改版下线。
   'workshopx.9260': '已跳过 {p0} 项只读作品（只读作品不能被导出）。',
   'workshopx.9261': '移除到{p0}的路线',
   'workshopx.9262': '内容 ID：{p0}（与库里同 ID 的作品导入时会互相覆盖）',

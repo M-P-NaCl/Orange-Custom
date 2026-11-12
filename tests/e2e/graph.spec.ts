@@ -274,6 +274,63 @@ test('the card-use passive nodes load in the passive graph, explain empty condit
   expect(errors).toEqual([]);
 });
 
+// FB-058（真人 2026-11-12 18:16 提的新需求）：常驻生效节点「属性固定」。
+// 界面落点：只在「常驻生效」图提供、归入「常驻效果/属性固定」大类；属性下拉给那七项（骰子三项不在里面）；
+// 「固定不是加法、排在属性修正之后、多条以最晚结算为准」这句写在属性页里；config 与数值存得进去也读得回来。
+test('the FB-058 stat-fix node loads in the passive graph, explains the pin and survives a save', async ({ page, request }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  const graph = createGraph('passive', '常驻生效');
+  const pin = createNode('action:fixStat', { x: 400, y: 60 });
+  pin.config = { stat: 'atk' };
+  graph.nodes.push(pin);
+  graph.edges.push(
+    { id: 'fb58-run', source: graph.nodes[0].id, sourcePort: 'next', target: pin.id, targetPort: 'in', kind: 'exec' },
+    { id: 'fb58-self', source: graph.nodes[0].id, sourcePort: 'self', target: pin.id, targetPort: 'target', kind: 'data' },
+  );
+  const card = { id: 'fb058-card', kind: 'card', name: '属性固定验收', description: '', author: '', revision: 1, cardType: 'gift', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [graph], records: [], variables: [] } };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  const inspector = page.locator('.graph-inspector');
+  // 节点库：搜得到「属性固定」（与「常驻属性修正」「限制骰子点数」一样只在常驻图这一侧列出，FB-024 口径）。
+  await page.getByLabel('搜索节点和属性').fill('属性固定');
+  await expect(page.locator('.node-library-item', { hasText: '属性固定' })).toBeVisible();
+  await page.getByLabel('搜索节点和属性').fill('');
+
+  // 节点上的属性下拉只有那七项（外加「请选择」那颗占位项）：骰子数量 / 倍率 / 点数不在候选里（它们另有 FB-021 的合并口径）。
+  const node = page.locator(`.react-flow__node[data-id="${pin.id}"]`);
+  const nodeStat = node.getByLabel('要固定的属性', { exact: true });
+  await expect(nodeStat.locator('option')).toHaveCount(8);
+  for (const label of ['攻击', '防御', '闪避', '恢复', '移动', '手牌上限']) {
+    await expect(nodeStat.locator('option', { hasText: label })).toHaveCount(1);
+  }
+  // 那颗骰子属性（diceMultiply）在下拉里根本不存在——直接按 value 选也会失败，这里只数数量与逐项核对。
+  await node.click();
+  // 属性页：字段名写全 + 那句「固定不是加法」就地写明（FB-036 那一类就地提示）。
+  await node.locator('header').click();
+  const inspectorStat = inspector.getByLabel('要固定的属性', { exact: true });
+  await expect(inspectorStat).toBeVisible();
+  await expect(inspector.getByText('固定」不是加法', { exact: false })).toBeVisible();
+  await expect(inspector.getByText('以最晚结算到的那一条为准', { exact: false })).toBeVisible();
+  await inspectorStat.selectOption('handKeep');
+  await expect(nodeStat).toHaveValue('handKeep');
+  await inspector.locator('.inspector-input', { hasText: '修正' }).locator('input').fill('2');
+
+  await page.screenshot({ path: '.cache/screenshots/第二十九波/light-01-属性固定节点与口径提示.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: '.cache/screenshots/第二十九波/dark-01-属性固定节点与口径提示.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: null });
+
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  const stored = await (await request.get('/api/library')).json();
+  const storedNode = stored.definitions.find((d: { id: string }) => d.id === card.id).effectGraph.graphs[0].nodes.find((n: { id: string }) => n.id === pin.id);
+  expect(storedNode).toMatchObject({ config: { stat: 'handKeep' }, values: { amount: 2 } });
+  expect(errors).toEqual([]);
+});
+
 test('connects execution and object ports, undoes changes, saves and reloads the graph', async ({ page, request }) => {  const graph = createGraph('event', '使用此卡时', 'onPlay'), action = createNode('action:damage', { x: 540, y: 100 }); action.values.amount = 1; graph.nodes.push(action);
   const document: EffectGraphDocument = { version: 2, graphs: [graph], variables: [], records: [] };
   const card = { id: 'graph-wiring', kind: 'card', name: '连线验收', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, hyper: false, maxCopies: 1, scripts: [], effectGraph: document };

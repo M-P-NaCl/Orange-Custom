@@ -1,5 +1,7 @@
 import { COMMAND_VALUE_LIMIT, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type CardZone, type Definition, type EffectContext, type EffectNumber, type EventField, type Expr, type GameState, type Hook, type PassiveEffect, type PassiveStat, type Statement, type Value } from '../shared/types';
 import { emptyCardPassiveRules, type CardPassiveRules } from '../shared/cardUseRules';
+// FB-058：「属性固定」能钉哪些属性、固定值怎么夹，判定与措辞都在 shared/statFixes.ts（与 cardUseRules 同一个思路）。
+import { emptyStatFixes, type StatFixes } from '../shared/statFixes';
 import { t } from '../shared/text';
 import { integer, shuffle } from '../shared/random';
 import { consumeReserves, endReserves, findReserve, grantReserve } from './reserves';
@@ -84,7 +86,8 @@ function effectRunner(
   answers: string[],
   // FB-056：常驻图里除了「属性修正」这条数值通道，还要能收集「使用卡片限制 / 使用费用修正」这两条规则，
   // 所以求值上下文既能按 stat 取一个数，也能按 rules 收一批记录（`stat: 'cardRules'` 那趟查询就走后者）。
-  passive?: { stat: PassiveStat | 'cardRules'; recipient: string; isPlayer: boolean; defaultTarget: Expr | 'all'; total: number; purpose?: string; rules?: CardPassiveRules },
+  // FB-058：再加第三种收集模式 `stat: 'statFixes'` —— 收的是「属性固定」那份属性→固定值的表（fixes）。
+  passive?: { stat: PassiveStat | 'cardRules' | 'statFixes'; recipient: string; isPlayer: boolean; defaultTarget: Expr | 'all'; total: number; purpose?: string; rules?: CardPassiveRules; fixes?: StatFixes },
   // FB-020：正在使用、已离开手牌与牌堆的卡片实例（出牌瞬间仍要能读写卡片记录）。
   find: (state: GameState, id: string) => ReturnType<typeof findCard> = findCard,
 ) {
@@ -349,6 +352,22 @@ function effectRunner(
               const raw = ev(node.amount);
               if (typeof raw !== 'number' || !Number.isFinite(raw)) throw new Error(t('engine.error_value_not_finite'));
               passive.rules.adjustments.push({ mode: node.mode === 'multiply' ? 'multiply' : 'add', amount: Math.max(-1000, Math.min(1000, raw)), sourceId: sourceId(), sourceName: '' });
+            }
+          }
+          break;
+        }
+        case 'fixStat': {
+          // FB-058（真人 11-12 18:16）：常驻「属性固定」。与常驻属性修正同一条通道、同一种收件人口径，
+          // 但它不参与累加：把「这一项属性在生效期间就该是多少」收进一张表，结算时顶掉那笔合计（helpers.stat()）。
+          if (!passive) throw new Error(t('engine.error_stat_fix_only_passive'));
+          if (passive.fixes) {
+            const target = node.target ?? passive.defaultTarget;
+            if (target === 'all' ? passive.isPlayer : textId(ev(target)) === passive.recipient) {
+              // numeric() 这条只判有限并限幅到 ±100 万：整数截断与语义上下限都不在这一步做
+              // （上下限由 helpers.stat() 按各条既有规则夹），与 FB-056 那条
+              // 「常驻规则的数值输入按作者写的原值参与、不在中途取整」的口径一致。
+              const amount = numeric(ev(node.amount));
+              passive.fixes[node.stat] = Math.max(-1_000_000, Math.min(1_000_000, amount));
             }
           }
           break;
@@ -625,6 +644,28 @@ export function evaluatePassiveCardRules(s: GameState, sourceId: string, program
     return rules;
   } catch {
     return emptyCardPassiveRules();
+  }
+}
+
+/**
+ * FB-058：跑一份常驻图，收集「属性固定」那张属性→固定值的表（与属性修正、使用卡片规则同一条通道、
+ * 第三种收集模式：`stat` 传 'statFixes'，累加器换成 `fixes`）。同样是只读查询：
+ * 图里任何一步出错都当作「这份作品这次没贡献固定」，不把整局带崩。
+ * 同一个属性被多处固定时后写覆盖前写（真人那条「以最晚的一个为准」，与骰子点数限定同一条口径）。
+ */
+export function evaluatePassiveStatFixes(s: GameState, sourceId: string, program: PassiveEffect, ctx: EffectContext, recipient: string, isPlayer: boolean): StatFixes {
+  const fixes = emptyStatFixes();
+  const passive = { stat: 'statFixes' as const, recipient, isPlayer, purpose: undefined, defaultTarget: passiveRecipient(program.target), total: 0, fixes };
+  let operations = 0;
+  const tick = () => {
+    if (++operations > EFFECT_LIMIT) throw new Error(t('engineconv.1045', { p0: EFFECT_LIMIT }));
+  };
+  const { run } = effectRunner(s, () => sourceId, tick, [], [], [], passive);
+  try {
+    run(program.body, ctx, Object.create(null));
+    return fixes;
+  } catch {
+    return emptyStatFixes();
   }
 }
 

@@ -39,10 +39,22 @@
 .workshop-create-strip { padding: 0; background: none; border: 0; }
 .workshop-page .workshop-grid { grid-template-columns: minmax(0, 1fr); gap: 0; border-top: 1px solid var(--border); }
 .workshop-page .work-card { padding: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; }
+/* FB-060（真人 11-12 18:29）：作品库那一行显示更多作品信息，内容项与主页「随机作品」一致，
+   但排版仍是现在的一行行——左边一颗小图（能看见就行），右边原来是那一份文字块。
+   只动 .workshop-page 这一层，styles.css 里的四列大卡（.work-card > .card-art 那套高度）不受影响。 */
+.workshop-page .work-card { display: flex; align-items: stretch; gap: 14px; text-align: left; }
+.workshop-page .work-card-art { flex: 0 0 100px; width: 100px; min-height: 78px; margin: 10px 0 10px 10px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; display: block; }
+.workshop-page .work-card-art > .card-art { min-height: 78px; height: 100%; }
+.workshop-page .work-card-art .board-svg { height: 100%; }
 .workshop-page .work-card:hover { background: #eef0f3; transform: none; box-shadow: none; }
 .workshop-page .work-card[aria-pressed="true"] { background: #e3e9f5; box-shadow: inset 3px 0 #52688d; }
 .work-management { margin-block: 12px; padding-block: 8px; }
 .work-card-info { width: 100%; padding: 12px 10px; }
+/* FB-060：这一行的文字块（名称 / 说明 / 标签 / 行尾作者）；说明按主页那句「还没有写作者说明」兜底，
+   超过两行截断，免得一件作品把整行撑高。ID 不进正文，所以筛选与 e2e 的可见文本口径不变。 */
+.workshop-page .work-card-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.workshop-page .work-card-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 0; color: #626a75; font-size: 10px; line-height: 1.7; }
+.workshop-page .work-card .tag-chips { margin: 0; }
 .work-card h3 { margin: 5px 0; }
 .work-card-footer { border: 0; padding-top: 2px; color: #626a75; }
 .editor-properties:not(.map-properties) { display: block; max-width: 740px; }

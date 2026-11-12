@@ -68,3 +68,27 @@ test('a referenced work in the AI panel can be long-pressed to open its details 
   await panel.getByLabel('效果描述或修改要求',{exact:true}).fill('再获得 1 张卡片');
   await expect(panel.getByRole('button',{name:'下载生成文档',exact:true})).toBeEnabled();
 });
+
+// FB-059（真人 2026-11-12 18:21）：收起这份面板那颗按钮原来在标题行最右边，鼠标要跨整个面板才能点到，
+// 改成在标题左边。只调 DOM 顺序（那一行是两端对齐的 flex，左右由顺序决定），文案与行为都不变。
+test('the AI panel collapse button sits at the left of its heading (FB-059)', async ({page}) => {
+  await page.goto('/');
+  await page.getByRole('button',{name:'内容工坊',exact:true}).click();
+  await page.getByRole('button',{name:'新卡片',exact:true}).click();
+  await page.getByRole('button',{name:/效果节点/}).click();
+  await page.getByRole('button',{name:'AI 编写',exact:true}).click();
+  const panel=page.getByRole('region',{name:'AI 编写',exact:true});
+  await expect(panel).toBeVisible();
+  const heading = panel.locator('.section-heading').first();
+  await expect(heading.locator('button'), '标题行只有这一颗按钮').toHaveCount(1);
+  // DOM 顺序即左右：按钮在标题之前＝落在左边。
+  const buttonBox = await heading.locator('button').boundingBox();
+  const headingBox = await heading.locator('h2').boundingBox();
+  expect(buttonBox, '按钮有位置').not.toBeNull();
+  expect(headingBox, '标题有位置').not.toBeNull();
+  expect(buttonBox!.x, '按钮在标题左边').toBeLessThan(headingBox!.x);
+  await page.screenshot({ path: '.cache/screenshots/第二十九波/light-02-AI面板收起按钮在左上.png' });
+  // 位置改了还能用：点它就收起面板（会话内容不丢，这是原来的行为）。
+  await heading.locator('button').click();
+  await expect(page.getByRole('region',{name:'AI 编写',exact:true})).toHaveCount(0);
+});
