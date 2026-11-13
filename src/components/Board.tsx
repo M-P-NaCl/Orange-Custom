@@ -17,7 +17,7 @@ import { bannersOnPanel } from '../shared/bannerStatus';
 import { PANEL_COLORS, PANEL_STROKES, panelStroke } from '../shared/panelVisuals';
 import { PanelGlyph } from './PanelGlyph';
 // FB-080（真人 2026-11-14 00:44）：格子上那些卡片类标记的符号、颜色、右下角槽位与上限都在这一份里。
-import { DOUBLE_MARK_POSITION, MARKER_BED_RADIUS, MARKER_FONT_SIZE, MARKER_GRID, tileMarkerSlots, tileMarkerSummary, tileMarkers } from '../shared/tileMarkers';
+import { DOUBLE_MARK_PILL, DOUBLE_MARK_POSITION, MARKER_BED_RADIUS, MARKER_FONT_SIZE, MARKER_GRID, tileMarkerSlots, tileMarkerSummary, tileMarkers } from '../shared/tileMarkers';
 // （图标与箭头的画法见 components/PanelGlyph.tsx）
 interface Props { selectablePanels?: string[]; /** FB-031：候选格上写的字样（分叉口「可走」、虫洞节点「可传送」）。 */ choiceTag?: string; positions?: Record<string, string>; cue?: GameEvent; map: MapDefinition; game?: PlayerView; /** FB-030：实时快照。棋盘上的路线叠加层只认它仍然挂起的那条选择，见下方 overlayPending。 */ live?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void;
   /** FB-071（真人 11-13 13:31）：地图编辑器的自由镜头——打开滚轮缩放与拖动平移，并在画布上给「放大 / 缩小 / 适应整盘」三颗按钮。对局那边不传，镜头仍只跟回合玩家走。 */
@@ -274,7 +274,13 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
             搬到格子内部的右下角（格子是 -17…17 / -18…16，故 x=10 居中、y=12 基线）。
             2026-11-12 16:41 返工：颜色不再分主题（原先浅色 #5c5330、纯深灰 #e4d79a），按真人「直接显示为黑色即可（与深色模式无关）」写成 fill=#000。
             （FB-069 之后这一格可能同时挂着旗帜，旗子会按 `bannerCompact` 往上让一行，不与这颗 ×2 叠在一起。） */}
-        {doubled && <text x={DOUBLE_MARK_POSITION.x} y={DOUBLE_MARK_POSITION.y} fontSize="9" textAnchor="middle" className="board-double-mark" fill="#000" fontWeight="700">×2</text>}
+        {/* FB-051 + FB-080：×2 那颗仍是写死黑色、整个在格子内；FB-080 把它挪到左上角给右下角的 grid 让位，
+            01:2x 复验加要求再给它垫一颗**白色胶囊**（格子面这时已经是这类格子的底色，黑字直接压在
+            奖励黄 / 家园橙 / 双倍那类面上对比不够）。 */}
+        {doubled && <>
+          <rect className="board-double-bed" x={DOUBLE_MARK_PILL.x} y={DOUBLE_MARK_PILL.y} width={DOUBLE_MARK_PILL.width} height={DOUBLE_MARK_PILL.height} rx={DOUBLE_MARK_PILL.rx} />
+          <text x={DOUBLE_MARK_POSITION.x} y={DOUBLE_MARK_POSITION.y} fontSize="9" textAnchor="middle" className="board-double-mark" fill="#000" fontWeight="700">×2</text>
+        </>}
         {panel==='warpNode'&&<text x="12" y="-12" fontSize="9" fill="#665d79">{(p.warpGroup??0)+1}</text>}
         {/* FB-069（真人 11-13 10:30）：与格子同心、往外 2 像素的席位色外圈——这一圈是「是谁插的」唯一的
             颜色出口（同一格多面旗也只画一种颜色＝第一面旗那个人），名单在明细里逐条列。
@@ -288,8 +294,8 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
         {slots.map((marker, index) => <g key={`tile-marker-${p.id}-${marker.kind}`} className="tile-marker" transform={`translate(${MARKER_GRID[index].x},${MARKER_GRID[index].y})`}>
           <circle className="tile-marker-bed" r={MARKER_BED_RADIUS} />
           <text className={marker.kind === 'banner' ? 'board-banner-flag tile-marker-glyph' : 'tile-marker-glyph'} textAnchor="middle"
-            y={marker.kind === 'more' ? 1.9 : 2.5} fontSize={marker.kind === 'more' ? 5.6 : MARKER_FONT_SIZE} fill={marker.color}>{marker.symbol}</text>
-          {marker.kind !== 'more' && !!marker.count && marker.count > 1 && <text className="board-banner-count tile-marker-count" x="3.2" y="-1.8" fontSize="5.4" textAnchor="middle">{marker.count}</text>}
+            y={marker.kind === 'more' ? 2.4 : 3} fontSize={marker.kind === 'more' ? 6.4 : MARKER_FONT_SIZE} fill={marker.color}>{marker.symbol}</text>
+          {marker.kind !== 'more' && !!marker.count && marker.count > 1 && <text className="board-banner-count tile-marker-count" x="3.8" y="-2.2" fontSize="6.2" textAnchor="middle">{marker.count}</text>}
         </g>)}
         {/* FB-069（真人 11-13 10:30）：banner 卡原来只是格子**右下角外面**一颗绿 ⚑（x=18，而格子本体只到 x=17，
             半颗字压在格边外、也不分是谁插的），真人说「辨识度比较低且不能确认」。按他选定的「甲」改成两样：

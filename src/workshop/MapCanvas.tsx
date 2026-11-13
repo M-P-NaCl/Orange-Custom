@@ -3,6 +3,8 @@ import type { PointerEvent } from 'react';
 // FB-072（真人 2026-11-13 21:28）：格子的颜色、图标与那圈同系深色衬环都改读 `shared/panelVisuals.ts`
 // 那一份（改前从这里 import `Board.tsx` 的两行写死表），于是工坊这块画布与对局棋盘永远同一个配色。
 import { PANEL_COLORS, PANEL_STROKES } from '../shared/panelVisuals';
+// FB-080 + 01:2x 复验加要求：那颗 ×2 的位置与白色胶囊跟对局棋盘共用同一份常量。
+import { DOUBLE_MARK_PILL, DOUBLE_MARK_POSITION } from '../shared/tileMarkers';
 import { PanelGlyph } from '../components/PanelGlyph';
 import { BoardTitle } from '../components/BoardTitle';
 import { FIELD_LABELS, PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
@@ -280,7 +282,10 @@ export function MapCanvas(props: Props) {
           <rect className="panel-tint-ring" x="-16" y="-16" width="32" height="32" rx="7" fill="none" stroke={PANEL_STROKES[panel.type]} strokeWidth="2" />
           <PanelGlyph type={panel.type} y={3} fontSize={19} className="map-tile-symbol" />
           <text className="map-tile-id" y="13">{panel.id.length > 8 ? `${panel.id.slice(0, 7)}…` : panel.id}</text>
-          {panel.multiplier === 2 && <text className="board-double-mark" x="-12" y="-11" fontSize="9" fontWeight="700" fill="#000">×2</text>}
+          {panel.multiplier === 2 && <>
+            <rect className="board-double-bed" x={DOUBLE_MARK_PILL.x} y={DOUBLE_MARK_PILL.y} width={DOUBLE_MARK_PILL.width} height={DOUBLE_MARK_PILL.height} rx={DOUBLE_MARK_PILL.rx} />
+            <text className="board-double-mark" x={DOUBLE_MARK_POSITION.x} y={DOUBLE_MARK_POSITION.y} fontSize="9" fontWeight="700" fill="#000" textAnchor="middle">×2</text>
+          </>}
           {assigned >= 0 && <g className="map-spawn-seat"><circle cx="20" cy="-20" r="10" fill={SEAT_COLORS[assigned]} />
             <text x="20" y="-16">{assigned + 1}</text></g>}
         </g>;

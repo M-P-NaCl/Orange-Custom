@@ -376,6 +376,21 @@ test('the doubled panel marks ×2 inside the tile toward its lower-right (FB-051
   // 真人 2026-11-12 16:41 返工：位置已认可，颜色要写死黑色、与深色模式无关（原先是主题各自给色）。
   expect(await mark.evaluate(el => el.getAttribute('fill'))).toBe('#000');
   expect(await mark.evaluate(el => getComputedStyle(el).fill)).toBe('rgb(0, 0, 0)');
+  // 真人 2026-11-14 01:2x 复验加要求：「给"x2"增加一个白色胶囊背景」——黑字底下那颗白色胶囊现在必须有，
+  // 而且整个在格子内、把字盖在中间（双倍格的格子面是奖励黄 / 家园橙那一类偏艳的底色，黑字直接压上去对比不够）。
+  const bed = page.locator('.board-double-bed');
+  await expect(bed).toHaveCount(1);
+  const bedBox = await bed.boundingBox();
+  expect(bedBox).toBeTruthy();
+  expect(bedBox!.x).toBeGreaterThanOrEqual(tile!.x - 1);
+  expect(bedBox!.x + bedBox!.width).toBeLessThanOrEqual(tile!.x + tile!.width + 1);
+  expect(bedBox!.y).toBeGreaterThanOrEqual(tile!.y - 1);
+  expect(bedBox!.y + bedBox!.height).toBeLessThanOrEqual(tile!.y + tile!.height + 1);
+  expect(await bed.evaluate(el => getComputedStyle(el).fill)).toBe('rgb(255, 255, 255)');
+  expect(glyph!.x).toBeGreaterThan(bedBox!.x);
+  expect(glyph!.x + glyph!.width).toBeLessThanOrEqual(bedBox!.x + bedBox!.width + 1);
+  expect(glyph!.y).toBeGreaterThanOrEqual(bedBox!.y - 1);
+  expect(glyph!.y + glyph!.height).toBeLessThanOrEqual(bedBox!.y + bedBox!.height + 1);
   // 纯深灰下同样钉死：这一路没有任何主题覆盖，算出来的还是黑色（fill 属性与计算样式都钉住）。
   // 巡检图只截那一格：浅色与纯深灰两张字节相同，正好证明这颗角标已经与主题无关（格子本体两边都是浅色面）。
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -448,6 +463,8 @@ test('a planted banner rings its tile in the planter seat colour and lists itsel
   mkdirSync('.cache/screenshots/第三十七波', { recursive: true });
   for (let step = 0; step < 4; step++) await page.getByRole('button', { name: '放大', exact: true }).click();
   await tile.scrollIntoViewIfNeeded();
+  // 等那条演出残留（写来源作品名的那行浮字）先落下去，否则它正好压在右下那颗标记上，等于没核到。
+  await page.waitForTimeout(1600);
   const tileBox = await tile.boundingBox();
   await page.mouse.move(2, 2); // 移开指针，别让原生 tooltip 压在格子上
   if (tileBox) {

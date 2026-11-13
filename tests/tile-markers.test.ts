@@ -7,7 +7,7 @@
 //   ④ ×2 不参与 grid，且已经按他这条挪到左上角（FB-051 认过的「整个在格子内」仍然成立）；
 //   ⑤ 悬停汇总那句：同名标记并数量、没有标记时是空串（不给棋盘添空行）。
 import { describe, expect, it } from 'vitest';
-import { DOUBLE_MARK_POSITION, MARKER_BED_RADIUS, MARKER_FONT_SIZE, MARKER_GRID, MARKER_SLOTS, tileMarkers, tileMarkerSlots, tileMarkerSummary } from '../src/shared/tileMarkers';
+import { DOUBLE_MARK_PILL, DOUBLE_MARK_POSITION, MARKER_BED_RADIUS, MARKER_FONT_SIZE, MARKER_GRID, MARKER_SLOTS, tileMarkers, tileMarkerSlots, tileMarkerSummary } from '../src/shared/tileMarkers';
 
 const FACE = { left: -17, right: 17, top: -18, bottom: 16 };
 const seven = [
@@ -67,9 +67,27 @@ describe('FB-080 格子标记清单', () => {
     expect(MARKER_GRID[1].x).toBeGreaterThan(MARKER_GRID[2].x);
     expect(MARKER_GRID[3].y).toBeLessThan(MARKER_GRID[0].y);
     expect(MARKER_GRID[3].x).toBe(MARKER_GRID[0].x);
-    // 两行之间不叠（间距至少是一个圆底的直径），字号也不会比圆底大出圈。
+    // 两行、两列之间都不叠（间距至少是一个圆底的直径），字号也不会比圆底大出圈。
     expect(MARKER_GRID[0].y - MARKER_GRID[3].y).toBeGreaterThanOrEqual(MARKER_BED_RADIUS * 2);
+    expect(MARKER_GRID[0].x - MARKER_GRID[1].x).toBeGreaterThanOrEqual(MARKER_BED_RADIUS * 2);
     expect(MARKER_FONT_SIZE).toBeLessThan(MARKER_BED_RADIUS * 2.2);
+    // 01:2x 复验加要求「格子样式修改后标记变得不大明显。稍微扩大标记的大小」：半径与字号都比第一版大一档，
+    // 同时还没把格子面吃光（上面那四条边界断言仍然守住）。
+    expect(MARKER_BED_RADIUS).toBeGreaterThanOrEqual(4.5);
+    expect(MARKER_FONT_SIZE).toBeGreaterThanOrEqual(8.4);
+  });
+
+  it('the ×2 pill fits inside the face and never touches the marker grid (01:2x 复验加要求)', () => {
+    // 「给"x2"增加一个白色胶囊背景」：胶囊整个在格子面内，也不压到右下 grid 的任何一颗圆底。
+    expect(DOUBLE_MARK_PILL.x).toBeGreaterThanOrEqual(FACE.left);
+    expect(DOUBLE_MARK_PILL.x + DOUBLE_MARK_PILL.width).toBeLessThanOrEqual(FACE.right);
+    expect(DOUBLE_MARK_PILL.y).toBeGreaterThanOrEqual(FACE.top);
+    expect(DOUBLE_MARK_PILL.y + DOUBLE_MARK_PILL.height).toBeLessThanOrEqual(FACE.bottom);
+    for (const slot of MARKER_GRID) {
+      expect(slot.y - MARKER_BED_RADIUS).toBeGreaterThan(DOUBLE_MARK_PILL.y + DOUBLE_MARK_PILL.height);
+    }
+    // 胶囊与那颗字共用一条中心线（文字是 textAnchor=middle），两条渲染路径才不会画歪。
+    expect(DOUBLE_MARK_PILL.x + DOUBLE_MARK_PILL.width / 2).toBeCloseTo(DOUBLE_MARK_POSITION.x, 6);
   });
 
   it('seven and more collapse into a "+N" badge in the last slot', () => {
