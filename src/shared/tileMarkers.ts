@@ -1,0 +1,98 @@
+// FB-080（真人 2026-11-14 00:44，严重：「目前格子上存在特殊卡片（陷阱、旗帜、宝藏、孢子等）时，对应的标识
+// 都是各自指定各自的显示位置的。这样不便于之后添加新种类，视觉效果也不好。推荐将对应标记统一收进右下角的一个
+// grid进行管理。不管有多少个标记都对齐右下角并自动排布。标记的样式参考目前的banner以增加可视性。另外，
+// 翻倍效果格子的"x2"字样与本需求无关，不列入这个管理方式。不过，为了避免位置撞车，将"x2"移动至左上角」）。
+//
+// 00:5x 当面问过四条并选定（这条是界面落点，按 DEVELOPMENT 的硬约束先定口径再动代码）：
+//   ① grid 排布＝**每行 3 颗、最多两行（6 颗）**，右下角为锚点先往左排、满了往上叠；第 7 颗起不画图标，
+//      最后一格收成「+N」角标（他挑的，不是我默认的「不封顶」——理由是标记多了别把整格盖住）；
+//   ② 进 grid 的是**卡片类标记**：陷阱、地雷（布雷）、拾取（星星 / Hyper 卡 / 孢子）、旗帜；
+//      传送节点的小编号与工坊里出生点的席位徽标不是卡片标记，留在原位；×2 按他说的挪到左上角；
+//   ③ 旗帜那圈「外圈颜色＝谁插的」（FB-069 他定的）**保留**，旗子本体进 grid 并染成同一个席位色——
+//      外环仍是「是谁插的」唯一颜色出口，旗子数还是标在标记角上；
+//   ④ 拾取物按种类**拆成三个图标**（★ 星星 / ◈ Hyper 卡 / ❋ 孢子）——原先三种共用一个 ◆，
+//      一格同时有星星和孢子时看不出来，这次正好在统一的 grid 里分掉。
+// 样式（他指定「参考目前的 banner」）＝白圆垫底 + 图标带深描边，画法见 `components/Board.tsx`，
+// 类名 `.tile-marker-*`（在 `styles.css`）。这份模块只管**数据与几何**：符号、颜色、槽位、上限，
+// 中文名一律走词条 key（文本拼装层的口径，别在这里写死中文）。
+// 拾取那三种的类型在 `shared/types.ts` 里是 GameState 里的内联形状，没有单独导出名，所以这里自带一份。
+export type PickupKind = 'stars' | 'hyper' | 'spore';
+
+export type TileMarkerKind = 'banner' | 'trap' | 'bomb' | 'pickupStars' | 'pickupHyper' | 'pickupSpore' | 'more';
+
+export interface TileMarker {
+  kind: TileMarkerKind;
+  /** 画在槽位中间的那个字符。 */
+  symbol: string;
+  /** 图标填充色；旗帜是插旗那个人的席位色（外环同色），其余是这一类标记固定的颜色。 */
+  color: string;
+  /** 同名标记合并后的数量（>1 时标在图标右上角），旗帜用这个字段带出「几面旗」。 */
+  count?: number;
+  /** 悬停与读屏里那一句的词条 key（`count` 存在时带 {p0}）。「+N」那颗没有自己的词条——
+   *  被收成角标的那些仍然在整格的汇总句里逐条写着，不必再给一个空洞的名字。 */
+  labelKey?: string;
+}
+
+/** 右下角那张 grid：以右下角为锚点，第一行从右往左三格，满了往上一行。坐标是格子本体的局部坐标
+ *  （格子面是 x −17…17、y −18…16，见 FB-051 那段注释），所以最右一列 x=11.6 加上圆底半径 4.6 仍在面内。 */
+export const MARKER_GRID: { x: number; y: number }[] = [
+  { x: 11.6, y: 11.2 }, { x: 3.2, y: 11.2 }, { x: -5.2, y: 11.2 },
+  { x: 11.6, y: 2 }, { x: 3.2, y: 2 }, { x: -5.2, y: 2 },
+];
+/** 标记圆底的半径与图标字号（两处渲染共用，改字号不会只改一边）。半径 4 是量出来的：列距 8.4、行距 9.2，
+ *  两颗圆底之间还留 0.4 的缝，不会糊成一坨；字号仍按 FB-069 那面旗的比例（图标略等于圆底直径）。 */
+export const MARKER_BED_RADIUS = 4, MARKER_FONT_SIZE = 7.8;
+/** 一格的标记上限：6 颗；超出后最后一格画「+N」。 */
+export const MARKER_SLOTS = MARKER_GRID.length;
+
+/** ×2 的新位置（FB-080：为了给右下角的 grid 让位，从右下角挪到左上角；样式与颜色仍按 FB-051 写死黑色）。 */
+export const DOUBLE_MARK_POSITION = { x: -10.4, y: -9.6 };
+
+const PICKUP_SYMBOLS = { stars: '★', hyper: '◈', spore: '❋' } as const;
+const PICKUP_LABEL_KEYS = { stars: 'room.ui.marker_pickup_stars', hyper: 'room.ui.marker_pickup_hyper', spore: 'room.ui.marker_pickup_spore' } as const;
+/** 拾取物三种各一色（原先三种共用一个金色 ◆，进 grid 拆开后得各自能分开）。 */
+const PICKUP_COLORS = { stars: '#b29243', hyper: '#7a5ea8', spore: '#4f8a4b' } as const;
+const TRAP_COLOR = '#8a4b3f';
+const BOMB_COLOR = '#37414b';
+
+export interface TileMarkerSource {
+  /** 这一格上插着的旗帜（FB-069）：`color` 是插旗人的席位色，`count` 是面数。 */
+  banner?: { color: string; count: number };
+  trap?: boolean;
+  bomb?: boolean;
+  /** 这一格上的拾取物（星星 / Hyper 卡 / 孢子），同种多个会并成一个标记带数量。 */
+  pickups?: { kind: PickupKind }[];
+}
+
+/**
+ * 一格该画哪些标记、按什么顺序。顺序＝重要度：旗帜（FB-069，还要配外环）→ 陷阱 → 地雷 → 拾取三类，
+ * 这样超过 6 个被收成「+N」时先掉的是最不打紧的拾取，不会把旗子藏起来。
+ */
+export function tileMarkers(source: TileMarkerSource): TileMarker[] {
+  const markers: TileMarker[] = [];
+  if (source.banner && source.banner.count > 0) {
+    markers.push({ kind: 'banner', symbol: '⚑', color: source.banner.color, count: source.banner.count, labelKey: 'room.ui.marker_banner' });
+  }
+  if (source.trap) markers.push({ kind: 'trap', symbol: '▲', color: TRAP_COLOR, labelKey: 'room.ui.marker_trap' });
+  if (source.bomb) markers.push({ kind: 'bomb', symbol: '●', color: BOMB_COLOR, labelKey: 'room.ui.marker_bomb' });
+  for (const kind of ['stars', 'hyper', 'spore'] as const) {
+    const count = (source.pickups ?? []).filter(pickup => pickup.kind === kind).length;
+    if (count > 0) markers.push({ kind: `pickup${kind.charAt(0).toUpperCase()}${kind.slice(1)}` as TileMarkerKind, symbol: PICKUP_SYMBOLS[kind], color: PICKUP_COLORS[kind], count, labelKey: PICKUP_LABEL_KEYS[kind] });
+  }
+  return markers;
+}
+
+/** 落到某一格上的那份：不超过 6 个原样画，超过就取前 5 个再补一颗「+N」（N＝被收成角标的那些的数量）。 */
+export function tileMarkerSlots(markers: TileMarker[]): TileMarker[] {
+  if (markers.length <= MARKER_SLOTS) return markers;
+  const hidden = markers.length - (MARKER_SLOTS - 1);
+  const more: TileMarker = { kind: 'more', symbol: `+${hidden}`, color: '#3b4238' };
+  return [...markers.slice(0, MARKER_SLOTS - 1), more];
+}
+
+/** 悬停 / 读屏里那一句汇总（「这格上还有：陷阱、孢子」）。明细弹窗里那份逐条清单不受这条影响。 */
+export function tileMarkerSummary(markers: TileMarker[], t: (key: string, params?: Record<string, string | number>) => string): string {
+  const parts = markers.filter(marker => !!marker.labelKey).map(marker => (marker.count && marker.count > 1 ? `${t(marker.labelKey!)}×${marker.count}` : t(marker.labelKey!)));
+  if (!parts.length) return '';
+  return t('room.ui.marker_summary', { p0: parts.join('、') });
+}

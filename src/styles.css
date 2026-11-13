@@ -200,6 +200,15 @@
 .board-banner-bed{fill:#ffffff;opacity:.88}
 .board-banner-flag{paint-order:stroke;stroke:#2b2b26;stroke-width:.7px;stroke-linejoin:round}
 .board-banner-count{fill:#2b2b26;font-weight:700;paint-order:stroke;stroke:#ffffff;stroke-width:1.6px;stroke-linejoin:round}
+/* FB-080（真人 2026-11-14 00:44：「将对应标记统一收进右下角的一个grid进行管理……标记的样式参考目前的banner
+   以增加可视性」）：陷阱 / 地雷 / 拾取 / 旗帜那些标记现在都走下面这一组类，画法就是 FB-069 那面旗那套
+   「白圆垫底 + 图标带深描边」——标记常压在格子主图标上，没有垫底时实测同色系读不出形状（插旗人站在自己
+   家园那格时橙压橙读不出旗，就是这条经验）。三个类都不接指针事件：格子的点击与长按仍归整格
+   （FB-069 那条口径：旗子不做成单独可点的控件，确认靠长按开明细）。纯深灰下垫底仍是浅色，不另配一档。 */
+.tile-marker{pointer-events:none}
+.tile-marker-bed{fill:#ffffff;opacity:.88}
+.tile-marker-glyph{paint-order:stroke;stroke:#2b2b26;stroke-width:.6px;stroke-linejoin:round;font-weight:700}
+.tile-marker-count{fill:#2b2b26;font-weight:700;paint-order:stroke;stroke:#ffffff;stroke-width:1.6px;stroke-linejoin:round}
 /* 地图图例里那颗示例圈＝棋盘外圈的缩小版（席位色这里拿第一号席位的橙当示例，见 SEAT_COLORS）。 */
 .board-legend i.legend-banner-ring{background:transparent;border:2px solid #e98349;border-radius:3px}
 /* FB-050：玩家展开面板里的 GIFT / 储备条目——短按打开对应明细（原来只是普通文本行）。 */

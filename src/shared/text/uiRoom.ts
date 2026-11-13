@@ -174,6 +174,16 @@ export const uiRoomTexts = {
   'room.ui.detail_banner_by': '由 {name} 插上这格',
   'room.ui.detail_banner_unknown': '未知席位',
   'room.ui.detail_banner_hint': ' · 插着 {n} 面旗帜',
+  // FB-080（真人 2026-11-14 00:44）：格子上那些卡片类标记统一收进右下角一张 grid，符号与槽位在
+  // `shared/tileMarkers.ts`，这里给的是**悬停与读屏**那一句的名字（图上只有符号，没文字）。
+  // 「+N」那颗没有词条：被收成角标的那些仍然在这句汇总里逐条写着。
+  'room.ui.marker_banner': '旗帜',
+  'room.ui.marker_trap': '陷阱',
+  'room.ui.marker_bomb': '地雷',
+  'room.ui.marker_pickup_stars': '星星',
+  'room.ui.marker_pickup_hyper': 'Hyper 卡',
+  'room.ui.marker_pickup_spore': '孢子',
+  'room.ui.marker_summary': '这格上还有：{p0}',
   'room.ui.legend_banner': '外圈那一圈颜色＝这格上有人插了旗帜（长按格子可以看是哪张）',
   // FB-072（真人 11-13 21:28，21:4x 选定「补全 18 类」）：图例那 18 行的名称走现成的 common.panel.*，
   // 这里只添两句说明——箭头是什么意思、家园格为什么在对局里不是图例那块颜色。两句都是 agent 自己加的。

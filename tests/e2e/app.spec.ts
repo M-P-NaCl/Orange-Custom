@@ -366,11 +366,13 @@ test('the doubled panel marks ×2 inside the tile toward its lower-right (FB-051
   const glyph = await mark.boundingBox();
   const tile = await page.locator(`.board-panel[data-panel="${panel.id}"] .panel-body`).boundingBox();
   expect(glyph && tile).toBeTruthy();
-  // 真人 2026-11-12 00:07 说的是「偏外、辨识度很低」：角标必须整个落在格子内部，并且在右下角一带。
+  // 真人 2026-11-12 00:07 说的是「偏外、辨识度很低」：角标必须整个落在格子内部。
   expect(glyph!.x).toBeGreaterThan(tile!.x);
   expect(glyph!.x + glyph!.width).toBeLessThan(tile!.x + tile!.width + 1);
-  expect(glyph!.y).toBeGreaterThan(tile!.y + tile!.height / 2);
-  expect(glyph!.y + glyph!.height).toBeLessThan(tile!.y + tile!.height + 1);
+  // 2026-11-14 00:44 FB-080 追加：这颗 ×2 不算进右下角那张标记 grid，但为了不给它撞位置，挪到**左上角**。
+  // （所以这两条从「下半部」翻成「上半部 + 左半边」，整个在格子里那两条一字未改。）
+  expect(glyph!.x + glyph!.width / 2).toBeLessThan(tile!.x + tile!.width / 2);
+  expect(glyph!.y + glyph!.height / 2).toBeLessThan(tile!.y + tile!.height / 2);
   // 真人 2026-11-12 16:41 返工：位置已认可，颜色要写死黑色、与深色模式无关（原先是主题各自给色）。
   expect(await mark.evaluate(el => el.getAttribute('fill'))).toBe('#000');
   expect(await mark.evaluate(el => getComputedStyle(el).fill)).toBe('rgb(0, 0, 0)');
@@ -413,20 +415,52 @@ test('a planted banner rings its tile in the planter seat colour and lists itsel
   await expect(ring).toHaveCount(1);
   // 画法一：外圈那圈颜色＝插旗那个人的席位色（SEAT_COLORS[0]，1 号席位），这样远看也知道是谁插的。
   expect(await ring.getAttribute('stroke')).toBe('#e98349');
-  // 画法二：小旗从格子外面（原先是 x=18、格子只到 x=17，半颗字压在格边外）搬进格子内部右下角。
-  const glyph = await tile.locator('.board-banner-flag').boundingBox();
+  // 画法二：小旗从格子外面（原先是 x=18、格子只到 x=17，半颗字压在格边外）搬进格子内部。
+  // FB-080（真人 2026-11-14 00:44，00:5x 选定「外环保留、旗子本体进 grid」）之后，这一面旗是右下角
+  // 那张统一标记 grid 里的第一颗：还是席位色、还是白圆垫底 + 深描边，只是坐标由 shared/tileMarkers.ts 给。
+  const flagMark = tile.locator('.board-banner-flag');
+  const glyph = await flagMark.boundingBox();
   const body = await tile.locator('.panel-body').boundingBox();
   expect(glyph && body).toBeTruthy();
-  expect(await tile.locator('.board-banner-flag').getAttribute('fill')).toBe('#e98349');
+  expect(await flagMark.getAttribute('fill')).toBe('#e98349');
   expect(glyph!.x).toBeGreaterThan(body!.x + body!.width / 2); // 右半边
   expect(glyph!.x + glyph!.width).toBeLessThanOrEqual(body!.x + body!.width + 1); // 整个不出右边
   expect(glyph!.y + glyph!.height).toBeLessThanOrEqual(body!.y + body!.height + 1); // 整个不出下边
-  // 与 ×2（FB-051 钉死的右下角）不同一行：旗子排在它上面，两者不打架。
+  // 走的是统一那条路：这颗旗包在 .tile-marker 里，底下有那颗白圆垫底（样式参考 banner 就是他这句）。
+  await expect(tile.locator('.tile-marker')).toHaveCount(1);
+  await expect(tile.locator('.tile-marker .tile-marker-bed')).toHaveCount(1);
+  await expect(tile.locator('.tile-marker .board-banner-flag')).toHaveCount(1);
+  // 「对齐右下角」这条也钉住：那颗标记的中心落在格子的右下象限（不再像以前那样跑到格子外面或左上）。
+  const bed = await tile.locator('.tile-marker .tile-marker-bed').boundingBox();
+  expect(bed).toBeTruthy();
+  expect(bed!.x + bed!.width / 2).toBeGreaterThan(body!.x + body!.width / 2);
+  expect(bed!.y + bed!.height / 2).toBeGreaterThan(body!.y + body!.height / 2);
+  // ×2（FB-051）现在在左上角，与右下角那张 grid 一边一个角，不可能撞车（FB-080 那条要求的原意）。
   const doubled = tile.locator('.board-double-mark');
   if (await doubled.count()) {
     const mark = await doubled.boundingBox();
-    expect(glyph!.y + glyph!.height).toBeLessThanOrEqual(mark!.y + 1);
+    expect(mark!.x + mark!.width / 2).toBeLessThan(body!.x + body!.width / 2);
+    expect(glyph!.y).toBeGreaterThan(mark!.y + mark!.height);
   }
+  // 取景：放大四档后截这一格附近那一块，浅色与纯深灰各一张（标记垫底在两种主题下都要读得出形状）。
+  // 用 page.screenshot + clip 而不是元素截图：元素截图会把指针留在格子上，那条原生 tooltip 正好盖住
+  // 右下角那颗标记（本轮 1:1 那两张就被「棋盘插旗测试」那行字糊住了，等于什么都没核到）。
+  mkdirSync('.cache/screenshots/第三十七波', { recursive: true });
+  for (let step = 0; step < 4; step++) await page.getByRole('button', { name: '放大', exact: true }).click();
+  await tile.scrollIntoViewIfNeeded();
+  const tileBox = await tile.boundingBox();
+  await page.mouse.move(2, 2); // 移开指针，别让原生 tooltip 压在格子上
+  if (tileBox) {
+    const clip = { x: Math.max(0, tileBox.x - 26), y: Math.max(0, tileBox.y - 26), width: tileBox.width + 52, height: tileBox.height + 52 };
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.screenshot({ path: '.cache/screenshots/第三十七波/light-01-右下角标记grid那一格.png', clip });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.screenshot({ path: '.cache/screenshots/第三十七波/dark-01-右下角标记grid那一格.png', clip });
+    await page.emulateMedia({ colorScheme: null });
+  }
+  // 整盘那张用来看多颗标记排起来的样子（这一局全场只有这一面旗，所以是满盘 + 一颗标记的构图）。
+  await page.screenshot({ path: '.cache/screenshots/第三十七波/light-02-沙盘整盘.png' });
+  await page.emulateMedia({ colorScheme: null });
   // 只在插了旗的格子上画：这一局全场只有这一面旗。
   await expect(page.locator('.board-banner-ring')).toHaveCount(1);
   await expect(page.locator('.board-banner-flag')).toHaveCount(1);

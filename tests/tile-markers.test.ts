@@ -1,0 +1,110 @@
+// FB-080（真人 2026-11-14 00:44，严重）：格子上那些卡片类标记统一收进右下角一张 grid。
+// 这份测试钉的是数据与几何那一半（渲染那一半在 e2e 的 FB-051 / FB-069 两条里钉）：
+//   ① 有哪些标记、按什么顺序（超过上限时先掉的是最不打紧的拾取，不能把旗子藏掉）；
+//   ② 六个槽位都落在格子面内（格子面 x −17…17、y −18…16，见 FB-051 那段注释），并以右下角为锚点
+//      ——第一行贴下沿、从右往左，满了才往上叠；
+//   ③ 7 个起收成「+N」，画出来的标记永远不超过 6 颗；
+//   ④ ×2 不参与 grid，且已经按他这条挪到左上角（FB-051 认过的「整个在格子内」仍然成立）；
+//   ⑤ 悬停汇总那句：同名标记并数量、没有标记时是空串（不给棋盘添空行）。
+import { describe, expect, it } from 'vitest';
+import { DOUBLE_MARK_POSITION, MARKER_BED_RADIUS, MARKER_FONT_SIZE, MARKER_GRID, MARKER_SLOTS, tileMarkers, tileMarkerSlots, tileMarkerSummary } from '../src/shared/tileMarkers';
+
+const FACE = { left: -17, right: 17, top: -18, bottom: 16 };
+const seven = [
+  { kind: 'banner' as const, symbol: '⚑', color: '#e98349', count: 2, labelKey: 'room.ui.marker_banner' },
+  { kind: 'trap' as const, symbol: '▲', color: '#8a4b3f', labelKey: 'room.ui.marker_trap' },
+  { kind: 'bomb' as const, symbol: '●', color: '#37414b', labelKey: 'room.ui.marker_bomb' },
+  { kind: 'pickupStars' as const, symbol: '★', color: '#b29243', count: 1, labelKey: 'room.ui.marker_pickup_stars' },
+  { kind: 'pickupHyper' as const, symbol: '◈', color: '#7a5ea8', count: 1, labelKey: 'room.ui.marker_pickup_hyper' },
+  { kind: 'pickupSpore' as const, symbol: '❋', color: '#4f8a4b', count: 3, labelKey: 'room.ui.marker_pickup_spore' },
+  { kind: 'more' as const, symbol: '+1', color: '#000000' },
+];
+
+describe('FB-080 格子标记清单', () => {
+  it('nothing on the tile means no marker at all', () => {
+    expect(tileMarkers({})).toEqual([]);
+    expect(tileMarkers({ banner: { color: '#e98349', count: 0 } })).toEqual([]);
+    expect(tileMarkerSummary(tileMarkers({}), key => key)).toBe('');
+  });
+
+  it('orders markers by importance: banner first, pickups last', () => {
+    const markers = tileMarkers({
+      banner: { color: '#e98349', count: 1 },
+      trap: true,
+      bomb: true,
+      pickups: [{ kind: 'spore' }, { kind: 'stars' }],
+    });
+    expect(markers.map(marker => marker.kind)).toEqual(['banner', 'trap', 'bomb', 'pickupStars', 'pickupSpore']);
+    // 旗子排最前＝超过上限被收成「+N」时也不会把旗子藏掉。
+    expect(markers[0].symbol).toBe('⚑');
+    expect(markers[0].color).toBe('#e98349');
+  });
+
+  it('merges same-kind pickups into one marker carrying the count', () => {
+    const markers = tileMarkers({ pickups: [{ kind: 'spore' }, { kind: 'spore' }, { kind: 'hyper' }] });
+    expect(markers.map(marker => [marker.kind, marker.count])).toEqual([['pickupHyper', 1], ['pickupSpore', 2]]);
+    // 三种拾取各有各的图标（真人 00:5x 选定「拆成三种图标」，以前是一个 ◆ 代表三种）。
+    const symbols = new Set(markers.map(marker => marker.symbol));
+    expect(symbols.size).toBe(2);
+    expect(markers.find(marker => marker.kind === 'pickupStars')).toBeUndefined();
+    // 星星 / Hyper / 孢子三种符号互不相同。
+    const allThree = tileMarkers({ pickups: [{ kind: 'stars' }, { kind: 'hyper' }, { kind: 'spore' }] });
+    expect(new Set(allThree.map(marker => marker.symbol)).size).toBe(3);
+    expect(new Set(allThree.map(marker => marker.color)).size).toBe(3);
+  });
+
+  it('the six slots all sit inside the tile face and are anchored at the bottom-right', () => {
+    expect(MARKER_GRID).toHaveLength(MARKER_SLOTS);
+    expect(MARKER_SLOTS).toBe(6);
+    for (const slot of MARKER_GRID) {
+      expect(slot.x + MARKER_BED_RADIUS).toBeLessThanOrEqual(FACE.right);
+      expect(slot.x - MARKER_BED_RADIUS).toBeGreaterThanOrEqual(FACE.left);
+      expect(slot.y + MARKER_BED_RADIUS).toBeLessThanOrEqual(FACE.bottom);
+      expect(slot.y - MARKER_BED_RADIUS).toBeGreaterThanOrEqual(FACE.top);
+    }
+    // 右下角为锚点：第一颗是最右下那颗；同一行里往后排是往左，第二行在第一行之上。
+    expect(MARKER_GRID[0].x).toBeGreaterThan(MARKER_GRID[1].x);
+    expect(MARKER_GRID[1].x).toBeGreaterThan(MARKER_GRID[2].x);
+    expect(MARKER_GRID[3].y).toBeLessThan(MARKER_GRID[0].y);
+    expect(MARKER_GRID[3].x).toBe(MARKER_GRID[0].x);
+    // 两行之间不叠（间距至少是一个圆底的直径），字号也不会比圆底大出圈。
+    expect(MARKER_GRID[0].y - MARKER_GRID[3].y).toBeGreaterThanOrEqual(MARKER_BED_RADIUS * 2);
+    expect(MARKER_FONT_SIZE).toBeLessThan(MARKER_BED_RADIUS * 2.2);
+  });
+
+  it('seven and more collapse into a "+N" badge in the last slot', () => {
+    const six = tileMarkerSlots(seven.slice(0, 6));
+    expect(six).toHaveLength(6);
+    expect(six.some(marker => marker.kind === 'more')).toBe(false);
+    const sevenSlots = tileMarkerSlots(seven);
+    expect(sevenSlots).toHaveLength(6);
+    expect(sevenSlots[5].kind).toBe('more');
+    expect(sevenSlots[5].symbol).toBe('+2');
+    // 画出来的标记永远不超过六个槽位。
+    expect(tileMarkerSlots([...seven, ...seven, ...seven])).toHaveLength(6);
+    expect(tileMarkerSlots([])).toEqual([]);
+  });
+
+  it('the ×2 corner mark stays out of the grid and now sits in the top-left (FB-051 + FB-080)', () => {
+    // FB-080：翻倍格那颗不算进 grid，只是为了不给 grid 撞位置，挪到左上角。
+    expect(DOUBLE_MARK_POSITION.x).toBeLessThan(0);
+    expect(DOUBLE_MARK_POSITION.y).toBeLessThan(0);
+    // FB-051 那条「整个在格子内」仍然成立：「×2」这颗字半宽约 6、基线上方约 7。
+    expect(DOUBLE_MARK_POSITION.x - 6).toBeGreaterThanOrEqual(FACE.left);
+    expect(DOUBLE_MARK_POSITION.y - 7).toBeGreaterThanOrEqual(FACE.top);
+    // 与 grid 那一带（右下两行）不重叠：左上角那颗不会压到任何槽位。
+    for (const slot of MARKER_GRID) {
+      expect(Math.hypot(slot.x - DOUBLE_MARK_POSITION.x, slot.y - DOUBLE_MARK_POSITION.y)).toBeGreaterThan(MARKER_BED_RADIUS + 6);
+    }
+  });
+
+  it('the hover summary names every marker once, with counts, and stays empty when there are none', () => {
+    const t = (key: string, params?: Record<string, string | number>) => (params ? `${key}:${JSON.stringify(params)}` : key);
+    const markers = tileMarkers({ banner: { color: '#e98349', count: 2 }, trap: true, pickups: [{ kind: 'spore' }, { kind: 'spore' }] });
+    const summary = tileMarkerSummary(markers, t);
+    expect(summary).toBe('room.ui.marker_summary:{"p0":"room.ui.marker_banner×2、room.ui.marker_trap、room.ui.marker_pickup_spore×2"}');
+    // 「+N」那颗不进汇总（被收成角标的那些本来就还在清单里逐条写着）。
+    expect(tileMarkerSummary(seven, t)).toContain('room.ui.marker_summary');
+    expect(tileMarkerSummary(seven, t)).not.toContain('more');
+  });
+});

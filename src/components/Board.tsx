@@ -16,6 +16,8 @@ import { bannersOnPanel } from '../shared/bannerStatus';
 // 工坊地图预览与地图工作区四处都读那一份；衬环的颜色也从那里现推，家园格填席位色时同样现推。
 import { PANEL_COLORS, PANEL_STROKES, panelStroke } from '../shared/panelVisuals';
 import { PanelGlyph } from './PanelGlyph';
+// FB-080（真人 2026-11-14 00:44）：格子上那些卡片类标记的符号、颜色、右下角槽位与上限都在这一份里。
+import { DOUBLE_MARK_POSITION, MARKER_BED_RADIUS, MARKER_FONT_SIZE, MARKER_GRID, tileMarkerSlots, tileMarkerSummary, tileMarkers } from '../shared/tileMarkers';
 // （图标与箭头的画法见 components/PanelGlyph.tsx）
 interface Props { selectablePanels?: string[]; /** FB-031：候选格上写的字样（分叉口「可走」、虫洞节点「可传送」）。 */ choiceTag?: string; positions?: Record<string, string>; cue?: GameEvent; map: MapDefinition; game?: PlayerView; /** FB-030：实时快照。棋盘上的路线叠加层只认它仍然挂起的那条选择，见下方 overlayPending。 */ live?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void;
   /** FB-071（真人 11-13 13:31）：地图编辑器的自由镜头——打开滚轮缩放与拖动平移，并在画布上给「放大 / 缩小 / 适应整盘」三颗按钮。对局那边不传，镜头仍只跟回合玩家走。 */
@@ -221,14 +223,26 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
       // 与格子明细里「插在这格上的旗帜」那份清单同源（同一格多面时外圈只有一种颜色＝第一面旗那个人）。
       const bannersHere = bannersOnPanel(game, p.id);
       const bannerColor = bannersHere.color;
-      // 这一格现在是不是「双倍」——FB-051 那颗 ×2 就钉在右下角 x=10 / y=12，旗帜要与它错峰（见下面的 bannerCompact）。
+      // 这一格现在是不是「双倍」。FB-051 那颗 ×2 原本钉在右下角 x=10 / y=12，FB-080（真人 2026-11-14 00:44）
+      // 明确它不算进新的标记 grid、但为了不给 grid 让位置，改画左上角（样式、黑色写死都照 FB-051 不变）。
       const doubled = p.multiplier === 2 || (game?.activeFieldEvents.includes('miracle') && ['bonus', 'drop', 'draw', 'move', 'warpMove', 'encounter', 'heal', 'damage'].includes(panel));
-      // 有 ×2 要错峰、或这一格有第二面旗要标数字时，小旗收小一档并往上让一行（那种场合右下角已被占掉）。
-      const bannerCompact = !!bannerColor && (doubled || bannersHere.count > 1);
       // FB-072：这格的填充色与那圈同系深色衬环。家园格照旧填那位玩家的席位色（认席位比认「家园」这个
       // 类型有用，FB-006 起就这样），衬环按席位色现推，与类型色走同一条推导口径。
       const tileFill = home ? SEAT_COLORS[home.seat] : PANEL_COLORS[panel];
       const tileRing = home ? panelStroke(SEAT_COLORS[home.seat]) : PANEL_STROKES[panel];
+      // FB-080（真人 2026-11-14 00:44，严重）：这一格上的卡片类标记（旗帜 / 陷阱 / 地雷 / 拾取）不再各占各的
+      // 位置（原先旗子在右下一带、陷阱 ▲ 在左边 x=-25、地雷 ● 在左上外面、拾取 ◆ 在右上外面，四类四套坐标），
+      // 统一收进右下角那张 grid。数据、槽位与上限都在 `shared/tileMarkers.ts`，这里只画。
+      const markers = tileMarkers({
+        banner: bannerColor ? { color: bannerColor, count: bannersHere.count } : undefined,
+        trap: game?.traps.some(b => b.panel === p.id),
+        bomb: game?.bombs.some(b => b.panel === p.id),
+        pickups: game?.pickups.filter(b => b.panel === p.id),
+      });
+      const slots = tileMarkerSlots(markers);
+      // 悬停与读屏用的那一句汇总（「这格上还有：陷阱、孢子」）；旗帜那句沿用 FB-069 已有的那条词条，
+      // 不在这里重复一遍。明细弹窗里那份逐条清单（`ContentDetails.tsx`）也不受影响。
+      const markerSummary = tileMarkerSummary(markers.filter(marker => marker.kind !== 'banner'), t);
       return <g key={p.id} data-panel={p.id} {...inspect} tabIndex={onInspect || highlight ? 0 : undefined} role={highlight ? 'button' : undefined} aria-label={`${p.id} · ${PANEL_LABELS[panel]}${highlight ? ` · ${choiceTag ?? t('room.ui.s218')}，点击棋盘即可选择` : ''}${picked.has(p.id) ? ` · ${t('workshop.map.picked_flag')}` : ''}`} className={`board-panel ${selected === p.id || highlight ? 'selected' : ''} ${highlight ? 'choice' : ''} ${picked.has(p.id) ? 'multi-picked' : ''}`} transform={`translate(${p.x},${p.y})`} onClick={event => { if (onPanelToggle && event.shiftKey) return; onSelect?.(p.id); }} onKeyDown={event => {
         inspect.onKeyDown?.(event);
         if (highlight && (event.key === 'Enter' || event.key === ' ')) {
@@ -241,7 +255,7 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
         if (onPanelToggle && event.shiftKey && event.button === 0) { event.stopPropagation(); onPanelToggle(p.id); return; }
         if (onMove && event.button === 0) { event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); setDrag(p.id); onSelect?.(p.id); }
       }}>
-        <title>{p.id} · {PANEL_LABELS[panel]}{home ? t('roomx.5262', { p0: home.name }) : ''}{bannerColor ? t('room.ui.detail_banner_hint', { n: bannersHere.count }) : ''}{highlight ? ` · ${choiceTag ?? t('room.ui.s218')}` : ''}</title>
+        <title>{p.id} · {PANEL_LABELS[panel]}{home ? t('roomx.5262', { p0: home.name }) : ''}{bannerColor ? t('room.ui.detail_banner_hint', { n: bannersHere.count }) : ''}{markerSummary ? ` · ${markerSummary}` : ''}{highlight ? ` · ${choiceTag ?? t('room.ui.s218')}` : ''}</title>
         {/* FB-031：分叉口 / 虫洞的候选格——透明大命中区（格子本体只有 34×34，手机上很难点准）、
             呼吸描边与角标写明这里能点，配合下面的路线箭头让人一眼看出「点这块就是往这边走」。 */}
         {highlight && <circle className="board-choice-hit" r="27" fill="transparent" />}
@@ -260,8 +274,23 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
             搬到格子内部的右下角（格子是 -17…17 / -18…16，故 x=10 居中、y=12 基线）。
             2026-11-12 16:41 返工：颜色不再分主题（原先浅色 #5c5330、纯深灰 #e4d79a），按真人「直接显示为黑色即可（与深色模式无关）」写成 fill=#000。
             （FB-069 之后这一格可能同时挂着旗帜，旗子会按 `bannerCompact` 往上让一行，不与这颗 ×2 叠在一起。） */}
-        {doubled && <text x="10" y="12" fontSize="9" textAnchor="middle" className="board-double-mark" fill="#000" fontWeight="700">×2</text>}
+        {doubled && <text x={DOUBLE_MARK_POSITION.x} y={DOUBLE_MARK_POSITION.y} fontSize="9" textAnchor="middle" className="board-double-mark" fill="#000" fontWeight="700">×2</text>}
         {panel==='warpNode'&&<text x="12" y="-12" fontSize="9" fill="#665d79">{(p.warpGroup??0)+1}</text>}
+        {/* FB-069（真人 11-13 10:30）：与格子同心、往外 2 像素的席位色外圈——这一圈是「是谁插的」唯一的
+            颜色出口（同一格多面旗也只画一种颜色＝第一面旗那个人），名单在明细里逐条列。
+            FB-080 复验时他选了「外环保留」，旗子本体则进下面那张 grid（染成同一个席位色）。 */}
+        {bannerColor && <rect className="board-banner-ring" x="-19" y="-20" width="38" height="38" rx="12" fill="none" stroke={bannerColor} strokeWidth="2.5" />}
+        {/* FB-080（真人 2026-11-14 00:44：「将对应标记统一收进右下角的一个grid进行管理。不管有多少个标记都对齐
+            右下角并自动排布。标记的样式参考目前的banner以增加可视性」）：一格最多两行、一行三颗，第七颗起
+            最后一格收成「+N」；样式＝白圆垫底 + 图标带深描边（就是 FB-069 那面旗的画法）。
+            不动的几样：FB-031 橙色候选环、选中描边、warpNode 编号、FB-071 出生点席位徽标（工坊侧）、
+            棋子（画在格子上方 y-26）、FB-051 那颗 ×2（按他这条挪到左上角，仍是写死黑色）。 */}
+        {slots.map((marker, index) => <g key={`tile-marker-${p.id}-${marker.kind}`} className="tile-marker" transform={`translate(${MARKER_GRID[index].x},${MARKER_GRID[index].y})`}>
+          <circle className="tile-marker-bed" r={MARKER_BED_RADIUS} />
+          <text className={marker.kind === 'banner' ? 'board-banner-flag tile-marker-glyph' : 'tile-marker-glyph'} textAnchor="middle"
+            y={marker.kind === 'more' ? 1.9 : 2.5} fontSize={marker.kind === 'more' ? 5.6 : MARKER_FONT_SIZE} fill={marker.color}>{marker.symbol}</text>
+          {marker.kind !== 'more' && !!marker.count && marker.count > 1 && <text className="board-banner-count tile-marker-count" x="3.2" y="-1.8" fontSize="5.4" textAnchor="middle">{marker.count}</text>}
+        </g>)}
         {/* FB-069（真人 11-13 10:30）：banner 卡原来只是格子**右下角外面**一颗绿 ⚑（x=18，而格子本体只到 x=17，
             半颗字压在格边外、也不分是谁插的），真人说「辨识度比较低且不能确认」。按他选定的「甲」改成两样：
             ① 与格子同心、往外 2 像素的席位色外圈（34×34 的格子 → 38×38、rx=12，宽 2.5，颜色＝插旗人的席位色，
@@ -272,15 +301,10 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
             否则用「大、贴着右下角」那档。都不动 FB-031 的橙色候选环、选中描边、warpNode 编号、陷阱 ▲、炸弹 ●、
             拾取 ◆ 与棋子（棋子画在格子上方 y-26，正好不挡这一带）。
             到底是哪几张卡由「长按格子 → 格子明细 → 插在这格上的旗帜」确认，见 `ContentDetails.tsx`。 */}
-        {bannerColor && <>
-          <rect className="board-banner-ring" x="-19" y="-20" width="38" height="38" rx="12" fill="none" stroke={bannerColor} strokeWidth="2.5" />
-          <circle className="board-banner-bed" cx={bannerCompact ? 8.5 : 10.5} cy={bannerCompact ? 0 : 3.4} r={bannerCompact ? 5.2 : 6.2} />
-          <text className="board-banner-flag" x={bannerCompact ? 8.5 : 10.5} y={bannerCompact ? 3 : 7} fontSize={bannerCompact ? 10.5 : 12.5} textAnchor="middle" fill={bannerColor}>⚑</text>
-          {bannersHere.count > 1 && <text className="board-banner-count" x="15" y="3" fontSize="7.5" textAnchor="middle">{bannersHere.count}</text>}
-        </>}
-        {game?.traps.some(b=>b.panel===p.id)&&<text x="-25" y="9" fontSize="13" fill="#8a4b3f">▲</text>}
-        {game?.bombs.some(b=>b.panel===p.id)&&<text x="-25" y="-12" fontSize="14">●</text>}
-        {game?.pickups.some(b=>b.panel===p.id)&&<text x="19" y="-13" fontSize="13" fill="#b29243">◆</text>}
+        {/* FB-080：上面那张 grid 之后，这里不再有独立的标记坐标。FB-069 当年的两类排法（旗子大小两档、
+            与 ×2 错峰）自然消失——×2 已挪到左上角，旗子进 grid 并仍染插旗人的席位色；三类各占一处的
+            旧坐标（陷阱 ▲ x=-25、地雷 ● 左上外面、拾取 ◆ 右上外面）也一并收进 grid，
+            拾取按种类拆成 ★ / ◈ / ❋。到底是哪几张卡仍由「长按格子 → 格子明细」确认，见 `ContentDetails.tsx`。 */}
         {/* FB-031：候选格下方直接写明能点什么（格子的 ID 在对局里没用，就让位给这行提示）。 */}
         {highlight ? <text className="board-choice-tag" textAnchor="middle" y="37">{choiceTag ?? t('room.ui.s218')}</text>
           : (showIds || selected === p.id) && <text textAnchor="middle" y="32" fontSize="12" fill="#6a7466">{p.id}</text>}

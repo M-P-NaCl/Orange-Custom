@@ -273,12 +273,14 @@ export function MapCanvas(props: Props) {
           <title>{panel.label || `${panel.id} · ${PANEL_LABELS[panel.type]}`}</title>
           <rect className="panel-body" x="-20" y="-20" width="40" height="40" rx="9" fill={PANEL_COLORS[panel.type]} />
           {/* FB-072：往里 4 像素的同系深色衬环（与对局棋盘那圈同一条推导口径）。往里留 4 而不是 5，
-              是为了让下沿那一条排在 FB-051 的 ×2（y=14）之下、也不压格子边；格子 ID 因此从 y=15 挪到 y=13，
-              正好停在衬环上沿之外。选中描边、出生点徽标、多选框都不在这一带。 */}
+              是为了让下沿那一条不压格子边；格子 ID 在 y=13，正好停在衬环上沿之外。
+              FB-080（真人 2026-11-14 00:44）之后这一带只剩 ID 一行——那颗 ×2 按他这条挪到左上角
+              （对局那边是为了给右下角那张标记 grid 让位，这边虽然没有 grid，同一个标记摆在同一个角更好认）。
+              选中描边、出生点徽标、多选框都不在这一带。 */}
           <rect className="panel-tint-ring" x="-16" y="-16" width="32" height="32" rx="7" fill="none" stroke={PANEL_STROKES[panel.type]} strokeWidth="2" />
           <PanelGlyph type={panel.type} y={3} fontSize={19} className="map-tile-symbol" />
           <text className="map-tile-id" y="13">{panel.id.length > 8 ? `${panel.id.slice(0, 7)}…` : panel.id}</text>
-          {panel.multiplier === 2 && <text className="board-double-mark" x="11" y="14" fontSize="9" fontWeight="700" fill="#000">×2</text>}
+          {panel.multiplier === 2 && <text className="board-double-mark" x="-12" y="-11" fontSize="9" fontWeight="700" fill="#000">×2</text>}
           {assigned >= 0 && <g className="map-spawn-seat"><circle cx="20" cy="-20" r="10" fill={SEAT_COLORS[assigned]} />
             <text x="20" y="-16">{assigned + 1}</text></g>}
         </g>;
