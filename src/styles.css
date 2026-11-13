@@ -211,7 +211,11 @@
    家园那格时橙压橙读不出旗，就是这条经验）。三个类都不接指针事件：格子的点击与长按仍归整格
    （FB-069 那条口径：旗子不做成单独可点的控件，确认靠长按开明细）。纯深灰下垫底仍是浅色，不另配一档。 */
 .tile-marker{pointer-events:none}
-.tile-marker-bed{fill:#ffffff;opacity:.88}
+/* 真人 2026-11-14 01:5x 复验加要求：「略微缩小标记图标的大小，给圆底增加一个较细的黑边」。
+   黑边走 stroke 而整块不再用 opacity——原先 opacity:.88 会把描边一起压淡，黑边就成了灰边；
+   现在只有白色垫底是 88% 半透明（照样透出格子底色，不至于变成实心白饼），边是实打实的近黑。
+   线宽 0.9 个格子单位＝默认缩放下约 1 像素，"较细"但要能看见（0.7 那档在缩小时几乎只剩抗锯齿的灰）。 */
+.tile-marker-bed{fill:#ffffff;fill-opacity:.88;stroke:#141410;stroke-width:.9}
 .tile-marker-glyph{paint-order:stroke;stroke:#2b2b26;stroke-width:.6px;stroke-linejoin:round;font-weight:700}
 .tile-marker-count{fill:#2b2b26;font-weight:700;paint-order:stroke;stroke:#ffffff;stroke-width:1.6px;stroke-linejoin:round}
 /* 地图图例里那颗示例圈＝棋盘外圈的缩小版（席位色这里拿第一号席位的橙当示例，见 SEAT_COLORS）。 */

@@ -445,6 +445,12 @@ test('a planted banner rings its tile in the planter seat colour and lists itsel
   await expect(tile.locator('.tile-marker')).toHaveCount(1);
   await expect(tile.locator('.tile-marker .tile-marker-bed')).toHaveCount(1);
   await expect(tile.locator('.tile-marker .board-banner-flag')).toHaveCount(1);
+  // 真人 2026-11-14 01:5x 复验加要求「给圆底增加一个较细的黑边」：那颗白圆现在必须有一圈近黑描边，
+  // 而且黑边不能像以前那样被整块 opacity 压成灰边（所以白色垫底走 fill-opacity，描边保持实色）。
+  const markerBed = tile.locator('.tile-marker-bed');
+  expect(await markerBed.evaluate(el => getComputedStyle(el).stroke)).toBe('rgb(20, 20, 16)');
+  await expect(markerBed).toHaveCSS('stroke-width', '0.9px');
+  await expect(markerBed).toHaveCSS('fill-opacity', '0.88');
   // 「对齐右下角」这条也钉住：那颗标记的中心落在格子的右下象限（不再像以前那样跑到格子外面或左上）。
   const bed = await tile.locator('.tile-marker .tile-marker-bed').boundingBox();
   expect(bed).toBeTruthy();

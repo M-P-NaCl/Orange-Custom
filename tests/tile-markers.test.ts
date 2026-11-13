@@ -71,10 +71,12 @@ describe('FB-080 格子标记清单', () => {
     expect(MARKER_GRID[0].y - MARKER_GRID[3].y).toBeGreaterThanOrEqual(MARKER_BED_RADIUS * 2);
     expect(MARKER_GRID[0].x - MARKER_GRID[1].x).toBeGreaterThanOrEqual(MARKER_BED_RADIUS * 2);
     expect(MARKER_FONT_SIZE).toBeLessThan(MARKER_BED_RADIUS * 2.2);
-    // 01:2x 复验加要求「稍微扩大标记的大小」把半径与字号抬过一档；01:47 再来一句「进一步扩大为圆底半径5，
-    // 不必在意遮挡图标问题」抬到 5 / 9.4。这两条都钉住，别哪天有人当成"冗余尺寸"给缩回去。
+    // 01:2x「稍微扩大标记的大小」抬到 4.6 / 8.6；01:47「进一步扩大为圆底半径5」抬到 5 / 9.4；
+    // 01:5x「略微缩小标记图标的大小，给圆底增加一个较细的黑边」把**圆底留在 5**、图标收回 8.6。
+    // 这三步都钉住：半径别再被当"冗余尺寸"缩回去，图标也别再涨回顶到圆边（那样黑边会被吃掉）。
     expect(MARKER_BED_RADIUS).toBe(5);
-    expect(MARKER_FONT_SIZE).toBeGreaterThanOrEqual(9.2);
+    expect(MARKER_FONT_SIZE).toBe(8.6);
+    expect(MARKER_FONT_SIZE).toBeLessThan(MARKER_BED_RADIUS * 1.9);
   });
 
   it('the ×2 pill fits inside the face and never touches the marker grid (01:2x 复验加要求)', () => {
