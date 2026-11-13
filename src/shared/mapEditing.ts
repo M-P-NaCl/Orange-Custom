@@ -13,6 +13,7 @@ import type { MapDefinition, Panel } from './types';
 export const MIN_MAP_PANELS = 4;
 /** 格子数量上限，同样来自 `content.ts` 的 `panels.max(256)`。 */
 export const MAX_MAP_PANELS = 256;
+export const MAX_PANEL_EXITS = 8;
 /** 格子 ID 不许用引擎保留的那几个名字（名单与作品 ID 共用，见 `content.ts`）。 */
 export const RESERVED_PANEL_IDS = RESERVED_CONTENT_IDS;
 
@@ -91,15 +92,15 @@ export interface RemoveResult {
  * ② 出生点里有格子被删 → 那一席留成空位（席位编号不串位），并在提示里报出「哪一档空了几席」，
  *   作者去点选补回来；空位留着保存会被 `validateMap` 判成「N 人出生点无效」。
  */
-export function removePanels(map: MapDefinition, ids: readonly string[]): RemoveResult {
+export function removePanels(map: MapDefinition, ids: readonly string[], options = { reconnect: true, minimum: MIN_MAP_PANELS }): RemoveResult {
   const doomed = new Set(ids.filter(id => map.panels.some(panel => panel.id === id)));
   if (!doomed.size) return { map, removed: 0, relinked: 0, openedSeats: [] };
-  if (map.panels.length - doomed.size < MIN_MAP_PANELS) return { map, removed: 0, relinked: 0, openedSeats: [] };
+  if (map.panels.length - doomed.size < options.minimum) return { map, removed: 0, relinked: 0, openedSeats: [] };
   const survivors = map.panels.filter(panel => !doomed.has(panel.id));
   let relinked = 0;
   const panels = survivors.map(panel => {
     const exits = panel.exits.filter(exit => !doomed.has(exit));
-    if (exits.length) return { ...panel, exits };
+    if (exits.length || !options.reconnect || !survivors.some(other => other.id !== panel.id)) return { ...panel, exits };
     relinked++;
     const nearest = survivors.filter(other => other.id !== panel.id).sort((a, b) => distance(panel, a) - distance(panel, b))[0];
     return { ...panel, exits: [nearest.id] };
@@ -109,7 +110,7 @@ export function removePanels(map: MapDefinition, ids: readonly string[]): Remove
   const spawns: Record<string, string[]> = {};
   for (const [count, seats] of Object.entries(map.spawns)) {
     const next = seats.map(seat => (idsLeft.has(seat) ? seat : ''));
-    const holes = next.filter(seat => !seat).length;
+    const holes = seats.filter(seat => doomed.has(seat)).length;
     if (holes) openedSeats.push({ profile: count, seats: holes });
     spawns[count] = next;
   }

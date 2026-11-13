@@ -1,0 +1,80 @@
+:root {
+  color-scheme: light;
+  --ink: #25362b;
+  --muted: #526658;
+  --line: #d4ded2;
+  --paper: #fffcf5;
+  --green: #28583e;
+  --active: #dcebd9;
+  --danger: #9e402e;
+  font-family: "Instrument Sans", "Microsoft YaHei", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+header, .toolbar, footer, .identity, .actions { display: flex; align-items: center; gap: 8px; }
+header, .toolbar, footer { justify-content: space-between; flex-wrap: wrap; }
+header { padding: 13px 22px; border-bottom: 1px solid var(--line); }
+.identity { gap: 10px; }
+.brand-mark { display: grid; place-items: center; width: 37px; height: 37px; background: #f4d5aa; color: #733a25; border-radius: 11px; font-size: 23px; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: 19px; }
+.identity p, footer, .muted { color: var(--muted); font-size: 13px; }
+.actions { flex-wrap: wrap; }
+button, select, input { font: inherit; }
+button, select, input[type="text"] {
+  padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink);
+}
+button { cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--green); }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid #36815c; outline-offset: 2px; }
+button:disabled { cursor: default; opacity: .47; }
+button[aria-pressed="true"] { background: var(--active); border-color: #7d9d83; color: #173a24; }
+button.primary { background: var(--green); color: white; border-color: var(--green); }
+button.danger { color: var(--danger); }
+main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(265px, 23vw); min-height: calc(100dvh - 70px); }
+.editor { display: grid; grid-template-rows: auto minmax(350px, 1fr) auto; min-width: 0; }
+.toolbar, footer { padding: 9px 14px; }
+.toolbar { border-bottom: 1px solid var(--line); }
+footer { border-top: 1px solid var(--line); min-height: 46px; }
+.stage { position: relative; min-width: 0; background: #edf2e9; }
+#board { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; user-select: none; }
+#board[data-mode="place"], #board[data-mode="route"] { cursor: crosshair; }
+#board.grabbing, #board.grabbing * { cursor: grabbing; }
+.zoom { position: absolute; right: 12px; bottom: 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 5px; }
+#scale { min-width: 4ch; text-align: center; font-variant-numeric: tabular-nums; }
+.inspector { border-left: 1px solid var(--line); padding: 20px 16px; overflow-wrap: anywhere; overflow-y: auto; }
+.inspector h2 { font-size: 18px; margin-bottom: 12px; }
+.inspector h3 { font-size: 14px; margin-top: 14px; }
+.inspector p, .inspector label { margin: 8px 0; }
+#route-style { margin-bottom: 12px; }
+.inspector label { display: grid; gap: 4px; }
+.stack { display: grid; gap: 6px; margin-block: 8px; }
+.stack button { text-align: left; }
+.inspector input, .inspector select { min-width: 0; width: 100%; }
+#delete-preview { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); }
+.edge-visible { fill: none; stroke: #647d6b; stroke-width: 2.2; marker-end: url(#arrow); pointer-events: none; }
+.edge-hit { stroke: transparent; stroke-width: 13; fill: none; pointer-events: stroke; cursor: pointer; }
+.edge.active .edge-visible { stroke: #24764e; stroke-width: 3; }
+.tile { cursor: pointer; }
+.tile rect { stroke: #6c806f; stroke-width: 1.2; }
+.tile.selected rect { stroke: #1a6e49; stroke-width: 3.5; }
+.tile text, .tile circle { pointer-events: none; }
+.tile text { text-anchor: middle; fill: var(--ink); }
+.tile .seat-number { fill: white; font-size: 12px; font-weight: 700; }
+.box { fill: #42926728; stroke: #28724e; stroke-dasharray: 5 4; }
+.guide { fill: none; stroke: #28724e; stroke-width: 2; stroke-dasharray: 6 5; marker-end: url(#arrow); }
+.issue { color: var(--danger); }
+@media (min-width: 761px) {
+  body { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; min-height: 550px; }
+  main { min-height: 0; }
+}
+@media (max-width: 760px) {
+  main { grid-template-columns: 1fr; min-height: 0; }
+  header { padding: 10px 14px; }
+  .editor { grid-template-rows: auto minmax(340px, 56dvh) auto; }
+  .inspector { border-left: 0; border-top: 1px solid var(--line); }
+}
+@media (pointer: coarse) { button, select { min-height: 42px; } }

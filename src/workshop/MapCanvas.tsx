@@ -1,0 +1,274 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { PointerEvent } from 'react';
+import { PANEL_COLORS, PANEL_SYMBOLS } from '../components/Board';
+import { PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
+import { t, tp } from '../shared/text';
+import type { Panel, PanelType } from '../shared/types';
+
+export type Point = { x: number; y: number };
+export type Route = { from: string; to: string };
+export type MapTool = 'select' | 'place' | 'route' | 'spawn' | 'check' | 'settings';
+type Camera = Point & { scale: number };
+type Gesture = {
+  pointer: number; kind: 'pan' | 'move' | 'box' | 'click'; start: Point; screen: Point;
+  camera: Camera; id?: string; route?: Route; additive: boolean; temporary: boolean; moved: boolean;
+};
+interface Props {
+  panels: Panel[];
+  tool: MapTool;
+  pan: boolean;
+  snap: boolean;
+  brush: PanelType;
+  selected: ReadonlySet<string>;
+  source?: string;
+  route?: Route;
+  seats?: string[];
+  focus?: Point;
+  onClick: (point: Point, id?: string, route?: Route, additive?: boolean) => void;
+  onBox: (ids: string[], additive: boolean) => void;
+  onMove: (ids: ReadonlySet<string>, delta: Point) => void;
+  onInspect: (id: string) => void;
+  focusEpoch: number;
+  resetEpoch: number;
+  readOnly: boolean;
+}
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+export function snapPoint(point: Point, snap: boolean): Point {
+  const step = snap ? 24 : 1;
+  return { x: Math.round(point.x / step) * step, y: Math.round(point.y / step) * step };
+}
+
+export function canPlace(panels: Panel[], point: Point) {
+  return point.x >= 0 && point.y >= 0 && point.x <= 2000 && point.y <= 1600
+    && !panels.some(panel => Math.abs(panel.x - point.x) < 36 && Math.abs(panel.y - point.y) < 36);
+}
+
+function moveDelta(point: Point, snap: boolean, panels: Panel[]) {
+  const delta = snapPoint(point, snap);
+  return {
+    x: clamp(delta.x, -Math.min(...panels.map(panel => panel.x)), 2000 - Math.max(...panels.map(panel => panel.x))),
+    y: clamp(delta.y, -Math.min(...panels.map(panel => panel.y)), 1600 - Math.max(...panels.map(panel => panel.y))),
+  };
+}
+
+function routePath(from: Point, to: Point, reverse: boolean) {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const distance = Math.hypot(dx, dy);
+  if (!distance) return `M ${from.x + 12} ${from.y - 17} C ${from.x + 45} ${from.y - 58}, ${from.x - 45} ${from.y - 58}, ${from.x - 12} ${from.y - 17}`;
+  const x = dx / distance;
+  const y = dy / distance;
+  const inset = Math.min(24, distance * 0.4);
+  const lane = reverse ? 8 : 0;
+  return `M ${from.x + x * inset - y * lane} ${from.y + y * inset + x * lane} L ${to.x - x * inset - y * lane} ${to.y - y * inset + x * lane}`;
+}
+
+export function MapCanvas(props: Props) {
+  const { panels, tool, pan, snap, brush, selected, source, route, seats } = props;
+  const svg = useRef<SVGSVGElement>(null);
+  const prefix = useId();
+  const [size, setSize] = useState({ x: 1, y: 1 });
+  const [camera, setCamera] = useState<Camera>({ x: 450, y: 380, scale: 1 });
+  const [preview, setPreview] = useState<{ kind: 'box' | 'move'; start: Point; end: Point; ids?: ReadonlySet<string> }>();
+  const [hover, setHover] = useState<Point>();
+  const gesture = useRef<Gesture | undefined>(undefined);
+  const previewRef = useRef<typeof preview>(undefined);
+  const space = useRef(false);
+  const fitted = useRef<number | undefined>(undefined);
+  const editable = tool !== 'settings';
+
+  useLayoutEffect(() => {
+    const node = svg.current!;
+    const measure = () => {
+      const { width, height } = node.getBoundingClientRect();
+      if (width && height) setSize({ x: width, y: height });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  function fit() {
+    const xs = panels.length ? panels.map(panel => panel.x) : [300, 600];
+    const ys = panels.length ? panels.map(panel => panel.y) : [230, 530];
+    const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
+    setCamera({ x: (left + right) / 2, y: (top + bottom) / 2,
+      scale: clamp(Math.min(size.x / (right - left + 130), size.y / (bottom - top + 130)), 0.06, 1.5) });
+  }
+
+  useLayoutEffect(() => {
+    if (size.x <= 1 || fitted.current === props.resetEpoch) return;
+    fitted.current = props.resetEpoch;
+    fit();
+  }, [size, props.resetEpoch]);
+
+  useEffect(() => {
+    if (props.focus) setCamera(previous => ({ ...previous, ...props.focus }));
+  }, [props.focusEpoch]);
+
+  function zoom(factor: number, anchor?: Point) {
+    if (gesture.current) return;
+    setCamera(previous => {
+      const scale = clamp(previous.scale * factor, 0.06, 4);
+      const ratio = previous.scale / scale;
+      return anchor ? { scale, x: anchor.x + (previous.x - anchor.x) * ratio, y: anchor.y + (previous.y - anchor.y) * ratio } : { ...previous, scale };
+    });
+  }
+
+  useEffect(() => {
+    const node = svg.current!;
+    const wheel = (event: WheelEvent) => {
+      const matrix = node.getScreenCTM();
+      if (!matrix) return;
+      event.preventDefault();
+      zoom(event.deltaY < 0 ? 1.15 : 1 / 1.15, new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()));
+    };
+    const release = (event: KeyboardEvent) => { if (event.code === 'Space') space.current = false; };
+    const blur = () => { space.current = false; };
+    node.addEventListener('wheel', wheel, { passive: false });
+    window.addEventListener('keyup', release);
+    window.addEventListener('blur', blur);
+    return () => {
+      node.removeEventListener('wheel', wheel);
+      window.removeEventListener('keyup', release);
+      window.removeEventListener('blur', blur);
+    };
+  }, []);
+
+  function world(event: PointerEvent<SVGSVGElement>): Point {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return { x: camera.x + (event.clientX - rect.left - size.x / 2) / camera.scale, y: camera.y + (event.clientY - rect.top - size.y / 2) / camera.scale };
+  }
+
+  function begin(event: PointerEvent<SVGSVGElement>) {
+    if (gesture.current || (event.button !== 0 && event.button !== 1)) return;
+    const target = event.target as Element;
+    const id = target.closest('[data-panel]')?.getAttribute('data-panel') ?? undefined;
+    const line = target.closest<SVGGElement>('[data-from]');
+    const hit = line ? { from: line.dataset.from!, to: line.dataset.to! } : undefined;
+    const temporary = space.current || event.button === 1;
+    const kind = temporary || !editable ? 'pan' : id && tool === 'select' && !props.readOnly && !event.shiftKey ? 'move'
+      : id || (hit && tool === 'route') || tool === 'place' ? 'click' : tool === 'select' && !pan ? 'box' : 'pan';
+    gesture.current = {
+      pointer: event.pointerId, kind, start: world(event), screen: { x: event.clientX, y: event.clientY },
+      camera, id, route: hit, temporary, additive: event.shiftKey, moved: false,
+    };
+    event.currentTarget.focus({ preventScroll: true });
+    event.currentTarget.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  }
+
+  function move(event: PointerEvent<SVGSVGElement>) {
+    const current = gesture.current;
+    if (!current) {
+      if (tool === 'place' || tool === 'route') setHover(world(event));
+      return;
+    }
+    if (current.pointer !== event.pointerId) return;
+    const dx = event.clientX - current.screen.x, dy = event.clientY - current.screen.y;
+    if (!current.moved && Math.hypot(dx, dy) < 5) return;
+    current.moved = true;
+    const offset = { x: dx / current.camera.scale, y: dy / current.camera.scale };
+    if (current.kind === 'pan') setCamera({ ...current.camera, x: current.camera.x - offset.x, y: current.camera.y - offset.y });
+    if (current.kind === 'box') {
+      previewRef.current = { kind: 'box', start: current.start, end: world(event) };
+      setPreview(previewRef.current);
+    }
+    if (current.kind === 'move' && current.id) {
+      const ids = selected.has(current.id) ? selected : new Set([current.id]);
+      previewRef.current = { kind: 'move', start: current.start, end: moveDelta(offset, snap, panels.filter(panel => ids.has(panel.id))), ids };
+      setPreview(previewRef.current);
+    }
+  }
+
+  function finish(pointer: number, cancelled: boolean) {
+    const current = gesture.current;
+    if (!current || current.pointer !== pointer) return;
+    gesture.current = undefined;
+    const finalPreview = previewRef.current;
+    previewRef.current = undefined;
+    if (svg.current?.hasPointerCapture(pointer)) svg.current.releasePointerCapture(pointer);
+    setPreview(undefined);
+    setHover(undefined);
+    if (cancelled) { setCamera(current.camera); return; }
+    if (!current.moved && !current.temporary && editable) props.onClick(current.start, current.id, current.route, current.additive);
+    if (finalPreview?.kind === 'move' && finalPreview.ids && (finalPreview.end.x || finalPreview.end.y)) props.onMove(finalPreview.ids, finalPreview.end);
+    if (finalPreview?.kind === 'box') {
+      const { start, end } = finalPreview;
+      props.onBox(panels.filter(panel => panel.x >= Math.min(start.x, end.x) && panel.x <= Math.max(start.x, end.x)
+        && panel.y >= Math.min(start.y, end.y) && panel.y <= Math.max(start.y, end.y)).map(panel => panel.id), current.additive);
+    }
+  }
+
+  const width = size.x / camera.scale, height = size.y / camera.scale;
+  const positions = new Map(panels.map(panel => [panel.id, preview?.kind === 'move' && preview.ids?.has(panel.id)
+    ? { x: panel.x + preview.end.x, y: panel.y + preview.end.y } : panel]));
+  const byId = new Map(panels.map(panel => [panel.id, panel]));
+  const brushPoint = tool === 'place' && hover && !gesture.current ? snapPoint(hover, snap) : undefined;
+  const routeStart = tool === 'route' && source ? positions.get(source) : undefined;
+
+  return <div className="map-editor-canvas map-stage">
+    <svg ref={svg} className="map-workspace-svg" tabIndex={0} aria-label={t('workshop.map.canvas_label')} data-tool={tool}
+      viewBox={`${camera.x - width / 2} ${camera.y - height / 2} ${width} ${height}`}
+      onPointerDown={begin} onPointerMove={move} onPointerUp={event => finish(event.pointerId, false)}
+      onPointerCancel={event => finish(event.pointerId, true)} onLostPointerCapture={event => finish(event.pointerId, true)}
+      onPointerLeave={() => setHover(undefined)}
+      onContextMenu={event => {
+        const id = (event.target as Element).closest('[data-panel]')?.getAttribute('data-panel');
+        if (id) { event.preventDefault(); props.onInspect(id); }
+      }}
+      onKeyDown={event => {
+        if (event.code === 'Space') { event.preventDefault(); space.current = true; setHover(undefined); }
+        if (event.key === 'Escape' && gesture.current) {
+          event.stopPropagation();
+          finish(gesture.current.pointer, true);
+        }
+      }}>
+      <defs>
+        <pattern id={`${prefix}-grid`} width="24" height="24" patternUnits="userSpaceOnUse"><circle r="1.2" className="map-grid-dot" /></pattern>
+        <marker id={`${prefix}-arrow`} markerWidth="8" markerHeight="8" viewBox="0 0 8 8" refX="7" refY="4" orient="auto">
+          <path d="M1 1 7 4 1 7" fill="none" stroke="context-stroke" strokeWidth="1.5" />
+        </marker>
+      </defs>
+      <rect x={camera.x - width / 2} y={camera.y - height / 2} width={width} height={height} fill={`url(#${prefix}-grid)`} />
+      {panels.flatMap(panel => [...new Set(panel.exits)].map(to => {
+        const target = byId.get(to);
+        if (!target) return null;
+        const path = routePath(positions.get(panel.id)!, positions.get(to)!, target.exits.includes(panel.id));
+        return <g key={JSON.stringify([panel.id, to])} data-from={panel.id} data-to={to}
+          className={route?.from === panel.id && route.to === to || source === panel.id ? 'map-route highlighted' : 'map-route'}>
+          <path className="map-route-line" d={path} markerEnd={`url(#${prefix}-arrow)`} />
+          {tool === 'route' && <path className="map-route-hit" d={path} />}
+        </g>;
+      }))}
+      {panels.map(panel => {
+        const point = positions.get(panel.id)!;
+        const assigned = seats?.indexOf(panel.id) ?? -1;
+        const active = tool === 'select' ? (preview?.ids ?? selected).has(panel.id) : source === panel.id;
+        return <g key={panel.id} data-panel={panel.id} className={`board-panel map-tile${active ? ' selected' : ''}`}
+          aria-label={`${panel.id} · ${PANEL_LABELS[panel.type]}`} transform={`translate(${point.x} ${point.y})`}>
+          <title>{panel.label || `${panel.id} · ${PANEL_LABELS[panel.type]}`}</title>
+          <rect className="panel-body" x="-20" y="-20" width="40" height="40" rx="9" fill={PANEL_COLORS[panel.type]} />
+          <text className="map-tile-symbol" y="3">{PANEL_SYMBOLS[panel.type]}</text>
+          <text className="map-tile-id" y="15">{panel.id.length > 8 ? `${panel.id.slice(0, 7)}…` : panel.id}</text>
+          {panel.multiplier === 2 && <text className="board-double-mark" x="11" y="14" fontSize="9" fontWeight="700" fill="#000">×2</text>}
+          {assigned >= 0 && <g className="map-spawn-seat"><circle cx="20" cy="-20" r="10" fill={SEAT_COLORS[assigned]} />
+            <text x="20" y="-16">{assigned + 1}</text></g>}
+        </g>;
+      })}
+      {brushPoint && canPlace(panels, brushPoint) && <rect className="map-gesture" x={brushPoint.x - 20} y={brushPoint.y - 20}
+        width="40" height="40" rx="9" fill={PANEL_COLORS[brush]} />}
+      {routeStart && hover && !gesture.current && <path className="map-gesture" fill="none" d={routePath(routeStart, hover, false)} markerEnd={`url(#${prefix}-arrow)`} />}
+      {preview?.kind === 'box' && <rect className="map-gesture map-box" x={Math.min(preview.start.x, preview.end.x)}
+        y={Math.min(preview.start.y, preview.end.y)} width={Math.abs(preview.start.x - preview.end.x)} height={Math.abs(preview.start.y - preview.end.y)} />}
+    </svg>
+    <div className="map-zoom-tools">
+      <button className="button secondary" onClick={() => zoom(0.8)} aria-label={t('workshop.map.zoom_out')}>−</button>
+      <output className="map-zoom-readout">{tp(Math.round(camera.scale * 100))}%</output>
+      <button className="button secondary" onClick={() => zoom(1.25)} aria-label={t('workshop.map.zoom_in')}>+</button>
+      <button className="button secondary" onClick={fit}>{t('workshop.map.zoom_fit')}</button>
+    </div>
+  </div>;
+}

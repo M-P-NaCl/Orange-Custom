@@ -240,22 +240,35 @@ export function validatePack(input: unknown, allowStoredCardScripts = false): Co
   }
   return pack;
 }
-export function validateMap(map: import('./types').MapDefinition) {
-  const ids = new Set(map.panels.map(p => p.id));
-  if (ids.size !== map.panels.length) throw new Error(t('validate.map_duplicated_panel_id'));
-  for (const panel of map.panels) if (panel.exits.some(exit => !ids.has(exit))) throw new Error(t('validate.map_exit_missing', { id: panel.id }));
-  if (!Object.keys(map.spawns).length) throw new Error(t('validate.map_needs_spawn'));
+export function* mapTopologyIssues(map: import('./types').MapDefinition): Generator<{
+  message: string; panelId?: string; profile?: string; seat?: number;
+}> {
+  const graph = new Map(map.panels.map(panel => [panel.id, panel.exits]));
+  if (graph.size !== map.panels.length) yield { message: t('validate.map_duplicated_panel_id') };
+  for (const panel of map.panels) {
+    if (panel.exits.some(exit => !graph.has(exit))) yield { message: t('validate.map_exit_missing', { id: panel.id }), panelId: panel.id };
+  }
+  if (!Object.keys(map.spawns).length) yield { message: t('validate.map_needs_spawn'), profile: '4' };
   for (const [count, spawns] of Object.entries(map.spawns)) {
-    if (!['4', '5', '6', '7', '8'].includes(count) || Number(count) !== spawns.length || new Set(spawns).size !== spawns.length || spawns.some(p => !ids.has(p))) throw new Error(t('validate.map_spawn_invalid', { count }));
-    for (const start of spawns) {
-      const reached = new Set([start]); const queue = [start];
-      while (queue.length) {
-        const current = queue.shift()!;
-        for (const exit of map.panels.find(p => p.id === current)!.exits) if (!reached.has(exit)) { reached.add(exit); queue.push(exit); }
+    if (!['4', '5', '6', '7', '8'].includes(count) || Number(count) !== spawns.length || new Set(spawns).size !== spawns.length || spawns.some(id => !graph.has(id))) {
+      const seat = spawns.findIndex((id, index) => !graph.has(id) || spawns.indexOf(id) !== index);
+      yield { message: t('validate.map_spawn_invalid', { count }), profile: count, seat: seat < 0 ? 0 : seat };
+      continue;
+    }
+    for (const [seat, start] of spawns.entries()) {
+      const reached = new Set([start]);
+      const queue = [start];
+      for (const current of queue) {
+        for (const exit of graph.get(current) ?? []) if (graph.has(exit) && !reached.has(exit)) { reached.add(exit); queue.push(exit); }
       }
-      if (spawns.some(p => !reached.has(p))) throw new Error(t('validate.map_spawn_unreachable', { start }));
+      if (spawns.some(id => !reached.has(id))) yield { message: t('validate.map_spawn_unreachable', { start }), panelId: start, profile: count, seat };
     }
   }
+}
+
+export function validateMap(map: import('./types').MapDefinition) {
+  const issue = mapTopologyIssues(map).next();
+  if (!issue.done) throw new Error(issue.value.message);
 }
 export function validateReferences(catalog: Catalog, unavailable: readonly string[] = []): void {
   for (const character of Object.values(catalog.characters)) {

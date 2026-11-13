@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>地图工坊 · 交互原型</title>
+  <link rel="stylesheet" href="workspace.css">
+  <script src="workspace.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="identity"><span class="brand-mark" aria-hidden="true">◈</span><div><h1>地图工坊</h1><p>Orange Custom · 交互原型</p></div></div>
+    <div class="actions" aria-label="草稿操作">
+      <label>练习地图 <select id="template"><option value="8">八格环路</option><option value="48">四十八格环路</option><option value="0">空白地图</option></select></label>
+      <button id="new-map">重新开始</button>
+      <button id="undo" title="Ctrl / Cmd + Z">撤销</button>
+      <button id="redo" title="Ctrl / Cmd + Shift + Z">重做</button>
+      <button id="check" class="primary">检查地图</button>
+    </div>
+  </header>
+  <main>
+    <section class="editor" aria-label="地图编辑区">
+      <div class="toolbar">
+        <div class="actions" aria-label="编辑工具">
+          <button data-mode="select" title="V">选择</button>
+          <button data-mode="place" title="P">铺格</button>
+          <button data-mode="route" title="L">路线</button>
+          <button data-mode="spawn" title="S">出生点</button>
+        </div>
+        <div class="actions" aria-label="空白处拖动">
+          <button data-drag="pan">平移</button>
+          <button data-drag="box">框选</button>
+          <label class="snap"><input type="checkbox" id="snap" checked> 网格吸附</label>
+        </div>
+      </div>
+      <div class="stage">
+        <svg id="board" tabindex="0" aria-label="有向路线地图画布">
+          <defs>
+            <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="0" cy="0" r="1.1" fill="#aebcac"/></pattern>
+            <marker id="arrow" markerWidth="8" markerHeight="8" viewBox="0 0 8 8" refX="7" refY="4" orient="auto"><path d="M1 1 7 4 1 7" fill="none" stroke="context-stroke" stroke-width="1.5"/></marker>
+          </defs>
+          <rect id="grid-field" fill="url(#grid)" x="-20000" y="-20000" width="40000" height="40000"/>
+          <g id="edges"></g><g id="tiles"></g><g id="overlay" pointer-events="none"></g>
+        </svg>
+        <div class="zoom actions" aria-label="画布缩放"><button id="zoom-out" aria-label="缩小">−</button><output id="scale"></output><button id="zoom-in" aria-label="放大">+</button><button id="fit">适应整图</button></div>
+      </div>
+      <footer><span id="hint" role="status"></span><span id="counts"></span></footer>
+    </section>
+    <aside class="inspector" aria-label="检查器">
+      <div id="route-style" class="actions" role="group" aria-label="接线方式" hidden>
+        <button type="button" data-route-style="fixed" aria-pressed="true">固定起点</button>
+        <button type="button" data-route-style="chain" aria-pressed="false">连续接线</button>
+      </div>
+      <div id="details"></div>
+      <section id="delete-preview" hidden aria-label="删除预览"></section>
+    </aside>
+  </main>
+</body>
+</html>

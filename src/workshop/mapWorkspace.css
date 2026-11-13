@@ -1,0 +1,58 @@
+.workshop-editor .editor-properties.map-workspace-properties { display: block; max-width: none; }
+.workshop-editor .editor-properties.map-workspace-properties[hidden], .workshop-editor[hidden] { display: none; }
+.map-workspace { padding: 0; overflow: hidden; }
+.map-workspace-body { display: grid; grid-template-columns: minmax(0, 1fr) clamp(255px, 25vw, 345px); }
+.map-workspace-main { min-width: 0; }
+.map-workspace .map-tools { border-bottom: 1px solid var(--border); }
+.map-workspace .map-tools .button { font-size: 12px; }
+.workshop-editor .map-workspace .button.secondary[aria-pressed="true"] { border-color: #75927b; background: #e1ecdd; color: #23492d; }
+.map-workspace .map-view-tools { justify-content: flex-end; }
+.map-workspace .map-stage {
+  position: relative; height: clamp(380px, calc(100dvh - 340px), 760px);
+  background: #edf2e9; border-radius: 0; overflow: hidden; aspect-ratio: auto;
+}
+.map-workspace-svg { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; }
+.map-workspace-svg[data-tool="place"], .map-workspace-svg[data-tool="route"] { cursor: crosshair; }
+.map-grid-dot { fill: #b3c4b1; }
+.map-tile { cursor: pointer; }
+.map-tile .panel-body { stroke: #65786a; stroke-width: 1.2; }
+.map-tile.selected .panel-body { stroke: #286a45; stroke-width: 3.5; }
+.map-tile text { text-anchor: middle; fill: #293b2c; pointer-events: none; }
+.map-tile .board-double-mark { fill: #000; }
+.map-tile-symbol { font-size: 19px; }
+.map-tile-id { font-size: 9px; }
+.map-tile .map-spawn-seat { pointer-events: none; }
+.map-tile .map-spawn-seat text { fill: #fff; font-size: 12px; font-weight: 700; }
+.map-route-line { fill: none; stroke: #667b6c; stroke-width: 2; pointer-events: none; }
+.map-route.highlighted .map-route-line { stroke: #22774c; stroke-width: 3; }
+.map-route-hit { fill: none; stroke: transparent; stroke-width: 13; pointer-events: stroke; cursor: pointer; }
+.map-gesture { stroke: #28724e; stroke-width: 1.6; stroke-dasharray: 5 4; pointer-events: none; }
+.map-box { fill: #42926728; }
+.map-workspace .map-zoom-tools {
+  position: absolute; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 5px;
+  border: 1px solid var(--border); border-radius: 8px; padding: 5px; background: var(--paper, #fff);
+}
+[data-theme="dark"] .map-workspace .map-zoom-tools { background: #242c27; }
+.map-workspace-status { display: flex; flex-wrap: wrap; gap: 8px; min-height: 36px; padding: 8px 12px; }
+.map-workspace-status .map-edit-notice { margin: 0; padding: 0; }
+.map-workspace-inspector { min-width: 0; max-height: calc(clamp(380px, calc(100dvh - 340px), 760px) + 80px); overflow: auto; padding: 15px; border-left: 1px solid var(--border); }
+.map-workspace-inspector h3 { margin: 0 0 12px; }
+.map-workspace-inspector label:not(.checkbox-label) { display: grid; gap: 4px; margin: 8px 0; }
+.map-workspace-inspector fieldset { min-width: 0; border: 0; padding: 0; display: grid; gap: 8px; }
+.map-workspace-inspector select, .map-workspace-inspector input:not([type="checkbox"]) { min-width: 0; width: 100%; }
+.map-workspace-inspector .property-form { border: 0; padding: 0; box-shadow: none; }
+.map-workspace-inspector .map-spawn-row { grid-template-columns: auto minmax(0, 1fr); }
+.map-inspector-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.map-delete-preview { overflow-wrap: anywhere; border-top: 1px solid var(--border); padding-top: 9px; }
+.map-delete-preview .button { margin: 4px 4px 0 0; }
+.map-issue { display: block; width: 100%; margin: 5px 0; text-align: left; white-space: normal; }
+[data-theme="dark"] .map-workspace .map-stage { background: #222e27; }
+html[data-theme="dark"] .workshop-editor .map-workspace .button.secondary[aria-pressed="true"] { border-color: #7d9d83; background: #334d3a; color: #e0f0df; }
+[data-theme="dark"] .map-grid-dot { fill: #526656; }
+[data-theme="dark"] .map-route-line { stroke: #9db29e; }
+[data-theme="dark"] .map-route.highlighted .map-route-line, [data-theme="dark"] .map-gesture { stroke: #91d0a1; }
+@media (max-width: 820px) {
+  .map-workspace-body { grid-template-columns: minmax(0, 1fr); }
+  .map-workspace .map-stage { height: clamp(340px, 53dvh, 540px); }
+  .map-workspace-inspector { max-height: none; border-left: 0; border-top: 1px solid var(--border); }
+}
