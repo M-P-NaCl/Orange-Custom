@@ -90,6 +90,8 @@ FB-078（真人 2026-11-13 22:15：移动日志太碎）加了两处**可选**�
 
 FB-079（真人 2026-11-13 22:17）「游戏节奏（无 / 快 / 慢）」整条留在客户端，服务端与引擎不参与：`src/client/presentationPace.ts` 是档位、倍数（`SLOW_PACE_MULTIPLIER = 1.5`）、站点数据读写（新键 `forge-presentation-pace`，并迁旧键 `forge-motion-preference` 的 reduced / full 与更早的布尔键 `forge-reduced-motion`）的唯一出处；`components/presentationQueue.ts` 的 `presentationDuration(event, reduced, paceScale)` 只把**弹窗停留**乘这个倍数，棋盘上走格子那段（`type === 'move'`）不乘——那是移动演出，放大它只会让人觉得棋盘变卡。没选过之前跟着系统 `prefers-reduced-motion` 落档，选过一次就固定，这与 FB-035 那套配色「手动档写站点数据、跟随系统才重新跟」是同一条口径。e2e 里 12 处按「减少动画」定位的旧写法（`role=switch` + `check()` / `toBeChecked()`）相应改成按可访问名点按钮（「游戏节奏：无 / 快 / 慢」，每颗的无障碍名带组名所以定位唯一）与断 `aria-pressed`。
 
+FB-076（真人 2026-11-13 22:13：「新增一个用于设置的模块或弹窗……新增开局星星数量、开局手卡数量、场景事件（覆盖地图的对应配置，默认和地图配置一样）」）给房间加的不是「又一个开关」，而是一份**收在一处、只在等待室成立的状态**：`src/shared/matchSettings.ts` 是这份对象（`startStars` 0–20、`startHand` 0–10、`fieldEvents: FieldEvent[] | null`）、默认值与 normalize（越界夹到边界而不是拒收、认不出的整份退回默认）的唯一出处，界面（`components/Play.tsx` 那块「对局设置」）不存草稿态——改一项发一条 `{type:'matchSettings'}`，服务端 normalize 完广播回来，所以不会出现「房主改了但别人还看着旧值」。数据面三处都是**可选加法**：`Room.settings`（随 `rooms.json` 一起存，旧存档没这个键就读回默认，正是那批存档当时的行为）、`RoomView.settings`（只在等待室下发；开局之后只有真覆盖过才带）、`ClientMessage` 新分支（`server/index.ts` 的 zod 只管形状，语义与场景事件名单由 `rooms.ts` 判，认不出的报「这张游戏不认的项目」）。两条闸门是抄现成的：**只有房主能改**（`requireHost`，与思考限时同一句错误；网页访客的允许清单里没有这条，因而天然拒绝），**开局之后锁死**（`room.game` 已存在就报「本局已经开始，对局设置请在下一局修改」，与 FB-047 内容提案同一口径）——所以这份不需要对局中的新消息面，也不需要「中途改了怎么算」这套规则。思考限时没搬数据，仍走现成的 `timer` 消息，只是界面上进同一块面板。引擎侧 `createGame` 多一个末尾可选参数（默认 `DEFAULT_MATCH_SETTINGS`，单人沙盒与工坊调试台不传即照旧），**场地事件的覆盖**写成 `s.catalog.maps[mapId] = { ...map, events }`——改的是这份状态自己那份目录克隆，`engine/fields.ts` 与「神秘」抽选项照旧读 `catalog.maps[mapId].events`，一行判定都不用改，也不牵连作品库或另一个房间。默认值必须钉死在 0 颗星：真人席位开局那第 1 颗来自 `engine/fields.ts` 的章节开始收入，把它算进默认值会让每一局悄悄多一颗（`tests/match-settings.test.ts` 里那条 `starsAfterChapterStart` 就是给后来人看的）。
+
 ## 效果事务
 
 效果在复制的状态上执行。遇到玩家选择时，保存激活入口和已经给出的答案，原状态保持未提交。回答后从相同随机状态重放，完成后统一提交。这个表示可以直接 JSON 存档，不依赖不能序列化的 JavaScript generator。
@@ -160,6 +162,8 @@ FB-055 结的是这条链上最后一个没兜住的洞：图里「读取变量 
 ## 存档与测试
 
 每次成功房间/游戏操作后，将房间与席位凭证写入临时文件，再原子替换存档。服务重启后标记所有真人离线，等待房主连接后恢复调度。WebSocket 每五秒检查心跳，失去连接后 CPU 执行相同合法命令。
+
+FB-077（真人 2026-11-13 22:14：「去掉角色的『开局星星』的属性，对应功能要由房间设置以及角色效果来实现」）是这一波里**唯一动内容版本号**的一条，兼容性都压在载入那一步：`CharacterDefinition.stars` 改成可选，含义收窄成「野怪 / Boss 的起始持有星星」（被击倒刷新时的星数来源，`engine/game.ts` 里那两处 `c.stars ?? 0`），玩家角色那份在 `validatePack` 的 `prepare` 里**就地删键**——导入旧包、编辑旧作品再保存、房间提案、续局读档、`/api/library` 全走这条路，所以作品库里不会留着「写着 5 星、开局 0 星」这种没人解释得了的差异；只读的 `droppedPlayerStartStars()` 给导入提示报哪几件被去掉，不让数据静默变化。zod 侧没有给三类作品拆成两套 schema（那要多养一份联合与一批迁移），只是把字段放开可选 + 在载入时挑掉玩家那一份。`CONTENT_VERSION` 2→3，而 `packSchema` 的版本从 `1 | 当前` 改成 **`1 | 2 | 当前`**：升版本号必须同时把上一号加进白名单，否则 `0.1.1-preview.1…8` 那几版导出的 `.ojpack` 会整包读不进（这条写在 content.ts 的注释里，`tests/content.test.ts` 有一条专门验旧 v1 仍能载入）。**没动** `APP_VERSION` 是有硬理由的：`server/rooms.ts` 的存档判据是 `saved.version === APP_VERSION && saved.rules === RULE_VERSION`，升 `APP_VERSION` 会把房主机器上正存着的对局直接判掉，而这条根本不需要改存档形状；`PROTOCOL_VERSION` 也不动（新消息是加法，旧客户端读到不认识的 `matchSettings` 只会没反应，不会像 FB-047 那样撞快照形状）。测试侧的连带：`tests/graph.test.ts` 那条旧包 round trip 的比较基准现在也要过一遍同样的丢弃（否则 diff 只指向这条有意的变化），`tests/rooms.test.ts` 那条作品库版本断言改判 `CONTENT_VERSION`。
 
 本机「清空已保存房间」调用 `DELETE /api/rooms`（带本机管理凭证，不参与 WebSocket 协议版本），`RoomManager.clearRooms` 按浏览器记住的席位凭证找到并删除对应房间，未结束的对局一并中止。凭证只解析出它自己的房间，因此其他浏览器记住的房间保留；同房间的其他席位只失去房间归属并收到关闭提示，其凭证仍归各自浏览器使用。被清空的那份凭证随之从存档中删除，避免房间与席位只增不减。
 
