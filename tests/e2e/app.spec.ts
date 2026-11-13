@@ -1343,10 +1343,12 @@ test('map workspace clears, rebuilds and saves routes while preserving spawn sea
 
 // FB-072（真人 2026-11-13 21:28 提「优化地图显示」：格子之间要分得开，带移动的格子别再和非移动版本同色同图标；
 // 21:4x 当面选定四条）：18 类整套重配 ＋ 每格一圈同系深色衬环 / 只有那三对同名重复的在主图标右侧挂箭头 /
-// 图例补全 18 类并读同一份色表。配色彼此拉开多少由 `tests/panel-visuals.test.ts` 那 12 项钉死（ΔE 判据），
-// 这条用例只钉界面上真的按那份表画出来了：三对里的奖励 vs 奖励移动在画布上不同色、箭头只挂在该挂的格子上
+// 图例补全 18 类并读同一份色表。**23:5x 他复验时加了两条，这条用例跟着改口径**：①「再移动」改青色；
+// ② 带移动的版本采用对应非移动版本的颜色（三对同色，区分只剩那两道箭头）。
+// 配色彼此拉开多少由 `tests/panel-visuals.test.ts` 那 13 项钉死（ΔE 判据 + 那三对必须同色），
+// 这条用例只钉界面上真的按那份表画出来了：奖励与奖励移动在画布上同色、箭头只挂在该挂的格子上
 // 且整个在格子内、工坊画布与对局沙盒的图例都有 18 行且色块就是那一类格子的填充色。
-test('map tiles read apart by colour, only the three move variants carry an arrow, and the legend lists all 18 kinds (FB-072)', async ({ page }) => {
+test('map tiles share their move-variant twins by colour, only those three carry an arrow, and the legend lists all 18 kinds (FB-072)', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   const button = (name: string) => page.getByRole('button', { name, exact: true });
@@ -1359,9 +1361,10 @@ test('map tiles read apart by colour, only the three move variants carry an arro
   const fillOf = async (id: string) => (await body(id).getAttribute('fill'))!;
   const bonus = await fillOf('t1'), moveBonus = await fillOf('t7');
   expect(bonus).toMatch(/^#[0-9a-f]{6}$/);
-  // ① 真人点名那条：奖励与奖励移动不再是同一个填充色。
-  expect(moveBonus).not.toBe(bonus);
-  // ② 箭头只挂在那三对身上；主图标仍然是 ✦（血缘留着，区分靠箭头 ＋ 颜色两样）。
+  // ① 真人 2026-11-13 23:5x 复验时加的要求：带移动的版本**采用对应非移动版本的颜色**
+  // （原来我给那三对各配了近似色，他的读法相反——同一条血缘就该同色，区分交给箭头）。
+  expect(moveBonus, '奖励移动应与奖励同色').toBe(bonus);
+  // ② 箭头只挂在那三对身上；主图标仍然是 ✦（血缘留着，同色之后全靠这两道箭头）。
   await expect(canvas.locator('[data-panel="t7"] .panel-move-arrow')).toHaveCount(1);
   for (const plain of ['t1', 't2', 't3', 't4', 't5', 't6', 't8']) {
     await expect(canvas.locator(`[data-panel="${plain}"] .panel-move-arrow`)).toHaveCount(0);
@@ -1380,9 +1383,10 @@ test('map tiles read apart by colour, only the three move variants carry an arro
   const collide = idText!.y < arrow!.y + arrow!.height && arrow!.y < idText!.y + idText!.height
     && idText!.x < arrow!.x + arrow!.width && arrow!.x < idText!.x + idText!.width;
   expect(collide, '箭头压到了格子 ID').toBe(false);
-  // ④ 一张图上出现的类型彼此不同色（t4 与 t8 同为「空白」，所以 8 格里应有 7 种填充色）。
+  // ④ 一张图上出现的类型彼此不同色（t4 与 t8 同为「空白」，t1 奖励与 t7 奖励移动现在同色，
+  // 所以 8 格里是 6 种填充色——这一条跟着 23:5x 那条要求一起改，不是色表退步）。
   const fills = await Promise.all(['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8'].map(fillOf));
-  expect(new Set(fills).size).toBe(7);
+  expect(new Set(fills).size).toBe(6);
   // ⑤ 每格都多了一圈同系深色衬环：颜色既不是填充色也不是原来的白边。
   const ring = await canvas.locator('[data-panel="t1"] .panel-tint-ring').getAttribute('stroke');
   expect(ring, '格子里那圈同系深色衬环没画出来').toBeTruthy();
@@ -1417,9 +1421,10 @@ test('map tiles read apart by colour, only the three move variants carry an arro
   await expect(legend).toContainText('−» 损失移动');
   await expect(legend).toContainText('图标带 » ＝这格还会让你再移动一段');
   await expect(legend).toContainText('家园格在对局里填的是那位玩家的席位色');
-  // 图例那一行的色块＝这类格子在棋盘上的填充色（#e79b34 = rgb(231,155,52)），外框＝那一圈衬环色。
+  // 图例那一行的色块＝这类格子在棋盘上的填充色（奖励移动与奖励同色，#f5d34e = rgb(245,211,78)），
+  // 外框＝那一圈衬环色。
   const swatch = legend.locator('.board-legend-tile').filter({ hasText: '奖励移动' }).locator('i');
-  await expect(swatch).toHaveCSS('background-color', 'rgb(231, 155, 52)');
+  await expect(swatch).toHaveCSS('background-color', 'rgb(245, 211, 78)');
   expect(await swatch.evaluate(element => getComputedStyle(element).borderTopColor)).not.toBe(await swatch.evaluate(element => getComputedStyle(element).backgroundColor));
   // FB-069 那句旗帜说明还在（图例扩到 18 行也不能把它挤掉）。
   await expect(legend).toContainText('外圈那一圈颜色＝这格上有人插了旗帜');
