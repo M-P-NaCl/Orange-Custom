@@ -623,6 +623,31 @@ test('the workshop lets a character carry its own inline reserves (FB-054)', asy
   await expect(page.getByRole('button', { name: '新建卡内储备效果', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '返回作品库', exact: true }).click();
 });
+// FB-077（真人 2026-11-13 22:14：「去掉角色的『开局星星』的属性，对应功能要由房间设置以及角色效果来实现」）：
+// 这一项现在只在野怪与 Boss 上留着，并且按他的说法改名「起始持有星星」；玩家角色那一行整个不出现。
+// 旧包里玩家角色带着这条时怎么被丢掉、丢掉后仍然合法，钉在 tests/content.test.ts 与 graph.test.ts。
+test('keeps the opening-stars attribute off player characters but on wild and boss (FB-077)', async ({ page }) => {
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新角色', exact: true }).click();
+  const attributes = page.locator('.character-attributes');
+  // 新建默认是玩家角色：这一项连名字都不出现，旁边几项照旧在。
+  await expect(attributes.getByText('起始持有星星', { exact: true })).toHaveCount(0);
+  await expect(attributes.getByText('星星', { exact: true })).toHaveCount(0);
+  await expect(attributes.locator('label').first()).toBeVisible();
+  await page.getByLabel('角色用途').selectOption({ label: '野怪' });
+  await expect(attributes.getByText('起始持有星星', { exact: true })).toBeVisible();
+  // 名字旁那句去处说明挂在 label 的 title 上（NumberField 的 hint 就是这个通道），
+  // 免得作者找不到真人席位那几颗星在哪设。
+  const starField = attributes.locator('label').filter({ hasText: '起始持有星星' });
+  await expect(starField).toHaveAttribute('title', /等待室「对局设置」里设/);
+  await page.screenshot({ path: '.cache/screenshots/第三十五波/light-02-工坊角色属性-野怪.png', fullPage: true });
+  await page.getByLabel('角色用途').selectOption({ label: '玩家角色' });
+  await expect(attributes.getByText('起始持有星星', { exact: true })).toHaveCount(0);
+  await page.screenshot({ path: '.cache/screenshots/第三十五波/light-03-工坊角色属性-玩家角色.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: '.cache/screenshots/第三十五波/dark-03-工坊角色属性-玩家角色.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: null });
+});
 test('card details open reserve references in authored text, generated text and blocks', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
   const reserve = { kind: 'reserve', author: '', revision: 1, stacking: 'stack', unit: 'chapter', description: '', scripts: [] };
@@ -1054,6 +1079,53 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
   // FB-009：房主设置思考限时，房间信息条即时同步。
   await host.locator('.turn-timer-setting select').selectOption('15');
   await expect(host.locator('.timer-chip')).toContainText('思考限时 15 秒');
+  // FB-076（真人 2026-11-13 22:13：「新增一个用于设置的模块或弹窗，将这个设置移进去并新增以下的设置：
+  // 开局星星数量、开局手卡数量、场景事件（覆盖地图的对应配置，默认和地图配置一样）」）：
+  // 思考限时现在搬在等待室这块「对局设置」里，同一块还有那三项；改一项就发一条消息，服务端夹完广播回来。
+  const settingsPanel = host.locator('.lobby-match-settings');
+  await expect(settingsPanel.getByRole('heading', { name: '对局设置' })).toBeVisible();
+  await expect(settingsPanel.locator('.turn-timer-setting')).toBeVisible();
+  const startStars = settingsPanel.getByLabel('开局星星数量');
+  const startHand = settingsPanel.getByLabel('开局手卡数量');
+  await expect(startStars).toHaveValue('0');
+  await expect(startHand).toHaveValue('3');
+  // 场地事件默认照着这张地图带的项画着（内置地图带两条：生命回复、劫富济贫）；
+  // 没覆盖过之前「与地图一致」那颗按钮点不动。
+  await expect(settingsPanel.locator('.field-event-picks input:checked')).toHaveCount(2);
+  await expect(settingsPanel.getByRole('button', { name: '与地图一致' })).toBeDisabled();
+  await startStars.fill('4');
+  await expect(startStars).toHaveValue('4');
+  await startHand.fill('1');
+  await expect(startHand).toHaveValue('1');
+  // 数字越界不是拒收，而是夹到边界（0–20 星 / 0–10 张），界面上看到的也是夹完那份。
+  await startStars.fill('99');
+  await expect(startStars).toHaveValue('20');
+  await startStars.fill('0');
+  await startHand.fill('3');
+  // 勾掉一条地图带的项 → 覆盖建立起来，那颗按钮这才可点；点下去清掉覆盖、回到照地图。
+  // 用 click 而不是 setChecked：这颗勾是受控的，新状态要等服务端夹完广播回来才落到 DOM，
+  // setChecked 会在点击后立刻自查状态因而报错（e2e 当场踩到的）。
+  await settingsPanel.locator('.field-event-picks input:checked').first().click();
+  await expect(settingsPanel.locator('.field-event-picks input:checked')).toHaveCount(1);
+  await expect(settingsPanel.getByRole('button', { name: '与地图一致' })).toBeEnabled();
+  await settingsPanel.getByRole('button', { name: '与地图一致' }).click();
+  await expect(settingsPanel.locator('.field-event-picks input:checked')).toHaveCount(2);
+  await expect(settingsPanel.getByRole('button', { name: '与地图一致' })).toBeDisabled();
+  // 非房主那边这组控件看得到但点不动（与选地图那块一个口径）；这条只在后来加入的席位上验，
+  // 上面那位被移出的旅人已经不在了。
+  const lateContext = await browser.newContext(); const late = await lateContext.newPage();
+  await playPage(late); await late.getByLabel('玩家昵称').fill('后来的旅人'); await late.getByLabel('房主地址').fill('127.0.0.1:24667'); await late.getByLabel('房间码', { exact: true }).fill(code); await late.getByRole('button', { name: '加入房间', exact: true }).click();
+  await expect(late.locator('.lobby-match-settings input[type=number]').first()).toBeDisabled();
+  await expect(late.locator('.lobby-match-settings select').first()).toBeDisabled();
+  // 这位用完就移出：下面那段开局流程要求每席都准备过，别把他的席位留下。
+  await host.locator('.seat-row').filter({ hasText: '后来的旅人' }).getByRole('button', { name: '移出', exact: true }).click();
+  await expect(host.locator('.seat-row').filter({ hasText: '后来的旅人' })).toHaveCount(0);
+  await lateContext.close();
+  // 实拍这块新面板（浅色 + 纯深灰），核对三行控件在 1440 宽下的排布与 18 项复选网格的列数。
+  await host.screenshot({ path: '.cache/screenshots/第三十五波/light-01-等待室对局设置.png', fullPage: true });
+  await host.emulateMedia({ colorScheme: 'dark' });
+  await host.screenshot({ path: '.cache/screenshots/第三十五波/dark-01-等待室对局设置.png', fullPage: true });
+  await host.emulateMedia({ colorScheme: null });
 
   // FB-008：浏览器不占席位也能进房；开局后自动进入只读观战。访客页走公网端口。
   const viewerContext = await browser.newContext(); const viewer = await viewerContext.newPage();

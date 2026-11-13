@@ -1,5 +1,5 @@
 import { upgradePackGraphs } from '../src/shared/content';
-import type { CardDefinition, ContentPack } from '../src/shared/types';
+import type { CardDefinition, ContentPack, FieldEvent } from '../src/shared/types';
 import oldSeeds from './fixtures/legacy-seeds.json';
 import { existsSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -24,7 +24,9 @@ describe('host rooms, content sync and durable seats',()=>{
     expect(existsSync(`${path}.pre-nodes.bak`)).toBe(false);
     loaded.saveLibrary({ format: 'orange-forge', version: 2, name: '保存', definitions: [loaded.library.cards['seed-pocket']] });
     expect(readFileSync(`${path}.pre-nodes.bak`, 'utf8')).toBe(original);
-    expect(JSON.parse(readFileSync(path, 'utf8')).version).toBe(2);
+    // FB-077：内容版本号升到 3（玩家角色不再有「开局星星」）。送进来的仍是旧 v2 包（上面那句），
+    // 照旧认——写盘时按当前版本号回写，所以下面断言 CONTENT_VERSION 而不是写死的 2。
+    expect(JSON.parse(readFileSync(path, 'utf8')).version).toBe(CONTENT_VERSION);
     loaded.saveLibrary({ format: 'orange-forge', version: 2, name: '再保存', definitions: [loaded.library.cards['seed-pocket']] });
     expect(readFileSync(`${path}.pre-nodes.bak`, 'utf8')).toBe(original);
   });
@@ -307,6 +309,35 @@ describe('host rooms, content sync and durable seats',()=>{
       expect(loaded.library.cards['seed-brave'].inlineReserves?.[0].effectGraph?.graphs[0].nodes.some(n=>n.type==='action:passiveModifier')).toBe(true);
     }
   });
+  // FB-076（真人 2026-11-13 22:13：「房间……新增一个用于设置的模块或弹窗……开局星星数量、开局手卡数量、
+  // 场景事件（覆盖地图的对应配置，默认和地图配置一样）」）：那块面板的四道服务端闸门。
+  it('lets only the host set the lobby match settings, clamps them and freezes them at start (FB-076)', () => {
+    const { directory } = manager(); const m = new RoomManager(directory); const host = create(m);
+    const id = roomId(host.messages); const room = m.rooms.get(id)!;
+    const other = client(m, '另一席'); m.handle(other.c, { type: 'join', roomId: id });
+    // ① 只有房主能改（与思考限时同一句错误，不给访客这条路也不在允许清单里）。
+    expect(() => m.handle(other.c, { type: 'matchSettings', settings: { startStars: 9, startHand: 8, fieldEvents: null } })).toThrow('只有房主可以执行此操作');
+    // ② 等待室快照连房主没动过也带一份默认值（0 星 / 3 张 / 照地图），界面不必再判 undefined。
+    expect(host.messages.filter(msg => msg.type === 'room').at(-1)!.room!.settings).toEqual({ startStars: 0, startHand: 3, fieldEvents: null });
+    // ③ 越界的数字夹到边界而不是拒收；认不出的场景事件名报错，且不留下改了一半的设置。
+    m.handle(host.c, { type: 'matchSettings', settings: { startStars: 99, startHand: -3, fieldEvents: ['sprint'] } });
+    expect(room.settings).toEqual({ startStars: 20, startHand: 0, fieldEvents: ['sprint'] });
+    expect(() => m.handle(host.c, { type: 'matchSettings', settings: { startStars: 1, startHand: 3, fieldEvents: ['nonsense'] as unknown as FieldEvent[] } })).toThrow(/不认/);
+    expect(room.settings).toEqual({ startStars: 20, startHand: 0, fieldEvents: ['sprint'] });
+    m.handle(host.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
+    m.handle(other.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
+    m.handle(host.c, { type: 'start' });
+    // 开局真用了这份：每人 20 + 1 星（第一章开始那条收入 +1）、一张手牌都不发、场地事件只剩冲刺。
+    expect(room.game!.players.every(player => player.stars === 21)).toBe(true);
+    expect(room.game!.players.every(player => player.hand.length === 0)).toBe(true);
+    expect(room.game!.catalog.maps[room.mapId].events).toEqual(['sprint']);
+    // ④ 开局之后锁死，与 FB-047 内容提案「本局内容已经固定」同一口径；要改就重开一局。
+    expect(() => m.handle(host.c, { type: 'matchSettings', settings: { startStars: 3, startHand: 3, fieldEvents: null } })).toThrow(/下一局/);
+    // 随房间存档写回，服务端重启续局还是这一份（旧存档没这个键时读回默认）。
+    m.save();
+    expect(new RoomManager(directory).rooms.get(id)!.settings).toEqual({ startStars: 20, startHand: 0, fieldEvents: ['sprint'] });
+  });
+
   it('rejects incompatible clients and remote room creation',()=>{const m=manager();const guest=client(m,'朋友');expect(()=>m.handle(guest.c,{type:'create',name:'越权'})).toThrow(/本机/);const c:Connection={alive:true,hashes:new Set(),send:()=>{}};expect(()=>m.handle(c,{type:'hello',name:'旧端',protocol:0,rules:RULE_VERSION,build:BUILD_ID})).toThrow(/版本/);});
   it('syncs only missing definitions and keeps others decks private',()=>{
     const m=manager();const h=create(m);const g=client(m,'朋友');m.handle(g.c,{type:'join',roomId:roomId(h.messages)});

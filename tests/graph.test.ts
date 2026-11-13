@@ -415,7 +415,20 @@ describe('legacy migration', () => {
   it('round trips sample nodes, preserves rules and produces repeatable documents', () => {
     const original = structuredClone(legacySeeds) as ContentPack, upgraded = upgradePackGraphs(original);
     // 编解码还会把旧作品的 eva 升级为 evd 并补上默认手牌上限，因此按升级后的结果比较。
-    expect(decodePack(encodePack(upgraded))).toEqual(upgradeLegacyStats(upgraded));
+    // FB-077（真人 2026-11-13 22:14）：round trip 里还多了一条规范化——**玩家角色**身上那条「开局星星」
+    // 在载入时被丢掉（野怪与 Boss 那份照旧保留，那一栏在它们身上改名「起始持有星星」）。
+    // 所以比较基准也过一遍同样的丢弃，否则这条 diff 只会指向这条有意的变化；下面再正面钉一次。
+    const stripPlayerStars = (list: Definition[]) => list.map(item => item.kind === 'character' && item.role === 'player' && 'stars' in item
+      ? Object.fromEntries(Object.entries(item).filter(([key]) => key !== 'stars')) as Definition : item);
+    const baseline = upgradeLegacyStats(upgraded) as ContentPack;
+    const roundTripped = decodePack(encodePack(upgraded));
+    expect(roundTripped).toEqual({ ...baseline, definitions: stripPlayerStars(baseline.definitions) });
+    const legacyPlayer = original.definitions.find(item => item.kind === 'character' && item.role === 'player') as CharacterDefinition | undefined;
+    const nowPlayer = roundTripped.definitions.find(item => item.kind === 'character' && item.role === 'player') as CharacterDefinition | undefined;
+    const nowWild = roundTripped.definitions.find(item => item.kind === 'character' && item.role === 'wild') as CharacterDefinition | undefined;
+    expect(legacyPlayer && 'stars' in legacyPlayer).toBe(true);
+    expect(nowPlayer && 'stars' in nowPlayer).toBe(false);
+    expect(typeof nowWild?.stars).toBe('number');
     for (const definition of original.definitions) expect(migrateLegacyEffects(definition).document).toEqual(migrateLegacyEffects(definition).document);
     const s = setup(); const oldCard = original.definitions.find(d => d.id === 'seed-pocket')!;
     const oldState = structuredClone(s.state), newState = structuredClone(s.state);oldState.catalog.cards[oldCard.id]=oldCard as CardDefinition;

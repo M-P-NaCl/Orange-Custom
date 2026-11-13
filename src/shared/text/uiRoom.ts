@@ -126,6 +126,16 @@ export const uiRoomTexts = {
   'room.ui.text_21': '思考限时',
   'room.ui.text_22': '不限时',
   'room.ui.text_23': '地图',
+  // FB-076（真人 2026-11-13 22:13）：等待室新开的这块「对局设置」——原来的「思考限时」搬进来，
+  // 再加开局星星数量、开局手卡数量与场地事件覆盖三项。标题沿用界面里的「场地事件」（FB-075 同一口径，
+  // 真人这两条写的是「场景事件」，要改名就一处文案一起换）。
+  'room.ui.match_settings': '对局设置',
+  'room.ui.settings_hint': '只有房主能改；开局之后锁死，要改请重开一局',
+  'room.ui.settings_start_stars': '开局星星数量',
+  'room.ui.settings_start_hand': '开局手卡数量',
+  'room.ui.settings_field_events': '场地事件',
+  'room.ui.settings_field_events_hint': '默认与这张地图带的项一致。勾掉的这一局不发动；地图没带的勾上也会发动。',
+  'room.ui.settings_reset_map': '与地图一致',
   'room.ui.text_24': '地图图例',
   // FB-075（真人 2026-11-13 22:10）：棋盘中央圆盘下面那两行场地事件，名字超过八个时收成这一句。
   // 清单标题复用现成的 room.ui.jsx.46「场地事件」（界面里这项一直叫场地事件，真人这条写的是场景事件）。

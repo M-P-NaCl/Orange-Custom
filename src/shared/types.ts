@@ -1,6 +1,9 @@
 import { t } from './text';
+// FB-076（真人 2026-11-13 22:13）：等待室那份「对局设置」的类型（开局星星、开局手牌、场地事件覆盖）。
+// 只有类型引用，运行时无环：matchSettings.ts 那边也只 import type 这份里的 FieldEvent。
+import type { MatchSettings } from './matchSettings';
 export const PROTOCOL_VERSION = 1;
-export const CONTENT_VERSION = 2;
+export const CONTENT_VERSION = 3;
 export const RULE_VERSION = 'oj-normal-3.30.1-forge-1';
 export const APP_VERSION = '0.1.0';
 declare const __BUILD_ID__: string;
@@ -115,7 +118,13 @@ export interface CardDefinition extends ContentBase {
   inlineReserves?: ReserveDefinition[];
 }
 export interface CharacterDefinition extends ContentBase {
-  kind: 'character'; role: 'player' | 'wild' | 'boss'; hp: number; handKeep: number; cardUses: number; atk: EffectNumber; def: EffectNumber; evd: EffectNumber; rec: EffectNumber; hyperId?: string; stars: number;
+  /**
+   * FB-077（真人 2026-11-13 22:14）：这条现在是**野怪与 Boss 的「起始持有星星」**——玩家角色不再接受它，
+   * 载入时那一份会被丢掉（`shared/content.ts` 的 validatePack），真人席位开局几颗星改由等待室那份
+   * 「对局设置」统一给（`shared/matchSettings.ts`，FB-076）。所以它改成可选：旧包与旧作品库里野怪 / Boss
+   * 那份照常读，玩家角色那份被丢掉之后也不留一个「 undefined 但其实曾经有」的坑。
+   */
+  kind: 'character'; role: 'player' | 'wild' | 'boss'; hp: number; handKeep: number; cardUses: number; atk: EffectNumber; def: EffectNumber; evd: EffectNumber; rec: EffectNumber; hyperId?: string; stars?: number;
   /**
    * FB-054：角色也能拥有卡内储备，字段名、16 项上限与「ID 全局唯一」判定与卡片一字不差。
    * 只有该角色自己的效果图能授予它（别的作品只能查询 / 消耗 / 结束），随角色本体存储与导出，
@@ -206,6 +215,14 @@ export interface GameState {
   deck: CardInstance[]; discard: CardInstance[]; traps: Trap[]; banners: Trap[]; npcs: Npc[]; disabled: string[]; memory: Record<string, Record<string, Value>>;
   reserves?: ReserveInstance[];
   events: GameEvent[]; nextId: number; revision: number; tasks: Task[]; pending?: PendingChoice; effect?: EffectSession;
+  /**
+   * FB-076（真人 2026-11-13 22:13）：本局用的那份「对局设置」（开局星星、开局手牌、场地事件覆盖）。
+   * 可选字段：旧 `rooms.json` 与旧对局存档里没有，读回 undefined 就按 `DEFAULT_MATCH_SETTINGS` 走
+   * （0 星 / 3 张 / 照地图），正是它们当时的实际行为，所以续局不会因为这条改变局面。
+   * 场地事件覆盖的实现是把清单写进**这份状态自己那一份地图副本**的 `events`（`createGame` 里做），
+   * `engine/fields.ts` 照旧从 `catalog.maps[mapId].events` 读，一行判定都不用改。
+   */
+  settings?: MatchSettings;
   battle?: Battle; movement: number; movementSteps: number; movementOrigin?: string;
   /** FB-078（真人 2026-11-13 22:15）：这一次移动（从掷骰到走完）实际走了几步，只在走完时写一条日志用。
    *  与 `movementSteps` 分开——那个是全回合累计的 256 步防死循环计数，一轮不清零，直接用会多数。
@@ -266,6 +283,12 @@ export interface RoomView {
   chat?: ChatMessage[];
   /** 房主设置的思考限时（秒），0 / 缺省为不限时。 */
   turnTimer?: number;
+  /**
+   * FB-076（真人 2026-11-13 22:13）：等待室那块「对局设置」里的三项（开局星星数量、开局手牌数量、
+   * 场地事件覆盖）。只有房主能改、开局之后锁死，所以只出现在等待室快照里；缺省 ＝ 默认那份
+   * （0 星 / 3 张 / 照地图作品的 events），与这条之前一直的行为一致。
+   */
+  settings?: MatchSettings;
   /** 当前待操作的思考截止时间（服务器毫秒时间戳），仅在限时开启且有真人待操作时下发。 */
   pendingTimer?: { deadline: number };
 }
@@ -276,6 +299,13 @@ export type ClientMessage =
   | { type: 'watch'; roomId: string }
   | { type: 'configure'; characterId: string; deck: string[]; ready: boolean }
   | { type: 'map'; mapId: string }
+  /**
+   * FB-076（真人 2026-11-13 22:13）：房主在等待室那块「对局设置」里改开局星星数量、开局手牌数量与
+   * 场地事件覆盖。服务端只认这份里的合法取值（越界夹到边界、认不出退回默认），且只在**开局之前**收；
+   * 开局之后与内容提案一样锁死（FB-047 那条「本局内容已经固定」同一口径），要改就重开一局。
+   * 思考限时不在这条里——它仍走现成的 timer 消息，只是界面上搬进同一块面板。
+   */
+  | { type: 'matchSettings'; settings: MatchSettings }
   /** FB-047：席位把挑出来的作品提交给房间（整包快照 + 勾选项 ID，服务端只留勾选的那些）。 */
   | { type: 'propose'; pack: ContentPack; ids: string[] }
   /**

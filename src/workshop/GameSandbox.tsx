@@ -30,7 +30,7 @@ export function initialScene(catalog: Catalog, draft: Definition, mapId: string,
     state.players[0].hand.unshift({ uid: uid(state, 'sandbox-card'), definitionId: draft.id, generated: true });
   }
   if (draft.kind === 'character' && draft.role !== 'player' && !state.npcs.some(npc => npc.characterId === draft.id)) {
-    state.npcs.push({ id: 'sandbox-opponent', characterId: draft.id, hp: draft.hp, stars: draft.stars, statuses: [], boss: draft.role === 'boss', defeats: 0 });
+    state.npcs.push({ id: 'sandbox-opponent', characterId: draft.id, hp: draft.hp, stars: draft.stars ?? 0, statuses: [], boss: draft.role === 'boss', defeats: 0 });
   }
   return state;
 }

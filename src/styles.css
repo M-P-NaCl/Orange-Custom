@@ -270,3 +270,15 @@
 .pace-toggle{display:inline-flex;gap:4px}
 .pace-toggle .button{font-size:9px;padding:6px 10px;min-height:28px}
 .game-page .pace-toggle .button[aria-pressed="true"]{border-color:#75927b;background:#e1ecdd;color:#23492d;font-weight:650}
+/* FB-076（真人 2026-11-13 22:13）：等待室那块「对局设置」——思考限时搬进来，加开局星星数量、
+   开局手卡数量与场地事件覆盖。三个数字与下拉排一行（窄屏自动折），场地事件是一格一格的复选网格，
+   18 项在 1440 宽下排六列、手机上自动收成两列。控件都用现成的 input / select 皮肤，只有布局在这里给。 */
+.lobby-match-settings{margin-top:12px}
+.match-settings-fields{display:flex;flex-wrap:wrap;gap:10px 14px;margin-top:8px;align-items:center}
+.match-settings-fields label{display:flex;align-items:center;gap:8px;font-size:11px}
+.match-settings-fields input[type=number]{width:78px;font-size:12px;padding:7px 9px}
+.match-settings-fields select{font-size:11px}
+.match-settings-events{margin-top:12px;display:flex;flex-direction:column;gap:6px;font-size:11px}
+.match-settings-events .checkbox-label{font-size:10px;gap:6px;margin:0}
+.field-event-picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:3px 10px}
+.match-settings-events .button{align-self:flex-start;font-size:9px;padding:6px 10px;min-height:28px;margin-top:4px}

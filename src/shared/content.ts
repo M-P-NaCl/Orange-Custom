@@ -136,7 +136,11 @@ const reserveSchema = z.object({ ...base, kind: z.literal('reserve'), stacking: 
 const inlineReserveList = z.array(reserveSchema).max(16).optional();
 const storedInlineReserveList = z.array(reserveSchema.extend({ scripts: z.unknown() })).max(16).optional();
 const cardSchema = z.object({ ...base, kind: z.literal('card'), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), inlineReserves: inlineReserveList });
-const characterSchema = z.object({ ...base, kind: z.literal('character'), role: z.enum(['player', 'wild', 'boss']), hp: number.min(1), handKeep: number.min(1).max(256).default(DEFAULT_HAND_KEEP), cardUses: number.min(1).max(64).default(DEFAULT_CARD_USES), atk: combatAttribute, def: combatAttribute, evd: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0), inlineReserves: inlineReserveList });
+// FB-077（真人 2026-11-13 22:14）：`stars` 从「所有角色都有的开局星星」改成**只有野怪与 Boss 用的
+// 「起始持有星星」**——玩家角色那一份在载入时被丢掉（见 validatePack 里的 prepare），真人席位开局几颗星
+// 改由等待室的「对局设置」给（FB-076，src/shared/matchSettings.ts）。字段留着且可选，是为了旧包与旧作品库
+// 里野怪 / Boss 那份照常读，不需要给三类作品各写一套 schema。
+const characterSchema = z.object({ ...base, kind: z.literal('character'), role: z.enum(['player', 'wild', 'boss']), hp: number.min(1), handKeep: number.min(1).max(256).default(DEFAULT_HAND_KEEP), cardUses: number.min(1).max(64).default(DEFAULT_CARD_USES), atk: combatAttribute, def: combatAttribute, evd: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0).optional(), inlineReserves: inlineReserveList });
 const mapX = z.number().finite().min(MAP_COORDINATE_LIMITS.left).max(MAP_COORDINATE_LIMITS.right);
 const mapY = z.number().finite().min(MAP_COORDINATE_LIMITS.top).max(MAP_COORDINATE_LIMITS.bottom);
 export const definitionSchema = z.discriminatedUnion('kind', [
@@ -151,7 +155,10 @@ export const definitionSchema = z.discriminatedUnion('kind', [
 // FB-040：包上的口令校验值。旧包没有这个字段照常通过，新包被旧版读到会被 zod 剥掉，
 // 也就是旧版导入后作品仍可编辑——只有新版才会按只读处理。
 const packLockSchema = z.object({ salt: z.string().min(8).max(64), hash: z.string().regex(/^[0-9a-f]{64}$/) });
-const packSchema = z.object({ format: z.literal('orange-forge'), version: z.union([z.literal(1), z.literal(CONTENT_VERSION)]), name, definitions: z.array(definitionSchema).min(1).max(512), lock: packLockSchema.optional() });
+// FB-077：`CONTENT_VERSION` 从 2 升到 3（玩家角色不再带「开局星星」）。这里把 1 与 2 都继续认：
+// 1 是 FB-046 之前那批旧包（`tests/fixtures/legacy-seeds.json`），2 是 `0.1.1-preview.1…8` 那几版
+// 导出的包——它们照旧能导入，只是玩家角色里那条会在载入时被丢掉（见 validatePack 的 prepare）。
+const packSchema = z.object({ format: z.literal('orange-forge'), version: z.union([z.literal(1), z.literal(2), z.literal(CONTENT_VERSION)]), name, definitions: z.array(definitionSchema).min(1).max(512), lock: packLockSchema.optional() });
 const storedCardSchema = cardSchema.extend({
   scripts: z.unknown(),
   inlineReserves: storedInlineReserveList,
@@ -215,10 +222,21 @@ export function validatePack(input: unknown, allowStoredCardScripts = false): Co
   const prepare = (raw: unknown): unknown => {
     if (!raw || typeof raw !== 'object') return raw;
     const item = raw as Definition;
-    if (!item.effectGraph) return raw;
-    const compiled = requireCompiledGraph(item.effectGraph, item);
-    return { ...item, scripts: compiled.scripts, passiveEffect: compiled.passiveEffect, passive: undefined, passiveTarget: undefined, workspace: undefined,
-      ...(supportsInlineReserves(item) ? { inlineReserves: item.inlineReserves?.map(prepare) } : {}) };
+    // FB-077（真人 2026-11-13 22:14：「去掉角色的『开局星星』的属性，对应功能要由房间设置以及角色效果来实现」）：
+    // 玩家角色带的这份在**载入时就丢掉**（导入旧包、编辑旧作品再保存、房间提案、续局读档都走这条路），
+    // 不是留着不结算——留着会让「作品库里写着 5 星、开局却 0 星」变成一条没人解释得清的差异。
+    // 野怪与 Boss 那份照旧留着（那一栏在它们身上改名叫「起始持有星星」）。
+    let normalized: unknown = raw;
+    if (item.kind === 'character' && item.role === 'player' && 'stars' in item) {
+      const copy: Record<string, unknown> = { ...item };
+      delete copy.stars;
+      normalized = copy;
+    }
+    const prepared = normalized as Definition;
+    if (!prepared.effectGraph) return normalized;
+    const compiled = requireCompiledGraph(prepared.effectGraph, prepared);
+    return { ...prepared, scripts: compiled.scripts, passiveEffect: compiled.passiveEffect, passive: undefined, passiveTarget: undefined, workspace: undefined,
+      ...(supportsInlineReserves(prepared) ? { inlineReserves: prepared.inlineReserves?.map(prepare) } : {}) };
   };
   const cleaned = Array.isArray(packInput?.definitions) ? { ...packInput, definitions: packInput.definitions.map(prepare) } : input;
   const result = (allowStoredCardScripts ? storedPackSchema : packSchema).safeParse(cleaned);
@@ -245,6 +263,24 @@ export function validatePack(input: unknown, allowStoredCardScripts = false): Co
     if (definition.kind === 'map') validateMap(definition);
   }
   return pack;
+}
+/**
+ * FB-077：旧作品包 / 旧作品库里的**玩家角色**可能写着「开局星星」，载入时那一条会被丢掉
+ * （见上面 validatePack 里的 prepare）。这份只做只读检查，给导入与保存那侧回显一句「这几件玩家角色的
+ * 开局星星已去掉，本局开局星星数量改由房间设置给」，免得数据被静默改掉而没人说得清。
+ */
+export function droppedPlayerStartStars(input: unknown): string[] {
+  const items = (input as { definitions?: unknown } | undefined)?.definitions;
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter(item => !!item && typeof item === 'object'
+      && (item as Definition).kind === 'character'
+      && (item as { role?: unknown }).role === 'player'
+      && 'stars' in (item as object))
+    .map(item => {
+      const definition = item as Definition;
+      return definition.name || definition.id;
+    });
 }
 export function* mapTopologyIssues(map: import('./types').MapDefinition): Generator<{
   message: string; panelId?: string; profile?: string; seat?: number;

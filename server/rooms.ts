@@ -3,7 +3,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { APP_VERSION, BUILD_ID, CONTENT_VERSION, KICKED_MESSAGE, PROTOCOL_VERSION, ROOM_CLEARED_MESSAGE, RULE_VERSION, type Catalog, type ChatMessage, type ClientMessage, type ContentPack, type ContentProposal, type Definition, type GameState, type LobbySeat, type RoomView, type ServerMessage } from '../src/shared/types';
-import { canonical, mergePack, upgradeStoredDefinition, unavailableCardIds, upgradePackGraphs, validatePack, validateReferences } from '../src/shared/content';
+import { canonical, mergePack, upgradeStoredDefinition, unavailableCardIds, upgradePackGraphs, validatePack, validateReferences, fieldEvents } from '../src/shared/content';
 // FB-047：房间分享的判定（版本冲突结算、只读落库）与客户端共用同一份口径。
 import { definitionFieldDiff, readOnlyWorks, resolveShareAdoption } from '../src/shared/roomSharing';
 import { EVASION_STAT, LEGACY_EVASION_STAT } from '../src/shared/legacyStats';
@@ -12,6 +12,8 @@ import { t } from '../src/shared/text';
 import { defaultDeck, definitions, samplePack, toCatalog } from '../src/shared/sample';
 import { advance, applyCommand, cpuCommand, createGame, getPlayerView, validateDeck } from '../src/engine/game';
 import { log, normalizeSavedResources, reconcileMaxHp, removeDisabled, stat } from '../src/engine/helpers';
+// FB-076（真人 2026-11-13 22:13）：等待室那块「对局设置」的收口与回显都走这一份（越界夹边界、认不出退回默认）。
+import { normalizeMatchSettings, roomMatchSettings, type MatchSettings } from '../src/shared/matchSettings';
 
 interface Session { token: string; id: string; name: string; roomId?: string; admin: boolean; guest?: boolean; recentCommands: string[]; recentChats: number[] }
 /** FB-029：每个房间只保留最近这么多条局内聊天（服务端与随包存档都是这个上限）。 */
@@ -28,6 +30,12 @@ interface Room {
   spectators?: { id: string; name: string }[];
   /** 房主设置的思考限时（秒）；超时的待操作由 CPU 接管到本回合结束。 */
   turnTimer?: number;
+  /**
+   * FB-076（真人 2026-11-13 22:13）：等待室那块「对局设置」（开局星星数量、开局手牌数量、场地事件覆盖）。
+   * 随房间存档一起存；旧 `rooms.json` 没这个键 → 读回时按 `DEFAULT_MATCH_SETTINGS`（0 星 / 3 张 / 照地图），
+   * 正是那批存档当时的实际行为，所以续局不会因此变局。
+   */
+  settings?: MatchSettings;
   /** FB-029：局内文字聊天，只保留最近 CHAT_KEEP 条（随房间存档重启后仍在）。 */
   chat?: ChatMessage[];
   pendingTimer?: { choiceId: string; deadline: number };
@@ -331,6 +339,19 @@ export class RoomManager {
       delete room.pendingTimer;
       this.broadcast(room); this.save(); return;
     }
+    if (message.type === 'matchSettings') {
+      // FB-076（真人 2026-11-13 22:13：「新增一个用于设置的模块或弹窗……新增开局星星数量、开局手卡数量、
+      // 场景事件（覆盖地图的对应配置，默认和地图配置一样）」）：只有房主能改，且**开局之后锁死**——
+      // 与 FB-047 内容提案、FB-044 那几处同一口径（要改就重开一局），所以这份设置只出现在等待室快照里，
+      // 不进对局中的消息面，也不需要新的广播形状。思考限时不在这条里，仍走上面现成的 timer 消息。
+      this.requireHost(session, room);
+      if (room.game) throw new Error(t('server.room.settings_after_start'));
+      const next = normalizeMatchSettings(message.settings);
+      // 场地事件只认这份枚举里的项；越界数字在上面 normalize 时已经夹到边界，不在这里再判死。
+      for (const event of next.fieldEvents ?? []) if (!fieldEvents.includes(event)) throw new Error(t('server.room.field_event_unknown'));
+      room.settings = next;
+      this.broadcast(room); this.save(); return;
+    }
     if (message.type === 'chat') {
       // FB-029：局内文字聊天。真人席位与观战都能发，房主掉线也不影响（聊天不依赖房主在线）。
       // 放在「本局内容已经固定」那道闸门之前：对局进行中同样要能发消息。
@@ -463,7 +484,9 @@ export class RoomManager {
       this.requireHost(session, room);
       if (room.seats.some(s => !s.ready || !s.connected)) throw new Error(t('server.room.start_needs_ready'));
       const seed = randomBytes(4).readUInt32LE();
-      room.game = createGame(room.catalog, room.mapId, room.seats.map(s => ({ id: s.id, name: s.name, characterId: s.characterId, deck: s.deck })), seed, room.id, true);
+      // FB-076：开局星星数量、开局手牌数量与场地事件覆盖从这里进引擎（房主没改过就是默认那份，
+      // 与这条之前的行为一致）。野怪与 Boss 的星星不看这份，它们读自己作品里的「起始持有星星」。
+      room.game = createGame(room.catalog, room.mapId, room.seats.map(s => ({ id: s.id, name: s.name, characterId: s.characterId, deck: s.deck })), seed, room.id, true, roomMatchSettings(room.settings));
       room.suspended = false;
     }
     this.broadcast(room); this.save();
@@ -524,6 +547,9 @@ export class RoomManager {
         // FB-029：聊天记录是公共信息（座位上的手牌、私有选项照样各看各的）。
         ...(room.chat?.length ? { chat: room.chat } : {}),
         ...(room.turnTimer ? { turnTimer: room.turnTimer } : {}),
+        // FB-076：等待室里带这份「对局设置」回显（房主没动过也给一份默认值，界面不用再判 undefined）；
+        // 开局之后只有真改过才带，对局中的界面不需要它。
+        ...(room.game ? (room.settings ? { settings: room.settings } : {}) : { settings: roomMatchSettings(room.settings) }),
         ...(timedPending && room.pendingTimer?.choiceId === pending!.id ? { pendingTimer: { deadline: room.pendingTimer.deadline } } : {}),
       };
       connection.send({ type: 'room', room: view, catalogHashes: hashes });

@@ -41,7 +41,11 @@ export function samplePack(): ContentPack {
     },{hyper:true,cost:10,level:2,maxCopies:0}),
   ];
   const characters: CharacterDefinition[] = [
-    { ...base, id: 'seed-wanderer', kind: 'character', name: '基础角色', description: 'Hyper 卡：目标恢复。', role: 'player', hp: 5, handKeep: 3, cardUses: 1, atk: 0, def: 0, evd: 0, rec: 5, stars: 0, hyperId: 'seed-hyper' },
+    // FB-077（真人 2026-11-13 22:14）：玩家角色不再有「开局星星」这条属性（写了也会在载入时被丢掉），
+    // 所以内置这份直接不写；开局几颗星改由等待室的「对局设置」给（默认 0 颗，第一章开始每人 +1 星
+    // 是 engine/fields.ts 那条章节开始收入，与改之前一模一样）。野怪与 Boss 那份保留，
+    // 那一栏在它们身上叫「起始持有星星」。
+    { ...base, id: 'seed-wanderer', kind: 'character', name: '基础角色', description: 'Hyper 卡：目标恢复。', role: 'player', hp: 5, handKeep: 3, cardUses: 1, atk: 0, def: 0, evd: 0, rec: 5, hyperId: 'seed-hyper' },
     { ...base, id: 'seed-wild', kind: 'character', name: '野怪', description: '', role: 'wild', hp: 3, handKeep: 3, cardUses: 1, atk: -1, def: -1, evd: 1, rec: 1, stars: 3 },
     { ...base, id: 'seed-boss', kind: 'character', name: 'Boss', description: '', role: 'boss', hp: 10, handKeep: 3, cardUses: 1, atk: 2, def: 1, evd: -1, rec: 1, stars: 20 },
   ];

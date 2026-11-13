@@ -19,6 +19,10 @@ const incoming = z.discriminatedUnion('type', [
   z.object({ type: z.literal('watch'), roomId: text }),
   z.object({ type: z.literal('kick'), playerId: text }),
   z.object({ type: z.literal('timer'), seconds: z.number().int().min(0).max(120) }),
+  // FB-076（真人 2026-11-13 22:13）：等待室那块「对局设置」。这里只管形状——数字给宽一点，
+  // 越界由 `shared/matchSettings.ts` 的 normalizeMatchSettings 夹到边界（0–20 星、0–10 张），
+  // 认不出的场地事件名由 rooms.ts 那侧报「这张游戏不认的项目」，不在传输层判死客户端。
+  z.object({ type: z.literal('matchSettings'), settings: z.object({ startStars: z.number().finite(), startHand: z.number().finite(), fieldEvents: z.union([z.array(text).max(18), z.null()]) }) }),
   z.object({ type: z.literal('configure'), characterId: text, deck: z.array(text).max(10), ready: z.boolean() }),
   z.object({ type: z.literal('map'), mapId: text }),
   // FB-047：等待室里的按作品分享。提交侧带整包快照 + 勾选的作品 ID（服务端只留勾选的那些），

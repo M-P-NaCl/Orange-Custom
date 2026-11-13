@@ -10,6 +10,9 @@ import { PANEL_LABELS } from '../shared/labels';
 import { BLANK_HYPER_ID, blankHyperDefinition } from '../shared/blankHyper';
 // FB-073（真人 2026-11-13 21:55）：混乱期间手牌换成哪个保留 ID，现在只写在 shared/hiddenCard.ts 一处。
 import { HIDDEN_CARD_DEFINITION_ID } from '../shared/hiddenCard';
+// FB-076（真人 2026-11-13 22:13）：开局星星数量、开局手牌数量与场地事件覆盖都来自这份「对局设置」，
+// 默认值就是这条之前的行为（0 星 / 3 张 / 照地图作品的 events），单人沙盒与测试不传即照默认。
+import { DEFAULT_MATCH_SETTINGS, type MatchSettings } from '../shared/matchSettings';
 import { executeEffect } from './effects';
 import { chapterEvents } from './fields';
 import { bounded, cardEvent, cardPassiveRules, changeStars, combatDisplay, context, damageHp, discardCard, drawCards, expire, expireReserves, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
@@ -56,7 +59,7 @@ export function cpuCharacterRoster(catalog: Catalog, taken: readonly string[], c
   }
   return picks;
 }
-export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[], seed = 42, gameId = 'local', capturePresentation = false): GameState {
+export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[], seed = 42, gameId = 'local', capturePresentation = false, settings: MatchSettings = DEFAULT_MATCH_SETTINGS): GameState {
   const unavailable = unavailableCardIds(catalog);
   validateReferences(catalog, unavailable);
   if (setups.length < 1 || setups.length > 8) throw new Error(t('engine.error_seats_count'));
@@ -76,17 +79,27 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
     capturePresentation, id: gameId, rules: RULE_VERSION, catalog: structuredClone(catalog), mapId, rng: seed >>> 0, chapter: 1, turn: 0,
     players: [], deck: [], discard: [], traps: [], banners: [], npcs: [], disabled: unavailable.flatMap(id => [id, ...inlineReservesOf(catalog.cards[id] ?? catalog.characters[id]).map(reserve => reserve.id)]), memory: {}, events: [], nextId: 1, revision: 0,
     tasks: [], movement: 0, movementSteps: 0, chainSteps: 0, panelOverrides: {}, chapterOverrides: {}, activeFieldEvents: [], bombs: [], pickups: [], bossActive: false, bossDefeated: false, bossScheduled: false, ended: false,
+    settings: structuredClone(settings),
   };
+  // FB-076：场地事件的覆盖写进**这份状态自己的地图副本**，`engine/fields.ts` 照旧从
+  // `catalog.maps[mapId].events` 读，触发时机、周期与「神秘」抽选项都不必改第二条路。
+  // 只有房主明确覆盖过才写（null ＝ 照地图），而且改的是克隆出来的目录，作品库与别人的局不受影响。
+  if (s.settings?.fieldEvents) s.catalog.maps[mapId] = { ...s.catalog.maps[mapId], events: [...s.settings.fieldEvents] };
   seats.forEach((setup, seat) => {
     const c = catalog.characters[setup.characterId]; const home = map.spawns[seats.length][seat];
-    s.players.push({ id: setup.id, name: setup.name, characterId: c.id, seat, cpu: !!setup.cpu, disconnected: false, hp: c.hp, stars: c.stars, wins: 0, level: 1, norma: 'stars', position: home, home, hand: [], statuses: [], ko: false, recovery: c.rec, cardsPlayed: 0, turns: 0 });
+    // FB-077（真人 2026-11-13 22:14）：真人席位开局几颗星**不再来自角色属性**，改由 FB-076 那份
+    // 「对局设置」统一给（要某个角色开局多一点，走它自己的开局效果）。野怪与 Boss 仍读作品里那份，
+    // 那一栏在那两种作品上改名叫「起始持有星星」。
+    s.players.push({ id: setup.id, name: setup.name, characterId: c.id, seat, cpu: !!setup.cpu, disconnected: false, hp: c.hp, stars: settings.startStars, wins: 0, level: 1, norma: 'stars', position: home, home, hand: [], statuses: [], ko: false, recovery: c.rec, cardsPlayed: 0, turns: 0 });
     for (const id of setup.deck) s.deck.push({ uid: uid(s, 'c'), definitionId: id });
     for (let i = 0; i < 2; i++) s.deck.push({ uid: uid(s, 'h'), definitionId: BLANK_HYPER_ID, blank: true });
   });
-  for (const wildId of map.wildIds) { const c = catalog.characters[wildId]; s.npcs.push({ id: `npc-${wildId}`, characterId: wildId, hp: c.hp, stars: c.stars, statuses: [], boss: false, defeats: 0 }); }
-  const boss = catalog.characters[map.bossId]; s.npcs.push({ id: 'npc-boss', characterId: boss.id, hp: boss.hp, stars: boss.stars, statuses: [], boss: true, defeats: 0 });
+  for (const wildId of map.wildIds) { const c = catalog.characters[wildId]; s.npcs.push({ id: `npc-${wildId}`, characterId: wildId, hp: c.hp, stars: c.stars ?? 0, statuses: [], boss: false, defeats: 0 }); }
+  const boss = catalog.characters[map.bossId]; s.npcs.push({ id: 'npc-boss', characterId: boss.id, hp: boss.hp, stars: boss.stars ?? 0, statuses: [], boss: true, defeats: 0 });
   s.deck = shuffle(s, s.deck);
-  const hooks: HookEvent[] = []; for (const p of s.players) drawCards(s, p.id, 3, 'draw', hooks);
+  // FB-076：开局发几张也进「对局设置」（默认仍是 3 张）。发 0 张就不调用 drawCards，
+  // 免得日志里冒出一条「获得 0 张卡片」。
+  const hooks: HookEvent[] = []; for (const p of s.players) if (settings.startHand > 0) drawCards(s, p.id, settings.startHand, 'draw', hooks);
   log(s, t('engine.plain_21'));
   s.tasks = [...hooks.map(h => eventTask(h.hook, h.context)), { type: 'chapterStart' }, { type: 'turnStart' }];
   return advance(s);
@@ -134,7 +147,7 @@ function finishBattle(s: GameState) {
   const eventWinner = attackerAlive === defenderAlive ? '' : attackerAlive ? b.attacker : b.defender;
   expire(s, 'battle');
   if (b.resumeMovement !== undefined) s.movement = b.resumeMovement;
-  for (const n of s.npcs) if (asNumber(n.hp) <= 0 && !n.boss) { const c = s.catalog.characters[n.characterId]; n.defeats++; n.hp = c.hp; n.stars = bounded(c.stars * (n.defeats + 1)); n.statuses = []; }
+  for (const n of s.npcs) if (asNumber(n.hp) <= 0 && !n.boss) { const c = s.catalog.characters[n.characterId]; n.defeats++; n.hp = c.hp; n.stars = bounded((c.stars ?? 0) * (n.defeats + 1)); n.statuses = []; }
   const endContext = context(s, b.attacker, b.defender, 0, { eventWinner });
   log(s, t('engine.plain_22'), 'battle', { presentation: { type: 'battleEnd', actor: b.attacker, target: b.defender, battle: { attacker: b.attacker, defender: b.defender } } });
   delete s.battle;

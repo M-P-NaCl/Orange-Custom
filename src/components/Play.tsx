@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, CheckCheck, ChevronRight, Circle, Copy, Dice5, Download, Eye, Flag, Heart, LogOut, Radio, Star, Swords, Timer, Trash2, Upload, UserMinus, Users, Wifi, WifiOff } from 'lucide-react';
 import type { ChatMessage, ContentPack, PendingChoice, PlayerView } from '../shared/types';
 import { definitions, toCatalog } from '../shared/sample';
-import { unavailableCardIds } from '../shared/content';
+import { unavailableCardIds, fieldEvents } from '../shared/content';
+// FB-076（真人 2026-11-13 22:13）：等待室那块「对局设置」的默认值、边界与「场地事件照地图」那份算法。
+import { START_HAND_LIMIT, START_STARS_LIMIT, matchSettingsFieldEvents, roomMatchSettings, type MatchSettings } from '../shared/matchSettings';
 import { CARD_LABELS, DURATION_LABELS, FIELD_LABELS, PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
 import { PANEL_ARROW_TEXT, PANEL_COLORS, PANEL_MOVE_ARROW, PANEL_STROKES, PANEL_SYMBOLS, PANEL_TYPE_ORDER } from '../shared/panelVisuals';
 import { bannersOnPanel } from '../shared/bannerStatus';
@@ -37,6 +39,9 @@ const PACE_LABELS: Record<PresentationPace, string> = { none: t('room.ui.pace_no
 const PACE_HINTS: Record<PresentationPace, string> = {
   none: t('room.ui.pace_hint_none'), fast: t('room.ui.pace_hint_fast'), slow: t('room.ui.pace_hint_slow'),
 };
+// FB-076：等待室「对局设置」里那组场地事件的候选＝游戏支持的全部 18 项（不按这张地图带的项截断，
+// 房主可以勾上地图没带的项让它这一局也发动；也可以一个都不勾＝这局没有场地事件）。
+const FIELD_EVENT_OPTIONS = fieldEvents;
 
 interface Props { network: ReturnType<typeof useRoom>; config?: LocalConfig; library?: ContentPack; savePack?: (pack: ContentPack) => Promise<void>; notify: (message: string) => void; onInspectFault?: (sourceId:string, blockId?:string)=>void; guest?: { inviteCode: string } }
 export function Play({ network, config, library, savePack, notify, onInspectFault, guest }: Props) {
@@ -133,6 +138,12 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
     <div className="connect-divider" /><h3>{t('room.ui.text_0.2')}</h3><label>{t('room.ui.text_11')}<input value={address} onChange={e => setAddress(e.target.value)} placeholder={t('room.placeholder.2')} /></label><label>{t('room.ui.text_2')}<input value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder={t('room.placeholder.3')} maxLength={6} /></label><button className="button secondary wide" disabled={!address || !code || !name.trim()} onClick={() => join()}><Users size={17} />{t('room.ui.text_0.2')}<ArrowRight size={17} /></button><button className="button secondary wide" disabled={!address || !code || !name.trim()} onClick={() => join(true)}><Eye size={16} />{t('room.ui.jsx.28')}<ArrowRight size={16} /></button>{network.status !== t('room.ui.value_10.3') && <p className="connection-message">{network.status}</p>}</div></div></div>;
   const isHost = !guest && playerId === room.hostId; const catalog = room.catalog;
   const unavailableCards = room.unavailableCards ?? [];
+  // FB-076（真人 2026-11-13 22:13）：这块「对局设置」只摊控件——夹边界、认不出退回默认、开局后锁死
+  // 都在服务端与 shared/matchSettings.ts。改一项就发一条 matchSettings，服务端 normalize 完再广播回来，
+  // 所以界面不需要自己存草稿态，也不会出现「房主改了但别人还看着旧值」。
+  const settings = roomMatchSettings(room.settings);
+  const pickedEvents = matchSettingsFieldEvents(room.settings, catalog.maps[room.mapId]?.events ?? []);
+  const sendSettings = (patch: Partial<MatchSettings>) => send({ type: 'matchSettings', settings: { ...settings, ...patch } });
   // FB-047：房主不再有「提交自己的工坊」这个入口（他的库本来就是房间内容的来源）；
   // 参与者改挑着提交，房主的两种落点（加入本局 / 加入自己工坊）都在 RoomSharing 面板里。
   const update = (patch: Partial<NonNullable<typeof me>>) => { if (me) send({ type: 'configure', characterId: patch.characterId ?? me.characterId, deck: patch.deck ?? me.deck, ready: patch.ready ?? false }); };
@@ -152,7 +163,23 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
       <div className="deck-heading"><h3>{t('room.deck_count_of_ten')}</h3>{me && me.deck.length > 0 && <button type="button" className="text-button" onClick={() => update({ deck: [] })}>{t('room.ui.jsx.30')}</button>}<span className={me?.deck.length === 10 ? 'good' : ''}>{t('room.ui.jsxp.15', { p0: tp(me?.deck.length ?? 0) })}</span></div><div className="deck-list">{Object.values(catalog.cards).filter(c => !c.hyper && !unavailableCards.includes(c.id)).map(c => { const count = me?.deck.filter(id => id === c.id).length ?? 0; return <div key={c.id} className="deck-row" tabIndex={0} {...pressRow(() => setInspection(inspectDefinition(c)))}><span className={`card-type-dot type-${c.cardType}`} /><div><strong>{c.name}</strong><small>{t('room.ui.jsxp.16', { p0: tp(CARD_LABELS[c.cardType]), p1: tp(c.maxCopies) })}</small></div><button className="step-button" disabled={!count} onPointerDown={event => event.stopPropagation()} onClick={() => changeCard(c.id, -1)} aria-label={t('roomx.5271', { p0: c.name })}>−</button><span>{count}</span><button className="step-button" disabled={count >= c.maxCopies || (me?.deck.length ?? 0) >= 10} onPointerDown={event => event.stopPropagation()} onClick={() => changeCard(c.id, 1)} aria-label={t('roomx.5272', { p0: c.name })}>+</button></div>; })}</div><button className={`button wide ${me?.ready ? 'ready-button' : 'primary'}`} disabled={me?.deck.length !== 10} onClick={() => update({ ready: !me?.ready })}><Check size={18} />{me?.ready ? t('room.ui.s174') : t('room.ui.s175')}</button></section>
       <div className="lobby-side"><section className="panel"><div className="section-heading"><h2>{t('room.ui.text_16')}</h2><Users size={18} /></div><div className="seat-list">{room.seats.map((seat, index) => <div className="seat-row" key={seat.id}><span className="seat-avatar" style={{ background: SEAT_COLORS[index] }}>{index + 1}</span><div><strong>{seat.name}{seat.id === room.hostId && <small>{t('room.ui.text_17')}</small>}{seat.id === playerId && <small>{t('room.ui.text_18')}</small>}</strong><span>{catalog.characters[seat.characterId]?.name}</span></div>{seat.ready ? <CheckCheck size={18} className="good" /> : <Circle size={16} className="muted" />}{!seat.connected && <span className="seat-offline"><WifiOff size={13} />{t('room.ui.jsx.31')}</span>}{isHost && !room.running && seat.id !== room.hostId && <button className="text-button seat-kick" title={t('room.title')} onClick={() => send({ type: 'kick', playerId: seat.id })}><UserMinus size={13} />{t('room.ui.jsx.32')}</button>}</div>)}{Array.from({ length: Math.max(0, 4 - room.seats.length) }, (_, i) => <div className="seat-row cpu-seat" key={i}><span className="seat-avatar">{room.seats.length + i + 1}</span><div><strong>{t('room.ui.text_19')}</strong><span>{t('room.ui.text_20')}</span></div></div>)}</div>
         {room.spectators?.length ? <div className="spectator-strip"><Eye size={13} /><span>{t('room.ui.jsxp.17', { p0: tp(room.spectators.length), p1: tp(room.spectators.map(s => s.name).join('、')) })}</span>{isHost && room.spectators.map(s => <button className="text-button" key={s.id} title={t('roomx.5273', { p0: s.name })} onClick={() => send({ type: 'kick', playerId: s.id })}><UserMinus size={12} />{t('room.ui.jsx.32')}</button>)}</div> : null}
-        {isHost ? <label className="turn-timer-setting"><span>{t('room.ui.text_21')}</span><select value={room.turnTimer ?? 0} onChange={e => send({ type: 'timer', seconds: Number(e.target.value) })}><option value="0">{t('room.ui.text_22')}</option>{[15, 30, 45, 60, 90, 120].map(v => <option key={v} value={v}>{t('room.ui.bodytail.3', { p0: v })}</option>)}</select></label> : room.turnTimer ? <p className="subtle">{t('room.ui.jsxp.18', { p0: tp(room.turnTimer) })}</p> : null}</section>
+        {!isHost && room.turnTimer ? <p className="subtle">{t('room.ui.jsxp.18', { p0: tp(room.turnTimer) })}</p> : null}</section>
+      {/* FB-076（真人 2026-11-13 22:13：「新增一个用于设置的模块或弹窗，将这个设置移进去并新增以下的设置：
+          开局星星数量、开局手卡数量、场景事件」）：等待室新开一块「对局设置」，原来散在席位面板里的
+          「思考限时」搬进来，加上三项。只有房主能改（别人看到的是 disabled 的同一组，与选地图那块一样），
+          开局之后服务端直接锁死（改的话报「本局已经开始，对局设置请在下一局修改」），所以这里只在等待室出现。
+          场地事件那组默认照着这张地图带的项勾，房主可以改；「与地图一致」把覆盖清掉（发 null）。 */}
+      <section className="panel lobby-match-settings"><div className="section-heading"><h2>{t('room.ui.match_settings')}</h2></div><p className="subtle">{t('room.ui.settings_hint')}</p>
+        <div className="match-settings-fields">
+          <label className="turn-timer-setting"><span>{t('room.ui.text_21')}</span><select disabled={!isHost} value={room.turnTimer ?? 0} onChange={e => send({ type: 'timer', seconds: Number(e.target.value) })}><option value="0">{t('room.ui.text_22')}</option>{[15, 30, 45, 60, 90, 120].map(v => <option key={v} value={v}>{t('room.ui.bodytail.3', { p0: v })}</option>)}</select></label>
+          <label><span>{t('room.ui.settings_start_stars')}</span><input type="number" disabled={!isHost} min={START_STARS_LIMIT.min} max={START_STARS_LIMIT.max} value={settings.startStars} onChange={event => sendSettings({ startStars: Number(event.target.value) })} /></label>
+          <label><span>{t('room.ui.settings_start_hand')}</span><input type="number" disabled={!isHost} min={START_HAND_LIMIT.min} max={START_HAND_LIMIT.max} value={settings.startHand} onChange={event => sendSettings({ startHand: Number(event.target.value) })} /></label>
+        </div>
+        <div className="match-settings-events"><span>{t('room.ui.settings_field_events')}</span><small className="subtle">{t('room.ui.settings_field_events_hint')}</small>
+          <div className="field-event-picks">{FIELD_EVENT_OPTIONS.map(event => <label key={event} className="checkbox-label"><input type="checkbox" disabled={!isHost} checked={pickedEvents.includes(event)} onChange={() => sendSettings({ fieldEvents: pickedEvents.includes(event) ? pickedEvents.filter(item => item !== event) : [...pickedEvents, event] })} />{FIELD_LABELS[event]}</label>)}</div>
+          <button type="button" className="button secondary" disabled={!isHost || room.settings?.fieldEvents == null} onClick={() => sendSettings({ fieldEvents: null })}>{t('room.ui.settings_reset_map')}</button>
+        </div>
+      </section>
       <section className="panel lobby-map"><div className="section-heading"><h2>{t('room.ui.text_23')}</h2><span className="subtle">{isHost ? t('room.ui.s176') : t('room.ui.s177')}</span></div><select disabled={!isHost} value={room.mapId} onChange={e => send({ type: 'map', mapId: e.target.value })}>{Object.values(catalog.maps).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select></section>
       {isHost && config && <WebInvite roomId={room.id} port={config.roomPort} notify={notify} />}
       {/* FB-047：分享拆成两块——提案（参与者提交 / 房主两种落点）与房间作品（房主挑进工坊、下载）。

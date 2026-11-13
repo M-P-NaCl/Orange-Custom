@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { encodePack, decodePack, validatePack, mergePack, contentHash, upgradePackGraphs, upgradeStoredDefinition, validateReferences } from '../src/shared/content';
+import { encodePack, decodePack, validatePack, mergePack, contentHash, upgradePackGraphs, upgradeStoredDefinition, validateReferences, droppedPlayerStartStars } from '../src/shared/content';
+import { CONTENT_VERSION } from '../src/shared/types';
 import { findReserve } from '../src/engine/reserves';
 import { upgradeLegacyStats } from '../src/shared/legacyStats';
 import { authoredContentLinks, collectDefinitionReferences, emptyContentReferences } from '../src/shared/contentLinks';
@@ -95,7 +96,26 @@ describe('portable, validated content',()=>{
     expect(graph.edges[1].sourcePort).toBe('eva'); expect(graph.nodes[3].values.object.fields.eva).toBe(1);
     expect(upgraded.effectGraph.variables[0].name).toBe('eva');
   });
-  it('round trips the entire editable sample as a small compressed v2 pack',()=>{const pack=upgradePackGraphs(samplePack());const encoded=encodePack(pack);expect(encoded.length).toBeLessThan(16000);expect(decodePack(encoded)).toEqual(pack);});
+  it('round trips the entire editable sample as a small compressed pack',()=>{const pack=upgradePackGraphs(samplePack());const encoded=encodePack(pack);expect(encoded.length).toBeLessThan(16000);expect(decodePack(encoded)).toEqual(pack);});
+  // FB-077（真人 2026-11-13 22:14：「去掉角色的『开局星星』的属性，对应功能要由房间设置以及角色效果来实现」）：
+  // 玩家角色那条在**载入时就被丢掉**（导入旧包、旧作品库、房间提案、续局读档都走 validatePack 这条路），
+  // 野怪与 Boss 那份照旧留着（那一栏在它们身上改名「起始持有星星」）。旧导出 v1 / v2 仍认。
+  it('drops the retired opening stars from player characters but keeps them for wild and boss (FB-077)',()=>{
+    const pack=structuredClone(samplePack());
+    const player=pack.definitions.find(d=>d.kind==='character'&&d.role==='player') as CharacterDefinition;
+    const wild=pack.definitions.find(d=>d.kind==='character'&&d.role==='wild') as CharacterDefinition;
+    player.stars=5; wild.stars=7;
+    // 导入侧那份只读检查给一句话用（真人的口径是「旧字段自动丢弃（导入提示里写一句）」）。
+    expect(droppedPlayerStartStars(pack)).toEqual([player.name]);
+    const validated=validatePack(pack);
+    const after=validated.definitions.find(d=>d.id===player.id) as CharacterDefinition;
+    expect('stars' in after).toBe(false);
+    expect((validated.definitions.find(d=>d.id===wild.id) as CharacterDefinition).stars).toBe(7);
+    // 丢掉之后仍然是合法作品，能进目录也能开局（开局几颗星改由 FB-076 那份「对局设置」给）。
+    expect(()=>toCatalog(validated)).not.toThrow();
+    expect(validated.version).toBe(CONTENT_VERSION);
+    expect(validatePack({ ...pack, version: 1 }).version).toBe(CONTENT_VERSION);
+  });
   it('hashes content independently of object key order and changes with its scripts',async()=>{const a=samplePack().definitions[0];const b=Object.fromEntries(Object.entries(a).reverse()) as typeof a;expect(await contentHash(a)).toBe(await contentHash(b));b.name+='!';expect(await contentHash(a)).not.toBe(await contentHash(b));});
   it('rejects missing routes, isolated spawns and duplicate IDs',()=>{
     const pack=samplePack();const map=pack.definitions.find(d=>d.kind==='map') as MapDefinition;map.panels[0].exits=['missing'];expect(()=>validatePack(pack)).toThrow(/路线/);

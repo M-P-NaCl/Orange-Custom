@@ -29,6 +29,9 @@ export const serverTexts = {
   'server.room.player_not_in_room': '该玩家已不在房间中',
   'server.room.start_needs_ready': '需要所有真人玩家在线并准备完成',
   'server.room.content_frozen': '本局内容已经固定，请在下一局修改',
+  // FB-076（真人 2026-11-13 22:13）：那块「对局设置」只在等待室能改，开局之后与内容提案一起锁死。
+  'server.room.settings_after_start': '本局已经开始，对局设置请在下一局修改',
+  'server.room.field_event_unknown': '场景事件里有这张游戏不认的项目',
   'server.room.chat_too_fast': '发送太快，请等几秒再发',
   'server.room.command_before_start': '对局尚未开始，或正在等待房主恢复',
   'server.room.character_unavailable': '请选择可用的玩家角色',
