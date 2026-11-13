@@ -1217,6 +1217,24 @@ test('the FB-071 map editor starts small, renames panels with a cascade, picks s
   expect(Number(fitted?.replace('%', '') ?? 0)).toBeGreaterThan(100);
   await page.getByRole('button', { name: '适应整盘', exact: true }).click();
   await expect(readout).toHaveText(fitted!);
+  // ⑤ 工具条那两颗「框选 / 平移」（真人 2026-11-13 15:05 加的要求：「在工具栏中添加按钮，用于切换框选和拖拽」）。
+  // 他选的默认是**平移**，所以刚进编辑器就该是「平移」亮着：这时在空白处拖一把是挪画布，既不弹橡皮筋也不多选。
+  const canvas = page.locator('.map-editor-canvas');
+  await expect(page.getByRole('button', { name: '平移', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: '框选', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  const panBox = await canvas.boundingBox();
+  expect(panBox).toBeTruthy();
+  const viewBoxBefore = await page.getAttribute('.map-editor-canvas svg', 'viewBox');
+  // 起笔落在环中间那块空白（画布正中就是这套取景的中心），拖一把应当把镜头挪走。
+  await page.mouse.move(panBox!.x + panBox!.width / 2, panBox!.y + panBox!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(panBox!.x + panBox!.width / 2 - 60, panBox!.y + panBox!.height / 2 - 40, { steps: 6 });
+  await page.mouse.up();
+  expect(await page.getAttribute('.map-editor-canvas svg', 'viewBox')).not.toBe(viewBoxBefore);
+  await expect(page.locator('.board-panel.multi-picked')).toHaveCount(0);
+  await expect(page.locator('.map-picked-count')).toHaveCount(0);
+  // 平移不该改缩放档位。
+  await expect(readout).toHaveText(fitted!);
   // ② 改名：先点中格子，再在「当前格子」那一栏改 ID，回车落地。
   await page.locator('.board-panel[data-panel="t1"]').click();
   const idInput = page.getByLabel('当前格子');
@@ -1248,21 +1266,39 @@ test('the FB-071 map editor starts small, renames panels with a cascade, picks s
   await expect(seatBadges).toHaveCount(4);
   await expect(page.locator('.map-spawn-row select').nth(1)).toHaveValue('t4');
   await expect(page.locator('.map-spawn-foot .good')).toBeVisible();
-  await page.screenshot({ path: '.cache/screenshots/第三十三波/light-01-地图编辑器整屏.png' });
-  // 回到选择模式，拖框多选：从画布左上空白处拖到右下，框住全部剩下的格子。
-  await page.getByRole('button', { name: '选择 / 拖动', exact: true }).click();
-  const canvas = page.locator('.map-editor-canvas');
-  const box = await canvas.boundingBox();
-  expect(box).toBeTruthy();
-  const panels = await page.$$eval('.map-editor-canvas .board-panel', nodes => nodes.map(node => {
-    const rect = node.getBoundingClientRect();
-    return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
-  }));
-  await page.mouse.move(box!.x + 6, box!.y + 6);
-  await page.mouse.down();
-  await page.mouse.move(box!.x + box!.width - 6, box!.y + box!.height - 6, { steps: 10 });
-  await page.screenshot({ path: '.cache/screenshots/第三十三波/light-02-拖框框选一圈.png' });
-  await page.mouse.up();
+  await page.locator('.map-editor').screenshot({ path: '.cache/screenshots/第三十三波/light-01-地图编辑器整屏.png' });
+  // 扳到「框选」再拖框（这颗就是真人 11-13 15:05 要的那颗，默认是平移，所以这里主动扳过来）。
+  // 画布元素比 viewBox 宽（letterbox 在左右两侧），起笔得落在真画了棋盘的那一块里，否则会撞上浏览器
+  // 补的那次 pointercancel（本轮踩过，写在交接记录里）——拖框的横向范围因此按「格子中心的跨度」取比例，
+  // 只往外让 15%：既够把整排格子框进来，也不会起笔落到 letterbox 那条空白上。
+  await page.getByRole('button', { name: '框选', exact: true }).click();
+  await expect(page.getByRole('button', { name: '框选', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  // 命中判据与界面一致——格子**中心**落在框内，所以量格子本体（.panel-body）的中心，别用 <g> 的外接框
+  // （那里面还含着头顶的旗圈、右下角的 ×2 与脚下的 ID 文字，中心会偏下一截）。
+  // 每拖一次都重新量：前面的点击会让页面滚动，旧矩形早就指到画布外面去了。
+  const marqueeDrag = async (from: number, to: number, shot?: string) => {
+    const liveBox = await canvas.boundingBox();
+    expect(liveBox).toBeTruthy();
+    const bodies = await page.$$eval('.map-editor-canvas .board-panel', nodes => nodes.map(node => {
+      const rect = (node.querySelector('.panel-body') ?? node).getBoundingClientRect();
+      return { id: node.getAttribute('data-panel') ?? '', cx: rect.x + rect.width / 2, cy: rect.y + rect.height / 2 };
+    }));
+    // 横向按「格子中心的跨度」取比例（缩放与平移都不影响它），纵向仍然从画布顶到底，保证上下不裁格子。
+    const left = Math.min(...bodies.map(panel => panel.cx));
+    const right = Math.max(...bodies.map(panel => panel.cx));
+    const start = { x: left + (right - left) * from, y: liveBox!.y + 6 };
+    const end = { x: left + (right - left) * to, y: liveBox!.y + liveBox!.height - 6 };
+    const hit = bodies.filter(panel => panel.cx >= start.x && panel.cx <= end.x && panel.cy >= start.y && panel.cy <= end.y);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 8 });
+    if (shot) await page.screenshot({ path: shot });
+    await page.mouse.up();
+    return { bodies, hit };
+  };
+  const first = await marqueeDrag(-0.15, 1.15, '.cache/screenshots/第三十三波/light-02-拖框框选一圈.png');
+  const panels = first.bodies.map(panel => panel.id);
+  expect(first.hit.length).toBe(panels.length);
   await expect(page.locator('.board-panel.multi-picked')).toHaveCount(panels.length);
   await expect(page.locator('.map-picked-count')).toContainText(String(panels.length));
   // 一次删光会被下限拦住：地图至少要留 4 格，那次一格都不删。
@@ -1278,38 +1314,21 @@ test('the FB-071 map editor starts small, renames panels with a cascade, picks s
   await page.locator('.board-panel[data-panel="north-gate"]').click();
   await page.keyboard.up('Shift');
   await expect(page.locator('.board-panel.multi-picked')).toHaveCount(panels.length);
-  // 只删左半：删完剩下的格子还在、每格都还有出口，出生点空出的席位会写在提示里。
+  // 只框左半再删：删完剩下的格子还在，被删格子的上游会补一条出口、出生点空出的席位写进提示。
   await page.getByRole('button', { name: '清空选择', exact: true }).click();
   await expect(page.locator('.board-panel.multi-picked')).toHaveCount(0);
-  // 重新量一次：前面的点击会让页面滚动，旧矩形早就指到画布外面去了。
-  // 命中判据与界面一致——格子中心落在框内；所以量格子本体（.panel-body）的中心，别用 <g> 的外接框
-  // （那里面还含着头顶的旗圈、右下角的 ×2 与脚下的 ID 文字，中心会偏下一截）。
-  const bodies = await page.$$eval('.map-editor-canvas .board-panel', nodes => nodes.map(node => {
-    const rect = (node.querySelector('.panel-body') ?? node).getBoundingClientRect();
-    return { id: node.getAttribute('data-panel') ?? '', cx: rect.x + rect.width / 2, cy: rect.y + rect.height / 2 };
-  }));
-  const liveBox = await canvas.boundingBox();
-  expect(liveBox).toBeTruthy();
-  const midX = liveBox!.x + liveBox!.width / 2;
-  // 起笔落在取景范围内、所有格子之外的那条空白带上（画布正中的一侧、顶上一格的上方）。
-  const start = { x: liveBox!.x + liveBox!.width * 0.3, y: liveBox!.y + 6 };
-  const end = { x: midX - 24, y: liveBox!.y + liveBox!.height - 6 };
-  const boxed = bodies.filter(panel => panel.cx >= start.x && panel.cx <= end.x && panel.cy >= start.y && panel.cy <= end.y);
+  const second = await marqueeDrag(-0.15, 0.35);
+  const boxed = second.hit;
   expect(boxed.length).toBeGreaterThanOrEqual(2);
   // 剩下的不能少于 4 格，否则这一次删除会被下限拦住，用例就变成测下限了。
-  expect(bodies.length - boxed.length).toBeGreaterThanOrEqual(4);
-  await page.mouse.move(start.x, start.y);
-  await page.mouse.down();
-  await page.mouse.move(end.x, end.y, { steps: 8 });
-  await page.mouse.up();
+  expect(second.bodies.length - boxed.length).toBeGreaterThanOrEqual(4);
   await expect(page.locator('.map-picked-count')).toContainText(String(boxed.length));
-  // 只删这一片：剩下的格子还在，被删格子的上游会补一条出口、出生点空出的席位写进提示。
   await page.getByRole('button', { name: new RegExp(`删除所选 ${boxed.length} 格`), exact: true }).click();
-  await expect(page.locator('.map-editor-canvas .board-panel')).toHaveCount(bodies.length - boxed.length);
+  await expect(page.locator('.map-editor-canvas .board-panel')).toHaveCount(second.bodies.length - boxed.length);
   await expect(page.locator('.map-edit-notice')).toContainText(`删掉 ${boxed.length} 格`);
   // 纯深灰一套：取景条、框选描边、席位徽标与提示条都要读得清。
   await page.emulateMedia({ colorScheme: 'dark' });
-  await page.screenshot({ path: '.cache/screenshots/第三十三波/dark-01-地图编辑器整屏.png' });
+  await page.locator('.map-editor').screenshot({ path: '.cache/screenshots/第三十三波/dark-01-地图编辑器整屏.png' });
   expect(errors).toEqual([]);
 });
 test('small-screen navigation and map editor are usable', async ({ page }) => {

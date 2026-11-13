@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link2, MousePointer2, Plus, Trash2, X } from 'lucide-react';
+import { Hand, Link2, MousePointer2, Plus, SquareDashed, Trash2, X } from 'lucide-react';
 import { Board } from '../components/Board';
 import { ContentDetails, inspectPanel, type Inspection } from '../components/ContentDetails';
 import { panelTypes } from '../shared/content';
@@ -47,6 +47,10 @@ export function MapEditor({ map, onChange }: Props) {
   // 框选出来的那一批（`selected` 仍是属性面板看的单一那一格，两者分开放，删的时候一起删）。
   const [picked, setPicked] = useState<string[]>([]);
   const [tool, setTool] = useState<'select' | 'connect'>('select');
+  // FB-071 复验加要求（真人 2026-11-13 15:05：「在工具栏中添加按钮，用于切换框选和拖拽」）：
+  // 空白处拖拽干什么由工具条那两颗互斥按钮切——'marquee' 拖框多选、'pan' 挪画布。默认 'pan'（他挑的），
+  // 要框选才扳过来。搬格子永远是按住格子拖，不受这颗影响；出生点点选模式也不受这颗影响。
+  const [canvasDrag, setCanvasDrag] = useState<'pan' | 'marquee'>('pan');
   const [profile, setProfile] = useState('4');
   // 出生点点选模式：开着它，点格子改的是出生点而不是选中。
   const [spawnPick, setSpawnPick] = useState(false);
@@ -158,6 +162,10 @@ export function MapEditor({ map, onChange }: Props) {
       <button className={`button ${tool === 'select' && !spawnPick ? 'active-tool' : 'secondary'}`} onClick={() => { setTool('select'); setSpawnPick(false); }}><MousePointer2 size={15} />{t('workshop.jsx.182')}</button>
       <button className={`button ${tool === 'connect' && !spawnPick ? 'active-tool' : 'secondary'}`} onClick={() => { setTool('connect'); setSpawnPick(false); }}><Link2 size={15} />{t('workshop.jsx.183')}</button>
       <button className="button secondary" onClick={add} disabled={map.panels.length >= MAX_MAP_PANELS}><Plus size={15} />{t('workshop.jsx.184')}</button>
+      {/* FB-071 复验加要求（真人 11-13 15:05）：两颗互斥按钮切「在空白处拖拽干什么」。搬格子仍是按住格子拖，
+          与这两颗无关；「在图上点选出生点」也不被它们改动——开着点选时拖空白仍然只是挪画布或框选。 */}
+      <button className={`button ${canvasDrag === 'marquee' ? 'active-tool' : 'secondary'}`} aria-pressed={canvasDrag === 'marquee'} onClick={() => setCanvasDrag('marquee')}><SquareDashed size={15} />{t('workshop.map.drag_marquee')}</button>
+      <button className={`button ${canvasDrag === 'pan' ? 'active-tool' : 'secondary'}`} aria-pressed={canvasDrag === 'pan'} onClick={() => setCanvasDrag('pan')}><Hand size={15} />{t('workshop.map.drag_pan')}</button>
       {/* FB-071：出生点点选模式——开着它点格子就是在填席位，不再改选中。 */}
       <button className={`button ${spawnPick ? 'active-tool' : 'secondary'}`} aria-pressed={spawnPick} onClick={() => { setSpawnPick(!spawnPick); setTool('select'); }}>{t('workshop.map.spawn_pick')}</button>
       <span className="subtle">{t('workshop.jsxp.25', { p0: tp(map.panels.length) })}</span>
@@ -167,10 +175,10 @@ export function MapEditor({ map, onChange }: Props) {
         <button className="text-button" onClick={() => { setPicked([]); setNotice(undefined); }}>{t('workshop.map.clear_pick')}</button>
       </>}
     </div>
-    <p className="subtle map-canvas-hint">{spawnPick ? t('workshop.map.spawn_mode_hint', { count: tp(profile) }) : t('workshop.map.canvas_hint')}</p>
+    <p className="subtle map-canvas-hint">{spawnPick ? t('workshop.map.spawn_mode_hint', { count: tp(profile) }) : t('workshop.map.canvas_hint', { now: canvasDrag === 'marquee' ? t('workshop.map.drag_marquee') : t('workshop.map.drag_pan') })}</p>
     {/* FB-071：画布这层是给镜头工具条当定位祖先的（`.map-editor-canvas` 一直是棋盘那块的容器）。 */}
     <div className="map-editor-canvas">
-      <Board map={map} cameraTools marquee multiSelected={picked} onMarqueeSelect={marqueeSelect} onPanelToggle={togglePick}
+      <Board map={map} cameraTools marquee={canvasDrag === 'marquee'} multiSelected={picked} onMarqueeSelect={marqueeSelect} onPanelToggle={togglePick}
         spawnSeats={spawnPick ? seats : undefined}
         onInspect={(item, type) => setInspection(inspectPanel(map, item, type))}
         selected={selected} onSelect={pick} onMove={tool === 'select' && !spawnPick ? (id, x, y) => onChange({ panels: map.panels.map(item => item.id === id ? { ...item, x, y } : item) }) : undefined}

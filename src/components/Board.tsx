@@ -13,7 +13,7 @@ export const PANEL_SYMBOLS: Record<string, string> = { bonus: '✦', drop: '−'
 interface Props { selectablePanels?: string[]; /** FB-031：候选格上写的字样（分叉口「可走」、虫洞节点「可传送」）。 */ choiceTag?: string; positions?: Record<string, string>; cue?: GameEvent; map: MapDefinition; game?: PlayerView; /** FB-030：实时快照。棋盘上的路线叠加层只认它仍然挂起的那条选择，见下方 overlayPending。 */ live?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void;
   /** FB-071（真人 11-13 13:31）：地图编辑器的自由镜头——打开滚轮缩放与拖动平移，并在画布上给「放大 / 缩小 / 适应整盘」三颗按钮。对局那边不传，镜头仍只跟回合玩家走。 */
   cameraTools?: boolean;
-  /** FB-071：在空白处拖出矩形即多选（Shift 加选）；手机端拖空白退回平移，缩放靠按钮。 */
+  /** FB-071（复验加要求，真人 11-13 15:05）：开着才在空白处拖框多选；关掉时拖空白＝平移画布。开关在地图编辑器工具条那两颗按钮上，默认是平移。Shift 点格子加选与这颗无关。 */
   marquee?: boolean;
   /** FB-071：框选出来的那批格子，与 `selected`（属性面板看的那一格）分开画。 */
   multiSelected?: readonly string[];
@@ -196,7 +196,7 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
     onPointerUp={canvasUp}
     onPointerLeave={camera.pointerEnd}
     onPointerCancel={canvasUp}
-    onClickCapture={event => { if (marqueeDragged.current) { marqueeDragged.current = false; event.stopPropagation(); event.preventDefault(); return; } if ((game || marqueeBox) && camera.dragged.current && event.detail) event.stopPropagation(); }}
+    onClickCapture={event => { if (marqueeDragged.current) { marqueeDragged.current = false; event.stopPropagation(); event.preventDefault(); return; } if ((game || marqueeBox || cameraTools) && camera.dragged.current && event.detail) event.stopPropagation(); }}
     aria-label={t('roomx.5259', { p0: map.name })}>
     <defs><marker id={`arrow-${small ? 'small' : 'big'}`} viewBox="0 0 10 10" refX="29" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M 0 1 L 8 5 L 0 9" fill="none" stroke="#b7b8aa" strokeWidth="1.5" /></marker><marker id={`arrow-choice-${small ? 'small' : 'big'}`} viewBox="0 0 10 10" refX="25" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 8 5 L 0 9" fill="none" stroke="#c2734b" strokeWidth="2" /></marker><pattern id="board-dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#dedfd4" /></pattern></defs>
     <rect width={maxX} height={maxY} fill="url(#board-dots)" opacity=".6" />
@@ -214,7 +214,7 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
       const doubled = p.multiplier === 2 || (game?.activeFieldEvents.includes('miracle') && ['bonus', 'drop', 'draw', 'move', 'warpMove', 'encounter', 'heal', 'damage'].includes(panel));
       // 有 ×2 要错峰、或这一格有第二面旗要标数字时，小旗收小一档并往上让一行（那种场合右下角已被占掉）。
       const bannerCompact = !!bannerColor && (doubled || bannersHere.count > 1);
-      return <g key={p.id} data-panel={p.id} {...inspect} tabIndex={onInspect || highlight ? 0 : undefined} role={highlight ? 'button' : undefined} aria-label={`${p.id} · ${PANEL_LABELS[panel]}${highlight ? ` · ${choiceTag ?? t('room.ui.s218')}，点击棋盘即可选择` : ''}${picked.has(p.id) ? ` · ${t('workshop.map.picked_flag')}` : ''}`} className={`board-panel ${selected === p.id || highlight ? 'selected' : ''} ${highlight ? 'choice' : ''} ${picked.has(p.id) ? 'multi-picked' : ''}`} transform={`translate(${p.x},${p.y})`} onClick={event => { if (marquee && event.shiftKey) return; onSelect?.(p.id); }} onKeyDown={event => {
+      return <g key={p.id} data-panel={p.id} {...inspect} tabIndex={onInspect || highlight ? 0 : undefined} role={highlight ? 'button' : undefined} aria-label={`${p.id} · ${PANEL_LABELS[panel]}${highlight ? ` · ${choiceTag ?? t('room.ui.s218')}，点击棋盘即可选择` : ''}${picked.has(p.id) ? ` · ${t('workshop.map.picked_flag')}` : ''}`} className={`board-panel ${selected === p.id || highlight ? 'selected' : ''} ${highlight ? 'choice' : ''} ${picked.has(p.id) ? 'multi-picked' : ''}`} transform={`translate(${p.x},${p.y})`} onClick={event => { if (onPanelToggle && event.shiftKey) return; onSelect?.(p.id); }} onKeyDown={event => {
         inspect.onKeyDown?.(event);
         if (highlight && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault();
