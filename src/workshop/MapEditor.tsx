@@ -5,9 +5,10 @@ import { ContentDetails, inspectPanel, type Inspection } from '../components/Con
 import { mapTopologyIssues, panelTypes } from '../shared/content';
 import { MAX_MAP_PANELS, MAX_PANEL_EXITS, MIN_MAP_PANELS, clearSpawnProfile, panelIdProblem, removePanels, renamePanelId, setSpawnSeat, spawnSeats } from '../shared/mapEditing';
 import { PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
+import { MAP_COORDINATE_LIMITS, mapBoardLayout, withinMapBounds } from '../shared/mapLayout';
 import { samplePack, starterMap } from '../shared/sample';
 import { t, tp } from '../shared/text';
-import type { MapDefinition, PanelType } from '../shared/types';
+import type { MapDefinition, MapPlacementBounds, PanelType } from '../shared/types';
 import { MapCanvas, canPlace, snapPoint, type MapTool, type Point, type Route } from './MapCanvas';
 import './mapWorkspace.css';
 
@@ -27,6 +28,11 @@ const tools = {
   spawn: 'workshop.map.spawn_pick', check: 'workshop.map.check', settings: 'workshop.map.settings',
 } as const;
 const profiles = ['4', '5', '6', '7', '8'];
+const boundsFields = {
+  left: 'workshop.map.bounds_left', top: 'workshop.map.bounds_top',
+  right: 'workshop.map.bounds_right', bottom: 'workshop.map.bounds_bottom',
+} as const;
+const boundsKeys = Object.keys(boundsFields) as (keyof MapPlacementBounds)[];
 const idProblems = {
   empty: 'workshop.map.id_empty', invalid: 'workshop.map.id_invalid',
   reserved: 'workshop.map.id_reserved', duplicate: 'workshop.map.id_duplicate',
@@ -44,6 +50,7 @@ export function MapEditor({ map, onChange, settings, profile, onProfile }: Props
   const [route, setRoute] = useState<Route>();
   const [seat, setSeat] = useState(0);
   const [template, setTemplate] = useState('small');
+  const [pickingTitle, setPickingTitle] = useState(false);
   const [undo, setUndo] = useState<HistoryEntry[]>([]);
   const [redo, setRedo] = useState<HistoryEntry[]>([]);
   const [notice, setNotice] = useState('');
@@ -58,6 +65,8 @@ export function MapEditor({ map, onChange, settings, profile, onProfile }: Props
   const seatLoss = Object.entries(map.spawns).flatMap(([count, seats]) =>
     seats.flatMap((id, index) => selected.has(id) ? [t('workshop.map.seat_loss', { count, n: tp(index + 1) })] : []));
   const seats = spawnSeats(map, profile);
+  const bounds = map.placementBounds ?? MAP_COORDINATE_LIMITS;
+  const titlePosition = mapBoardLayout(map).title;
   const enabled = Object.hasOwn(map.spawns, profile);
   const idDraft = panel && rename?.id === panel.id ? rename.text : undefined;
   const idProblem = panel && idDraft !== undefined
@@ -105,6 +114,7 @@ export function MapEditor({ map, onChange, settings, profile, onProfile }: Props
     setRoute(undefined);
     setRename(undefined);
     setDeleting(false);
+    setPickingTitle(false);
     setNotice('');
     onChange(forward ? entry.after : entry.before);
   }
@@ -115,6 +125,7 @@ export function MapEditor({ map, onChange, settings, profile, onProfile }: Props
     setRoute(undefined);
     setNotice('');
     setDeleting(false);
+    setPickingTitle(false);
   }
 
   function locate(id: string, next: MapTool = 'select') {
@@ -154,9 +165,19 @@ export function MapEditor({ map, onChange, settings, profile, onProfile }: Props
   function click(point: Point, id?: string, hit?: Route, additive = false) {
     setNotice('');
     setDeleting(false);
+    if (tool === 'settings' && pickingTitle && !map.locked) {
+      const position = snapPoint(point, snap);
+      if (!withinMapBounds(position, MAP_COORDINATE_LIMITS)) {
+        setNotice(t('workshop.map.title_outside'));
+        return;
+      }
+      commit({ titlePosition: position });
+      setPickingTitle(false);
+      return;
+    }
     if (tool === 'place' && !id && !map.locked) {
       const position = snapPoint(point, snap);
-      if (map.panels.length >= MAX_MAP_PANELS || !canPlace(map.panels, position)) {
+      if (map.panels.length >= MAX_MAP_PANELS || !canPlace(map.panels, position, bounds)) {
         setNotice(t(map.panels.length >= MAX_MAP_PANELS ? 'workshop.map.tile_limit' : 'workshop.map.invalid_placement'));
         return;
       }
@@ -197,12 +218,33 @@ export function MapEditor({ map, onChange, settings, profile, onProfile }: Props
   }
 
   function applyTemplate() {
-    if (map.locked || !window.confirm(t('workshop.map.apply_template_confirm'))) return;
+    if (map.locked) return;
     const layout = template === 'large' ? samplePack().definitions.find(item => item.kind === 'map')! : starterMap();
+    if (template !== 'empty' && layout.panels.some(item => !withinMapBounds(item, bounds))) {
+      setNotice(t('workshop.map.template_outside'));
+      return;
+    }
+    if (!window.confirm(t('workshop.map.apply_template_confirm'))) return;
     commit(template === 'empty' ? { panels: [], spawns: {} } : { panels: layout.panels, spawns: layout.spawns }, new Set());
     setSource(undefined);
     setRoute(undefined);
     setResetEpoch(value => value + 1);
+  }
+
+  function applyBounds(next: MapPlacementBounds) {
+    if (next.left >= next.right || next.top >= next.bottom) {
+      setNotice(t('workshop.map.bounds_order'));
+      return;
+    }
+    const outside = map.panels.find(item => !withinMapBounds(item, next));
+    if (outside) {
+      setNotice(t('workshop.map.bounds_excludes', { id: outside.id }));
+      setFocus(previous => ({ point: { x: outside.x, y: outside.y }, epoch: previous.epoch + 1 }));
+      return;
+    }
+    if (boundsKeys.every(key => bounds[key] === next[key])) return;
+    commit({ placementBounds: next });
+    setNotice(t('workshop.map.bounds_applied'));
   }
 
   const problems = tool === 'check' ? [
@@ -231,7 +273,8 @@ export function MapEditor({ map, onChange, settings, profile, onProfile }: Props
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (key === 'escape') {
-      if (deleting) setDeleting(false);
+      if (pickingTitle) setPickingTitle(false);
+      else if (deleting) setDeleting(false);
       else if (source || route) { setSource(undefined); setRoute(undefined); }
       else if (tool !== 'select') changeTool('select');
       else setSelected(new Set());
@@ -258,7 +301,8 @@ export function MapEditor({ map, onChange, settings, profile, onProfile }: Props
           <button className="button secondary" aria-pressed={!pan} onClick={() => { changeTool('select'); setPan(false); }}><SquareDashed size={15} />{t('workshop.map.drag_marquee')}</button>
           <label className="checkbox-label"><input type="checkbox" checked={snap} onChange={event => setSnap(event.target.checked)} />{t('workshop.map.snap')}</label>
         </div>
-        <MapCanvas panels={map.panels} tool={tool} pan={pan} snap={snap} brush={brush} selected={selected} readOnly={!!map.locked}
+        <MapCanvas panels={map.panels} bounds={bounds} title={{ name: map.name, position: titlePosition, picking: pickingTitle }}
+          tool={tool} pan={pan} snap={snap} brush={brush} selected={selected} readOnly={!!map.locked}
           source={routeSource?.id} route={selectedRoute} seats={tool === 'spawn' ? seats : undefined}
           focus={focus.point} focusEpoch={focus.epoch} resetEpoch={resetEpoch} onClick={click}
           onBox={(ids, additive) => { setDeleting(false); setSelected(new Set(additive ? [...selected, ...ids] : ids)); }}
@@ -270,7 +314,45 @@ export function MapEditor({ map, onChange, settings, profile, onProfile }: Props
         </div>
       </div>
       <aside className="map-workspace-inspector" aria-label={t('workshop.map.inspector')}>
-        {tool === 'settings' && settings}
+        {tool === 'settings' && <>
+          <section className="map-layout-settings">
+            <h3>{t('workshop.map.layout')}</h3>
+            <div className="map-inspector-actions">
+              <button className="button secondary" aria-pressed={pickingTitle} disabled={!!map.locked}
+                onClick={() => { setPickingTitle(!pickingTitle); setNotice(''); }}>{t('workshop.map.title_pick')}</button>
+              <button className="button secondary" disabled={!map.titlePosition || !!map.locked} onClick={() => {
+                commit({ titlePosition: undefined }); setPickingTitle(false); setNotice('');
+              }}>{t('workshop.map.title_reset')}</button>
+            </div>
+            <p className="subtle">{pickingTitle ? t('workshop.map.title_pick_hint') : map.titlePosition
+              ? t('workshop.map.title_coordinates', { x: tp(titlePosition.x), y: tp(titlePosition.y) })
+              : t('workshop.map.title_auto')}</p>
+            <form key={boundsKeys.map(key => bounds[key]).join(',')} onSubmit={event => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              const next = Object.fromEntries(boundsKeys.map(key => [key, Number(data.get(key))])) as unknown as MapPlacementBounds;
+              applyBounds(next);
+            }}>
+              <h3>{t('workshop.map.bounds')}</h3>
+              <p className="subtle">{t('workshop.map.bounds_hint')}</p>
+              <div className="map-bounds-fields">
+                {boundsKeys.map(key => <label key={key}>{t(boundsFields[key])}
+                  <input name={key} type="number" step="any" min={0}
+                    max={key === 'left' || key === 'right' ? MAP_COORDINATE_LIMITS.right : MAP_COORDINATE_LIMITS.bottom}
+                    required defaultValue={bounds[key]} disabled={!!map.locked} />
+                </label>)}
+              </div>
+              <div className="map-inspector-actions">
+                <button type="submit" className="button secondary" disabled={!!map.locked}>{t('workshop.map.bounds_apply')}</button>
+                <button type={map.placementBounds ? 'button' : 'reset'} className="button secondary" disabled={!!map.locked} onClick={() => {
+                  if (map.placementBounds) commit({ placementBounds: undefined });
+                  setNotice('');
+                }}>{t('workshop.map.bounds_reset')}</button>
+              </div>
+            </form>
+          </section>
+          {settings}
+        </>}
         {tool === 'select' && <>
           <h3>{t('workshop.map.tiles')}</h3>
           <label>{t('workshop.map.locate')}<select value={panel?.id ?? ''} onChange={event => { if (event.target.value) locate(event.target.value); }}>

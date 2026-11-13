@@ -1,11 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import { PANEL_COLORS, PANEL_SYMBOLS } from '../components/Board';
+import { BoardTitle } from '../components/BoardTitle';
 import { PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
+import { MAP_COORDINATE_LIMITS, MAP_TITLE_RADIUS, withinMapBounds } from '../shared/mapLayout';
 import { t, tp } from '../shared/text';
-import type { Panel, PanelType } from '../shared/types';
+import type { MapPlacementBounds, MapPoint, Panel, PanelType } from '../shared/types';
 
-export type Point = { x: number; y: number };
+export type Point = MapPoint;
 export type Route = { from: string; to: string };
 export type MapTool = 'select' | 'place' | 'route' | 'spawn' | 'check' | 'settings';
 type Camera = Point & { scale: number };
@@ -15,6 +17,8 @@ type Gesture = {
 };
 interface Props {
   panels: Panel[];
+  bounds: Readonly<MapPlacementBounds>;
+  title: { name: string; position: Point; picking: boolean };
   tool: MapTool;
   pan: boolean;
   snap: boolean;
@@ -39,16 +43,16 @@ export function snapPoint(point: Point, snap: boolean): Point {
   return { x: Math.round(point.x / step) * step, y: Math.round(point.y / step) * step };
 }
 
-export function canPlace(panels: Panel[], point: Point) {
-  return point.x >= 0 && point.y >= 0 && point.x <= 2000 && point.y <= 1600
+export function canPlace(panels: Panel[], point: Point, bounds: Readonly<MapPlacementBounds>) {
+  return withinMapBounds(point, bounds)
     && !panels.some(panel => Math.abs(panel.x - point.x) < 36 && Math.abs(panel.y - point.y) < 36);
 }
 
-function moveDelta(point: Point, snap: boolean, panels: Panel[]) {
+function moveDelta(point: Point, snap: boolean, panels: Panel[], bounds: Readonly<MapPlacementBounds>) {
   const delta = snapPoint(point, snap);
   return {
-    x: clamp(delta.x, -Math.min(...panels.map(panel => panel.x)), 2000 - Math.max(...panels.map(panel => panel.x))),
-    y: clamp(delta.y, -Math.min(...panels.map(panel => panel.y)), 1600 - Math.max(...panels.map(panel => panel.y))),
+    x: clamp(delta.x, bounds.left - Math.min(...panels.map(panel => panel.x)), bounds.right - Math.max(...panels.map(panel => panel.x))),
+    y: clamp(delta.y, bounds.top - Math.min(...panels.map(panel => panel.y)), bounds.bottom - Math.max(...panels.map(panel => panel.y))),
   };
 }
 
@@ -65,7 +69,7 @@ function routePath(from: Point, to: Point, reverse: boolean) {
 }
 
 export function MapCanvas(props: Props) {
-  const { panels, tool, pan, snap, brush, selected, source, route, seats } = props;
+  const { panels, bounds, title, tool, pan, snap, brush, selected, source, route, seats } = props;
   const svg = useRef<SVGSVGElement>(null);
   const prefix = useId();
   const [size, setSize] = useState({ x: 1, y: 1 });
@@ -76,7 +80,7 @@ export function MapCanvas(props: Props) {
   const previewRef = useRef<typeof preview>(undefined);
   const space = useRef(false);
   const fitted = useRef<number | undefined>(undefined);
-  const editable = tool !== 'settings';
+  const editable = tool !== 'settings' || title.picking;
 
   useLayoutEffect(() => {
     const node = svg.current!;
@@ -93,7 +97,10 @@ export function MapCanvas(props: Props) {
   function fit() {
     const xs = panels.length ? panels.map(panel => panel.x) : [300, 600];
     const ys = panels.length ? panels.map(panel => panel.y) : [230, 530];
-    const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
+    const left = Math.min(...xs, title.position.x - MAP_TITLE_RADIUS);
+    const right = Math.max(...xs, title.position.x + MAP_TITLE_RADIUS);
+    const top = Math.min(...ys, title.position.y - MAP_TITLE_RADIUS);
+    const bottom = Math.max(...ys, title.position.y + MAP_TITLE_RADIUS);
     setCamera({ x: (left + right) / 2, y: (top + bottom) / 2,
       scale: clamp(Math.min(size.x / (right - left + 130), size.y / (bottom - top + 130)), 0.06, 1.5) });
   }
@@ -163,7 +170,7 @@ export function MapCanvas(props: Props) {
   function move(event: PointerEvent<SVGSVGElement>) {
     const current = gesture.current;
     if (!current) {
-      if (tool === 'place' || tool === 'route') setHover(world(event));
+      if (tool === 'place' || tool === 'route' || title.picking) setHover(world(event));
       return;
     }
     if (current.pointer !== event.pointerId) return;
@@ -178,7 +185,7 @@ export function MapCanvas(props: Props) {
     }
     if (current.kind === 'move' && current.id) {
       const ids = selected.has(current.id) ? selected : new Set([current.id]);
-      previewRef.current = { kind: 'move', start: current.start, end: moveDelta(offset, snap, panels.filter(panel => ids.has(panel.id))), ids };
+      previewRef.current = { kind: 'move', start: current.start, end: moveDelta(offset, snap, panels.filter(panel => ids.has(panel.id)), bounds), ids };
       setPreview(previewRef.current);
     }
   }
@@ -208,9 +215,10 @@ export function MapCanvas(props: Props) {
   const byId = new Map(panels.map(panel => [panel.id, panel]));
   const brushPoint = tool === 'place' && hover && !gesture.current ? snapPoint(hover, snap) : undefined;
   const routeStart = tool === 'route' && source ? positions.get(source) : undefined;
+  const titlePreview = title.picking && hover && !gesture.current ? snapPoint(hover, snap) : undefined;
 
   return <div className="map-editor-canvas map-stage">
-    <svg ref={svg} className="map-workspace-svg" tabIndex={0} aria-label={t('workshop.map.canvas_label')} data-tool={tool}
+    <svg ref={svg} className="map-workspace-svg" tabIndex={0} aria-label={t('workshop.map.canvas_label')} data-tool={tool} data-title-picking={title.picking}
       viewBox={`${camera.x - width / 2} ${camera.y - height / 2} ${width} ${height}`}
       onPointerDown={begin} onPointerMove={move} onPointerUp={event => finish(event.pointerId, false)}
       onPointerCancel={event => finish(event.pointerId, true)} onLostPointerCapture={event => finish(event.pointerId, true)}
@@ -233,6 +241,7 @@ export function MapCanvas(props: Props) {
         </marker>
       </defs>
       <rect x={camera.x - width / 2} y={camera.y - height / 2} width={width} height={height} fill={`url(#${prefix}-grid)`} />
+      <rect className="map-placement-bounds" x={bounds.left} y={bounds.top} width={bounds.right - bounds.left} height={bounds.bottom - bounds.top} />
       {panels.flatMap(panel => [...new Set(panel.exits)].map(to => {
         const target = byId.get(to);
         if (!target) return null;
@@ -243,6 +252,10 @@ export function MapCanvas(props: Props) {
           {tool === 'route' && <path className="map-route-hit" d={path} />}
         </g>;
       }))}
+      {tool === 'settings' && <g className="map-title-preview" pointerEvents="none">
+        <BoardTitle name={title.name} position={title.position} chapter={1} />
+        <text className="map-center-sub" textAnchor="middle" x={title.position.x} y={title.position.y + 43}>{t('workshop.map.title_deck_preview')}</text>
+      </g>}
       {panels.map(panel => {
         const point = positions.get(panel.id)!;
         const assigned = seats?.indexOf(panel.id) ?? -1;
@@ -258,9 +271,11 @@ export function MapCanvas(props: Props) {
             <text x="20" y="-16">{assigned + 1}</text></g>}
         </g>;
       })}
-      {brushPoint && canPlace(panels, brushPoint) && <rect className="map-gesture" x={brushPoint.x - 20} y={brushPoint.y - 20}
+      {brushPoint && canPlace(panels, brushPoint, bounds) && <rect className="map-gesture" x={brushPoint.x - 20} y={brushPoint.y - 20}
         width="40" height="40" rx="9" fill={PANEL_COLORS[brush]} />}
       {routeStart && hover && !gesture.current && <path className="map-gesture" fill="none" d={routePath(routeStart, hover, false)} markerEnd={`url(#${prefix}-arrow)`} />}
+      {titlePreview && withinMapBounds(titlePreview, MAP_COORDINATE_LIMITS) &&
+        <circle className="map-gesture" fill="none" cx={titlePreview.x} cy={titlePreview.y} r={MAP_TITLE_RADIUS} />}
       {preview?.kind === 'box' && <rect className="map-gesture map-box" x={Math.min(preview.start.x, preview.end.x)}
         y={Math.min(preview.start.y, preview.end.y)} width={Math.abs(preview.start.x - preview.end.x)} height={Math.abs(preview.start.y - preview.end.y)} />}
     </svg>

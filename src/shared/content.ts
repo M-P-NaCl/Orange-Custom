@@ -14,6 +14,7 @@ import { inlineReservesOf, isOwnInlineReserve, supportsInlineReserves } from './
 import { FIXABLE_STATS } from './statFixes';
 import type { EffectGraphDocument } from './graph/types';
 import { t } from './text';
+import { MAP_COORDINATE_LIMITS, withinMapBounds } from './mapLayout';
 
 // FB-021：投骰场合在存档与协议里就是这七个中文名（字段值，不是句子），所以词条本身就是数据源。
 const DICE_PURPOSE_LABELS = [t('common.dice_purpose.panel'), t('common.dice_purpose.move'), t('common.dice_purpose.attack'), t('common.dice_purpose.defend'), t('common.dice_purpose.evade'), t('common.dice_purpose.revive'), t('common.dice_purpose.card_effect')] as const;
@@ -136,11 +137,16 @@ const inlineReserveList = z.array(reserveSchema).max(16).optional();
 const storedInlineReserveList = z.array(reserveSchema.extend({ scripts: z.unknown() })).max(16).optional();
 const cardSchema = z.object({ ...base, kind: z.literal('card'), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), inlineReserves: inlineReserveList });
 const characterSchema = z.object({ ...base, kind: z.literal('character'), role: z.enum(['player', 'wild', 'boss']), hp: number.min(1), handKeep: number.min(1).max(256).default(DEFAULT_HAND_KEEP), cardUses: number.min(1).max(64).default(DEFAULT_CARD_USES), atk: combatAttribute, def: combatAttribute, evd: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0), inlineReserves: inlineReserveList });
+const mapX = z.number().finite().min(MAP_COORDINATE_LIMITS.left).max(MAP_COORDINATE_LIMITS.right);
+const mapY = z.number().finite().min(MAP_COORDINATE_LIMITS.top).max(MAP_COORDINATE_LIMITS.bottom);
 export const definitionSchema = z.discriminatedUnion('kind', [
   reserveSchema,
   cardSchema,
   characterSchema,
-  z.object({ ...base, kind: z.literal('map'), panels: z.array(z.object({ id, x: z.number().finite().min(0).max(2000), y: z.number().finite().min(0).max(1600), type: z.enum(panelTypes), exits: z.array(id).min(1).max(8), label: z.string().max(40).optional(), warpGroup: z.number().int().min(0).max(3).optional(), multiplier: z.number().int().min(1).max(2).optional() })).min(4).max(256), spawns: z.record(z.array(id).min(4).max(8)), wildIds: z.array(id).min(1).max(16), bossId: id, events: z.array(z.enum(fieldEvents)).max(18), mineCardId: id.optional(), sporeCardIds: z.array(id).max(32).optional() }),
+  z.object({ ...base, kind: z.literal('map'), panels: z.array(z.object({ id, x: mapX, y: mapY, type: z.enum(panelTypes), exits: z.array(id).min(1).max(8), label: z.string().max(40).optional(), warpGroup: z.number().int().min(0).max(3).optional(), multiplier: z.number().int().min(1).max(2).optional() })).min(4).max(256), spawns: z.record(z.array(id).min(4).max(8)), wildIds: z.array(id).min(1).max(16), bossId: id, events: z.array(z.enum(fieldEvents)).max(18), mineCardId: id.optional(), sporeCardIds: z.array(id).max(32).optional(),
+    titlePosition: z.object({ x: mapX, y: mapY }).optional(),
+    placementBounds: z.object({ left: mapX, right: mapX, top: mapY, bottom: mapY }).optional(),
+  }),
 ]);
 // FB-040：包上的口令校验值。旧包没有这个字段照常通过，新包被旧版读到会被 zod 剥掉，
 // 也就是旧版导入后作品仍可编辑——只有新版才会按只读处理。
@@ -243,6 +249,14 @@ export function validatePack(input: unknown, allowStoredCardScripts = false): Co
 export function* mapTopologyIssues(map: import('./types').MapDefinition): Generator<{
   message: string; panelId?: string; profile?: string; seat?: number;
 }> {
+  const bounds = map.placementBounds;
+  if (bounds && (bounds.left >= bounds.right || bounds.top >= bounds.bottom)) {
+    yield { message: t('workshop.map.bounds_order') };
+  } else if (bounds) {
+    for (const panel of map.panels) if (!withinMapBounds(panel, bounds)) {
+      yield { message: t('workshop.map.bounds_excludes', { id: panel.id }), panelId: panel.id };
+    }
+  }
   const graph = new Map(map.panels.map(panel => [panel.id, panel.exits]));
   if (graph.size !== map.panels.length) yield { message: t('validate.map_duplicated_panel_id') };
   for (const panel of map.panels) {

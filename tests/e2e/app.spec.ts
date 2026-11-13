@@ -1265,6 +1265,71 @@ test('map workspace clears, rebuilds and saves routes while preserving spawn sea
   await expect(button('撤销')).toBeDisabled();
 });
 
+test('map layout controls constrain editing and persist the title position into the sandbox', async ({ page, request }) => {
+  await page.goto('/');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('内容工坊').click();
+  await button('新地图').click();
+  await button('地图设置').click();
+  const canvas = page.locator('.map-workspace-svg');
+  const frame = canvas.locator('.map-placement-bounds');
+  const preview = canvas.locator('.board-center');
+  const clickPoint = async (x: number, y: number, click = true) => {
+    const point = await canvas.evaluate((element: SVGSVGElement, position) => {
+      const pixel = new DOMPoint(position.x, position.y).matrixTransform(element.getScreenCTM()!);
+      return { x: pixel.x, y: pixel.y };
+    }, { x, y });
+    if (click) await page.mouse.click(point.x, point.y);
+    return point;
+  };
+  await button('适应整盘').click();
+  await expect(preview).toHaveAttribute('transform', 'translate(450,380)');
+  await page.getByLabel('左边界 X').fill('400');
+  await button('应用边界').click();
+  await expect(page.locator('.map-edit-notice')).toContainText('在边界外');
+  await expect(frame).toHaveAttribute('x', '0');
+  for (const [label, value] of [['左边界 X', '300'], ['上边界 Y', '220'], ['右边界 X', '600'], ['下边界 Y', '540']]) {
+    await page.getByLabel(label).fill(value);
+  }
+  await button('应用边界').click();
+  await expect(frame).toHaveAttribute('x', '300');
+  await button('适应整盘').click();
+  await page.getByLabel('网格吸附').uncheck();
+  await button('在图上放置标题').click();
+  await clickPoint(680, 380);
+  await expect(preview).toHaveAttribute('transform', 'translate(680,380)');
+  await button('恢复自动居中').click();
+  await expect(preview).toHaveAttribute('transform', 'translate(450,380)');
+  await button('撤销').click();
+  await expect(preview).toHaveAttribute('transform', 'translate(680,380)');
+  await button('添加格子').click();
+  await clickPoint(640, 380);
+  await expect(canvas.locator('[data-panel]')).toHaveCount(8);
+  await clickPoint(500, 380);
+  await expect(canvas.locator('[data-panel]')).toHaveCount(9);
+  await button('撤销').click();
+  await button('选择 / 拖动').click();
+  const from = await clickPoint(450, 230, false);
+  const to = await clickPoint(450, 185, false);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 8 });
+  await page.mouse.up();
+  await expect(canvas.locator('[data-panel="t1"]')).toHaveAttribute('transform', 'translate(450 220)');
+  await button('地图设置').click();
+  await page.getByLabel('作品名称').fill('自定义棋盘布局');
+  await button('保存作品').click();
+  await expect(page.locator('.toast')).toContainText('作品已保存');
+  const library = await (await request.get('/api/library')).json();
+  const saved = library.definitions.find((item: { name: string }) => item.name === '自定义棋盘布局');
+  expect(saved.titlePosition).toEqual({ x: 680, y: 380 });
+  expect(saved.placementBounds).toEqual({ left: 300, top: 220, right: 600, bottom: 540 });
+  await button('对局沙盒').click();
+  const title = page.locator('.game-board .board-center');
+  await expect(title).toHaveAttribute('transform', 'translate(680,380)');
+  await expect(title.locator('.map-center-sub')).toContainText(/牌堆.*\d+/);
+});
+
 test('small-screen navigation and map editor are usable', async ({ page }) => {
   await page.setViewportSize({ width: 750, height: 1050 });
   await page.goto('/');

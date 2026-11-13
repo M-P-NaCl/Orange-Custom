@@ -13,10 +13,11 @@ export function useBoardCamera(
   target?: Point,
   followKey?: string,
   followMs = 380,
-  options: { zoomMin?: number; freeLook?: boolean } = {},
+  options: { zoomMin?: number; freeLook?: boolean; origin?: Point } = {},
 ) {
   const svg = useRef<SVGSVGElement>(null);
-  const center = { x: width / 2, y: height / 2 };
+  const origin = options.origin ?? { x: 0, y: 0 };
+  const center = { x: origin.x + width / 2, y: origin.y + height / 2 };
   const zoomMin = options.zoomMin ?? 1;
   // `turn` 是对局镜头（跟着回合玩家走）；FB-071 的地图编辑器没有回合玩家，靠 `freeLook` 只把
   // 滚轮缩放与拖动平移打开，跟随那两段照旧不生效。
@@ -117,6 +118,6 @@ export function useBoardCamera(
     pointerEnd: (event: PointerEvent<SVGSVGElement>) => points.current.delete(event.pointerId),
     reset: () => setCamera({ ...center, zoom: 1 }),
     recenter: () => { if (target) setCamera(previous => ({ ...target, zoom: Math.max(1.55, previous.zoom) })); },
-    viewBox: active ? `${camera.x - w / 2} ${camera.y - h / 2} ${w} ${h}` : `0 0 ${width} ${height}`,
+    viewBox: active ? `${camera.x - w / 2} ${camera.y - h / 2} ${w} ${h}` : `${origin.x} ${origin.y} ${width} ${height}`,
   };
 }

@@ -30,6 +30,8 @@ DEV-40 将地图编辑画布从对局棋盘拆到 `src/workshop/MapCanvas.tsx`�
 
 `src/shared/mapEditing.ts` 继续负责格子 ID、图内引用同步、出生席位和删格的草稿变换。工作区删格时使用保留缺口的策略，删格和清线都允许草稿暂时出现空出口。`content.ts` 的 `mapTopologyIssues` 与正式 `validateMap` 共用有向可达和出生点检查，编辑器还能把问题定位到格子或人数档。保存、导入、房间和沙盒仍使用原有 `MapDefinition`、作品包及完整校验。
 
+地图可选字段 `titlePosition` 和 `placementBounds` 随作品保存和分享。标题由 `BoardTitle.tsx` 供地图预览和实际棋盘共用，`mapLayout.ts` 计算默认中心及取景范围。摆放边界约束格子中心，编辑器铺放和移动与内容校验使用相同的坐标范围。旧地图缺省为自动居中及原坐标范围，旧版读取新地图时会忽略这两个字段。
+
 ## 进程与边界
 
 游戏包运行 Node.js 服务。本地 HTTP 服务只监听回环地址 24566，提供桌面网页、工坊文件和本机管理接口。创建房间时另外监听外部联机端口 24567，提供 `/join?room=房间码` 的访客网页、静态资源、WebSocket 和 `/health`。访客端口无本机文件或管理接口。网页邀请使用正式构建，开发服务器仅在本机提供 Vite 资源。

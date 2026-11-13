@@ -125,8 +125,12 @@ export interface CharacterDefinition extends ContentBase {
 }
 export interface Panel { id: string; x: number; y: number; type: PanelType; exits: string[]; label?: string; warpGroup?: number; multiplier?: number }
 export type FieldEvent = 'regeneration' | 'charity' | 'randomWarp' | 'miracle' | 'airRaid' | 'battlefield' | 'mineLayer' | 'sprint' | 'homeRoulette' | 'freeze' | 'goo' | 'amplify' | 'backtrack' | 'bomber' | 'confusion' | 'mystery' | 'treasure' | 'spores';
+export interface MapPoint { x: number; y: number }
+export interface MapPlacementBounds { left: number; top: number; right: number; bottom: number }
 export interface MapDefinition extends ContentBase {
   kind: 'map'; panels: Panel[]; spawns: Record<string, string[]>; wildIds: string[]; bossId: string; events: FieldEvent[]; mineCardId?: string; sporeCardIds?: string[];
+  titlePosition?: MapPoint;
+  placementBounds?: MapPlacementBounds;
 }
 export interface ReserveDefinition extends ContentBase {
   kind: 'reserve'; stacking: 'cross' | 'stack'; unit: DurationUnit;

@@ -102,6 +102,21 @@ describe('portable, validated content',()=>{
     map.panels[0].exits=['p0'];expect(()=>validatePack(pack)).toThrow(/无法到达/);
     map.panels[0].exits=['p1'];map.panels[1].id='p0';expect(()=>validatePack(pack)).toThrow(/重复/);
   });
+  it('round trips optional map layout and rejects bounds that exclude existing panels', () => {
+    const pack = samplePack();
+    const map = pack.definitions.find((item): item is MapDefinition => item.kind === 'map')!;
+    expect(map.titlePosition).toBeUndefined();
+    expect(map.placementBounds).toBeUndefined();
+    map.titlePosition = { x: 900, y: 50 };
+    map.placementBounds = { left: 95, top: 85, right: 805, bottom: 675 };
+    const restored = decodePack(encodePack(pack)).definitions.find((item): item is MapDefinition => item.kind === 'map')!;
+    expect(restored.titlePosition).toEqual(map.titlePosition);
+    expect(restored.placementBounds).toEqual(map.placementBounds);
+    map.placementBounds.right = 800;
+    expect(() => validatePack(pack)).toThrow(/在边界外/);
+    map.placementBounds.right = 95;
+    expect(() => validatePack(pack)).toThrow(/左边界必须小于右边界/);
+  });
   it('rejects arbitrary executable code, nonfinite stats, unknown operations and reserved keys',()=>{
     const pack=samplePack();const card=pack.definitions[0];delete card.effectGraph;card.scripts=[{event:'onPlay',body:[{op:'eval',code:'process.exit()'} as never]}];expect(()=>validatePack(pack)).toThrow();
     const bad=JSON.parse('{"__proto__":{"polluted":true}}');expect(()=>validatePack(bad)).toThrow(/无效字段/);expect(({} as Record<string,unknown>).polluted).toBeUndefined();

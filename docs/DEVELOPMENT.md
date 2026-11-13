@@ -4,6 +4,8 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
 
 
 核验于 **2026-11-13**，环境为 Windows、PowerShell、Node.js 24.19.0。
+**2026-11-13 · DEV-42 地图标题与摆放边界**：开工基线 `master` / `79a39c9`，工作树干净。新版源码构建 `3b74e7b255962633`，标题块和格子边界从「内容工坊 → 地图设置 → 棋盘布局」配置。Windows 预览包仍为 `0.1.1-preview.8`。
+
 **2026-11-13 · Windows 预览包 `0.1.1-preview.8`（DEV-41）**：发行构建 `d6e608c4c5889bb4`，交付路径 `release/OrangeCustom-0.1.1-preview.8-win-x64.zip`。包含新版地图工作区与 FB-070 CPU 改动。ZIP 共 48 项，附 Node.js v24.19.0 及 SHA-256 侧车文件。上一版 ZIP 保留。
 
 **2026-11-13 DEV-40 地图工作区已接入游戏源码**：本地构建 `446ac971490d030a`。从「内容工坊 → 新地图 / 编辑已有地图」进入新版。已确认原型的铺格、选区、清线、两种接线、出生点和检查定位均已接入作品草稿、保存与沙盒。当时发布包为 `0.1.1-preview.7`。
@@ -46,6 +48,8 @@ FB-071 四条都在工坊这侧：判定层落在新文件 `src/shared/mapEditin
 
 
 - 本地管理和工坊使用回环端口 24566，外部房间默认使用 24567。使用独立的 `FORGE_DATA_DIR` 做验证。交接只记录路径和行为，凭证、API 密钥及真实对局存档留在本机。
+
+DEV-42 验证：`npm.cmd run check`、`npm.cmd run build` 通过。原 310 项单测通过，新加的作品包往返与边界校验用例随 `npm.cmd test -- tests/content.test.ts` 通过（20 项）。Playwright 在独立数据目录运行地图布局、编辑器、窄屏、作品包、联机重连与续局用例，6 项通过。
 
 预览包验证：`npm.cmd run check` 与 `npm.cmd run package:win` 通过。解压 `release/OrangeCustom-0.1.1-preview.8-win-x64.zip`，用 `node scripts/smoke-package.mjs <解压后的 OrangeCustom 目录>` 验证空 PATH 启动、作品读写、房主端口和退出。以 `playwright.config.ts` 为基准，令 webServer 的 cwd 指向同一解压目录，用包内 `runtime/node.exe dist/server.mjs` 运行，保留独立 `FORGE_DATA_DIR`，筛选 `map workspace|saved match|two players connect|re-importable pack`，4 项通过。
 
@@ -728,6 +732,7 @@ FB-047 的根因与口径、FB-041 的反证过程都逐字写在台账 `cli.mjs
 | DEV-29 | 已完成 | 反馈表第二十四波：真人打回的 FB-047 与挂了三天定性的 FB-041，两条都源码已实现并 `resolve`。FB-047（修复标识 `6deda10`、构建 `61f989429126aca8`）：他 11-11 23:55 那句「重复卡片在选择加入房间时没有默认不勾选」根因是**判定基准用错对象**——那份清单比的是本机工坊库而不是房间内已有内容，于是房里一字不差那份被当新作品默认勾、房里已有而库里没有的那件连徽标都没有、真正内容不同的也只有库里碰巧有一份时才默认不勾且徽标措辞指错方向；改法是新增判定层 `src/shared/roomSharing.ts` 的 `sharePickFlags`（目标里没有 / 一字不差 / 内容不同 / 哈希未就绪四种取值），`ImportPicker` 加 `ImportCandidate.same` 与 `target`（默认勾选集与引用闭包的「已有」都改成「revision 或 same」，徽标按落点分措辞），`RoomSharing` 三块面板各按自己落点现算内容哈希（提交面板与「加入本局房间」比房内那份、「加入我的工坊」与「房间作品 → 工坊」比库里那份；库里那份原本可编辑时即使内容一字不差也仍按会覆盖报，因为接纳会吃掉可编辑性；库里已是只读的沿用 FB-042 口径不标覆盖照常默认勾）；一字不差那份仍可手动勾上，只是默认不勾；新徽标 `.is-same` 浅深两套配色与「会覆盖」「只读」拉开区分。FB-041（修复标识 `8b1c098`、构建 `e24754146f019f06`）：定性是他记的两种可能里的 b，演出层真会偶发漏播——`useSynchronizedPresentation.ts` 切走那一刻把「看到第几步」记在 `incoming` 的最新一步上，与新事件挤进同一次提交时那条就被算「已看过」，切回来 `missed` 为空直接 return；改成记 `game`（画面此刻停在的那一步，这个 effect 声明在推向实值的两个 effect 之前，所以读到的是用户此刻看到的视图），顺带修掉「弹窗还在播时切走会把已下发未演到的那几步永久跳过」这条同源缺陷。 | 本波已结的部分：check 0 错（字典 2756 条、九条新词条全被引用、无死 key）；`npm.cmd test` 14 文件 255 项（新增 1 条钉 `sharePickFlags` 五种形状）；`npm.cmd run build` 通过；`npm.cmd run test:e2e` 在两个构建上各连续两轮整套 86 项全绿（`.cache/e2e-fb047-A/B.log`、`.cache/e2e-fb041-A/B.log`），FB-002 那条 `--repeat-each=12` 12 绿并做过换回旧写法的反证。浅色 / 纯深灰各两张巡检图见「界面与排版巡检」行。**还差真人两件事**：① 按台账 `cli.mjs show FB-047` 的五处与 `show FB-041` 的两处复验，通过就 `close`；② 要不要按 DEV-03 重打 `0.1.1-preview.6`，把已 close 的三条与本波两条、第二十三波四条一起随包发出再逐条 `publish`。 |
 | DEV-38 | 进行中 | 反馈表第三十三波之一：**FB-070**「优化CPU」（优化｜一般，报告人 dev）已 confirm 并实现、`resolve` 到「待验证」（修复标识 `c261980`、构建 `7c3b86f1ba9ea208`）。他的原话：「目前CPU似乎总是选择同一个角色并且基本会将目标设为第一个玩家。如果不是巧合，修改其行为让其行动更随机一些。」三处成因都在 `src/engine/game.ts`：补位 CPU 写死 `starter.id`；`cpuCommand` 的 challenge 写死候选第二项；path / warpNode 写死第一项（虫洞候选第一项是「不传送」，所以从来不钻）。当面选定甲案：**补位 CPU 按对局种子随机分配不同玩家角色 ＋ 挑对手在可打者里按血量加权随机**（权重 `1/(hp+1)`，筛空仍 pass）。另两条我自己定并写进 confirm：分叉路线与虫洞目的地**均匀随机**（没有好坏信号可判）；挑卡 / 弃牌 / Norma / 防御那几套判断**一字不动**（他挑的不是丙案「纯随机」）。随机一律走引擎种子流：补位用独立 rng 对象不碰 `s.rng`（牌堆与落脚点逐点不变，单测专门钉这条），`cpuCommand` 从纯读改成消耗一次 `s.rng`，重放用例因此改成两边各问一次策略、先断言命令逐字相同。对局沙盒那几席不是 CPU，没动。 | 三口径达成：`npm.cmd run check` 0 错、`npm.cmd test` 20 文件 310 项（＋7 项）、`npm.cmd run build` 通过（`7c3b86f1ba9ea208`）、整套 `npm.cmd run test:e2e` 连续两轮各 95 项全绿。**还差**：真人在源码版按 `cli.mjs show FB-070` 复验后 `close`；权重与「路线均匀随机」两处我自己定的口径他若不认就调；要不要随下一版包发出等他定（本波没重打包）。 |
 | DEV-39 | 进行中 | 反馈表第三十三波之二：**FB-071**「优化地图制作/编辑功能」（优化｜**阻断**）已 confirm 并实现、`resolve` 到「待验证」（修复标识 `c261980`、构建 `7c3b86f1ba9ea208`）。他的原话：「目前地图初始状态是一个庞大的环形地图，无法复选删除，节点也不能更改id，出生点只能手动输入id，地图区域也无法缩放等等，易用度相当欠缺。需要重新设计地图的制作功能。」他要的是「重新设计」却没给方案，所以分两轮问答定了五处界面落点（范围＝四件事＋新建换小起手一次做完；多选＝画布拖框＋Shift 加选；ID＝可编辑并自动同步所有引用；出生点＝棋盘点选为主＋每席一行下拉兜底；缩放＝滚轮＋空格 / 中键平移＋手机端三颗按钮）。落点：判定层新文件 `src/shared/mapEditing.ts`（改名同步范围、批量删的两条连锁、出生点按席位增删、ID 判定改用 `content.ts` 导出的 `contentIdPattern` / `RESERVED_CONTENT_IDS`），界面新文件 `src/workshop/MapEditor.tsx`（从 `Workshop.tsx` 搬出重写，顺手删掉从没被用到的 `guideOpen` 死状态），起手换成 `shared/sample.ts` 新增的 `starterMap()`（8 格小环、4–8 席出生点全填），`Board.tsx` / `useBoardCamera.ts` 加编辑器镜头与框选（对局一个参数都不传，行为不变），词条净增 35 条（含下线逗号文本框那条），`styles.css` / `theme-dark.css` 各追加一段。**跨作品钉死的格子不跟着改名**这条边界写在面板提示与 CREATION 里，不当隐藏行为。 | 三口径达成：check 0 错（字典 2883 条 / 17 个域文件、无死 key、无未登记中文）、`npm.cmd test` 20 文件 310 项（新增 `tests/map-editing.test.ts` 九项）、build `7c3b86f1ba9ea208`、整套 e2e 连续两轮各 95 项全绿（新增那条走完「起手 8 格 / 镜头读数 / 改名同步与撞名拦 / 出生点点选徽标 / 拖框全选与下限拦 / Shift 挪出 / 只删左半」六步），取景三张 `.cache/screenshots/第三十三波/`。**还差**：真人在源码版逐条复验后 `close`（重点：框选命中判据、改名同步范围、出生点两种填法、空格 / 中键手势、「批量改类型」这颗要不要留、**手机上现在没法多选**要不要补）；深色与窄屏我只出过桌面两张实拍。**复验加要求（真人 15:05）已做完并重新 `resolve`**：工具条两颗互斥按钮切「框选 / 平移」、默认平移、空格 / 中键仍是临时平移、提示按当前档说；连带把 Shift 加选从「框选开着」这个条件上摘下来。追加提交 `d43cb13`、构建 `e6e11a60a796525b`、两轮整套各 95 项全绿。 |
+| DEV-42 | 进行中 | 可保存棋盘标题块位置和格子摆放边界。源码验证通过，待在源码版复验。 |
 | DEV-41 | 已完成 | `0.1.1-preview.8` 已打包，构建 `d6e608c4c5889bb4`。解压后包内启动及 4 项浏览器回归通过。 |
 | DEV-40 | 进行中 | [地图编辑器重设计](MAP_EDITOR_DESIGN.md)的已确认原型已接入游戏源码（构建 `446ac971490d030a`）。保存、沙盒、旧图打开及选区与路线交互已验证，待真人复验。 |
 | DEV-37 | 已完成 | 按真人 2026-11-13 11:15「打包新的预览包」重打交付包：发行版本 `0.1.1-preview.6` → `0.1.1-preview.7`（`3f731b8`，**4 文件 5 行**：两个 package 文件的版本号、README 的版本号与 ZIP 文件名、试玩说明的版本行与发布日期；**`src/` 与 `server/` 一字未动**，内部四个版本号 APP 0.1.0 / PROTOCOL 1 / CONTENT 2 / RULE `oj-normal-3.30.1-forge-1` 照旧不动，旧 `.ojpack`、旧 `rooms.json` 存档与旧客户端照常读）。`npm.cmd run package:win` 通过（内含 `tsc --noEmit` 与 Vite 构建），产出 `release/OrangeCustom-0.1.1-preview.7-win-x64.zip`：**38,533,510 字节（36.7 MiB）、逐条目读出 47 条目、`tools/` 与 `data/` 都是 0 条目、有 `启动游戏.cmd`（637 字节）、无 `停止游戏.cmd`、附 `runtime/node.exe` v24.19.0（92,825,416 字节）**；包内 `VERSION.txt` = `0.1.1-preview.7` + `Build: 8078f3528590cd87` + `Node: v24.19.0`，与 `dist/build-id.txt` 及 `scripts/build-id.mjs` 现算一致（脚本 `.cache/preview7-verify.mjs` 共 32 项，含逐项取证这九条进了包：服务端 `adjustStatTimed` / `concat` / `refreshDeck` / `plain_62`、CSS `board-banner-*`、词条 chunk「插在这格上的旗帜」「展开 / 收起效果文本」）。`.sha256` 由 `.cache/preview7-sha256.mjs` 写并复核（107 字节、无 BOM、单个 LF、两个空格分隔：`a7b5c047…a0a6b`）。`node scripts/smoke-package.mjs` exit 0（空 PATH、包内 node.exe 起服务，网页 / 内容 / 房主端口 / 权限 / 节点图保存读回 / 退出都正常，日志 `.cache/smoke-preview7.log`）。台账：真人复验通过的七条逐条 `publish`（不带 `--fix-ref`），FB-063 / FB-064 各补一条进包说明、状态不动，两条 e2e 偶发（FB-001 / FB-041）修复标识追平到 `8078f3528590cd87` 并各附复验口径；末态 69 条 / 待验证 4 / 已发布 65、`check` 无提醒。旧 preview.6 / 5 / 4 / 3 / 2 / 1 六份 ZIP、`.sha256` 与解压目录都保留没覆盖。另修一条被 `Start-Process` 拆坏的处理记录（只剩「confirm」一词），口径照登在本波交接记录后记。 | 前后各一遍：bump 前 `npm.cmd run check` 0 错（字典 2847 条 / 17 个域文件）、`npm.cmd test` 19 文件 294 项、`npm.cmd run build` 通过（`1ab0fe812fbb41e8`）、整套 `npm.cmd run test:e2e` 连续两轮各 94 项全绿；bump 后的交付包构建 `8078f3528590cd87` 上再跑 check / test 全绿 + 整套 e2e 94 项全绿（`.cache/e2e-preview7.log`），再加包内容 32 项与包内冒烟。**没验的**：真人解压 preview.7 双击「启动游戏.cmd」首次启动（DEV-01 那条仍挂着，只能你来做）；深色与窄屏手机下本波那面旗与这圈颜色的实际观感（你在源码版桌面浅色上 `close` 的，我这边只有桌面两套主题的取景图，没有手机实拍）。 |
@@ -773,6 +778,13 @@ FB-047 的根因与口径、FB-041 的反证过程都逐字写在台账 `cli.mjs
 ```
 
 ## 交接记录
+### 2026-11-13 · DEV-42 地图标题与摆放边界
+
+- 基线：`master` / `79a39c9`，开工时工作树干净。
+- 进展：标题位置和格子边界以可选字段写入地图。标题支持画布点选和自动居中；边界限制铺格、移动与模板替换，排除已有格子时定位它。
+- 验证：见本页 DEV-42 验证记录。用八格图保存自定义边界，把标题点在边界外、全图坐标范围内，再进沙盒核对位置和实时牌堆计数。
+- 下一步：源码版真人复验。
+
 ### 2026-11-13 · DEV-41 Windows 预览包 0.1.1-preview.8
 
 - 基线：`master` / `6a4d620`，开工工作树干净。

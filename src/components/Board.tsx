@@ -4,6 +4,8 @@ import { PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
 import { useInspectPress } from './useInspectPress';
 import type { PanelType } from '../shared/types';
 import { useBoardCamera } from './useBoardCamera';
+import { BoardTitle } from './BoardTitle';
+import { mapBoardLayout } from '../shared/mapLayout';
 import { movementStepMs } from './presentationQueue';
 import { t } from '../shared/text';
 import { bannersOnPanel } from '../shared/bannerStatus';
@@ -32,7 +34,8 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
   // 框选抬手后浏览器还会补一次 click（落点可能正好在一格上），不吃掉它就会把刚框好的多选清空。
   const marqueeDragged = useRef(false);
   const press = useInspectPress<SVGGElement>();
-  const maxX = Math.max(900, ...map.panels.map(p => p.x + 60)); const maxY = Math.max(760, ...map.panels.map(p => p.y + 60));
+  const layout = mapBoardLayout(map);
+  const maxX = layout.right - layout.left, maxY = layout.bottom - layout.top;
   const positionOf = (player: { id: string; position: string }) => positions?.[player.id] ?? player.position;
   const movement = cue?.presentation?.type === 'move' ? cue.presentation : undefined;
   const active = game?.players[game.turn];
@@ -100,7 +103,7 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
     map.panels.find(panel => panel.id === (active && positionOf(active))),
     active ? `${turn}:${positionOf(active)}` : undefined,
     movement ? movementStepMs(movement) : undefined,
-    cameraTools ? { freeLook: true, zoomMin: 0.6 } : {});
+    { origin: { x: layout.left, y: layout.top }, ...(cameraTools ? { freeLook: true, zoomMin: 0.6 } : {}) });
   const { svg } = camera;
   // FB-071（真人 11-13 13:31）：编辑器取景的包围盒＝所有格子的中心点各外扩 60（34×34 的格子连同编号文字都装得下）。
   // 「适应整盘」就是把它框进画布：8 格小图因此能放大看，48 格大图也不会切掉边。
@@ -199,9 +202,9 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
     onClickCapture={event => { if (marqueeDragged.current) { marqueeDragged.current = false; event.stopPropagation(); event.preventDefault(); return; } if ((game || marqueeBox || cameraTools) && camera.dragged.current && event.detail) event.stopPropagation(); }}
     aria-label={t('roomx.5259', { p0: map.name })}>
     <defs><marker id={`arrow-${small ? 'small' : 'big'}`} viewBox="0 0 10 10" refX="29" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M 0 1 L 8 5 L 0 9" fill="none" stroke="#b7b8aa" strokeWidth="1.5" /></marker><marker id={`arrow-choice-${small ? 'small' : 'big'}`} viewBox="0 0 10 10" refX="25" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 8 5 L 0 9" fill="none" stroke="#c2734b" strokeWidth="2" /></marker><pattern id="board-dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#dedfd4" /></pattern></defs>
-    <rect width={maxX} height={maxY} fill="url(#board-dots)" opacity=".6" />
+    <rect x={layout.left} y={layout.top} width={maxX} height={maxY} fill="url(#board-dots)" opacity=".6" />
     {map.panels.flatMap(p => p.exits.map(exit => { const to = map.panels.find(n => n.id === exit); return to ? <line key={`${p.id}-${exit}`} x1={p.x} y1={p.y} x2={to.x} y2={to.y} stroke="#cbcdbf" strokeWidth="2" markerEnd={`url(#arrow-${small ? 'small' : 'big'})`} /> : null; }))}
-    {!onMove && <g className="board-center" transform={`translate(${maxX / 2},${maxY / 2})`}><circle r="90" fill="#f6f4ec" stroke="#d9ddcc" strokeDasharray="3 7" /><text textAnchor="middle" y="-20" className="map-center-eyebrow">{game ? t('roomx.5260', { p0: game.chapter }) : ''}</text><text textAnchor="middle" y="15" className="map-center-name">{map.name}</text><text textAnchor="middle" y="43" className="map-center-sub">{game ? t('roomx.5261', { p0: game.deckCount }) : ''}</text></g>}
+    {!onMove && <BoardTitle name={map.name} position={layout.title} chapter={game?.chapter} deckCount={game?.deckCount} />}
     {map.panels.map(p => {
       const panel = type(p); const home = game?.players.find(player => player.home === p.id);
       const highlight = selectablePanels.includes(p.id);
