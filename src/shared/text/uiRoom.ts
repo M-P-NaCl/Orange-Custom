@@ -422,8 +422,17 @@ export const uiRoomTexts = {
   'room.ui.jsx.32': '移出',
   'room.ui.jsx.33': '开始对局',
   'room.ui.jsx.34': '自动掷骰',
-  'room.ui.jsx.35': '减少动画',
-  'room.ui.jsx.36': '跟随系统 · 可取消减少动画',
+  // FB-079（真人 2026-11-13 22:17：「将目前的『关闭动画』的开关改为『游戏节奏』（无/快/慢）」）：
+  // 三档的名字、悬停说明，以及「还没在这台设备上选过、暂时跟着系统减少动效」那行提示。
+  // 旧的 room.ui.jsx.35「减少动画」与 room.ui.jsx.36「跟随系统 · 可取消减少动画」随那颗开关一起下线。
+  'room.ui.pace_label': '游戏节奏',
+  'room.ui.pace_none': '无',
+  'room.ui.pace_fast': '快',
+  'room.ui.pace_slow': '慢',
+  'room.ui.pace_hint_none': '不要弹窗演出，棋子一步到位（就是原来的关闭动画）',
+  'room.ui.pace_hint_fast': '现在的默认演出节奏',
+  'room.ui.pace_hint_slow': '弹窗多停一半时间，棋盘上走格子的动画不变',
+  'room.ui.pace_note': '这台设备还没选过，现在跟着系统的减少动效：{p0}',
   'room.ui.jsx.37': ' 已断线 · CPU 正替其操作，重连后交还',
   'room.ui.jsx.38': '当前回合',
   'room.ui.jsx.39': 'Boss 出现',

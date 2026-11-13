@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { logEventSource } from '../src/components/MatchLog';
 import { enqueuePresentation, blocksChoice, presentationDuration, presentationBattleSides } from '../src/components/presentationQueue';
+// FB-079（真人 2026-11-13 22:17）：三档「游戏节奏」的停留倍数与「慢」的系数。
+import { SLOW_PACE_MULTIPLIER, paceDwellScale } from '../src/client/presentationPace';
 import { createGame, applyCommand, getPlayerView, advance } from '../src/engine/game';
 import { changeStars, context, damageHp, drawCards, healHp, logDiscard, log, moveUnit, presentationOrigin, stat, type HookEvent } from '../src/engine/helpers';
 import { capturePresentation } from '../src/shared/presentationState';
@@ -162,6 +164,25 @@ describe('presentation queue', () => {
     expect(presentationDuration(roll, false)).toBe(1350);
     expect(presentationDuration(roll, true)).toBe(1000);
     expect(presentationDuration(event(3, { type: 'norma', actor: 'u0', level: 3 }), false)).toBe(2050);
+  });
+  it('scales only the popup dwell for the slow presentation pace (FB-079)', () => {
+    // 真人 2026-11-13 22:17：「关闭动画」那颗开关换成「游戏节奏」（无 / 快 / 慢），慢＝弹窗停留放大到 1.5 倍。
+    const roll = event(1, { type: 'roll', actor: 'u0', purpose: '前进', raw: 6, total: 8, dice: 1 });
+    const norma = event(2, { type: 'norma', actor: 'u0', level: 3 });
+    const warp = event(3, { type: 'move', actor: 'u0', path: ['p0', 'p1', 'p2'], method: 'warp' });
+    const walk = event(4, { type: 'move', actor: 'u0', path: ['p0', 'p1', 'p2'], method: 'walk' });
+    expect(paceDwellScale('fast')).toBe(1);
+    expect(paceDwellScale('none')).toBe(1);
+    expect(paceDwellScale('slow')).toBe(SLOW_PACE_MULTIPLIER);
+    expect(presentationDuration(roll, false, paceDwellScale('slow'))).toBe(Math.round(1350 * 1.5));
+    expect(presentationDuration(norma, false, paceDwellScale('slow'))).toBe(Math.round(2050 * 1.5));
+    // 棋盘上走格子那一段不按节奏放大——那是移动演出，不是弹窗；「无」仍是原来的 1000 毫秒 / 移动 0。
+    expect(presentationDuration(walk, false, paceDwellScale('slow'))).toBe(presentationDuration(walk, false));
+    expect(presentationDuration(warp, false, paceDwellScale('slow'))).toBe(960);
+    expect(presentationDuration(roll, true, paceDwellScale('none'))).toBe(1000);
+    expect(presentationDuration(walk, true)).toBe(0);
+    // 不传第三个参数就是原来的时长：FB-032 / FB-057 / FB-065 那些口径一个都没动。
+    expect(presentationDuration(roll, false)).toBe(1350);
   });
   it('runs the common draw / discard / reserve popups on the same clock as stars and HP (FB-065)', () => {
     // 真人 11-13 01:18：这三类一局里最常见，整体时长与星星、HP 那档统一。

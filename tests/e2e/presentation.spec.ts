@@ -134,12 +134,12 @@ test('mobile cues stay on board, skip a CPU burst and honor reduced motion acros
   expect(box.y + box.height).toBeLessThanOrEqual(board.y + board.height);
   await page.screenshot({ path: '.cache/screenshots/presentation-phone.png', fullPage: true, animations: 'disabled' });
   emitBatch(Array.from({ length: 30 }, () => ({ type: 'resource' as const, actor: 'u0', resource: 'stars' as const, delta: 1 })));
-  await page.getByRole('switch', { name: '减少动画', exact: true }).check();
+  await page.getByRole('button', { name: '游戏节奏：无' }).click();
   await page.clock.runFor(1250);
   await expect(page.locator('.presentation-resource')).toBeVisible();
   await page.clock.runFor(1250);
   await expect(page.locator('.presentation-resource')).toHaveCount(0);
-  await page.getByLabel('减少动画').check();
+  await page.getByRole('button', { name: '游戏节奏：无' }).click();
   emit({ type: 'roll', actor: 'u0', purpose: '前进', raw: 6, total: 6, dice: 1 });
   await page.clock.runFor(1);
   await expect(page.locator('.cue-die')).toHaveCSS('animation-name', 'none');
@@ -153,11 +153,11 @@ test('mobile cues stay on board, skip a CPU burst and honor reduced motion acros
   await expect(page.locator('.presentation-cue')).toHaveCount(0);
   await page.reload();
   await page.getByRole('button', { name: '加入房间', exact: true }).click();
-  await expect(page.getByLabel('减少动画')).toBeChecked();
+  await expect(page.getByRole('button', { name: '游戏节奏：无' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.presentation-cue')).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect(page.getByLabel('减少动画')).toBeEnabled();
-  await expect(page.getByLabel('减少动画')).toBeChecked();
+  await expect(page.getByRole('button', { name: '游戏节奏：无' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '游戏节奏：无' })).toHaveAttribute('aria-pressed', 'true');
   view.ended = true; view.winner = 'u0';
   emit({ type: 'victory', actor: 'u0' });
   await expect(page.locator('.presentation-victory')).toBeVisible();
@@ -213,7 +213,7 @@ test('cues hold long enough to read and finish their exit before the next cue', 
   await expect(roll).toHaveCount(0);
   await expect(page.locator('.presentation-card')).toBeVisible();
   emit({ type: 'norma', actor: 'u0', level: 4 });
-  await page.getByRole('switch', { name: '减少动画', exact: true }).check();
+  await page.getByRole('button', { name: '游戏节奏：无' }).click();
   await expect(page.locator('.presentation-card')).toHaveCSS('animation-name', 'none');
   await page.clock.runFor(1250);
   await expect(page.locator('.presentation-norma')).toBeVisible();
@@ -255,11 +255,13 @@ test('manual dice wait for a click, shake once and reveal the authoritative resu
   await expect(page.locator('.cue-result')).toContainText('骰点 5');
 });
 
-test('one reduced-motion switch persists and remains independent of manual dice', async ({ page }) => {
+test('the presentation pace control persists and stays independent of manual dice (FB-079)', async ({ page }) => {
   const { emit } = await match(page, false);
   await expect(page.getByRole('switch', { name: '跳过演出' })).toHaveCount(0);
-  const reduced = page.getByRole('switch', { name: '减少动画', exact: true });
-  await reduced.check();
+  // FB-079（真人 2026-11-13 22:17）：原来那颗「减少动画」开关换成「游戏节奏」三档，选过哪档就记住哪档。
+  const reduced = page.getByRole('button', { name: '游戏节奏：无' });
+  await reduced.click();
+  await expect(reduced).toHaveAttribute('aria-pressed', 'true');
   emit({ type: 'roll', actor: 'u0', purpose: '前进', raw: 3, total: 3, dice: 1 });
   await page.getByRole('button', { name: '点击掷骰' }).click();
   await expect(page.locator('.cue-result')).toContainText('骰点 3');
@@ -269,9 +271,11 @@ test('one reduced-motion switch persists and remains independent of manual dice'
   await page.getByRole('switch', { name: '自动掷骰' }).check();
   await page.reload();
   await page.getByRole('button', { name: '加入房间', exact: true }).click();
-  await expect(reduced).toBeChecked();
+  await expect(reduced).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('switch', { name: '自动掷骰' })).toBeChecked();
-  await reduced.uncheck();
+  // 换档就是点另一颗：选「快」之后「无」不再按下，弹窗演出回来。
+  await page.getByRole('button', { name: '游戏节奏：快' }).click();
+  await expect(reduced).toHaveAttribute('aria-pressed', 'false');
   emit({ type: 'card', actor: 'u0', cardId: 'seed-pocket' });
   await expect(page.locator('.presentation-card')).toHaveCSS('animation-name', 'presentation-enter');
 });
@@ -318,7 +322,7 @@ test('manual combat dice fit the phone board and respect reduced motion', async 
   expect(popup.y + popup.height).toBeLessThanOrEqual(board.y + board.height);
   mkdirSync('.cache/screenshots', { recursive: true });
   await page.screenshot({ path: '.cache/screenshots/dice-manual-phone.png', fullPage: true, animations: 'disabled' });
-  await page.getByLabel('减少动画').check();
+  await page.getByRole('button', { name: '游戏节奏：无' }).click();
   await button.click();
   await expect(page.locator('.cue-result')).toContainText('骰点 5');
   await expect(page.locator('.is-rolling')).toHaveCount(0);
@@ -375,7 +379,7 @@ test('warps disappear and reappear rather than sliding across the map, and skipp
   view.players[0].position = from;
   emit({ type: 'move', actor: 'u0', path: [destination, from], method: 'walk' });
   await expect(pawn).toHaveAttribute('data-position', destination);
-  await page.getByRole('switch', { name: '减少动画' }).check();
+  await page.getByRole('button', { name: '游戏节奏：无' }).click();
   await expect(pawn).toHaveAttribute('data-position', from);
   await page.clock.runFor(100);
   await expect(page.locator('.movement-trail')).toHaveCount(0);
@@ -489,13 +493,17 @@ test('hand entry, pawn travel and KO produce intermediate frames rather than onl
 test('system reduced motion can be explicitly overridden for all game animations', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const { emit, view } = await match(page, false, false);
-  const reduce = page.getByLabel('减少动画', { exact: true });
-  await expect(reduce).toBeChecked();
+  const reduce = page.getByRole('button', { name: '游戏节奏：无' });
+  // FB-079（真人 2026-11-13 22:17）：系统要减少动效、这台设备又没选过 → 落在「无」，顶上那行写明是跟着系统选的。
+  await expect(reduce).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('这台设备还没选过，现在跟着系统的减少动效：无')).toBeVisible();
   await expect(reduce).toBeEnabled();
   emit({ type: 'card', actor: 'u0', cardId: 'seed-pocket' });
   await expect(page.locator('.presentation-card')).toHaveCSS('animation-name', 'none');
   await expect(page.locator('.presentation-card')).toHaveCount(0);
-  await reduce.uncheck();
+  // 点「快」＝明确改掉：跟着系统那行提示随之消失，演出照常。
+  await page.getByRole('button', { name: '游戏节奏：快' }).click();
+  await expect(page.getByText('这台设备还没选过，现在跟着系统的减少动效：无')).toHaveCount(0);
   await expect(page.locator('.game-page')).toHaveClass(/full-motion/);
   emit({ type: 'card', actor: 'u0', cardId: 'seed-pocket' });
   await expect(page.locator('.presentation-card')).toHaveCSS('animation-duration', '0.3s');
@@ -529,8 +537,9 @@ test('system reduced motion can be explicitly overridden for all game animations
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.reload();
   await page.getByRole('button', { name: '加入房间', exact: true }).click();
-  await expect(reduce).not.toBeChecked();
-  await reduce.check();
+  // 刷新之后仍然记得刚才点的那一档（「快」），跟着系统那行提示也不再出现；再点「无」立刻换档。
+  await expect(reduce).toHaveAttribute('aria-pressed', 'false');
+  await reduce.click();
   emit({ type: 'card', actor: 'u0', cardId: 'seed-pocket' });
   await expect(page.locator('.presentation-card')).toHaveCSS('animation-name', 'none');
 });

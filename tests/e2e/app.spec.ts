@@ -1158,7 +1158,7 @@ test('a phone opens a room invite, builds from room content, plays and rejoins',
   await expect(phone.getByLabel('对局日志，最新记录在前')).toContainText('对局开始');
   for (const client of [host, phone]) {
     await client.getByRole('switch', { name: '自动掷骰', exact: true }).check();
-    await client.getByRole('switch', { name: '减少动画', exact: true }).check();
+    await client.getByRole('button', { name: '游戏节奏：无' }).click();
   }
   expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await expect.poll(() => phone.evaluate(() => window.scrollY)).toBe(0);

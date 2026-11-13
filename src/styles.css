@@ -262,3 +262,11 @@
 .map-center-events{font-size:9px;fill:#7c8873;letter-spacing:.4px}
 .map-center-event-active{fill:#3c5e42;font-weight:650}
 .map-center-event-idle{fill:#9aa28e}
+/* FB-079（真人 2026-11-13 22:17）：对局工具条上的「游戏节奏」三档（无 / 快 / 慢）。
+   原来是那颗「减少动画」的 role="switch"，三档没法再用开关，改成三个 aria-pressed 的按钮，
+   整组一个组名（读屏念得出「游戏节奏」），选中的那一档给的是与工坊那两颗互斥按钮同一套底色。 */
+.pace-group{display:inline-flex;align-items:center;gap:6px}
+.pace-caption{font-size:9px;color:#7c8873;letter-spacing:.5px}
+.pace-toggle{display:inline-flex;gap:4px}
+.pace-toggle .button{font-size:9px;padding:6px 10px;min-height:28px}
+.game-page .pace-toggle .button[aria-pressed="true"]{border-color:#75927b;background:#e1ecdd;color:#23492d;font-weight:650}

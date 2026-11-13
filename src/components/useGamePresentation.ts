@@ -1,6 +1,9 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { GameEvent, PlayerView } from '../shared/types';
 import { presentationBattleSides, blocksChoice, enqueuePresentation, hasPresentationRoll, movementStepMs, presentationDuration, PRESENTATION_EXIT_MS, DICE_ROLL_MS } from './presentationQueue';
+// FB-079（真人 2026-11-13 22:17）：「减少动画」开关换成「游戏节奏」三档（无 / 快 / 慢），
+// 存储与倍数都在 client/presentationPace.ts 那一份里；没选过时按系统「减少动效」偏好落档（跟随系统）。
+import { loadPresentationPace, paceDwellScale, savePresentationPace, type PresentationPace } from '../client/presentationPace';
 
 export function useGamePresentation(game: PlayerView, online: boolean, hidden = false) {
   const latest = game.events.at(-1)?.seq ?? 0;
@@ -14,13 +17,13 @@ export function useGamePresentation(game: PlayerView, online: boolean, hidden = 
   const [rolledSeq, setRolledSeq] = useState<number>();
   const [rollStartedSeq, setRollStartedSeq] = useState<number>();
   const [autoRoll, setAutoRoll] = useState(() => localStorage.getItem('forge-auto-roll') === 'true');
-  const [motionPreference, setMotionPreference] = useState<'system' | 'full' | 'reduced'>(() => {
-    const saved = localStorage.getItem('forge-motion-preference');
-    return saved === 'full' || saved === 'reduced' ? saved : localStorage.getItem('forge-reduced-motion') === 'true' ? 'reduced' : 'system';
-  });
+  const [paceChoice, setPaceChoice] = useState<PresentationPace | undefined>(loadPresentationPace);
   const [systemReduced, setSystemReduced] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const reduceMotion = motionPreference === 'reduced' || (motionPreference === 'system' && systemReduced);
-  const setReduced = useCallback((value: boolean) => setMotionPreference(value ? 'reduced' : 'full'), []);
+  // 没在这台浏览器上选过一次之前，跟着系统的「减少动效」偏好落档：系统要就落「无」，否则落「快」。
+  const pace: PresentationPace = paceChoice ?? (systemReduced ? 'none' : 'fast');
+  const reduceMotion = pace === 'none';
+  const dwellScale = paceDwellScale(pace);
+  const setPace = useCallback((value: PresentationPace) => setPaceChoice(value), []);
   const cue = queue[0];
   const diceCue = hasPresentationRoll(cue);
   // FB-009：CPU 接管（思考超时）或掉线代打的席位，骰子演出不再等待手动点击——
@@ -35,7 +38,8 @@ export function useGamePresentation(game: PlayerView, online: boolean, hidden = 
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
   }, []);
-  useLayoutEffect(() => { localStorage.setItem('forge-motion-preference', motionPreference); }, [motionPreference]);
+  // FB-079：只在真人真的点过某一档之后才落盘——没点过就一直跟着系统走。
+  useLayoutEffect(() => { if (paceChoice) savePresentationPace(paceChoice); }, [paceChoice]);
   useLayoutEffect(() => { localStorage.setItem('forge-auto-roll', String(autoRoll)); }, [autoRoll]);
   useLayoutEffect(() => {
     const previous = cursor.current;
@@ -80,14 +84,14 @@ export function useGamePresentation(game: PlayerView, online: boolean, hidden = 
     setExitingSeq(undefined);
     if (waitingForRoll || rolling) return;
     const exitDuration = reduceMotion || cue.presentation?.type === 'move' || (battleWindow && !['battleEnd', 'ko'].includes(cue.presentation?.type ?? '')) ? 0 : PRESENTATION_EXIT_MS;
-    const duration = presentationDuration(cue, reduceMotion);
+    const duration = presentationDuration(cue, reduceMotion, dwellScale);
     const exitTimer = setTimeout(() => setExitingSeq(cue.seq), Math.max(0, duration - exitDuration));
     const finishTimer = setTimeout(() => {
       if (cue.presentation?.type === 'battleEnd') setBattleWindow(undefined);
       setQueue(current => current[0]?.seq === cue.seq ? current.slice(1) : current);
     }, duration + (exitDuration ? 200 : 0));
     return () => { clearTimeout(exitTimer); clearTimeout(finishTimer); };
-  }, [cue, reduceMotion, waitingForRoll, rolling, battleWindow]);
+  }, [cue, reduceMotion, dwellScale, waitingForRoll, rolling, battleWindow]);
   const finishExit = useCallback((seq: number) => {
     if (cue?.seq === seq && cue.presentation?.type === 'battleEnd') setBattleWindow(undefined);
     setQueue(current => current[0]?.seq === seq ? current.slice(1) : current);
@@ -109,5 +113,5 @@ export function useGamePresentation(game: PlayerView, online: boolean, hidden = 
   }
   return { observedSeq, battleWindow: battleWindow ?? (cue && presentationBattleSides(game, cue) ? { ...presentationBattleSides(game, cue)!, id: `${game.id}:${cue.seq}` } : undefined), finishExit, boardPositions, cue, exiting: !!cue && exitingSeq === cue.seq, waitingForRoll, rolling, roll,
     busy: waitingForRoll || rolling || blocksChoice(cue),
-    autoRoll, setAutoRoll, setReduced, reduceMotion, systemReduced, motionPreference };
+    autoRoll, setAutoRoll, setPace, pace, followsSystem: paceChoice === undefined, dwellScale, reduceMotion, systemReduced };
 }

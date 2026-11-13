@@ -50,9 +50,19 @@ export const PRESENTATION_ENTER_MS = 300;
 export const PRESENTATION_EXIT_MS = 250;
 
 // Total lifetime includes entry, a readable hold, and the complete exit.
-export function presentationDuration(event: GameEvent, reduced: boolean) {
+/**
+ * FB-079（真人 2026-11-13 22:17）：第三个参数是「游戏节奏」给的弹窗停留倍数（1＝快，1.5＝慢）。
+ * 只放大弹窗停留：棋盘上走格子那一段是移动演出、不是弹窗，放大它玩家会以为棋盘变卡了；
+ * 「无」这一档等于原来的关闭动画，直接走原来那条 1000 毫秒的路，不再乘。
+ */
+export function presentationDuration(event: GameEvent, reduced: boolean, paceScale = 1) {
   if (event.presentation?.type === 'move') return reduced ? 0 : event.presentation.method === 'warp' ? 960 : movementStepMs(event.presentation) * Math.max(1, event.presentation.path.length - 1) + 120;
   if (reduced) return 1000;
+  const hold = popupHoldMs(event);
+  return paceScale === 1 ? hold : Math.round(hold * paceScale);
+}
+/** 一条事件该停多久（不 scaled 的原值）。拆出来只为让上面那个倍数只落在弹窗上。 */
+function popupHoldMs(event: GameEvent) {
   // FB-032：「弹窗提示」按文字长度给一点阅读时间，长句不会一闪就没了（上限 3.2 秒）。
   const notice = event.presentation?.type === 'notice' ? Math.min(3_200, 1_350 + (event.presentation.text.length * 90)) : 0;
   if (notice) return notice;

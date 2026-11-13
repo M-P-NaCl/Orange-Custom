@@ -115,6 +115,10 @@ html[data-theme="dark"] .map-center-name{fill:#c9c9c9}
 html[data-theme="dark"] .map-center-events{fill:#909090}
 html[data-theme="dark"] .map-center-event-active{fill:#9fbf9a}
 html[data-theme="dark"] .map-center-event-idle{fill:#7a7a7a}
+/* FB-079（真人 2026-11-13 22:17）：「游戏节奏」三档在纯深灰下的选中底色，
+   与工坊那两颗「框选 / 平移」互斥按钮同一套（上面 .map-workspace 那档）。 */
+html[data-theme="dark"] .pace-caption{color:#8b8b8b}
+html[data-theme="dark"] .game-page .pace-toggle .button[aria-pressed="true"]{border-color:#7d9d83;background:#334d3a;color:#e0f0df}
 html[data-theme="dark"] .player-status:hover{background:#2c2c2c}
 html[data-theme="dark"] .player-status.current{background:#313131;border-color:#484848}
 html[data-theme="dark"] .level-badge{background:#333333;color:#adadad}
