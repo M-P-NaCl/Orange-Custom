@@ -71,10 +71,10 @@ describe('FB-080 格子标记清单', () => {
     expect(MARKER_GRID[0].y - MARKER_GRID[3].y).toBeGreaterThanOrEqual(MARKER_BED_RADIUS * 2);
     expect(MARKER_GRID[0].x - MARKER_GRID[1].x).toBeGreaterThanOrEqual(MARKER_BED_RADIUS * 2);
     expect(MARKER_FONT_SIZE).toBeLessThan(MARKER_BED_RADIUS * 2.2);
-    // 01:2x 复验加要求「格子样式修改后标记变得不大明显。稍微扩大标记的大小」：半径与字号都比第一版大一档，
-    // 同时还没把格子面吃光（上面那四条边界断言仍然守住）。
-    expect(MARKER_BED_RADIUS).toBeGreaterThanOrEqual(4.5);
-    expect(MARKER_FONT_SIZE).toBeGreaterThanOrEqual(8.4);
+    // 01:2x 复验加要求「稍微扩大标记的大小」把半径与字号抬过一档；01:47 再来一句「进一步扩大为圆底半径5，
+    // 不必在意遮挡图标问题」抬到 5 / 9.4。这两条都钉住，别哪天有人当成"冗余尺寸"给缩回去。
+    expect(MARKER_BED_RADIUS).toBe(5);
+    expect(MARKER_FONT_SIZE).toBeGreaterThanOrEqual(9.2);
   });
 
   it('the ×2 pill fits inside the face and never touches the marker grid (01:2x 复验加要求)', () => {
@@ -110,10 +110,11 @@ describe('FB-080 格子标记清单', () => {
     // FB-051 那条「整个在格子内」仍然成立：「×2」这颗字半宽约 6、基线上方约 7。
     expect(DOUBLE_MARK_POSITION.x - 6).toBeGreaterThanOrEqual(FACE.left);
     expect(DOUBLE_MARK_POSITION.y - 7).toBeGreaterThanOrEqual(FACE.top);
-    // 与 grid 那一带（右下两行）不重叠：左上角那颗不会压到任何槽位。
-    for (const slot of MARKER_GRID) {
-      expect(Math.hypot(slot.x - DOUBLE_MARK_POSITION.x, slot.y - DOUBLE_MARK_POSITION.y)).toBeGreaterThan(MARKER_BED_RADIUS + 6);
-    }
+    // 与 grid 不撞这件事改由**实际外接框**判（上面那条 pill 与每颗圆底的竖直净距断言）：半径抬到 5 之后，
+    // 「字中心到槽中心的距离 > 半径 + 6」这种圆心距判据会误报——那颗字其实贴在胶囊里，胶囊底与圆顶之间
+    // 还有 2.1 的空隙。留这条只是钉住"一个在左上、一个在右下"这个大方向。
+    expect(DOUBLE_MARK_POSITION.x).toBeLessThan(MARKER_GRID[0].x);
+    expect(DOUBLE_MARK_POSITION.y).toBeLessThan(MARKER_GRID[0].y);
   });
 
   it('the hover summary names every marker once, with counts, and stays empty when there are none', () => {

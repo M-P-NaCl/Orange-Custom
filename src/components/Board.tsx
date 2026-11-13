@@ -294,8 +294,8 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
         {slots.map((marker, index) => <g key={`tile-marker-${p.id}-${marker.kind}`} className="tile-marker" transform={`translate(${MARKER_GRID[index].x},${MARKER_GRID[index].y})`}>
           <circle className="tile-marker-bed" r={MARKER_BED_RADIUS} />
           <text className={marker.kind === 'banner' ? 'board-banner-flag tile-marker-glyph' : 'tile-marker-glyph'} textAnchor="middle"
-            y={marker.kind === 'more' ? 2.4 : 3} fontSize={marker.kind === 'more' ? 6.4 : MARKER_FONT_SIZE} fill={marker.color}>{marker.symbol}</text>
-          {marker.kind !== 'more' && !!marker.count && marker.count > 1 && <text className="board-banner-count tile-marker-count" x="3.8" y="-2.2" fontSize="6.2" textAnchor="middle">{marker.count}</text>}
+            y={marker.kind === 'more' ? 2.6 : 3.3} fontSize={marker.kind === 'more' ? 7.2 : MARKER_FONT_SIZE} fill={marker.color}>{marker.symbol}</text>
+          {marker.kind !== 'more' && !!marker.count && marker.count > 1 && <text className="board-banner-count tile-marker-count" x="4.2" y="-2.6" fontSize="6.8" textAnchor="middle">{marker.count}</text>}
         </g>)}
         {/* FB-069（真人 11-13 10:30）：banner 卡原来只是格子**右下角外面**一颗绿 ⚑（x=18，而格子本体只到 x=17，
             半颗字压在格边外、也不分是谁插的），真人说「辨识度比较低且不能确认」。按他选定的「甲」改成两样：
