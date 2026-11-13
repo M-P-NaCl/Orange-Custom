@@ -5,7 +5,7 @@ import { presentationBattleSides, blocksChoice, enqueuePresentation, hasPresenta
 // 存储与倍数都在 client/presentationPace.ts 那一份里；没选过时按系统「减少动效」偏好落档（跟随系统）。
 import { loadPresentationPace, paceDwellScale, savePresentationPace, type PresentationPace } from '../client/presentationPace';
 
-export function useGamePresentation(game: PlayerView, online: boolean, hidden = false) {
+export function useGamePresentation(game: PlayerView, online: boolean, hidden: boolean, sandbox: boolean) {
   const latest = game.events.at(-1)?.seq ?? 0;
   const cursor = useRef({ id: game.id, map: game.mapId, seq: latest, online, hidden, active: online && !hidden, revision: game.revision, events: game.events });
   const [observedSeq, setObservedSeq] = useState(latest);
@@ -29,8 +29,9 @@ export function useGamePresentation(game: PlayerView, online: boolean, hidden = 
   // FB-009：CPU 接管（思考超时）或掉线代打的席位，骰子演出不再等待手动点击——
   // 服务端正替这个席位出招，停在「点击掷骰」只会把该客户端的确认卡住、连带阻塞后续 CPU 操作。
   const cueActor = diceCue ? game.players.find(player => player.id === cue?.presentation?.actor) : undefined;
-  const ownRoll = diceCue && cue?.presentation?.actor === game.you && !cueActor?.cpu && !cueActor?.disconnected;
-  const waitingForRoll = ownRoll && !autoRoll && rollStartedSeq !== cue?.seq && rolledSeq !== cue?.seq;
+  // In the sandbox, `you` follows the next choice, even while the previous player's roll is queued.
+  const manualSeat = cueActor && (sandbox || cueActor.id === game.you) && !cueActor.cpu && !cueActor.disconnected;
+  const waitingForRoll = !!manualSeat && !autoRoll && rollStartedSeq !== cue?.seq && rolledSeq !== cue?.seq;
   const rolling = !reduceMotion && diceCue && !waitingForRoll && rolledSeq !== cue?.seq;
   useLayoutEffect(() => {
     const media = matchMedia('(prefers-reduced-motion: reduce)');

@@ -44,7 +44,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
       entryValues.self = lookupObject(host.state, 'unit', host.context.self, host.context); entryValues.game = ref('game', host.state.id);
       if (graph.kind === 'event') {
         entryValues.event = ref('event', '__event');
-        for (const port of nodeDefinition(entry, graph, document).outputs.filter(p => !['next', 'self', 'game', 'event'].includes(p.id))) entryValues[port.id] = objectProperty(host.state, entryValues.event, port.id, host.context, false);
+        for (const port of nodeDefinition(entry, graph, document).outputs.filter(p => !['next', 'self', 'game', 'event'].includes(p.id))) entryValues[port.id] = objectProperty(host.state, entryValues.event, port.id, host.context, false, locateCard);
       }
     }
     produced.set(entry.id, entryValues);
@@ -122,7 +122,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
         if (!nodeDefinition(node, currentGraph, document).outputs.some(p => p.id === portId)) throw new Error(t('engine.graph_object_property_missing'));
         const object = input(node, 'object', cache);
         if (object === null) throw new Error(t('engine.graph_required_input_empty'));
-        const value = object && typeof object === 'object' && '$record' in object ? structuredClone(object.fields[portId]) : objectProperty(host.state, object, portId, host.context, host.passive);
+        const value = object && typeof object === 'object' && '$record' in object ? structuredClone(object.fields[portId]) : objectProperty(host.state, object, portId, host.context, host.passive, locateCard);
         values[portId] = value; cache.set(nodeId, values); tick(node, { object }, { [portId]: value }); return value;
       }
       if (cache.has(nodeId)) return cache.get(nodeId)![portId];
@@ -139,10 +139,10 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
           const key = String(node.config.key ?? 'self');
           value = key === 'self' ? lookupObject(host.state, 'unit', host.context.self, host.context) : key === 'game' ? ref('game', host.state.id) : key === 'event' ? ref('event', '__event') : key === 'reserve' ? lookupObject(host.state, 'reserve', host.context.reserveInstanceId ?? '', host.context) : key === 'cardInstance' ? host.context.cardInstanceId ?? '' : lookupObject(host.state, 'battle', '__battle', host.context); break;
         }
-        case 'property': value = objectProperty(host.state, inputs.object, String(node.config.property), host.context, host.passive); break;
-        case 'lookup': value = lookupObject(host.state, node.config.object as ObjectKind, String(inputs.id), host.context); break;
+        case 'property': value = objectProperty(host.state, inputs.object, String(node.config.property), host.context, host.passive, locateCard); break;
+        case 'lookup': value = lookupObject(host.state, node.config.object as ObjectKind, String(inputs.id), host.context, locateCard); break;
         case 'cast': value = isReference(inputs.object) ? lookupObject(host.state, node.config.object as ObjectKind, inputs.object.id, host.context) : null; break;
-        case 'exists': value = inputs.value !== null && (!isReference(inputs.value) || !!lookupObject(host.state, inputs.value.$ref, inputs.value.id, host.context)); break;
+        case 'exists': value = inputs.value !== null && (!isReference(inputs.value) || !!lookupObject(host.state, inputs.value.$ref, inputs.value.id, host.context, locateCard)); break;
         case 'unwrap': if (inputs.value === null) { tick(node, inputs); throw new Error(t('engine.graph_optional_value_empty')); } value = inputs.value; break;
         case 'coalesce': value = inputs.value ?? inputs.fallback; break;
         case 'reroute': value = inputs.value; break;
@@ -245,6 +245,13 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
               : literal(isReference(values.target) ? values.target.id : values.target);
             host.execute({ op: 'choosePublic', name: '__answer', label: String(node.config.label ?? t('engine.s102')), options: literal(values.options), ...(chooser ? { target: chooser } : {}), id: node.id }, temp);
             outputs = { value: temp.__answer };
+          } else if (node.type === 'action:useCard') {
+            tick(node, values);
+            const success = host.operation('useCard', values, node.config, legacyVars, node.id);
+            const returned = chain(next(node, success ? 'success' : 'failure'), depth + 1);
+            if (returned) return returned;
+            cursor = next(node);
+            continue;
           } else if (node.type.startsWith('action:')) outputs = { value: host.operation(node.type.slice(7), values, node.config, legacyVars, node.id) };
           else throw new Error(t('engine.graph_data_node_on_exec_wire'));
           produced.set(node.id, outputs); tick(node, values, outputs);

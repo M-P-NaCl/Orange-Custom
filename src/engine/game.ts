@@ -176,6 +176,7 @@ export function advance(initial: GameState): GameState {
       }
       case 'effect': {
         const act: Activation = { sourceId: task.sourceId!, hook: task.hook ?? 'onPlay', context: task.hookContext ?? context(s, id, task.target ?? id), cardUid: task.cardUid };
+        if (task.triggeredTrap) act.triggeredTrap = task.triggeredTrap;
         s = executeEffect(s, act).state; break;
       }
       case 'beginBattle': startBattle(s, id, task.target!); break;
@@ -271,14 +272,14 @@ export function advance(initial: GameState): GameState {
         prepend(s, ...traps.flatMap(t => {
           const event = { ...cardEvent(t.card), eventActor: t.owner, eventTarget: current.id };
           return [
-            { type: 'effect', player: t.owner, sourceId: t.card.definitionId, cardUid: t.card.uid,
+            { type: 'effect', player: t.owner, sourceId: t.card.definitionId, cardUid: t.card.uid, triggeredTrap: t.card,
               hookContext: { ...context(s, t.owner, current.id, 0, event), panel: t.panel } },
             eventTask('onTrap', context(s, current.id, t.owner, 0, event)),
-            { type: 'trapDiscard', player: t.owner, sourceId: t.card.definitionId, cardUid: t.card.uid, amount: t.card.generated ? 1 : 0 },
+            { type: 'trapDiscard', player: t.owner, sourceId: t.card.definitionId, cardUid: t.card.uid, triggeredTrap: t.card, amount: t.card.generated ? 1 : 0 },
           ];
         }), eventTask('afterMove', movement), eventTask('onLand', movement), { type: 'panel', panel: current.position }); break;
       }
-      case 'trapDiscard': discardCard(s, { uid: task.cardUid!, definitionId: task.sourceId!, generated: !!task.amount }); break;
+      case 'trapDiscard': discardCard(s, task.triggeredTrap ?? { uid: task.cardUid!, definitionId: task.sourceId!, generated: !!task.amount }); break;
       case 'panel': {
         if (current.ko || (task.panel && task.panel !== current.position)) break;
         const type = panelType(s, current.position); const hooks: HookEvent[] = [];

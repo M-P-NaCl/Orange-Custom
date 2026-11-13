@@ -33,6 +33,10 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
   const { spec, issue } = configurationPresentation(node, graph, document);
   Object.assign(options, spec.configOptions);
   const config = { ...spec.config, ...node.config };
+  if (node.type === 'action:useCard') {
+    labels.requireLevel = t('graph.field_label.use_card_require_level');
+    labels.payCost = t('graph.field_label.use_card_pay_cost');
+  }
   // FB-056：这两条常驻节点的 mode 换成语义具体的字段名（共用的「方式」在这两个节点上看不出在选什么）。
   if (node.type === 'action:restrictCardUse') labels.mode = t('graph.field_label.card_use_mode');
   if (node.type === 'action:adjustCardCost') labels.mode = t('graph.field_label.cost_mode');

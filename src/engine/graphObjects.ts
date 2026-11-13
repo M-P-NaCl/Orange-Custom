@@ -13,13 +13,13 @@ export function findCard(s: GameState, id: string): { card: CardInstance; owner?
   for (const location of ['deck', 'discard'] as const) { const card = s[location].find(c => c.uid === id); if (card) return { card, location }; }
   for (const location of ['trap', 'banner'] as const) { const placed = s[location === 'trap' ? 'traps' : 'banners'].find(c => c.card.uid === id); if (placed) return { card: placed.card, location, panel: placed.panel }; }
 }
-export function resolveObject(s: GameState, kind: ObjectKind, id: string, ctx: EffectContext): unknown {
+export function resolveObject(s: GameState, kind: ObjectKind, id: string, ctx: EffectContext, locateCard = findCard): unknown {
   switch (kind) {
     case 'unit': return s.players.find(p => p.id === id) ?? s.npcs.find(p => p.id === id);
     case 'player': return s.players.find(p => p.id === id);
     case 'npc': return s.npcs.find(p => p.id === id);
     case 'character': return s.catalog.characters[id];
-    case 'card': return findCard(s, id);
+    case 'card': return locateCard(s, id);
     // FB-052：牌堆里那张空白 Hyper 卡（ID `__hyper`）在目录里没有作品，按视角角色现取合成定义，
     // 「获取属性 → 定义 → 名称 / 类型 / 费用 / 标签」才不会报「对象不存在」。作者钉不到它（见 shared/blankHyper.ts）。
     case 'cardDefinition': return id === BLANK_HYPER_ID ? blankHyperDefinition(s.catalog, perspectiveCharacterId(s, ctx.self)) : s.catalog.cards[id];
@@ -32,20 +32,20 @@ export function resolveObject(s: GameState, kind: ObjectKind, id: string, ctx: E
     case 'battle': return id === '__battle' ? s.battle : undefined;
   }
 }
-export function lookupObject(s: GameState, kind: ObjectKind, id: string, ctx: EffectContext): ObjectReference | null {
-  return resolveObject(s, kind, id, ctx) ? ref(kind, id) : null;
+export function lookupObject(s: GameState, kind: ObjectKind, id: string, ctx: EffectContext, locateCard = findCard): ObjectReference | null {
+  return resolveObject(s, kind, id, ctx, locateCard) ? ref(kind, id) : null;
 }
 export function objectId(value: Value): string {
   if (!isReference(value)) throw new Error(t('engine.plain_38'));
   return value.id;
 }
-export function objectProperty(s: GameState, value: Value, key: string, ctx: EffectContext, passive: boolean): Value {
+export function objectProperty(s: GameState, value: Value, key: string, ctx: EffectContext, passive: boolean, locateCard = findCard): Value {
   if (!isReference(value)) throw new Error(t('engine.plain_39'));
   const kind = value.$ref, id = value.id;
   if (!objectProperties[kind].some(p => p.id === key)) throw new Error(t('enginegraph.11148', { p0: key }));
-  const object = resolveObject(s, kind, id, ctx) as Record<string, unknown> | undefined;
+  const object = resolveObject(s, kind, id, ctx, locateCard) as Record<string, unknown> | undefined;
   if (!object) throw new Error(t('engine.plain_40'));
-  const reference = (type: ObjectKind, target: unknown) => typeof target === 'string' ? lookupObject(s, type, target, ctx) : null;
+  const reference = (type: ObjectKind, target: unknown) => typeof target === 'string' ? lookupObject(s, type, target, ctx, locateCard) : null;
   if (['unit', 'player', 'npc'].includes(kind)) {
     if (['hp', 'maxHp', 'stars', 'atk', 'def', 'evd', 'rec', 'handKeep', 'cardUses', 'move'].includes(key)) return stat(s, id, key as Stat, !passive);
     // FB-020：usedCard 保留为「是否已用卡」派生值，新口径读 cardsPlayed / cardUses。
@@ -62,7 +62,7 @@ export function objectProperty(s: GameState, value: Value, key: string, ctx: Eff
   }
   if (kind === 'character' && key === 'hyper') return reference('cardDefinition', object.hyperId);
   if (kind === 'card') {
-    const found = findCard(s, id)!;
+    const found = locateCard(s, id)!;
     if (key === 'id') return id;
     if (key === 'definition') return reference('cardDefinition', found.card.definitionId);
     if (key === 'owner') return found.owner ? ref('player', found.owner.id) : null;

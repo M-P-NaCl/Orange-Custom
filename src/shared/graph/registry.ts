@@ -33,7 +33,7 @@ export const objectProperties: Record<ObjectKind, ObjectProperty[]> = {
   player: props(creatureProperties),
   npc: props(creatureProperties),
   character: props([...identity, ['role', tx('node.object_properties_role'), { kind: 'enum', values: ['player', 'wild', 'boss'] }], ['hp', tx('node.object_properties_hp'), t.finite], ['handKeep', STAT_LABELS.handKeep, t.finite], ...(['atk', 'def', 'evd', 'rec'] as const).map(key => [key, STAT_LABELS[key], t.number] as [string, string, TypeDescriptor]), ['hyper', tx('node.object_properties_hyper'), t.optional(t.object('cardDefinition'))], ['cardUses', tx('node.object_properties_card_uses'), t.finite], ['inlineReserves', tx('node.object_properties_inline_reserves'), t.list(t.object('reserveDefinition'))], ['tags', tx('node.object_properties_tags'), t.list(t.text)]]),
-  card: props([['id', tx('node.object_properties_id'), t.text], ['definition', tx('node.object_properties_definition'), t.object('cardDefinition')], ['owner', tx('node.object_properties_owner'), t.optional(player)], ['location', tx('node.object_properties_location'), { kind: 'enum', values: ['hand', 'deck', 'discard', 'trap', 'banner'] }], ['panel', tx('node.creature_properties_position'), t.optional(t.object('panel'))], ['generated', tx('node.object_properties_generated'), t.boolean], ['blank', tx('node.object_properties_blank'), t.boolean], ['tags', tx('node.object_properties_tags.2'), t.list(t.text)]]),
+  card: props([['id', tx('node.object_properties_id'), t.text], ['definition', tx('node.object_properties_definition'), t.object('cardDefinition')], ['owner', tx('node.object_properties_owner'), t.optional(player)], ['location', tx('node.object_properties_location'), { kind: 'enum', values: ['hand', 'deck', 'discard', 'trap', 'banner', 'playing'] }], ['panel', tx('node.creature_properties_position'), t.optional(t.object('panel'))], ['generated', tx('node.object_properties_generated'), t.boolean], ['blank', tx('node.object_properties_blank'), t.boolean], ['tags', tx('node.object_properties_tags.2'), t.list(t.text)]]),
   cardDefinition: props([...identity, ['cardType', tx('node.object_properties_card_type'), { kind: 'enum', values: ['boost', 'battle', 'trap', 'event', 'gift', 'banner'] }], ['cost', tx('node.object_properties_cost'), t.finite], ['level', tx('node.creature_properties_level'), t.finite], ['hyper', tx('node.object_properties_hyper.2'), t.boolean], ['maxCopies', tx('node.object_properties_max_copies'), t.finite], ['inlineReserves', tx('node.object_properties_inline_reserves'), t.list(t.object('reserveDefinition'))], ['tags', tx('node.object_properties_tags'), t.list(t.text)]]),
   panel: props([['id', 'ID', t.text], ['label', tx('node.identity_name'), t.text], ['type', tx('node.object_properties_type'), t.text], ['baseType', tx('node.object_properties_base_type'), t.text], ['exits', tx('node.object_properties_exits'), t.list(t.object('panel'))], ['players', tx('node.object_properties_players'), t.list(player)], ['owners', tx('node.object_properties_owners'), t.list(player)], ['multiplier', tx('node.object_properties_multiplier'), t.finite], ['warpGroup', tx('node.object_properties_warp_group'), t.optional(t.finite)], ['x', tx('node.object_properties_x'), t.finite], ['y', tx('node.object_properties_y'), t.finite]]),
   map: props([...identity, ['panels', tx('node.object_properties_panels'), t.list(t.object('panel'))], ['wilds', tx('node.object_properties_wilds'), t.list(t.object('character'))], ['boss', tx('node.object_properties_boss'), t.object('character')]]),
@@ -116,6 +116,10 @@ const actions: [string, string, GraphPort[], Record<string, unknown>?][] = [
   ['notice', tx('node.actions_notice'), [port('text', tx('node.actions_text'), t.text, '')]],
 ];
 for (const [op, label, inputs, config] of actions) define(`action:${op}`, label, tx('engine.s80'), 'action', inputs, [], config, op === 'passiveModifier', tx('roomx.5255', { p0: label }));
+define('action:useCard', tx('node.actions_use_card'), tx('engine.s80'), 'control',
+  [port('card', tx('node.actions_card'), t.optional(t.object('card')), null)],
+  [port('success', tx('node.actions_use_card_success'), t.exec), port('failure', tx('node.actions_use_card_failure'), t.exec), next],
+  { requireLevel: true, payCost: true }, false, tx('node.actions_use_card_help'));
 // FB-021（复验改进）：点数限定独立成节点——不吃「修正数值」输入，节点里只见场合与点数勾选框。
 define('action:restrictDiceFaces', tx('node.actions_action_restrict_dice_faces'), tx('node.help.folders_roll_die'), 'action', [port('target', tx('node.target_target'), unit)], [], { faces: [], purposes: [] }, true, tx('node.actions_'));
 // FB-056：两条「使用卡片」常驻节点（真人 2026-11-12 04:16 提的 FB-056）。
@@ -146,6 +150,11 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
   const original = nodes.find(n => n.type === node.type);
   if (!original) throw new Error(tx('enginegraph.11128', { p0: node.type }));
   const definition = structuredClone(original);
+  if (node.type === 'action:useCard') {
+    for (const key of ['requireLevel', 'payCost']) {
+      if (Object.hasOwn(node.config, key) && typeof node.config[key] !== 'boolean') throw new Error(tx('node.node_definition_.11'));
+    }
+  }
   const choices: Record<string, [string, readonly string[]]> = {
     // FB-067：算法表里多一项 'concat'（文本拼接），其余取值与今天一致。
     binary: ['operator', ['+', '-', '*', '/', '%', '==', '!=', '<', '<=', '>', '>=', 'and', 'or', 'contains', 'concat']],

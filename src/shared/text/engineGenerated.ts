@@ -48,6 +48,7 @@ export const engineGeneratedTexts = {
   'engine.log.deck_to_hand_cards': '{name} 从卡组获得了 {count} 张卡片',
   'engine.log.hand_record_skipped': '跳过在手记录：{error}',
   'engine.log.trap_placed': '{owner} 在 {panel} 放置陷阱',
+  'engine.log.trap_placed_popup': '{owner}设置了一张陷阱',
   'engine.log.settled': '{owner}：{card}已结算',
   'engine.log.effect_roll': '{name} 掷出 {raw}',
   // 待操作弹窗的标题与按钮（玩家与 CPU 决策界面读的都是这些；e2e 也按这些中文定位控件）

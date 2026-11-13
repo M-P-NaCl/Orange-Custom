@@ -1,5 +1,5 @@
-import { COMMAND_VALUE_LIMIT, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type CardZone, type Definition, type EffectContext, type EffectNumber, type EventField, type Expr, type GameState, type Hook, type PassiveEffect, type PassiveStat, type Statement, type Value } from '../shared/types';
-import { emptyCardPassiveRules, type CardPassiveRules } from '../shared/cardUseRules';
+import { COMMAND_VALUE_LIMIT, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type CardDefinition, type CardZone, type Definition, type EffectContext, type EffectNumber, type EventField, type Expr, type GameState, type Hook, type PassiveEffect, type PassiveStat, type Statement, type Value } from '../shared/types';
+import { cardUseRestriction, effectiveCardCost, emptyCardPassiveRules, type CardPassiveRules } from '../shared/cardUseRules';
 // FB-058：「属性固定」能钉哪些属性、固定值怎么夹，判定与措辞都在 shared/statFixes.ts（与 cardUseRules 同一个思路）。
 import { emptyStatFixes, type StatFixes } from '../shared/statFixes';
 import { t } from '../shared/text';
@@ -8,7 +8,7 @@ import { consumeReserves, endReserves, findReserve, grantReserve } from './reser
 import { inlineReservesOf } from '../shared/inlineReserves';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, isRecordOnlyCard, passiveRecipient } from '../shared/effectRoots';
-import { bounded, cardEvent, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, logDiscard, moveUnit, log, player, reconcileMaxHp, refreshDeck, removeDisabled, roll, stat, presentationOrigin, perspectiveCharacterId, uid, unit, unitName, type HookEvent } from './helpers';
+import { bounded, cardEvent, cardPassiveRules, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, logDiscard, moveUnit, log, player, reconcileMaxHp, refreshDeck, removeDisabled, roll, stat, presentationOrigin, perspectiveCharacterId, uid, unit, unitName, type HookEvent } from './helpers';
 import { BLANK_HYPER_ID, resolveCardDefinition } from '../shared/blankHyper';
 import { executeGraph, type GraphTraceData } from './graphRuntime';
 import { DURATION_LABELS, STAT_LABELS } from '../shared/labels';
@@ -20,7 +20,10 @@ import { isReference } from '../shared/graph/types';
 export interface TraceStep { blockId?: string; op: string; variables: Record<string, Value>; step: number; sourceId: string; graph?: GraphTraceData }
 export interface EffectTrace { steps: TraceStep[]; operations: number; error?: string; blockId?: string; sourceId?: string; waiting?: boolean }
 type ChoiceOption = NonNullable<GameState['pending']>['options'][number];
-class NeedChoice extends Error { constructor(public actor: string, public options: ChoiceOption[], public label: string, /** FB-057：公开列表——这份等待中的选择要对全部席位可见（只有 actor 能提交）。 */ public publicView?: boolean) { super(label); } }
+class NeedChoice extends Error {
+  sourceId?: string;
+  constructor(public actor: string, public options: ChoiceOption[], public label: string, public publicView?: boolean) { super(label); }
+}
 class ScriptFault extends Error { constructor(message: string, public sourceId: string, public blockId?: string) { super(message); } }
 // FB-021：骰子点数限定的位掩码（1–6 对应 bit 0–5），非法项忽略。
 function diceFacesMask(faces?: string[]): number { return (faces ?? []).reduce((bits, face) => { const value = Number(face); return value >= 1 && value <= 6 ? bits | (1 << (value - 1)) : bits; }, 0); }
@@ -96,6 +99,7 @@ function effectRunner(
   passive?: { stat: PassiveStat | 'cardRules' | 'statFixes'; recipient: string; isPlayer: boolean; defaultTarget: Expr | 'all'; total: number; purpose?: string; rules?: CardPassiveRules; fixes?: StatFixes },
   // FB-020：正在使用、已离开手牌与牌堆的卡片实例（出牌瞬间仍要能读写卡片记录）。
   find: (state: GameState, id: string) => ReturnType<typeof findCard> = findCard,
+  useCard: (value: Value, actor: string, config: Record<string, unknown>) => boolean = () => { throw new Error(t('engine.error_operation_not_passive')); },
 ) {
   let answerIndex = 0;
   const numeric = (v: Value) => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(t('engine.error_value_not_finite')); return bounded(v, -1_000_000); };
@@ -250,6 +254,7 @@ function effectRunner(
               // FB-020：这几条特例会在进入 run() 白名单前先改状态，触发上下文里直接拒绝。
               // FB-032：notice 与 log 一样只发布信息、不动游戏状态，所以在手记录图里也允许。
               if (ctx.triggerRecord && op !== 'setMarker' && op !== 'log' && op !== 'notice') throw new Error(t('engine.error_hand_trigger_record_only'));
+              if (op === 'useCard') return useCard(inputs.card, ctx.self, config);
               if (op === 'discardCard' || op === 'transferCard') {
                 const found = findCard(s, objectId(inputs.card));
                 if (!found?.owner) throw new Error(t('engine.error_card_not_in_hand'));
@@ -735,14 +740,116 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
   const hooks: HookEvent[] = []; const jobs: Job[] = [];
   // FB-020：出牌会先把卡片移出手牌，生成的卡片弃牌时还不进弃牌堆——这份「在途」实例在状态里无处可寻，
   // 于是脚本里的「卡片记录」变量会误报「卡片实例已失效」。这里留一份引用兜底（状态里找得到时仍以状态为准）。
-  let inFlight: CardInstance | undefined;
-  const findActiveCard = (state: GameState, id: string) => findCard(state, id) ?? (inFlight && inFlight.uid === id ? { card: inFlight, location: 'playing' } : undefined);
+  const inFlight = new Map<string, CardInstance>();
+  if (activation.triggeredTrap) inFlight.set(activation.triggeredTrap.uid, structuredClone(activation.triggeredTrap));
+  const findActiveCard: typeof findCard = (state, id) => {
+    const found = findCard(state, id);
+    const active = inFlight.get(id);
+    if (active && (!found || found.card.definitionId === BLANK_HYPER_ID)) return { card: active, location: 'playing' };
+    return found;
+  };
   const tick = (node?: { id?: string; op?: string }, vars?: Record<string, Value>, graph?: GraphTraceData) => {
     currentBlock = node?.id ?? currentBlock;
     if (++trace.operations + base.chainSteps > EFFECT_LIMIT) throw new ScriptFault(t('engineconv.1046', { p0: EFFECT_LIMIT }), currentSource, currentBlock);
     if (traceEnabled && node?.op && trace.steps.length < 2000) trace.steps.push({ blockId: node.id, op: node.op, variables: structuredClone(vars ?? {}), step: trace.operations, sourceId: currentSource, ...(graph ? { graph: structuredClone(graph) } : {}) });
   };
-  const { run, reserveFor } = effectRunner(s, () => currentSource, tick, hooks, jobs, answers, undefined, findActiveCard);
+  const { run, reserveFor } = effectRunner(s, () => currentSource, tick, hooks, jobs, answers, undefined, findActiveCard, useCard);
+
+  function placeOrDiscard(card: CardInstance, ctx: EffectContext, place?: Activation['place']) {
+    if (place) (place === 'trap' ? s.traps : s.banners).push({ card, panel: ctx.panel, owner: ctx.self, hidden: place === 'trap' });
+    else discardCard(s, card);
+  }
+
+  function cardPlayed(source: CardDefinition, ctx: EffectContext, cardUid?: string, place?: Activation['place']): EffectContext {
+    const cardContext = { ...ctx, event: { ...ctx.event, eventCard: source.id, eventCardUid: cardUid } };
+    if (place !== 'trap') {
+      const actor = unitName(s, ctx.self);
+      const text = source.cardType === 'trap' ? t('roomx.5264', { p0: actor }) : t('roomx.5265', { p0: actor });
+      const cueActor = source.cardType === 'trap' ? ctx.target : ctx.self;
+      log(s, text, 'card', { player: ctx.self, card: { id: source.id, name: source.name }, presentation: { type: 'card', actor: cueActor, cardId: source.id } });
+    }
+    if (source.cardType !== 'trap' || place === 'trap') hooks.push({ hook: 'onCardPlayed', context: cardContext });
+    return cardContext;
+  }
+
+  function logTrap(ctx: EffectContext) {
+    const owner = unitName(s, ctx.self);
+    log(s, t('engine.log.trap_placed', { owner, panel: ctx.panel }), 'card', {
+      presentation: { type: 'trapPlaced', actor: ctx.self, text: t('engine.log.trap_placed_popup', { owner }) },
+    });
+  }
+
+  function useCard(value: Value, actor: string, config: Record<string, unknown>): boolean {
+    if (!isReference(value) || value.$ref !== 'card' || inFlight.has(value.id) || value.id === activation.cardUid) return false;
+    const found = findCard(s, value.id);
+    const p = s.players.find(p => p.id === actor);
+    if (!found || !p) return false;
+    const card = found.card;
+    const source = s.catalog.cards[card.definitionId === BLANK_HYPER_ID ? s.catalog.characters[p.characterId]?.hyperId ?? '' : card.definitionId];
+    if (!source || s.disabled.includes(source.id) || (config.requireLevel !== false && p.level < source.level)) return false;
+    const battle = s.battle;
+    if (source.cardType === 'battle' && !battle) return false;
+    const place = source.cardType === 'trap' ? 'trap' : source.cardType === 'banner' ? 'banner' : undefined;
+    if (place === 'trap' && s.traps.some(trap => trap.panel === p.position)) return false;
+    const rules = cardPassiveRules(s, actor);
+    if (cardUseRestriction(rules, source)) return false;
+    const cost = config.payCost === false ? 0 : effectiveCardCost(source.cost, rules);
+    if (cost && asNumber(p.stars) < cost) return false;
+    if (inFlight.size >= 32) throw new Error(t('engine.error_nested_card_use_limit'));
+
+    if (cost) changeStars(p, -cost, s);
+    const remove = (cards: CardInstance[]) => cards.splice(cards.indexOf(card), 1);
+    if (found.owner) remove(found.owner.hand);
+    else if (found.location === 'deck' || found.location === 'discard') remove(s[found.location]);
+    else {
+      const placed = found.location === 'trap' ? s.traps : s.banners;
+      placed.splice(placed.findIndex(item => item.card === card), 1);
+    }
+    if (found.location === 'deck') refreshDeck(s);
+    card.definitionId = source.id;
+    const opponent = battle?.attacker === actor ? battle.defender : battle?.defender === actor ? battle.attacker : actor;
+    const ctx = { ...context(s, actor, opponent), cardInstanceId: card.uid };
+    inFlight.set(card.uid, card);
+    placeOrDiscard(card, ctx, place);
+    const cardContext = cardPlayed(source, ctx, card.uid, place);
+    if (place === 'trap') logTrap(ctx);
+    else {
+      const parentSource = currentSource;
+      const parentBlock = currentBlock;
+      try {
+        runJob({ source, hook: 'onPlay', context: cardContext });
+      } catch (error) {
+        if (error instanceof NeedChoice) error.sourceId ??= source.id;
+        throw error;
+      }
+      currentSource = parentSource;
+      currentBlock = parentBlock;
+    }
+    inFlight.delete(card.uid);
+    if (found.location === 'deck') refreshDeck(s);
+    return true;
+  }
+
+  function runJob(job: Job) {
+    currentSource = job.source.id;
+    currentBlock = undefined;
+    if (s.disabled.includes(currentSource) || (job.context.reserveInstanceId && !reserveFor(job.context))) return;
+    tick();
+    const vars: Record<string, Value> = Object.create(null);
+    for (const script of job.source.scripts) {
+      if (script.event !== job.hook) continue;
+      if (job.hook !== 'onPlay' && script.turnScope && script.turnScope !== 'all') {
+        const ownTurn = hasOwnTurn(job.source) && job.context.self === s.players[s.turn]?.id;
+        if ((script.turnScope === 'self') !== ownTurn) continue;
+      }
+      // A hand record's fault does not roll back other listeners on the same event.
+      try { run(script.body, job.context, vars); } catch (error) {
+        if (!job.context.triggerRecord) throw error;
+        log(s, t('engine.log.hand_record_skipped', { error: error instanceof Error ? error.message : String(error) }), 'card', { sourceId: job.source.id });
+      }
+    }
+  }
+
   try {
     if (activation.sourceId === '__hook') {
       jobs.push(...listeners(s, { hook: activation.hook, context: activation.context }));
@@ -756,52 +863,27 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
         if (i < 0) throw new Error(t('engine.error_card_not_in_hand_now')); const [card] = p.hand.splice(i, 1);
         // 引用移出的那张实例本身：非生成卡片会随它进弃牌堆 / 布防区，记录照常留在状态里；
         // 生成的卡片不进弃牌堆，这份引用就作为在途载体承载本次脚本读写记录。
-        inFlight = card;
-        if (activation.place) (activation.place === 'trap' ? s.traps : s.banners).push({ card, panel: p.position, owner: p.id, hidden: activation.place === 'trap' });
-        else discardCard(s, card);
+        inFlight.set(card.uid, card);
+        placeOrDiscard(card, { ...activation.context, panel: p.position }, activation.place);
       }
       const activationContext = source.kind === 'card' && activation.hook === 'onPlay'
-        ? { ...activation.context, event: { ...activation.context.event, eventCard: source.id, eventCardUid: activation.cardUid } }
+        ? cardPlayed(source, activation.context, activation.cardUid, activation.place)
         : activation.context;
       if (activation.place !== 'trap') jobs.push({ source, hook: activation.hook, context: activationContext });
-      if (activation.hook === 'onPlay') {
-        if (source.kind === 'card' && activation.place !== 'trap') {
-          const actor = unitName(s, activation.context.self);
-          const text = source.cardType === 'trap' ? t('roomx.5264', { p0: actor }) : t('roomx.5265', { p0: actor });
-          // 陷阱触发的演出主角是踩中陷阱的玩家（触发时 target 即踩中者），日志仍记放置者的陷阱被触发。
-          const cueActor = source.cardType === 'trap' ? activation.context.target : activation.context.self;
-          log(s, text, 'card', { player: activation.context.self, card: { id: source.id, name: source.name }, presentation: { type: 'card', actor: cueActor, cardId: source.id } });
-        }
-        if (source.kind === 'card' && (source.cardType !== 'trap' || activation.place === 'trap')) {
-          hooks.push({ hook: 'onCardPlayed', context: activationContext });
-        }
-      }
     }
     while (jobs.length || hooks.length) {
       if (!jobs.length) jobs.push(...listeners(s, hooks.shift()!));
-      const job = jobs.shift(); if (!job) continue;
-      currentSource = job.source.id; if (s.disabled.includes(currentSource)) continue;
-      if (job.context.reserveInstanceId && !reserveFor(job.context)) continue;
-      tick();
-      const vars: Record<string, Value> = Object.create(null);
-      for (const script of job.source.scripts) {
-        if (script.event !== job.hook) continue;
-        if (job.hook !== 'onPlay' && script.turnScope && script.turnScope !== 'all') {
-          const ownTurn = hasOwnTurn(job.source) && job.context.self === s.players[s.turn]?.id;
-          if ((script.turnScope === 'self') !== ownTurn) continue;
-        }
-        // FB-020（第三轮）：在手只读记录的失败只影响这张卡的这份记录，不回滚也不禁用同事件的其他响应。
-        try { run(script.body, job.context, vars); } catch (error) {
-          if (!job.context.triggerRecord) throw error;
-          log(s, t('engine.log.hand_record_skipped', { error: error instanceof Error ? error.message : String(error) }), 'card', { sourceId: job.source.id });
-        }
-      }
+      const job = jobs.shift();
+      if (job) runJob(job);
     }
     if (activation.place === 'trap') {
-      const owner = player(s, activation.context.self);
-      log(s, t('engine.log.trap_placed', { owner: owner.name, panel: activation.context.panel }), 'card');
+      logTrap(activation.context);
     } else if (activation.sourceId !== '__hook' && activation.hook !== 'onPlay') {
       log(s, t('engine.log.settled', { owner: unitName(s, activation.context.self), card: findDefinition(s, activation.sourceId)?.name }), 'card', { sourceId: activation.sourceId });
+    }
+    if (activation.triggeredTrap) {
+      const discard = s.tasks.find(task => task.type === 'trapDiscard' && task.cardUid === activation.cardUid);
+      if (discard) discard.triggeredTrap = inFlight.get(activation.triggeredTrap.uid);
     }
     s.chainSteps = base.chainSteps + trace.operations;
     return { state: s, trace };
@@ -812,7 +894,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       // 真人追加（不入库）：卡片选择窗口的说明改用「触发这次选择的效果」自己的描述
       // （作品说明，卡片 / 储备效果等），没有写描述就不显示这段文字。
       waiting.pending = { id: `effect-${base.revision}-${answers.length}`, actor: error.actor, kind: 'effect', label: error.label,
-        description: findDefinition(base, activation.sourceId)?.description?.trim() || undefined, options: error.options, ...(error.publicView ? { publicView: true } : {}) };
+        description: findDefinition(base, error.sourceId ?? activation.sourceId)?.description?.trim() || undefined, options: error.options, ...(error.publicView ? { publicView: true } : {}) };
       trace.waiting = true; return { state: waiting, trace };
     }
     const failed = structuredClone(base); delete failed.effect; delete failed.pending;

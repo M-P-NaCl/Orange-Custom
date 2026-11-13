@@ -5,6 +5,8 @@
  * src/shared/graph/configuration.ts 的写法，e2e 会按这些中文定位控件，改一个字都会红。
  */
 export const graphNodeTexts = {
+  'graph.field_label.use_card_require_level': '要求满足等级',
+  'graph.field_label.use_card_pay_cost': '支付使用费用',
   'graph.fallback.category': '待配置',
   'graph.fallback.description': '请检查节点配置。',
   'graph.fallback.issue': '配置无效',

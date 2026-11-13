@@ -383,6 +383,7 @@ describe('modern mechanics and creative content',()=>{
     expect(placement.text).not.toContain(s.catalog.cards['seed-trip'].name);
     expect(placement.sourceId).toBeUndefined();
     expect(placement.card).toBeUndefined();
+    expect(placement.presentation).toEqual({ type: 'trapPlaced', actor: 'u0', text: `${s.players[0].name}设置了一张陷阱` });
     s.pending=undefined;s.tasks=[{type:'land'}];s=advance(s);expect(s.traps).toHaveLength(0);expect(s.players[0].hp).toBe(4); // trap -2, home +1
     const publicEvents = getPlayerView(s, 'u1').events.filter(event => event.seq > placement.seq && (event.card || event.kind === 'hp'));
     expect(publicEvents.map(event => event.text)).toEqual([

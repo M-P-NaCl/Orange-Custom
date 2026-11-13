@@ -4,14 +4,14 @@ import { presentationFields } from '../shared/presentationState';
 import { playbackSteps, type PlaybackView } from './playbackSteps';
 import { useGamePresentation } from './useGamePresentation';
 
-export function useSynchronizedPresentation(incoming: PlayerView, online: boolean) {
+export function useSynchronizedPresentation(incoming: PlayerView, online: boolean, sandbox: boolean) {
   const [game, setGame] = useState<PlaybackView>(incoming);
   const [hidden, setHidden] = useState(document.hidden);
   const received = useRef(incoming);
   const pending = useRef<PlaybackView[]>([]);
   const [generation, setGeneration] = useState(0);
   const wasOnline = useRef(online);
-  const presentation = useGamePresentation(game, online, hidden);
+  const presentation = useGamePresentation(game, online, hidden, sandbox);
   useLayoutEffect(() => {
     const change = () => setHidden(document.hidden);
     document.addEventListener('visibilitychange', change);

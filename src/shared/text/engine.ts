@@ -6,6 +6,7 @@
  * 句子必须与词条化之前逐字一致——e2e 与真人复验都按这些文字定位与阅读。
  */
 export const engineTexts = {
+  'engine.error_nested_card_use_limit': '连续嵌套使用的卡片过多',
   // 属性名（与 common.stat.* 是不同措辞：这里只用在「不能为∞」那一句里，走调用方传词条 value）
   // 单位与资源变动
   'engine.log.stars_change': '{unit} 星星 {delta}',

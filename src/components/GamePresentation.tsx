@@ -62,6 +62,7 @@ export function GamePresentation({ game, cue, reduced, onFinish, exiting = false
         : data?.type === 'reserve' ? <><div className="cue-card-back cue-reserve-back"><Sparkles size={40} /><Flag size={20} /></div><strong>{t('room.ui.jsxp.6', { p0: tp(name(data.actor)), p1: tp(data.name), p2: tp(data.action === 'gain' ? data.amount ? t('roomx.5292', { p0: data.amount }) : t('roomx.5291') : data.action === 'consume' ? data.amount ? t('roomx.5294', { p0: data.amount, p1: data.detail ?? t('room.ui.s195') }) : t('roomx.5293') : data.action === 'expire' ? t('room.ui.s196') : t('room.ui.s197')) })}</strong>{data.source && <small className="cue-resource-source">{data.source}</small>}</>
         // FB-032：「弹窗提示」节点——作者写的文字原样弹一次，署名与被标注的来源与其他弹窗同一口径。
         : data?.type === 'notice' ? <><span className="cue-eyebrow">{t('room.ui.bodytail.4', { p0: name(data.actor) })}</span><strong className="cue-notice">{data.text}</strong>{data.source && <small className="cue-resource-source">{data.source}</small>}</>
+        : data?.type === 'trapPlaced' ? <strong className="cue-notice">{data.text}</strong>
         // FB-053：场地事件发动——一轮开始把发动的项目一项弹一次，正文由引擎拼好（含「神秘」抽中的句式）。
         : data?.type === 'fieldEvent' ? <><span className="cue-eyebrow">{t('room.ui.field_event_eyebrow')}</span><strong className="cue-field-event"><Wind size={34} />{data.text}</strong>{data.source && <small className="cue-resource-source">{data.source}</small>}</>
         // FB-057：没指定选择者的公开列表由 Play 另开一份只能看的窗口（要放卡面、要能长按开明细），

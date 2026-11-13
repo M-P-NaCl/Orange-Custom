@@ -183,6 +183,7 @@ export type PresentationData =
   /** FB-032：「弹窗提示」节点的演出——作者指定的文字原样显示一次，不影响任何规则结算。
    *  判别联合的新变体：旧客户端读到不认识的类型只是不弹这个窗（与 discard 那次同口径），四个版本号一律不动。 */
   | { type: 'notice'; actor: string; text: string; source?: string }
+  | { type: 'trapPlaced'; actor: string; text: string }
   /** FB-053：场地事件发动的弹窗。event 是 `FieldEvent` 代码，name 为发动时快照的中文名（作品改名也不影响旧记录）。 */
   | { type: 'fieldEvent'; actor: string; event: string; name: string; text: string; source?: string }
   /** FB-057：「公开列表」在**没指定选择者**时的全员展示（真人 2026-11-12 05:1x 第三条：窗口照样全员弹出、
@@ -206,9 +207,9 @@ export type EventData = Partial<{
   [K in EventField]: typeof EVENT_FIELD_DEFAULTS[K] extends number ? EffectNumber : string;
 }>;
 export interface EffectContext { self: string; target: string; eventPlayer: string; amount: EffectNumber; panel: string; event?: EventData; reserveInstanceId?: string; battleParticipants?: [string, string]; /** FB-020：本次激活绑定的卡片实例（读取卡片记录 / 设置手牌标记时使用）；triggerRecord 表示正在执行在手触发记录（只允许记录类操作）。 */ cardInstanceId?: string; triggerRecord?: boolean }
-export interface Activation { sourceId: string; context: EffectContext; hook: Hook; cardUid?: string; cost?: number; discard?: boolean; place?: 'trap' | 'banner' }
+export interface Activation { sourceId: string; context: EffectContext; hook: Hook; cardUid?: string; triggeredTrap?: CardInstance; cost?: number; discard?: boolean; place?: 'trap' | 'banner' }
 export interface EffectSession { activation: Activation; answers: string[] }
-export type Task = { type: string; player?: string; target?: string; amount?: number; hookAmount?: EffectNumber; hookContext?: EffectContext; panel?: string; hook?: Hook; sourceId?: string; cardUid?: string };
+export type Task = { type: string; player?: string; target?: string; amount?: number; hookAmount?: EffectNumber; hookContext?: EffectContext; panel?: string; hook?: Hook; sourceId?: string; cardUid?: string; triggeredTrap?: CardInstance };
 export interface GameState {
   capturePresentation?: boolean;
   id: string; rules: string; catalog: Catalog; mapId: string; rng: number; chapter: number; turn: number; players: Player[];

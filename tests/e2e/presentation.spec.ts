@@ -255,6 +255,39 @@ test('manual dice wait for a click, shake once and reveal the authoritative resu
   await expect(page.locator('.cue-result')).toContainText('骰点 5');
 });
 
+test('sandbox combat dice stay manual after control passes to the defender (FB-082)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByLabel('卡片类型').selectOption('battle');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await expect(page.getByRole('switch', { name: '自动掷骰' })).not.toBeChecked();
+  const skip = page.getByRole('button', { name: '不使用卡片', exact: true });
+  await skip.click();
+  await skip.click();
+  const roll = page.getByRole('button', { name: '点击掷骰', exact: true });
+  await expect(roll).toBeVisible();
+  await expect(page.locator('.cue-result')).toHaveCount(0);
+  await roll.click();
+  await expect(page.locator('.cue-result')).toBeVisible();
+});
+
+test('placing a trap shows only the player name in the popup (FB-083)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByLabel('作品名称').fill('隐蔽陷阱测试');
+  await page.getByLabel('卡片类型').selectOption('trap');
+  await page.getByLabel('使用费用（星星）').fill('0');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await page.locator('.hand-card', { hasText: '隐蔽陷阱测试' }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  const popup = page.locator('.presentation-trapPlaced');
+  await expect(popup).toBeVisible();
+  await expect(popup).toHaveText('玩家 1设置了一张陷阱');
+  await expect(popup.locator('.cue-card-face')).toHaveCount(0);
+});
+
 test('the presentation pace control persists and stays independent of manual dice (FB-079)', async ({ page }) => {
   const { emit } = await match(page, false);
   await expect(page.getByRole('switch', { name: '跳过演出' })).toHaveCount(0);

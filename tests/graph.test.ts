@@ -10,7 +10,7 @@ import { migrateLegacyEffects } from '../src/shared/graph/migration';
 import { cloneGraphDocument, extractSubgraph, importGraphTemplate, reconcilePropertyConnections, connectGraphPorts } from '../src/shared/graph/editing';
 import { synchronizeCardLibrary } from '../src/shared/graph/library';
 import { nodePresentation } from '../src/workshop/nodePresentation';
-import { createGame } from '../src/engine/game';
+import { advance, applyCommand, createGame } from '../src/engine/game';
 import { context, stat } from '../src/engine/helpers';
 import { executeEffect } from '../src/engine/effects';
 import { defaultDeck, samplePack, toCatalog, literal, self } from '../src/shared/sample';
@@ -19,6 +19,7 @@ import { acceptsPassiveNode } from '../src/shared/effectRoots';
 import { decodePack, encodePack, upgradePackGraphs, validatePack } from '../src/shared/content';
 import { upgradeLegacyStats } from '../src/shared/legacyStats';
 import { lookupObject, objectProperty, ref } from '../src/engine/graphObjects';
+import { BLANK_HYPER_ID } from '../src/shared/blankHyper';
 import type { CardDefinition, CharacterDefinition, Definition, Statement, Value } from '../src/shared/types';
 
 function setup() {
@@ -39,6 +40,116 @@ function setup() {
 }
 
 describe('typed graph compiler and runtime', () => {
+  describe('using a card instance from a graph (FB-081)', () => {
+    function cardUse() {
+      const s = setup();
+      const use = s.node('action:useCard');
+      s.edge(s.graph.nodes[0], 'next', use, 'in', 'exec');
+      for (const [port, label] of [['success', 'success branch'], ['failure', 'failure branch'], ['next', 'continuation']]) {
+        s.edge(use, port, s.node('action:log', {}, { text: label }), 'in', 'exec');
+      }
+      const child: CardDefinition = { ...s.definition, id: 'fb081-child', name: 'Child', description: 'Child description', level: 2, cost: 4,
+        scripts: [{ event: 'onPlay', body: [{ op: 'log', text: 'child effect' }] }] };
+      const instance = { uid: 'fb081-instance', definitionId: child.id };
+      s.state.catalog.cards[child.id] = child;
+      s.state.players[0].stars = 10;
+      const select = () => { use.values.card = ref('card', instance.uid); };
+      const messages = (state: typeof s.state) => state.events.map(event => event.text).filter(text => ['child effect', 'success branch', 'failure branch', 'continuation'].includes(text));
+      return { ...s, use, child, instance, select, messages };
+    }
+
+    it('uses optional inputs, checks level and cost separately, and consumes cards in their original zone', () => {
+      const s = cardUse();
+      expect(s.messages(s.run().state)).toEqual(['failure branch', 'continuation']);
+      s.select();
+      s.state.deck.push(s.instance);
+      expect(s.messages(s.run().state)).toEqual(['failure branch', 'continuation']);
+      s.use.config.requireLevel = false;
+      s.state.players[0].stars = 3;
+      const blocked = s.run().state;
+      expect(s.messages(blocked)).toEqual(['failure branch', 'continuation']);
+      expect(blocked.deck).toContainEqual(s.instance);
+      expect(blocked.players[0].stars).toBe(3);
+      s.use.config.payCost = false;
+      const free = s.run().state;
+      expect(s.messages(free)).toEqual(['child effect', 'success branch', 'continuation']);
+      expect(free.deck).not.toContainEqual(s.instance);
+      expect(free.discard).toContainEqual(s.instance);
+      expect(free.players[0].stars).toBe(3);
+
+      s.state.deck.pop();
+      s.state.players[1].hand.push(s.instance);
+      s.state.players[0].stars = 10;
+      s.use.config.payCost = true;
+      const paid = s.run().state;
+      expect(paid.players[1].hand).not.toContainEqual(s.instance);
+      expect(paid.players[0].stars).toBe(6);
+      expect(paid.players[0].cardsPlayed).toBe(0);
+      expect(paid.events.filter(event => event.presentation?.type === 'card' && event.card?.id === s.child.id)).toHaveLength(1);
+    });
+
+    it('allows battle cards only during battle and sets traps without activating them', () => {
+      const s = cardUse();
+      s.select();
+      s.use.config.requireLevel = false;
+      s.state.discard.push(s.instance);
+      s.child.cardType = 'battle';
+      expect(s.messages(s.run().state)).toEqual(['failure branch', 'continuation']);
+      s.state.battle = { attacker: 'u0', defender: s.state.players[1].id, choices: {}, revealed: false, strike: 0 };
+      expect(s.messages(s.run().state)).toEqual(['child effect', 'success branch', 'continuation']);
+      s.child.cardType = 'trap';
+      const placed = s.run().state;
+      expect(s.messages(placed)).toEqual(['success branch', 'continuation']);
+      expect(placed.discard).not.toContainEqual(s.instance);
+      expect(placed.traps).toContainEqual({ card: s.instance, owner: 'u0', panel: s.state.players[0].position, hidden: true });
+      expect(placed.events.filter(event => event.presentation?.type === 'trapPlaced').map(event => event.presentation)).toEqual([
+        { type: 'trapPlaced', actor: 'u0', text: `${s.state.players[0].name}设置了一张陷阱` },
+      ]);
+      s.state.traps = placed.traps.map(trap => ({ ...trap, card: { ...trap.card, uid: 'existing-trap' } }));
+      const occupied = s.run().state;
+      expect(s.messages(occupied)).toEqual(['failure branch', 'continuation']);
+      expect(occupied.traps).toEqual(s.state.traps);
+      expect(occupied.discard).toContainEqual(s.instance);
+      expect(occupied.players[0].stars).toBe(10);
+      expect(occupied.events.some(event => event.presentation?.type === 'trapPlaced')).toBe(false);
+    });
+
+    it('replays a nested card choice after serializing the pending transaction', () => {
+      const s = cardUse();
+      s.select();
+      s.use.config.requireLevel = false;
+      s.state.deck.push(s.instance);
+      s.child.scripts[0].body.unshift({ op: 'choose', name: 'answer', label: 'Child choice', options: { op: 'literal', value: ['continue'] } });
+      const waiting = s.run().state;
+      expect(waiting.pending).toMatchObject({ actor: 'u0', label: 'Child choice', description: s.child.description });
+      expect(waiting.deck).toContainEqual(s.instance);
+      expect(waiting.players[0].stars).toBe(10);
+      const restored = JSON.parse(JSON.stringify(waiting)) as typeof waiting;
+      const command = { id: 'resume-fb081', choiceId: waiting.pending!.id, value: 'continue' };
+      const resumed = applyCommand(restored, 'u0', command);
+      expect(s.messages(resumed)).toEqual(['child effect', 'success branch', 'continuation']);
+      expect(resumed.deck).not.toContainEqual(s.instance);
+      expect(resumed.discard.filter(card => card.uid === s.instance.uid)).toHaveLength(1);
+      expect(resumed.players[0].stars).toBe(6);
+    });
+
+    it('uses a blank Hyper as the actor’s card and restores the blank after a trap is triggered', () => {
+      const s = cardUse();
+      const p = s.state.players[0];
+      s.select();
+      s.use.config = { requireLevel: false, payCost: false };
+      const hyperId = s.state.catalog.characters[p.characterId].hyperId!;
+      s.state.catalog.cards[hyperId] = { ...s.child, id: hyperId, cardType: 'trap', hyper: true };
+      s.state.deck.push({ uid: s.instance.uid, definitionId: BLANK_HYPER_ID, blank: true });
+      const placed = s.run().state;
+      expect(placed.traps[0].card).toMatchObject({ uid: s.instance.uid, definitionId: hyperId, blank: true });
+      placed.tasks = [{ type: 'land' }];
+      const triggered = advance(placed);
+      expect(triggered.events.some(event => event.text === 'child effect')).toBe(true);
+      expect(triggered.discard).toContainEqual({ uid: s.instance.uid, definitionId: BLANK_HYPER_ID, blank: true });
+    });
+  });
+
   it('reads the hand cap with the unified stat names but no longer changes it with action:change', () => {
     const s = setup();
     // FB-061（真人 11-12 22:49）：「调整属性」的属性候选里不再有手牌上限，它已经是角色属性、走常驻效果那条通道。

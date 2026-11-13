@@ -197,7 +197,7 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
 
 export function Game({ game: incoming, sendChoice: submitChoice, connected: online, onDisconnect, onInspectFault, sandbox = false, onFinish, onPresentation, notify, spectator: spectatorSeat = false, turnTimer, pendingTimer, chat, onChat }: { onPresentation?: (game: PlayerView, ready: boolean, watching: boolean) => void; onFinish?: () => void; sandbox?: boolean; game: PlayerView; sendChoice: (value: string) => void; connected: boolean; onDisconnect: () => void; onInspectFault?: (sourceId:string, blockId?:string)=>void; notify?: (message: string) => void; spectator?: boolean; turnTimer?: number; pendingTimer?: { deadline: number }; /** FB-029：局内文字聊天（沙盒不传即不显示聊天面板）。 */ chat?: ChatMessage[]; onChat?: (text: string) => void }) {
   const [detail, setDetail] = useState<string>();
-  const playback = useSynchronizedPresentation(incoming, online);
+  const playback = useSynchronizedPresentation(incoming, online, sandbox);
   const { game, presentation } = playback;
   const notifyRef = useRef(notify); notifyRef.current = notify;
   useEffect(() => {
