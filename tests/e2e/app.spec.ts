@@ -1184,6 +1184,134 @@ test('a phone opens a room invite, builds from room content, plays and rejoins',
   await expect(phone.locator('.player-status').filter({ hasText: '手机访客' })).toHaveCount(1);
   await context.close();
 });
+// FB-071（真人 2026-11-13 13:31，「优化地图制作 / 编辑功能」·阻断）：地图编辑器四条易用性缺口一次补完，
+// 这条用例逐条钉住他选定的口径：① 新建地图是 8 格小环（原来一上来就是内置那张 48 格）；② 格子 ID 可改、
+// 改完整句同步（别的格子的出口、出生点那一席、效果里钉死它的那几处——同步范围在 shared/mapEditing.ts）；
+// ③ 出生点能在图上按席位点、每一席也有下拉兜底，不再是要手打逗号分隔 ID 的文本框；④ 空白处拖框多选 + Shift
+// 加选 + 批量删（含「至少 4 格」的下限），外加镜头三颗按钮与缩放读数。判定层的边界在 tests/map-editing.test.ts。
+test('the FB-071 map editor starts small, renames panels with a cascade, picks spawn seats on the board and multi-selects by marquee', async ({ page }) => {
+  // 只看未捕获异常（与其它用例同一口径）：资源 404 是这台机器上本来就有的噪音，不背在这条用例身上。
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新地图', exact: true }).click();
+  await expect(page.locator('.map-editor')).toBeVisible();
+  // ① 起手是 8 格小环，不再是要先删 40 格那张。
+  await expect(page.locator('.map-editor-canvas .board-panel')).toHaveCount(8);
+  // ③ 出生点按人数一行一席（默认 4 人档），原来那个「英文逗号分隔」的手输框整个下线。
+  await expect(page.locator('.map-spawn-row')).toHaveCount(4);
+  await expect(page.getByPlaceholder('p0,p12,p24,p36')).toHaveCount(0);
+  // ④ 镜头：三颗按钮 + 缩放读数（1 倍＝看得见整盘，这条口径写在按钮的悬停提示里）。
+  const readout = page.locator('.map-zoom-readout');
+  await expect(readout).toHaveText('100%');
+  await page.getByRole('button', { name: '放大', exact: true }).click();
+  await expect(readout).toHaveText('140%');
+  await page.getByRole('button', { name: '缩小', exact: true }).click();
+  await expect(readout).toHaveText('100%');
+  await page.getByRole('button', { name: '适应整盘', exact: true }).click();
+  await expect(readout).not.toHaveText('100%');
+  const fitted = await readout.textContent();
+  // 8 格小图「适应整盘」是往里放大（159% 那一档），不是退到 1 倍；重复点应当停在同一档，不会越点越近。
+  expect(Number(fitted?.replace('%', '') ?? 0)).toBeGreaterThan(100);
+  await page.getByRole('button', { name: '适应整盘', exact: true }).click();
+  await expect(readout).toHaveText(fitted!);
+  // ② 改名：先点中格子，再在「当前格子」那一栏改 ID，回车落地。
+  await page.locator('.board-panel[data-panel="t1"]').click();
+  const idInput = page.getByLabel('当前格子');
+  await expect(idInput).toHaveValue('t1');
+  await idInput.fill('north-gate');
+  await idInput.press('Enter');
+  await expect(page.locator('.map-edit-notice')).toContainText('已改名为 north-gate，同步了');
+  await expect(page.locator('.board-panel[data-panel="t1"]')).toHaveCount(0);
+  await expect(page.locator('.board-panel[data-panel="north-gate"]')).toHaveCount(1);
+  // 同步到的两处：上一格 t8 的出口、4 人档第一席的出生点（属性面板看的是「当前格子」自己的出口，所以先点 t8）。
+  await page.locator('.board-panel[data-panel="t8"]').click();
+  await expect(page.locator('.exits-list')).toContainText('north-gate');
+  await expect(page.locator('.map-spawn-row select').first()).toHaveValue('north-gate');
+  // 撞名要当场拦住并说清为什么，地图一个字都不动。
+  await page.locator('.board-panel[data-panel="north-gate"]').click();
+  await expect(idInput).toHaveValue('north-gate');
+  await idInput.fill('t2');
+  await idInput.press('Enter');
+  await expect(page.locator('.map-edit-notice')).toContainText('已经有格子叫这个 ID');
+  await expect(page.locator('.board-panel[data-panel="north-gate"]')).toHaveCount(1);
+  // ③ 出生点点选模式：徽标数＝已填席数；取消一席少一个，图上点一格补回来。
+  await page.getByRole('button', { name: '在图上点选出生点', exact: true }).click();
+  const seatBadges = page.locator('.map-spawn-seat');
+  await expect(seatBadges).toHaveCount(4);
+  await page.getByRole('button', { name: '取消第 2 席', exact: true }).click();
+  await expect(seatBadges).toHaveCount(3);
+  await expect(page.locator('.map-spawn-gap')).toContainText('还差 1 席');
+  await page.locator('.board-panel[data-panel="t4"]').click();
+  await expect(seatBadges).toHaveCount(4);
+  await expect(page.locator('.map-spawn-row select').nth(1)).toHaveValue('t4');
+  await expect(page.locator('.map-spawn-foot .good')).toBeVisible();
+  await page.screenshot({ path: '.cache/screenshots/第三十三波/light-01-地图编辑器整屏.png' });
+  // 回到选择模式，拖框多选：从画布左上空白处拖到右下，框住全部剩下的格子。
+  await page.getByRole('button', { name: '选择 / 拖动', exact: true }).click();
+  const canvas = page.locator('.map-editor-canvas');
+  const box = await canvas.boundingBox();
+  expect(box).toBeTruthy();
+  const panels = await page.$$eval('.map-editor-canvas .board-panel', nodes => nodes.map(node => {
+    const rect = node.getBoundingClientRect();
+    return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+  }));
+  await page.mouse.move(box!.x + 6, box!.y + 6);
+  await page.mouse.down();
+  await page.mouse.move(box!.x + box!.width - 6, box!.y + box!.height - 6, { steps: 10 });
+  await page.screenshot({ path: '.cache/screenshots/第三十三波/light-02-拖框框选一圈.png' });
+  await page.mouse.up();
+  await expect(page.locator('.board-panel.multi-picked')).toHaveCount(panels.length);
+  await expect(page.locator('.map-picked-count')).toContainText(String(panels.length));
+  // 一次删光会被下限拦住：地图至少要留 4 格，那次一格都不删。
+  await page.getByRole('button', { name: /删除所选/ }).click();
+  await expect(page.locator('.map-edit-notice')).toContainText('至少要留 4 格');
+  await expect(page.locator('.map-editor-canvas .board-panel')).toHaveCount(panels.length);
+  // Shift 点一格＝挪出多选（再点一次加回来），这时不搬格子。
+  await page.keyboard.down('Shift');
+  await page.locator('.board-panel[data-panel="north-gate"]').click();
+  await page.keyboard.up('Shift');
+  await expect(page.locator('.board-panel.multi-picked')).toHaveCount(panels.length - 1);
+  await page.keyboard.down('Shift');
+  await page.locator('.board-panel[data-panel="north-gate"]').click();
+  await page.keyboard.up('Shift');
+  await expect(page.locator('.board-panel.multi-picked')).toHaveCount(panels.length);
+  // 只删左半：删完剩下的格子还在、每格都还有出口，出生点空出的席位会写在提示里。
+  await page.getByRole('button', { name: '清空选择', exact: true }).click();
+  await expect(page.locator('.board-panel.multi-picked')).toHaveCount(0);
+  // 重新量一次：前面的点击会让页面滚动，旧矩形早就指到画布外面去了。
+  // 命中判据与界面一致——格子中心落在框内；所以量格子本体（.panel-body）的中心，别用 <g> 的外接框
+  // （那里面还含着头顶的旗圈、右下角的 ×2 与脚下的 ID 文字，中心会偏下一截）。
+  const bodies = await page.$$eval('.map-editor-canvas .board-panel', nodes => nodes.map(node => {
+    const rect = (node.querySelector('.panel-body') ?? node).getBoundingClientRect();
+    return { id: node.getAttribute('data-panel') ?? '', cx: rect.x + rect.width / 2, cy: rect.y + rect.height / 2 };
+  }));
+  const liveBox = await canvas.boundingBox();
+  expect(liveBox).toBeTruthy();
+  const midX = liveBox!.x + liveBox!.width / 2;
+  // 起笔落在取景范围内、所有格子之外的那条空白带上（画布正中的一侧、顶上一格的上方）。
+  const start = { x: liveBox!.x + liveBox!.width * 0.3, y: liveBox!.y + 6 };
+  const end = { x: midX - 24, y: liveBox!.y + liveBox!.height - 6 };
+  const boxed = bodies.filter(panel => panel.cx >= start.x && panel.cx <= end.x && panel.cy >= start.y && panel.cy <= end.y);
+  expect(boxed.length).toBeGreaterThanOrEqual(2);
+  // 剩下的不能少于 4 格，否则这一次删除会被下限拦住，用例就变成测下限了。
+  expect(bodies.length - boxed.length).toBeGreaterThanOrEqual(4);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.locator('.map-picked-count')).toContainText(String(boxed.length));
+  // 只删这一片：剩下的格子还在，被删格子的上游会补一条出口、出生点空出的席位写进提示。
+  await page.getByRole('button', { name: new RegExp(`删除所选 ${boxed.length} 格`), exact: true }).click();
+  await expect(page.locator('.map-editor-canvas .board-panel')).toHaveCount(bodies.length - boxed.length);
+  await expect(page.locator('.map-edit-notice')).toContainText(`删掉 ${boxed.length} 格`);
+  // 纯深灰一套：取景条、框选描边、席位徽标与提示条都要读得清。
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: '.cache/screenshots/第三十三波/dark-01-地图编辑器整屏.png' });
+  expect(errors).toEqual([]);
+});
 test('small-screen navigation and map editor are usable', async ({ page }) => {
   await page.setViewportSize({ width: 750, height: 1050 });await page.goto('/');await page.getByRole('button', { name: '内容工坊', exact: true }).click();await page.getByRole('button', { name: '新地图', exact: true }).click();await expect(page.locator('.map-editor')).toBeVisible();
   await page.getByRole('button', { name: '添加格子', exact: true }).click();await expect(page.getByLabel('当前格子')).toHaveValue(/^tile-/);await page.screenshot({ path: '.cache/screenshots/map-editor.png', fullPage: true });

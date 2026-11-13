@@ -21,7 +21,11 @@ const DICE_PURPOSE_LABELS = [t('common.dice_purpose.panel'), t('common.dice_purp
 export const MAX_PACK_BYTES = 8 * 1024 * 1024;
 export const MAX_JSON_BYTES = 16 * 1024 * 1024;
 const name = z.string().min(1).max(80);
-const id = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/).refine(v=>!v.startsWith('__')&&!['constructor','prototype'].includes(v),t('validate.id_engine_reserved'));
+/** FB-071：内容 ID 与地图格子 ID 共用的形状（英文字母 / 数字 / 下划线 / 减号，1–80 字）。地图编辑器就地判它也读这一份。 */
+export const contentIdPattern = /^[a-zA-Z0-9_-]{1,80}$/;
+/** 引擎保留、谁都别想占的 ID（与 `content.ts` 的 `id` 校验同一条）。 */
+export const RESERVED_CONTENT_IDS = ['constructor', 'prototype'];
+const id = z.string().regex(contentIdPattern).refine(v=>!v.startsWith('__')&&!RESERVED_CONTENT_IDS.includes(v),t('validate.id_engine_reserved'));
 const number = z.number().finite().int().min(-1_000_000).max(1_000_000);
 const nodeId = z.string().max(100).optional();
 const stats = z.enum(['hp', 'maxHp', 'stars', 'wins', 'atk', 'def', 'evd', 'rec', 'handKeep', 'cardUses', 'level', 'position', 'handSize', 'move']);

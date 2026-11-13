@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { asNumber } from '../src/shared/effectValues';
-import { applyCommand, cpuCommand, createGame, getPlayerView, advance, STAR_GOALS, WIN_GOALS } from '../src/engine/game';
+import { applyCommand, cpuCommand, cpuCharacterRoster, createGame, getPlayerView, advance, STAR_GOALS, WIN_GOALS } from '../src/engine/game';
 import { executeEffect, evaluatePassiveModifier } from '../src/engine/effects';
 import { damageHp, context, drawCards, discardCard, expire, expireReserves, roll, stat, type HookEvent } from '../src/engine/helpers';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
@@ -463,7 +463,9 @@ describe('normal rules and deterministic games', () => {
   });
   it('replays identical commands with identical random outcomes', () => {
     const a = game(4,true,2026); const b = game(4,true,2026); let left = a; let right = b;
-    for (let i=0;i<250 && !left.ended;i++) { const cmd = cpuCommand(left)!; left = applyCommand(left,left.pending!.actor,cmd); right = applyCommand(right,right.pending!.actor,cmd); }
+    // FB-070 之后 CPU 的「打谁 / 往哪走」也走引擎的种子随机流，这份消耗必须在两边对称发生：
+    // 同一局面各自问一次策略、两边给出的命令逐字相同，才真叫「同一串命令重放出同一局」。
+    for (let i=0;i<250 && !left.ended;i++) { const cmd = cpuCommand(left)!; expect(cpuCommand(right)).toEqual(cmd); left = applyCommand(left,left.pending!.actor,cmd); right = applyCommand(right,right.pending!.actor,cmd); }
     expect(left).toEqual(right);
   });
   it.each([4,8])('%i CPU players can complete a whole match', count => {
@@ -749,5 +751,110 @@ describe('blank Hyper cards are a special card of their own before entering hand
     expect(moved.discard.at(-1)?.definitionId).toBe(BLANK_HYPER_ID);
     expect(moved.discard.at(-1)?.blank).toBe(true);
     expect(moved.discard.at(-1)?.uid).toBe(second.uid);
+  });
+});
+
+// FB-070（真人 2026-11-13 12:12）：「CPU 似乎总是选择同一个角色并且基本会将目标设为第一个玩家」。
+// 两条落点都在引擎里，所以全部用单测钉住：① 不足四人时的补位角色改成按种子随机分配、优先避开真人占用的角色；
+// ② CPU 挑对手改为在「满足应战条件」的对手里按血量加权随机，分叉路线与虫洞目的地在候选里均匀随机。
+// 随机一律走引擎自己的种子流（不是 Math.random），所以同一局面重放必得同一选择。
+describe('FB-070：CPU 的行动不再一味固定', () => {
+  /** 目录里有三个玩家角色时补位才有得挑；内置目录只有一个玩家角色，那条另测（退化情形）。 */
+  function threeCharacterCatalog() {
+    const catalog = toCatalog(samplePack());
+    for (const [id, name] of [['alt-hyper', '另一张 Hyper'], ['third-hyper', '第三张 Hyper']] as const) {
+      catalog.cards[id] = { ...catalog.cards['seed-hyper'], id, name, cardType: 'trap', cost: 3, level: 4 };
+    }
+    catalog.characters['alt-hero'] = { ...catalog.characters['seed-wanderer'], id: 'alt-hero', name: '另一角色', hyperId: 'alt-hyper' };
+    catalog.characters['third-hero'] = { ...catalog.characters['seed-wanderer'], id: 'third-hero', name: '第三角色', hyperId: 'third-hyper' };
+    return catalog;
+  }
+  function gameWith(catalog: ReturnType<typeof toCatalog>, humans: number, seed = 42) {
+    const seats: PlayerSetup[] = Array.from({ length: humans }, (_, index) => ({
+      id: `u${index}`, name: `玩家${index}`, characterId: 'seed-wanderer', deck: defaultDeck(catalog), cpu: false,
+    }));
+    return createGame(catalog, 'seed-orbit', seats, seed);
+  }
+  it('spreads the spare CPU seats over different characters and prefers ones humans have not taken (FB-070)', () => {
+    const catalog = threeCharacterCatalog();
+    const s = gameWith(catalog, 1, 42);
+    const cpuSeats = s.players.filter(p => p.cpu);
+    expect(cpuSeats).toHaveLength(3);
+    // 真人占了 seed-wanderer，头两个补位必须是另外两个角色（不重复、不与真人撞）。
+    expect(cpuSeats.slice(0, 2).map(p => p.characterId).sort()).toEqual(['alt-hero', 'third-hero']);
+    // 角色不够用时才允许复用，且复用的也只能是目录里的玩家角色。
+    expect(['alt-hero', 'seed-wanderer', 'third-hero']).toContain(cpuSeats[2].characterId);
+    // 每个席位仍是合法玩家角色，卡组照旧是默认那副。
+    for (const seat of cpuSeats) expect(Object.values(catalog.characters)[0] && catalog.characters[seat.characterId].role).toBe('player');
+  });
+  it('keeps the roster stable for one seed, varies it across seeds, and degrades to the only character (FB-070)', () => {
+    const catalog = threeCharacterCatalog();
+    const pool: readonly string[] = [];
+    expect(cpuCharacterRoster(catalog, pool, 3, 2026)).toEqual(cpuCharacterRoster(catalog, pool, 3, 2026));
+    const orders = new Set(Array.from({ length: 12 }, (_, index) => cpuCharacterRoster(catalog, pool, 3, index * 977).join('>')));
+    expect(orders.size).toBeGreaterThan(1);
+    // 真人先占了两个角色，补位就只剩一个可选，仍要避开真人那两个。
+    expect(cpuCharacterRoster(catalog, ['seed-wanderer', 'alt-hero'], 2, 7).sort()).toEqual(['seed-wanderer', 'third-hero']);
+    // 内置目录只有一个玩家角色：三个补位全都只能发它，与改动前一字不差。
+    expect(cpuCharacterRoster(toCatalog(samplePack()), [], 3, 42)).toEqual(['seed-wanderer', 'seed-wanderer', 'seed-wanderer']);
+  });
+  it('does not disturb the seeded deck order when the CPU roster is randomised (FB-070)', () => {
+    const base = toCatalog(samplePack());
+    // 补位角色的随机走的是独立的 rng 对象，不碰 s.rng——所以同一局面的洗牌、抽牌结果与改动前完全一致。
+    const plain = gameWith(base, 1, 2026);
+    const spread = gameWith(threeCharacterCatalog(), 1, 2026);
+    expect(spread.deck.map(card => card.definitionId)).toEqual(plain.deck.map(card => card.definitionId));
+    expect(spread.players.map(p => p.position)).toEqual(plain.players.map(p => p.position));
+    expect(spread.players.map(p => p.hand.map(card => card.definitionId))).toEqual(plain.players.map(p => p.hand.map(card => card.definitionId)));
+  });
+  /** 手工挂一份「挑战」选择，血量与候选都可控；cpuCommand 只认这份 pending。 */
+  function challengeState(hp: [number, number, number]) {
+    const s = game(4, true, 42);
+    s.players = s.players.slice(0, 3);
+    s.players.forEach((p, index) => { p.hp = hp[index]; });
+    s.pending = {
+      id: 'q-challenge', actor: 'u0', kind: 'challenge', label: '挑战',
+      options: [{ value: 'pass', label: '继续前进' }, { value: 'u1', label: '甲' }, { value: 'u2', label: '乙' }],
+    };
+    return s;
+  }
+  function picksOver(s: GameState, rounds = 400) {
+    const counts: Record<string, number> = {};
+    for (let index = 0; index < rounds; index++) {
+      const trial = structuredClone(s);
+      trial.rng = 5000 + index * 37;
+      const value = cpuCommand(trial)?.value ?? '（没有选择）';
+      counts[value] = (counts[value] ?? 0) + 1;
+    }
+    return counts;
+  }
+  it('still declines when no opponent meets the challenge condition (FB-070)', () => {
+    const counts = picksOver(challengeState([1, 20, 2]));
+    expect(Object.keys(counts)).toEqual(['pass']);
+  });
+  it('randomises the challenged target and leans toward the weaker foe (FB-070)', () => {
+    const counts = picksOver(challengeState([99, 20, 2]));
+    // 只在两个够得着的对手之间挑（不再有别的取值），且两边都被挑到过——不再是「永远第一个玩家」。
+    expect(Object.keys(counts).sort()).toEqual(['u1', 'u2']);
+    expect(counts.u1).toBeGreaterThan(0);
+    // 血量加权：2 血的那位明显比 20 血的那位更容易被挑（权重 1/(hp+1)）。
+    expect(counts.u2).toBeGreaterThan(counts.u1 * 3);
+  });
+  it('answers the same pending with the same choice, twice over (FB-070)', () => {
+    const s = challengeState([99, 20, 2]);
+    expect(cpuCommand(structuredClone(s))).toEqual(cpuCommand(structuredClone(s)));
+    const fork = game(4, true, 42);
+    fork.pending = { id: 'q-path', actor: 'u0', kind: 'path', label: '路线', options: ['tile-a', 'tile-b', 'tile-c'].map(value => ({ value, label: value })) };
+    expect(cpuCommand(structuredClone(fork))).toEqual(cpuCommand(structuredClone(fork)));
+  });
+  it('walks fork routes and warp destinations at random instead of always the first option (FB-070)', () => {
+    const fork = game(4, true, 42);
+    fork.pending = { id: 'q-path', actor: 'u0', kind: 'path', label: '路线', options: ['tile-a', 'tile-b', 'tile-c'].map(value => ({ value, label: value })) };
+    expect(Object.keys(picksOver(fork)).sort()).toEqual(['tile-a', 'tile-b', 'tile-c']);
+    // 虫洞节点的第一项是「不传送」：过去 CPU 永远取第一项，于是从来不钻虫洞。
+    const warp = game(4, true, 42);
+    warp.pending = { id: 'q-warp', actor: 'u0', kind: 'warpNode', label: '虫洞', options: [{ value: 'here', label: '不传送' }, { value: 'far', label: '传送' }] };
+    const warpPicks = picksOver(warp, 120);
+    expect(Object.keys(warpPicks).sort()).toEqual(['far', 'here']);
   });
 });

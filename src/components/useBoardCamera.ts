@@ -3,10 +3,25 @@ import type { PointerEvent } from 'react';
 
 type Point = { x: number; y: number };
 type Camera = Point & { zoom: number };
+/** 缩放下限：对局里 1 就是「看得见整盘」，所以下限一直是 1；FB-071 的地图编辑器要能退得更远一点。 */
+const MAX_ZOOM = 8;
 
-export function useBoardCamera(width: number, height: number, turn?: string, target?: Point, followKey?: string, followMs = 380) {
+export function useBoardCamera(
+  width: number,
+  height: number,
+  turn?: string,
+  target?: Point,
+  followKey?: string,
+  followMs = 380,
+  options: { zoomMin?: number; freeLook?: boolean } = {},
+) {
   const svg = useRef<SVGSVGElement>(null);
   const center = { x: width / 2, y: height / 2 };
+  const zoomMin = options.zoomMin ?? 1;
+  // `turn` 是对局镜头（跟着回合玩家走）；FB-071 的地图编辑器没有回合玩家，靠 `freeLook` 只把
+  // 滚轮缩放与拖动平移打开，跟随那两段照旧不生效。
+  const live = !!turn;
+  const active = live || !!options.freeLook;
   const [camera, setCamera] = useState<Camera>({ ...center, zoom: 1 });
   const cameraRef = useRef(camera);
   cameraRef.current = camera;
@@ -40,15 +55,26 @@ export function useBoardCamera(width: number, height: number, turn?: string, tar
 
   function scale(factor: number, anchor?: Point) {
     setCamera(previous => {
-      const zoom = Math.max(1, Math.min(8, previous.zoom * factor));
+      const zoom = Math.max(zoomMin, Math.min(MAX_ZOOM, previous.zoom * factor));
       const ratio = previous.zoom / zoom;
       return anchor ? { zoom, x: anchor.x + (previous.x - anchor.x) * ratio, y: anchor.y + (previous.y - anchor.y) * ratio } : { ...previous, zoom };
     });
   }
 
+  /** FB-071：编辑器工具条那三颗按钮与「适应整盘」走这里，`zoom` 与对局那套同口径（1＝看得见整盘）。 */
+  function setView(x: number, y: number, zoom: number) {
+    setCamera({ x, y, zoom: Math.max(zoomMin, Math.min(MAX_ZOOM, zoom)) });
+  }
+
+  /** 把某个包围盒（中心点 + 宽高，单位是棋盘坐标）框进画布，四周留 12% 的边。 */
+  function fitTo(box: Point & { width: number; height: number }) {
+    const fit = Math.min((width * 0.88) / Math.max(1, box.width), (height * 0.88) / Math.max(1, box.height));
+    setView(box.x, box.y, fit);
+  }
+
   useEffect(() => {
     const node = svg.current;
-    if (!turn || !node) return;
+    if (!active || !node) return;
     const wheel = (event: WheelEvent) => {
       const matrix = node.getScreenCTM();
       if (!matrix) return;
@@ -57,10 +83,10 @@ export function useBoardCamera(width: number, height: number, turn?: string, tar
     };
     node.addEventListener('wheel', wheel, { passive: false });
     return () => node.removeEventListener('wheel', wheel);
-  }, [turn]);
+  }, [turn, active]);
 
   function pointerDown(event: PointerEvent<SVGSVGElement>) {
-    if (!turn || event.button !== 0) return;
+    if (!active || event.button !== 0) return;
     if (!points.current.size) dragged.current = false;
     points.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
   }
@@ -87,10 +113,10 @@ export function useBoardCamera(width: number, height: number, turn?: string, tar
   const w = width / camera.zoom;
   const h = height / camera.zoom;
   return {
-    svg, scale, dragged, pointerDown, pointerMove,
+    svg, scale, dragged, pointerDown, pointerMove, setView, fitTo, zoom: camera.zoom,
     pointerEnd: (event: PointerEvent<SVGSVGElement>) => points.current.delete(event.pointerId),
     reset: () => setCamera({ ...center, zoom: 1 }),
     recenter: () => { if (target) setCamera(previous => ({ ...target, zoom: Math.max(1.55, previous.zoom) })); },
-    viewBox: turn ? `${camera.x - w / 2} ${camera.y - h / 2} ${w} ${h}` : `0 0 ${width} ${height}`,
+    viewBox: active ? `${camera.x - w / 2} ${camera.y - h / 2} ${w} ${h}` : `0 0 ${width} ${height}`,
   };
 }

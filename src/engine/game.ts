@@ -5,7 +5,7 @@ import { addNumbers, asNumber, displayValue, storeNumber } from '../shared/effec
 import { defaultDeck } from '../shared/sample';
 import { unavailableCardIds, validateReferences } from '../shared/content';
 import { inlineReservesOf } from '../shared/inlineReserves';
-import { integer, shuffle } from '../shared/random';
+import { integer, random, shuffle } from '../shared/random';
 import { PANEL_LABELS } from '../shared/labels';
 import { BLANK_HYPER_ID, blankHyperDefinition } from '../shared/blankHyper';
 import { executeEffect } from './effects';
@@ -36,6 +36,24 @@ export function validateDeck(catalog: Catalog, deck: string[], complete = true, 
     counts.set(id, count);
   }
 }
+/**
+ * FB-070（真人 2026-11-13 12:12）：补位 CPU 的角色清单。
+ * 原来四个席位不足时每个补位 CPU 都发目录里第一个玩家角色（`starter.id`），真人因此说「CPU 似乎总是选择同一个角色」。
+ * 现在按对局种子随机分配：先避开真人席位已经占用的角色，角色不够用再把整池重洗一遍循环发（内置目录只有一个玩家角色时
+ * 自然退化回原样）。这里用的是**独立的** rng 对象，不碰 `s.rng`，所以洗牌、掷骰这些已有种子化局面的结果逐点不变。
+ */
+export function cpuCharacterRoster(catalog: Catalog, taken: readonly string[], count: number, seed: number): string[] {
+  const pool = Object.values(catalog.characters).filter(character => character.role === 'player').map(character => character.id);
+  if (!pool.length || count <= 0) return [];
+  const rng = { rng: seed >>> 0 };
+  let queue = shuffle(rng, pool).filter(id => !taken.includes(id));
+  const picks: string[] = [];
+  while (picks.length < count) {
+    if (!queue.length) queue = shuffle(rng, pool);
+    picks.push(queue.shift()!);
+  }
+  return picks;
+}
 export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[], seed = 42, gameId = 'local', capturePresentation = false): GameState {
   const unavailable = unavailableCardIds(catalog);
   validateReferences(catalog, unavailable);
@@ -43,7 +61,12 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
   const seats = structuredClone(setups);
   if (new Set(seats.map(p => p.id)).size !== seats.length) throw new Error(t('engine.error_player_id_duplicated'));
   const starter = Object.values(catalog.characters).find(c => c.role === 'player')!;
-  while (seats.length < 4) seats.push({ id: `cpu-${seats.length + 1}`, name: `CPU ${seats.length + 1}`, characterId: starter.id, deck: defaultDeck(catalog, unavailable), cpu: true });
+  const roster = cpuCharacterRoster(catalog, seats.map(p => p.characterId), Math.max(0, 4 - seats.length), seed);
+  let filled = 0;
+  while (seats.length < 4) {
+    seats.push({ id: `cpu-${seats.length + 1}`, name: `CPU ${seats.length + 1}`, characterId: roster[filled] ?? starter.id, deck: defaultDeck(catalog, unavailable), cpu: true });
+    filled++;
+  }
   const map = catalog.maps[mapId];
   if (!map || !map.spawns[seats.length]) throw new Error(t('enginegraph.11110', { p0: seats.length }));
   for (const setup of seats) { validateDeck(catalog, setup.deck, true, unavailable); if (catalog.characters[setup.characterId]?.role !== 'player') throw new Error(t('engine.error_player_role_missing')); }
@@ -454,6 +477,27 @@ function expectedDamage(attack: number, defense: number, evade: number) {
   }
   return { def: d / 6, evd: e / 6 };
 }
+/**
+ * FB-070：CPU 在候选里均匀随机挑一项（分叉路线、虫洞目的地这一类没有好坏信号的候选）。
+ * 随机走的是引擎自己的种子流 `s.rng`，所以从同一快照重放会挑出同一项，存档续局与逐帧复现都不受影响。
+ */
+function pickUniform(s: GameState, options: { value: string }[]) {
+  if (!options.length) return undefined;
+  return options[integer(s, 0, options.length - 1)];
+}
+/**
+ * FB-070：CPU 挑对手用的权重——血量越少越容易被挑（权重 1/(hp+1)）。
+ * 原来写死取候选列表第二项（＝席位顺序里的第一个对手），真人说「基本会将目标设为第一个玩家」。
+ */
+function pickWeakestFoe(s: GameState, foes: { id: string; hp: EffectNumber }[]) {
+  const weights = foes.map(foe => 1 / (Math.max(0, asNumber(foe.hp)) + 1));
+  let ticket = random(s) * weights.reduce((sum, weight) => sum + weight, 0);
+  for (let index = 0; index < foes.length; index++) {
+    ticket -= weights[index];
+    if (ticket <= 0) return foes[index];
+  }
+  return foes[foes.length - 1];
+}
 export function cpuCommand(s: GameState): PlayerCommand | undefined {
   const choice = s.pending; if (!choice) return;
   const actor = s.players.find(p => p.id === choice.actor);
@@ -467,9 +511,17 @@ export function cpuCommand(s: GameState): PlayerCommand | undefined {
     value = damage.evd < damage.def ? 'evd' : 'def';
   }
   if (choice.kind === 'home') value = 'stop';
+  // FB-070（真人 2026-11-13 12:12）：分叉路线与虫洞目的地没有好坏信号可判，原来一律取候选第一项
+  // （于是 CPU 在同一个分叉口永远往同一个方向拐、也从来不钻虫洞），现在改成在候选里均匀随机。
+  if (choice.kind === 'path' || choice.kind === 'warpNode') value = pickUniform(s, choice.options)?.value ?? value;
   if (choice.kind === 'challenge' && me) {
-    const target = view.players.find(p => p.id === choice.options[1]?.value);
-    value = target && asNumber(me.hp) >= asNumber(target.hp) + 1 ? target.id : 'pass';
+    // 应战条件照旧（我方生命至少比对方高 1 才打），只是在「打谁」这一步不再写死席位顺序里的第一个：
+    // 满足条件的对手按血量加权随机，血越少越容易被挑中；一个都不满足仍然 pass。
+    const foes = choice.options
+      .filter(option => option.value !== 'pass')
+      .map(option => view.players.find(p => p.id === option.value))
+      .filter((p): p is NonNullable<typeof p> => !!p && asNumber(me.hp) >= asNumber(p.hp) + 1);
+    value = foes.length ? pickWeakestFoe(s, foes).id : 'pass';
   }
   if (choice.kind === 'norma' && me) value = me.wins / WIN_GOALS[me.level - 1] > asNumber(me.stars) / STAR_GOALS[me.level - 1] ? 'wins' : 'stars';
   if ((choice.kind === 'standby' || choice.kind === 'battleCard') && me) {

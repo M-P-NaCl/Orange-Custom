@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { GameEvent, MapDefinition, Panel, PlayerView } from '../shared/types';
 import { PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
 import { useInspectPress } from './useInspectPress';
@@ -10,9 +10,27 @@ import { bannersOnPanel } from '../shared/bannerStatus';
 
 export const PANEL_COLORS: Record<string, string> = { bonus: '#f2d993', drop: '#a9c4df', draw: '#bcd1b1', encounter: '#dfb0aa', warp: '#c6b7d4', home: '#eabf8d', boss: '#ce9290', neutral: '#e8e6dd', move: '#c9d7bc', moveBonus: '#f2d993', moveDrop: '#a9c4df', slide: '#cddfe7', ice: '#cddfe7', warpMove: '#c6b7d4', warpNode: '#b8a8cf', goo: '#bbbfa2', heal: '#e4bfd0', damage: '#e7b29e' };
 export const PANEL_SYMBOLS: Record<string, string> = { bonus: '✦', drop: '−', draw: '▤', encounter: '⚔', warp: '◎', home: '⌂', boss: '♛', neutral: '·', move: '»', moveBonus: '✦', moveDrop: '−', slide: '›', ice: '❄', warpMove: '◎', warpNode: '◉', goo: '≈', heal: '♡', damage: '↯' };
-interface Props { selectablePanels?: string[]; /** FB-031：候选格上写的字样（分叉口「可走」、虫洞节点「可传送」）。 */ choiceTag?: string; positions?: Record<string, string>; cue?: GameEvent; map: MapDefinition; game?: PlayerView; /** FB-030：实时快照。棋盘上的路线叠加层只认它仍然挂起的那条选择，见下方 overlayPending。 */ live?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void }
-export function Board({ selectablePanels = [], choiceTag, cue, positions, map, game, live, small, selected, onSelect, onMove, showIds, onInspect }: Props) {
+interface Props { selectablePanels?: string[]; /** FB-031：候选格上写的字样（分叉口「可走」、虫洞节点「可传送」）。 */ choiceTag?: string; positions?: Record<string, string>; cue?: GameEvent; map: MapDefinition; game?: PlayerView; /** FB-030：实时快照。棋盘上的路线叠加层只认它仍然挂起的那条选择，见下方 overlayPending。 */ live?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void;
+  /** FB-071（真人 11-13 13:31）：地图编辑器的自由镜头——打开滚轮缩放与拖动平移，并在画布上给「放大 / 缩小 / 适应整盘」三颗按钮。对局那边不传，镜头仍只跟回合玩家走。 */
+  cameraTools?: boolean;
+  /** FB-071：在空白处拖出矩形即多选（Shift 加选）；手机端拖空白退回平移，缩放靠按钮。 */
+  marquee?: boolean;
+  /** FB-071：框选出来的那批格子，与 `selected`（属性面板看的那一格）分开画。 */
+  multiSelected?: readonly string[];
+  /** FB-071：框选完成。`additive` 为真表示 Shift 加选；看不出位移的拖动算「点空白」，传空数组即清空。 */
+  onMarqueeSelect?: (ids: string[], additive: boolean) => void;
+  /** FB-071：按住 Shift 再点一格＝把它加进 / 挪出多选（这一格就不搬了）。 */
+  onPanelToggle?: (id: string) => void;
+  /** FB-071：出生点按席位画徽标（下标＝席位，值＝格子 ID，空串表示这一席还没点）。 */
+  spawnSeats?: readonly string[];
+}
+export function Board({ selectablePanels = [], choiceTag, cue, positions, map, game, live, small, selected, onSelect, onMove, showIds, onInspect, cameraTools, marquee, multiSelected = [], onMarqueeSelect, onPanelToggle, spawnSeats }: Props) {
   const [drag, setDrag] = useState<string>();
+  // FB-071：编辑器里的橡皮筋框选（棋盘坐标，画在 svg 里所以跟着镜头一起缩放）与「按住空格平移」的按键状态。
+  const [marqueeBox, setMarqueeBox] = useState<{ x0: number; y0: number; x1: number; y1: number; additive: boolean }>();
+  const spaceDown = useRef(false);
+  // 框选抬手后浏览器还会补一次 click（落点可能正好在一格上），不吃掉它就会把刚框好的多选清空。
+  const marqueeDragged = useRef(false);
   const press = useInspectPress<SVGGElement>();
   const maxX = Math.max(900, ...map.panels.map(p => p.x + 60)); const maxY = Math.max(760, ...map.panels.map(p => p.y + 60));
   const positionOf = (player: { id: string; position: string }) => positions?.[player.id] ?? player.position;
@@ -81,8 +99,77 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
   const camera = useBoardCamera(maxX, maxY, turn,
     map.panels.find(panel => panel.id === (active && positionOf(active))),
     active ? `${turn}:${positionOf(active)}` : undefined,
-    movement ? movementStepMs(movement) : undefined);
+    movement ? movementStepMs(movement) : undefined,
+    cameraTools ? { freeLook: true, zoomMin: 0.6 } : {});
   const { svg } = camera;
+  // FB-071（真人 11-13 13:31）：编辑器取景的包围盒＝所有格子的中心点各外扩 60（34×34 的格子连同编号文字都装得下）。
+  // 「适应整盘」就是把它框进画布：8 格小图因此能放大看，48 格大图也不会切掉边。
+  const fitBox = (() => {
+    if (!cameraTools || !map.panels.length) return undefined;
+    const xs = map.panels.map(item => item.x);
+    const ys = map.panels.map(item => item.y);
+    const left = Math.min(...xs) - 60, right = Math.max(...xs) + 60;
+    const top = Math.min(...ys) - 60, bottom = Math.max(...ys) + 60;
+    return { x: (left + right) / 2, y: (top + bottom) / 2, width: right - left, height: bottom - top };
+  })();
+  // FB-071：按住空格＝平移画布（拖空白已经让给框选了）。焦点在输入控件里时空格照旧是打字，不抢。
+  useEffect(() => {
+    if (!cameraTools) return;
+    const typing = (node: EventTarget | null) => {
+      const element = node as HTMLElement | null;
+      return !!element && (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT' || element.isContentEditable);
+    };
+    const down = (event: KeyboardEvent) => { if (event.code === 'Space' && !typing(event.target)) spaceDown.current = true; };
+    const up = (event: KeyboardEvent) => { if (event.code === 'Space') spaceDown.current = false; };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
+  }, [cameraTools]);
+  function boardPoint(event: { clientX: number; clientY: number }) {
+    const matrix = svg.current?.getScreenCTM();
+    return matrix ? new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()) : undefined;
+  }
+  /** FB-071：画布上的按下分三种——按住空格或按着中键＝平移；鼠标在空白处拖＝橡皮筋框选；手机拖空白仍是平移。 */
+  function canvasDown(event: React.PointerEvent<SVGSVGElement>) {
+    if (!cameraTools) { camera.pointerDown(event); return; }
+    if (event.button === 1 || spaceDown.current) { event.preventDefault(); camera.pointerDown(event); return; }
+    if (event.button !== 0 || !marquee || event.pointerType !== 'mouse') { camera.pointerDown(event); return; }
+    // 只有落在空白处的按下才开始框选——按在格子上时（出生点模式、连接模式下格子的按下不会自己截走事件）
+    // 仍归格子自己管，否则框选会把这一下的 click 吞掉，点选出生点与连线都点不动。
+    if ((event.target as Element | null)?.closest('[data-panel]')) return;
+    const point = boardPoint(event);
+    if (!point) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    marqueeDragged.current = false;
+    setMarqueeBox({ x0: point.x, y0: point.y, x1: point.x, y1: point.y, additive: event.shiftKey });
+  }
+  function canvasMove(event: React.PointerEvent<SVGSVGElement>) {
+    if (marqueeBox) {
+      const point = boardPoint(event);
+      if (point) setMarqueeBox(box => box ? { ...box, x1: point.x, y1: point.y } : box);
+      return;
+    }
+    camera.pointerMove(event);
+    if (!game) move(event);
+  }
+  /** 框选命中＝格子中心落在矩形里（格子只有 34×34，按中心最不容易误伤邻格）；看不出位移的算「点空白」。 */
+  function canvasUp(event: React.PointerEvent<SVGSVGElement>) {
+    camera.pointerEnd(event);
+    setDrag(undefined);
+    const box = marqueeBox;
+    if (!box) return;
+    setMarqueeBox(undefined);
+    marqueeDragged.current = true;
+    const left = Math.min(box.x0, box.x1), right = Math.max(box.x0, box.x1);
+    const top = Math.min(box.y0, box.y1), bottom = Math.max(box.y0, box.y1);
+    if (right - left < 6 && bottom - top < 6) {
+      if (!box.additive) onMarqueeSelect?.([], false);
+      return;
+    }
+    onMarqueeSelect?.(map.panels.filter(item => item.x >= left && item.x <= right && item.y >= top && item.y <= bottom).map(item => item.id), box.additive);
+  }
+  // 框选出来的那一批：与属性面板看的那一格（selected）分开放，删的时候一起删。
+  const picked = new Set(multiSelected);
   function move(event: React.PointerEvent) {
     if (!drag || !onMove || !svg.current) return;
     const matrix = svg.current.getScreenCTM(); if (!matrix) return;
@@ -99,12 +186,17 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
     <button className="button secondary" onClick={() => camera.scale(1 / 1.4)}>{t('room.ui.jsx.2')}</button>
     <button className="button secondary" onClick={camera.reset}>{t('room.ui.jsx.3')}</button>
     <button className="button secondary" onClick={camera.recenter}>{t('room.ui.jsx.4')}</button>
-  </div>}<svg ref={svg} className={`board-svg ${game ? 'game-board' : ''} ${small ? 'small' : ''} ${onMove ? 'editable' : ''}`} viewBox={camera.viewBox} onPointerDown={camera.pointerDown}
-    onPointerMove={game ? camera.pointerMove : move}
-    onPointerUp={event => { camera.pointerEnd(event); setDrag(undefined); }}
+  </div>}{cameraTools && <div className="board-camera map-camera" aria-label={t('workshop.map.camera_group')}>
+    <button className="button secondary" onClick={() => camera.scale(1.4)}>{t('workshop.map.zoom_in')}</button>
+    <button className="button secondary" onClick={() => camera.scale(1 / 1.4)}>{t('workshop.map.zoom_out')}</button>
+    <button className="button secondary" onClick={() => { if (fitBox) camera.fitTo(fitBox); }}>{t('workshop.map.zoom_fit')}</button>
+    <span className="map-zoom-readout" title={t('workshop.map.zoom_hint')}>{Math.round(camera.zoom * 100)}%</span>
+  </div>}<svg ref={svg} className={`board-svg ${game ? 'game-board' : ''} ${small ? 'small' : ''} ${onMove ? 'editable' : ''}`} viewBox={camera.viewBox} onPointerDown={canvasDown}
+    onPointerMove={canvasMove}
+    onPointerUp={canvasUp}
     onPointerLeave={camera.pointerEnd}
-    onPointerCancel={event => { camera.pointerEnd(event); setDrag(undefined); }}
-    onClickCapture={event => { if (game && camera.dragged.current && event.detail) event.stopPropagation(); }}
+    onPointerCancel={canvasUp}
+    onClickCapture={event => { if (marqueeDragged.current) { marqueeDragged.current = false; event.stopPropagation(); event.preventDefault(); return; } if ((game || marqueeBox) && camera.dragged.current && event.detail) event.stopPropagation(); }}
     aria-label={t('roomx.5259', { p0: map.name })}>
     <defs><marker id={`arrow-${small ? 'small' : 'big'}`} viewBox="0 0 10 10" refX="29" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M 0 1 L 8 5 L 0 9" fill="none" stroke="#b7b8aa" strokeWidth="1.5" /></marker><marker id={`arrow-choice-${small ? 'small' : 'big'}`} viewBox="0 0 10 10" refX="25" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 8 5 L 0 9" fill="none" stroke="#c2734b" strokeWidth="2" /></marker><pattern id="board-dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#dedfd4" /></pattern></defs>
     <rect width={maxX} height={maxY} fill="url(#board-dots)" opacity=".6" />
@@ -122,7 +214,7 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
       const doubled = p.multiplier === 2 || (game?.activeFieldEvents.includes('miracle') && ['bonus', 'drop', 'draw', 'move', 'warpMove', 'encounter', 'heal', 'damage'].includes(panel));
       // 有 ×2 要错峰、或这一格有第二面旗要标数字时，小旗收小一档并往上让一行（那种场合右下角已被占掉）。
       const bannerCompact = !!bannerColor && (doubled || bannersHere.count > 1);
-      return <g key={p.id} data-panel={p.id} {...inspect} tabIndex={onInspect || highlight ? 0 : undefined} role={highlight ? 'button' : undefined} aria-label={`${p.id} · ${PANEL_LABELS[panel]}${highlight ? ` · ${choiceTag ?? t('room.ui.s218')}，点击棋盘即可选择` : ''}`} className={`board-panel ${selected === p.id || highlight ? 'selected' : ''} ${highlight ? 'choice' : ''}`} transform={`translate(${p.x},${p.y})`} onClick={() => onSelect?.(p.id)} onKeyDown={event => {
+      return <g key={p.id} data-panel={p.id} {...inspect} tabIndex={onInspect || highlight ? 0 : undefined} role={highlight ? 'button' : undefined} aria-label={`${p.id} · ${PANEL_LABELS[panel]}${highlight ? ` · ${choiceTag ?? t('room.ui.s218')}，点击棋盘即可选择` : ''}${picked.has(p.id) ? ` · ${t('workshop.map.picked_flag')}` : ''}`} className={`board-panel ${selected === p.id || highlight ? 'selected' : ''} ${highlight ? 'choice' : ''} ${picked.has(p.id) ? 'multi-picked' : ''}`} transform={`translate(${p.x},${p.y})`} onClick={event => { if (marquee && event.shiftKey) return; onSelect?.(p.id); }} onKeyDown={event => {
         inspect.onKeyDown?.(event);
         if (highlight && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault();
@@ -130,12 +222,16 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
         }
       }} onPointerDown={event => {
         inspect.onPointerDown?.(event);
+        // FB-071：Shift + 点格子＝加进 / 挪出多选；这种场合不搬格子，免得一边改选一边把位置挪走。
+        if (onPanelToggle && event.shiftKey && event.button === 0) { event.stopPropagation(); onPanelToggle(p.id); return; }
         if (onMove && event.button === 0) { event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); setDrag(p.id); onSelect?.(p.id); }
       }}>
         <title>{p.id} · {PANEL_LABELS[panel]}{home ? t('roomx.5262', { p0: home.name }) : ''}{bannerColor ? t('room.ui.detail_banner_hint', { n: bannersHere.count }) : ''}{highlight ? ` · ${choiceTag ?? t('room.ui.s218')}` : ''}</title>
         {/* FB-031：分叉口 / 虫洞的候选格——透明大命中区（格子本体只有 34×34，手机上很难点准）、
             呼吸描边与角标写明这里能点，配合下面的路线箭头让人一眼看出「点这块就是往这边走」。 */}
         {highlight && <circle className="board-choice-hit" r="27" fill="transparent" />}
+        {/* FB-071：框选中的格子套一圈虚线环（34×34 的格子外扩 4 像素）。FB-031 的橙色候选环、FB-069 的席位色旗圈、FB-051 的 ×2 各占各的位置。 */}
+        {picked.has(p.id) && <rect className="board-pick-ring" x="-21" y="-22" width="42" height="42" rx="13" fill="none" />}
         <rect x="-17" y="-15" width="34" height="34" rx="10" fill="#000" opacity=".06" />
         <rect className="panel-body" x="-17" y="-18" width="34" height="34" rx="10" fill={home ? SEAT_COLORS[home.seat] : PANEL_COLORS[panel]} stroke={selected === p.id || highlight ? '#385b42' : '#ffffff'} strokeWidth={selected === p.id || highlight ? 3 : 2} />
         {highlight && <circle className="board-choice-ring" r="23" fill="none" />}
@@ -168,6 +264,18 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
         {/* FB-031：候选格下方直接写明能点什么（格子的 ID 在对局里没用，就让位给这行提示）。 */}
         {highlight ? <text className="board-choice-tag" textAnchor="middle" y="37">{choiceTag ?? t('room.ui.s218')}</text>
           : (showIds || selected === p.id) && <text textAnchor="middle" y="32" fontSize="12" fill="#6a7466">{p.id}</text>}
+      </g>;
+    })}
+    {marqueeBox && <rect className="map-marquee" x={Math.min(marqueeBox.x0, marqueeBox.x1)} y={Math.min(marqueeBox.y0, marqueeBox.y1)} width={Math.abs(marqueeBox.x1 - marqueeBox.x0)} height={Math.abs(marqueeBox.y1 - marqueeBox.y0)} />}
+    {/* FB-071：出生点按席位画徽标（席位色圆 + 席位编号，画在格子左上方；对局那边不传这份，所以场上看不到）。 */}
+    {spawnSeats?.map((id, seat) => {
+      if (!id) return null;
+      const target = map.panels.find(item => item.id === id);
+      if (!target) return null;
+      return <g key={`spawn-seat-${seat}`} className="map-spawn-seat" transform={`translate(${target.x - 24},${target.y - 24})`}>
+        <title>{t('workshop.map.spawn_row', { n: String(seat + 1) })} · {id}</title>
+        <circle r="9" fill={SEAT_COLORS[seat]} stroke="#fff" strokeWidth="1.5" />
+        <text textAnchor="middle" y="3.5" fontSize="10" fill="#fff" fontWeight="700">{seat + 1}</text>
       </g>;
     })}
     {trailPanels.length > 1 && <polyline className={`movement-trail ${liveWalk ? '' : 'movement-trail-held'}`} points={trailPanels.map(panel => `${panel.x},${panel.y}`).join(' ')} />}

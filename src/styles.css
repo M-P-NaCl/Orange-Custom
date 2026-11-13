@@ -213,4 +213,31 @@
 .error-boundary-detail{font-size:12px;background:#f1f1e9;border:1px solid #dfe3d5;border-radius:9px;padding:12px 14px;white-space:pre-wrap;word-break:break-word;margin:0}
 .error-boundary-actions{display:flex;gap:10px}
 @media(max-width:680px){.room-proposal-head{align-items:flex-start}.room-share .inline-actions{flex-wrap:wrap}}
-
+/* FB-071（真人 2026-11-13 13:31）：地图编辑器重做——取景工具条、橡皮筋框选、多选描边、出生点席位徽标与逐席下拉。 */
+.map-editor{position:relative}
+.map-editor-canvas{position:relative}
+.map-editor-canvas .board-camera{position:absolute;top:8px;right:8px;z-index:2;padding:6px;gap:5px;background:#f2f5e9e8;border-radius:9px;border:1px solid #e0e5d6}
+.map-editor-canvas .board-camera .button{font-size:9px;padding:6px 9px;min-height:29px}
+.map-zoom-readout{font-size:9px;color:#7c8873;min-width:34px;text-align:right}
+.map-marquee{fill:rgba(56,91,66,.12);stroke:#385b42;stroke-width:1.5;stroke-dasharray:4 4;pointer-events:none}
+.board-pick-ring{stroke:#385b42;stroke-width:2;stroke-dasharray:3 3;fill:none;pointer-events:none}
+.board-svg.editable .board-panel.multi-picked .panel-body{stroke:#385b42;stroke-width:3}
+.map-spawn-seat{pointer-events:none}
+.map-canvas-hint{margin:10px 17px 0;font-size:9px;line-height:1.85}
+.map-tools>.map-picked-count{font-size:9px;color:#3c5e42;font-weight:650}
+.map-batch-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border:1px dashed #e0e5d6;border-radius:9px;padding:9px 11px;margin:14px 0 0}
+.map-batch-bar strong{font-size:10px;color:#3c5e42}
+.map-batch-bar label{display:flex;gap:8px;align-items:center;font-size:10px}
+.map-batch-bar select{font-size:10px;max-width:220px}
+.map-editor .spawn-config{display:flex;flex-direction:column;gap:10px;margin-top:18px}
+.map-spawn-rows{display:flex;flex-direction:column;gap:6px}
+.map-spawn-row{display:flex;gap:8px;align-items:center}
+.map-spawn-row .seat-avatar{width:23px;height:23px;border-radius:7px;font-size:10px}
+.map-spawn-row select{flex:1;min-width:0;font-size:10px}
+.map-spawn-row .text-button{white-space:nowrap;font-size:9px}
+.map-spawn-foot{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:4px;flex-wrap:wrap;font-size:10px}
+.map-spawn-gap{color:#a4553f;font-size:10px}
+.map-spawn-foot .good{color:#48714f;font-size:10px}
+.map-edit-notice{margin:12px 0 0;font-size:10px;line-height:1.85;padding:8px 11px;border-radius:9px}
+.map-edit-notice.ok{background:#e9eddf;color:#3c5e42}
+.map-edit-notice.warn{background:#f6e6de;color:#8a4b3f}

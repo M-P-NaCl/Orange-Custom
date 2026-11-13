@@ -1,6 +1,6 @@
 import { requireCompiledGraph } from './graph/compiler';
 import type { EffectGraph, EffectGraphDocument, GraphNode } from './graph/types';
-import { CONTENT_VERSION, type CardDefinition, type Catalog, type CharacterDefinition, type ContentPack, type Expr, type MapDefinition, type Definition, type Value } from './types';
+import { CONTENT_VERSION, type CardDefinition, type Catalog, type CharacterDefinition, type ContentPack, type Expr, type MapDefinition, type PanelType, type Definition, type Value } from './types';
 
 export const literal = (value: number | string | boolean): Expr => ({ op: 'literal', value });
 export const self: Expr = { op: 'context', key: 'self' };
@@ -66,6 +66,23 @@ export function toCatalog(pack: ContentPack): Catalog {
   return catalog;
 }
 export function definitions(catalog: Catalog) { return [...Object.values(catalog.cards), ...Object.values(catalog.characters), ...Object.values(catalog.maps), ...Object.values(catalog.reserves ?? {})]; }
+/**
+ * FB-071（真人 2026-11-13 13:31）：「新建地图」原来整份复制内置那张 48 格环形图，
+ * 真人说「目前地图初始状态是一个庞大的环形地图……易用度相当欠缺」。这张 8 格小环是新的起手：
+ * 一格一格看得见、方向只有一条环（连线不用重来）、类型给了六种样子、4–8 席的出生点都先填好，
+ * 省得新建之后第一件事是删 40 格。作者内容，按 sample.ts 的口径不走词条。
+ */
+export function starterMap(): MapDefinition {
+  const types: PanelType[] = ['bonus', 'draw', 'encounter', 'neutral', 'drop', 'heal', 'moveBonus', 'neutral'];
+  const panels = Array.from({ length: 8 }, (_, index) => {
+    const angle = (index / 8) * Math.PI * 2 - Math.PI / 2;
+    return { id: `t${index + 1}`, x: Math.round(450 + 150 * Math.cos(angle)), y: Math.round(380 + 150 * Math.sin(angle)), type: types[index], exits: [`t${(index + 1) % 8 + 1}`] };
+  });
+  const spawns: Record<string, string[]> = {};
+  for (let count = 4; count <= 8; count++) spawns[count] = Array.from({ length: count }, (_, index) => `t${Math.round(index * 8 / count) + 1}`);
+  const map: MapDefinition = { ...base, id: 'starter', kind: 'map', name: '小环地图', description: '8 格小环，4–8 席的出生点都已填好；照着它加格、连线、改类型就行。', panels, spawns, wildIds: ['seed-wild'], bossId: 'seed-boss', events: ['regeneration', 'charity'] };
+  return compiled(map);
+}
 export function defaultDeck(catalog: Catalog, unavailable: readonly string[] = []): string[] {
   const cards = Object.values(catalog.cards).filter(c => !c.hyper && c.maxCopies > 0 && !unavailable.includes(c.id));
   const result: string[] = [];

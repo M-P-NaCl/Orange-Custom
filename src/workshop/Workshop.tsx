@@ -11,7 +11,7 @@ import { CONTENT_VERSION, type Activation, type ContentKind, type ContentPack, t
 import { decodePack, encodePack, mergePack, panelTypes, validatePack } from '../shared/content';
 import { createPackLock, readOnlyImport, unlockedImport, verifyPackLock, withoutReadOnly } from '../shared/packLock';
 import { storedPassphrase } from '../client/passphrase';
-import { defaultDeck, definitions, samplePack, toCatalog } from '../shared/sample';
+import { defaultDeck, definitions, samplePack, starterMap, toCatalog } from '../shared/sample';
 import { CARD_LABELS, cardTypeLabel, contentWorkLabel, DURATION_LABELS, FIELD_LABELS, HOOK_LABELS, PANEL_LABELS, STAT_LABELS } from '../shared/labels';
 import { createGame } from '../engine/game';
 import { executeEffect, type EffectTrace } from '../engine/effects';
@@ -23,6 +23,7 @@ import { CardArt } from '../components/CardArt';
 import { ContentDetails, inspectDefinition, inspectPanel, type Inspection } from '../components/ContentDetails';
 import { useInspectPress } from '../components/useInspectPress';
 import { GameSandbox, initialScene } from './GameSandbox';
+import { MapEditor } from './MapEditor';
 import { HandCard } from '../components/HandCard';
 import { CharacterCard } from '../components/CharacterCard';
 import { effectText } from '../shared/effectText';
@@ -128,8 +129,10 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   function create(kind: ContentKind) {
     if (kind === 'reserve') edit(newReserve());
     else {
-      const sample = samplePack().definitions.find(d => d.kind === kind)!;
-      edit({ ...structuredClone(sample), id: newId(kind), name: t('workshopx.9285', { p0: kindLabels[kind] }), author: t('workshop.value_5.5'), revision: 1 });
+      // FB-071（真人 11-13 13:31）：新建地图不再复制那张 48 格环形图当起手（他原话「初始状态是一个庞大的环形地图」），
+      // 换成 shared/sample.ts 里的 8 格小环（4–8 席出生点都已填好）；卡片 / 角色 / 储备仍从对应的内置那一件起步。
+      const start = kind === 'map' ? starterMap() : samplePack().definitions.find(d => d.kind === kind)!;
+      edit({ ...structuredClone(start), id: newId(kind), name: t('workshopx.9285', { p0: kindLabels[kind] }), author: t('workshop.value_5.5'), revision: 1 });
     }
     setDirty(true);
   }
@@ -549,18 +552,4 @@ function CharacterAttributeField({ label, value, min, onChange }: {
       </label>;
     })}
   </div>;
-}
-
-function MapEditor({ map, onChange }: { map: MapDefinition; onChange: (patch: Partial<MapDefinition>) => void }) {
-  const [selected, setSelected] = useState<string | undefined>(map.panels[0]?.id); const [tool, setTool] = useState<'select' | 'connect'>('select'); const [profile, setProfile] = useState('4');
-  const panel = map.panels.find(p => p.id === selected);
-  const [guideOpen, setGuideOpen] = useState(false);
-  const [inspection, setInspection] = useState<Inspection>();
-  function select(id: string) {
-    if (tool === 'connect' && selected && selected !== id) { onChange({ panels: map.panels.map(p => p.id === selected ? { ...p, exits: [...new Set([...p.exits, id])] } : p) }); setTool('select'); }
-    else setSelected(id);
-  }
-  function add() { const id = `tile-${crypto.randomUUID().slice(0,6)}`; onChange({ panels: [...map.panels, { id, x: 380, y: 300, type: 'neutral', exits: [selected ?? map.panels[0].id] }] }); setSelected(id); }
-  function remove() { if (!panel || map.panels.length <= 4) return; onChange({ panels: map.panels.filter(p => p.id !== selected).map(p => ({ ...p, exits: p.exits.filter(id => id !== selected) })), spawns: Object.fromEntries(Object.entries(map.spawns).filter(([,v]) => !v.includes(selected!))) }); setSelected(map.panels.find(p => p.id !== selected)?.id); }
-  return <section className="panel map-editor"><div className="map-tools"><button className={`button ${tool === 'select' ? 'active-tool' : 'secondary'}`} onClick={() => setTool('select')}><MousePointer2 size={15} />{t('workshop.jsx.182')}</button><button className={`button ${tool === 'connect' ? 'active-tool' : 'secondary'}`} onClick={() => setTool('connect')}><Link2 size={15} />{t('workshop.jsx.183')}</button><button className="button secondary" onClick={add} disabled={map.panels.length >= 256}><Plus size={15} />{t('workshop.jsx.184')}</button><span className="subtle">{t('workshop.jsxp.25', { p0: tp(map.panels.length) })}</span></div><div className="map-editor-canvas"><Board map={map} onInspect={(panel, type) => setInspection(inspectPanel(map, panel, type))} selected={selected} onSelect={select} onMove={tool === 'select' ? (id,x,y) => onChange({ panels: map.panels.map(p => p.id === id ? { ...p, x, y } : p) }) : undefined} showIds /></div><div className="map-panel-inspector">{panel && <><div className="form-columns"><label>{t('workshop.jsx.185')}<input readOnly value={panel.id} /></label><label>{t('workshop.jsx.186')}<select value={panel.type} onChange={e => onChange({ panels: map.panels.map(p => p.id === selected ? { ...p, type: e.target.value as PanelType } : p) })}>{panelTypes.map(t => <option key={t} value={t}>{PANEL_LABELS[t]}</option>)}</select></label></div><div className="form-columns"><label>{t('workshop.jsx.187')}<select value={panel.warpGroup ?? 0} disabled={panel.type !== 'warpNode'} onChange={e => onChange({ panels: map.panels.map(p => p.id === selected ? { ...p, warpGroup: Number(e.target.value) } : p) })}>{[0,1,2,3].map(n => <option key={n} value={n}>{t('workshop.jsxp.26', { p0: tp(n+1) })}</option>)}</select></label><label className="checkbox-label"><input type="checkbox" checked={panel.multiplier === 2} onChange={e => onChange({ panels: map.panels.map(p => p.id === selected ? { ...p, multiplier: e.target.checked ? 2 : 1 } : p) })} />{t('workshop.jsx.188')}</label></div><div className="exits-list"><strong>{t('workshop.jsx.189')}</strong>{panel.exits.map(id => <span key={id}>{id}<button onClick={() => onChange({ panels: map.panels.map(p => p.id === selected ? { ...p, exits: p.exits.filter(v => v !== id) } : p) })} aria-label={t('workshopx.9261', { p0: id })}><X size={12} /></button></span>)}<button className="text-button danger" onClick={remove}><Trash2 size={14} />{t('workshop.jsx.190')}</button></div></>}<div className="spawn-config"><label>{t('workshop.jsx.191')}<select value={profile} onChange={e => setProfile(e.target.value)}>{[4,5,6,7,8].map(n => <option key={n} value={n}>{t('workshop.jsxp.27', { p0: tp(n) })}</option>)}</select></label><label>{t('workshop.jsx.192')}<input value={map.spawns[profile]?.join(',') ?? ''} onChange={e => { const ids = e.target.value.split(',').map(v => v.trim()); onChange({ spawns: e.target.value.trim() ? { ...map.spawns, [profile]: ids } : Object.fromEntries(Object.entries(map.spawns).filter(([k]) => k !== profile)) }); }} placeholder="p0,p12,p24,p36" /></label></div><p className="subtle">{t('workshop.jsx.193')}</p></div>{inspection && <ContentDetails item={inspection} close={() => setInspection(undefined)} />}</section>;
 }
