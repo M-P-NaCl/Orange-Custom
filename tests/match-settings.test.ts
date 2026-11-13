@@ -67,7 +67,8 @@ describe('FB-076 对局设置', () => {
 
 describe('FB-076 那份设置的收口', () => {
   it('clamps out-of-range numbers and falls back for anything it cannot read', () => {
-    expect(normalizeMatchSettings({ startStars: 999, startHand: -5 })).toEqual({ startStars: START_STARS_LIMIT.max, startHand: 0, fieldEvents: null });
+    // 星星上限 999 是真人 2026-11-14 00:03 抬的（「把开局星星数量的上限提升到999」，原先是我自己定的 20）。
+    expect(normalizeMatchSettings({ startStars: 1000, startHand: -5 })).toEqual({ startStars: START_STARS_LIMIT.max, startHand: 0, fieldEvents: null });
     expect(normalizeMatchSettings({ startStars: 1.7, startHand: 'x' })).toEqual({ startStars: 1, startHand: DEFAULT_MATCH_SETTINGS.startHand, fieldEvents: null });
     expect(normalizeMatchSettings(undefined)).toEqual(DEFAULT_MATCH_SETTINGS);
     expect(normalizeMatchSettings('nope')).toEqual(DEFAULT_MATCH_SETTINGS);

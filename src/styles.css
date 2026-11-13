@@ -257,7 +257,7 @@
 .hand-card.is-hidden-card{opacity:.88;box-shadow:inset 0 0 0 1px #9aa2ac;border-style:dashed}
 .hand-card.is-hidden-card .card-art{filter:saturate(.35)}
 /* FB-075（真人 2026-11-13 22:10：「在地图中显示地图名和卡组数的面板处增加地图的场景事件的显示」）：
-   中央圆盘下面那两行场地事件（画法与截断规则见 components/BoardTitle.tsx）。
+   中央圆盘**里面**那两行场地事件，排在地图名之下、卡组数量之上（2026-11-14 00:00 复验加要求；画法与截断规则见 components/BoardTitle.tsx）。
    此刻正在生效的几个写重、写绿，没生效的写灰；字号与「第 N 轮 / 牌堆 N 张」同档，不抢地图名。 */
 .map-center-events{font-size:9px;fill:#7c8873;letter-spacing:.4px}
 .map-center-event-active{fill:#3c5e42;font-weight:650}

@@ -1097,9 +1097,10 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
   await expect(startStars).toHaveValue('4');
   await startHand.fill('1');
   await expect(startHand).toHaveValue('1');
-  // 数字越界不是拒收，而是夹到边界（0–20 星 / 0–10 张），界面上看到的也是夹完那份。
-  await startStars.fill('99');
-  await expect(startStars).toHaveValue('20');
+  // 数字越界不是拒收，而是夹到边界（0–999 星 / 0–10 张；星星那档的上限是真人 2026-11-14 00:03 从
+  // 我自己定的 20 抬到 999 的），界面上看到的也是夹完那份。
+  await startStars.fill('1200');
+  await expect(startStars).toHaveValue('999');
   await startStars.fill('0');
   await startHand.fill('3');
   // 勾掉一条地图带的项 → 覆盖建立起来，那颗按钮这才可点；点下去清掉覆盖、回到照地图。
@@ -1230,7 +1231,7 @@ test('a phone opens a room invite, builds from room content, plays and rejoins',
   await expect(phone.getByLabel('对局日志，最新记录在前')).toContainText('对局开始');
   for (const client of [host, phone]) {
     await client.getByRole('switch', { name: '自动掷骰', exact: true }).check();
-    await client.getByRole('button', { name: '游戏节奏：无' }).click();
+    await client.getByRole('button', { name: '动画效果：无' }).click();
   }
   expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await expect.poll(() => phone.evaluate(() => window.scrollY)).toBe(0);

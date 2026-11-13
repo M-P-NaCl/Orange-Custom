@@ -20,7 +20,10 @@ export interface MatchSettings {
   fieldEvents: FieldEvent[] | null;
 }
 
-export const START_STARS_LIMIT = { min: 0, max: 20 };
+// FB-076 复验加要求（真人 2026-11-14 00:03：「把开局星星数量的上限提升到999」）：上限从我自己定的 20
+// 抬到 999。仍然留一个上限是有用的——它拦住手滑打出一万这种会把 Norma 进度条与演出数字搞坏的值，
+// 而且越界不是报错，是夹到这个数并回显夹完那一份；下界 0 不变。
+export const START_STARS_LIMIT = { min: 0, max: 999 };
 export const START_HAND_LIMIT = { min: 0, max: 10 };
 
 export const DEFAULT_MATCH_SETTINGS: MatchSettings = { startStars: 0, startHand: 3, fieldEvents: null };
