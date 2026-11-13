@@ -114,3 +114,99 @@ export function tileMarkerSummary(markers: TileMarker[], t: (key: string, params
   if (!parts.length) return '';
   return t('room.ui.marker_summary', { p0: parts.join('、') });
 }
+
+/* ---------- 格子明细（长按格子那个弹窗）里那份逐条清单 ----------
+ * FB-080 收尾（真人 2026-11-14 02:14：「在格子明细（长按）里显示目前格子所包含的标记的信息。
+ * 显示有必要的信息量即可」，当面问过三条他都选了推荐项）：
+ *   ① 信息量＝**类型 + 数量 + 能跳的卡片链接**（陷阱是哪张卡、孢子 / Hyper 是哪张卡，点开就是那张卡的明细）；
+ *      没探明的陷阱只写「有 N 个还没探明的陷阱」——隐藏信息不替玩家揭晓，跟棋盘上那颗标记一样；
+ *      地雷写埋于第几轮（数据里没有"谁埋的"：埋雷是场地事件「布雷」发动的结果，不是某个人放的）；
+ *   ② 呈现＝并成一节「这格上的标记」，按类型分组（旗帜是第一组，沿用 FB-069 那份「谁插的」）；
+ *   ③ 这一格什么标记都没有时整节不出现。
+ * 这份只出**数据与词条 key**，句子仍在组件里拼（文本拼装层那条口径）。 */
+export interface TileMarkerDetailRow {
+  /** 这一行固定是某个作品（陷阱卡 / Hyper 卡 / 孢子卡 / 旗帜卡）时给的名字与 ID；没有作品就没有链接。 */
+  name?: string; cardId?: string;
+  /** 这一行不是作品而是概念（地雷、星星、还没探明的陷阱）时走这条词条。 */
+  labelKey?: string;
+  /** 词条参数（地雷那行带埋下的轮次）。 */
+  params?: Record<string, string | number>;
+  /** 行尾那句补充说明（地雷写埋于第几轮）。 */
+  hintKey?: string; hintParams?: Record<string, string | number>;
+  /** 同一种有几个（>1 时行首标「×N」）。 */
+  count: number;
+  /** 只有旗帜用：这面旗是谁插的（FB-069 那份确认信息）。 */
+  by?: string;
+}
+
+export interface TileMarkerDetailGroup { kind: TileMarkerKind; labelKey: string; rows: TileMarkerDetailRow[] }
+
+export interface TileMarkerDetailSource {
+  /** FB-069 那份：这一格上插着的旗帜（卡片名、是谁插的、能不能跳到那张卡）。 */
+  banners?: { name: string; cardId?: string; by: string }[];
+  /** 视图里那份陷阱：没探明的只剩 `panel`（`engine/game.ts` 的 `getPlayerView` 就这么给），所以也没有 cardId。 */
+  traps?: { ownerName?: string; cardId?: string; cardName?: string }[];
+  /** 埋于第几轮（`GameState.bombs` 那份）。 */
+  bombs?: { chapter: number }[];
+  /** 拾取物：`cardId` 只有 Hyper 卡与孢子那两类带着，星星没有。 */
+  pickups?: { kind: PickupKind; cardId?: string; cardName?: string }[];
+}
+
+/** 按类型分组的那份清单；这一格没标记时返回空数组（明细里整节都不出现）。 */
+export function tileMarkerDetails(source: TileMarkerDetailSource): TileMarkerDetailGroup[] {
+  const groups: TileMarkerDetailGroup[] = [];
+  const banners = source.banners ?? [];
+  if (banners.length) {
+    // 同一张 banner 卡被不同人插在同一格上时并成一行标数量，但「谁插的」仍然逐条写全，不合并成人名单。
+    const byWork = new Map<string, TileMarkerDetailRow>();
+    for (const banner of banners) {
+      const key = banner.cardId ?? banner.name;
+      const row = byWork.get(key);
+      if (row) { row.count++; if (banner.by && !row.by!.includes(banner.by)) row.by = `${row.by}、${banner.by}`; }
+      else byWork.set(key, { name: banner.name, cardId: banner.cardId, by: banner.by, count: 1 });
+    }
+    groups.push({ kind: 'banner', labelKey: 'room.ui.marker_banner', rows: [...byWork.values()] });
+  }
+  const traps = source.traps ?? [];
+  if (traps.length) {
+    const rows: TileMarkerDetailRow[] = [];
+    const revealed = new Map<string, TileMarkerDetailRow>();
+    let unknown = 0;
+    for (const trap of traps) {
+      if (!trap.cardId) { unknown++; continue; }
+      const row = revealed.get(trap.cardId);
+      if (row) row.count++;
+      else revealed.set(trap.cardId, { name: trap.cardName ?? trap.cardId, cardId: trap.cardId, count: 1 });
+    }
+    rows.push(...revealed.values());
+    if (unknown) rows.push({ labelKey: 'room.ui.detail_marker_trap_unknown', count: unknown });
+    groups.push({ kind: 'trap', labelKey: 'room.ui.marker_trap', rows });
+  }
+  const bombs = source.bombs ?? [];
+  if (bombs.length) {
+    const chapters = [...new Set(bombs.map(bomb => bomb.chapter))].sort((one, two) => one - two);
+    groups.push({ kind: 'bomb', labelKey: 'room.ui.marker_bomb', rows: [{ count: bombs.length, hintKey: 'room.ui.detail_marker_bomb_chapters', hintParams: { p0: chapters.join('、') } }] });
+  }
+  const stars = (source.pickups ?? []).filter(pickup => pickup.kind === 'stars');
+  if (stars.length) groups.push({ kind: 'pickupStars', labelKey: 'room.ui.marker_pickup_stars', rows: [{ count: stars.length }] });
+  for (const kind of ['hyper', 'spore'] as const) {
+    const list = (source.pickups ?? []).filter(pickup => pickup.kind === kind);
+    if (!list.length) continue;
+    const byWork = new Map<string, TileMarkerDetailRow>();
+    for (const pickup of list) {
+      // Hyper 卡与孢子那份带着来源的卡片定义，能跳明细；万一没带（旧的拾取记录）就只报数量。
+      const key = pickup.cardId ?? '';
+      const row = byWork.get(key);
+      if (row) row.count++;
+      else byWork.set(key, pickup.cardId
+        ? { name: pickup.cardName ?? pickup.cardId, cardId: pickup.cardId, count: 1 }
+        : { count: 1 });
+    }
+    groups.push({
+      kind: kind === 'hyper' ? 'pickupHyper' : 'pickupSpore',
+      labelKey: kind === 'hyper' ? 'room.ui.marker_pickup_hyper' : 'room.ui.marker_pickup_spore',
+      rows: [...byWork.values()],
+    });
+  }
+  return groups;
+}

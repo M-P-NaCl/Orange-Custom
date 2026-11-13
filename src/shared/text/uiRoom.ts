@@ -184,6 +184,12 @@ export const uiRoomTexts = {
   'room.ui.marker_pickup_hyper': 'Hyper 卡',
   'room.ui.marker_pickup_spore': '孢子',
   'room.ui.marker_summary': '这格上还有：{p0}',
+  // FB-080 收尾（真人 2026-11-14 02:14：「在格子明细（长按）里显示目前格子所包含的标记的信息」）：
+  // 明细里那一节把 FB-069 的旗帜清单并进来一起按类型分组。每行行首是类型名（沿用上面那几条 marker_*），
+  // 所以这里三条只补"这一节叫什么"、"没探明的陷阱怎么称呼"、"地雷那行行尾那句"。
+  'room.ui.detail_marker_section': '这格上的标记',
+  'room.ui.detail_marker_trap_unknown': '还没探明的陷阱',
+  'room.ui.detail_marker_bomb_chapters': '（第 {p0} 轮埋下）',
   'room.ui.legend_banner': '外圈那一圈颜色＝这格上有人插了旗帜（长按格子可以看是哪张）',
   // FB-072（真人 11-13 21:28，21:4x 选定「补全 18 类」）：图例那 18 行的名称走现成的 common.panel.*，
   // 这里只添两句说明——箭头是什么意思、家园格为什么在对局里不是图例那块颜色。两句都是 agent 自己加的。

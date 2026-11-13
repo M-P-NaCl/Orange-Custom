@@ -8,12 +8,17 @@ import { hasValidEffectScripts } from '../shared/content';
 import { cardTypeLabel, contentWorkLabel, DURATION_LABELS, PANEL_LABELS, passiveTargetLabel, STAT_LABELS } from '../shared/labels';
 import type { CardType, Catalog, CharacterDefinition, Definition, MapDefinition, Panel, PanelType, Script } from '../shared/types';
 import type { PlacedBannerWork } from '../shared/bannerStatus';
+// FB-080（真人 2026-11-14 02:14）：格子明细里那份「这格上的标记」清单的类型与算法都在这一份里。
+import type { TileMarkerDetailGroup } from '../shared/tileMarkers';
 import { authoredContentLinks, collectDefinitionReferences, emptyContentReferences, isContentLinkPart, type ContentLinkKind, type ContentLinkPart } from '../shared/contentLinks';
 import { supportsInlineReserves } from '../shared/inlineReserves';
 import { CharacterCard } from './CharacterCard';
 
 /** FB-069（真人 11-13 10:30）：格子上插着的旗帜那份清单的类型与算法都在 `shared/bannerStatus.ts`，棋盘与这里同源。 */
-export interface Inspection { title: string; description: string; facts?: string; scripts: Script[]; scriptLabel?: string; cardType?: CardType; character?: CharacterDefinition; definition?: Definition; /** FB-069：只有对局里的「格子明细」带这一份；从明细跳到别的作品之后不再显示（它属于最初点开的那一格）。 */ banners?: PlacedBannerWork[] }
+/** FB-069：只有对局里的「格子明细」带这一份；从明细跳到别的作品之后不再显示（它属于最初点开的那一格）。
+ *  FB-080 收尾（真人 2026-11-14 02:14）之后，这份旗帜清单是 `markers` 里的第一组；`markers` 没传时才退回
+ *  单独显示旗帜那一节（工坊那侧的格子明细只有地图数据、没有对局标记，两者都不传）。 */
+export interface Inspection { title: string; description: string; facts?: string; scriptLabel?: string; cardType?: CardType; character?: CharacterDefinition; definition?: Definition; banners?: PlacedBannerWork[]; /** FB-080：这一格上那些标记（旗帜 / 陷阱 / 地雷 / 拾取）按类型分组那份，算法在 `shared/tileMarkers.ts`。 */ markers?: TileMarkerDetailGroup[]; scripts: Script[] }
 
 export function inspectDefinition(definition: Definition): Inspection {
   let facts: string | undefined;
@@ -34,7 +39,7 @@ const panelRules: Record<PanelType, string> = {
   heal: t('room.ui.value_16'), damage: t('room.ui.value_17'),
 };
 
-export function inspectPanel(map: MapDefinition, panel: Panel, type: PanelType, doubled = panel.multiplier === 2, banners?: PlacedBannerWork[]): Inspection {
+export function inspectPanel(map: MapDefinition, panel: Panel, type: PanelType, doubled = panel.multiplier === 2, banners?: PlacedBannerWork[], markers?: TileMarkerDetailGroup[]): Inspection {
   const count = doubled ? 2 : 1;
   const quantity = type === 'draw' ? t('roomx.5256', { p0: count })
     : type === 'heal' || type === 'damage' ? t('roomx.5257', { p0: count })
@@ -46,6 +51,8 @@ export function inspectPanel(map: MapDefinition, panel: Panel, type: PanelType, 
     scripts: map.scripts, scriptLabel: t('room.ui.value_18'),
     // FB-069：工坊的地图编辑器不传这份（棋盘上没有对局状态），所以对局与沙盒里才有「插在这格上的旗帜」那节。
     banners,
+    // FB-080：同上，工坊那边也不传这份，所以只有对局与沙盒的格子里有「这格上的标记」那一节。
+    markers,
   };
 }
 
@@ -143,11 +150,29 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
     {/* FB-019：明细里展示作品标签（仅信息展示，规则无额外含义）。 */}
     {!!(currentDefinition && 'tags' in currentDefinition && (currentDefinition.tags as string[] | undefined)?.length) && <p className="tag-chips">{(currentDefinition.tags as string[]).map(tag => <em key={tag}>#{tag}</em>)}</p>}
     {current.character && <CharacterCard character={current.character} withDescription={false} />}
+    {/* FB-080 收尾（真人 2026-11-14 02:14：「在格子明细（长按）里显示目前格子所包含的标记的信息。显示有必要的
+        信息量即可」，当面问过三条都选了推荐项）：把棋盘上那些标记在明细里逐条写清楚——类型 + 数量 +
+        能跳的卡片链接，只到「是哪张卡」这一层（不写谁埋的雷，数据里也没有）；还没探明的陷阱仍然不揭晓是哪张卡，
+        跟棋盘上那颗标记一个口径；地雷写埋于第几轮（那是场地事件「布雷」发动的结果，不是某个人放的）；
+        这一格什么标记都没有时整节不出现。按类型分组＝每行行首是类型名（与棋盘那套标记同名）。
+        旗帜那一组并到这一节里顶替 FB-069 单独那节（所以下面那条多了 `!item.markers` 这个条件）。
+        数据与分组算法在 `shared/tileMarkers.ts` 的 `tileMarkerDetails()`，这里只拼句子。 */}
+    {!view && !!item.markers?.length && <section aria-label={t('room.ui.detail_marker_section')}><h3>{t('room.ui.detail_marker_section')}</h3><ul>{item.markers.flatMap(group => group.rows.map((row, index) => {
+      const target = row.cardId ? catalog?.cards[row.cardId] : undefined;
+      return <li key={`${group.kind}-${row.cardId ?? row.labelKey ?? 'count'}-${index}`}>
+        <strong>{t(group.labelKey)}</strong>{row.count > 1 && <span> ×{row.count}</span>}
+        {target ? <>：<a className="reserve-link" href={`#card-${target.id}`} onClick={event => { event.preventDefault(); open(target); }}>{row.name ?? target.name}</a>{/* 作品种类名照旧带着——FB-069 那节本来就有这份，并进来不能把它弄丢。 */}<small>　{contentWorkLabel(target)}</small></>
+          : row.name ? <>：{row.name}</> : row.labelKey ? <>：{t(row.labelKey)}</> : null}
+        {row.hintKey && <small>　{t(row.hintKey, row.hintParams)}</small>}
+        {row.by && <small>　{t('room.ui.detail_banner_by', { name: row.by })}</small>}
+      </li>;
+    }))}</ul></section>}
     {/* FB-069（真人 11-13 10:30）：格子上插着的旗帜——真人选的「只在格子明细里列清单」那条确认方式。
         排在作者说明（这一项是那张地图的说明）之前：读这份明细的人是站在「这格上到底挂着什么」这个疑问上来的。
         作品名走现成的 `reserve-link` + `open()` 通道跳到那张卡的明细（与 FB-020 / FB-054 的明细互链同一套）；
-        明细里跳到别的作品之后这一节就不再显示（它讲的是最初那格，不是现在看着的这件作品）。 */}
-    {!view && !!item.banners?.length && <section aria-label={t('room.ui.detail_banner_section')}><h3>{t('room.ui.detail_banner_section')}</h3><ul>{item.banners.map((banner, index) => {
+        明细里跳到别的作品之后这一节就不再显示（它讲的是最初那格，不是现在看着的这件作品）。
+        FB-080 之后这份已经在上面那节「这格上的标记」里按类型分组列出，所以只有没传那份聚合时才走这里。 */}
+    {!view && !item.markers?.length && !!item.banners?.length && <section aria-label={t('room.ui.detail_banner_section')}><h3>{t('room.ui.detail_banner_section')}</h3><ul>{item.banners.map((banner, index) => {
       const target = banner.definition;
       return <li key={`${banner.name}:${index}`}>{target
         ? <a className="reserve-link" href={`#card-${target.id}`} onClick={event => { event.preventDefault(); open(target); }}>{banner.name}</a>

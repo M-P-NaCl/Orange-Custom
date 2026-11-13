@@ -5,9 +5,10 @@
 //      ——第一行贴下沿、从右往左，满了才往上叠；
 //   ③ 7 个起收成「+N」，画出来的标记永远不超过 6 颗；
 //   ④ ×2 不参与 grid，且已经按他这条挪到左上角（FB-051 认过的「整个在格子内」仍然成立）；
-//   ⑤ 悬停汇总那句：同名标记并数量、没有标记时是空串（不给棋盘添空行）。
+//   ⑤ 悬停汇总那句：同名标记并数量、没有标记时是空串（不给棋盘添空行）；
+//   ⑥ 02:14 追加：格子明细里那份逐条清单（按类型分组、没探明的陷阱不揭晓、地雷只写轮次、没标记时整节空）。
 import { describe, expect, it } from 'vitest';
-import { DOUBLE_MARK_PILL, DOUBLE_MARK_POSITION, MARKER_BED_RADIUS, MARKER_FONT_SIZE, MARKER_GRID, MARKER_SLOTS, tileMarkers, tileMarkerSlots, tileMarkerSummary } from '../src/shared/tileMarkers';
+import { DOUBLE_MARK_PILL, DOUBLE_MARK_POSITION, MARKER_BED_RADIUS, MARKER_FONT_SIZE, MARKER_GRID, MARKER_SLOTS, tileMarkerDetails, tileMarkers, tileMarkerSlots, tileMarkerSummary } from '../src/shared/tileMarkers';
 
 const FACE = { left: -17, right: 17, top: -18, bottom: 16 };
 const seven = [
@@ -127,5 +128,55 @@ describe('FB-080 格子标记清单', () => {
     // 「+N」那颗不进汇总（被收成角标的那些本来就还在清单里逐条写着）。
     expect(tileMarkerSummary(seven, t)).toContain('room.ui.marker_summary');
     expect(tileMarkerSummary(seven, t)).not.toContain('more');
+  });
+
+  // FB-080 收尾（真人 2026-11-14 02:14：「在格子明细（长按）里显示目前格子所包含的标记的信息」）。
+  // 三条口径是他当面定的（都选推荐项）：类型 + 数量 + 能跳的卡片链接、并成一节按类型分组、没标记时整节不出现。
+  describe('the tile-details marker list (02:14)', () => {
+    it('is empty when the tile has nothing on it, so the details panel gains no empty section', () => {
+      expect(tileMarkerDetails({})).toEqual([]);
+      expect(tileMarkerDetails({ banners: [], traps: [], bombs: [], pickups: [] })).toEqual([]);
+    });
+
+    it('groups by kind with banners first, then traps, bombs and the three pickups', () => {
+      const groups = tileMarkerDetails({
+        banners: [{ name: '插旗卡', cardId: 'c-banner', by: '甲' }],
+        traps: [{ cardId: 'c-trap', cardName: '伤害陷阱', ownerName: '乙' }],
+        bombs: [{ chapter: 3 }],
+        pickups: [{ kind: 'stars' }, { kind: 'hyper', cardId: 'c-hyper', cardName: '命运之轮' }, { kind: 'spore', cardId: 'c-spore', cardName: '孢子卡' }],
+      });
+      expect(groups.map(group => group.kind)).toEqual(['banner', 'trap', 'bomb', 'pickupStars', 'pickupHyper', 'pickupSpore']);
+      expect(groups.map(group => group.labelKey)).toEqual([
+        'room.ui.marker_banner', 'room.ui.marker_trap', 'room.ui.marker_bomb',
+        'room.ui.marker_pickup_stars', 'room.ui.marker_pickup_hyper', 'room.ui.marker_pickup_spore',
+      ]);
+      // 有作品的那几行带得上 cardId（明细里就能点开那张卡），没作品的（星星、地雷）不给假链接。
+      expect(groups[0].rows[0]).toMatchObject({ name: '插旗卡', cardId: 'c-banner', by: '甲', count: 1 });
+      expect(groups[1].rows[0]).toMatchObject({ cardId: 'c-trap', count: 1 });
+      expect(groups[3].rows[0].cardId).toBeUndefined();
+      expect(groups[2].rows[0].cardId).toBeUndefined();
+    });
+
+    it('keeps unrevealed traps unknown instead of naming the card', () => {
+      // 视图把没探明的陷阱削成只剩 panel（`engine/game.ts` 的 getPlayerView），所以这里没有 cardId。
+      const groups = tileMarkerDetails({ traps: [{}, {}, { cardId: 'c-trap', cardName: '伤害陷阱' }] });
+      expect(groups).toHaveLength(1);
+      const rows = groups[0].rows;
+      expect(rows).toHaveLength(2);
+      expect(rows.find(row => row.cardId)).toMatchObject({ cardId: 'c-trap', name: '伤害陷阱', count: 1 });
+      expect(rows.find(row => !row.cardId)).toMatchObject({ labelKey: 'room.ui.detail_marker_trap_unknown', count: 2 });
+    });
+
+    it('merges repeats of the same work into one counted row and lists the bomb chapters once', () => {
+      const groups = tileMarkerDetails({
+        banners: [{ name: '插旗卡', cardId: 'c-banner', by: '甲' }, { name: '插旗卡', cardId: 'c-banner', by: '乙' }],
+        bombs: [{ chapter: 4 }, { chapter: 3 }, { chapter: 4 }],
+        pickups: [{ kind: 'stars' }, { kind: 'stars' }, { kind: 'stars' }],
+      });
+      expect(groups[0].rows).toEqual([{ name: '插旗卡', cardId: 'c-banner', by: '甲、乙', count: 2 }]);
+      // 地雷数据里只有"第几轮埋的"（埋雷是场地事件发动的结果），没有"谁埋的"，所以那行只写轮次。
+      expect(groups[1].rows).toEqual([{ count: 3, hintKey: 'room.ui.detail_marker_bomb_chapters', hintParams: { p0: '3、4' } }]);
+      expect(groups[2].rows).toEqual([{ count: 3 }]);
+    });
   });
 });

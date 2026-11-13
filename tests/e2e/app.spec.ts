@@ -511,19 +511,24 @@ test('a planted banner rings its tile in the planter seat colour and lists itsel
   await tile.screenshot({ path: '.cache/screenshots/第三十二波/dark-01-插旗那格放大.png', scale: 'device' });
   await page.locator('.board-stage').screenshot({ path: '.cache/screenshots/第三十二波/dark-03-整盘与图例.png' });
   // 确认入口（真人只选这一条）：长按 / 右键格子 → 格子明细里那份清单。
+  // 02:14 之后这一节从「插在这格上的旗帜」改成了「这格上的标记」，旗帜是里面第一组（并成一节按类型分组，
+  // 是他当面选的口径；行里那三份信息——作品名、种类名、谁插的——一条都不能少）。
   await tile.click({ button: 'right' });
   const details = page.locator('.content-details');
   await expect(details).toBeVisible();
-  const heading = details.getByRole('heading', { level: 3, name: '插在这格上的旗帜' });
+  const heading = details.getByRole('heading', { level: 3, name: '这格上的标记' });
   await expect(heading).toBeVisible();
   const row = details.locator('li').filter({ hasText: flag.name });
+  await expect(row).toContainText('旗帜'); // 行首是类型名（与棋盘上那颗标记同名）
   await expect(row).toContainText('卡片'); // 行里的作品种类名走现成的 contentWorkLabel（与明细里「关联作品」那些行同一口径）
   await expect(row).toContainText('由 玩家 1 插上这格');
   await page.emulateMedia({ colorScheme: 'light' });
   // 弹窗整块的取景（不截全页：全页会连 backdrop 一起压暗，看不出弹窗自己的排版）。
   await details.screenshot({ path: '.cache/screenshots/第三十二波/light-02-格子明细列出这格的旗帜.png' });
+  await details.screenshot({ path: '.cache/screenshots/第三十八波/light-01-格子明细的标记清单.png' });
   await page.emulateMedia({ colorScheme: 'dark' });
   await details.screenshot({ path: '.cache/screenshots/第三十二波/dark-02-格子明细列出这格的旗帜.png' });
+  await details.screenshot({ path: '.cache/screenshots/第三十八波/dark-01-格子明细的标记清单.png' });
   await page.emulateMedia({ colorScheme: 'light' });
   // 作品名走的是明细互链那条通道（与 FB-020 / FB-054 同一份 `open()`）：点了跳到那张卡的明细。
   await row.locator('a').click();

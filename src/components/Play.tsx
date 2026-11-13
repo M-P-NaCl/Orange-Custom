@@ -10,6 +10,8 @@ import { START_HAND_LIMIT, START_STARS_LIMIT, matchSettingsFieldEvents, roomMatc
 import { CARD_LABELS, DURATION_LABELS, FIELD_LABELS, PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
 import { PANEL_ARROW_TEXT, PANEL_COLORS, PANEL_MOVE_ARROW, PANEL_STROKES, PANEL_SYMBOLS, PANEL_TYPE_ORDER } from '../shared/panelVisuals';
 import { bannersOnPanel } from '../shared/bannerStatus';
+// FB-080 收尾（真人 2026-11-14 02:14）：格子明细里那份「这格上的标记」清单。
+import { tileMarkerDetails } from '../shared/tileMarkers';
 import { recoveryTarget, STAR_GOALS, WIN_GOALS } from '../engine/game';
 import { findReserve } from '../engine/reserves';
 import { CREATE_AFTER_RELOAD, socketAddress, type LocalConfig, type useRoom } from '../client/useRoom';
@@ -319,7 +321,22 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
   return <div aria-busy={!playback.ready} className={`game-page ${presentation.reduceMotion ? 'motion-reduced' : 'full-motion'}`}><div className="game-toolbar"><div><span className="live-dot" /><strong>{map.name}</strong><span className="subtle">{t('roomx.5260', { p0: tp(game.chapter) })}</span></div><div className="game-controls"><label className="motion-toggle"><input type="checkbox" role="switch" checked={presentation.autoRoll} onChange={event => presentation.setAutoRoll(event.target.checked)} />{t('room.ui.jsx.34')}</label><span className="pace-group"><small className="pace-caption">{t('room.ui.pace_label')}</small><span className="pace-toggle" role="group" aria-label={t('room.ui.pace_label')}>{(['none', 'fast', 'slow'] as const).map(option => <button key={option} type="button" className="button secondary" aria-pressed={presentation.pace === option} aria-label={`${t('room.ui.pace_label')}：${PACE_LABELS[option]}`} title={PACE_HINTS[option]} onClick={() => presentation.setPace(option)}>{PACE_LABELS[option]}</button>)}</span></span>{presentation.followsSystem && <small className="animation-setting-note">{t('room.ui.pace_note', { p0: PACE_LABELS[presentation.pace] })}</small>}<span className="status-pill">{online ? <Wifi size={13} /> : <WifiOff size={13} />}{sandbox ? t('room.ui.s178') : spectator ? t('room.ui.value_12.2') : online ? t('room.ui.s179') : t('room.ui.value_13.3')}</span><button className="icon-button" onClick={onDisconnect} title={spectator ? t('room.ui.s180') : sandbox ? t('room.ui.s181') : t('room.ui.s182')}><LogOut size={17} /></button></div></div>{online && dropped.length > 0 && <div className="offline-banner" role="status"><WifiOff size={14} /><span><strong>{dropped.map(p => p.name).join('、')}</strong>{t('room.ui.jsx.37')}</span></div>}<div className="game-layout"><section className="board-area"><div className="board-stage"><div className="turn-label"><span className="seat-avatar" style={{ background: SEAT_COLORS[current.seat] }}>{current.seat + 1}</span><div><small>{t('room.ui.jsx.38')}</small><strong>{current.name}{current.cpu || current.disconnected ? ' · CPU' : ''}</strong><small className="turn-hint" aria-live="polite">{turnHint}</small>{timerLeft !== undefined && <small className={`turn-timer ${timerLeft <= 10 ? 'urgent' : ''}`} aria-live="polite">{t('room.ui.jsxp.19', { p0: tp(timerLeft) })}</small>}</div>{game.bossActive && <span className="boss-alert">{t('room.ui.jsx.39')}</span>}</div><Board cue={cue} positions={presentation.boardPositions} map={map} game={game} live={incoming} selectablePanels={selectablePanels} choiceTag={boardChoiceActive ? (choice?.kind === 'warpNode' ? t('room.ui.s183') : t('room.ui.s184')) : undefined} onInspect={(panel, type) => setInspection(inspectPanel(map, panel, type, panel.multiplier === 2 || game.activeFieldEvents.includes('miracle'),
           // FB-069（真人 11-13 10:30）：这格上插着哪几张旗帜卡交给格子明细列清单，与棋盘那圈席位色外圈同源
           // （`shared/bannerStatus.ts`）。banner 不是隐藏信息，按席位下发的视图里本来就带着 card / owner / panel。
-          bannersOnPanel(game, panel.id).works))} onSelect={panel => { if (selectablePanels.includes(panel)) sendChoice(panel); }} /><GamePresentation battleWindow={battleWindow} battleActions={showBattleActions ? actions : undefined} onInspectCharacter={inspectCharacter} game={game} cue={cue} exiting={presentation.exiting} reduced={presentation.reduceMotion} waitingForRoll={presentation.waitingForRoll} rolling={presentation.rolling} onRoll={presentation.roll} onExitComplete={presentation.finishExit} onFinish={onFinish ?? (sandbox ? onDisconnect : undefined)} />
+          // FB-080 收尾（真人 2026-11-14 02:14）：顺手把这格上**所有**标记的清单也给明细，让棋盘上那些图标在
+          // 明细里有一行字说明（类型 + 数量 + 能跳到那张卡；没探明的陷阱不揭晓是哪张卡，地雷写埋于第几轮）。
+          // 分组与去重都在 `shared/tileMarkers.ts` 的 `tileMarkerDetails()`，这里只把视图里的三份数据喂进去。
+          bannersOnPanel(game, panel.id).works, tileMarkerDetails({
+            banners: bannersOnPanel(game, panel.id).works.map(work => ({ name: work.name, cardId: work.definition?.id, by: work.by })),
+            traps: game.traps.filter(trap => trap.panel === panel.id).map(trap => ({
+              cardId: trap.card?.definitionId,
+              cardName: trap.card ? game.catalog.cards[trap.card.definitionId]?.name : undefined,
+              ownerName: trap.owner,
+            })),
+            bombs: game.bombs.filter(bomb => bomb.panel === panel.id),
+            pickups: game.pickups.filter(pickup => pickup.panel === panel.id).map(pickup => ({
+              kind: pickup.kind, cardId: pickup.cardId,
+              cardName: pickup.cardId ? game.catalog.cards[pickup.cardId]?.name : undefined,
+            })),
+          })))} onSelect={panel => { if (selectablePanels.includes(panel)) sendChoice(panel); }} /><GamePresentation battleWindow={battleWindow} battleActions={showBattleActions ? actions : undefined} onInspectCharacter={inspectCharacter} game={game} cue={cue} exiting={presentation.exiting} reduced={presentation.reduceMotion} waitingForRoll={presentation.waitingForRoll} rolling={presentation.rolling} onRoll={presentation.roll} onExitComplete={presentation.finishExit} onFinish={onFinish ?? (sandbox ? onDisconnect : undefined)} />
       {!spectator && !battleChoice && !game.ended && <div className="board-action-dock">{actions}</div>}
       {!spectator && <GameHand game={game} enabled={connected && (!battleChoice || !!showBattleActions)} selectedCard={selectedCard}
         onInspect={card => setInspection(inspectDefinition(card))} onSelect={uid => {
