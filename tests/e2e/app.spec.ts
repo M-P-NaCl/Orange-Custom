@@ -1179,6 +1179,10 @@ test('a phone opens a room invite, builds from room content, plays and rejoins',
   }
   await phoneMove.tap();
   await expect(phone.getByLabel('对局日志，最新记录在前')).toContainText(/手机访客.*移动/);
+  // FB-078（真人 2026-11-13 22:15：「移动日志显示非常碎」）：一整次移动只有一条，写清起点、终点与格数；
+  // 走一格那种「×× 移动至 p7」的行不再出现在日志里（棋盘上的一步步演出照旧，只是不进日志）。
+  await expect(phone.getByLabel('对局日志，最新记录在前')).toContainText(/手机访客 从 p\d+ 移动到 p\d+（\d+ 格）/);
+  await expect(phone.locator('.log-entry p').filter({ hasText: '移动至 p' })).toHaveCount(0);
   await phone.reload();
   await phone.getByRole('button', { name: '加入房间', exact: true }).tap();
   await expect(phone.locator('.game-page')).toBeVisible();
@@ -1377,6 +1381,12 @@ test('map layout controls constrain editing and persist the title position into 
   };
   await button('适应整盘').click();
   await expect(preview).toHaveAttribute('transform', 'translate(450,380)');
+  // FB-075（真人 2026-11-13 22:10：「在地图中显示地图名和卡组数的面板处增加地图的场景事件的显示」）：
+  // 中央圆盘下面写明这张地图带了哪些场地事件，作者在「地图设置」里挪标题位置时顺手就看得见。
+  // 8 格小起手带的是「再生」与「慈善」（shared/sample.ts 的 starterMap）。界面里这项一直叫场地事件。
+  await expect(preview).toContainText('场地事件');
+  await expect(preview).toContainText('再生');
+  await expect(preview).toContainText('慈善');
   await page.getByLabel('左边界 X').fill('400');
   await button('应用边界').click();
   await expect(page.locator('.map-edit-notice')).toContainText('在边界外');

@@ -3,13 +3,16 @@ import type { CardDefinition, PlayerView } from '../shared/types';
 import { HandCard } from './HandCard';
 import { useInspectPress } from './useInspectPress';
 import { t, tp } from '../shared/text';
+import { HIDDEN_CARD_DEFINITION_ID } from '../shared/hiddenCard';
 
 type HandMode = 'collapsed' | 'compact' | 'expanded';
 // FB-025：只有这三类系统选择是「从手牌里挑」；「玩家选择」节点的卡片选项走卡片专用弹窗（CardChoice），
 // 因为要选的卡片可能在牌堆顶 / 弃牌堆 / 陷阱 / 其它玩家的区域，不在手牌栏里。
 const HAND_PICK_KINDS: readonly string[] = ['standby', 'battleCard', 'discard'];
+// FB-073（真人 2026-11-13 21:55）：混乱期间目录里查不到这张卡，就用这张占位卡面顶上；
+// 它的 id 就是引擎遮手牌用的那个保留 ID，`HandCard` 认这个 ID 把「类型 · 等级 · 费用」整行去掉。
 const hiddenCard: CardDefinition = {
-  id: '__hidden', kind: 'card', name: t('room.ui.s219'), description: t('room.ui.s220'),
+  id: HIDDEN_CARD_DEFINITION_ID, kind: 'card', name: t('room.ui.s219'), description: t('room.ui.s220'),
   author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
 };
 

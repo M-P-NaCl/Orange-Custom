@@ -32,8 +32,15 @@ export function changeStars(target: Player | Npc, amount: number, state?: GameSt
 export function moveUnit(s: GameState, target: Player, destination: string, method: 'walk' | 'warp' = 'walk') {
   const from = target.position;
   target.position = destination;
-  if (from !== destination) log(s, t('engine.log.move_to', { name: target.name, method: t(method === 'warp' ? 'engine.log.move_method_warp' : 'engine.log.move_method_walk'), destination }), 'info', {
+  if (from === destination) return;
+  // FB-078（真人 2026-11-13 22:15：「目前移动日志显示非常碎，推荐改为一整次移动只显示一条日志」）：
+  // 走一格仍然发事件（棋盘要一步步走镜头与走过的轨迹，见 components/Board.tsx 的 walkedPath、FB-006 / FB-016），
+  // 只是这一步标成不进日志；整段走完由 `engine/game.ts` 的 land 那一步写一条「从 X 移动到 Y（N 格）」。
+  // 传送不在这里：那本来就是一次突变，单独一条日志读得清楚，也不该被并进「走了几格」。
+  if (method === 'walk') s.movementRunSteps = (s.movementRunSteps ?? 0) + 1;
+  log(s, t('engine.log.move_to', { name: target.name, method: t(method === 'warp' ? 'engine.log.move_method_warp' : 'engine.log.move_method_walk'), destination }), 'info', {
     presentation: { type: 'move', actor: target.id, path: [from, destination], method },
+    ...(method === 'walk' ? { logHidden: true } : {}),
   });
 }
 export function normalizeSavedResources(target: Player | Npc) {

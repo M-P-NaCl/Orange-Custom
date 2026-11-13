@@ -35,6 +35,9 @@ export const serverTexts = {
   'server.room.map_not_found': '地图不存在',
   'server.room.cpu_takeover_log': '{name} 超过思考时间，本回合剩余操作由 CPU 接管',
   'server.room.cpu_failure_prefix': 'CPU 操作失败：',
+  // FB-074（真人 2026-11-13 22:06：战斗中 CPU 卡住不做选择，游戏无法继续）：演出追平那道门控到点就不再等，
+  // 对局日志里写一行说明 CPU 为什么动了（只在越过那一刻写一次）。
+  'server.room.presentation_hold_released': '一台客户端的演出迟迟没追平，CPU 不再等它，照常行动',
   'server.share.nothing_selected': '没有勾选任何作品，无法提交',
   'server.share.too_many_pending': '你已有 4 份提案待房主处理',
   'server.share.room_queue_full': '待处理提案已满 16 份，请房主先处理',

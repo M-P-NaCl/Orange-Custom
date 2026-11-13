@@ -32,6 +32,14 @@ interface Room {
   chat?: ChatMessage[];
   pendingTimer?: { choiceId: string; deadline: number };
   takeover?: { playerId: string; chapter: number; turn: number; currentId: string };
+  /**
+   * FB-074（真人 2026-11-13 22:06：「战斗中，CPU玩家卡住不做选择，导致游戏无法继续」）：
+   * 下面 tick() 那道「所有在看的客户端都追平演出才代打」的门控（FB-009 为了不被弹窗卡死加的），
+   * 一旦某台浏览器再也追不上（手机切后台后被系统冻住、掉线但没走 close、演出卡在某个弹窗），
+   * 整桌 CPU 就永远不动。这里记下「这一条 pending 从什么时候开始被演出挡住」，超过
+   * `presentationHoldMs` 就不再等——那台浏览器按 FB-008 的补播口径自己追上，不丢演出。
+   */
+  presentationHold?: { choiceId: string; since: number };
 }
 export interface Connection { presenting?: boolean; presented?: { gameId: string; revision: number; seq: number }; send(message: ServerMessage): void; session?: Session; hashes: Set<string>; alive: boolean; guest?: boolean }
 
@@ -56,8 +64,16 @@ export class RoomManager {
   migrationIssues: { id: string; message: string }[] = [];
   sessions = new Map<string, Session>(); rooms = new Map<string, Room>(); connections = new Map<string, Connection>();
   hostKey: string; library: Catalog; private hashes = new WeakMap<Definition, string>();
+  /**
+   * FB-074：演出追平那道门控最多让 CPU 等多久（毫秒），默认 12 秒——远高于一次正常演出的追平耗时
+   * （秒级），又远低于最短的思考限时 15 秒（FB-009），所以既不会误伤「客户端正在播战斗演出」，
+   * 也不会让一台追不上的浏览器把整桌钉死。环境变量 `FORGE_PRESENTATION_HOLD_MS` 可覆盖，单测靠它压到 0。
+   */
+  presentationHoldMs: number;
   constructor(public directory: string) {
     mkdirSync(directory, { recursive: true }); this.library = toCatalog(samplePack());
+    const hold = process.env.FORGE_PRESENTATION_HOLD_MS;
+    this.presentationHoldMs = hold === undefined ? 12_000 : Math.max(0, Math.floor(Number(hold)) || 0);
     const keyPath = join(directory, 'host-key');
     this.hostKey = existsSync(keyPath) ? readFileSync(keyPath, 'utf8') : randomBytes(32).toString('hex');
     if (!existsSync(keyPath)) writeFileSync(keyPath, this.hostKey);
@@ -563,7 +579,17 @@ export class RoomManager {
         const ack = connection?.presented;
         return connection?.presenting && seat.connected && (!ack || ack.gameId !== game.id || ack.revision !== game.revision || ack.seq !== (game.events.at(-1)?.seq ?? 0));
       });
-      if (pendingPresentation) continue;
+      if (pendingPresentation) {
+        // FB-074：这道门控本身是对的（别让 CPU 抢在客户端前面把战斗演出冲掉），错在「无限等」。
+        // 记下一条 pending 被挡了多久：没超过 presentationHoldMs 就继续等，超过就不再等、让 CPU 行动，
+        // 并对局日志里写一行（只在越过的那一刻写一次，之后每拍不再重复）。那台浏览器缓过来之后
+        // 按 FB-008 的补播口径自己追上，演出不会丢。
+        const hold = room.presentationHold;
+        const since = hold && hold.choiceId === pending.id ? hold.since : Date.now();
+        room.presentationHold = { choiceId: pending.id, since };
+        if (Date.now() - since < this.presentationHoldMs) continue;
+        if (!hold || hold.choiceId !== pending.id) log(game, t('server.room.presentation_hold_released'), 'info');
+      } else if (room.presentationHold) room.presentationHold = undefined;
       const cmd = cpuCommand(game); if (!cmd) continue;
       try { room.game = applyCommand(game, game.pending!.actor, cmd); this.broadcast(room); this.save(); }
       catch (error) { console.error(t('server.room.cpu_failure_prefix'), error); }

@@ -39,6 +39,35 @@ describe('normal rules and deterministic games', () => {
     expect(longAnswer.length).toBeLessThanOrEqual(160);
     expect(executeEffect(s, activation, [longAnswer]).state.memory['test-effect:u0'].结果).toBe(longText);
   });
+  it('writes one movement log for the whole move instead of one per panel (FB-078)', () => {
+    // 真人 2026-11-13 22:15：「目前移动日志显示非常碎，推荐改为一整次移动只显示一条日志（起始与终点，
+    // 以及移动的格数）」。改前每走一格写一条「玩家x 移动至 p7」，一次移动七八条。
+    // 现在棋盘要的逐步事件仍在（镜头与走过的轨迹按步走），只是标成 logHidden，日志只剩汇总那一条。
+    let s = game(1, true, 7);
+    expect(s.pending?.kind).toBe('standby');
+    const origin = s.players[0].position;
+    s = choose(s, 'move');
+    const walkSteps = s.events.filter(event => event.presentation?.type === 'move' && (event.presentation as { method?: string }).method === 'walk');
+    expect(walkSteps.length, '掷完骰这一步应该真的走过若干格').toBeGreaterThan(1);
+    expect(walkSteps.every(step => step.logHidden), '逐步的走格事件要标成不进日志').toBe(true);
+    const summary = s.events.filter(event => event.text.includes('移动到'));
+    expect(summary).toHaveLength(1);
+    expect(summary[0].logHidden, '汇总那一条必须是看得见的日志').toBeFalsy();
+    expect(summary[0].text).toContain('玩家0');
+    expect(summary[0].text).toContain(origin);
+    expect(summary[0].text).toContain(`（${walkSteps.length} 格）`);
+    // 汇总写的是「走完那次移动」的落点：seed 7 这一动落在 p6（传送格），之后那次传送是另一回事，
+    // 它自己占一条日志（传送是一次突变，不该并进「走了几格」里去）。
+    expect(summary[0].text).toContain((walkSteps.at(-1)!.presentation as { path: string[] }).path[1]);
+    // 可见日志里再也找不到逐步那种「移动至 pX」的行；传送那种仍然自己占一条（那是一次突变，不该并进「走了几格」）。
+    const visible = s.events.filter(event => !event.logHidden);
+    expect(visible.filter(event => event.text.includes('移动至')).length).toBe(0);
+    expect(s.movementRunSteps ?? 0, '汇总写过一次之后计数器要清零，别让 endTurn 再补一条').toBe(0);
+    const summaries = visible.filter(event => event.text.includes('移动到')).length;
+    s = advance(s);
+    expect(visible.filter(event => event.text.includes('移动到')).length).toBe(summaries);
+  });
+
   it('limits pre-movement card plays to the cardUses attribute and honors modifiers (FB-020)', () => {
     let s = game(2, true);
     // 引擎命令按不可变方式返回新状态，每步都要从当前 s 上重新取玩家引用。

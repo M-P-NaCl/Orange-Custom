@@ -10,6 +10,8 @@ export const engineTexts = {
   // 单位与资源变动
   'engine.log.stars_change': '{unit} 星星 {delta}',
   'engine.log.move_to': '{name} {method}至 {destination}',
+  // FB-078（真人 2026-11-13 22:15）：一整次移动只在走完时写这一条；上面那条逐步的仍然发，只是标成不进日志。
+  'engine.log.move_run': '{name} 从 {from} 移动到 {to}（{steps} 格）',
   'engine.log.move_method_walk': '移动',
   'engine.log.move_method_warp': '传送',
   'engine.log.discard_cards': '{unit} 弃掉了 {count} 张卡片',

@@ -127,6 +127,9 @@ export const uiRoomTexts = {
   'room.ui.text_22': '不限时',
   'room.ui.text_23': '地图',
   'room.ui.text_24': '地图图例',
+  // FB-075（真人 2026-11-13 22:10）：棋盘中央圆盘下面那两行场地事件，名字超过八个时收成这一句。
+  // 清单标题复用现成的 room.ui.jsx.46「场地事件」（界面里这项一直叫场地事件，真人这条写的是场景事件）。
+  'room.ui.board_title_more': '等 {p0} 项',
   'room.ui.text_0.3': '作者说明',
   'room.ui.text_3.2': '载入节点图…',
   'room.ui.text_0.4': '房间作品',

@@ -5,10 +5,10 @@ import type { PointerEvent } from 'react';
 import { PANEL_COLORS, PANEL_STROKES } from '../shared/panelVisuals';
 import { PanelGlyph } from '../components/PanelGlyph';
 import { BoardTitle } from '../components/BoardTitle';
-import { PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
+import { FIELD_LABELS, PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
 import { MAP_COORDINATE_LIMITS, MAP_TITLE_RADIUS, withinMapBounds } from '../shared/mapLayout';
 import { t, tp } from '../shared/text';
-import type { MapPlacementBounds, MapPoint, Panel, PanelType } from '../shared/types';
+import type { FieldEvent, MapPlacementBounds, MapPoint, Panel, PanelType } from '../shared/types';
 
 export type Point = MapPoint;
 export type Route = { from: string; to: string };
@@ -22,6 +22,8 @@ interface Props {
   panels: Panel[];
   bounds: Readonly<MapPlacementBounds>;
   title: { name: string; position: Point; picking: boolean };
+  /** FB-075（真人 2026-11-13 22:10）：这张地图配的场地事件，写在中央圆盘下面那两行，作者一边排格子一边看得见。 */
+  events?: FieldEvent[];
   tool: MapTool;
   pan: boolean;
   snap: boolean;
@@ -72,7 +74,7 @@ function routePath(from: Point, to: Point, reverse: boolean) {
 }
 
 export function MapCanvas(props: Props) {
-  const { panels, bounds, title, tool, pan, snap, brush, selected, source, route, seats } = props;
+  const { panels, bounds, title, events, tool, pan, snap, brush, selected, source, route, seats } = props;
   const svg = useRef<SVGSVGElement>(null);
   const prefix = useId();
   const [size, setSize] = useState({ x: 1, y: 1 });
@@ -256,7 +258,10 @@ export function MapCanvas(props: Props) {
         </g>;
       }))}
       {tool === 'settings' && <g className="map-title-preview" pointerEvents="none">
-        <BoardTitle name={title.name} position={title.position} chapter={1} />
+        <BoardTitle name={title.name} position={title.position} chapter={1}
+          /* FB-075（真人 2026-11-13 22:10）：作者在「地图设置」里挪标题位置时，就能在这块预览里看到
+             这张地图带了哪些场地事件（编辑态没有对局，全按未生效画）。 */
+          events={(events ?? []).map(event => ({ label: FIELD_LABELS[event], active: false }))} />
         <text className="map-center-sub" textAnchor="middle" x={title.position.x} y={title.position.y + 43}>{t('workshop.map.title_deck_preview')}</text>
       </g>}
       {panels.map(panel => {

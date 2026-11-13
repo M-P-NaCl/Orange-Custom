@@ -1,6 +1,8 @@
 import type { CharacterDefinition, EffectNumber, GameState, PlayerView, Status, UnitCombat } from './types';
 import { DEFAULT_CARD_USES, DEFAULT_HAND_KEEP } from './types';
 import { addNumbers, asNumber, storeNumber } from './effectValues';
+// FB-073（真人 2026-11-13 21:55）：演出快照里也按同一个保留 ID 遮手牌（与 engine/game.ts 的 getPlayerView 同源）。
+import { HIDDEN_CARD_DEFINITION_ID } from './hiddenCard';
 export const presentationFields = ['chapter', 'turn', 'players', 'npcs', 'battle', 'bossActive', 'bossDefeated', 'bossScheduled', 'movement', 'movementSteps', 'panelOverrides', 'chapterOverrides', 'activeFieldEvents', 'bombs', 'pickups', 'banners', 'reserves', 'winner', 'ended', 'deckCount', 'discardCount'] as const;
 export type PresentationSnapshot = Pick<PlayerView, typeof presentationFields[number]>;
 const statusTotal = (statuses: Status[], key: string, disabled: string[]) => statuses.filter(status => status.stat === key && !disabled.includes(status.sourceId)).reduce((total, status) => total + status.amount, 0);
@@ -45,7 +47,7 @@ export function capturePresentation(s: GameState, combatOf?: (id: string) => Uni
 }
 export function projectPresentation(frame: PresentationSnapshot, viewer: string): PresentationSnapshot {
   return { ...frame,
-    players: frame.players.map(p => ({ ...p, hand: p.id !== viewer ? [] : frame.activeFieldEvents.includes('confusion') ? p.hand.map(card => ({ uid: card.uid, definitionId: '__hidden' })) : p.hand })),
+    players: frame.players.map(p => ({ ...p, hand: p.id !== viewer ? [] : frame.activeFieldEvents.includes('confusion') ? p.hand.map(card => ({ uid: card.uid, definitionId: HIDDEN_CARD_DEFINITION_ID })) : p.hand })),
     battle: frame.battle ? { ...frame.battle, choices: Object.fromEntries(Object.entries(frame.battle.choices).filter(([id]) => frame.battle!.revealed || id === viewer)) } : undefined,
   };
 }

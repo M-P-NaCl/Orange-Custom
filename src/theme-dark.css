@@ -110,6 +110,11 @@ html[data-theme="dark"] .board-svg #board-dots circle,html[data-theme="dark"] pa
 html[data-theme="dark"] .board-svg line{stroke:#4d4d4d}
 html[data-theme="dark"] .map-center-eyebrow,html[data-theme="dark"] .map-center-sub{fill:#909090}
 html[data-theme="dark"] .map-center-name{fill:#c9c9c9}
+/* FB-075（真人 2026-11-13 22:10）：圆盘下面那两行场地事件写在棋盘底上（不在圆盘里），
+   纯深灰下要各给一档：生效中的偏绿、没生效的比副行更淡。 */
+html[data-theme="dark"] .map-center-events{fill:#909090}
+html[data-theme="dark"] .map-center-event-active{fill:#9fbf9a}
+html[data-theme="dark"] .map-center-event-idle{fill:#7a7a7a}
 html[data-theme="dark"] .player-status:hover{background:#2c2c2c}
 html[data-theme="dark"] .player-status.current{background:#313131;border-color:#484848}
 html[data-theme="dark"] .level-badge{background:#333333;color:#adadad}
@@ -390,3 +395,7 @@ html[data-theme="dark"] .map-edit-notice.warn{background:#3a2c26;color:#e0a48c}
 html[data-theme="dark"] .map-spawn-gap{color:#e0a48c}
 html[data-theme="dark"] .map-spawn-foot .good{color:#9fbf9a}
 html[data-theme="dark"] .map-panel-inspector{border-color:#3f3f3f}
+/* FB-073（真人 2026-11-13 21:55）：混乱期间手牌那张暗牌卡面在纯深灰下的对应面，
+   垫深与描边一档照 FB-052 空白 Hyper 卡那条（上面 .hand-card.is-blank-hyper 的同两个值）。
+   FB-072 那 18 类格子配色这边没有覆盖——两套主题共用同一份，与 ×2、旗帜「不分主题」同口径。 */
+html[data-theme="dark"] .hand-card.is-hidden-card{background:#282828;box-shadow:inset 0 0 0 1px #4a4a4a}

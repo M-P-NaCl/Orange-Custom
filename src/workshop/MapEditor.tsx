@@ -302,6 +302,7 @@ export function MapEditor({ map, onChange, settings, profile, onProfile }: Props
           <label className="checkbox-label"><input type="checkbox" checked={snap} onChange={event => setSnap(event.target.checked)} />{t('workshop.map.snap')}</label>
         </div>
         <MapCanvas panels={map.panels} bounds={bounds} title={{ name: map.name, position: titlePosition, picking: pickingTitle }}
+          events={map.events}
           tool={tool} pan={pan} snap={snap} brush={brush} selected={selected} readOnly={!!map.locked}
           source={routeSource?.id} route={selectedRoute} seats={tool === 'spawn' ? seats : undefined}
           focus={focus.point} focusEpoch={focus.epoch} resetEpoch={resetEpoch} onClick={click}

@@ -1,6 +1,6 @@
 import { projectPresentation } from '../shared/presentationState';
 import { t } from '../shared/text';
-import { RULE_VERSION, type Activation, type EffectContext, type EffectNumber, type Catalog, type GameState, type Hook, type PlayerCommand, type PlayerSetup, type PlayerView, type Task } from '../shared/types';
+import { RULE_VERSION, type Activation, type EffectContext, type EffectNumber, type Catalog, type GameState, type Hook, type Player, type PlayerCommand, type PlayerSetup, type PlayerView, type Task } from '../shared/types';
 import { addNumbers, asNumber, displayValue, storeNumber } from '../shared/effectValues';
 import { defaultDeck } from '../shared/sample';
 import { unavailableCardIds, validateReferences } from '../shared/content';
@@ -8,6 +8,8 @@ import { inlineReservesOf } from '../shared/inlineReserves';
 import { integer, random, shuffle } from '../shared/random';
 import { PANEL_LABELS } from '../shared/labels';
 import { BLANK_HYPER_ID, blankHyperDefinition } from '../shared/blankHyper';
+// FB-073（真人 2026-11-13 21:55）：混乱期间手牌换成哪个保留 ID，现在只写在 shared/hiddenCard.ts 一处。
+import { HIDDEN_CARD_DEFINITION_ID } from '../shared/hiddenCard';
 import { executeEffect } from './effects';
 import { chapterEvents } from './fields';
 import { bounded, cardEvent, cardPassiveRules, changeStars, combatDisplay, context, damageHp, discardCard, drawCards, expire, expireReserves, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
@@ -183,6 +185,8 @@ export function advance(initial: GameState): GameState {
         if (s.movementSteps >= 256) { s.tasks = [{type:'endTurn'}]; log(s,t('engine.plain_24'),'error'); break; }
         const nativeDouble = s.catalog.maps[s.mapId].panels.find(p=>p.id===current.position)?.multiplier===2;
         s.movementOrigin = current.position;
+        // FB-078（真人 2026-11-13 22:15）：这一次移动的步数从掷骰起算（land 走完时用它写那一条汇总日志）。
+        s.movementRunSteps = 0;
         const hooks: HookEvent[] = [];
         const r = roll(s, current.id, 'move', hooks, s.activeFieldEvents.includes('sprint') || ((nativeDouble || s.activeFieldEvents.includes('miracle')) && ['move','warpMove','moveBonus','moveDrop'].includes(panelType(s,current.position))) ? 2 : 1); s.movement = Math.min(r.result, 256);
         log(s, t('engine.log.move_roll', { name: current.name, raw: r.raw, modifier: r.modifier ? t('engine.log.roll_modifier', { total: r.result }) : '' }), 'roll', { presentation: { type: 'roll', actor: current.id, purpose: t('engine.s103'), raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
@@ -228,6 +232,8 @@ export function advance(initial: GameState): GameState {
         break;
       }
       case 'land': {
+        // FB-078：走完这一整次移动，日志在这里只写一条汇总（在落地效果之前，读起来顺序才对）。
+        logMovementRun(s, current);
         if (current.ko) break;
         const traps = s.traps.filter(t => t.panel === current.position);
         s.traps = s.traps.filter(t => t.panel !== current.position);
@@ -344,6 +350,9 @@ export function advance(initial: GameState): GameState {
         choose(s, id, 'defense', t('engine.prompt.defense', { attack: displayValue(b.attackRoll!) }), [{ value: 'def', label: t('engine.label.defense_option', { value: signedAttribute(stat(s, id, 'def')) }) }, { value: 'evd', label: t('engine.label.evade_option', { value: signedAttribute(stat(s, id, 'evd')) }) }]); break;
       }
       case 'endTurn': {
+        // FB-078 的兜底：半路被击倒、或没走到 land 就结束回合的那次移动也补一条汇总；
+        // land 已经写过时计数器是 0，这里不会重复写。
+        logMovementRun(s, current);
         if (s.battle) finishBattle(s);
         // 手牌上限来自角色属性与卡片修正，只用于回合结束整理；抽牌与转交仍可超过它，只受 256 张安全上限约束。
         const handKeep = Number(stat(s, current.id, 'handKeep'));
@@ -444,7 +453,7 @@ export function getPlayerView(s: GameState, viewer: string): PlayerView {
       }
       return {
         ...p, handCount: p.hand.length, handKeep: Number(stat(s, p.id, 'handKeep')), cardUses: Number(stat(s, p.id, 'cardUses')), combat: combatDisplay(s, p.id),
-        hand: p.id === viewer ? p.hand.map(card => confused ? { uid: card.uid, definitionId: '__hidden' } : card) : [],
+        hand: p.id === viewer ? p.hand.map(card => confused ? { uid: card.uid, definitionId: HIDDEN_CARD_DEFINITION_ID } : card) : [],
         gifts: [...gifts].map(([definitionId, count]) => ({ definitionId, count })),
         // FB-056：只给看自己手牌的那一位下发「修正后的使用费用」和「被谁限制」，
         // 界面（手牌卡面与悬停说明）不再自己重复一遍规则；迷雾状态下这两份都不必给。
@@ -497,6 +506,21 @@ function pickWeakestFoe(s: GameState, foes: { id: string; hp: EffectNumber }[]) 
     if (ticket <= 0) return foes[index];
   }
   return foes[foes.length - 1];
+}
+/**
+ * FB-078（真人 2026-11-13 22:15：「目前移动日志显示非常碎，推荐改为一整次移动只显示一条日志（起始与终点，
+ * 以及移动的格数）」）：一整次移动（掷骰 → 走完 / 停下）只在结束这一刻写一条日志。
+ * 每一步的事件照旧发（棋盘演出、走过的轨迹、分叉预览都按步读它们，见 components/Board.tsx），
+ * 只是 `helpers.ts` 的 moveUnit 把走格子那几条标成不进日志。传送不参与这条汇总——它自带一条日志。
+ * 计数器一取用就清零，所以 land 写完一条之后 endTurn 不会再补一条；被击倒这类没走到 land 的场合
+ * 由 endTurn 兜底补一条，不会重复也不会漏。
+ */
+function logMovementRun(s: GameState, current: Player) {
+  const steps = s.movementRunSteps ?? 0;
+  const from = s.movementOrigin;
+  s.movementRunSteps = 0;
+  if (!steps || !from || from === current.position) return;
+  log(s, t('engine.log.move_run', { name: current.name, from, to: current.position, steps }), 'info');
 }
 export function cpuCommand(s: GameState): PlayerCommand | undefined {
   const choice = s.pending; if (!choice) return;

@@ -182,7 +182,7 @@ export type PresentationData =
    *  类型只是不弹这个窗（与 FB-032 / FB-053 同口径），四个版本号一律不动。 */
   | { type: 'publicList'; actor: string; title: string; description?: string; items: { value: string; label: string; cardId?: string; cardZone?: CardZone }[] }
   | { type: 'turn' | 'ko' | 'revive' | 'norma' | 'victory' | 'boss'; actor: string; level?: number };
-export interface GameEvent { snapshot?: import('./presentationState').PresentationSnapshot; presentation?: PresentationData; seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'hp' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string; card?: { id: string; name: string }; visual?: 'attack' | 'defend' | 'evade'; die?: number }
+export interface GameEvent { snapshot?: import('./presentationState').PresentationSnapshot; presentation?: PresentationData; seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'hp' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string; card?: { id: string; name: string }; visual?: 'attack' | 'defend' | 'evade'; die?: number; /** FB-078（真人 2026-11-13 22:15）：这条事件照旧随快照下发（棋盘演出、轨迹、镜头都要按步走），但不进对局日志——移动每一步一条太碎，整段只在走完时写一条。 */ logHidden?: boolean }
 export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: EffectNumber; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
 /** FB-027：卡片选项的来源区域代码（界面用 `CARD_ZONE_LABELS` 翻成「来源 · 卡组」这类标签）。 */
 export type CardZone = 'ownHand' | 'otherHand' | 'deck' | 'discard' | 'trap' | 'banner' | 'playing' | 'definition';
@@ -206,7 +206,11 @@ export interface GameState {
   deck: CardInstance[]; discard: CardInstance[]; traps: Trap[]; banners: Trap[]; npcs: Npc[]; disabled: string[]; memory: Record<string, Record<string, Value>>;
   reserves?: ReserveInstance[];
   events: GameEvent[]; nextId: number; revision: number; tasks: Task[]; pending?: PendingChoice; effect?: EffectSession;
-  battle?: Battle; movement: number; movementSteps: number; movementOrigin?: string; panelOverrides: Record<string, PanelType>; chapterOverrides: Record<string, PanelType>;
+  battle?: Battle; movement: number; movementSteps: number; movementOrigin?: string;
+  /** FB-078（真人 2026-11-13 22:15）：这一次移动（从掷骰到走完）实际走了几步，只在走完时写一条日志用。
+   *  与 `movementSteps` 分开——那个是全回合累计的 256 步防死循环计数，一轮不清零，直接用会多数。
+   *  可选字段：旧 `rooms.json` 存档没有它，读回来当作 0（开局第一动之前本来也没走过格子）。 */
+  movementRunSteps?: number; panelOverrides: Record<string, PanelType>; chapterOverrides: Record<string, PanelType>;
   activeFieldEvents: FieldEvent[]; bombs: { panel: string; chapter: number }[]; pickups: { panel: string; kind: 'stars' | 'hyper' | 'spore'; cardId?: string }[];
   chainSteps: number;
   bossActive: boolean; bossDefeated: boolean; bossScheduled: boolean; winner?: string; ended: boolean;

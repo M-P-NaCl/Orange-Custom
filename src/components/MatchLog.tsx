@@ -26,11 +26,15 @@ export function MatchLog({ events, open = true, catalog, onInspectFault, onInspe
   onInspectFault?: (sourceId: string, blockId?: string) => void;
   onInspectCard: (cardId: string) => void;
 }) {
+  // FB-078（真人 2026-11-13 22:15：「移动日志显示非常碎」）：走一格那种步骤事件照旧随快照下发
+  // （棋盘的一步步演出、走过的轨迹、分叉预览都读它），但引擎把它们标成 `logHidden`，
+  // 日志这边只按那一个标记过滤——汇总条数也跟着过滤后的走，不然「日志 N 条」和屏幕上的条数会对不上。
+  const shown = events.filter(event => !event.logHidden);
   return <details className="panel match-log" open={open}>
-    <summary>{t('room.ui.jsx.23')}<span>{t('room.ui.jsxp.9', { p0: tp(events.length) })}</span></summary>
+    <summary>{t('room.ui.jsx.23')}<span>{t('room.ui.jsxp.9', { p0: tp(shown.length) })}</span></summary>
     <div className="event-log" tabIndex={0} aria-label={t('room.ui.s240')}>
-      {events.length === 0 && <p>{t('room.ui.jsx.24')}</p>}
-      {[...events].reverse().map(event => <div className={`log-entry log-${event.kind}`} key={event.seq}>
+      {shown.length === 0 && <p>{t('room.ui.jsx.24')}</p>}
+      {[...shown].reverse().map(event => <div className={`log-entry log-${event.kind}`} key={event.seq}>
         <span>{t('roomx.5260', { p0: tp(event.chapter) })}</span>
         <p>{event.text}{event.card && <> <button type="button" className="text-button log-card-link" onClick={() => onInspectCard(event.card!.id)}>{event.card.name}</button></>}</p>
         {(() => { const source = logEventSource(event, catalog); return source ? <small className="log-source">{source}</small> : null; })()}

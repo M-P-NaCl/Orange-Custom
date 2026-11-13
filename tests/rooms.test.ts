@@ -54,6 +54,44 @@ describe('host rooms, content sync and durable seats',()=>{
     expect(room.game!.revision).toBeGreaterThan(advanced);
   });
 
+  it('stops waiting for a client that never catches up so the CPU can act (FB-074)', () => {
+    // 真人 2026-11-13 22:06：2 人局，玩家2 刚刚掉线，下一回合 CPU 挑战玩家1，到反击那步 CPU 一直不做选择、
+    // 整局无法继续。上面那条用例的门控是对的（别让 CPU 抢在客户端前面把战斗演出冲掉），错在「无限等」：
+    // 手机切后台被系统冻住、掉线但那次 close 没到服务端、演出卡在某个弹窗上，都能把整桌 CPU 钉死。
+    // 现在等满 presentationHoldMs（默认 12 秒，可用 FORGE_PRESENTATION_HOLD_MS 改）就照常行动。
+    const previous = process.env.FORGE_PRESENTATION_HOLD_MS;
+    process.env.FORGE_PRESENTATION_HOLD_MS = '0';
+    try {
+      const m = manager(); const host = create(m); const room = m.rooms.get(roomId(host.messages))!;
+      expect(m.presentationHoldMs).toBe(0);
+      const visitor = client(m, '冻住的访客'); m.handle(visitor.c, { type: 'join', roomId: room.id });
+      m.handle(visitor.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
+      m.handle(host.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
+      m.handle(host.c, { type: 'start' });
+      const game = room.game!;
+      game.players.forEach(player => { player.cpu = true; });
+      const ack = () => ({ type: 'presented' as const, gameId: game.id, revision: room.game!.revision, seq: room.game!.events.at(-1)?.seq ?? 0, watching: true });
+      // 房主这台追平了；访客那台一直在「正在演出」但 ack 永远停在旧一步——就是 FB-074 报的那种状态。
+      m.handle(host.c, ack());
+      m.handle(visitor.c, { ...ack(), revision: -1 });
+      const revision = room.game!.revision;
+      m.tick();
+      expect(room.game!.revision, 'CPU 被一台追不上的浏览器无限等住了（FB-074）').toBeGreaterThan(revision);
+      expect(room.game!.events.some(event => event.text.includes('CPU 不再等它')), '对局日志要写明为什么不再等').toBe(true);
+      // 越过那一刻只写一行：再拍一次不会重复刷日志。
+      const lines = room.game!.events.filter(event => event.text.includes('CPU 不再等它')).length;
+      m.tick();
+      expect(room.game!.events.filter(event => event.text.includes('CPU 不再等它')).length).toBeLessThanOrEqual(lines + 1);
+      // 那台浏览器缓过来、追平之后，门控照常放行（不需要重建房间，也不影响上面那条 FB-009 的口径）。
+      m.handle(visitor.c, ack());
+      const advanced = room.game!.revision;
+      m.tick();
+      expect(room.game!.revision).toBeGreaterThan(advanced);
+    } finally {
+      if (previous === undefined) delete process.env.FORGE_PRESENTATION_HOLD_MS; else process.env.FORGE_PRESENTATION_HOLD_MS = previous;
+    }
+  });
+
   it('kicks lobby seats for the host, with a clear notice and seat cleanup (FB-007)', () => {
     const m = manager(); const host = create(m); const id = roomId(host.messages);
     const guest = client(m, '访客'); m.handle(guest.c, { type: 'join', roomId: id });

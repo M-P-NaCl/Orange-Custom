@@ -250,3 +250,15 @@
    箭头的颜色在那边跟着改一支。图例的 18 行读同一份色表，色块外框就是那一圈的衬环色。 */
 .panel-tint-ring{pointer-events:none}
 .panel-move-arrow{fill:none;stroke:#49594a;stroke-linecap:round;stroke-linejoin:round}
+/* FB-073（真人 2026-11-13 21:55：「混乱状态下的卡片会显示为增益卡·1级·0费用，这些信息不应该显示」）：
+   卡面上那行「类型 · 等级 · 费用」在暗牌卡面下整行不渲染（判 ID 的那条在 shared/hiddenCard.ts，
+   画法在 components/HandCard.tsx）；这里只把卡面本身做成看不透——虚线外框、插图压灰，
+   与 FB-052 那张空白 Hyper 卡「压暗 ＋ 虚线」同一档做法，两套主题都不换卡片底色。 */
+.hand-card.is-hidden-card{opacity:.88;box-shadow:inset 0 0 0 1px #9aa2ac;border-style:dashed}
+.hand-card.is-hidden-card .card-art{filter:saturate(.35)}
+/* FB-075（真人 2026-11-13 22:10：「在地图中显示地图名和卡组数的面板处增加地图的场景事件的显示」）：
+   中央圆盘下面那两行场地事件（画法与截断规则见 components/BoardTitle.tsx）。
+   此刻正在生效的几个写重、写绿，没生效的写灰；字号与「第 N 轮 / 牌堆 N 张」同档，不抢地图名。 */
+.map-center-events{font-size:9px;fill:#7c8873;letter-spacing:.4px}
+.map-center-event-active{fill:#3c5e42;font-weight:650}
+.map-center-event-idle{fill:#9aa28e}
