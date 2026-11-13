@@ -241,3 +241,12 @@
 .map-edit-notice{margin:12px 0 0;font-size:10px;line-height:1.85;padding:8px 11px;border-radius:9px}
 .map-edit-notice.ok{background:#e9eddf;color:#3c5e42}
 .map-edit-notice.warn{background:#f6e6de;color:#8a4b3f}
+/* FB-072（真人 2026-11-13 21:28 提「优化地图显示」，21:4x 当面选定四条）：格子本身的颜色与图标
+   都在 shared/panelVisuals.ts（18 类整套重配、只有那三对同名重复的挂箭头），这里只管画法。
+   .panel-tint-ring 是往里 4.5（对局棋盘）／4（工坊地图工作区）像素的一圈同系深色衬环，颜色写在元素
+   自己的 stroke 上；.panel-move-arrow 是主图标右侧那两道箭头（画法与缩放见 components/PanelGlyph.tsx）。
+   浅色与纯深灰两套共用同一份色，与 FB-051 那颗 ×2、FB-069 那面旗「不分主题」的口径一致，
+   所以 theme-dark.css 里没有这里的覆盖规则；只有工坊那一侧的图标墨色本来就由 mapWorkspace.css 给，
+   箭头的颜色在那边跟着改一支。图例的 18 行读同一份色表，色块外框就是那一圈的衬环色。 */
+.panel-tint-ring{pointer-events:none}
+.panel-move-arrow{fill:none;stroke:#49594a;stroke-linecap:round;stroke-linejoin:round}

@@ -1265,6 +1265,99 @@ test('map workspace clears, rebuilds and saves routes while preserving spawn sea
   await expect(button('撤销')).toBeDisabled();
 });
 
+// FB-072（真人 2026-11-13 21:28 提「优化地图显示」：格子之间要分得开，带移动的格子别再和非移动版本同色同图标；
+// 21:4x 当面选定四条）：18 类整套重配 ＋ 每格一圈同系深色衬环 / 只有那三对同名重复的在主图标右侧挂箭头 /
+// 图例补全 18 类并读同一份色表。配色彼此拉开多少由 `tests/panel-visuals.test.ts` 那 12 项钉死（ΔE 判据），
+// 这条用例只钉界面上真的按那份表画出来了：三对里的奖励 vs 奖励移动在画布上不同色、箭头只挂在该挂的格子上
+// 且整个在格子内、工坊画布与对局沙盒的图例都有 18 行且色块就是那一类格子的填充色。
+test('map tiles read apart by colour, only the three move variants carry an arrow, and the legend lists all 18 kinds (FB-072)', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('内容工坊').click();
+  await button('新地图').click();
+  const canvas = page.locator('.map-workspace-svg');
+  // 8 格小起手的类型（shared/sample.ts 的 starterMap）：t1 奖励、t2 抽卡、t3 遭遇、t4 空白、t5 损失、t6 治疗、t7 奖励移动、t8 空白。
+  await expect(canvas.locator('[data-panel]')).toHaveCount(8);
+  const body = (id: string) => canvas.locator(`[data-panel="${id}"] .panel-body`);
+  const fillOf = async (id: string) => (await body(id).getAttribute('fill'))!;
+  const bonus = await fillOf('t1'), moveBonus = await fillOf('t7');
+  expect(bonus).toMatch(/^#[0-9a-f]{6}$/);
+  // ① 真人点名那条：奖励与奖励移动不再是同一个填充色。
+  expect(moveBonus).not.toBe(bonus);
+  // ② 箭头只挂在那三对身上；主图标仍然是 ✦（血缘留着，区分靠箭头 ＋ 颜色两样）。
+  await expect(canvas.locator('[data-panel="t7"] .panel-move-arrow')).toHaveCount(1);
+  for (const plain of ['t1', 't2', 't3', 't4', 't5', 't6', 't8']) {
+    await expect(canvas.locator(`[data-panel="${plain}"] .panel-move-arrow`)).toHaveCount(0);
+  }
+  expect(await canvas.locator('[data-panel="t7"] .map-tile-symbol').textContent()).toBe('✦');
+  // ③ 那两道箭头整个落在格子内，不压到 FB-071 那行格子 ID（ID 已从 y=15 挪到 y=13，避让这一圈的衬环）。
+  const arrow = await canvas.locator('[data-panel="t7"] .panel-move-arrow').boundingBox();
+  const tileBox = await body('t7').boundingBox();
+  expect(arrow && tileBox).toBeTruthy();
+  expect(arrow!.x).toBeGreaterThan(tileBox!.x);
+  expect(arrow!.x + arrow!.width).toBeLessThanOrEqual(tileBox!.x + tileBox!.width + 0.5);
+  expect(arrow!.y).toBeGreaterThanOrEqual(tileBox!.y);
+  expect(arrow!.y + arrow!.height).toBeLessThanOrEqual(tileBox!.y + tileBox!.height + 0.5);
+  const idText = await canvas.locator('[data-panel="t7"] .map-tile-id').boundingBox();
+  // 箭头排在格子 ID 上方，两边不叠在一起（ID 已从 y=15 挪到 y=13 让位给衬环）。
+  const collide = idText!.y < arrow!.y + arrow!.height && arrow!.y < idText!.y + idText!.height
+    && idText!.x < arrow!.x + arrow!.width && arrow!.x < idText!.x + idText!.width;
+  expect(collide, '箭头压到了格子 ID').toBe(false);
+  // ④ 一张图上出现的类型彼此不同色（t4 与 t8 同为「空白」，所以 8 格里应有 7 种填充色）。
+  const fills = await Promise.all(['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8'].map(fillOf));
+  expect(new Set(fills).size).toBe(7);
+  // ⑤ 每格都多了一圈同系深色衬环：颜色既不是填充色也不是原来的白边。
+  const ring = await canvas.locator('[data-panel="t1"] .panel-tint-ring').getAttribute('stroke');
+  expect(ring, '格子里那圈同系深色衬环没画出来').toBeTruthy();
+  expect(ring).not.toBe(bonus);
+  expect(ring).not.toBe('#ffffff');
+
+  // 取景①（还在工坊画布上）：那一格的 1:1 与整块画布，浅色 / 纯深灰各一张。主题一律显式点方案
+  // （FB-035 那条口径：默认「跟随系统」，清掉覆盖不一定回到浅色）。先「适应整盘」再放大两档，
+  // 这样那一格够大，能看出箭头与衬环读不读得清。
+  mkdirSync('.cache/screenshots/第三十四波', { recursive: true });
+  const tileNode = canvas.locator('[data-panel="t7"]');
+  const workspaceShot = (name: string) => page.locator('.map-workspace').screenshot({ path: `.cache/screenshots/第三十四波/${name}.png` });
+  await button('适应整盘').click();
+  await button('放大').click(); await button('放大').click();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await workspaceShot('light-03-地图工作区整块');
+  await tileNode.screenshot({ path: '.cache/screenshots/第三十四波/light-01-奖励移动那一格.png', scale: 'device' });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await workspaceShot('dark-03-地图工作区整块');
+  await tileNode.screenshot({ path: '.cache/screenshots/第三十四波/dark-01-奖励移动那一格.png', scale: 'device' });
+
+  // ⑥ 图例补全 18 类，且色块读的就是上面那份色表（改前是 Play.tsx 里硬码的六种）。
+  await page.emulateMedia({ colorScheme: 'light' });
+  await button('对局沙盒').click();
+  // 8 格小起手默认按 4 席开沙盒（FB-071 那条口径：起手里 4–8 席出生点都填好，沙盒取默认档）。
+  await expect(page.locator('.player-status')).toHaveCount(4);
+  await page.locator('.board-legend summary').click();
+  const legend = page.locator('.board-legend');
+  await expect(legend.locator('.board-legend-tile')).toHaveCount(18);
+  await expect(legend).toContainText('✦» 奖励移动');
+  await expect(legend).toContainText('◎» 传送移动');
+  await expect(legend).toContainText('−» 损失移动');
+  await expect(legend).toContainText('图标带 » ＝这格还会让你再移动一段');
+  await expect(legend).toContainText('家园格在对局里填的是那位玩家的席位色');
+  // 图例那一行的色块＝这类格子在棋盘上的填充色（#e79b34 = rgb(231,155,52)），外框＝那一圈衬环色。
+  const swatch = legend.locator('.board-legend-tile').filter({ hasText: '奖励移动' }).locator('i');
+  await expect(swatch).toHaveCSS('background-color', 'rgb(231, 155, 52)');
+  expect(await swatch.evaluate(element => getComputedStyle(element).borderTopColor)).not.toBe(await swatch.evaluate(element => getComputedStyle(element).backgroundColor));
+  // FB-069 那句旗帜说明还在（图例扩到 18 行也不能把它挤掉）。
+  await expect(legend).toContainText('外圈那一圈颜色＝这格上有人插了旗帜');
+
+  // 取景②：沙盒整盘两张（图例开着），浅色与纯深灰。沙盒里 t7 已是 1 号席位的家园格，格子面填的是
+  // 那位玩家的席位色（FB-072 备案 C：认席位比认「家园」这个类型有用），衬环按席位色现推、箭头照挂。
+  const stage = page.locator('.board-stage');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await stage.screenshot({ path: '.cache/screenshots/第三十四波/light-02-沙盒整盘与图例.png' });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await stage.screenshot({ path: '.cache/screenshots/第三十四波/dark-02-沙盒整盘与图例.png' });
+  await page.emulateMedia({ colorScheme: 'light' });
+});
+
 test('map layout controls constrain editing and persist the title position into the sandbox', async ({ page, request }) => {
   await page.goto('/');
   const button = (name: string) => page.getByRole('button', { name, exact: true });

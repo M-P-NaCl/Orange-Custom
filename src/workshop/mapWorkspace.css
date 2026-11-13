@@ -20,6 +20,10 @@
 .map-tile text { text-anchor: middle; fill: #293b2c; pointer-events: none; }
 .map-tile .board-double-mark { fill: #000; }
 .map-tile-symbol { font-size: 19px; }
+/* FB-072（真人 2026-11-13 21:28 提「优化地图显示」）：这块画布上的格子填充、衬环与图标都来自
+   shared/panelVisuals.ts 并写在元素自己身上，这里只补带移动那三对右侧两道箭头的墨色，
+   跟上面 .map-tile text 那份图标墨色同一种（浅色与纯深灰两套下格子面都是浅的，不分主题）。 */
+.map-tile .panel-move-arrow { stroke: #293b2c; }
 .map-tile-id { font-size: 9px; }
 .map-tile .map-spawn-seat { pointer-events: none; }
 .map-tile .map-spawn-seat text { fill: #fff; font-size: 12px; font-weight: 700; }

@@ -162,6 +162,10 @@ export const uiRoomTexts = {
   'room.ui.detail_banner_unknown': '未知席位',
   'room.ui.detail_banner_hint': ' · 插着 {n} 面旗帜',
   'room.ui.legend_banner': '外圈那一圈颜色＝这格上有人插了旗帜（长按格子可以看是哪张）',
+  // FB-072（真人 11-13 21:28，21:4x 选定「补全 18 类」）：图例那 18 行的名称走现成的 common.panel.*，
+  // 这里只添两句说明——箭头是什么意思、家园格为什么在对局里不是图例那块颜色。两句都是 agent 自己加的。
+  'room.ui.legend_move_arrow': '图标带 » ＝这格还会让你再移动一段（奖励移动 / 损失移动 / 传送移动）',
+  'room.ui.legend_home_seat': '家园格在对局里填的是那位玩家的席位色，图例这块是它的默认底色',
   'room.ui.value_22': '收起效果节点',
   'room.ui.value_23': '查看效果节点',
   'room.ui.value_0.3': '提交给房间的作品',
@@ -420,12 +424,9 @@ export const uiRoomTexts = {
   'room.ui.jsx.37': ' 已断线 · CPU 正替其操作，重连后交还',
   'room.ui.jsx.38': '当前回合',
   'room.ui.jsx.39': 'Boss 出现',
-  'room.ui.jsx.40': '奖励',
-  'room.ui.jsx.41': '损失',
-  'room.ui.jsx.42': '抽卡',
-  'room.ui.jsx.43': '遭遇',
-  'room.ui.jsx.44': '传送',
-  'room.ui.jsx.45': '家园',
+  // FB-072（真人 11-13 21:28）：原来「地图图例」这六行是这一片硬码色块加六个名称，
+  // 名称与 common.panel.* 重复、色值又与格子色表各写一份；图例改成整份读 shared/panelVisuals.ts，
+  // 这六个 key 就此下线（先改代码再删词条，npm run check 一次通过）。
   'room.ui.jsx.46': '场地事件',
   'room.ui.jsx.47': '挑选加入房间…',
   'room.ui.jsx.48': '挑选加入工坊…',

@@ -10,8 +10,13 @@ import { movementStepMs } from './presentationQueue';
 import { t } from '../shared/text';
 import { bannersOnPanel } from '../shared/bannerStatus';
 
-export const PANEL_COLORS: Record<string, string> = { bonus: '#f2d993', drop: '#a9c4df', draw: '#bcd1b1', encounter: '#dfb0aa', warp: '#c6b7d4', home: '#eabf8d', boss: '#ce9290', neutral: '#e8e6dd', move: '#c9d7bc', moveBonus: '#f2d993', moveDrop: '#a9c4df', slide: '#cddfe7', ice: '#cddfe7', warpMove: '#c6b7d4', warpNode: '#b8a8cf', goo: '#bbbfa2', heal: '#e4bfd0', damage: '#e7b29e' };
-export const PANEL_SYMBOLS: Record<string, string> = { bonus: '✦', drop: '−', draw: '▤', encounter: '⚔', warp: '◎', home: '⌂', boss: '♛', neutral: '·', move: '»', moveBonus: '✦', moveDrop: '−', slide: '›', ice: '❄', warpMove: '◎', warpNode: '◉', goo: '≈', heal: '♡', damage: '↯' };
+// FB-072（真人 2026-11-13 21:28 提「优化地图显示」）：格子的填充色与图标原先是这里两行写死的表，
+// 三对「带移动」的格子与对应的非移动版本连色连图标都一样。整份搬进 `shared/panelVisuals.ts`
+// （18 类重配 ＋ 每格一圈同系深色衬环 ＋ 那三对在主图标右侧挂箭头），对局棋盘、概览页随机展示、
+// 工坊地图预览与地图工作区四处都读那一份；衬环的颜色也从那里现推，家园格填席位色时同样现推。
+import { PANEL_COLORS, PANEL_STROKES, panelStroke } from '../shared/panelVisuals';
+import { PanelGlyph } from './PanelGlyph';
+// （图标与箭头的画法见 components/PanelGlyph.tsx）
 interface Props { selectablePanels?: string[]; /** FB-031：候选格上写的字样（分叉口「可走」、虫洞节点「可传送」）。 */ choiceTag?: string; positions?: Record<string, string>; cue?: GameEvent; map: MapDefinition; game?: PlayerView; /** FB-030：实时快照。棋盘上的路线叠加层只认它仍然挂起的那条选择，见下方 overlayPending。 */ live?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void;
   /** FB-071（真人 11-13 13:31）：地图编辑器的自由镜头——打开滚轮缩放与拖动平移，并在画布上给「放大 / 缩小 / 适应整盘」三颗按钮。对局那边不传，镜头仍只跟回合玩家走。 */
   cameraTools?: boolean;
@@ -217,6 +222,10 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
       const doubled = p.multiplier === 2 || (game?.activeFieldEvents.includes('miracle') && ['bonus', 'drop', 'draw', 'move', 'warpMove', 'encounter', 'heal', 'damage'].includes(panel));
       // 有 ×2 要错峰、或这一格有第二面旗要标数字时，小旗收小一档并往上让一行（那种场合右下角已被占掉）。
       const bannerCompact = !!bannerColor && (doubled || bannersHere.count > 1);
+      // FB-072：这格的填充色与那圈同系深色衬环。家园格照旧填那位玩家的席位色（认席位比认「家园」这个
+      // 类型有用，FB-006 起就这样），衬环按席位色现推，与类型色走同一条推导口径。
+      const tileFill = home ? SEAT_COLORS[home.seat] : PANEL_COLORS[panel];
+      const tileRing = home ? panelStroke(SEAT_COLORS[home.seat]) : PANEL_STROKES[panel];
       return <g key={p.id} data-panel={p.id} {...inspect} tabIndex={onInspect || highlight ? 0 : undefined} role={highlight ? 'button' : undefined} aria-label={`${p.id} · ${PANEL_LABELS[panel]}${highlight ? ` · ${choiceTag ?? t('room.ui.s218')}，点击棋盘即可选择` : ''}${picked.has(p.id) ? ` · ${t('workshop.map.picked_flag')}` : ''}`} className={`board-panel ${selected === p.id || highlight ? 'selected' : ''} ${highlight ? 'choice' : ''} ${picked.has(p.id) ? 'multi-picked' : ''}`} transform={`translate(${p.x},${p.y})`} onClick={event => { if (onPanelToggle && event.shiftKey) return; onSelect?.(p.id); }} onKeyDown={event => {
         inspect.onKeyDown?.(event);
         if (highlight && (event.key === 'Enter' || event.key === ' ')) {
@@ -236,9 +245,14 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
         {/* FB-071：框选中的格子套一圈虚线环（34×34 的格子外扩 4 像素）。FB-031 的橙色候选环、FB-069 的席位色旗圈、FB-051 的 ×2 各占各的位置。 */}
         {picked.has(p.id) && <rect className="board-pick-ring" x="-21" y="-22" width="42" height="42" rx="13" fill="none" />}
         <rect x="-17" y="-15" width="34" height="34" rx="10" fill="#000" opacity=".06" />
-        <rect className="panel-body" x="-17" y="-18" width="34" height="34" rx="10" fill={home ? SEAT_COLORS[home.seat] : PANEL_COLORS[panel]} stroke={selected === p.id || highlight ? '#385b42' : '#ffffff'} strokeWidth={selected === p.id || highlight ? 3 : 2} />
+        <rect className="panel-body" x="-17" y="-18" width="34" height="34" rx="10" fill={tileFill} stroke={selected === p.id || highlight ? '#385b42' : '#ffffff'} strokeWidth={selected === p.id || highlight ? 3 : 2} />
+        {/* FB-072：往里 4.5 像素的一圈同系深色衬环——真人要的是「颜色区分更明显」，光换填充在浅纸面上
+            边界还是软的，加一圈同色系的深色边之后每格自己的色相更立得住。外圈那圈白边照旧（选中 / 候选
+            仍是绿边），FB-031 的橙色候选环、FB-069 的席位色旗圈、FB-051 的 ×2、FB-071 的虚线多选环都
+            在更外或右下角，各自位置不动。 */}
+        <rect className="panel-tint-ring" x="-12.5" y="-13.5" width="25" height="25" rx="6" fill="none" stroke={tileRing} strokeWidth="2" />
         {highlight && <circle className="board-choice-ring" r="23" fill="none" />}
-        <text textAnchor="middle" y="5" fontSize="22" fill="#49594a" fontWeight="600">{PANEL_SYMBOLS[panel]}</text>
+        <PanelGlyph type={panel} y={5} fontSize={22} fill="#49594a" />
         {/* FB-051：×2 原本画在格子右上角偏外（x=12 / y=-12，字从锚点往右伸出格边），真人说辨识度很低——
             搬到格子内部的右下角（格子是 -17…17 / -18…16，故 x=10 居中、y=12 基线）。
             2026-11-12 16:41 返工：颜色不再分主题（原先浅色 #5c5330、纯深灰 #e4d79a），按真人「直接显示为黑色即可（与深色模式无关）」写成 fill=#000。

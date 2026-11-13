@@ -1,6 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
-import { PANEL_COLORS, PANEL_SYMBOLS } from '../components/Board';
+// FB-072（真人 2026-11-13 21:28）：格子的颜色、图标与那圈同系深色衬环都改读 `shared/panelVisuals.ts`
+// 那一份（改前从这里 import `Board.tsx` 的两行写死表），于是工坊这块画布与对局棋盘永远同一个配色。
+import { PANEL_COLORS, PANEL_STROKES } from '../shared/panelVisuals';
+import { PanelGlyph } from '../components/PanelGlyph';
 import { BoardTitle } from '../components/BoardTitle';
 import { PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
 import { MAP_COORDINATE_LIMITS, MAP_TITLE_RADIUS, withinMapBounds } from '../shared/mapLayout';
@@ -264,8 +267,12 @@ export function MapCanvas(props: Props) {
           aria-label={`${panel.id} · ${PANEL_LABELS[panel.type]}`} transform={`translate(${point.x} ${point.y})`}>
           <title>{panel.label || `${panel.id} · ${PANEL_LABELS[panel.type]}`}</title>
           <rect className="panel-body" x="-20" y="-20" width="40" height="40" rx="9" fill={PANEL_COLORS[panel.type]} />
-          <text className="map-tile-symbol" y="3">{PANEL_SYMBOLS[panel.type]}</text>
-          <text className="map-tile-id" y="15">{panel.id.length > 8 ? `${panel.id.slice(0, 7)}…` : panel.id}</text>
+          {/* FB-072：往里 4 像素的同系深色衬环（与对局棋盘那圈同一条推导口径）。往里留 4 而不是 5，
+              是为了让下沿那一条排在 FB-051 的 ×2（y=14）之下、也不压格子边；格子 ID 因此从 y=15 挪到 y=13，
+              正好停在衬环上沿之外。选中描边、出生点徽标、多选框都不在这一带。 */}
+          <rect className="panel-tint-ring" x="-16" y="-16" width="32" height="32" rx="7" fill="none" stroke={PANEL_STROKES[panel.type]} strokeWidth="2" />
+          <PanelGlyph type={panel.type} y={3} fontSize={19} className="map-tile-symbol" />
+          <text className="map-tile-id" y="13">{panel.id.length > 8 ? `${panel.id.slice(0, 7)}…` : panel.id}</text>
           {panel.multiplier === 2 && <text className="board-double-mark" x="11" y="14" fontSize="9" fontWeight="700" fill="#000">×2</text>}
           {assigned >= 0 && <g className="map-spawn-seat"><circle cx="20" cy="-20" r="10" fill={SEAT_COLORS[assigned]} />
             <text x="20" y="-16">{assigned + 1}</text></g>}

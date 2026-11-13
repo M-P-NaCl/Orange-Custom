@@ -95,7 +95,10 @@
 .game-page .board-legend summary { cursor: pointer; width: fit-content; }
 .game-page .board-legend > div { display: flex; flex-wrap: wrap; gap: 6px 14px; padding-top: 8px; }
 .game-page .board-legend span { display: inline-flex; align-items: center; gap: 5px; }
-.game-page .board-legend i { width: 8px; height: 8px; border-radius: 3px; }
+/* FB-072（真人 2026-11-13 21:28，21:4x 选定「补全 18 类」）：图例从 6 行扩到 18 行，色块得当小格子看——
+   放大到 13px 方框，外框那一圈的颜色就是这一类格子在棋盘上的衬环色（Play.tsx 从 shared/panelVisuals.ts
+   现取，不再硬码一遍）。FB-069 那颗示例圈自己写着边框色，不受这条影响。 */
+.game-page .board-legend i { width: 13px; height: 13px; border-radius: 4px; border: 2px solid transparent; flex: none; }
 .game-page .board-panel[role="button"] { cursor: pointer; }
 .game-page .board-panel:focus-visible .panel-body { stroke: #284a87; stroke-width: 4px; }
 /* FB-031：需要选移动方向 / 传送目的地时，候选格子本身要看得出来能点——棋盘会自动放大跟随棋子，
