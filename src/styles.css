@@ -192,6 +192,16 @@
 /* FB-051：格内右下角的 ×2（位置见第二十三波）。真人 2026-11-12 16:41 返工：写死黑色、与深色模式无关，
    所以 theme-dark 里没有它的覆盖规则；类名留着给 FB-051 那条 e2e 当定位钩子，颜色与 <text> 上的 fill=#000 同一个口径。 */
 .board-double-mark{fill:#000}
+/* FB-069（真人 11-13 10:30）：旗帜（banner）卡的棋盘标记，画法见 Board.tsx 那段注释。
+   席位色写在元素自己的 fill / stroke 上，这里只管垫底与描边：格子本体用的是 PANEL_COLORS，
+   theme-dark 没有覆盖它，所以浅色与纯深灰两套主题下格子面都是浅的——白垫圆 + 深描边的席位色旗
+   两种主题都读得清，与 FB-051 那颗 ×2「不分主题」的口味一致（theme-dark 里没有这里的覆盖规则）。 */
+.board-banner-ring{stroke-linejoin:round}
+.board-banner-bed{fill:#ffffff;opacity:.88}
+.board-banner-flag{paint-order:stroke;stroke:#2b2b26;stroke-width:.7px;stroke-linejoin:round}
+.board-banner-count{fill:#2b2b26;font-weight:700;paint-order:stroke;stroke:#ffffff;stroke-width:1.6px;stroke-linejoin:round}
+/* 地图图例里那颗示例圈＝棋盘外圈的缩小版（席位色这里拿第一号席位的橙当示例，见 SEAT_COLORS）。 */
+.board-legend i.legend-banner-ring{background:transparent;border:2px solid #e98349;border-radius:3px}
 /* FB-050：玩家展开面板里的 GIFT / 储备条目——短按打开对应明细（原来只是普通文本行）。 */
 .status-effect{display:block;width:100%;text-align:left;background:transparent;border:0;border-left:2px solid #b9c8a8;padding:2px 0 2px 8px;margin:4px 0 0;font:inherit;font-size:11px;color:inherit;cursor:pointer;border-radius:0 6px 6px 0}
 .status-effect:hover{background:#eef1e6}

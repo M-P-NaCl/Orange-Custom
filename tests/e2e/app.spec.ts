@@ -388,6 +388,98 @@ test('the doubled panel marks ×2 inside the tile toward its lower-right (FB-051
   await page.emulateMedia({ colorScheme: null });
   await shot('.cache/screenshots/第二十八波/角标-浅色-那一格.png');
 });
+// FB-069（真人 2026-11-13 10:30）：「banner 卡只会在格子右下角外面显示一个旗帜图标，辨识度比较低且不能确认」。
+// 真人选定的两条：画法＝格子外圈描席位色 + 小旗画进格子内部右下角（×2 上方）；确认方式＝只做格子明细那份清单，
+// 旗子不做成单独可点的控件、也不加侧栏总览。所以这条用例钉三件事：标记的颜色跟着插旗人走、小旗整个在格子内、
+// 长按格子能在明细里看到「是哪张卡、谁插的」并且能跳到那张卡的明细。
+test('a planted banner rings its tile in the planter seat colour and lists itself in the tile details (FB-069)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const literal = { op: 'literal', value: 1 };
+  const flag = { kind: 'card', id: 'fb69-flag', name: '棋盘插旗测试', author: '', revision: 1, description: '这面旗插在脚下那格', cardType: 'banner', cost: 0, level: 1, maxCopies: 2, hyper: false,
+    scripts: [{ event: 'turnStart', body: [{ op: 'change', target: { op: 'context', key: 'self' }, stat: 'stars', amount: literal }] }] };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: flag.name, definitions: [flag] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: flag.name, exact: true }).click();
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await page.locator('.hand-card', { hasText: flag.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  // banner 插在「用它的那个人脚下」，沙盒开局 1 号席位就站在自己家园那格，棋子也停在那里。
+  const panelId = await page.locator('.board-pawn').first().getAttribute('data-position');
+  expect(panelId, '沙盒里 1 号席位的棋子应有落点').toBeTruthy();
+  const tile = page.locator(`.board-panel[data-panel="${panelId}"]`);
+  const ring = tile.locator('.board-banner-ring');
+  await expect(ring).toHaveCount(1);
+  // 画法一：外圈那圈颜色＝插旗那个人的席位色（SEAT_COLORS[0]，1 号席位），这样远看也知道是谁插的。
+  expect(await ring.getAttribute('stroke')).toBe('#e98349');
+  // 画法二：小旗从格子外面（原先是 x=18、格子只到 x=17，半颗字压在格边外）搬进格子内部右下角。
+  const glyph = await tile.locator('.board-banner-flag').boundingBox();
+  const body = await tile.locator('.panel-body').boundingBox();
+  expect(glyph && body).toBeTruthy();
+  expect(await tile.locator('.board-banner-flag').getAttribute('fill')).toBe('#e98349');
+  expect(glyph!.x).toBeGreaterThan(body!.x + body!.width / 2); // 右半边
+  expect(glyph!.x + glyph!.width).toBeLessThanOrEqual(body!.x + body!.width + 1); // 整个不出右边
+  expect(glyph!.y + glyph!.height).toBeLessThanOrEqual(body!.y + body!.height + 1); // 整个不出下边
+  // 与 ×2（FB-051 钉死的右下角）不同一行：旗子排在它上面，两者不打架。
+  const doubled = tile.locator('.board-double-mark');
+  if (await doubled.count()) {
+    const mark = await doubled.boundingBox();
+    expect(glyph!.y + glyph!.height).toBeLessThanOrEqual(mark!.y + 1);
+  }
+  // 只在插了旗的格子上画：这一局全场只有这一面旗。
+  await expect(page.locator('.board-banner-ring')).toHaveCount(1);
+  await expect(page.locator('.board-banner-flag')).toHaveCount(1);
+  // 格子上没有文字，所以图例里得有一句：外圈那圈颜色是什么意思、去哪确认。
+  await page.locator('.board-legend summary').click();
+  await expect(page.locator('.board-legend')).toContainText('外圈那一圈颜色＝这格上有人插了旗帜');
+  await expect(page.locator('.board-legend i.legend-banner-ring')).toBeVisible();
+  await page.locator('.board-legend summary').click();
+  // 取景：34×34 的格子在「全图」下只有一二十像素，看不出这圈颜色读不读得清——先等演出播完（弹窗正压在棋盘中央），
+  // 再按棋盘自带的「放大」两档，截那一格的 1:1 与整盘两张。
+  mkdirSync('.cache/screenshots/第三十二波', { recursive: true });
+  // 取景一律显式点方案（不用 `colorScheme: null`）：实测在开过弹窗之后再清覆盖，页面还停在纯深灰那一套，
+  // 出来的「浅色」图其实是暗的。主题默认「跟随系统」，显式 light / dark 才是可复现的取景口径（FB-035）。
+  await expect(page.locator('.game-page')).toHaveAttribute('aria-busy', 'false');
+  await page.emulateMedia({ colorScheme: 'light' });
+  const zoomIn = page.getByRole('button', { name: '放大', exact: true });
+  await zoomIn.click(); await zoomIn.click();
+  await tile.screenshot({ path: '.cache/screenshots/第三十二波/light-01-插旗那格放大.png', scale: 'device' });
+  await page.locator('.board-stage').screenshot({ path: '.cache/screenshots/第三十二波/light-03-整盘与图例.png' });
+  // 纯深灰一套也要读得清：格子本体在两套主题下都是浅色面（theme-dark 没有覆盖 .panel-body 的填充），
+  // 所以白垫圆 + 深描边的席位色旗两种主题都够——外圈颜色在深灰下仍是同一个席位色，不因主题换色。
+  // 明细弹窗走 `showModal()`，开着它点不到图例，所以两边的棋盘取景都在开弹窗之前拍。
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(ring).toHaveAttribute('stroke', '#e98349');
+  await tile.screenshot({ path: '.cache/screenshots/第三十二波/dark-01-插旗那格放大.png', scale: 'device' });
+  await page.locator('.board-stage').screenshot({ path: '.cache/screenshots/第三十二波/dark-03-整盘与图例.png' });
+  // 确认入口（真人只选这一条）：长按 / 右键格子 → 格子明细里那份清单。
+  await tile.click({ button: 'right' });
+  const details = page.locator('.content-details');
+  await expect(details).toBeVisible();
+  const heading = details.getByRole('heading', { level: 3, name: '插在这格上的旗帜' });
+  await expect(heading).toBeVisible();
+  const row = details.locator('li').filter({ hasText: flag.name });
+  await expect(row).toContainText('卡片'); // 行里的作品种类名走现成的 contentWorkLabel（与明细里「关联作品」那些行同一口径）
+  await expect(row).toContainText('由 玩家 1 插上这格');
+  await page.emulateMedia({ colorScheme: 'light' });
+  // 弹窗整块的取景（不截全页：全页会连 backdrop 一起压暗，看不出弹窗自己的排版）。
+  await details.screenshot({ path: '.cache/screenshots/第三十二波/light-02-格子明细列出这格的旗帜.png' });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await details.screenshot({ path: '.cache/screenshots/第三十二波/dark-02-格子明细列出这格的旗帜.png' });
+  await page.emulateMedia({ colorScheme: 'light' });
+  // 作品名走的是明细互链那条通道（与 FB-020 / FB-054 同一份 `open()`）：点了跳到那张卡的明细。
+  await row.locator('a').click();
+  await expect(details).toContainText('这面旗插在脚下那格');
+  await expect(details.getByRole('button', { name: '返回上一项' })).toBeVisible();
+  // 那份清单讲的是最初那格，跳到别的作品之后不该还挂在屏幕上。
+  await expect(details.locator('header h2')).toContainText(flag.name);
+  await expect(heading).toHaveCount(0);
+  // 「返回上一项」回到格子明细，那一节照旧在（明细的返回与跳转不该把清单弄丢）。
+  await details.getByRole('button', { name: '返回上一项' }).click();
+  await expect(heading).toBeVisible();
+  await expect(details.locator('header h2')).toContainText(`${panelId} ·`);
+});
 test('the workshop survives an unconfigured variable node and shows it in the generated text (FB-055)', async ({ page }) => {
   // 真人 2026-11-12 04:14 那一步：图里有个没选变量的「读取变量」节点，没保存也没测试，直接点卡片信息标签页 →
   // 整页空白；刷新后再点那条自动保存的草稿，还是空白。服务端保存会把这种图拦下（所以作品库存不进），

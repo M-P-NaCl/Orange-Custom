@@ -155,6 +155,13 @@ export const uiRoomTexts = {
   // FB-068（真人 11-13 02:47）：这段文本挪到「关联作品」之后、「查看效果节点」之前，并默认折叠——两颗按钮的文案。
   'room.ui.detail_generated_expand': '展开效果文本',
   'room.ui.detail_generated_collapse': '收起效果文本',
+  // FB-069（真人 11-13 10:30）：旗帜（banner）卡的显示与确认。格子明细里那节清单、清单每行的「谁插的」、
+  // 格子上悬停提示与棋盘图例那一行。前四条都在「有 banner」时才出现，图例那行只在有对局状态的棋盘上出现。
+  'room.ui.detail_banner_section': '插在这格上的旗帜',
+  'room.ui.detail_banner_by': '由 {name} 插上这格',
+  'room.ui.detail_banner_unknown': '未知席位',
+  'room.ui.detail_banner_hint': ' · 插着 {n} 面旗帜',
+  'room.ui.legend_banner': '外圈那一圈颜色＝这格上有人插了旗帜（长按格子可以看是哪张）',
   'room.ui.value_22': '收起效果节点',
   'room.ui.value_23': '查看效果节点',
   'room.ui.value_0.3': '提交给房间的作品',

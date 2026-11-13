@@ -7,11 +7,13 @@ import { passiveProgram } from '../shared/effectRoots';
 import { hasValidEffectScripts } from '../shared/content';
 import { cardTypeLabel, contentWorkLabel, DURATION_LABELS, PANEL_LABELS, passiveTargetLabel, STAT_LABELS } from '../shared/labels';
 import type { CardType, Catalog, CharacterDefinition, Definition, MapDefinition, Panel, PanelType, Script } from '../shared/types';
+import type { PlacedBannerWork } from '../shared/bannerStatus';
 import { authoredContentLinks, collectDefinitionReferences, emptyContentReferences, isContentLinkPart, type ContentLinkKind, type ContentLinkPart } from '../shared/contentLinks';
 import { supportsInlineReserves } from '../shared/inlineReserves';
 import { CharacterCard } from './CharacterCard';
 
-export interface Inspection { title: string; description: string; facts?: string; scripts: Script[]; scriptLabel?: string; cardType?: CardType; character?: CharacterDefinition; definition?: Definition }
+/** FB-069（真人 11-13 10:30）：格子上插着的旗帜那份清单的类型与算法都在 `shared/bannerStatus.ts`，棋盘与这里同源。 */
+export interface Inspection { title: string; description: string; facts?: string; scripts: Script[]; scriptLabel?: string; cardType?: CardType; character?: CharacterDefinition; definition?: Definition; /** FB-069：只有对局里的「格子明细」带这一份；从明细跳到别的作品之后不再显示（它属于最初点开的那一格）。 */ banners?: PlacedBannerWork[] }
 
 export function inspectDefinition(definition: Definition): Inspection {
   let facts: string | undefined;
@@ -32,7 +34,7 @@ const panelRules: Record<PanelType, string> = {
   heal: t('room.ui.value_16'), damage: t('room.ui.value_17'),
 };
 
-export function inspectPanel(map: MapDefinition, panel: Panel, type: PanelType, doubled = panel.multiplier === 2): Inspection {
+export function inspectPanel(map: MapDefinition, panel: Panel, type: PanelType, doubled = panel.multiplier === 2, banners?: PlacedBannerWork[]): Inspection {
   const count = doubled ? 2 : 1;
   const quantity = type === 'draw' ? t('roomx.5256', { p0: count })
     : type === 'heal' || type === 'damage' ? t('roomx.5257', { p0: count })
@@ -42,6 +44,8 @@ export function inspectPanel(map: MapDefinition, panel: Panel, type: PanelType, 
     title: `${panel.label || panel.id} · ${PANEL_LABELS[type]}`, description: map.description,
     facts: t('roomx.5285', { p0: panelRules[type], p1: quantity, p2: panel.exits.join('、'), p3: group }),
     scripts: map.scripts, scriptLabel: t('room.ui.value_18'),
+    // FB-069：工坊的地图编辑器不传这份（棋盘上没有对局状态），所以对局与沙盒里才有「插在这格上的旗帜」那节。
+    banners,
   };
 }
 
@@ -139,6 +143,16 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
     {/* FB-019：明细里展示作品标签（仅信息展示，规则无额外含义）。 */}
     {!!(currentDefinition && 'tags' in currentDefinition && (currentDefinition.tags as string[] | undefined)?.length) && <p className="tag-chips">{(currentDefinition.tags as string[]).map(tag => <em key={tag}>#{tag}</em>)}</p>}
     {current.character && <CharacterCard character={current.character} withDescription={false} />}
+    {/* FB-069（真人 11-13 10:30）：格子上插着的旗帜——真人选的「只在格子明细里列清单」那条确认方式。
+        排在作者说明（这一项是那张地图的说明）之前：读这份明细的人是站在「这格上到底挂着什么」这个疑问上来的。
+        作品名走现成的 `reserve-link` + `open()` 通道跳到那张卡的明细（与 FB-020 / FB-054 的明细互链同一套）；
+        明细里跳到别的作品之后这一节就不再显示（它讲的是最初那格，不是现在看着的这件作品）。 */}
+    {!view && !!item.banners?.length && <section aria-label={t('room.ui.detail_banner_section')}><h3>{t('room.ui.detail_banner_section')}</h3><ul>{item.banners.map((banner, index) => {
+      const target = banner.definition;
+      return <li key={`${banner.name}:${index}`}>{target
+        ? <a className="reserve-link" href={`#card-${target.id}`} onClick={event => { event.preventDefault(); open(target); }}>{banner.name}</a>
+        : <span>{banner.name}</span>}{target && <small>　{contentWorkLabel(target)}</small>}<small>　{t('room.ui.detail_banner_by', { name: banner.by })}</small></li>;
+    })}</ul></section>}
     <h3>{t('room.ui.text_0.3')}</h3><p className="description-text">{renderParts(authorParts)}</p>
     {relatedReserves.length > 0 && <section aria-label={t('room.arialabel.2')}><h3>{t('room.arialabel.2')}</h3><ul>{relatedReserves.map(effect =>
       <li key={effect.id}><a className="reserve-link" href={`#reserve-${effect.id}`} onClick={event => { event.preventDefault(); openReserve(effect); }}>{effect.name}</a></li>)}</ul></section>}

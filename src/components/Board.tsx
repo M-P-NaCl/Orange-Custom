@@ -6,6 +6,7 @@ import type { PanelType } from '../shared/types';
 import { useBoardCamera } from './useBoardCamera';
 import { movementStepMs } from './presentationQueue';
 import { t } from '../shared/text';
+import { bannersOnPanel } from '../shared/bannerStatus';
 
 export const PANEL_COLORS: Record<string, string> = { bonus: '#f2d993', drop: '#a9c4df', draw: '#bcd1b1', encounter: '#dfb0aa', warp: '#c6b7d4', home: '#eabf8d', boss: '#ce9290', neutral: '#e8e6dd', move: '#c9d7bc', moveBonus: '#f2d993', moveDrop: '#a9c4df', slide: '#cddfe7', ice: '#cddfe7', warpMove: '#c6b7d4', warpNode: '#b8a8cf', goo: '#bbbfa2', heal: '#e4bfd0', damage: '#e7b29e' };
 export const PANEL_SYMBOLS: Record<string, string> = { bonus: '✦', drop: '−', draw: '▤', encounter: '⚔', warp: '◎', home: '⌂', boss: '♛', neutral: '·', move: '»', moveBonus: '✦', moveDrop: '−', slide: '›', ice: '❄', warpMove: '◎', warpNode: '◉', goo: '≈', heal: '♡', damage: '↯' };
@@ -113,6 +114,14 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
       const panel = type(p); const home = game?.players.find(player => player.home === p.id);
       const highlight = selectablePanels.includes(p.id);
       const inspect = press(onInspect ? () => onInspect(p, panel) : undefined);
+      // FB-069（真人 11-13 10:30）：这一格上插着的旗帜（banner 卡）。颜色与张数都从 `shared/bannerStatus.ts` 那一份读，
+      // 与格子明细里「插在这格上的旗帜」那份清单同源（同一格多面时外圈只有一种颜色＝第一面旗那个人）。
+      const bannersHere = bannersOnPanel(game, p.id);
+      const bannerColor = bannersHere.color;
+      // 这一格现在是不是「双倍」——FB-051 那颗 ×2 就钉在右下角 x=10 / y=12，旗帜要与它错峰（见下面的 bannerCompact）。
+      const doubled = p.multiplier === 2 || (game?.activeFieldEvents.includes('miracle') && ['bonus', 'drop', 'draw', 'move', 'warpMove', 'encounter', 'heal', 'damage'].includes(panel));
+      // 有 ×2 要错峰、或这一格有第二面旗要标数字时，小旗收小一档并往上让一行（那种场合右下角已被占掉）。
+      const bannerCompact = !!bannerColor && (doubled || bannersHere.count > 1);
       return <g key={p.id} data-panel={p.id} {...inspect} tabIndex={onInspect || highlight ? 0 : undefined} role={highlight ? 'button' : undefined} aria-label={`${p.id} · ${PANEL_LABELS[panel]}${highlight ? ` · ${choiceTag ?? t('room.ui.s218')}，点击棋盘即可选择` : ''}`} className={`board-panel ${selected === p.id || highlight ? 'selected' : ''} ${highlight ? 'choice' : ''}`} transform={`translate(${p.x},${p.y})`} onClick={() => onSelect?.(p.id)} onKeyDown={event => {
         inspect.onKeyDown?.(event);
         if (highlight && (event.key === 'Enter' || event.key === ' ')) {
@@ -123,7 +132,7 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
         inspect.onPointerDown?.(event);
         if (onMove && event.button === 0) { event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); setDrag(p.id); onSelect?.(p.id); }
       }}>
-        <title>{p.id} · {PANEL_LABELS[panel]}{home ? t('roomx.5262', { p0: home.name }) : ''}{highlight ? ` · ${choiceTag ?? t('room.ui.s218')}` : ''}</title>
+        <title>{p.id} · {PANEL_LABELS[panel]}{home ? t('roomx.5262', { p0: home.name }) : ''}{bannerColor ? t('room.ui.detail_banner_hint', { n: bannersHere.count }) : ''}{highlight ? ` · ${choiceTag ?? t('room.ui.s218')}` : ''}</title>
         {/* FB-031：分叉口 / 虫洞的候选格——透明大命中区（格子本体只有 34×34，手机上很难点准）、
             呼吸描边与角标写明这里能点，配合下面的路线箭头让人一眼看出「点这块就是往这边走」。 */}
         {highlight && <circle className="board-choice-hit" r="27" fill="transparent" />}
@@ -132,11 +141,27 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
         {highlight && <circle className="board-choice-ring" r="23" fill="none" />}
         <text textAnchor="middle" y="5" fontSize="22" fill="#49594a" fontWeight="600">{PANEL_SYMBOLS[panel]}</text>
         {/* FB-051：×2 原本画在格子右上角偏外（x=12 / y=-12，字从锚点往右伸出格边），真人说辨识度很低——
-            搬到格子内部的右下角（格子是 -17…17 / -18…16，故 x=10 居中、y=12 基线），与右侧的旗标 ⚑ 也不打架。
-            2026-11-12 16:41 返工：颜色不再分主题（原先浅色 #5c5330、纯深灰 #e4d79a），按真人「直接显示为黑色即可（与深色模式无关）」写成 fill=#000。 */}
-        {(p.multiplier===2 || (game?.activeFieldEvents.includes('miracle')&&['bonus','drop','draw','move','warpMove','encounter','heal','damage'].includes(panel)))&&<text x="10" y="12" fontSize="9" textAnchor="middle" className="board-double-mark" fill="#000" fontWeight="700">×2</text>}
+            搬到格子内部的右下角（格子是 -17…17 / -18…16，故 x=10 居中、y=12 基线）。
+            2026-11-12 16:41 返工：颜色不再分主题（原先浅色 #5c5330、纯深灰 #e4d79a），按真人「直接显示为黑色即可（与深色模式无关）」写成 fill=#000。
+            （FB-069 之后这一格可能同时挂着旗帜，旗子会按 `bannerCompact` 往上让一行，不与这颗 ×2 叠在一起。） */}
+        {doubled && <text x="10" y="12" fontSize="9" textAnchor="middle" className="board-double-mark" fill="#000" fontWeight="700">×2</text>}
         {panel==='warpNode'&&<text x="12" y="-12" fontSize="9" fill="#665d79">{(p.warpGroup??0)+1}</text>}
-        {game?.banners.some(b=>b.panel===p.id)&&<text x="18" y="9" fontSize="15" fill="#6b8f55">⚑</text>}
+        {/* FB-069（真人 11-13 10:30）：banner 卡原来只是格子**右下角外面**一颗绿 ⚑（x=18，而格子本体只到 x=17，
+            半颗字压在格边外、也不分是谁插的），真人说「辨识度比较低且不能确认」。按他选定的「甲」改成两样：
+            ① 与格子同心、往外 2 像素的席位色外圈（34×34 的格子 → 38×38、rx=12，宽 2.5，颜色＝插旗人的席位色，
+               这一圈就是「谁插的」唯一的颜色出口，同一格多面旗也只画一种颜色，名单在明细里逐条列）；
+            ② 一面席位色小旗画进格子**内部**右下角一带，先垫一颗半透明白圆再画旗（插旗人站在自己家园那格时
+               格子本体填的就是他自己的席位色，实测橙压橙读不出旗），旗面带深描边保证压在格子符号上也读得清。
+            两种排法：这一格同时挂着 ×2（FB-051 定死的右下角 x=10 / y=12）或有第二面旗要标数字时用「小、往上让位」那档，
+            否则用「大、贴着右下角」那档。都不动 FB-031 的橙色候选环、选中描边、warpNode 编号、陷阱 ▲、炸弹 ●、
+            拾取 ◆ 与棋子（棋子画在格子上方 y-26，正好不挡这一带）。
+            到底是哪几张卡由「长按格子 → 格子明细 → 插在这格上的旗帜」确认，见 `ContentDetails.tsx`。 */}
+        {bannerColor && <>
+          <rect className="board-banner-ring" x="-19" y="-20" width="38" height="38" rx="12" fill="none" stroke={bannerColor} strokeWidth="2.5" />
+          <circle className="board-banner-bed" cx={bannerCompact ? 8.5 : 10.5} cy={bannerCompact ? 0 : 3.4} r={bannerCompact ? 5.2 : 6.2} />
+          <text className="board-banner-flag" x={bannerCompact ? 8.5 : 10.5} y={bannerCompact ? 3 : 7} fontSize={bannerCompact ? 10.5 : 12.5} textAnchor="middle" fill={bannerColor}>⚑</text>
+          {bannersHere.count > 1 && <text className="board-banner-count" x="15" y="3" fontSize="7.5" textAnchor="middle">{bannersHere.count}</text>}
+        </>}
         {game?.traps.some(b=>b.panel===p.id)&&<text x="-25" y="9" fontSize="13" fill="#8a4b3f">▲</text>}
         {game?.bombs.some(b=>b.panel===p.id)&&<text x="-25" y="-12" fontSize="14">●</text>}
         {game?.pickups.some(b=>b.panel===p.id)&&<text x="19" y="-13" fontSize="13" fill="#b29243">◆</text>}
