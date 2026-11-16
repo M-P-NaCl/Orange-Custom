@@ -9,6 +9,8 @@ import { APP_VERSION, BUILD_ID, CONTENT_VERSION, KICKED_MESSAGE, PROTOCOL_VERSIO
 import { context, stat } from '../src/engine/helpers';
 import { createGame } from '../src/engine/game';
 import { executeEffect } from '../src/engine/effects';
+import { createGraph, createNode } from '../src/shared/graph/types';
+import { requireCompiledGraph } from '../src/shared/graph/compiler';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
 
 function manager(){mkdirSync('.cache',{recursive:true});return new RoomManager(mkdtempSync(join('.cache','room-test-')));}
@@ -141,6 +143,65 @@ describe('host rooms, content sync and durable seats',()=>{
     m.handle(watcher.c, { type: 'leave' });
     expect(room.spectators ?? []).toHaveLength(0);
     expect(room.seats).toHaveLength(2);
+  });
+
+  it('gives the player their full thinking time after a nested card finishes playing (FB-082)', () => {
+    vi.useFakeTimers();
+    try {
+      const m = manager(); const host = create(m); const room = m.rooms.get(roomId(host.messages))!;
+      m.presentationHoldMs = 12_000;
+      m.handle(host.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
+      m.handle(host.c, { type: 'timer', seconds: 15 });
+      m.handle(host.c, { type: 'start' });
+      const game = room.game!;
+      const actor = game.players[0];
+      const graph = createGraph('event', '使用此卡时', 'onPlay');
+      const use = createNode('action:useCard');
+      use.config = { requireLevel: false, payCost: false };
+      use.values.card = { $ref: 'card', id: 'nested-card' };
+      graph.nodes.push(use);
+      graph.edges.push({ id: 'use-card', source: graph.nodes[0].id, sourcePort: 'next', target: use.id, targetPort: 'in', kind: 'exec' });
+      const wrapper = { ...game.catalog.cards['seed-pocket'], id: 'nested-wrapper', effectGraph: { version: 2 as const, graphs: [graph], variables: [], records: [] } };
+      wrapper.scripts = requireCompiledGraph(wrapper.effectGraph, wrapper).scripts;
+      game.catalog.cards[wrapper.id] = wrapper;
+      actor.hand.push({ uid: 'wrapper', definitionId: wrapper.id }, { uid: 'nested-card', definitionId: 'seed-pocket' });
+      game.pending!.options.push({ value: 'wrapper', label: wrapper.name });
+      const acknowledge = () => m.handle(host.c, { type: 'presented', gameId: game.id, revision: room.game!.revision, seq: room.game!.events.at(-1)!.seq, watching: true });
+      acknowledge();
+      m.handle(host.c, { type: 'command', command: { id: 'use-wrapper', choiceId: game.pending!.id, value: 'wrapper' } });
+      expect(room.game!.events.filter(event => event.presentation?.type === 'card').map(event => event.card?.id)).toEqual([wrapper.id, 'seed-pocket']);
+      expect(room.game!.pending).toMatchObject({ actor: actor.id, kind: 'standby' });
+      const started = Date.now();
+      m.tick();
+      expect(room.pendingTimer?.deadline).toBeUndefined();
+      expect(host.messages.filter(message => message.type === 'room').at(-1)?.room.pendingTimer).toBeUndefined();
+      vi.advanceTimersByTime(5_000);
+      acknowledge(); m.tick();
+      expect(room.pendingTimer?.deadline).toBe(started + 20_000);
+      vi.advanceTimersByTime(11_000); m.tick();
+      expect(room.takeover).toBeUndefined();
+      expect(room.game!.events.some(event => event.presentation?.type === 'roll')).toBe(false);
+      vi.advanceTimersByTime(4_000); m.tick();
+      expect(room.takeover?.playerId).toBe(actor.id);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('starts the thinking timer after the presentation wait limit if the acting browser stops reporting', () => {
+    vi.useFakeTimers();
+    try {
+      const m = manager(); const host = create(m); const room = m.rooms.get(roomId(host.messages))!;
+      m.presentationHoldMs = 12_000;
+      m.handle(host.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
+      m.handle(host.c, { type: 'timer', seconds: 15 });
+      m.handle(host.c, { type: 'start' });
+      m.handle(host.c, { type: 'presented', gameId: room.game!.id, revision: -1, seq: 0, watching: true });
+      const started = Date.now();
+      m.tick();
+      vi.advanceTimersByTime(11_999); m.tick();
+      expect(room.pendingTimer).toBeUndefined();
+      vi.advanceTimersByTime(1); m.tick();
+      expect(room.pendingTimer?.deadline).toBe(started + 27_000);
+    } finally { vi.useRealTimers(); }
   });
 
   it('hands a timed-out human turn to the CPU until the turn pointer moves (FB-009)', () => {

@@ -39,6 +39,7 @@ interface Room {
   /** FB-029：局内文字聊天，只保留最近 CHAT_KEEP 条（随房间存档重启后仍在）。 */
   chat?: ChatMessage[];
   pendingTimer?: { choiceId: string; deadline: number };
+  timerPresentationWait?: { choiceId: string; since: number };
   takeover?: { playerId: string; chapter: number; turn: number; currentId: string };
   /**
    * FB-074（真人 2026-11-13 22:06：「战斗中，CPU玩家卡住不做选择，导致游戏无法继续」）：
@@ -143,7 +144,7 @@ export class RoomManager {
               proposal.items = proposal.pack.definitions.map(definition => ({ definition, hash: this.hash(definition) }));
             }
             // 载入时清理未交还的思考限时接管：有席位的真人恢复为自己操作（纯 CPU 席位 id 不在 seats 里，保持不变）。
-            room.takeover = undefined; room.pendingTimer = undefined;
+            room.takeover = undefined; room.pendingTimer = undefined; room.timerPresentationWait = undefined;
             if (room.game) room.game.players.forEach(p => { if (p.cpu && room.seats.some(seat => seat.id === p.id)) p.cpu = false; });
             this.checkRoomCards(room);
             room.game?.players.forEach(p => { if (!p.cpu) p.disconnected = true; }); this.rooms.set(room.id, room);
@@ -337,6 +338,7 @@ export class RoomManager {
       room.turnTimer = seconds > 0 ? seconds : undefined;
       this.restoreTakeover(room);
       delete room.pendingTimer;
+      delete room.timerPresentationWait;
       this.broadcast(room); this.save(); return;
     }
     if (message.type === 'matchSettings') {
@@ -570,6 +572,13 @@ export class RoomManager {
     // 有席位的真人是接管时被置为 CPU 的，交还给本人；纯 CPU 席位不受接管逻辑影响。
     if (p && room.seats.some(seat => seat.id === p.id)) p.cpu = false;
   }
+
+  private awaitingPresentation(game: GameState, seat: LobbySeat) {
+    const connection = this.connections.get(seat.id);
+    const ack = connection?.presented;
+    return connection?.presenting && seat.connected && (!ack || ack.gameId !== game.id || ack.revision !== game.revision || ack.seq !== (game.events.at(-1)?.seq ?? 0));
+  }
+
   tick() {
     for (const room of this.rooms.values()) {
       if (!room.game || room.game.ended || room.suspended) continue;
@@ -580,11 +589,20 @@ export class RoomManager {
         this.broadcast(room); this.save();
       }
       const pending = game.pending;
-      if (!pending) { delete room.pendingTimer; continue; }
+      if (!pending) { delete room.pendingTimer; delete room.timerPresentationWait; continue; }
       const actor = game.players.find(p => p.id === pending.actor);
       if (room.turnTimer && actor && !actor.cpu && !actor.disconnected) {
         if (room.pendingTimer?.choiceId !== pending.id) {
-          room.pendingTimer = { choiceId: pending.id, deadline: Date.now() + room.turnTimer * 1000 };
+          const now = Date.now();
+          const seat = room.seats.find(seat => seat.id === actor.id);
+          if (seat && this.awaitingPresentation(game, seat)) {
+            const wait = room.timerPresentationWait;
+            const since = wait?.choiceId === pending.id ? wait.since : now;
+            room.timerPresentationWait = { choiceId: pending.id, since };
+            if (now - since < this.presentationHoldMs) continue;
+          }
+          delete room.timerPresentationWait;
+          room.pendingTimer = { choiceId: pending.id, deadline: now + room.turnTimer * 1000 };
           // 把截止时间随房间快照下发，界面才能显示一致的倒计时。
           this.broadcast(room);
         }
@@ -596,14 +614,15 @@ export class RoomManager {
           this.broadcast(room); this.save();
           continue;
         }
-      } else if (room.pendingTimer) delete room.pendingTimer;
+      } else {
+        delete room.pendingTimer;
+        delete room.timerPresentationWait;
+      }
       const pendingPresentation = room.seats.some(seat => {
         // 思考超时接管的席位：他们浏览器里的演出确认（可能停在手掷骰弹窗上）不参与门控，
         // 否则 CPU 代打会被被接管席位自己的弹窗卡死（FB-009）。
         if (room.takeover?.playerId === seat.id) return false;
-        const connection = this.connections.get(seat.id);
-        const ack = connection?.presented;
-        return connection?.presenting && seat.connected && (!ack || ack.gameId !== game.id || ack.revision !== game.revision || ack.seq !== (game.events.at(-1)?.seq ?? 0));
+        return this.awaitingPresentation(game, seat);
       });
       if (pendingPresentation) {
         // FB-074：这道门控本身是对的（别让 CPU 抢在客户端前面把战斗演出冲掉），错在「无限等」。

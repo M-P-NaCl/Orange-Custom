@@ -1209,10 +1209,15 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
   await expect(host.locator('.turn-timer')).toContainText('剩');
   // FB-008：他人（CPU）回合里观战端也必须跟着刷新，而不是憋到轮到主视角才跳变。
   const hostMove = host.getByRole('button', { name: '掷骰前进', exact: true });
-  if (await hostMove.isVisible()) await hostMove.click();
+  await hostMove.click();
   const rollDice = host.getByRole('button', { name: '点击掷骰', exact: true });
-  if (await rollDice.isVisible()) await rollDice.click();
-  await expect(viewer.locator('.turn-label strong')).not.toHaveText('房主旅人', { timeout: 20_000 });
+  await rollDice.click();
+  // Landing can generate another manual roll before the CPU turn starts.
+  const nextTurn = viewer.locator('.turn-label strong');
+  await expect.poll(async () => {
+    if (await rollDice.isVisible()) await rollDice.click();
+    return nextTurn.textContent();
+  }, { timeout: 20_000 }).not.toBe('房主旅人');
   await expect(viewer.getByLabel('对局日志，最新记录在前')).toContainText('轮到');
   // FB-005：房主掉线后，观战端出现醒目的断线横幅（随后 CPU 代打）。
   await hostContext.close();

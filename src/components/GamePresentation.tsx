@@ -1,4 +1,4 @@
-import { ArrowRight, Copy, Crown, Flag, Heart, Shield, Sparkles, Star, Swords, Trash2, Wind } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Copy, Crown, Flag, Heart, Shield, Sparkles, Star, Swords, Trash2, Wind } from 'lucide-react';
 import { t, tp } from '../shared/text';
 import type { ReactNode } from 'react';
 import { displayValue, asNumber } from '../shared/effectValues';
@@ -45,7 +45,10 @@ export function GamePresentation({ game, cue, reduced, onFinish, exiting = false
   const card = data?.type === 'card' ? game.catalog.cards[data.cardId] : undefined;
   const roll = data?.type === 'roll' ? data : undefined;
 
-  const Icon = type === 'defend' ? Shield : type === 'evade' ? ArrowRight : type === 'norma' ? Flag : type === 'victory' ? Crown : Swords;
+  // The portraits keep their original positions. During an evade, the cue's target is the current attacker.
+  const strikeAttacker = data?.type === 'attack' ? data.actor : data?.type === 'evade' ? data.target : undefined;
+  const Icon = strikeAttacker ? (strikeAttacker === sides?.defender ? ArrowLeft : ArrowRight)
+    : type === 'defend' ? Shield : type === 'norma' ? Flag : type === 'victory' ? Crown : Swords;
   const diceData = roll ? { raw: roll.raw, total: roll.total, dice: roll.dice }
     : battle && data && 'raw' in data && data.raw !== undefined ? { raw: data.raw, total: data.total!, dice: 1 } : undefined;
   const winner = game.winner && game.ended;

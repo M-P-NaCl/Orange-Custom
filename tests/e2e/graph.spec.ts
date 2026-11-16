@@ -628,4 +628,12 @@ test('uses a deck card through the workshop node and sandbox (FB-081)', async ({
   await expect(log).toContainText('FB-081 成功分支');
   await expect(log).toContainText('FB-081 继续结算');
   await expect(log).not.toContainText('FB-081 失败分支');
+  const autoRoll = page.getByRole('switch', { name: '自动掷骰', exact: true });
+  await expect(autoRoll).not.toBeChecked();
+  await page.getByRole('button', { name: '掷骰前进', exact: true }).click();
+  const manualRoll = page.getByRole('button', { name: '点击掷骰', exact: true });
+  await expect(manualRoll).toBeVisible();
+  await expect(page.locator('.cue-result')).toHaveCount(0);
+  await manualRoll.click();
+  await expect(page.locator('.cue-result')).toBeVisible();
 });

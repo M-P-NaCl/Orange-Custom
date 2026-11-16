@@ -894,12 +894,18 @@ test('future CPU packets cannot advance status, turn or logs ahead of the curren
   await expect.poll(() => acknowledgements.at(-1)?.revision).toBe(view.revision);
 });
 
-test('battle phases replace a single dice slot and resolve each roll after 500ms', async ({ page }) => {
+test('battle phases share a dice slot and point from the current attacker to the target (FB-084)', async ({ page }) => {
   const { emitBatch } = await match(page);
   const pair = { attacker: 'u0', defender: 'cpu-2' };
+  const strikes = [
+    { type: 'attack', actor: 'u0', target: 'cpu-2', arrow: 'right' },
+    { type: 'evade', actor: 'cpu-2', target: 'u0', arrow: 'right' },
+    { type: 'attack', actor: 'cpu-2', target: 'u0', arrow: 'left' },
+    { type: 'evade', actor: 'u0', target: 'cpu-2', arrow: 'left' },
+  ] as const;
   emitBatch([
     { type: 'battle', actor: 'u0', target: 'cpu-2', battle: pair },
-    ...Array.from({ length: 8 }, (_, index) => ({ type: (index % 2 ? 'defend' : 'attack') as 'defend' | 'attack', actor: index % 2 ? 'cpu-2' : 'u0', target: index % 2 ? 'u0' : 'cpu-2', raw: index % 6 + 1, total: index % 6 + 1, battle: pair })),
+    ...strikes.map(({ type, actor, target }, index) => ({ type, actor, target, raw: index + 1, total: index + 1, battle: pair })),
     { type: 'battleEnd', actor: 'u0', target: 'cpu-2', battle: pair },
   ]);
   await expect(page.locator('.presentation-battle')).toBeVisible();
@@ -911,15 +917,18 @@ test('battle phases replace a single dice slot and resolve each roll after 500ms
     new MutationObserver(check).observe(element, { childList: true, subtree: true });
   });
   await page.clock.runFor(1400);
-  for (let index = 0; index < 8; index++) {
+  for (const [index, { arrow }] of strikes.entries()) {
     await expect(page.getByRole('button', { name: '投掷中…', exact: true })).toBeVisible();
     await expect(page.locator('.battle-window')).toHaveAttribute('data-original-window', 'yes');
+    await expect(page.locator('.battle-window [data-side="left"]')).toHaveAttribute('data-unit', 'u0');
+    await expect(page.locator('.battle-window [data-side="right"]')).toHaveAttribute('data-unit', 'cpu-2');
     await expect(page.locator('.fixed-dice')).toHaveCount(1);
     await page.clock.runFor(250);
     await expect(page.locator('.cue-result')).toHaveCount(0);
     await page.clock.runFor(250);
     await expect(page.locator('.cue-result')).toHaveCount(1);
-    await expect(page.locator('.cue-result')).toContainText(`骰点 ${index % 6 + 1}`);
+    await expect(page.locator('.cue-result')).toContainText(`骰点 ${index + 1}`);
+    await expect(page.locator(`.battle-window .cue-impact.lucide-arrow-${arrow}`)).toBeVisible();
     await expect(page.locator('.cue-slash')).toHaveCount(0);
     await expect(page.locator('[data-stacked-dice]')).toHaveCount(0);
     await page.clock.runFor(1350);
