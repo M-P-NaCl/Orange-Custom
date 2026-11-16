@@ -7,7 +7,8 @@ import { nodeConfigFields } from '../src/shared/graph/configuration';
 import { STAT_LABELS } from '../src/shared/labels';
 import { compileEffectGraph, requireCompiledGraph, validValue } from '../src/shared/graph/compiler';
 import { migrateLegacyEffects } from '../src/shared/graph/migration';
-import { cloneGraphDocument, extractSubgraph, importGraphTemplate, reconcilePropertyConnections, connectGraphPorts } from '../src/shared/graph/editing';
+import { cloneGraphDocument, extractSubgraph, reconcilePropertyConnections, connectGraphPorts } from '../src/shared/graph/editing';
+import { decodeGraphFile, encodeGraphFile } from '../src/shared/graph/graphFiles';
 import { synchronizeCardLibrary } from '../src/shared/graph/library';
 import { nodePresentation } from '../src/workshop/nodePresentation';
 import { advance, applyCommand, createGame } from '../src/engine/game';
@@ -16,11 +17,14 @@ import { executeEffect } from '../src/engine/effects';
 import { defaultDeck, samplePack, toCatalog, literal, self } from '../src/shared/sample';
 // FB-066：「限时属性调整」改的是游戏状态，不该进常驻图——判定就在 effectRoots 的常驻白名单那一条。
 import { acceptsPassiveNode } from '../src/shared/effectRoots';
-import { decodePack, encodePack, upgradePackGraphs, validatePack } from '../src/shared/content';
+import { decodePack, encodePack, mergePack, upgradePackGraphs, validatePack } from '../src/shared/content';
+import { createSubgraphWork, detachSharedSubgraph, replaceLocalSubgraph } from '../src/shared/graph/subgraphEditing';
+import { sharedSubgraphDependencies, subgraphReference, withSharedSubgraphs } from '../src/shared/graph/sharedSubgraphs';
+import { insertSubgraphTemplate, makeSubgraphTemplate, templateDisplayName } from '../src/shared/graph/subgraphTemplates';
 import { upgradeLegacyStats } from '../src/shared/legacyStats';
 import { lookupObject, objectProperty, ref } from '../src/engine/graphObjects';
 import { BLANK_HYPER_ID } from '../src/shared/blankHyper';
-import type { CardDefinition, CharacterDefinition, Definition, Statement, Value } from '../src/shared/types';
+import { CONTENT_VERSION, type CardDefinition, type CharacterDefinition, type Definition, type Statement, type Value } from '../src/shared/types';
 
 function setup() {
   const catalog = toCatalog(samplePack());
@@ -38,6 +42,159 @@ function setup() {
   };
   return { state, definition, graph, document, node, edge, run };
 }
+
+describe('shared subgraphs', () => {
+  function calculation() {
+    const graph = createGraph('function', 'Double');
+    graph.inputs.push({ id: 'argument', label: 'Input', type: t.number, default: 3 });
+    graph.outputs.push({ id: 'answer', label: 'Output', type: t.number });
+    const math = createNode('binary');
+    math.config.operator = '*';
+    math.values.right = 2;
+    const result = createNode('return');
+    graph.nodes.push(math, result);
+    const document: EffectGraphDocument = { version: 2, graphs: [graph], variables: [], records: [] };
+    connectGraphPorts(document, graph, graph.nodes[0].id, 'next', result.id, 'in');
+    connectGraphPorts(document, graph, graph.nodes[0].id, 'argument', math.id, 'left');
+    connectGraphPorts(document, graph, math.id, 'value', result.id, 'answer');
+    return { work: createSubgraphWork('Double', '', graph, document), graph, math, result };
+  }
+  const pack = (...definitions: Definition[]): ContentPack => ({ format: 'orange-forge', version: CONTENT_VERSION, name: 'Shared test', definitions });
+
+  it('copies a template into separate internal graphs and runs with no template catalog', () => {
+    const s = setup();
+    const { work, graph, math } = calculation();
+    const template = makeSubgraphTemplate(work.effectGraph, graph.id, 'Template', { id: s.definition.id, sourceName: 'Origin' }, new Set());
+    expect(templateDisplayName(template)).toBe('Origin：Template');
+    const reloaded = decodeGraphFile(encodeGraphFile({ kind: 'subgraph', template }), 'renamed-file');
+    expect(reloaded).toEqual({ kind: 'subgraph', template });
+    const first = insertSubgraphTemplate(s.document, template);
+    const second = insertSubgraphTemplate(s.document, template);
+    expect(first.id).not.toBe(second.id);
+    expect(second.name).toBe('Template');
+    math.values.right = 100;
+    first.nodes.find(node => node.type === 'binary')!.values.right = 3;
+    const call = s.node('call', { graphId: second.id });
+    const convert = s.node('binary', { operator: 'concat' }, { right: '' });
+    const output = s.node('action:log');
+    s.edge(s.graph.nodes[0], 'next', output, 'in', 'exec');
+    s.edge(call, second.outputs[0].id, convert, 'left');
+    s.edge(convert, 'value', output, 'text');
+    expect(sharedSubgraphDependencies(s.document)).toEqual([]);
+    expect(s.run().state.events.map(item => item.text)).toContain('6');
+  });
+
+  it('loads newer shared logic and defaults while a detached call keeps its copy, ports and constants', () => {
+    const s = setup();
+    const { work, graph, math } = calculation();
+    const call = s.node('call', subgraphReference(work), { argument: 4 });
+    const live = s.node('call', subgraphReference(work));
+    const output = s.node('action:log');
+    s.edge(s.graph.nodes[0], 'next', output, 'in', 'exec');
+    const combine = s.node('binary', { operator: 'concat' });
+    s.edge(call, 'answer', combine, 'left');
+    s.edge(live, 'answer', combine, 'right');
+    s.edge(combine, 'value', output, 'text');
+    s.state.catalog.subgraphs = { [work.id]: work };
+    expect(s.run().state.events.map(event => event.text)).toContain('86');
+    const entryId = detachSharedSubgraph(s.document, s.graph.id, call.id, s.state.catalog);
+    const updatedCaller = s.document.graphs[0].nodes.find(node => node.id === call.id)!;
+    expect(updatedCaller.config).toEqual({ graphId: entryId });
+    expect(Object.values(updatedCaller.values)).toEqual([4]);
+    expect(sharedSubgraphDependencies(s.document)).toEqual([work.id]);
+    math.values.right = 3;
+    graph.inputs[0].default = 5;
+    const result = s.run();
+    expect(result.state.events.map(event => event.text)).toContain('815');
+    expect(result.trace.steps.some(step => step.graph?.definitionId === work.id && step.graph.nodeId === math.id)).toBe(true);
+  });
+
+  it('collects dependencies, validates updates and rejects a cycle involving a callback', () => {
+    const s = setup();
+    const first = calculation();
+    const second = calculation();
+    second.work.name = 'Callback';
+    const collection = createNode('collection');
+    collection.config = { operation: 'sum', ...subgraphReference(first.work) };
+    collection.values.list = [1, 2];
+    second.graph.nodes.push(collection);
+    connectGraphPorts(second.work.effectGraph, second.graph, collection.id, 'value', second.result.id, 'answer');
+    const catalog = mergePack(s.state.catalog, pack(first.work, second.work));
+    const works = new Map([[first.work.id, first.work], [second.work.id, second.work]]);
+    const exported = withSharedSubgraphs([second.work], works);
+    expect(decodePack(encodePack(pack(...exported))).definitions.map(item => item.id)).toEqual([second.work.id, first.work.id]);
+    expect(() => mergePack(s.state.catalog, pack(second.work))).toThrow(/找不到子图作品/);
+    const incompatible = structuredClone(first.work);
+    incompatible.effectGraph.graphs[0].inputs[0].default = undefined;
+    expect(() => mergePack(catalog, pack(incompatible))).toThrow(/端口.*不兼容/);
+    const recursive = createNode('call');
+    recursive.config = subgraphReference(second.work);
+    first.graph.nodes.push(recursive);
+    expect(() => mergePack(catalog, pack(first.work))).toThrow(/循环调用.*Double.*Callback.*Double/);
+  });
+
+  it('rewrites calls in place when publishing and localizes nested works as one atomic edit', () => {
+    const s = setup();
+    const external = calculation();
+    const inner = calculation();
+    const nested = createNode('call');
+    nested.config = subgraphReference(inner.work);
+    external.graph.nodes.push(nested);
+    connectGraphPorts(external.work.effectGraph, external.graph, nested.id, 'answer', external.result.id, 'answer');
+    const outer = s.node('call', { graphId: external.graph.id });
+    const output = s.node('action:log');
+    const stringify = s.node('binary', { operator: 'concat' }, { right: '' });
+    s.edge(s.graph.nodes[0], 'next', output, 'in', 'exec');
+    s.edge(outer, 'answer', stringify, 'left');
+    s.edge(stringify, 'value', output, 'text');
+    s.document.graphs.push(external.graph);
+    expect(replaceLocalSubgraph(s.document, external.work)).toBe(1);
+    s.state.catalog.subgraphs = { [external.work.id]: external.work, [inner.work.id]: inner.work };
+    const before = structuredClone(s.document);
+    inner.work.locked = true;
+    expect(() => detachSharedSubgraph(s.document, s.graph.id, outer.id, s.state.catalog)).toThrow(/只读保护/);
+    expect(s.document).toEqual(before);
+    inner.work.locked = false;
+    expect(s.run().state.events.map(item => item.text)).toContain('6');
+    detachSharedSubgraph(s.document, s.graph.id, outer.id, s.state.catalog);
+    delete s.state.catalog.subgraphs;
+    expect(sharedSubgraphDependencies(s.document)).toEqual([]);
+    expect(s.run().state.events.map(item => item.text)).toContain('6');
+  });
+
+  it('replays a choice inside an execution subgraph and rolls back partial effects', () => {
+    const s = setup();
+    const procedure = createGraph('procedure', 'Choose');
+    const first = createNode('action:log');
+    first.values.text = 'before choice';
+    const choose = createNode('choose');
+    choose.values.options = ['one', 'two'];
+    const output = createNode('action:log');
+    procedure.nodes.push(first, choose, output);
+    s.edge(procedure.nodes[0], 'next', first, 'in', 'exec', procedure);
+    s.edge(first, 'next', choose, 'in', 'exec', procedure);
+    s.edge(choose, 'next', output, 'in', 'exec', procedure);
+    s.edge(choose, 'value', output, 'text', 'data', procedure);
+    const work = createSubgraphWork('Choose', '', procedure, { version: 2, graphs: [procedure], records: [], variables: [] });
+    s.state.catalog.subgraphs = { [work.id]: work };
+    const call = s.node('call', subgraphReference(work));
+    s.edge(s.graph.nodes[0], 'next', call, 'in', 'exec');
+    const waiting = s.run();
+    expect(waiting.trace.waiting).toBe(true);
+    expect(waiting.state.events.map(item => item.text)).not.toContain('before choice');
+    const answer = waiting.state.pending!.options[1].value;
+    expect(s.run([answer]).state.events.map(item => item.text)).toEqual(expect.arrayContaining(['before choice', 'two']));
+    const failure = createNode('unwrap');
+    failure.values.value = null;
+    procedure.nodes.push(failure);
+    procedure.edges = procedure.edges.filter(edge => edge.target !== output.id || edge.targetPort !== 'text');
+    s.edge(failure, 'value', output, 'text', 'data', procedure);
+    const failed = s.run([answer]);
+    expect(failed.trace.error).toBeTruthy();
+    expect(failed.state.events.map(item => item.text)).not.toContain('before choice');
+    expect(failed.state.disabled).toContain(s.definition.id);
+  });
+});
 
 describe('typed graph compiler and runtime', () => {
   describe('using a card instance from a graph (FB-081)', () => {
@@ -454,11 +611,12 @@ describe('typed graph compiler and runtime', () => {
     s.state.memory['test-graph:u0'] = { maybe: null };
     const result = s.run(); expect(result.trace.error).toBeUndefined(); expect(result.trace.steps.find(step => step.graph?.nodeId === capture.id && step.graph.outputs)?.graph?.outputs?.value).toBeNull();
   });
-  it('merges a template into the existing event and isolates its new identifiers', () => {
+  it('opens legacy raw graph files as snapshots and preserves their identifiers in the new format', () => {
     const s = setup(), action = s.node('action:change', { stat: 'stars' }, { target: ref('player', 'u0'), amount: 2 }); s.edge(s.graph.nodes[0], 'next', action, 'in', 'exec');
-    importGraphTemplate(s.document, structuredClone(s.document));
-    expect(s.document.graphs).toHaveLength(1); expect(s.document.graphs[0].nodes).toHaveLength(3);
-    const result = s.run(); expect(result.trace.error).toBeUndefined(); expect(Number(result.state.players[0].stars) - Number(s.state.players[0].stars)).toBe(4);
+    const file = decodeGraphFile(JSON.stringify(s.document), 'legacy');
+    expect(file).toEqual({ kind: 'snapshot', name: 'legacy', document: s.document });
+    expect(decodeGraphFile(encodeGraphFile(file), 'ignored')).toEqual(file);
+    expect(() => decodeGraphFile('{"format":"orange-node-graph","version":999}', 'unsupported')).toThrow();
   });
   it('rejects forged number objects and respects effective panel rules', () => {
     const s = setup(); expect(validValue({ invalid: true } as unknown as Value, t.number, s.document)).toBe(false);

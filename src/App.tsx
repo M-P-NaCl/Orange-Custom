@@ -13,6 +13,7 @@ import { Settings } from './components/Settings';
 import { HomeShowcase } from './components/HomeShowcase';
 import { ContentDetails, inspectDefinition } from './components/ContentDetails';
 import { Workshop } from './workshop/Workshop';
+import type { SubgraphTemplate } from './shared/graph/subgraphTemplates';
 
 type Page = 'home' | 'play' | 'workshop' | 'help' | 'settings';
 export function App() {
@@ -32,20 +33,27 @@ export function App() {
   async function deleteWorks(ids: string[]) {
     await updateLibrary('DELETE', { ids });
   }
+  async function updateSubgraphTemplates(method: 'POST' | 'DELETE', payload: SubgraphTemplate | SubgraphTemplate[] | { id: string }): Promise<SubgraphTemplate[]> {
+    return await writeLocalContent('/api/subgraph-templates', method, payload);
+  }
   async function updateLibrary(method: 'POST' | 'DELETE', payload: ContentPack | { ids: string[] }) {
+    await writeLocalContent('/api/library', method, payload);
+    const stored = await fetch('/api/library').then(r => r.json()); setLibrary(validatePack(stored, true));
+  }
+  async function writeLocalContent(path: string, method: 'POST' | 'DELETE', payload: unknown) {
     const currentResponse = await fetch('/api/config', { cache: 'no-store' });
     if (!currentResponse.ok) throw new Error(t('room.ui.value_1.5'));
     const current: LocalConfig = await currentResponse.json();
     if (current.build !== BUILD_ID || current.protocol !== PROTOCOL_VERSION || current.rules !== RULE_VERSION) {
       throw new Error(t('room.ui.value_2.5'));
     }
-    const response = await fetch('/api/library', { method, headers: { 'Content-Type': 'application/json', 'X-Forge-Key': current.hostKey }, body: JSON.stringify(payload) });
+    const response = await fetch(path, { method, headers: { 'Content-Type': 'application/json', 'X-Forge-Key': current.hostKey }, body: JSON.stringify(payload) });
     const result = await response.json();
     if (!response.ok) {
       const message = result.error ?? t('room.ui.value_3.5');
       throw result.location ? new EffectLocationError(message, result.location) : new Error(message);
     }
-    const stored = await fetch('/api/library').then(r => r.json()); setLibrary(validatePack(stored, true));
+    return result;
   }
   const catalog = toCatalog(library);
   return <div className="app-shell">
@@ -66,7 +74,7 @@ export function App() {
         <HomeShowcase works={definitions(catalog)} onEdit={work => { setEditing(work); setInspection(undefined); setPage('workshop'); }} onInspect={work => setShowcase(work)} />
       </section>}
       {page === 'play' && <Play network={room} config={config} library={library} savePack={savePack} notify={notify} onInspectFault={(id,blockId)=>{const source=definitions(room.room?.catalog??catalog).find(d=>d.id===id);if(source){setEditing(source);setInspection(blockId);setPage('workshop');}}} />}
-      {page === 'workshop' && <Workshop library={library} initial={editing} faultBlockId={inspection} savePack={savePack} deleteWorks={deleteWorks} notify={notify} openSettings={() => { setEditing(undefined); setPage('settings'); }} />}
+      {page === 'workshop' && <Workshop library={library} initial={editing} faultBlockId={inspection} savePack={savePack} deleteWorks={deleteWorks} updateSubgraphTemplates={updateSubgraphTemplates} notify={notify} openSettings={() => { setEditing(undefined); setPage('settings'); }} />}
       {page === 'help' && <Help />}
       {page === 'settings' && <Settings theme={theme} preference={preference} setPreference={setPreference} />}
     </main>

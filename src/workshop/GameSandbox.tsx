@@ -81,7 +81,7 @@ export function GameSandbox({ draft, initial, close, onFault }: { draft: Definit
     if (draft.kind === 'map') return 'chapterStart';
     if (draft.kind === 'character') return draft.role === 'player' ? 'turnStart' : 'battle';
     if (draft.kind === 'reserve') return 'turnStart';
-    return draft.cardType === 'battle' ? 'battle' : 'standby';
+    return draft.kind === 'card' && draft.cardType === 'battle' ? 'battle' : 'standby';
   });
   const [state, setState] = useState(() => startScene(scene, actor, phase, opponent));
   const [error, setError] = useState('');

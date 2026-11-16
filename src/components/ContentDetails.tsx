@@ -11,6 +11,7 @@ import type { PlacedBannerWork } from '../shared/bannerStatus';
 // FB-080（真人 2026-11-14 02:14）：格子明细里那份「这格上的标记」清单的类型与算法都在这一份里。
 import type { TileMarkerDetailGroup } from '../shared/tileMarkers';
 import { authoredContentLinks, collectDefinitionReferences, emptyContentReferences, isContentLinkPart, type ContentLinkKind, type ContentLinkPart } from '../shared/contentLinks';
+import { graphEffectText } from '../shared/graph/text';
 import { supportsInlineReserves } from '../shared/inlineReserves';
 import { CharacterCard } from './CharacterCard';
 
@@ -18,12 +19,13 @@ import { CharacterCard } from './CharacterCard';
 /** FB-069：只有对局里的「格子明细」带这一份；从明细跳到别的作品之后不再显示（它属于最初点开的那一格）。
  *  FB-080 收尾（真人 2026-11-14 02:14）之后，这份旗帜清单是 `markers` 里的第一组；`markers` 没传时才退回
  *  单独显示旗帜那一节（工坊那侧的格子明细只有地图数据、没有对局标记，两者都不传）。 */
-export interface Inspection { title: string; description: string; facts?: string; scriptLabel?: string; cardType?: CardType; character?: CharacterDefinition; definition?: Definition; banners?: PlacedBannerWork[]; /** FB-080：这一格上那些标记（旗帜 / 陷阱 / 地雷 / 拾取）按类型分组那份，算法在 `shared/tileMarkers.ts`。 */ markers?: TileMarkerDetailGroup[]; scripts: Script[] }
+export interface Inspection { blockId?: string; title: string; description: string; facts?: string; scriptLabel?: string; cardType?: CardType; character?: CharacterDefinition; definition?: Definition; banners?: PlacedBannerWork[]; /** FB-080：这一格上那些标记（旗帜 / 陷阱 / 地雷 / 拾取）按类型分组那份，算法在 `shared/tileMarkers.ts`。 */ markers?: TileMarkerDetailGroup[]; scripts: Script[] }
 
 export function inspectDefinition(definition: Definition): Inspection {
   let facts: string | undefined;
   if (definition.kind === 'card') facts = t('roomx.5274', { p0: cardTypeLabel(definition), p1: definition.level, p2: definition.cost, p3: definition.maxCopies });
   if (definition.kind === 'reserve') facts = t('roomx.5284', { p0: definition.stacking === 'cross' ? t('roomx.5282') : t('roomx.5283'), p1: DURATION_LABELS[definition.unit] });
+  if (definition.kind === 'subgraph') facts = contentWorkLabel(definition);
   const passive = Object.entries(definition.passive ?? {}).filter(([, value]) => value !== 0);
   if (passive.length) facts = [facts, t('roomx.5288', { p0: definition.kind === 'reserve' ? t('room.ui.detail_layered') : t('roomx.5289'), p1: passiveTargetLabel(definition.passiveTarget), p2: passive.map(([key, value]) => `${STAT_LABELS[key]} ${value >= 0 ? '+' : ''}${value}`).join(' · ') })].filter(Boolean).join(' · ');
   return { title: definition.name, description: definition.description, facts, scripts: definition.scripts, cardType: definition.kind === 'card' ? definition.cardType : undefined, character: definition.kind === 'character' ? definition : undefined, definition };
@@ -71,7 +73,7 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
     const timer = setTimeout(() => closeRef.current(), 450);
     return () => clearTimeout(timer);
   }, [closing]);
-  const [showBlocks, setShowBlocks] = useState(false);
+  const [showBlocks, setShowBlocks] = useState(!!item.blockId);
   // FB-068（真人 11-13 02:47）：「节点生成的效果文本」太长、重要性低于下面的相关作品，改成默认折叠。
   const [showGenerated, setShowGenerated] = useState(false);
   const [history, setHistory] = useState<Definition[]>([]);
@@ -86,6 +88,7 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
       if (inline) return inline;
     }
     if (!catalog) return undefined;
+    if (kind === 'subgraph') return catalog.subgraphs?.[id];
     if (kind === 'reserve') {
       const stored = catalog.reserves?.[id];
       if (stored) return stored;
@@ -110,7 +113,9 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
   const authorParts = authoredContentLinks(current.description || t('room.ui.value_19'));
   const scriptsValid = hasValidEffectScripts(current.scripts);
   const passive = current.definition && passiveProgram(current.definition);
-  const generatedParts = scriptsValid ? effectTextParts(current.scripts, current.cardType, passive, current.definition?.effectGraph) : [t('room.ui.value_20')];
+  const generatedParts = currentDefinition?.kind === 'subgraph'
+    ? authoredContentLinks(graphEffectText(currentDefinition.effectGraph, currentDefinition.entryGraphId))
+    : scriptsValid ? effectTextParts(current.scripts, current.cardType, passive, current.definition?.effectGraph) : [t('room.ui.value_20')];
   const references = emptyContentReferences();
   if (current.definition) collectDefinitionReferences(current.definition, references);
   for (const part of [...authorParts, ...generatedParts]) if (isContentLinkPart(part)) references[part.kind].add(part.id);
@@ -128,7 +133,7 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
     ? Object.values(catalog?.characters ?? {}).filter(character => character.hyperId === currentDefinition.id && !exclude.has(character.id)) : [];
   // Every other kind of work shares one list, each entry labelled with the kind its link opens.
   const relatedEntries = [...resolveList('card', references.card), ...hyperCards, ...hyperUsers,
-    ...resolveList('character', references.character), ...resolveList('map', references.map)];
+    ...resolveList('character', references.character), ...resolveList('map', references.map), ...resolveList('subgraph', references.subgraph)];
   const relatedWorks = [...new Map<string, Definition>(
     relatedEntries.map((definition): [string, Definition] => [`${definition.kind}:${definition.id}`, definition])).values()];
   function renderParts(parts: ContentLinkPart[], useDefinitionName = false) {
@@ -189,9 +194,9 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
     <h3>{current.scriptLabel ?? t('room.ui.value_21')}</h3>
     <button className="button secondary" aria-expanded={showGenerated} onClick={() => setShowGenerated(previous => !previous)}>{showGenerated ? t('room.ui.detail_generated_collapse') : t('room.ui.detail_generated_expand')}</button>
     {showGenerated && <pre className="generated-effect">{renderParts(generatedParts, true)}</pre>}
-    {scriptsValid && (current.scripts.length > 0 || passive) && <>
+    {scriptsValid && (current.scripts.length > 0 || passive || currentDefinition?.kind === 'subgraph') && <>
       <button className="button secondary" aria-expanded={showBlocks} onClick={() => setShowBlocks(!showBlocks)}>{showBlocks ? t('room.ui.value_22') : t('room.ui.value_23')}</button>
-      {showBlocks && <Suspense fallback={<p>{t('room.ui.text_3.2')}</p>}><GraphEditor key={current.definition?.id ?? current.title} readOnly definition={current.definition ?? { id: "inspection", kind: "card", cardType: current.cardType ?? "boost", name: current.title, description: current.description, author: "", revision: 1, scripts: current.scripts, cost: 0, level: 1, maxCopies: 1, hyper: false }} catalog={catalog} onReference={(kind, id) => { const found = resolve(kind, id); if (found) open(found); }} /></Suspense>}
+      {showBlocks && <Suspense fallback={<p>{t('room.ui.text_3.2')}</p>}><GraphEditor key={current.definition?.id ?? current.title} readOnly definition={current.definition ?? { id: "inspection", kind: "card", cardType: current.cardType ?? "boost", name: current.title, description: current.description, author: "", revision: 1, scripts: current.scripts, cost: 0, level: 1, maxCopies: 1, hyper: false }} catalog={catalog} saveLocation={current.definition && current.blockId ? { definitionId: current.definition.id, blockId: current.blockId } : undefined} onReference={(kind, id) => { const found = resolve(kind, id); if (found) open(found); }} /></Suspense>}
     </>}
   </dialog>;
 }

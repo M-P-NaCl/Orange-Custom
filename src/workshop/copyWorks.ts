@@ -22,7 +22,15 @@ export function copyDefinitions(items: Definition[], nameSuffix = t('workshop.s2
   function rewrite(definition: Definition) {
     definition.id = remap(definition.id);
     delete definition.workspace;
-    if (definition.effectGraph) { definition.effectGraph = cloneGraphDocument(definition.effectGraph); remapGraphReferences(definition.effectGraph, ids); }
+    if (definition.kind === 'subgraph') {
+      const entry = definition.effectGraph.graphs.findIndex(graph => graph.id === definition.entryGraphId);
+      definition.effectGraph = cloneGraphDocument(definition.effectGraph, definition.entryGraphId);
+      definition.entryGraphId = definition.effectGraph.graphs[entry].id;
+      remapGraphReferences(definition.effectGraph, ids);
+    } else if (definition.effectGraph) {
+      definition.effectGraph = cloneGraphDocument(definition.effectGraph);
+      remapGraphReferences(definition.effectGraph, ids);
+    }
     definition.description = authoredContentLinks(definition.description).map(part => typeof part === 'string'
       ? part : contentLinkMarkup(part.kind, part.label, remap(part.id))).join('');
     for (const body of [...definition.scripts.map(script => script.body), definition.passiveEffect?.body ?? []]) walkEffectNodes(body, node => {

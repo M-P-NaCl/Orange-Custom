@@ -5,7 +5,7 @@ import { ImportPicker, type ImportCandidate, type ImportSummary } from './Import
 import { WorkshopFilters } from './WorkshopFilters';
 import { collectWorkFilterOptions, EMPTY_WORK_FILTER, matchesWorkFilter, sortWorks, workFilterConditionCount, type WorkFilter, type WorkSort } from '../shared/workshopQuery';
 import { asNumber, displayValue, isInfinite } from '../shared/effectValues';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, CheckSquare, Copy, Download, FlaskConical, CircleHelp, ImagePlus, Link2, MousePointer2, Play, Plus, Save, Search, SkipForward, Square, Trash2, Upload, X } from 'lucide-react';
 import { CONTENT_VERSION, type Activation, type ContentKind, type ContentPack, type Definition, type DurationUnit, type FieldEvent, type GameState, type Hook, type MapDefinition, type PanelType, type ReserveDefinition } from '../shared/types';
 import { decodePack, encodePack, mergePack, panelTypes, validatePack, droppedPlayerStartStars } from '../shared/content';
@@ -38,14 +38,21 @@ import { EffectLocationError, type EffectLocation } from '../shared/effectErrors
 import { readGraphDraft, writeGraphDraft, listGraphDrafts } from '../client/graphDrafts';
 import { synchronizeCardLibrary } from '../shared/graph/library';
 import { inlineReservesOf, supportsInlineReserves } from '../shared/inlineReserves';
+import { legacyTemplateCatalog, migrateSubgraphWorks, templateDisplayName, type SubgraphTemplate } from '../shared/graph/subgraphTemplates';
+import { sharedSubgraphDependencies } from '../shared/graph/sharedSubgraphs';
+import { compileEffectGraph } from '../shared/graph/compiler';
+import { chooseFileTemplates, downloadGraphFile, fileGraphChoices, readGraphFile } from './graphFiles';
+import type { GraphFile } from '../shared/graph/graphFiles';
+import { GraphSnapshotDialog } from './GraphSnapshotDialog';
+import type { EffectGraphDocument } from '../shared/graph/types';
 import { cloneGraphDocument } from '../shared/graph/editing';
-import { remapGraphReferences } from '../shared/graph/migration';
+import { migrateLegacyEffects, remapGraphReferences } from '../shared/graph/migration';
 // FB-047：复制作品并自动重映射引用的那份口径挪到了 copyWorks.ts（房间分享也要用）。
 import { copyDefinitions as shareCopyDefinitions } from './copyWorks';
 
-interface Props { library: ContentPack; initial?: Definition; faultBlockId?: string; savePack: (pack: ContentPack) => Promise<void>; deleteWorks: (ids: string[]) => Promise<void>; notify: (message: string) => void; openSettings: () => void }
+interface Props { library: ContentPack; initial?: Definition; faultBlockId?: string; savePack: (pack: ContentPack) => Promise<void>; deleteWorks: (ids: string[]) => Promise<void>; updateSubgraphTemplates: (method: 'POST' | 'DELETE', payload: SubgraphTemplate | SubgraphTemplate[] | { id: string }) => Promise<SubgraphTemplate[]>; notify: (message: string) => void; openSettings: () => void }
 const newId = (kind: string) => `${kind}-${crypto.randomUUID().slice(0, 12)}`;
-const kindLabels = { card: t('workshop.value_0.6'), character: t('workshop.value_1.5'), map: t('workshop.value_2.4'), reserve: t('workshop.value_3.4') };
+const kindLabels = { card: t('workshop.value_0.6'), character: t('workshop.value_1.5'), map: t('workshop.value_2.4'), reserve: t('workshop.value_3.4'), subgraph: t('subgraph.kind') };
 function newReserve(): ReserveDefinition {
   return { id: newId('reserve'), kind: 'reserve', name: t('workshop.value_4.5'), description: '', author: t('workshop.value_5.5'), revision: 1, scripts: [], effectGraph: {version:2,graphs:[],variables:[],records:[]}, stacking: 'cross', unit: 'turn' };
 }
@@ -63,7 +70,7 @@ function mergeImportCandidates(items: ImportCandidate[]) {
   for (const item of items) byId.set(item.definition.id, item);
   return [...byId.values()];
 }
-export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks, notify, openSettings }: Props) {
+export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks, updateSubgraphTemplates, notify, openSettings }: Props) {
   // FB-040 原作者保护（返工）：真人反馈「加密导出」这个勾选离批量导出太远、本身位置也突兀，
   // 改成点下「导出工坊 / 导出所选」之后，在弹窗里当场决定要不要加密。pendingExport 就是这一份
   // 待导出的包、文件名、被跳过的只读作品数、导出后要不要提示，以及这台浏览器有没有作品密码。
@@ -114,21 +121,39 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   // FB-026：节点图是懒加载的，固定等 150ms 可能抓空（抓不到 ref 就等于点了「查看出错节点」什么也没选中）。
   // 改为重试到编辑器句柄出现为止。
   useEffect(()=>{if(faultBlockId&&tab==='effects'){let tries=0;const timer=setInterval(()=>{if(editor.current){clearInterval(timer);editor.current.highlight(faultBlockId);}},80);const stop=setTimeout(()=>clearInterval(timer),4000);return()=>{clearInterval(timer);clearTimeout(stop);};}},[faultBlockId,tab,draft?.id]);
-  const catalog = toCatalog(library);
+  const [templates, setTemplates] = useState<SubgraphTemplate[]>([]);
+  const [templateFile, setTemplateFile] = useState<GraphFile>();
+  useEffect(() => {
+    let active = true;
+    fetch('/api/subgraph-templates').then(response => {
+      if (!response.ok) throw new Error(String(response.status));
+      return response.json();
+    }).then(value => { if (active) setTemplates(value); }).catch(() => { if (active) notify(t('subgraph.template_load_failed')); });
+    return () => { active = false; };
+  }, [notify]);
+  const catalog = useMemo(() => toCatalog(library), [library]);
   // FB-054：卡内储备这个容器卡片与角色共用，派生清单只看这件作品带没带（判定收在 shared/inlineReserves.ts）。
   const inlineReserves = inlineReservesOf(draft);
   const inline = inlineReserves.find(reserve => reserve.id === inlineId);
   const activeDefinition = inline ?? draft;
   const testHooks = [...new Set(activeDefinition?.scripts.map(script => script.event))];
+  const traceSite = trace?.error ? { definitionId: trace.graphDefinitionId, nodeId: trace.blockId } : trace?.steps[cursor]?.graph;
+  const traceWork = traceSite?.definitionId ? catalog.subgraphs?.[traceSite.definitionId] : undefined;
   const selectedTestHook = testSession?.activation.hook;
   function edit(item: Definition) {
     const request = ++editRequest.current;
     setMapProfile(item.kind === 'map' ? Object.keys(item.spawns)[0] ?? '4' : '4');
     setDraft(structuredClone(item)); setInlineId(''); setDirty(false); setTab('properties'); setCompileError(''); setSaveLocation(undefined); setTrace(undefined); setTestOpen(false); setDraftStatus('');
-    void readGraphDraft(item.id).then(saved => { if (request === editRequest.current && saved && saved.revision >= item.revision) { setDraft(saved); setDirty(true); setDraftStatus(t('workshop.value_10.3')); notify(t('workshop.value_11.2')); } }).catch(() => setDraftStatus(t('workshop.value_12')));
+    void readGraphDraft(item.id).then(async saved => {
+      if (request !== editRequest.current || !saved || saved.revision < item.revision) return;
+      const hasSharedCalls = [saved, ...inlineReservesOf(saved)].some(work => sharedSubgraphDependencies(work.effectGraph).length);
+      const recovered = hasSharedCalls ? (await migrateDraft(saved)).pack.definitions[0] : saved;
+      if (request !== editRequest.current) return;
+      setDraft(recovered); setDirty(true); setDraftStatus(t('workshop.value_10.3')); notify(t('workshop.value_11.2'));
+    }).catch(error => { if (request === editRequest.current) setDraftStatus(error instanceof Error ? error.message : t('workshop.value_12')); });
   }
   function update(patch: Partial<Definition>) { if (draft?.locked) return; editRequest.current++; setDraft(d => d ? { ...d, ...patch } as Definition : d); setDirty(true); }
-  function create(kind: ContentKind) {
+  function create(kind: Exclude<ContentKind, 'subgraph'>) {
     if (kind === 'reserve') edit(newReserve());
     else {
       // FB-071（真人 11-13 13:31）：新建地图不再复制那张 48 格环形图当起手（他原话「初始状态是一个庞大的环形地图」），
@@ -165,12 +190,60 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     setSaveLocation(undefined);
     setDraft(previous => {
       if (!previous) return previous;
-      const next = !inline ? { ...previous, ...patch } as Definition : supportsInlineReserves(previous)
-        ? { ...previous, inlineReserves: previous.inlineReserves?.map(reserve => reserve.id === inline.id ? { ...reserve, ...patch } as ReserveDefinition : reserve) } : previous;
-      return patch.effectGraph ? synchronizeCardLibrary(next, patch.effectGraph) : next;
+      return patchEffectPage(previous, patch);
     });
     setDirty(true);
   }
+  function patchEffectPage(previous: Definition, patch: Partial<Definition>) {
+    const next = !inline ? { ...previous, ...patch } as Definition : supportsInlineReserves(previous)
+      ? { ...previous, inlineReserves: previous.inlineReserves?.map(reserve => reserve.id === inline.id ? { ...reserve, ...patch } as ReserveDefinition : reserve) } : previous;
+    return patch.effectGraph ? synchronizeCardLibrary(next, patch.effectGraph) : next;
+  }
+  function validateSnapshot(document: EffectGraphDocument) {
+    if (!draft || !inlineReserves.length) return;
+    const candidate = patchEffectPage(draft, { effectGraph: document });
+    const previous = new Map([draft, ...inlineReserves].map(page => [page.id, page]));
+    const errors = (page: Definition) => compileEffectGraph(migrateLegacyEffects(page).document, page).diagnostics.filter(issue => issue.severity === 'error');
+    for (const page of [candidate, ...inlineReservesOf(candidate)]) {
+      const before = previous.get(page.id);
+      if (page.id === activeDefinition?.id || !before) continue;
+      const known = new Set(errors(before).map(issue => JSON.stringify(issue)));
+      const newIssue = errors(page).find(issue => !known.has(JSON.stringify(issue)));
+      if (newIssue) throw new Error(t('subgraph.snapshot_affects_page', { name: page.name, message: newIssue.message }));
+    }
+  }
+  async function saveTemplates(items: SubgraphTemplate[]) {
+    const copies = items.map(template => ({ ...template, id: newId('template') }));
+    setTemplates(await updateSubgraphTemplates('POST', copies));
+    notify(t('subgraph.templates_saved', { count: copies.length }));
+  }
+  async function importTemplateFile(file: File) {
+    try { setTemplateFile(await readGraphFile(file)); }
+    catch (error) { notify(error instanceof Error ? error.message : String(error)); }
+  }
+  async function deleteTemplate(template: SubgraphTemplate) {
+    if (!confirm(t('subgraph.template_delete_confirm', { name: template.name }))) return;
+    try { setTemplates(await updateSubgraphTemplates('DELETE', { id: template.id })); }
+    catch (error) { notify(error instanceof Error ? error.message : String(error)); }
+  }
+
+  async function migrateDraft(definition: Definition) {
+    const response = await fetch('/api/subgraph-templates');
+    if (!response.ok) throw new Error(t('subgraph.template_load_failed'));
+    return migrateSubgraphWorks({ format: 'orange-forge', version: CONTENT_VERSION, name: definition.name, definitions: [definition] }, legacyTemplateCatalog(await response.json()));
+  }
+
+  async function recoverTemplateDraft(definition: Definition) {
+    try {
+      const { templates: recovered } = await migrateDraft(definition);
+      if (!recovered.length) throw new Error(t('subgraph.locked', { name: definition.name }));
+      setTemplates(await updateSubgraphTemplates('POST', recovered));
+      await writeGraphDraft(undefined, definition.id);
+      setSavedDrafts(previous => previous.filter(draft => draft.id !== definition.id));
+      notify(t('subgraph.template_saved', { name: definition.name }));
+    } catch (error) { notify(error instanceof Error ? error.message : String(error)); }
+  }
+
   async function save() {
     if (!draft) return;
     setSaveLocation(undefined);
@@ -227,7 +300,13 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     await savePack(pack);
     notify(dropped.length ? `${message}${t('workshop.import_dropped_start_stars', { p0: dropped.join('、') })}` : message);
   }
-  function candidateList(pack: ContentPack, file: string, readonly: boolean): ImportCandidate[] {
+  async function candidateList(pack: ContentPack, file: string, readonly: boolean): Promise<ImportCandidate[]> {
+    const migrated = migrateSubgraphWorks(pack);
+    if (!migrated.pack.definitions.length && migrated.templates.length) {
+      setTemplates(await updateSubgraphTemplates('POST', migrated.templates));
+      notify(t('subgraph.template_imported', { count: migrated.templates.length }));
+    }
+    pack = migrated.pack;
     const marks = new Map(library.definitions.map(item => [item.id, item.revision]));
     // 只有一项作品的包保留整包原样：这样单文件导入仍按那份包的名字入库，与 FB-040 之前的行为一字不差。
     const whole = pack.definitions.length === 1;
@@ -262,7 +341,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       try {
         const pack = decodePack(new Uint8Array(await file.arrayBuffer()));
         if (pack.lock) { setPendingImport({ pack, file: file.name }); setLockPassword(''); setLockError(''); continue; }
-        candidates.push(...candidateList(pack, file.name, false));
+        candidates.push(...await candidateList(pack, file.name, false));
       } catch (error) { failure = error instanceof Error ? error.message : t('workshop.value_21'); }
     }
     if (importRef.current) importRef.current.value = '';
@@ -291,9 +370,12 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     const unlocked = readonly ? readOnlyImport(pack) : unlockedImport(pack);
     setPendingImport(undefined); setLockPassword(''); setLockError('');
     // FB-042：密码包解出来的作品也要能挑，不再整批直接落库（只有一项时仍是老的一步导入）。
-    const merged = mergeImportCandidates(candidateList(unlocked, file, readonly));
-    if (merged.length > 1) setImportCandidates(merged);
-    else await applyImportCandidates(merged, message);
+    try {
+      const merged = mergeImportCandidates(await candidateList(unlocked, file, readonly));
+      if (merged.length > 1) setImportCandidates(merged);
+      else if (merged.length) await applyImportCandidates(merged, message);
+      else if (readonly) notify(t('workshop.value_20'));
+    } catch (error) { notify(error instanceof Error ? error.message : String(error)); }
   }
   // FB-042：面板确认 → 把选中的作品合成一个包一次性入库（服务端 mergePack 按 id 覆盖）。
   async function confirmImportSelection(definitions: Definition[], summary: ImportSummary) {
@@ -326,7 +408,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     } catch (error) { notify(error instanceof Error ? error.message : t('workshop.value_26')); }
   }
   function openSandbox() {
-    if (!draft || !activeDefinition || compileError) return;
+    if (!draft || !activeDefinition || draft.kind === 'subgraph' || compileError) return;
     try {
       const pack = validatePack({ format: 'orange-forge', version: CONTENT_VERSION, name: draft.name, definitions: [draft] });
       const merged = mergePack(catalog, pack, true);
@@ -335,7 +417,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     } catch (error) { notify((error as Error).message); }
   }
   function test(hook?: Hook) {
-    if (!draft || !activeDefinition || compileError) { notify(compileError || t('workshop.value_27')); return; }
+    if (!draft || !activeDefinition || draft.kind === 'subgraph' || compileError) { notify(compileError || t('workshop.value_27')); return; }
     const event = hook && testHooks.includes(hook) ? hook : testHooks[0];
     if (!event) { notify(t('workshop.value_28')); return; }
     try {
@@ -453,7 +535,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     else notify(t('workshopx.9255', { p0: blockId, p1: other?.name ?? sourceId }));
   }} />;
   if (sandbox && draft?.kind !== 'map') return sandboxView;
-  if (draft) return <>{sandboxView}<div hidden={!!sandbox} className={`workshop-editor ${draft.locked ? 'is-locked' : ''} `}><div className="editor-header"><div><button className="icon-button" onClick={() => { if (dirty && !confirm(t('workshop.s133'))) return; setDraft(undefined); }} aria-label={t('workshop.arialabel')}><ArrowLeft size={20} /></button><div><h1>{draft.name}<span className="editor-state">{draft.locked ? t('workshop.s134') : dirty ? (draftStatus || t('workshop.s135')) : t('workshop.s136')}</span></h1></div></div><div className="inline-actions"><button className="button secondary" disabled={!!draft.locked} title={draft.locked ? t('workshop.s137') : undefined} onClick={() => { edit(copyDefinitions([draft])[0]); setDirty(true); }}><Copy size={16} />{t('workshopx.9298')}</button><button className="button secondary" onClick={() => test()} disabled={!!compileError}><FlaskConical size={16} />{t('workshop.jsx.129')}</button><button className="button secondary" onClick={openSandbox} disabled={!!compileError}>{t('workshop.jsx.130')}</button><button className="button primary" disabled={saving || !!draft.locked} title={draft.locked ? t('workshop.s138') : undefined} onClick={save}><Save size={16} />{saving ? t('workshop.s139') : t('workshop.s140')}</button></div></div>
+  if (draft) return <>{sandboxView}{inspection && <ContentDetails item={inspection} catalog={catalog} close={() => setInspection(undefined)} />}<div hidden={!!sandbox} className={`workshop-editor ${draft.locked ? 'is-locked' : ''} `}><div className="editor-header"><div><button className="icon-button" onClick={() => { if (dirty && !confirm(t('workshop.s133'))) return; setDraft(undefined); }} aria-label={t('workshop.arialabel')}><ArrowLeft size={20} /></button><div><h1>{draft.name}<span className="editor-state">{draft.locked ? t('workshop.s134') : dirty ? (draftStatus || t('workshop.s135')) : t('workshop.s136')}</span></h1></div></div><div className="inline-actions"><button className="button secondary" disabled={!!draft.locked} title={draft.locked ? t('workshop.s137') : undefined} onClick={() => { edit(copyDefinitions([draft])[0]); setDirty(true); }}><Copy size={16} />{t('workshopx.9298')}</button><button hidden={draft.kind === 'subgraph'} className="button secondary" onClick={() => test()} disabled={!!compileError}><FlaskConical size={16} />{t('workshop.jsx.129')}</button><button hidden={draft.kind === 'subgraph'} className="button secondary" onClick={openSandbox} disabled={!!compileError}>{t('workshop.jsx.130')}</button><button className="button primary" disabled={saving || !!draft.locked} title={draft.locked ? t('workshop.s138') : undefined} onClick={save}><Save size={16} />{saving ? t('workshop.s139') : t('workshop.s140')}</button></div></div>
     {draft.locked && <p className="lock-notice" role="status">{t('workshop.text_0')}<button className="text-button" onClick={() => { setDraft(undefined); }}>{t('workshop.jsx.131')}</button></p>}<div className="editor-tabs"><button className={tab === 'properties' ? 'active' : ''} onClick={() => setTab('properties')}>{draft.kind === 'map' ? t('workshop.s141') : t('workshop.s142')}</button><button className={tab === 'effects' ? 'active' : ''} onClick={() => setTab('effects')}>{t('workshop.jsx.132')}<span>{draft.scripts?.length ?? 0}</span></button><span className="subtle">{draft.id} · r{draft.revision}</span><button type="button" className="block-guide-button" onClick={() => setGuideOpen(true)} aria-label={t('workshop.arialabel.2')} title={t('workshop.arialabel.2')}><CircleHelp size={18} /></button></div>{guideOpen && <GraphGuide close={() => setGuideOpen(false)} />}
     <div className={(draft.kind === 'card' || draft.kind === 'character') ? 'card-editor-layout' : undefined}><div className="editor-main">{(tab === 'properties' || draft.kind === 'map') ? <div hidden={tab !== 'properties'} inert={draft.kind === 'map' && saving} className={`editor-properties ${draft.kind === 'map' ? 'map-workspace-properties' : ''}`}>{draft.kind === 'map' ? <MapEditor key={draft.id} map={draft} onChange={patch => update(patch)} profile={mapProfile} onProfile={setMapProfile} settings={propertyForm} /> : propertyForm}
     </div> : null}{(tab === 'effects' || compileError) && <div style={tab === 'effects' ? undefined : { display: 'none' }} className={`effects-layout ${testOpen ? 'with-test' : ''}`}><div className="effects-main">
@@ -481,14 +563,17 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
           <div className="inline-actions"><code>{inline.id}</code><button className="button secondary" onClick={() => void copyReserveLink(inline)}>{t('workshop.jsx.111')}</button><button className="text-button danger" onClick={removeInlineReserve}>{t('workshop.jsx.146')}</button></div>
         </>}
       </section>}
-      <button className="button secondary" onClick={() => setAiOpen(true)}>{t('workshop.s167')}</button>{aiUndo && aiUndo.before.id === draft.id && <button className="button secondary" onClick={undoAi}>{t('workshop.jsx.147')}</button>}<AiComposer key={draft.id} definition={draft} catalog={catalog} open={aiOpen} close={() => setAiOpen(false)} apply={applyAi} /><div className="effects-tip">{t('workshop.jsx.148')}</div><ReferenceBrowser catalog={catalog} draft={draft} notify={notify} /><EffectEditor key={aiEpoch} catalog={catalog} ref={editor} definition={activeDefinition!} readOnly={!!draft.locked} onChange={updateEffectPage} saveLocation={saveLocation} errorMessage={compileError} onError={(message, blockId) => { setCompileError(message); setCompileBlockId(blockId); }} /><div className="effects-footer"><span>{t('workshop.jsxp.16', { p0: tp(activeDefinition!.scripts?.length ?? 0), p1: tp(JSON.stringify(activeDefinition!.scripts ?? []).length) })}</span><span>{t('workshop.jsx.149')}</span></div></div>{testOpen && <aside className="test-panel"><div className="section-heading"><h3><FlaskConical size={17} />{t('workshop.jsx.150')}</h3><button className="icon-button" onClick={() => setTestOpen(false)} aria-label={t('workshop.arialabel.4')}><X size={16} /></button></div><NumberField label={t('workshop.label.4')} value={seed} min={0} max={4294967295} onChange={setSeed} /><label>{t('workshop.text_10.2')}<select value={selectedTestHook && testHooks.includes(selectedTestHook) ? selectedTestHook : testHooks[0] ?? ''} onChange={e => test(e.target.value as Hook)}>{testHooks.map(id => <option value={id} key={id}>{id === 'onPlay' ? cardActivationLabel(activeDefinition!.kind === 'card' ? activeDefinition!.cardType : undefined) : HOOK_LABELS[id]}</option>)}</select></label><button className="button secondary wide" disabled={!testHooks.length} onClick={() => test(testSession?.activation.hook)}><Play size={15} />{t('workshop.jsx.151')}</button>{trace && <><div className={`test-result ${trace.error ? 'error' : ''}`}><strong>{trace.error ? t('workshop.s148') : trace.waiting ? t('workshop.s149') : trace.steps.length ? t('workshop.s150') : t('workshop.s151')}</strong><span>{t('workshop.jsxp.17', { p0: tp(trace.operations) })}</span>{trace.error && <p>{trace.error}<br />{t('workshop.jsxp.18', { p0: tp(trace.blockId ?? t('workshop.s152')) })}</p>}</div>{testState?.pending?.kind === 'effect' && <div className="test-choices"><p>{testState.pending.label}</p>{testState.pending.options.map(o => <button className="button secondary" key={o.value} onClick={() => testAnswer(o.value)}>{o.label}</button>)}</div>}<div className="trace-controls"><button className="button secondary" disabled={cursor <= 0} onClick={() => step(cursor-1)}>{t('workshop.jsx.152')}</button><span>{trace.steps.length ? cursor+1 : 0} / {trace.steps.length}</span><button className="button secondary" disabled={cursor >= trace.steps.length-1} onClick={() => step(cursor+1)}><SkipForward size={14} />{t('workshop.jsx.153')}</button></div><div className="trace-controls"><button className="button secondary" onClick={() => step(cursor + 1)}>{t('workshop.jsx.154')}</button><button className="button secondary" onClick={stepOver}>{t('workshop.jsx.155')}</button></div><label>{t('workshop.jsx.156')}<select value={watchedVariable} onChange={e => setWatchedVariable(e.target.value)}><option value="">{t('workshop.jsx.157')}</option>{activeDefinition?.effectGraph?.variables.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select></label>{watchedVariable && <pre>{JSON.stringify(trace.steps[cursor]?.variables[watchedVariable] ?? null, null, 2)}</pre>}<h4>{t('workshop.jsx.158')}</h4><code>{trace.steps[cursor]?.op ?? '—'}<br />{trace.steps[cursor]?.blockId ?? ''}</code><h4>{t('workshop.jsx.159')}</h4><pre>{JSON.stringify(trace.steps[cursor]?.graph ?? {}, null, 2)}</pre><h4>{t('workshop.jsx.160')}</h4><pre>{JSON.stringify(trace.steps[cursor]?.variables ?? {}, (key, value) => key && isInfinite(value) ? displayValue(value) : value, 2)}</pre><h4>{t('workshop.jsx.161')}</h4>{testState?.players.map(p => <div className="test-player" key={p.id}><strong>{p.name}</strong><span>{t('workshop.jsxp.19', { p0: tp(displayValue(p.hp)), p1: tp(displayValue(p.stars)), p2: tp(p.hand.length) })}</span></div>)}</>}</aside>}</div>}</div>{tab === 'properties' && draft.kind === 'card' && <aside className="panel live-card-preview" aria-label={t('workshop.arialabel.5')}><h2>{t('workshop.jsx.162')}</h2><HandCard card={draft} aria-disabled="true" tabIndex={-1} /></aside>}{tab === 'properties' && draft.kind === 'character' && <aside className="panel live-card-preview" aria-label={t('workshop.arialabel.6')}><h2>{t('workshop.jsx.163')}</h2><CharacterCard character={draft} /></aside>}</div>
+      <button className="button secondary" onClick={() => setAiOpen(true)}>{t('workshop.s167')}</button>{aiUndo && aiUndo.before.id === draft.id && <button className="button secondary" onClick={undoAi}>{t('workshop.jsx.147')}</button>}<AiComposer key={draft.id} definition={draft} catalog={catalog} open={aiOpen} close={() => setAiOpen(false)} apply={applyAi} /><div className="effects-tip">{t('workshop.jsx.148')}</div><ReferenceBrowser catalog={catalog} draft={draft} notify={notify} /><EffectEditor key={aiEpoch} catalog={catalog} ref={editor} definition={activeDefinition!} readOnly={!!draft.locked} templates={templates} onSaveTemplates={saveTemplates} templateSourceName={draft.name} privateReserveIds={inlineReserves.map(reserve => reserve.id)} onValidateSnapshot={validateSnapshot} snapshotSharesLibrary={!!inlineReserves.length} onReference={(kind, id) => {
+      const work = kind === 'subgraph' ? catalog.subgraphs?.[id] : undefined;
+      if (work) setInspection(inspectDefinition(work));
+    }} onChange={updateEffectPage} saveLocation={saveLocation} errorMessage={compileError} onError={(message, blockId) => { setCompileError(message); setCompileBlockId(blockId); }} /><div className="effects-footer"><span>{t('workshop.jsxp.16', { p0: tp(activeDefinition!.scripts?.length ?? 0), p1: tp(JSON.stringify(activeDefinition!.scripts ?? []).length) })}</span><span>{t('workshop.jsx.149')}</span></div></div>{testOpen && <aside className="test-panel"><div className="section-heading"><h3><FlaskConical size={17} />{t('workshop.jsx.150')}</h3><button className="icon-button" onClick={() => setTestOpen(false)} aria-label={t('workshop.arialabel.4')}><X size={16} /></button></div><NumberField label={t('workshop.label.4')} value={seed} min={0} max={4294967295} onChange={setSeed} /><label>{t('workshop.text_10.2')}<select value={selectedTestHook && testHooks.includes(selectedTestHook) ? selectedTestHook : testHooks[0] ?? ''} onChange={e => test(e.target.value as Hook)}>{testHooks.map(id => <option value={id} key={id}>{id === 'onPlay' ? cardActivationLabel(activeDefinition!.kind === 'card' ? activeDefinition!.cardType : undefined) : HOOK_LABELS[id]}</option>)}</select></label><button className="button secondary wide" disabled={!testHooks.length} onClick={() => test(testSession?.activation.hook)}><Play size={15} />{t('workshop.jsx.151')}</button>{trace && <><div className={`test-result ${trace.error ? 'error' : ''}`}><strong>{trace.error ? t('workshop.s148') : trace.waiting ? t('workshop.s149') : trace.steps.length ? t('workshop.s150') : t('workshop.s151')}</strong><span>{t('workshop.jsxp.17', { p0: tp(trace.operations) })}</span>{trace.error && <p>{trace.error}<br />{t('workshop.jsxp.18', { p0: tp(trace.blockId ?? t('workshop.s152')) })}</p>}</div>{testState?.pending?.kind === 'effect' && <div className="test-choices"><p>{testState.pending.label}</p>{testState.pending.options.map(o => <button className="button secondary" key={o.value} onClick={() => testAnswer(o.value)}>{o.label}</button>)}</div>}<div className="trace-controls"><button className="button secondary" disabled={cursor <= 0} onClick={() => step(cursor-1)}>{t('workshop.jsx.152')}</button><span>{trace.steps.length ? cursor+1 : 0} / {trace.steps.length}</span><button className="button secondary" disabled={cursor >= trace.steps.length-1} onClick={() => step(cursor+1)}><SkipForward size={14} />{t('workshop.jsx.153')}</button></div><div className="trace-controls"><button className="button secondary" onClick={() => step(cursor + 1)}>{t('workshop.jsx.154')}</button><button className="button secondary" onClick={stepOver}>{t('workshop.jsx.155')}</button></div><label>{t('workshop.jsx.156')}<select value={watchedVariable} onChange={e => setWatchedVariable(e.target.value)}><option value="">{t('workshop.jsx.157')}</option>{activeDefinition?.effectGraph?.variables.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select></label>{watchedVariable && <pre>{JSON.stringify(trace.steps[cursor]?.variables[watchedVariable] ?? null, null, 2)}</pre>}<h4>{t('workshop.jsx.158')}</h4><code>{trace.steps[cursor]?.op ?? '—'}<br />{trace.steps[cursor]?.blockId ?? ''}</code><h4>{t('workshop.jsx.159')}</h4>{traceWork && <button className="button secondary" onClick={() => setInspection({ ...inspectDefinition(traceWork), blockId: traceSite?.nodeId })}>{t('subgraph.trace_open', { name: traceWork.name })}</button>}<pre>{JSON.stringify(trace.steps[cursor]?.graph ?? {}, null, 2)}</pre><h4>{t('workshop.jsx.160')}</h4><pre>{JSON.stringify(trace.steps[cursor]?.variables ?? {}, (key, value) => key && isInfinite(value) ? displayValue(value) : value, 2)}</pre><h4>{t('workshop.jsx.161')}</h4>{testState?.players.map(p => <div className="test-player" key={p.id}><strong>{p.name}</strong><span>{t('workshop.jsxp.19', { p0: tp(displayValue(p.hp)), p1: tp(displayValue(p.stars)), p2: tp(p.hand.length) })}</span></div>)}</>}</aside>}</div>}</div>{tab === 'properties' && draft.kind === 'card' && <aside className="panel live-card-preview" aria-label={t('workshop.arialabel.5')}><h2>{t('workshop.jsx.162')}</h2><HandCard card={draft} aria-disabled="true" tabIndex={-1} /></aside>}{tab === 'properties' && draft.kind === 'character' && <aside className="panel live-card-preview" aria-label={t('workshop.arialabel.6')}><h2>{t('workshop.jsx.163')}</h2><CharacterCard character={draft} /></aside>}</div>
   </div></>;
   return <div className="page-inner workshop-page"><div className="page-heading"><div><h1>{t('workshop.text_25')}</h1></div><div className="inline-actions">
     <button className="button secondary" type="button" disabled={managingBusy} aria-pressed={managing} onClick={() => {
       setManaging(!managing);
       setSelection(new Set());
     }}>{managing ? t('workshop.value_37') : t('workshop.value_38')}</button>
-    <button className="button secondary" onClick={() => importRef.current?.click()}><Upload size={16} />{t('workshop.jsx.164')}</button><button className="button secondary" onClick={() => offerExport(library, t('workshop.s153'), 0)}><Download size={16} />{t('workshop.jsx.165')}</button></div></div><input ref={importRef} type="file" accept=".ojpack,.zip,.json" multiple hidden onChange={e => void importFiles(e.target.files ?? undefined)} />{library.migrationIssues?.map(issue => <p role="alert" key={issue.id}>{t('workshop.jsxp.20', { p0: tp(issue.id), p1: tp(issue.message) })}</p>)}<div className="workshop-create-strip"><button className="button secondary" onClick={() => create('card')}><Plus size={16} />{t('workshop.jsx.166')}</button><button className="button secondary" onClick={() => create('character')}><Plus size={16} />{t('workshop.jsx.167')}</button><button className="button secondary" onClick={() => create('map')}><Plus size={16} />{t('workshop.jsx.168')}</button><button className="button secondary" onClick={() => create('reserve')}><Plus size={16} />{t('workshop.jsx.169')}</button></div>{savedDrafts.length > 0 && <section className="panel draft-list"><h2>{t('workshop.jsx.170')}</h2>{savedDrafts.map(saved => <div key={saved.id}><button className="button secondary" onClick={() => edit(saved)}>{t('workshop.jsxp.21', { p0: tp(saved.name) })}</button><button className="text-button" onClick={() => { void writeGraphDraft(undefined, saved.id).then(() => setSavedDrafts(previous => previous.filter(d => d.id !== saved.id))); }}>{t('workshop.jsx.171')}</button></div>)}</section>}<div className="workshop-filter"><div className="tabs">{(['all','card','character','map','reserve'] as const).map(k => <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>{({ all: t('workshop.value_0'), ...kindLabels })[k]} <span>{library.definitions.filter(d => k === 'all' || d.kind === k).length}</span></button>)}</div><label className="search-box"><Search size={16} /><input placeholder={t('workshop.placeholder')} value={query} onChange={e => setQuery(e.target.value)} /></label><button type="button" className={`button secondary work-filter-open ${filterConditionCount ? 'is-active' : ''}`} aria-haspopup="dialog" aria-expanded={filterOpen} title={t('workshop.title')} onClick={() => setFilterOpen(open => !open)}>{t('workshop.jsx.195')}{filterConditionCount ? <span>{filterConditionCount}</span> : ''}</button></div>
+    <button className="button secondary" onClick={() => importRef.current?.click()}><Upload size={16} />{t('workshop.jsx.164')}</button><button className="button secondary" onClick={() => offerExport(library, t('workshop.s153'), 0)}><Download size={16} />{t('workshop.jsx.165')}</button></div></div><input ref={importRef} type="file" accept=".ojpack,.zip,.json" multiple hidden onChange={e => void importFiles(e.target.files ?? undefined)} />{library.migrationIssues?.map(issue => <p role="alert" key={issue.id}>{t('workshop.jsxp.20', { p0: tp(issue.id), p1: tp(issue.message) })}</p>)}<div className="workshop-library-layout"><div className="workshop-works"><div className="workshop-create-strip"><button className="button secondary" onClick={() => create('card')}><Plus size={16} />{t('workshop.jsx.166')}</button><button className="button secondary" onClick={() => create('character')}><Plus size={16} />{t('workshop.jsx.167')}</button><button className="button secondary" onClick={() => create('map')}><Plus size={16} />{t('workshop.jsx.168')}</button><button className="button secondary" onClick={() => create('reserve')}><Plus size={16} />{t('workshop.jsx.169')}</button></div>{templateFile && <GraphSnapshotDialog title={t('subgraph.import_title')} items={fileGraphChoices(templateFile)} actions={[{ label: t('subgraph.import_picked'), run: ids => saveTemplates(chooseFileTemplates(templateFile, ids)) }]} close={() => setTemplateFile(undefined)} />}{savedDrafts.length > 0 && <section className="panel draft-list"><h2>{t('workshop.jsx.170')}</h2>{savedDrafts.map(saved => <div key={saved.id}><button className="button secondary" onClick={() => saved.kind === 'subgraph' ? void recoverTemplateDraft(saved) : edit(saved)}>{saved.kind === 'subgraph' ? t('subgraph.template_recover', { name: saved.name }) : t('workshop.jsxp.21', { p0: tp(saved.name) })}</button><button className="text-button" onClick={() => { void writeGraphDraft(undefined, saved.id).then(() => setSavedDrafts(previous => previous.filter(d => d.id !== saved.id))); }}>{t('workshop.jsx.171')}</button></div>)}</section>}<div className="workshop-filter"><div className="tabs">{(['all','card','character','map','reserve'] as const).map(k => <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>{({ all: t('workshop.value_0'), ...kindLabels })[k]} <span>{library.definitions.filter(d => k === 'all' || d.kind === k).length}</span></button>)}</div><label className="search-box"><Search size={16} /><input placeholder={t('workshop.placeholder')} value={query} onChange={e => setQuery(e.target.value)} /></label><button type="button" className={`button secondary work-filter-open ${filterConditionCount ? 'is-active' : ''}`} aria-haspopup="dialog" aria-expanded={filterOpen} title={t('workshop.title')} onClick={() => setFilterOpen(open => !open)}>{t('workshop.jsx.195')}{filterConditionCount ? <span>{filterConditionCount}</span> : ''}</button></div>
     {managing && <section className="inline-actions work-management" aria-label={t('workshop.arialabel.7')}>
       <button className="button secondary" disabled={managingBusy || !filtered.length} onClick={() => toggleSelection(filtered.map(item => item.id), !allVisibleSelected)}>{allVisibleSelected ? t('workshop.value_39') : t('workshop.value_40')}</button>
       <span aria-live="polite">{t('room.ui.body1', { p0: selectedWorks.length })}</span>
@@ -526,7 +611,19 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
           <span className="work-card-footer"><span>{item.author}</span><span>{managing ? (selection.has(item.id) ? <><CheckSquare size={16} />{t('workshop.jsx.175')}</> : <><Square size={16} />{t('workshop.jsx.176')}</>) : <>{t('workshop.jsx.194')}<ArrowRight size={14} /></>}</span></span>
         </span>
       </button>;
-    })}{!filtered.length && <div className="empty-state"><p>{t('room.ui.text_1.4')}</p></div>}</div>{pendingImport && <div className="import-lock-scrim"><div className="import-lock-panel" role="dialog" aria-modal="true" aria-label={t('workshop.arialabel.8')}>
+    })}{!filtered.length && <div className="empty-state"><p>{t('room.ui.text_1.4')}</p></div>}</div></div>
+    <aside className="panel workshop-templates" aria-label={t('subgraph.template_library')}>
+      <h2>{t('subgraph.template_library')} ({templates.length})</h2>
+      <label className="button secondary">{t('subgraph.template_file_import')}<input type="file" accept=".ojgraph,application/json" hidden onChange={event => {
+        const file = event.target.files?.[0]; event.target.value = ''; if (file) void importTemplateFile(file);
+      }} /></label>
+      {!!templates.length && <ul>{templates.map(template => <li key={template.id}>
+        <strong>{templateDisplayName(template)}</strong><div className="inline-actions">
+          <button className="text-button" onClick={() => downloadGraphFile({ kind: 'subgraph', template })}>{t('subgraph.template_export')}</button>
+          <button className="text-button" onClick={() => void deleteTemplate(template)}>{t('subgraph.template_delete')}</button>
+        </div>
+      </li>)}</ul>}
+    </aside></div>{pendingImport && <div className="import-lock-scrim"><div className="import-lock-panel" role="dialog" aria-modal="true" aria-label={t('workshop.arialabel.8')}>
     <h2>{t('workshop.text_26')}</h2>
     <p>{t('workshop.jsxp.22', { p0: tp(pendingImport.file), p1: tp(pendingImport.pack.name), p2: tp(pendingImport.pack.definitions.length) })}</p>
     <label>{t('workshop.text_27')}<input type="password" aria-label={t('workshop.arialabel.8')} value={lockPassword} placeholder={t('workshop.placeholder.2')} onChange={event => { setLockPassword(event.target.value); setLockError(''); }} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) void confirmImportLock(false); }} /></label>

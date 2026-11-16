@@ -2,6 +2,7 @@ import { assignable, requiredType, createGraph, createNode, graphId, type Effect
 import { tx } from '../text';
 import { outputType } from './compiler';
 import { nodeDefinition, propertyInputType, propertyPorts } from './registry';
+import { sharedSubgraphId } from './sharedSubgraphs';
 import { t } from '../text';
 
 /** One edit/undo transaction for a connection, including automatic optional-value and finite-value adapters. */
@@ -60,23 +61,37 @@ export function reconcilePropertyConnections(previous: EffectGraphDocument, next
   }
 }
 
-export function cloneGraphDocument(document: EffectGraphDocument): EffectGraphDocument {
+export function cloneGraphDocument(document: EffectGraphDocument, stablePortGraphId?: string): EffectGraphDocument {
   const ids = new Map<string, string>();
   for (const graph of document.graphs) {
     ids.set(graph.id, graphId('g')); graph.nodes.forEach(n => ids.set(n.id, graphId())); graph.edges.forEach(e => ids.set(e.id, graphId('e')));
-    for (const p of [...graph.inputs, ...graph.outputs]) ids.set(p.id, graphId('p'));
+    if (graph.id !== stablePortGraphId) for (const p of [...graph.inputs, ...graph.outputs]) ids.set(p.id, graphId('p'));
   }
   document.variables.forEach(v => ids.set(v.id, graphId('v')));
   document.records.forEach(r => { ids.set(r.id, graphId('r')); r.fields.forEach(f => ids.set(f.id, graphId('f'))); });
   const replace = (value: unknown, key = ''): unknown => {
     if (Array.isArray(value)) return value.map(v => replace(v));
     if (value && typeof value === 'object') {
-      if ('$ref' in value) return structuredClone(value);
+      if ('$ref' in value || key === 'subgraphSignature') return structuredClone(value);
       return Object.fromEntries(Object.entries(value).map(([k, v]) => [ids.get(k) ?? k, replace(v, k)]));
     }
     return typeof value === 'string' && ['id', 'source', 'target', 'sourcePort', 'targetPort', 'group', 'graphId', 'functionId', 'variableId', 'recordId', '$record', 'field'].includes(key) ? ids.get(value) ?? value : value;
   };
-  return replace(document) as EffectGraphDocument;
+  const copy = replace(document) as EffectGraphDocument;
+  document.graphs.forEach((graph, graphIndex) => {
+    const cloned = copy.graphs[graphIndex];
+    const external = new Set<string>();
+    graph.nodes.forEach((node, nodeIndex) => {
+      if (node.type !== 'call' || !sharedSubgraphId(node)) return;
+      external.add(node.id);
+      cloned.nodes[nodeIndex].values = Object.fromEntries(Object.entries(node.values).map(([key, value]) => [key, replace(value)])) as GraphNode['values'];
+    });
+    graph.edges.forEach((edge, edgeIndex) => {
+      if (external.has(edge.source)) cloned.edges[edgeIndex].sourcePort = edge.sourcePort;
+      if (external.has(edge.target)) cloned.edges[edgeIndex].targetPort = edge.targetPort;
+    });
+  });
+  return copy;
 }
 
 export function pasteNodes(graph: EffectGraph, selection: GraphNode[], source: EffectGraph) {
@@ -84,25 +99,6 @@ export function pasteNodes(graph: EffectGraph, selection: GraphNode[], source: E
   graph.nodes.push(...selection.filter(n => ids.has(n.id)).map(n => ({ ...structuredClone(n), id: ids.get(n.id)!, group: n.group ? ids.get(n.group) : undefined, position: { x: n.position.x + 50, y: n.position.y + 50 } })));
   graph.edges.push(...source.edges.filter(e => ids.has(e.source) && ids.has(e.target)).map(e => ({ ...e, id: graphId('e'), source: ids.get(e.source)!, target: ids.get(e.target)! })));
   return [...ids.values()];
-}
-
-export function importGraphTemplate(document: EffectGraphDocument, template: EffectGraphDocument) {
-  const copy = cloneGraphDocument(template);
-  document.variables.push(...copy.variables); document.records.push(...copy.records);
-  for (const graph of copy.graphs) {
-    const existing = document.graphs.find(g => g.kind === graph.kind && (g.kind === 'event' ? g.hook === graph.hook : g.kind === 'passive'));
-    if (!existing) { document.graphs.push(graph); continue; }
-    const entry = graph.nodes.find(n => n.type === 'entry'), targetEntry = existing.nodes.find(n => n.type === 'entry');
-    if (!entry || !targetEntry) throw new Error(tx('engine.edit_template_no_entry'));
-    let tail = targetEntry.id; const visited = new Set<string>();
-    while (true) {
-      if (visited.has(tail)) throw new Error(tx('engine.edit_template_needs_acyclic')); visited.add(tail);
-      const edge = existing.edges.find(e => e.kind === 'exec' && e.source === tail && e.sourcePort === 'next'); if (!edge) break; tail = edge.target;
-    }
-    existing.nodes.push(...graph.nodes.filter(n => n.id !== entry.id));
-    existing.edges.push(...graph.edges.map(e => e.source === entry.id ? { ...e, source: e.kind === 'exec' ? tail : targetEntry.id } : e));
-  }
-  return copy.graphs[0]?.kind === 'event' ? document.graphs.find(g => g.hook === copy.graphs[0].hook)?.id : copy.graphs[0]?.id;
 }
 
 export function extractSubgraph(document: EffectGraphDocument, graph: EffectGraph, selected: Set<string>, name: string): string {

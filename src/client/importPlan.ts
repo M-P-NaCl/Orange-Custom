@@ -24,7 +24,7 @@ export function definitionReferenceIds(definition: Definition): string[] {
     const record = value as Record<string, unknown>;
     if (typeof record.$ref === 'string' && typeof record.id === 'string') found.add(record.id);
     for (const [key, child] of Object.entries(record)) {
-      if ((key === 'reserveId' || key === 'cardId') && typeof child === 'string') found.add(child);
+      if ((key === 'reserveId' || key === 'cardId' || key === 'subgraphId') && typeof child === 'string') found.add(child);
       walk(child);
     }
   };

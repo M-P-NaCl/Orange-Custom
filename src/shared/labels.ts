@@ -32,13 +32,17 @@ export function cardTypeLabel({ cardType, hyper, id }: Pick<CardDefinition, 'car
   return hyper ? t('common.card_type.hyper_prefix', { label: CARD_LABELS[cardType] }) : CARD_LABELS[cardType];
 }
 export const CONTENT_KIND_LABELS = {
-  card: t('common.content_kind.card'), character: t('common.content_kind.character'), map: t('common.content_kind.map'), reserve: t('common.content_kind.reserve'),
+  card: t('common.content_kind.card'), character: t('common.content_kind.character'), map: t('common.content_kind.map'), reserve: t('common.content_kind.reserve'), subgraph: t('subgraph.kind'),
 } satisfies Record<ContentKind, string>;
 export const CHARACTER_ROLE_LABELS = {
   player: t('common.character_role.player'), wild: t('common.character_role.wild'), boss: t('common.character_role.boss'),
 } satisfies Record<CharacterDefinition['role'], string>;
 /** Label used when a link or list entry names another work. */
-export function contentWorkLabel(definition: { kind: ContentKind; role?: CharacterDefinition['role'] }) {
+export function contentWorkLabel(definition: { kind: ContentKind; role?: CharacterDefinition['role']; entryGraphId?: string; effectGraph?: import('./graph/types').EffectGraphDocument }) {
+  if (definition.kind === 'subgraph') {
+    const kind = definition.effectGraph?.graphs.find(graph => graph.id === definition.entryGraphId)?.kind;
+    if (kind === 'function' || kind === 'procedure') return kind === 'function' ? t('subgraph.function') : t('subgraph.procedure');
+  }
   return definition.kind === 'character' && definition.role ? CHARACTER_ROLE_LABELS[definition.role] : CONTENT_KIND_LABELS[definition.kind];
 }
 export const PANEL_LABELS = {

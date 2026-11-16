@@ -3,7 +3,7 @@ import { t } from './text';
 // 只有类型引用，运行时无环：matchSettings.ts 那边也只 import type 这份里的 FieldEvent。
 import type { MatchSettings } from './matchSettings';
 export const PROTOCOL_VERSION = 1;
-export const CONTENT_VERSION = 3;
+export const CONTENT_VERSION = 5;
 export const RULE_VERSION = 'oj-normal-3.30.1-forge-1';
 export const APP_VERSION = '0.1.0';
 declare const __BUILD_ID__: string;
@@ -15,7 +15,7 @@ export const DEFAULT_HAND_KEEP = 3;
 /** FB-020：角色每回合移动前可使用卡片的次数默认值。旧作品缺字段时按此结算；战斗内每窗口仍限一张，不受该属性影响。 */
 export const DEFAULT_CARD_USES = 1;
 
-export type ContentKind = 'card' | 'character' | 'map' | 'reserve';
+export type ContentKind = 'card' | 'character' | 'map' | 'reserve' | 'subgraph';
 export type CardType = 'boost' | 'battle' | 'trap' | 'event' | 'gift' | 'banner';
 export type PanelType = 'neutral' | 'bonus' | 'drop' | 'draw' | 'warp' | 'encounter' | 'home' | 'boss' | 'move' | 'moveBonus' | 'moveDrop' | 'slide' | 'ice' | 'warpMove' | 'warpNode' | 'goo' | 'heal' | 'damage';
 export type Hook = 'onPlay' | 'chapterStart' | 'chapterEnd' | 'turnStart' | 'turnEnd' | 'onDraw' | 'onTake' | 'onDiscard' | 'beforeMove' | 'afterMove' | 'onLand' | 'beforeBattle' | 'afterBattle' | 'onDamage' | 'onKO' | 'onRecover' | 'onNorma' | 'onCardPlayed' | 'onTrap' | 'onEffectRoll';
@@ -144,7 +144,10 @@ export interface MapDefinition extends ContentBase {
 export interface ReserveDefinition extends ContentBase {
   kind: 'reserve'; stacking: 'cross' | 'stack'; unit: DurationUnit;
 }
-export type Definition = CardDefinition | CharacterDefinition | MapDefinition | ReserveDefinition;
+export interface SubgraphDefinition extends ContentBase {
+  kind: 'subgraph'; entryGraphId: string; effectGraph: import('./graph/types').EffectGraphDocument;
+}
+export type Definition = CardDefinition | CharacterDefinition | MapDefinition | ReserveDefinition | SubgraphDefinition;
 /**
  * FB-040 原作者保护：加密导出时挂在内容包上的口令校验值。
  * 不是加密——包里的作品数据仍是明文 JSON，任何人都能读、能只读导入；
@@ -152,7 +155,7 @@ export type Definition = CardDefinition | CharacterDefinition | MapDefinition | 
  */
 export interface PackLock { salt: string; hash: string }
 export interface ContentPack { format: 'orange-forge'; version: number; name: string; definitions: Definition[]; lock?: PackLock; migrationIssues?: { id: string; message: string }[] }
-export interface Catalog { cards: Record<string, CardDefinition>; characters: Record<string, CharacterDefinition>; maps: Record<string, MapDefinition>; reserves?: Record<string, ReserveDefinition> }
+export interface Catalog { cards: Record<string, CardDefinition>; characters: Record<string, CharacterDefinition>; maps: Record<string, MapDefinition>; reserves?: Record<string, ReserveDefinition>; subgraphs?: Record<string, SubgraphDefinition> }
 export interface CardInstance { uid: string; definitionId: string; blank?: boolean; generated?: boolean; originId?: string; /** FB-020 触发系统：卡片实例随牌堆流转的内部记录（含 __marker 手牌标记），仅宿主与拥有者可见。 */ memory?: Record<string, Value> }
 export interface Status { id: string; sourceId: string; sourcePlayer: string; stat: string; amount: number; remaining: number; unit: 'turn' | 'chapter' | 'battle' }
 export interface Player {
@@ -192,7 +195,7 @@ export type PresentationData =
    *  类型只是不弹这个窗（与 FB-032 / FB-053 同口径），四个版本号一律不动。 */
   | { type: 'publicList'; actor: string; title: string; description?: string; items: { value: string; label: string; cardId?: string; cardZone?: CardZone }[] }
   | { type: 'turn' | 'ko' | 'revive' | 'norma' | 'victory' | 'boss'; actor: string; level?: number };
-export interface GameEvent { snapshot?: import('./presentationState').PresentationSnapshot; presentation?: PresentationData; seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'hp' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string; card?: { id: string; name: string }; visual?: 'attack' | 'defend' | 'evade'; die?: number; /** FB-078（真人 2026-11-13 22:15）：这条事件照旧随快照下发（棋盘演出、轨迹、镜头都要按步走），但不进对局日志——移动每一步一条太碎，整段只在走完时写一条。 */ logHidden?: boolean }
+export interface GameEvent { snapshot?: import('./presentationState').PresentationSnapshot; presentation?: PresentationData; seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'hp' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string; graphDefinitionId?: string; card?: { id: string; name: string }; visual?: 'attack' | 'defend' | 'evade'; die?: number; /** FB-078（真人 2026-11-13 22:15）：这条事件照旧随快照下发（棋盘演出、轨迹、镜头都要按步走），但不进对局日志——移动每一步一条太碎，整段只在走完时写一条。 */ logHidden?: boolean }
 export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: EffectNumber; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
 /** FB-027：卡片选项的来源区域代码（界面用 `CARD_ZONE_LABELS` 翻成「来源 · 卡组」这类标签）。 */
 export type CardZone = 'ownHand' | 'otherHand' | 'deck' | 'discard' | 'trap' | 'banner' | 'playing' | 'definition';

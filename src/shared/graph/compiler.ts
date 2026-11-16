@@ -1,4 +1,4 @@
-import { kitBranches, predicateKits } from './convenience';
+import { kitBranches } from './convenience';
 import { tx } from '../text';
 import { z } from 'zod';
 import type { Definition, PassiveStat, Value } from '../types';
@@ -11,6 +11,7 @@ import { STAT_TUNE_UNITS } from '../statTuning';
 import { lowerLegacyGraph } from './migration';
 import { EffectLocationError } from '../effectErrors';
 import { nodeDefinition, outputType, propertyInputType } from './registry';
+import { localSubgraphId, referenceSignature, sharedSubgraphId, subgraphReferenceSchema, subgraphSignature, usesSubgraphCallback, validPublicPorts } from './sharedSubgraphs';
 import { assignable, t, valueType, type EffectGraphDocument, type EffectGraph, type GraphNode, type GraphCompilation, type TypeDescriptor } from './types';
 
 const identifier = z.string().min(1).max(100).refine(v => !['__proto__', 'constructor', 'prototype'].includes(v));
@@ -20,6 +21,7 @@ const typeSchema: z.ZodType<TypeDescriptor> = z.lazy(() => z.union([
   z.object({ kind: z.enum(['list', 'optional']), item: typeSchema }), z.object({ kind: z.literal('record'), id: identifier }), z.object({ kind: z.literal('enum'), values: z.array(z.string().max(100)).max(64) }),
 ]));
 const graphPort = z.object({ id: identifier, label: z.string().max(100), type: typeSchema, default: z.unknown().optional() });
+const sharedSignatureSchema = subgraphReferenceSchema(graphPort);
 export const graphDocumentSchema = z.object({
   version: z.literal(2),
   graphs: z.array(z.object({ id: identifier, name: z.string().max(100), kind: z.enum(['event', 'passive', 'function', 'procedure']), hook: z.string().optional(),
@@ -37,10 +39,20 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
   const issue = (message: string, graphId?: string, nodeId?: string, portId?: string, warning = false) => compilation.diagnostics.push({ severity: warning ? 'warning' : 'error', message, graphId, nodeId, portId });
   const parsed = graphDocumentSchema.safeParse(document);
   if (!parsed.success) { issue(tx('enginegraph.11136', { p0: parsed.error.issues[0]?.message })); return compilation; }
+  if (definition.kind === 'subgraph') {
+    const entry = document.graphs.find(graph => graph.id === definition.entryGraphId);
+    if (!entry || entry.kind !== 'function' && entry.kind !== 'procedure' || document.graphs.some(graph => graph.kind === 'event' || graph.kind === 'passive')) {
+      issue(tx('subgraph.invalid_entry'), entry?.id);
+    } else if (!validPublicPorts(subgraphSignature(entry)) || [...entry.inputs, ...entry.outputs].some(port =>
+      port.default !== undefined && !validValue(port.default, port.type, document))) {
+      issue(tx('subgraph.invalid_ports'), entry.id);
+    }
+  }
   const allIds = new Set<string>();
   const unique = (id: string) => { if (allIds.has(id)) issue(tx('enginegraph.11137', { p0: id })); allIds.add(id); };
   for (const variable of document.variables) {
     unique(variable.id);
+    if (definition.kind === 'subgraph' && variable.scope !== 'local') issue(tx('subgraph.scope'));
     if (variable.scope !== 'local' && transient(variable.type, document)) issue(tx('enginegraph.11111', { p0: variable.name }));
     if (variable.scope === 'reserve' && definition.kind !== 'reserve') issue(tx('engine.compile_reserve_variable_scope'));
     // FB-020：卡片记录变量只在卡片作品里有效。
@@ -130,6 +142,14 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
     for (const node of graph.nodes) {
       unique(node.id); compilation.sourceMap[node.id] = { graphId: graph.id, nodeId: node.id };
       const inactive = !reachable.has(node.id);
+      if (definition.kind === 'subgraph' && node.type.startsWith('legacy:')) issue(tx('subgraph.native_only'), graph.id, node.id);
+      if ((node.type === 'call' || usesSubgraphCallback(node)) && Object.hasOwn(node.config, 'subgraphId')) {
+        if (!sharedSubgraphId(node) || !identifier.safeParse(node.config.subgraphId).success ||
+            !sharedSignatureSchema.safeParse(node.config.subgraphSignature).success || !validPublicPorts(referenceSignature(node))) {
+          issue(tx('subgraph.invalid_signature'), graph.id, node.id);
+          continue;
+        }
+      }
       if (inactive && node.type !== 'comment') issue(tx('engine.plain_51'), graph.id, node.id, undefined, true);
       try {
         const spec = nodeDefinition(node, graph, document);
@@ -144,9 +164,9 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
           if (value === undefined && !node.type.startsWith('legacy:')) issue(tx('enginegraph.11139', { p0: input.label }), graph.id, node.id, input.id);
           else if (value !== undefined && !node.type.startsWith('legacy:') && !validValue(value, input.type, document)) issue(tx('enginegraph.11134', { p0: input.label }), graph.id, node.id, input.id);
         }
-        if (node.type === 'call' && node.config.graphId === graph.id) issue(tx('engine.plain_56'), graph.id, node.id);
-        if (node.type === 'collection' && ['filter', 'map', 'find', 'count', 'sort', 'sum'].includes(String(node.config.operation))) {
-          const fn = document.graphs.find(g => g.id === node.config.functionId);
+        if (node.type === 'call' && localSubgraphId(node) === graph.id) issue(tx('engine.plain_56'), graph.id, node.id);
+        if (node.type === 'collection' && usesSubgraphCallback(node)) {
+          const fn = sharedSubgraphId(node) ? referenceSignature(node) : document.graphs.find(g => g.id === node.config.functionId);
           if (!fn || fn.kind !== 'function' || fn.inputs.length !== 1 || fn.outputs.length !== 1) issue(tx('engine.plain_57'), graph.id, node.id);
           else {
             const edge = graph.edges.find(e => e.kind === 'data' && e.target === node.id && e.targetPort === 'list');
@@ -194,7 +214,10 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
     if (stack.includes(graphId)) { issue(tx('engine.plain_68'), graphId); return; }
     if (checkedCalls.has(graphId)) return;
     const graph = document.graphs.find(g => g.id === graphId);
-    for (const node of graph?.nodes ?? []) if (node.type === 'call' || (node.type === 'collection' || predicateKits.has(node.type)) && node.config.functionId) calls(String(node.config.graphId ?? node.config.functionId), [...stack, graphId]);
+    for (const node of graph?.nodes ?? []) {
+      const target = localSubgraphId(node);
+      if (target) calls(target, [...stack, graphId]);
+    }
     checkedCalls.add(graphId);
   }
   document.graphs.forEach(g => calls(g.id, []));

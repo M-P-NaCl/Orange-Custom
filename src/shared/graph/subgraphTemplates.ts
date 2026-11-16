@@ -1,0 +1,119 @@
+import { z } from 'zod';
+import { tx } from '../text';
+import type { Catalog, ContentPack, Definition } from '../types';
+import { supportsInlineReserves, inlineReservesOf } from '../inlineReserves';
+import { graphDocumentSchema, requireCompiledGraph } from './compiler';
+import { cloneGraphDocument } from './editing';
+import { copySubgraphDocument, localizeSharedSubgraphs } from './subgraphEditing';
+import { sharedSubgraphId, sharedSubgraphDependencies } from './sharedSubgraphs';
+import { graphId, type EffectGraphDocument } from './types';
+
+export interface SubgraphTemplate {
+  id: string;
+  name: string;
+  sourceName?: string;
+  entryGraphId: string;
+  document: EffectGraphDocument;
+}
+
+const templateSchema = z.object({
+  id: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),
+  name: z.string().trim().min(1).max(80),
+  sourceName: z.string().trim().min(1).max(80).optional(),
+  entryGraphId: z.string().min(1).max(100),
+  document: graphDocumentSchema,
+});
+
+export function validateSubgraphTemplate(input: unknown): SubgraphTemplate {
+  const template = templateSchema.parse(input) as SubgraphTemplate;
+  const entry = templateEntry(template);
+  if (!entry || template.document.graphs.some(graph => graph.id !== entry.id && graph.kind !== 'function' && graph.kind !== 'procedure')) throw new Error(tx('subgraph.invalid_entry'));
+  const root = entry.kind === 'event' || entry.kind === 'passive';
+  if (!root && template.document.variables.some(variable => variable.scope !== 'local')) throw new Error(tx('subgraph.scope'));
+  if (sharedSubgraphDependencies(template.document).length) throw new Error(tx('subgraph.template_external'));
+  const meta = { id: template.id, name: template.name, author: '', description: '', revision: 1, scripts: [] };
+  const owner: Definition = root && !template.document.variables.some(variable => variable.scope === 'reserve')
+    ? { ...meta, kind: 'card', cardType: 'gift', cost: 0, level: 1, maxCopies: 0, hyper: false }
+    : { ...meta, kind: 'reserve', unit: 'turn', stacking: 'stack' };
+  requireCompiledGraph(template.document, owner);
+  return template;
+}
+
+export function makeSubgraphTemplate(document: EffectGraphDocument, entryGraphId: string, name: string, owner: Pick<Definition, 'id'> & { sourceName?: string }, privateReserves: Set<string>) {
+  const entry = document.graphs.find(graph => graph.id === entryGraphId);
+  const root = entry?.kind === 'event' || entry?.kind === 'passive';
+  return validateSubgraphTemplate({ id: graphId('template'), name, sourceName: owner.sourceName, entryGraphId,
+    document: copySubgraphDocument(document, entryGraphId, privateReserves, owner.id, root) });
+}
+
+export function templateDisplayName(template: Pick<SubgraphTemplate, 'name' | 'sourceName'>) {
+  return template.sourceName
+    ? tx('subgraph.template_source_name', { source: template.sourceName, name: template.name })
+    : template.name;
+}
+
+export function templateEntry(template: SubgraphTemplate) {
+  return template.document.graphs.find(graph => graph.id === template.entryGraphId)!;
+}
+
+export function matchingTemplateRoot(document: EffectGraphDocument, template: SubgraphTemplate) {
+  const entry = templateEntry(template);
+  if (entry.kind !== 'event' && entry.kind !== 'passive') return undefined;
+  return document.graphs.find(graph => graph.kind === entry.kind && graph.hook === entry.hook);
+}
+
+export function insertSubgraphTemplate(document: EffectGraphDocument, template: SubgraphTemplate, replaceRoot = false) {
+  const existing = matchingTemplateRoot(document, template);
+  if (existing && !replaceRoot) throw new Error(tx('subgraph.template_root_exists', { name: existing.name }));
+  const copy = cloneGraphDocument(template.document);
+  const entry = copy.graphs[template.document.graphs.findIndex(graph => graph.id === template.entryGraphId)];
+  entry.name = template.name;
+  const next = { ...document,
+    graphs: [...document.graphs.filter(graph => graph.id !== existing?.id), ...copy.graphs],
+    variables: [...document.variables, ...copy.variables],
+    records: [...document.records, ...copy.records],
+  };
+  if (!graphDocumentSchema.safeParse(next).success) throw new Error(tx('subgraph.detach_size'));
+  Object.assign(document, next);
+  return entry;
+}
+
+export function legacyTemplateCatalog(templates: readonly SubgraphTemplate[]): Pick<Catalog, 'subgraphs'> {
+  return { subgraphs: Object.fromEntries(templates.filter(template => ['function', 'procedure'].includes(templateEntry(template).kind)).map(template => [template.id, {
+    id: template.id, name: template.name, kind: 'subgraph', entryGraphId: template.entryGraphId,
+    effectGraph: template.document, revision: 1, author: '', description: '', scripts: [],
+  }])) };
+}
+
+/** Converts the old authoring format. Frozen matches continue to use their original catalog. */
+export function migrateSubgraphWorks(pack: ContentPack, existing: Pick<Catalog, 'subgraphs'> = {}) {
+  const legacy = pack.definitions.filter(work => work.kind === 'subgraph');
+  const subgraphs = { ...existing.subgraphs, ...Object.fromEntries(legacy.map(work => [work.id, work])) };
+  let changed = !!legacy.length;
+  const migrate = (definition: Definition): Definition => {
+    let result = definition;
+    if (definition.effectGraph && sharedSubgraphDependencies(definition.effectGraph).length) {
+      changed = true;
+      const effectGraph = structuredClone(definition.effectGraph);
+      const calls = effectGraph.graphs.flatMap(graph => graph.nodes.filter(sharedSubgraphId).map(node => ({ graphId: graph.id, nodeId: node.id })));
+      const { protectedCopy } = localizeSharedSubgraphs(effectGraph, calls, { subgraphs }, true);
+      result = { ...definition, effectGraph, ...(protectedCopy ? { locked: true } : {}) };
+    }
+    if (supportsInlineReserves(result) && result.inlineReserves?.length) {
+      const previous = result.inlineReserves;
+      const inlineReserves = previous.map(reserve => migrate(reserve) as typeof reserve);
+      if (inlineReserves.some((reserve, i) => reserve !== previous[i])) {
+        result = { ...result, inlineReserves, ...(inlineReserves.some(reserve => reserve.locked) ? { locked: true } : {}) };
+      }
+    }
+    return result;
+  };
+  const definitions = pack.definitions.filter(work => work.kind !== 'subgraph').map(migrate);
+  const templates = legacy.flatMap(work => {
+    if (work.locked) return [];
+    const migrated = migrate(work);
+    if (migrated.locked) return [];
+    return [validateSubgraphTemplate({ id: work.id, name: work.name, entryGraphId: work.entryGraphId, document: migrated.effectGraph })];
+  });
+  return { pack: { ...pack, definitions }, templates, changed };
+}

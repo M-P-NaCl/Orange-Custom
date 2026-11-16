@@ -125,7 +125,7 @@ export function remapGraphReferences(document: EffectGraphDocument, contentIds: 
     if (!value || typeof value !== 'object') return;
     const object = value as Record<string, unknown>;
     if (object.$ref && typeof object.id === 'string') object.id = contentIds.get(object.id) ?? object.id;
-    for (const key of ['reserveId', 'cardId']) if (typeof object[key] === 'string') object[key] = contentIds.get(object[key] as string) ?? object[key];
+    for (const key of ['reserveId', 'cardId', 'subgraphId']) if (typeof object[key] === 'string') object[key] = contentIds.get(object[key] as string) ?? object[key];
     for (const child of Object.values(object)) visit(child);
   };
   visit(document);

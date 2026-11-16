@@ -33,6 +33,12 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
   const { spec, issue } = configurationPresentation(node, graph, document);
   Object.assign(options, spec.configOptions);
   const config = { ...spec.config, ...node.config };
+  if (config.subgraphId) {
+    delete config.subgraphId;
+    delete config.subgraphSignature;
+    delete config.graphId;
+    delete config.functionId;
+  }
   if (node.type === 'action:useCard') {
     labels.requireLevel = t('graph.field_label.use_card_require_level');
     labels.payCost = t('graph.field_label.use_card_pay_cost');

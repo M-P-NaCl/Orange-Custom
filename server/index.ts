@@ -154,6 +154,12 @@ const local = createServer(async (req, res) => {
       if (url.pathname === '/api/config' && req.method === 'GET') { json(res, 200, { hostKey: manager.hostKey, networkListening, localPort, roomPort, build: BUILD_ID, protocol: PROTOCOL_VERSION, rules: RULE_VERSION }); return; }
       if (url.pathname === '/api/library' && req.method === 'GET') { json(res, 200, { format: 'orange-forge', version: CONTENT_VERSION, name: t('server.library.pack_name'), definitions: definitions(manager.library), migrationIssues: manager.migrationIssues }); return; }
       if (url.pathname === '/api/library' && req.method === 'POST') { manager.saveLibrary(await body(req) as import('../src/shared/types').ContentPack); json(res, 200, { ok: true }); return; }
+      if (url.pathname === '/api/subgraph-templates') {
+        if (req.method === 'POST') manager.saveSubgraphTemplate(await body(req));
+        else if (req.method === 'DELETE') manager.deleteSubgraphTemplate(z.object({ id: z.string() }).parse(await body(req)).id);
+        else if (req.method !== 'GET') { json(res, 405, { error: t('server.http.not_found') }); return; }
+        json(res, 200, manager.subgraphTemplates); return;
+      }
       if (url.pathname === '/api/library' && req.method === 'DELETE') {
         const { ids } = z.object({ ids: z.array(z.string().min(1).max(80)).min(1).max(512) }).parse(await body(req));
         manager.deleteLibrary(ids);

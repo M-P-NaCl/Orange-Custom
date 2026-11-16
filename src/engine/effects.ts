@@ -18,7 +18,7 @@ import { findCard, objectId } from './graphObjects';
 import { isReference } from '../shared/graph/types';
 
 export interface TraceStep { blockId?: string; op: string; variables: Record<string, Value>; step: number; sourceId: string; graph?: GraphTraceData }
-export interface EffectTrace { steps: TraceStep[]; operations: number; error?: string; blockId?: string; sourceId?: string; waiting?: boolean }
+export interface EffectTrace { steps: TraceStep[]; operations: number; error?: string; blockId?: string; sourceId?: string; graphDefinitionId?: string; waiting?: boolean }
 type ChoiceOption = NonNullable<GameState['pending']>['options'][number];
 class NeedChoice extends Error {
   sourceId?: string;
@@ -748,7 +748,9 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
     if (active && (!found || found.card.definitionId === BLANK_HYPER_ID)) return { card: active, location: 'playing' };
     return found;
   };
+  let currentGraphSite: GraphTraceData | undefined;
   const tick = (node?: { id?: string; op?: string }, vars?: Record<string, Value>, graph?: GraphTraceData) => {
+    if (graph || node?.id && node.id !== currentGraphSite?.nodeId) currentGraphSite = graph;
     currentBlock = node?.id ?? currentBlock;
     if (++trace.operations + base.chainSteps > EFFECT_LIMIT) throw new ScriptFault(t('engineconv.1046', { p0: EFFECT_LIMIT }), currentSource, currentBlock);
     if (traceEnabled && node?.op && trace.steps.length < 2000) trace.steps.push({ blockId: node.id, op: node.op, variables: structuredClone(vars ?? {}), step: trace.operations, sourceId: currentSource, ...(graph ? { graph: structuredClone(graph) } : {}) });
@@ -902,8 +904,10 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
     const message = error instanceof Error ? error.message : String(error);
     const sourceId = error instanceof ScriptFault ? error.sourceId : currentSource;
     removeDisabled(failed, sourceId);
-    log(failed, t('enginegraph.11145', { p0: findDefinition(failed, sourceId)?.name ?? sourceId, p1: message }), 'error', { sourceId, blockId: currentBlock });
-    trace.error = message; trace.blockId = currentBlock; trace.sourceId = sourceId;
+    const graphDefinitionId = currentGraphSite?.definitionId;
+    const location = graphDefinitionId && sourceId !== graphDefinitionId ? { graphDefinitionId } : {};
+    log(failed, t('enginegraph.11145', { p0: findDefinition(failed, sourceId)?.name ?? sourceId, p1: message }), 'error', { sourceId, blockId: currentBlock, ...location });
+    trace.error = message; trace.blockId = currentBlock; trace.sourceId = sourceId; Object.assign(trace, location);
     return { state: failed, trace };
   }
 }

@@ -220,12 +220,14 @@ export function RoomWorksSection({ roomCatalog, library, running, send, notify }
     return () => { active = false; };
   }, [library]);
   async function downloadRoomWorks() {
-    const usable = roomWorks.filter(definition => !broken.has(definition.id));
-    const bytes = await encodePack({ format: 'orange-forge', version: CONTENT_VERSION, name: t('room.ui.text_0.4'), definitions: usable });
-    const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/zip' }));
-    const anchor = document.createElement('a'); anchor.href = url; anchor.download = t('room.ui.s192'); anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    notify(t('roomx.5252', { p0: usable.length }));
+    try {
+      const usable = roomWorks.filter(definition => !broken.has(definition.id));
+      const bytes = encodePack({ format: 'orange-forge', version: CONTENT_VERSION, name: t('room.ui.text_0.4'), definitions: usable });
+      const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/zip' }));
+      const anchor = document.createElement('a'); anchor.href = url; anchor.download = t('room.ui.s192'); anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      notify(t('roomx.5252', { p0: usable.length }));
+    } catch (error) { notify(error instanceof Error ? error.message : String(error)); }
   }
   return <section className="panel room-share"><div className="section-heading"><h2>{t('room.ui.text_0.4')}</h2></div>
     <p className="subtle">{t('room.ui.text_1.3')}</p>

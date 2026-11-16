@@ -7,6 +7,7 @@ import { walkEffectNodes } from './effectNodes';
 import { blockIdAtPath, EffectLocationError, type EffectPath, valueAtPath } from './effectErrors';
 import { passiveStats, validateEffectRoots } from './effectRoots';
 import { graphDocumentSchema, requireCompiledGraph } from './graph/compiler';
+import { validateSharedSubgraphs } from './graph/sharedSubgraphs';
 import { migrateLegacyEffects } from './graph/migration';
 import { upgradeLegacyStats } from './legacyStats';
 import { inlineReservesOf, isOwnInlineReserve, supportsInlineReserves } from './inlineReserves';
@@ -144,6 +145,7 @@ const characterSchema = z.object({ ...base, kind: z.literal('character'), role: 
 const mapX = z.number().finite().min(MAP_COORDINATE_LIMITS.left).max(MAP_COORDINATE_LIMITS.right);
 const mapY = z.number().finite().min(MAP_COORDINATE_LIMITS.top).max(MAP_COORDINATE_LIMITS.bottom);
 export const definitionSchema = z.discriminatedUnion('kind', [
+  z.object({ ...base, kind: z.literal('subgraph'), entryGraphId: z.string().min(1).max(100), effectGraph: graphDocumentSchema }),
   reserveSchema,
   cardSchema,
   characterSchema,
@@ -158,7 +160,7 @@ const packLockSchema = z.object({ salt: z.string().min(8).max(64), hash: z.strin
 // FB-077：`CONTENT_VERSION` 从 2 升到 3（玩家角色不再带「开局星星」）。这里把 1 与 2 都继续认：
 // 1 是 FB-046 之前那批旧包（`tests/fixtures/legacy-seeds.json`），2 是 `0.1.1-preview.1…8` 那几版
 // 导出的包——它们照旧能导入，只是玩家角色里那条会在载入时被丢掉（见 validatePack 的 prepare）。
-const packSchema = z.object({ format: z.literal('orange-forge'), version: z.union([z.literal(1), z.literal(2), z.literal(CONTENT_VERSION)]), name, definitions: z.array(definitionSchema).min(1).max(512), lock: packLockSchema.optional() });
+const packSchema = z.object({ format: z.literal('orange-forge'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(CONTENT_VERSION)]), name, definitions: z.array(definitionSchema).min(1).max(512), lock: packLockSchema.optional() });
 const storedCardSchema = cardSchema.extend({
   scripts: z.unknown(),
   inlineReserves: storedInlineReserveList,
@@ -321,6 +323,7 @@ export function validateMap(map: import('./types').MapDefinition) {
   if (!issue.done) throw new Error(issue.value.message);
 }
 export function validateReferences(catalog: Catalog, unavailable: readonly string[] = []): void {
+  validateSharedSubgraphs(definitions(catalog), catalog);
   for (const character of Object.values(catalog.characters)) {
     if (character.role === 'player' && (!character.hyperId || !catalog.cards[character.hyperId]?.hyper)) throw new Error(t('validate.character_needs_hyper_card', { name: character.name }));
   }

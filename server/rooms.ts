@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFil
 import { join } from 'node:path';
 import { APP_VERSION, BUILD_ID, CONTENT_VERSION, KICKED_MESSAGE, PROTOCOL_VERSION, ROOM_CLEARED_MESSAGE, RULE_VERSION, type Catalog, type ChatMessage, type ClientMessage, type ContentPack, type ContentProposal, type Definition, type GameState, type LobbySeat, type RoomView, type ServerMessage } from '../src/shared/types';
 import { canonical, mergePack, upgradeStoredDefinition, unavailableCardIds, upgradePackGraphs, validatePack, validateReferences, fieldEvents } from '../src/shared/content';
+import { migrateSubgraphWorks, validateSubgraphTemplate, type SubgraphTemplate } from '../src/shared/graph/subgraphTemplates';
 // FB-047：房间分享的判定（版本冲突结算、只读落库）与客户端共用同一份口径。
 import { definitionFieldDiff, readOnlyWorks, resolveShareAdoption } from '../src/shared/roomSharing';
 import { EVASION_STAT, LEGACY_EVASION_STAT } from '../src/shared/legacyStats';
@@ -73,6 +74,7 @@ export class RoomManager {
   migrationIssues: { id: string; message: string }[] = [];
   sessions = new Map<string, Session>(); rooms = new Map<string, Room>(); connections = new Map<string, Connection>();
   hostKey: string; library: Catalog; private hashes = new WeakMap<Definition, string>();
+  subgraphTemplates: SubgraphTemplate[] = [];
   /**
    * FB-074：演出追平那道门控最多让 CPU 等多久（毫秒），默认 12 秒——远高于一次正常演出的追平耗时
    * （秒级），又远低于最短的思考限时 15 秒（FB-009），所以既不会误伤「客户端正在播战斗演出」，
@@ -98,7 +100,7 @@ export class RoomManager {
             room.suspended = true; room.seats.forEach(s => s.connected = false);
             for (const catalog of [room.catalog, room.game?.catalog]) {
               if (!catalog) continue;
-              for (const group of [catalog.cards, catalog.characters, catalog.maps, catalog.reserves ?? {}]) {
+              for (const group of [catalog.cards, catalog.characters, catalog.maps, catalog.reserves ?? {}, catalog.subgraphs ?? {}]) {
                 for (const [id, definition] of Object.entries<Definition>(group)) {
                   (group as Record<string, Definition>)[id] = upgradeStoredDefinition(definition) as Definition;
                 }
@@ -106,7 +108,7 @@ export class RoomManager {
               // 未编辑过的内置作品副本一律刷新为当前内置版本：既包括当年发布的原始写法，
               // 也包括迁移过图、或因旧语句被清理而效果清空的旧副本（按哈希精确判定，用户编辑过的不受影响）。
               const shipped = new Map(definitions(this.library).map(definition => [definition.id, definition]));
-              for (const group of [catalog.cards, catalog.characters, catalog.maps, catalog.reserves ?? {}]) {
+              for (const group of [catalog.cards, catalog.characters, catalog.maps, catalog.reserves ?? {}, catalog.subgraphs ?? {}]) {
                 for (const [id, definition] of Object.entries<Definition>(group)) {
                   const current = shipped.get(id);
                   if (current && (legacySeedHashes.has(this.hash(definition)) || preNativeSeedHashes.has(this.hash(definition)))) (group as Record<string, Definition>)[id] = current;
@@ -139,10 +141,12 @@ export class RoomManager {
               }
             }
             for (const proposal of room.proposals ??= []) {
-              proposal.pack.definitions = proposal.pack.definitions.map(definition => upgradeStoredDefinition(definition) as Definition);
+              proposal.pack = migrateSubgraphWorks({ ...proposal.pack, definitions: proposal.pack.definitions.map(definition => upgradeStoredDefinition(definition) as Definition) }, room.catalog).pack;
               // 提案项的哈希随载入重算（服务端 hash 与客户端 contentHash 同一口径：canonical 的 SHA-256）。
               proposal.items = proposal.pack.definitions.map(definition => ({ definition, hash: this.hash(definition) }));
             }
+            room.proposals = room.proposals.filter(proposal => proposal.items.length);
+            room.catalog = toCatalog(migrateSubgraphWorks({ format: 'orange-forge', version: CONTENT_VERSION, name: room.name, definitions: definitions(room.catalog) }).pack);
             // 载入时清理未交还的思考限时接管：有席位的真人恢复为自己操作（纯 CPU 席位 id 不在 seats 里，保持不变）。
             room.takeover = undefined; room.pendingTimer = undefined; room.timerPresentationWait = undefined;
             if (room.game) room.game.players.forEach(p => { if (p.cpu && room.seats.some(seat => seat.id === p.id)) p.cpu = false; });
@@ -156,7 +160,10 @@ export class RoomManager {
     if (existsSync(libraryPath)) {
       try {
         const raw = JSON.parse(readFileSync(libraryPath, 'utf8'));
-        const saved = validatePack(raw, true);
+        const migrated = migrateSubgraphWorks(validatePack({ ...raw, subgraphTemplates: undefined }, true));
+        const saved = migrated.pack;
+        const templates = Array.isArray(raw.subgraphTemplates) ? raw.subgraphTemplates.map(validateSubgraphTemplate) : [];
+        this.subgraphTemplates = [...new Map([...templates, ...migrated.templates].map(template => [template.id, template])).values()];
         if (raw.complete === true) {
           const seedById = new Map(definitions(this.library).map(definition => [definition.id, definition]));
           saved.definitions = saved.definitions.map(definition => (legacySeedHashes.has(this.hash(definition)) || preNativeSeedHashes.has(this.hash(definition)))
@@ -170,13 +177,18 @@ export class RoomManager {
           validateReferences(restored, unavailableCardIds(restored));
           this.library = restored;
         }
+        if (migrated.changed) {
+          const backup = `${libraryPath}.pre-subgraph-templates.bak`;
+          if (!existsSync(backup)) copyFileSync(libraryPath, backup);
+          this.persistLibrary(this.library);
+        }
       } catch (error) { this.migrationIssues.push({ id: 'library', message: t('server.save.library_failed_detail', { path: libraryPath, error: String(error) }) }); console.error(t('server.save.library_failed_prefix'), error); }
     }
     // Upgrade authoring content only. Frozen catalogs in saved matches retain their old interpreter path.
     for (const definition of definitions(this.library)) {
       try {
         const upgraded = upgradePackGraphs({ format: 'orange-forge', version: CONTENT_VERSION, name: definition.name, definitions: [definition] }).definitions[0];
-        const group = definition.kind === 'card' ? this.library.cards : definition.kind === 'character' ? this.library.characters : definition.kind === 'map' ? this.library.maps : this.library.reserves ??= {};
+        const group = definition.kind === 'card' ? this.library.cards : definition.kind === 'character' ? this.library.characters : definition.kind === 'map' ? this.library.maps : definition.kind === 'reserve' ? this.library.reserves ??= {} : this.library.subgraphs ??= {};
         (group as Record<string, Definition>)[definition.id] = upgraded;
       } catch (error) { this.migrationIssues.push({ id: definition.id, message: error instanceof Error ? error.message : t('server.save.migration_failed') }); }
     }
@@ -207,10 +219,11 @@ export class RoomManager {
     this.save();
     return deleted;
   }
-  /** FB-047：给「加入我的工坊」用的一句提醒——这批会不会覆盖本机原本可编辑的作品。 */
-  private libraryCards(): Record<string, Definition> { return this.library.cards; }
   saveLibrary(pack: ContentPack) {
-    this.persistLibrary(mergePack(this.library, validatePack(upgradePackGraphs(validatePack(pack))), true));
+    const migrated = migrateSubgraphWorks(validatePack(pack), this.library);
+    const next = migrated.pack.definitions.length
+      ? mergePack(this.library, validatePack(upgradePackGraphs(migrated.pack)), true) : this.library;
+    this.persistLibrary(next, [...new Map([...this.subgraphTemplates, ...migrated.templates].map(template => [template.id, template])).values()]);
     this.migrationIssues = this.migrationIssues.filter(issue => !pack.definitions.some(d => d.id === issue.id));
   }
   deleteLibrary(ids: string[]) {
@@ -225,12 +238,20 @@ export class RoomManager {
     }
     this.persistLibrary(next);
   }
-  private persistLibrary(next: Catalog) {
+  saveSubgraphTemplate(input: unknown) {
+    const templates = (Array.isArray(input) ? input : [input]).map(validateSubgraphTemplate);
+    this.persistLibrary(this.library, [...new Map([...this.subgraphTemplates, ...templates].map(template => [template.id, template])).values()]);
+  }
+  deleteSubgraphTemplate(id: string) {
+    this.persistLibrary(this.library, this.subgraphTemplates.filter(item => item.id !== id));
+  }
+  private persistLibrary(next: Catalog, templates = this.subgraphTemplates) {
     const path = join(this.directory, 'library.json');
     if (existsSync(path) && !existsSync(`${path}.pre-nodes.bak`) && definitions(next).some(d => d.effectGraph)) copyFileSync(path, `${path}.pre-nodes.bak`);
-    writeFileSync(`${path}.tmp`, JSON.stringify({ format: 'orange-forge', version: CONTENT_VERSION, name: t('server.library.pack_name'), complete: true, definitions: definitions(next) }));
+    writeFileSync(`${path}.tmp`, JSON.stringify({ format: 'orange-forge', version: CONTENT_VERSION, name: t('server.library.pack_name'), complete: true, definitions: definitions(next), subgraphTemplates: templates }));
     renameSync(`${path}.tmp`, path);
     this.library = next;
+    this.subgraphTemplates = templates;
   }
   handle(connection: Connection, message: ClientMessage) {
     if (message.type === 'ping') { connection.send({ type: 'pong' }); return; }
@@ -384,14 +405,16 @@ export class RoomManager {
     if (message.type === 'map') { this.requireHost(session, room); if (!Object.hasOwn(room.catalog.maps,message.mapId)) throw new Error(t('server.room.map_not_found')); room.mapId = message.mapId; room.seats.forEach(s => s.ready = false); }
     // FB-047 ①：参与者挑自己工坊里的任意数量作品提交给房间（房主本轮没有提交入口）。
     if (message.type === 'propose') {
-      const pack = validatePack(message.pack);
+      const original = validatePack(message.pack);
+      const pack = migrateSubgraphWorks(original, room.catalog).pack;
       const ids = [...new Set(message.ids)];
       if (!ids.length) throw new Error(t('server.share.nothing_selected'));
       if (room.proposals.filter(proposal => proposal.authorId === session.id).length >= 4) throw new Error(t('server.share.too_many_pending'));
       if (room.proposals.length >= 16) throw new Error(t('server.share.room_queue_full'));
       const byId = new Map(pack.definitions.map(definition => [definition.id, definition]));
+      if (ids.some(id => !original.definitions.some(definition => definition.id === id))) throw new Error(t('server.share.work_missing'));
       const picked = ids.map(id => byId.get(id)).filter((definition): definition is Definition => !!definition);
-      if (picked.length !== ids.length) throw new Error(t('server.share.work_missing'));
+      if (!picked.length) throw new Error(t('server.share.nothing_selected'));
       // 打包前按 ID 排序，同一批勾选每次提交的内容与哈希都一致。
       const chosen = picked.sort((left, right) => left.id.localeCompare(right.id));
       // 引用缺口：提交进来的卡片若既在提案里找不到被引用的作品、房间里也没有，
@@ -419,9 +442,10 @@ export class RoomManager {
         return;
       }
       const wanted = new Set(message.items ?? proposal.items.map(entry => entry.definition.id));
+      const roomWorks = new Map(definitions(room.catalog).map(definition => [definition.id, definition]));
+      const targetWorks = message.target === 'workshop' ? new Map(definitions(this.library).map(item => [item.id, item])) : roomWorks;
       const selected = proposal.items.filter(entry => wanted.has(entry.definition.id));
       if (!selected.length) throw new Error(t('server.share.nothing_checked'));
-      const roomWorks = new Map(definitions(room.catalog).map(definition => [definition.id, definition]));
       const resolved = resolveShareAdoption(
         selected.map(entry => ({ definition: entry.definition, proposalId: proposal.id, hash: entry.hash })),
         message.adopt ?? {},
@@ -451,7 +475,7 @@ export class RoomManager {
       if (message.target === 'workshop') {
         const items = resolved.definitions.filter(definition => wanted.has(definition.id) || copiedFrom.has(definition.id));
         overwroteEditable = items
-          .filter(definition => { const current = this.libraryCards()[definition.id]; return current && !current.locked; })
+          .filter(definition => { const current = targetWorks.get(definition.id); return current && !current.locked; })
           .map(definition => definition.name);
         // 一律只读：经房间分享进房主工坊的作品不能编辑 / 复制 / 再导出（FB-040 的 locked 面）。
         this.saveLibrary({ format: 'orange-forge', version: CONTENT_VERSION, name: t('server.share.workshop_pack_name'), definitions: readOnlyWorks(items) });
@@ -472,9 +496,11 @@ export class RoomManager {
       const ids = [...new Set(message.ids)];
       if (!ids.length) throw new Error(t('server.share.nothing_checked'));
       const roomWorks = new Map(definitions(room.catalog).map(definition => [definition.id, definition]));
-      const picked = ids.map(id => roomWorks.get(id)).filter((definition): definition is Definition => !!definition);
-      if (picked.length !== ids.length) throw new Error(t('server.share.work_not_in_room'));
-      const overwroteEditable = picked.filter(definition => { const current = this.libraryCards()[definition.id]; return current && !current.locked; }).map(definition => definition.name);
+      const selected = ids.map(id => roomWorks.get(id)).filter((definition): definition is Definition => !!definition);
+      if (selected.length !== ids.length) throw new Error(t('server.share.work_not_in_room'));
+      const libraryWorks = new Map(definitions(this.library).map(item => [item.id, item]));
+      const picked = selected;
+      const overwroteEditable = picked.filter(definition => { const current = libraryWorks.get(definition.id); return current && !current.locked; }).map(definition => definition.name);
       this.saveLibrary({ format: 'orange-forge', version: CONTENT_VERSION, name: t('server.share.room_pack_name'), definitions: readOnlyWorks(picked) });
       this.save();
       const parts = [t('server.share.notice_room_to_workshop', { count: picked.length })];

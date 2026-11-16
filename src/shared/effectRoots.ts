@@ -11,7 +11,7 @@ export function effectRoots(definition: Definition) {
     activation: definition.kind === 'card',
     // FB-020（第三轮返工）：标准事件入口对所有作品开放。普通卡片的事件图只在手牌期间以「只读记录」模式
     // 执行（写卡片实例记录 / 设置标记 / 日志，不能改变游戏状态），GIFT / BANNER 与其余作品照常全功率。
-    event: true,
+    event: definition.kind !== 'subgraph',
     passive: definition.kind === 'character' || definition.kind === 'reserve' || sustainedCard,
   };
 }

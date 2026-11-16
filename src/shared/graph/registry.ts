@@ -1,6 +1,7 @@
 import { enrichNodeDefinition } from './nodeHelp';
 import { tx } from '../text';
 import { convenienceNodes, variableKits, propertyKits, predicateKits } from './convenience';
+import { referenceSignature, sharedSubgraphId } from './sharedSubgraphs';
 import { HOOK_LABELS, PANEL_LABELS, STAT_LABELS, EVENT_FIELD_LABELS } from '../labels';
 import { contexts, effectEventParameters, effectContextLabel } from '../effectContext';
 import type { EffectGraph, EffectGraphDocument, GraphNode, GraphPort, NodeDefinition, ObjectKind, TypeDescriptor } from './types';
@@ -223,11 +224,11 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
   if (node.type === 'collection') {
     const operation = String(node.config.operation ?? 'length');
     if (['at', 'contains'].includes(operation)) definition.inputs.push(port(operation === 'at' ? 'index' : 'value', operation === 'at' ? tx('node.define_index') : tx('node.node_definition_.9'), operation === 'at' ? t.finite : t.any, 0));
-    const fn = document.graphs.find(g => g.id === node.config.functionId);
+    const fn = sharedSubgraphId(node) ? referenceSignature(node) : document.graphs.find(g => g.id === node.config.functionId);
     definition.outputs = [result(operation === 'sum' ? t.number : operation === 'length' || operation === 'count' ? t.finite : operation === 'contains' ? t.boolean : operation === 'at' || operation === 'find' ? t.optional(t.any) : operation === 'map' ? t.list(fn?.outputs[0]?.type ?? t.any) : t.list(t.any))];
   }
   if (node.type === 'call') {
-    const fn = document.graphs.find(g => g.id === node.config.graphId);
+    const fn = sharedSubgraphId(node) ? referenceSignature(node) : document.graphs.find(g => g.id === node.config.graphId);
     if (!fn || !['function', 'procedure'].includes(fn.kind)) throw new Error(tx('node.node_definition_.10'));
     definition.mode = fn.kind === 'function' ? 'pure' : 'action'; definition.passive = fn.kind === 'function';
     definition.inputs = [...(fn.kind === 'procedure' ? [execIn] : []), ...fn.inputs];
@@ -256,7 +257,7 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
       definition.inputs = definition.inputs.map(p => p.id === 'list' ? { ...p, type: t.list(t.object(kind)) } : p.id === 'compare' ? { ...p, type: property.type, default: property.type.kind === 'boolean' ? false : property.type.kind === 'text' ? '' : property.type.kind === 'enum' ? property.type.values[0] : property.type.kind === 'optional' ? null : property.type.kind === 'list' ? [] : property.type.kind === 'object' ? undefined : 0 } : p);
     }
     if (predicateKits.has(node.type)) {
-      const fn = document.graphs.find(g => g.id === config.functionId);
+      const fn = sharedSubgraphId(node) ? referenceSignature(node) : document.graphs.find(g => g.id === config.functionId);
       if (!fn || fn.kind !== 'function' || fn.inputs.length !== 1 || fn.outputs.length !== 1 || fn.outputs[0].type.kind !== 'boolean') throw new Error(tx('node.node_definition_.17'));
       definition.inputs = definition.inputs.map(p => p.id === 'list' ? { ...p, type: t.list(fn.inputs[0].type) } : p);
     }

@@ -5,10 +5,11 @@ import type { EffectGraph, EffectGraphDocument, GraphNode, ObjectKind } from '..
 import { isReference } from '../shared/graph/types';
 import { nodeDefinition } from '../shared/graph/registry';
 import { validValue } from '../shared/graph/compiler';
+import { resolveSubgraph, sharedSubgraphId, subgraphSignature } from '../shared/graph/sharedSubgraphs';
 import { isInfinite, asNumber, storeNumber } from '../shared/effectValues';
 import { findCard, lookupObject, objectProperty, ref } from './graphObjects';
 
-export interface GraphTraceData { graphId: string; nodeId: string; callPath: string[]; inputs?: Record<string, Value>; outputs?: Record<string, Value> }
+export interface GraphTraceData { definitionId: string; graphId: string; nodeId: string; callPath: string[]; inputs?: Record<string, Value>; outputs?: Record<string, Value> }
 export interface GraphHost {
   state: GameState; context: EffectContext; definition: Definition; passive: boolean;
   /** FB-020：解析卡片实例；出牌瞬间已离开手牌的在途实例也要能解析（缺省回落全局查找）。 */
@@ -28,14 +29,37 @@ function temporary(value: Value): boolean {
   return !!value && typeof value === 'object' && '$record' in value && Object.values(value.fields).some(temporary);
 }
 
-export function executeGraph(document: EffectGraphDocument, graphId: string, host: GraphHost, sharedLegacyVars: Record<string, Value> = {}) {
+export function executeGraph(rootDocument: EffectGraphDocument, graphId: string, host: GraphHost, sharedLegacyVars: Record<string, Value> = {}) {
   const locateCard = (state: GameState, id: string) => host.findCard?.(state, id) ?? findCard(state, id);
-  function call(id: string, parameters: Record<string, Value>, path: string[], legacyVars: Record<string, Value>): Record<string, Value> {
-    if (path.length > 32 || path.includes(id)) throw new Error(t('engine.graph_recursion_limit'));
+  function call(document: EffectGraphDocument, definitionId: string, id: string, parameters: Record<string, Value>, path: string[], legacyVars: Record<string, Value>): Record<string, Value> {
+    const frame = `${definitionId}/${id}`;
+    if (path.length > 32 || path.includes(frame)) throw new Error(t('engine.graph_recursion_limit'));
     const graph = document.graphs.find(g => g.id === id); if (!graph) throw new Error(t('engine.graph_subgraph_missing'));
     const currentGraph = graph;
     for (const port of graph.inputs) if (!Object.hasOwn(parameters, port.id) || !validValue(parameters[port.id], port.type, document)) throw new Error(t('enginegraph.11131', { p0: port.label }));
-    const callPath = [...path, id], nodes = new Map(graph.nodes.map(n => [n.id, n]));
+    const callPath = [...path, frame], nodes = new Map(graph.nodes.map(n => [n.id, n]));
+    const targets = new Map<GraphNode, ReturnType<typeof resolveSubgraph>>();
+    function sharedTarget(node: GraphNode) {
+      if (!sharedSubgraphId(node)) return undefined;
+      let target = targets.get(node);
+      if (!target) { target = resolveSubgraph(host.state.catalog, node); targets.set(node, target); }
+      return target;
+    }
+    function targetSpec(node: GraphNode) {
+      const target = sharedTarget(node);
+      return nodeDefinition(target ? { ...node, config: { ...node.config, subgraphSignature: subgraphSignature(target.graph, target.work.name) } } : node, currentGraph, document);
+    }
+    function invoke(node: GraphNode, localId: string, values: Record<string, Value>) {
+      const target = sharedTarget(node);
+      return target
+        ? call(target.work.effectGraph, target.work.id, target.graph.id, values, callPath, Object.create(null))
+        : call(document, definitionId, localId, values, callPath, Object.create(null));
+    }
+    function evaluateCallback(node: GraphNode, localId: string, value: Value) {
+      const fn = sharedTarget(node)?.graph ?? document.graphs.find(item => item.id === localId);
+      if (!fn || fn.kind !== 'function' || fn.inputs.length !== 1 || fn.outputs.length !== 1) throw new Error(t('engine.graph_list_query_signature_invalid'));
+      return invoke(node, localId, { [fn.inputs[0].id]: value })[fn.outputs[0].id];
+    }
     const locals: Record<string, Value> = Object.create(null), produced = new Map<string, Record<string, Value>>();
     for (const variable of document.variables.filter(v => v.scope === 'local')) locals[variable.id] = structuredClone(variable.default);
     const entry = graph.nodes.find(n => n.type === 'entry'); if (!entry) throw new Error(t('engine.graph_entry_missing'));
@@ -56,7 +80,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
         const store = card ? card.memory : host.context.reserveInstanceId ? host.state.reserves?.find(r => r.id === host.context.reserveInstanceId)?.memory : host.state.memory[`${host.definition.id}:${host.context.self}`];
         variables[variable.id] = structuredClone(store && Object.hasOwn(store, variable.id) ? store[variable.id] : variable.default);
       }
-      host.tick(node, currentGraph, variables, { graphId: id, nodeId: node.id, callPath, inputs, outputs });
+      host.tick(node, currentGraph, variables, { definitionId, graphId: id, nodeId: node.id, callPath, inputs, outputs });
     };
     function memory(variableId: string, write = false) {
       const variable = document.variables.find(v => v.id === variableId); if (!variable) throw new Error(t('engine.graph_variable_missing'));
@@ -78,13 +102,13 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
       return { store: host.state.memory[key] ?? (write ? host.state.memory[key] = Object.create(null) : Object.create(null)), variable };
     }
     function convenience(node: GraphNode, values: Record<string, Value>) {
-      const spec = nodeDefinition(node, currentGraph, document);
+      const spec = targetSpec(node);
       const adapter: ConvenienceHost = {
         state: host.state, context: host.context, passive: host.passive, tick: () => tick(node),
         random: (min, max) => number(host.evaluate({ op: 'random', min: literal(min), max: literal(max) }, legacyVars)),
         roll: target => host.evaluate({ op: 'rollDie', target: literal(isReference(target) ? target.id : target) }, legacyVars),
         choose: (options, label) => { const temp: Record<string, Value> = {}; host.execute({ op: 'choose', name: '__answer', label, options: literal(options), id: node.id }, temp); return temp.__answer; },
-        predicate: (id, value) => { const fn = document.graphs.find(g => g.id === id); if (!fn) throw new Error(t('engine.graph_subgraph_missing')); return call(id, { [fn.inputs[0].id]: value }, callPath, Object.create(null))[fn.outputs[0].id]; },
+        predicate: (id, value) => evaluateCallback(node, id, value),
         readVariable: id => { const { store, variable } = memory(id); return structuredClone(Object.hasOwn(store, id) ? store[id] : variable.default); },
         writeVariable: (id, value) => { const { store, variable } = memory(id, true); if ((host.passive || currentGraph.kind === 'function') && variable.scope !== 'local') throw new Error(t('engine.graph_readonly_write_denied')); if (variable.scope === 'card' && !Object.hasOwn(store, id) && Object.keys(store).length >= 64) throw new Error(t('engine.graph_card_memory_too_many')); if (!validValue(value, variable.type, document)) throw new Error(t('engine.graph_variable_type_mismatch')); store[id] = structuredClone(value); },
       };
@@ -92,8 +116,8 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
     }
     function input(node: GraphNode, portId: string, cache: Map<string, Record<string, Value>>): Value {
       const edge = graph!.edges.find(e => e.kind === 'data' && e.target === node.id && e.targetPort === portId);
-      if (edge) { const value = data(edge.source, edge.sourcePort, cache); const port = nodeDefinition(node, currentGraph, document).inputs.find(p => p.id === portId); if (value === null && port && !['optional', 'any'].includes(port.type.kind)) throw new Error(t('enginegraph.11132', { p0: port.label })); return value; }
-      const value = Object.hasOwn(node.values, portId) ? node.values[portId] : nodeDefinition(node, currentGraph, document).inputs.find(p => p.id === portId)?.default;
+      if (edge) { const value = data(edge.source, edge.sourcePort, cache); const port = targetSpec(node).inputs.find(p => p.id === portId); if (value === null && port && !['optional', 'any'].includes(port.type.kind)) throw new Error(t('enginegraph.11132', { p0: port.label })); return value; }
+      const value = Object.hasOwn(node.values, portId) ? node.values[portId] : targetSpec(node).inputs.find(p => p.id === portId)?.default;
       if (value === undefined) throw new Error(t('enginegraph.11133', { p0: portId }));
       return structuredClone(value);
     }
@@ -127,7 +151,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
       }
       if (cache.has(nodeId)) return cache.get(nodeId)![portId];
       if (node.type.startsWith('legacy:')) return host.evaluate(legacyExpr(node, cache), legacyVars);
-      const spec = nodeDefinition(node, currentGraph, document);
+      const spec = targetSpec(node);
       if (spec.mode !== 'pure') throw new Error(t('engine.graph_exec_result_pending'));
       tick(node);
       const inputs = Object.fromEntries(spec.inputs.map(p => [p.id, input(node, p.id, cache)]));
@@ -163,11 +187,10 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
         }
         case 'list': value = Object.values(inputs); break;
         case 'collection': {
-          const items = list(inputs.list), op = String(node.config.operation), fn = document.graphs.find(g => g.id === node.config.functionId);
+          const items = list(inputs.list), op = String(node.config.operation);
           const evaluateItem = (item: Value) => {
             tick(node);
-            if (!fn || fn.inputs.length !== 1 || fn.outputs.length !== 1) throw new Error(t('engine.graph_list_query_signature_invalid'));
-            return call(fn.id, { [fn.inputs[0].id]: item }, callPath, Object.create(null))[fn.outputs[0].id];
+            return evaluateCallback(node, String(node.config.functionId), item);
           };
           if (op === 'length') value = items.length;
           else if (op === 'at') value = items[number(inputs.index)] ?? null;
@@ -182,7 +205,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
           else throw new Error(t('engine.graph_list_operation_unknown'));
           break;
         }
-        case 'call': outputs = call(String(node.config.graphId), inputs, callPath, Object.create(null)); break;
+        case 'call': outputs = invoke(node, String(node.config.graphId), inputs); break;
         default: if (node.type.startsWith('kit:')) outputs = convenience(node, inputs).outputs; else throw new Error(t('enginegraph.11135', { p0: node.type }));
       }
       outputs ??= { value }; cache.set(nodeId, outputs); tick(node, inputs, outputs); return outputs[portId];
@@ -206,7 +229,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
           cursor = next(node); continue;
         }
         if (node.type === 'entry') { cursor = next(node); continue; }
-        const spec = nodeDefinition(node, currentGraph, document);
+        const spec = targetSpec(node);
         if ((host.passive || graph!.kind === 'function') && !spec.passive) throw new Error(t('engine.graph_readonly_mutation_denied'));
         // Loop predicates must be reevaluated after every iteration.
         const inputs = () => Object.fromEntries(spec.inputs.filter(p => p.type.kind !== 'exec').map(p => [p.id, input(node, p.id, new Map())]));
@@ -230,7 +253,7 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
             if (!validValue(values.value, variable.type, document)) throw new Error(t('engine.graph_variable_type_mismatch'));
             if (variable.scope !== 'local' && temporary(values.value)) throw new Error(t('engine.graph_context_not_persistable'));
             store[variable.id] = structuredClone(values.value);
-          } else if (node.type === 'call') outputs = call(String(node.config.graphId), values, callPath, Object.create(null));
+          } else if (node.type === 'call') outputs = invoke(node, String(node.config.graphId), values);
           else if (node.type === 'random' || node.type === 'rollDie') {
             const expression = { op: node.type, ...Object.fromEntries(Object.entries(values).map(([key, value]) => [key, literal(isReference(value) ? value.id : value)])) } as Expr;
             outputs = { value: host.evaluate(expression, legacyVars) };
@@ -264,5 +287,5 @@ export function executeGraph(document: EffectGraphDocument, graphId: string, hos
     for (const output of graph.outputs) if (!Object.hasOwn(result, output.id) || !validValue(result[output.id], output.type, document)) throw new Error(t('engineconv.1047', { p0: output.label }));
     return result;
   }
-  return call(graphId, {}, [], sharedLegacyVars);
+  return call(rootDocument, host.definition.id, graphId, {}, [], sharedLegacyVars);
 }

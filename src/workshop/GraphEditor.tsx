@@ -4,21 +4,52 @@ import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo,
 import { ReactFlow, Background, Controls, MiniMap, Handle, Position, ReactFlowProvider, useReactFlow, useUpdateNodeInternals, type NodeProps, type Node as FlowNode, type Connection, type NodeChange, type EdgeChange } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import './graph-editor.css';
-import { compileEffectGraph, graphDocumentSchema, outputType } from '../shared/graph/compiler';
+import { compileEffectGraph, outputType } from '../shared/graph/compiler';
 import { migrateLegacyEffects } from '../shared/graph/migration';
 import { nodeDefinition, nodeDefinitions, graphTitle } from '../shared/graph/registry';
-import { extractSubgraph, importGraphTemplate, pasteNodes, reconcilePropertyConnections, connectGraphPorts } from '../shared/graph/editing';
+import { extractSubgraph, pasteNodes, reconcilePropertyConnections, connectGraphPorts } from '../shared/graph/editing';
 import { assignable, createGraph, createNode, graphId, requiredType, t, typeLabel, type EffectGraphDocument, type EffectGraph, type GraphNode } from '../shared/graph/types';
 import { acceptsEffectHook, effectRoots, passiveOnlyNodeTypes } from '../shared/effectRoots';
 import { HOOK_LABELS } from '../shared/labels';
 import type { Catalog, Definition, Hook, Value } from '../shared/types';
-import type { EffectLocation } from '../shared/effectErrors';
+import { EffectLocationError, type EffectLocation } from '../shared/effectErrors';
+import { insertSubgraphTemplate, matchingTemplateRoot, templateDisplayName, templateEntry, type SubgraphTemplate } from '../shared/graph/subgraphTemplates';
+import type { GraphFile } from '../shared/graph/graphFiles';
+import { refreshSharedSignatures, sharedSubgraphId, usesSubgraphCallback, validateSharedSubgraphs } from '../shared/graph/sharedSubgraphs';
+import { predicateKits } from '../shared/graph/convenience';
 import { definitionReferenceKind, type ContentLinkKind } from '../shared/contentLinks';
 import { nodePresentation } from './nodePresentation';
 import { InlineValue, NodeConfig, SchemaPanel, ObjectConstant, isContentType, NodeConfigSelects, nodeConfigFields } from './GraphFields';
+import { chooseFileTemplates, chooseGraphTemplates, downloadGraphFile, fileGraphChoices, graphChoices, readGraphFile } from './graphFiles';
+import { GraphSnapshotDialog, type GraphChoiceAction } from './GraphSnapshotDialog';
 
 export interface GraphEditorHandle { highlight(id?: string): void }
-interface Props { definition: Definition; catalog?: Catalog; readOnly?: boolean; onReference?: (kind: ContentLinkKind, id: string) => void; onChange?: (patch: Partial<Definition>) => void; onError?: (message: string, nodeId?: string) => void; saveLocation?: EffectLocation; errorMessage?: string }
+export interface GraphEditorProps {
+  definition: Definition; catalog?: Catalog; readOnly?: boolean;
+  onReference?: (kind: ContentLinkKind, id: string) => void;
+  onChange?: (patch: Partial<Definition>) => void;
+  onError?: (message: string, nodeId?: string) => void;
+  templates?: SubgraphTemplate[];
+  onSaveTemplates?: (templates: SubgraphTemplate[]) => Promise<void>;
+  templateSourceName?: string;
+  privateReserveIds?: string[];
+  onValidateSnapshot?: (document: EffectGraphDocument) => void;
+  snapshotSharesLibrary?: boolean;
+  saveLocation?: EffectLocation; errorMessage?: string;
+}
+
+function compileDraft(document: EffectGraphDocument, definition: Definition, catalog?: Catalog) {
+  const result = compileEffectGraph(document, definition);
+  if (!catalog || result.diagnostics.some(issue => issue.severity === 'error')) return result;
+  const draft = { ...definition, effectGraph: document } as Definition;
+  const subgraphs = draft.kind === 'subgraph' ? { ...catalog.subgraphs, [draft.id]: draft } : catalog.subgraphs;
+  try { validateSharedSubgraphs([draft], { subgraphs }); }
+  catch (error) {
+    if (!(error instanceof EffectLocationError)) throw error;
+    result.diagnostics.push({ severity: 'error', message: error.message, graphId: error.location.graphId, nodeId: error.location.nodeId });
+  }
+  return result;
+}
 type NodeData = { catalog?: Catalog; node: GraphNode; graph: EffectGraph; document: EffectGraphDocument; highlight?: boolean; invalid?: boolean; readonly?: boolean; onConfig?: (id: string, key: string, value: unknown) => void; onValue?: (id: string, port: string, value: Value) => void; [key: string]: unknown };
 const EffectNode = memo(function EffectNode({ data, selected }: NodeProps<FlowNode<NodeData>>) {
   const { spec, issue } = nodePresentation(data.node, data.graph, data.document);
@@ -46,19 +77,26 @@ const EffectNode = memo(function EffectNode({ data, selected }: NodeProps<FlowNo
 });
 const nodeTypes = { effect: EffectNode };
 
-export const GraphEditor = forwardRef<GraphEditorHandle, Props>(function GraphEditor(props, ref) {
+export const GraphEditor = forwardRef<GraphEditorHandle, GraphEditorProps>(function GraphEditor(props, ref) {
   return <ReactFlowProvider><GraphEditorInner {...props} ref={ref} /></ReactFlowProvider>;
 });
-const GraphEditorInner = forwardRef<GraphEditorHandle, Props>(function GraphEditorInner({ definition, catalog, readOnly = false, onReference, onChange, onError, saveLocation }: Props, ref) {
+const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(function GraphEditorInner({ definition, catalog, readOnly = false, onReference, onChange, onError, templates = [], onSaveTemplates, templateSourceName = definition.name, privateReserveIds = [], onValidateSnapshot, snapshotSharesLibrary = false, saveLocation }: GraphEditorProps, ref) {
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 680px)').matches);
   useEffect(() => { const media = window.matchMedia('(max-width: 680px)'); const change = () => setCompact(media.matches); media.addEventListener('change', change); return () => media.removeEventListener('change', change); }, []);
   readOnly = readOnly || compact;
   const migration = useRef<{ document: EffectGraphDocument; error?: string } | undefined>(undefined);
-  if (!migration.current) { try { migration.current = { document: migrateLegacyEffects(definition).document }; } catch (error) { migration.current = { document: { version: 2, graphs: [], variables: [], records: [] }, error: tx('workshopx.9293', { p0: String(error) }) }; } }
+  if (!migration.current) {
+    try {
+      const document = migrateLegacyEffects(definition).document;
+      migration.current = { document: catalog ? refreshSharedSignatures(document, catalog) : document };
+    } catch (error) {
+      migration.current = { document: { version: 2, graphs: [], variables: [], records: [] }, error: tx('workshopx.9293', { p0: String(error) }) };
+    }
+  }
   const [document, setDocument] = useState<EffectGraphDocument>(migration.current.document);
   const [dragPositions, setDragPositions] = useState<Record<string, { x: number; y: number }>>({});
   const pendingPositions = useRef<Record<string, { x: number; y: number }>>({});
-  const [activeId, setActiveId] = useState(document.graphs[0]?.id ?? '');
+  const [activeId, setActiveId] = useState(definition.kind === 'subgraph' ? definition.entryGraphId : document.graphs[0]?.id ?? '');
   const [selection, setSelection] = useState<string[]>([]), [search, setSearch] = useState(''), [highlight, setHighlight] = useState<string>();
   const inspectorRef = useRef<HTMLElement>(null);
   useEffect(() => { if (inspectorRef.current) inspectorRef.current.scrollTop = 0; }, [selection[0]]);
@@ -69,30 +107,44 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, Props>(function GraphEdit
   const [message, setMessage] = useState(migration.current.error ?? ''), [menu, setMenu] = useState<{ x: number; y: number; source?: string; port?: string; edgeId?: string }>();
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
   const [layoutBusy, setLayoutBusy] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [graphFile, setGraphFile] = useState<GraphFile>();
+  const [exportOpen, setExportOpen] = useState(false);
+  const shareInProgress = useRef(false);
   const history = useRef<{ past: EffectGraphDocument[]; future: EffectGraphDocument[] }>({ past: [], future: [] });
   const clipboard = useRef<{ graph: EffectGraph; nodes: GraphNode[] } | undefined>(undefined);
   const current = useRef(document); current.current = document;
-  const callbacks = useRef({ onChange, onError, definition }); callbacks.current = { onChange, onError, definition };
+  const callbacks = useRef({ onChange, onError, definition, catalog }); callbacks.current = { onChange, onError, definition, catalog };
   const flow = useReactFlow();
   const graph = document.graphs.find(g => g.id === activeId) ?? document.graphs[0];
   const semanticKey = JSON.stringify(document, (key, value) => ['position', 'viewport', 'comment', 'label', 'collapsed', 'group'].includes(key) ? undefined : value);
-  const compiled = useMemo(() => compileEffectGraph(document, definition), [semanticKey, definition.kind, definition.kind === 'card' ? definition.cardType : definition.kind === 'character' ? definition.role : '']);
+  const compiled = useMemo(() => compileDraft(document, definition, catalog), [semanticKey, catalog, definition.kind, definition.kind === 'card' ? definition.cardType : definition.kind === 'character' ? definition.role : definition.kind === 'subgraph' ? definition.entryGraphId : '']);
   useEffect(() => { if (readOnly) return; const error = compiled.diagnostics.find(d => d.severity === 'error'); callbacks.current.onError?.(error?.message ?? '', error?.nodeId); }, [compiled, readOnly]);
   const publish = useCallback((next: EffectGraphDocument, semantic = true) => {
-    const result = semantic ? compileEffectGraph(next, callbacks.current.definition) : undefined;
+    const result = semantic ? compileDraft(next, callbacks.current.definition, callbacks.current.catalog) : undefined;
     const error = result?.diagnostics.find(d => d.severity === 'error');
     callbacks.current.onChange?.({ effectGraph: next, workspace: undefined, ...(result && !error ? { scripts: result.scripts, passiveEffect: result.passiveEffect, passive: undefined, passiveTarget: undefined } : {}) });
     if (result) callbacks.current.onError?.(error?.message ?? '', error?.nodeId);
   }, []);
   useEffect(() => { if (!readOnly && !migration.current?.error) publish(current.current); else if (migration.current?.error) callbacks.current.onError?.(migration.current.error); }, [publish, readOnly]);
+  const commit = useCallback((next: EffectGraphDocument, semantic: boolean, remember: boolean) => {
+    if (remember) {
+      history.current.past.push(current.current);
+      if (history.current.past.length > 100) history.current.past.shift();
+      history.current.future = [];
+    }
+    current.current = next;
+    setDocument(next);
+    publish(next, semantic);
+    setMessage('');
+  }, [publish]);
   const mutate = useCallback((edit: (document: EffectGraphDocument, graph: EffectGraph | undefined) => void, semantic = true, remember = true) => {
-    if (readOnly) return;
+    if (readOnly || shareInProgress.current) return;
     const previous = current.current, next = structuredClone(previous);
     try { edit(next, next.graphs.find(g => g.id === activeId) ?? next.graphs[0]); if (semantic) reconcilePropertyConnections(previous, next); }
     catch (error) { setMessage(error instanceof Error ? error.message : tx('workshop.value_0.4')); return; }
-    if (remember) { history.current.past.push(previous); if (history.current.past.length > 100) history.current.past.shift(); history.current.future = []; }
-    current.current = next; setDocument(next); publish(next, semantic); setMessage('');
-  }, [activeId, publish, readOnly]);
+    commit(next, semantic, remember);
+  }, [activeId, commit, readOnly]);
   const goTo = useCallback((id?: string) => {
     setHighlight(id); if (!id) return;
     const owner = current.current.graphs.find(g => g.nodes.some(n => n.id === id) || g.id === id); if (!owner) return;
@@ -108,9 +160,12 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, Props>(function GraphEdit
   function add(type: string, config?: Record<string, unknown>) {
     if (!graph) return;
     const position = menu ? flow.screenToFlowPosition({ x: menu.x, y: menu.y }) : flow.screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
+    const template = templates.find(item => item.id === config?.templateId);
     const node = createNode(type, position); node.config = { ...nodeDefinitions.find(n => n.type === type)?.config, ...config };
     mutate((doc, g) => {
-      if (!g) return; g.nodes.push(node);
+      if (!g) return;
+      if (template) node.config = { graphId: insertSubgraphTemplate(doc, template).id };
+      g.nodes.push(node);
       if (menu?.source && menu.port) {
         const source = g.nodes.find(n => n.id === menu.source)!;
         const sourcePort = nodeDefinition(source, g, doc).outputs.find(p => p.id === menu.port);
@@ -168,7 +223,7 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, Props>(function GraphEdit
     const ids = new Set(changes.filter(c => c.type === 'remove').map(c => c.id)); if (ids.size) mutate((_, g) => { if (g) g.edges = g.edges.filter(e => !ids.has(e.id)); });
     if (changes.some(c => c.type === 'select')) setSelectedEdges(previous => { const selected = new Set(previous); for (const c of changes) if (c.type === 'select') { if (c.selected) selected.add(c.id); else selected.delete(c.id); } return [...selected]; });
   }
-  const setConfig = useCallback((id: string, key: string, value: unknown) => mutate((_, g) => { const node = g!.nodes.find(n => n.id === id)!; if (['ranges', 'cases'].includes(key) && Array.isArray(value) && (!Array.isArray(node.config[key]) || (node.config[key] as unknown[]).length !== value.length)) g!.edges = g!.edges.filter(e => e.source !== node.id || !e.sourcePort.startsWith('case')); node.config[key] = value; if (node.type === 'kit:filterProperty' && ['object', 'property'].includes(key)) delete node.values.compare; if (key === 'valueType') node.values.value = value === 'text' ? '' : value === 'boolean' ? false : 0; }), [mutate]);
+  const setConfig = useCallback((id: string, key: string, value: unknown) => mutate((_, g) => { const node = g!.nodes.find(n => n.id === id)!; if (['ranges', 'cases'].includes(key) && Array.isArray(value) && (!Array.isArray(node.config[key]) || (node.config[key] as unknown[]).length !== value.length)) g!.edges = g!.edges.filter(e => e.source !== node.id || !e.sourcePort.startsWith('case')); node.config[key] = value; if (key === 'operation' && !usesSubgraphCallback(node)) { delete node.config.subgraphId; delete node.config.subgraphSignature; } if (node.type === 'kit:filterProperty' && ['object', 'property'].includes(key)) delete node.values.compare; if (key === 'valueType') node.values.value = value === 'text' ? '' : value === 'boolean' ? false : 0; }), [mutate]);
   const setValue = useCallback((id: string, port: string, value: Value) => mutate((_, g) => { const node = g?.nodes.find(n => n.id === id); if (node) node.values[port] = value; }), [mutate]);
   const hidden = new Set(graph?.nodes.filter(n => n.group && graph.nodes.find(g => g.id === n.group)?.collapsed && !expandedGroups.has(n.group)).map(n => n.id));
   const baseNodes = useMemo(() => (graph?.nodes ?? []).filter(n => !hidden.has(n.id)).map(node => ({ id: node.id, type: 'effect', position: node.position, selected: selection.includes(node.id), data: { catalog, node, graph: graph!, document, readonly: readOnly, onValue: setValue, onConfig: setConfig, highlight: node.id === highlight, invalid: compiled.diagnostics.some(d => d.nodeId === node.id && d.severity === 'error') } })), [graph, document, catalog, readOnly, setValue, setConfig, selection, highlight, compiled, expandedGroups]);
@@ -185,11 +240,69 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, Props>(function GraphEdit
   }, [graph, activeId, expandedGroups, reflowInternals]);
   const visibleEdges = (graph?.edges ?? []).filter(e => !hidden.has(e.source) && !hidden.has(e.target)).map(e => ({ id: e.id, source: e.source, sourceHandle: e.sourcePort, selected: selectedEdges.includes(e.id), target: e.target, targetHandle: e.targetPort, className: `graph-wire ${e.kind}`, style: { stroke: e.kind === 'exec' ? '#aa713d' : '#4a8986', strokeWidth: e.kind === 'exec' ? 3 : 1.7, opacity: !selection.length || selection.includes(e.source) || selection.includes(e.target) ? 1 : .25 } }));
   const selected = selection.map(id => graph?.nodes.find(n => n.id === id)).find(Boolean);
+  const rootTemplates = templates.filter(template => {
+    const entry = templateEntry(template);
+    return entry.kind === 'event' && !!entry.hook && acceptsEffectHook(definition, entry.hook)
+      || entry.kind === 'passive' && effectRoots(definition).passive;
+  });
+  const editableCallback = selected && usesSubgraphCallback(selected);
+  const callbackTemplates = editableCallback ? templates.filter(template => {
+    const entry = templateEntry(template);
+    return entry.kind === 'function' && entry.inputs.length === 1 && entry.outputs.length === 1 &&
+      (!(predicateKits.has(selected.type) || ['filter', 'find', 'count'].includes(String(selected.config.operation))) || entry.outputs[0].type.kind === 'boolean');
+  }) : [];
+  async function importFile(file: File) {
+    if (shareInProgress.current) return;
+    shareInProgress.current = true;
+    setSharing(true);
+    try {
+      setGraphFile(await readGraphFile(file));
+      setMessage('');
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)); }
+    finally { shareInProgress.current = false; setSharing(false); }
+  }
+  function applyDocument(next: EffectGraphDocument, activeId: string) {
+    const diagnostic = compileDraft(next, definition, catalog).diagnostics.find(item => item.severity === 'error');
+    if (diagnostic) throw new Error(diagnostic.message);
+    onValidateSnapshot?.(next);
+    commit(next, true, true);
+    setActiveId(activeId);
+    setDragPositions({});
+    pendingPositions.current = {};
+    setSelection([]);
+    setSelectedEdges([]);
+    setHighlight(undefined);
+    setMenu(undefined);
+  }
+  function applyRootTemplate(template: SubgraphTemplate) {
+    const existing = matchingTemplateRoot(current.current, template);
+    if (existing && !confirm(tx('subgraph.template_root_replace', { template: templateDisplayName(template), name: graphTitle(existing) }))) return;
+    try {
+      const next = structuredClone(current.current);
+      const entry = insertSubgraphTemplate(next, template, !!existing);
+      applyDocument(next, entry.id);
+    } catch (error) { setMessage(error instanceof Error ? error.message : String(error)); }
+  }
+  function selectedTemplates(ids: string[]) {
+    return chooseGraphTemplates(current.current, ids, { id: definition.id, name: templateSourceName }, new Set(privateReserveIds));
+  }
+  function fileActions(file: GraphFile): GraphChoiceAction[] {
+    const actions: GraphChoiceAction[] = [];
+    if (onSaveTemplates) actions.push({ label: tx('subgraph.import_picked'), run: ids => onSaveTemplates(chooseFileTemplates(file, ids)) });
+    if (file.kind === 'snapshot') actions.push({ label: tx('subgraph.snapshot_replace'), requireAll: true, danger: true,
+      run: () => applyDocument(structuredClone(file.document), file.document.graphs[0]?.id ?? '') });
+    return actions;
+  }
   const catalogNodes = useMemo(() => [
     ...nodeDefinitions.filter(n => !['entry', 'return', 'property'].includes(n.type)).map(n => ({ key: n.type, type: n.type, label: n.label, category: n.category, config: n.config })),
     ...(graph && ['function', 'procedure'].includes(graph.kind) ? [{ key: 'return', type: 'return', label: tx('workshop.value_3.2'), category: tx('workshop.value_4.3'), config: {} }] : []),
     ...document.graphs.filter(g => ['function', 'procedure'].includes(g.kind) && g.id !== graph?.id).map(g => ({ key: g.id, type: 'call', label: g.name, category: tx('workshop.value_5.3'), config: { graphId: g.id } as Record<string, unknown> })),
-  ], [document.graphs, graph?.id, graph?.kind]);
+    ...templates.filter(template => {
+      const kind = templateEntry(template).kind;
+      return kind === 'function' || kind === 'procedure' && graph?.kind !== 'function' && graph?.kind !== 'passive';
+    })
+      .map(template => ({ key: template.id, type: 'call', label: templateDisplayName(template), category: tx('subgraph.template_library'), config: { templateId: template.id } })),
+  ], [document.graphs, graph?.id, graph?.kind, templates]);
   const filteredNodes = catalogNodes.filter(item => {
     // FB-024：常驻专用节点只在「常驻生效」图里提供，避免混入事件 / 子图后执行才报错。
     if (graph && graph.kind !== 'passive' && passiveOnlyNodeTypes.includes(item.type)) return false;
@@ -197,11 +310,17 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, Props>(function GraphEdit
     if (!menu?.source || !menu.port || !graph) return true;
     try { const source = graph.nodes.find(n => n.id === menu.source)!, from = nodeDefinition(source, graph, document).outputs.find(p => p.id === menu.port)!;
       if (item.type === 'properties') return ['object', 'record'].includes(requiredType(outputType(source, menu.port!, graph, document)).kind);
-      return nodeDefinition({ ...createNode(item.type), config: item.config ?? {} }, graph, document).inputs.some(p => from.type.kind === 'exec' ? p.type.kind === 'exec' : p.type.kind !== 'exec' && assignable(outputType(source, menu.port!, graph, document), p.type));
+      const template = templates.find(itemTemplate => itemTemplate.id === (item.config as Record<string, unknown> | undefined)?.templateId);
+      const preview = template ? { ...templateEntry(template), id: '@template' } : undefined;
+      const receiver = { ...createNode(item.type), config: preview ? { graphId: preview.id } : item.config ?? {} };
+      const schema = preview ? { ...document, graphs: [...document.graphs, preview] } : document;
+      return nodeDefinition(receiver, graph, schema).inputs.some(p => from.type.kind === 'exec' ? p.type.kind === 'exec' : p.type.kind !== 'exec' && assignable(outputType(source, menu.port!, graph, document), p.type));
     } catch { return false; }
   });
   // In the read-only viewer, double-clicking a node that pins a fixed work (card, character, map or reserve) opens that work's details.
   const referenceTarget = (node: GraphNode) => {
+    const shared = sharedSubgraphId(node);
+    if (shared) return { kind: 'subgraph' as const, id: shared };
     for (const value of Object.values(node.values)) {
       if (value && typeof value === 'object' && '$ref' in value && typeof value.id === 'string') {
         const kind = definitionReferenceKind(value.$ref);
@@ -215,16 +334,17 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, Props>(function GraphEdit
     return undefined;
   };
   return <section className={`graph-editor ${readOnly ? 'readonly' : ''}`} aria-label={readOnly ? tx('workshop.value_1.6') : tx('workshop.value_2.5')} tabIndex={0} onKeyDown={event => {
-    if (readOnly || (event.target as HTMLElement).closest('input,textarea,select')) return;
+    if (readOnly || graphFile || exportOpen || (event.target as HTMLElement).closest('input,textarea,select')) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); undo(event.shiftKey); }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c' && graph) { event.preventDefault(); clipboard.current = { graph: structuredClone(graph), nodes: structuredClone(graph.nodes.filter(n => selection.includes(n.id))) }; }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v' && clipboard.current) { event.preventDefault(); mutate((_, g) => { if (g) setSelection(pasteNodes(g, clipboard.current!.nodes, clipboard.current!.graph)); }); }
     if (event.key === 'Delete') { event.preventDefault(); removeSelected(); }
     if (event.key === 'Escape') setMenu(undefined);
   }}>
-    <div className="graph-toolbar"><strong>{graph ? graphTitle(graph) : tx('workshop.s197')}</strong>{compact && <small>{tx('workshop.jsx.47')}</small>}<span className="graph-legend">{tx('workshop.jsx.48')}</span><button onClick={() => flow.fitView({ duration: 200 })}>{tx('workshop.jsx.49')}</button>{!readOnly && <><button onClick={() => undo()} disabled={!history.current.past.length}>{tx('workshop.jsx.50')}</button><button onClick={() => undo(true)} disabled={!history.current.future.length}>{tx('workshop.jsx.51')}</button><button onClick={() => void layout()} disabled={layoutBusy}>{layoutBusy ? tx('workshop.s198') : tx('workshop.s199')}</button><button onClick={() => { const a = window.document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(current.current)], { type: 'application/json' })); a.download = `${definition.name}.ojgraph`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }}>{tx('workshop.jsx.52')}</button><label className="graph-file">{tx('workshop.jsx.53')}<input type="file" accept=".ojgraph,application/json" onChange={async e => { const file = e.target.files?.[0]; if (!file) return; try { if (file.size > 8 * 1024 * 1024) throw new Error(tx('workshop.s200')); const raw = graphDocumentSchema.parse(JSON.parse(await file.text())) as EffectGraphDocument; mutate(doc => { const id = importGraphTemplate(doc, raw); if (id) setActiveId(id); }); } catch (error) { setMessage(String(error)); } }} /></label></>}</div>
+    <div className="graph-toolbar"><strong>{graph ? graphTitle(graph) : tx('workshop.s197')}</strong>{compact && <small>{tx('workshop.jsx.47')}</small>}<span className="graph-legend">{tx('workshop.jsx.48')}</span><button onClick={() => flow.fitView({ duration: 200 })}>{tx('workshop.jsx.49')}</button>{!readOnly && <><button onClick={() => undo()} disabled={!history.current.past.length}>{tx('workshop.jsx.50')}</button><button onClick={() => undo(true)} disabled={!history.current.future.length}>{tx('workshop.jsx.51')}</button><button onClick={() => void layout()} disabled={layoutBusy}>{layoutBusy ? tx('workshop.s198') : tx('workshop.s199')}</button><button onClick={() => setExportOpen(true)}>{tx('workshop.jsx.52')}</button><label className="graph-file">{tx('workshop.jsx.53')}<input type="file" accept=".ojgraph,application/json" disabled={sharing} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importFile(file); }} /></label></>}</div>
     <nav className="graph-navigation"><h3>{tx('workshop.jsx.54')}</h3>{document.graphs.map(g => <button key={g.id} className={g.id === graph?.id ? 'active' : ''} onClick={() => { setActiveId(g.id); setSelection([]); setMenu(undefined); setTimeout(() => g.viewport ? flow.setViewport(g.viewport) : flow.fitView(), 50); }}><span>{g.kind === 'event' ? '◆' : g.kind === 'passive' ? '◈' : 'ƒ'}</span>{graphTitle(g)}</button>)}{!readOnly && <select aria-label={tx('workshop.arialabel.24')} value="" onChange={e => { if (!e.target.value) return; const value = e.target.value; const kind = value === 'passive' || value === 'function' || value === 'procedure' ? value : 'event'; const next = createGraph(kind, kind === 'event' ? HOOK_LABELS[value as Hook] : kind === 'passive' ? tx('workshop.s201') : tx('workshopx.9305', { p0: kind === 'function' ? tx('workshopx.9303') : tx('workshopx.9304') }), kind === 'event' ? value as Hook : undefined); mutate(doc => doc.graphs.push(next)); setActiveId(next.id); }}><option value="">{tx('workshop.jsx.55')}</option>{Object.entries(HOOK_LABELS).filter(([hook]) => acceptsEffectHook(definition, hook as Hook) && !document.graphs.some(g => g.hook === hook)).map(([hook, label]) => <option key={hook} value={hook}>{label}</option>)}{effectRoots(definition).passive && !document.graphs.some(g => g.kind === 'passive') && <option value="passive">{tx('workshop.s201')}</option>}<option value="function">{tx('workshop.jsx.56')}</option><option value="procedure">{tx('workshop.jsx.57')}</option></select>}
-      {!readOnly && <><div className="graph-nav-tabs">{(['nodes', 'variables', 'records', 'signature'] as const).map(p => <button key={p} className={panel === p ? 'active' : ''} onClick={() => setPanel(p)}>{{ nodes: tx('workshop.s202'), variables: tx('workshop.s203'), records: tx('workshop.s204'), signature: tx('workshop.s205') }[p]}</button>)}</div>{panel === 'nodes' ? <><input aria-label={tx('workshop.arialabel.25')} placeholder={tx('workshop.placeholder.7')} value={search} onChange={e => setSearch(e.target.value)} /><NodeLibrary items={filteredNodes} search={search} add={add} /></> : <SchemaPanel panel={panel} document={document} graph={graph} mutate={mutate} add={add} reserve={definition.kind === 'reserve'} card={definition.kind === 'card'} />}</>}
+      {!readOnly && <><div className="graph-nav-tabs">{(['nodes', 'variables', 'records', 'signature'] as const).map(p => <button key={p} className={panel === p ? 'active' : ''} onClick={() => setPanel(p)}>{{ nodes: tx('workshop.s202'), variables: tx('workshop.s203'), records: tx('workshop.s204'), signature: tx('workshop.s205') }[p]}</button>)}</div>{panel === 'nodes' ? <><input aria-label={tx('workshop.arialabel.25')} placeholder={tx('workshop.placeholder.7')} value={search} onChange={e => setSearch(e.target.value)} /><NodeLibrary items={filteredNodes} search={search} add={add} /></> : <SchemaPanel panel={panel} document={document} graph={graph} mutate={mutate} add={add} publicEntryId={definition.kind === 'subgraph' ? definition.entryGraphId : undefined} reserve={definition.kind === 'reserve'} card={definition.kind === 'card'} />}</>}
+      {!readOnly && rootTemplates.length > 0 && <details><summary>{tx('subgraph.root_templates')}</summary>{rootTemplates.map(template => <button key={template.id} onClick={() => applyRootTemplate(template)}>{templateDisplayName(template)}</button>)}</details>}
     </nav>
     <div className="graph-canvas"><ReactFlow nodes={visibleNodes} edges={visibleEdges} nodeTypes={nodeTypes} onMoveEnd={(_, viewport) => mutate((_, g) => { if (g) g.viewport = viewport; }, false, false)} onNodesChange={readOnly ? undefined : onNodesChange} onEdgesChange={readOnly ? undefined : onEdgesChange} onConnect={connection => connect(connection)} onReconnect={(edge, connection) => { reconnecting.current = undefined; connect(connection, edge.id); }}
  onReconnectStart={(event, edge, handleType) => { reconnecting.current = { id: edge.id, end: handleType, x: event.clientX, y: event.clientY }; }}
@@ -242,9 +362,28 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, Props>(function GraphEdit
    if (Math.abs(point.clientX - dragged.x) + Math.abs(point.clientY - dragged.y) < 8) return;
    mutate((_, g) => { if (g) g.edges = g.edges.filter(item => item.id !== dragged.id); });
    setSelectedEdges(previous => previous.filter(id => id !== dragged.id));
- }} onNodeDragStart={() => { history.current.past.push(structuredClone(current.current)); history.current.future = []; }} onEdgeDoubleClick={(event, edge) => { if (!readOnly) { setSearch(''); setMenu({ x: event.clientX, y: event.clientY, source: edge.source, port: edge.sourceHandle ?? undefined, edgeId: edge.id }); } }} onNodeDoubleClick={(_, node) => { if (readOnly && onReference) { const target = referenceTarget(node.data.node); if (target) { onReference(target.kind, target.id); return; } }
+ }} onNodeDragStart={() => { history.current.past.push(structuredClone(current.current)); history.current.future = []; }} onEdgeDoubleClick={(event, edge) => { if (!readOnly) { setSearch(''); setMenu({ x: event.clientX, y: event.clientY, source: edge.source, port: edge.sourceHandle ?? undefined, edgeId: edge.id }); } }} onNodeDoubleClick={(_, node) => { if (onReference && (readOnly || sharedSubgraphId(node.data.node))) { const target = referenceTarget(node.data.node); if (target) { onReference(target.kind, target.id); return; } }
  if (readOnly && node.data.node.type === 'comment') { setExpandedGroups(previous => { const next = new Set(previous); if (next.has(node.id)) next.delete(node.id); else next.add(node.id); return next; }); return; } if (node.data.node.type === 'call') setActiveId(String(node.data.node.config.graphId)); else if (node.data.node.type === 'comment') mutate((_, g) => { const n = g?.nodes.find(n => n.id === node.id); if (n) n.collapsed = !n.collapsed; }, false); }} onConnectEnd={(event, state) => { if (readOnly || state.isValid || !state.fromNode || state.fromHandle?.type !== 'source') return; const point = 'changedTouches' in event ? event.changedTouches[0] : event; setSearch(''); setPanel('nodes'); setMenu({ x: point.clientX, y: point.clientY, source: state.fromNode.id, port: state.fromHandle?.id ?? undefined }); }} onPaneContextMenu={event => { if (readOnly) return; event.preventDefault(); setSearch(''); setMenu({ x: event.clientX, y: event.clientY }); }} nodesDraggable={!readOnly} nodesConnectable={!readOnly} edgesReconnectable={!readOnly} deleteKeyCode={readOnly ? null : ['Backspace', 'Delete']} minZoom={.15} maxZoom={2} fitView><Background gap={24} color="#d7dfd5" /><Controls showInteractive={false} /><MiniMap pannable zoomable /></ReactFlow>{!graph && <div className="graph-empty">{tx('workshop.text_1.2')}</div>}{menu && <div className="graph-add-menu" style={{ left: Math.min(menu.x, window.innerWidth - 300), top: Math.min(menu.y, window.innerHeight - 380) }}><div><strong>{menu.source ? tx('workshop.s206') : tx('workshop.s207')}</strong><button onClick={() => setMenu(undefined)}>{tx('workshop.jsx.58')}</button></div><input autoFocus aria-label={tx('workshop.arialabel.26')} value={search} onChange={e => setSearch(e.target.value)} placeholder={tx('workshop.placeholder.8')} /><NodeLibrary items={filteredNodes} search={search} add={add} /></div>}</div>
-    {!readOnly && <aside ref={inspectorRef} className="graph-inspector"><h3>{tx('workshop.jsx.59')}</h3>{selected ? <><label>{tx('workshopx.9306')}<input value={selected.label ?? ''} placeholder={tx('workshop.placeholder.9')} onChange={e => mutate((_, g) => { g!.nodes.find(n => n.id === selected.id)!.label = e.target.value; }, false)} /></label><label>{tx('workshop.s196')}<textarea value={selected.comment ?? ''} onChange={e => mutate((_, g) => { g!.nodes.find(n => n.id === selected.id)!.comment = e.target.value; }, false)} /></label><NodeConfig node={selected} graph={graph!} document={document} catalog={catalog} change={(key, value) => setConfig(selected.id, key, value)} changeValue={(key, value) => setValue(selected.id, key, value)} />{selected.type === 'comment' && <button onClick={() => mutate((_, g) => { const node = g!.nodes.find(n => n.id === selected.id)!; node.collapsed = !node.collapsed; }, false)}>{selected.collapsed ? tx('workshop.s208') : tx('workshop.s209')}</button>}<button onClick={removeSelected}>{tx('workshop.jsx.60')}</button></> : <p>{tx('workshop.jsx.61')}</p>}{selection.length > 1 && <><button onClick={() => { const name = prompt(tx('workshop.s210'), tx('workshop.s211')); if (name) mutate((doc, g) => { if (g) setActiveId(extractSubgraph(doc, g, new Set(selection), name)); }); }}>{tx('workshop.jsx.62')}</button><button onClick={() => mutate((_, g) => { if (!g) return; const note = createNode('comment', { x: Math.min(...g.nodes.filter(n => selection.includes(n.id)).map(n => n.position.x)) - 40, y: Math.min(...g.nodes.filter(n => selection.includes(n.id)).map(n => n.position.y)) - 80 }); note.label = tx('workshop.s212'); note.config.text = tx('workshopx.9280', { p0: selection.length }); g.nodes.forEach(n => { if (selection.includes(n.id)) n.group = note.id; }); g.nodes.push(note); })}>{tx('workshop.jsx.63')}</button></>}{graph && <><h4>{tx('workshop.jsx.64')}</h4><input aria-label={tx('workshop.arialabel.27')} placeholder={tx('workshop.placeholder.10')} onChange={e => setSearch(e.target.value)} />{search && graph.nodes.filter(n => `${n.label ?? ''} ${n.type} ${JSON.stringify(n.config)}`.includes(search)).slice(0, 15).map(n => <button key={n.id} onClick={() => goTo(n.id)}>{n.label || n.type}</button>)}</>}</aside>}
+    {!readOnly && <aside ref={inspectorRef} className="graph-inspector"><h3>{tx('workshop.jsx.59')}</h3>{selected ? <><label>{tx('workshopx.9306')}<input value={selected.label ?? ''} placeholder={tx('workshop.placeholder.9')} onChange={e => mutate((_, g) => { g!.nodes.find(n => n.id === selected.id)!.label = e.target.value; }, false)} /></label><label>{tx('workshop.s196')}<textarea value={selected.comment ?? ''} onChange={e => mutate((_, g) => { g!.nodes.find(n => n.id === selected.id)!.comment = e.target.value; }, false)} /></label><NodeConfig node={selected} graph={graph!} document={document} catalog={catalog} change={(key, value) => setConfig(selected.id, key, value)} changeValue={(key, value) => setValue(selected.id, key, value)} />{selected.type === 'comment' && <button onClick={() => mutate((_, g) => { const node = g!.nodes.find(n => n.id === selected.id)!; node.collapsed = !node.collapsed; }, false)}>{selected.collapsed ? tx('workshop.s208') : tx('workshop.s209')}</button>}{editableCallback && callbackTemplates.length > 0 && <label>{tx('subgraph.template_callback')}<select value="" onChange={event => {
+      const template = callbackTemplates.find(item => item.id === event.target.value);
+      if (!template) return;
+      mutate((doc, g) => {
+        const node = g?.nodes.find(item => item.id === selected.id);
+        if (!node) return;
+        node.config.functionId = insertSubgraphTemplate(doc, template).id;
+      });
+    }}><option value="">{tx('subgraph.template_choose')}</option>{callbackTemplates.map(template => <option key={template.id} value={template.id}>{templateDisplayName(template)}</option>)}</select></label>}<button onClick={removeSelected}>{tx('workshop.jsx.60')}</button></> : <p>{tx('workshop.jsx.61')}</p>}{selection.length > 1 && <><button onClick={() => { const name = prompt(tx('workshop.s210'), tx('workshop.s211')); if (name) mutate((doc, g) => { if (g) setActiveId(extractSubgraph(doc, g, new Set(selection), name)); }); }}>{tx('workshop.jsx.62')}</button><button onClick={() => mutate((_, g) => { if (!g) return; const note = createNode('comment', { x: Math.min(...g.nodes.filter(n => selection.includes(n.id)).map(n => n.position.x)) - 40, y: Math.min(...g.nodes.filter(n => selection.includes(n.id)).map(n => n.position.y)) - 80 }); note.label = tx('workshop.s212'); note.config.text = tx('workshopx.9280', { p0: selection.length }); g.nodes.forEach(n => { if (selection.includes(n.id)) n.group = note.id; }); g.nodes.push(note); })}>{tx('workshop.jsx.63')}</button></>}{graph && <><h4>{tx('workshop.jsx.64')}</h4><input aria-label={tx('workshop.arialabel.27')} placeholder={tx('workshop.placeholder.10')} onChange={e => setSearch(e.target.value)} />{search && graph.nodes.filter(n => `${n.label ?? ''} ${n.type} ${JSON.stringify(n.config)}`.includes(search)).slice(0, 15).map(n => <button key={n.id} onClick={() => goTo(n.id)}>{n.label || n.type}</button>)}</>}</aside>}
+    {exportOpen && <GraphSnapshotDialog title={tx('workshop.jsx.52')} items={graphChoices(document)} initialIds={graph ? [graph.id] : []} actions={[
+      ...(onSaveTemplates ? [{ label: tx('subgraph.save_to_workshop'), run: (ids: string[]) => onSaveTemplates(selectedTemplates(ids)) }] : []),
+      { label: tx('subgraph.export_file'), run: ids => downloadGraphFile({ kind: 'subgraphs', name: templateSourceName, templates: selectedTemplates(ids) }) },
+      { label: tx('subgraph.export_snapshot'), requireAll: true, run: () => downloadGraphFile({ kind: 'snapshot', name: definition.name, sourceName: templateSourceName, document: current.current }) },
+    ]} close={() => setExportOpen(false)} />}
+    {graphFile && <GraphSnapshotDialog title={tx(graphFile.kind === 'snapshot' ? 'subgraph.snapshot_title' : 'subgraph.import_title')} items={fileGraphChoices(graphFile)}
+      notes={graphFile.kind === 'snapshot' ? [
+        tx('subgraph.snapshot_contents', { name: graphFile.name, graphs: graphFile.document.graphs.length, variables: graphFile.document.variables.length, records: graphFile.document.records.length }),
+        tx('subgraph.snapshot_destination', { name: definition.name, graphs: document.graphs.length }), tx('subgraph.snapshot_replace_hint'),
+        ...(snapshotSharesLibrary ? [tx('subgraph.snapshot_shared_hint')] : []),
+      ] : []} actions={fileActions(graphFile)} close={() => setGraphFile(undefined)} />}
     <footer className="graph-diagnostics">{compiled.diagnostics.some(d => d.severity === "error") && <p role="alert">{compiled.diagnostics.find(d => d.severity === "error")?.message}</p>}<strong>{compiled.diagnostics.filter(d => d.severity === 'error').length ? tx('workshop.value_6.3') : tx('workshop.value_7.3')}</strong><span>{tx('workshop.jsxp.5', { p0: tp(graph?.nodes.length ?? 0), p1: tp(graph?.edges.length ?? 0) })}</span>{message && <p role="alert">{message}</p>}{compiled.diagnostics.map((d, i) => <button key={i} className={d.severity} onClick={() => { if (d.graphId) setActiveId(d.graphId); goTo(d.nodeId); }}>{d.severity === 'error' ? tx('workshop.value_8.3') : tx('workshop.value_9.3')}：{d.message}</button>)}</footer>
   </section>;
 });

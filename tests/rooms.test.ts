@@ -11,6 +11,8 @@ import { createGame } from '../src/engine/game';
 import { executeEffect } from '../src/engine/effects';
 import { createGraph, createNode } from '../src/shared/graph/types';
 import { requireCompiledGraph } from '../src/shared/graph/compiler';
+import { newSubgraphWork } from '../src/shared/graph/subgraphEditing';
+import { subgraphReference } from '../src/shared/graph/sharedSubgraphs';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
 
 function manager(){mkdirSync('.cache',{recursive:true});return new RoomManager(mkdtempSync(join('.cache','room-test-')));}
@@ -18,6 +20,47 @@ function client(m:RoomManager,name:string,admin=false,token?:string,guest=false)
 function roomId(messages:ServerMessage[]){return messages.filter(m=>m.type==='room').at(-1)!.room.id;}
 function create(m:RoomManager){const h=client(m,'房主',true);m.handle(h.c,{type:'create',name:'一起创作'});return h;}
 describe('host rooms, content sync and durable seats',()=>{
+  it('migrates former subgraph works to templates and keeps the frozen match readable', () => {
+    const m = manager();
+    const host = create(m);
+    const room = m.rooms.get(roomId(host.messages))!;
+    const guest = client(m, '共享子图作者');
+    m.handle(guest.c, { type: 'join', roomId: room.id });
+    const subgraph = newSubgraphWork('procedure', '');
+    const graph = createGraph('event', '使用此卡时', 'onPlay');
+    const call = createNode('call');
+    call.config = subgraphReference(subgraph);
+    graph.nodes.push(call);
+    graph.edges.push({ id: 'shared-call', source: graph.nodes[0].id, sourcePort: 'next', target: call.id, targetPort: 'in', kind: 'exec' });
+    const card: CardDefinition = {
+      ...room.catalog.cards['seed-pocket'], id: 'shared-room-card', name: '子图验收卡', scripts: [],
+      effectGraph: { version: 2, graphs: [graph], variables: [], records: [] },
+    };
+    const pack: ContentPack = { format: 'orange-forge', version: CONTENT_VERSION, name: card.name, definitions: [card, subgraph] };
+    m.handle(guest.c, { type: 'propose', pack, ids: [card.id] });
+    expect(room.proposals[0].items.map(item => item.definition.id)).toEqual([card.id]);
+    m.handle(host.c, { type: 'proposeRespond', proposalId: room.proposals[0].id, accept: true, items: [card.id] });
+    expect(room.catalog.subgraphs).toBeUndefined();
+    expect(room.catalog.cards[card.id].effectGraph?.graphs[0].nodes.find(node => node.id === call.id)?.config.graphId).toBeDefined();
+    for (const client of [host, guest]) {
+      m.handle(client.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
+    }
+    m.handle(host.c, { type: 'start' });
+    room.game!.catalog.subgraphs = { [subgraph.id]: subgraph };
+    m.save();
+    const libraryPath = join(m.directory, 'library.json');
+    writeFileSync(libraryPath, JSON.stringify({ ...pack, version: 4 }));
+    const restored = new RoomManager(m.directory);
+    expect(restored.library.subgraphs).toBeUndefined();
+    expect(restored.subgraphTemplates.map(item => item.id)).toContain(subgraph.id);
+    expect(restored.library.cards[card.id].effectGraph?.graphs[0].nodes.find(node => node.id === call.id)?.config.graphId).toBeDefined();
+    expect(restored.rooms.get(room.id)?.game?.catalog.subgraphs?.[subgraph.id].revision).toBe(1);
+    const importedGraph = restored.library.cards[card.id].effectGraph;
+    restored.deleteSubgraphTemplate(subgraph.id);
+    const reopened = new RoomManager(m.directory);
+    expect(reopened.subgraphTemplates).toEqual([]);
+    expect(reopened.library.cards[card.id].effectGraph).toEqual(importedGraph);
+  });
   it('backs up the exact old library before writing migrated node content', () => {
     const { directory } = manager(), original = JSON.stringify(oldSeeds);
     const path = join(directory, 'library.json'); writeFileSync(path, original);

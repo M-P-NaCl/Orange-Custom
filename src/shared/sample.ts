@@ -66,10 +66,11 @@ export function toCatalog(pack: ContentPack): Catalog {
     if (item.kind === 'character') catalog.characters[item.id] = item;
     if (item.kind === 'map') catalog.maps[item.id] = item;
     if (item.kind === 'reserve') (catalog.reserves ??= {})[item.id] = item;
+    if (item.kind === 'subgraph') (catalog.subgraphs ??= {})[item.id] = item;
   }
   return catalog;
 }
-export function definitions(catalog: Catalog) { return [...Object.values(catalog.cards), ...Object.values(catalog.characters), ...Object.values(catalog.maps), ...Object.values(catalog.reserves ?? {})]; }
+export function definitions(catalog: Catalog) { return [...Object.values(catalog.cards), ...Object.values(catalog.characters), ...Object.values(catalog.maps), ...Object.values(catalog.reserves ?? {}), ...Object.values(catalog.subgraphs ?? {})]; }
 /**
  * FB-071（真人 2026-11-13 13:31）：「新建地图」原来整份复制内置那张 48 格环形图，
  * 真人说「目前地图初始状态是一个庞大的环形地图……易用度相当欠缺」。这张 8 格小环是新的起手：

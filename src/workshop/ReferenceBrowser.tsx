@@ -16,7 +16,9 @@ export function ReferenceBrowser({ catalog, draft, notify }: { catalog: Catalog;
   const maps: MapDefinition[] = [...others(Object.values(catalog.maps)), ...(draft.kind === 'map' ? [draft] : [])];
   // FB-054：卡内储备这个容器卡片与角色都有，「查找作品 ID」清单两边都要列出来。
   const inlineEntries = (owner: CardDefinition | CharacterDefinition) => (owner.inlineReserves ?? []).map(item => ({ item, kind: t('workshop.s234'), owner: owner.name }));
+  const subgraphs = [...others(Object.values(catalog.subgraphs ?? {})), ...(draft.kind === 'subgraph' ? [draft] : [])];
   const entries = [
+    ...subgraphs.map(item => ({ item, kind: contentWorkLabel(item), owner: '' })),
     ...cards.map(item => ({ item, kind: CONTENT_KIND_LABELS.card, owner: '' })),
     ...characters.map(item => ({ item, kind: contentWorkLabel(item), owner: '' })),
     ...maps.map(item => ({ item, kind: CONTENT_KIND_LABELS.map, owner: '' })),

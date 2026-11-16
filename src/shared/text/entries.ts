@@ -20,8 +20,9 @@ import { serverTexts } from './server';
 import { uiRoomTexts } from './uiRoom';
 import { validateTexts } from './validate';
 import { workshopTexts } from './workshop';
+import { subgraphTexts } from './subgraph';
 
-const domains = [aiTexts, commonTexts, effectTexts, engineTexts, engineGeneratedTexts, engineGraphTexts, engineConvenienceTexts, engineInputTexts, graphTexts, graphNodeTexts, nodeDocsTexts, lobbyTexts, roomTexts, serverTexts, uiRoomTexts, validateTexts, workshopTexts];
+const domains = [aiTexts, commonTexts, effectTexts, engineTexts, engineGeneratedTexts, engineGraphTexts, engineConvenienceTexts, engineInputTexts, graphTexts, graphNodeTexts, nodeDocsTexts, lobbyTexts, roomTexts, serverTexts, uiRoomTexts, validateTexts, workshopTexts, subgraphTexts];
 
 function merge(): Record<string, string> {
   const out: Record<string, string> = {};

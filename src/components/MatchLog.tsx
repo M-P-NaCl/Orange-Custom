@@ -39,7 +39,7 @@ export function MatchLog({ events, open = true, catalog, onInspectFault, onInspe
         <p>{event.text}{event.card && <> <button type="button" className="text-button log-card-link" onClick={() => onInspectCard(event.card!.id)}>{event.card.name}</button></>}</p>
         {(() => { const source = logEventSource(event, catalog); return source ? <small className="log-source">{source}</small> : null; })()}
         {event.blockId && <small>{t('room.ui.jsxp.10', { p0: tp(event.blockId) })}</small>}
-        {onInspectFault && event.kind === 'error' && event.sourceId && <button className="text-button" onClick={() => onInspectFault(event.sourceId!, event.blockId)}>{t('room.ui.jsx.25')}</button>}
+        {onInspectFault && event.kind === 'error' && event.sourceId && <button className="text-button" onClick={() => onInspectFault(event.graphDefinitionId ?? event.sourceId!, event.blockId)}>{t('room.ui.jsx.25')}</button>}
       </div>)}
     </div>
   </details>;
