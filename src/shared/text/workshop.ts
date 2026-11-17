@@ -617,6 +617,7 @@ export const workshopTexts = {
   'workshop.jsxp.5': '{p0} 个节点 · {p1} 条连接',
   'workshop.jsxp.6': '通过数据线提供{p0}',
   'workshop.jsxp.7': '作品已缺失：{p0}',
+  'workshop.reserve_unavailable': '储备效果不可选：{p0}',
   'workshop.jsxp.8': '示例：{p0}',
   'workshop.jsxp.9': '会覆盖现有作品（当前 r{p0}）',
   'workshop.jsxp.10': '来自 {p0}{p1}',

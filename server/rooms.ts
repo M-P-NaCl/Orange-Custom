@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFil
 import { join } from 'node:path';
 import { APP_VERSION, BUILD_ID, CONTENT_VERSION, KICKED_MESSAGE, PROTOCOL_VERSION, ROOM_CLEARED_MESSAGE, RULE_VERSION, type Catalog, type ChatMessage, type ClientMessage, type ContentPack, type ContentProposal, type Definition, type GameState, type LobbySeat, type RoomView, type ServerMessage } from '../src/shared/types';
 import { canonical, mergePack, upgradeStoredDefinition, unavailableCardIds, upgradePackGraphs, validatePack, validateReferences, fieldEvents } from '../src/shared/content';
-import { migrateSubgraphWorks, validateSubgraphTemplate, type SubgraphTemplate } from '../src/shared/graph/subgraphTemplates';
+import { migrateSubgraphWorks, subgraphTemplateRenameSchema, validateSubgraphTemplate, type SubgraphTemplate } from '../src/shared/graph/subgraphTemplates';
 // FB-047：房间分享的判定（版本冲突结算、只读落库）与客户端共用同一份口径。
 import { definitionFieldDiff, readOnlyWorks, resolveShareAdoption } from '../src/shared/roomSharing';
 import { EVASION_STAT, LEGACY_EVASION_STAT } from '../src/shared/legacyStats';
@@ -241,6 +241,14 @@ export class RoomManager {
   saveSubgraphTemplate(input: unknown) {
     const templates = (Array.isArray(input) ? input : [input]).map(validateSubgraphTemplate);
     this.persistLibrary(this.library, [...new Map([...this.subgraphTemplates, ...templates].map(template => [template.id, template])).values()]);
+  }
+  renameSubgraphTemplate(input: unknown) {
+    const { id, displayName } = subgraphTemplateRenameSchema.parse(input);
+    const existing = this.subgraphTemplates.find(item => item.id === id);
+    if (!existing) throw new Error(t('subgraph.template_missing'));
+    const next = displayName && displayName !== existing.name ? displayName : undefined;
+    if (existing.displayName === next) return;
+    this.persistLibrary(this.library, this.subgraphTemplates.map(item => item.id === id ? { ...item, displayName: next } : item));
   }
   deleteSubgraphTemplate(id: string) {
     this.persistLibrary(this.library, this.subgraphTemplates.filter(item => item.id !== id));

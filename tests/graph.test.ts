@@ -66,10 +66,12 @@ describe('shared subgraphs', () => {
     const { work, graph, math } = calculation();
     const template = makeSubgraphTemplate(work.effectGraph, graph.id, 'Template', { id: s.definition.id, sourceName: 'Origin' }, new Set());
     expect(templateDisplayName(template)).toBe('Origin：Template');
-    const reloaded = decodeGraphFile(encodeGraphFile({ kind: 'subgraph', template }), 'renamed-file');
-    expect(reloaded).toEqual({ kind: 'subgraph', template });
+    const renamed = { ...template, displayName: 'Shortcut' };
+    const reloaded = decodeGraphFile(encodeGraphFile({ kind: 'subgraph', template: renamed }), 'renamed-file');
+    expect(reloaded).toEqual({ kind: 'subgraph', template: renamed });
+    expect(templateDisplayName(renamed)).toBe('Origin：Shortcut');
     const first = insertSubgraphTemplate(s.document, template);
-    const second = insertSubgraphTemplate(s.document, template);
+    const second = insertSubgraphTemplate(s.document, renamed);
     expect(first.id).not.toBe(second.id);
     expect(second.name).toBe('Template');
     math.values.right = 100;
@@ -197,6 +199,35 @@ describe('shared subgraphs', () => {
 });
 
 describe('typed graph compiler and runtime', () => {
+  it('outputs the new hand card for downstream actions and null if generation is disabled', () => {
+    const s = setup();
+    const existing = { uid: 'existing-pocket', definitionId: 'seed-pocket' };
+    s.state.players[0].hand.push(existing);
+    const give = s.node('action:giveCard', {}, { target: ref('player', 'u0'), definition: ref('cardDefinition', existing.definitionId) });
+    const guard = s.node('kit:whenPresent');
+    const recipient = s.state.players[1].id;
+    const transfer = s.node('action:transferCard', {}, { target: ref('player', recipient) });
+    s.edge(s.graph.nodes[0], 'next', give, 'in', 'exec');
+    s.edge(give, 'next', guard, 'in', 'exec');
+    s.edge(give, 'value', guard, 'value');
+    s.edge(guard, 'then', transfer, 'in', 'exec');
+    s.edge(guard, 'value', transfer, 'card');
+
+    const output = (result: ReturnType<typeof s.run>) => result.trace.steps.find(step => step.graph?.nodeId === give.id && step.graph.outputs)?.graph?.outputs?.value;
+    const result = s.run();
+    expect(result.trace.error).toBeUndefined();
+    const generated = result.state.players[1].hand.at(-1)!;
+    expect(generated).toMatchObject({ definitionId: existing.definitionId, generated: true });
+    expect(output(result)).toEqual(ref('card', generated.uid));
+    expect(result.state.players[0].hand).toContainEqual(existing);
+
+    s.state.disabled.push(existing.definitionId);
+    const skipped = s.run();
+    expect(skipped.trace.error).toBeUndefined();
+    expect(output(skipped)).toBeNull();
+    expect(skipped.state.players[1].hand).toEqual(s.state.players[1].hand);
+  });
+
   describe('using a card instance from a graph (FB-081)', () => {
     function cardUse() {
       const s = setup();

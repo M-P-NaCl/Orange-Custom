@@ -116,7 +116,10 @@ const actions: [string, string, GraphPort[], Record<string, unknown>?][] = [
   // FB-032：纯演出节点，文字弹一次窗，不进任何规则结算。
   ['notice', tx('node.actions_notice'), [port('text', tx('node.actions_text'), t.text, '')]],
 ];
-for (const [op, label, inputs, config] of actions) define(`action:${op}`, label, tx('engine.s80'), 'action', inputs, [], config, op === 'passiveModifier', tx('roomx.5255', { p0: label }));
+for (const [op, label, inputs, config] of actions) {
+  const outputs = op === 'giveCard' ? [port('value', tx('node.actions_give_card_instance'), t.optional(t.object('card')))] : [];
+  define(`action:${op}`, label, tx('engine.s80'), 'action', inputs, outputs, config, op === 'passiveModifier', tx('roomx.5255', { p0: label }));
+}
 define('action:useCard', tx('node.actions_use_card'), tx('engine.s80'), 'control',
   [port('card', tx('node.actions_card'), t.optional(t.object('card')), null)],
   [port('success', tx('node.actions_use_card_success'), t.exec), port('failure', tx('node.actions_use_card_failure'), t.exec), next],

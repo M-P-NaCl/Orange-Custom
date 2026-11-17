@@ -14,7 +14,7 @@ async function connect(page: Page, from: string, output: string, to: string, inp
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 }); await page.mouse.up();
 }
 
-test('saves a local subgraph as a template and inserts an independent copy', async ({ page, request }) => {
+test('renames a saved subgraph template and inserts it with its original graph name', async ({ page, request }) => {
   const graph = createGraph('event', '模板验收事件', 'turnStart');
   const procedure = createGraph('procedure', '运行模板验收');
   const reserve: ReserveDefinition = {
@@ -38,9 +38,27 @@ test('saves a local subgraph as a template and inserts an independent copy', asy
   await page.getByRole('button', { name: '保存进工坊', exact: true }).click();
   await expect.poll(async () => (await readTemplates()).some(item => item.name === '运行模板验收')).toBe(true);
   expect((await readLibrary()).definitions.some(item => item.kind === 'subgraph')).toBe(false);
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  const side = page.getByRole('complementary', { name: '子图模板' });
+  await side.getByRole('button', { name: '重命名', exact: true }).click();
+  const name = side.getByRole('textbox', { name: '模板显示名', exact: true });
+  await expect(name).toBeFocused();
+  await name.fill('取消的改名');
+  await name.press('Escape');
+  await expect(side.getByText('子图模板验收：运行模板验收', { exact: true })).toBeVisible();
+  await side.getByRole('button', { name: '重命名', exact: true }).click();
+  await name.fill('  快速运行  ');
+  await name.press('Enter');
+  await expect(side.getByText('子图模板验收：快速运行', { exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await expect(side.getByText('子图模板验收：快速运行', { exact: true })).toBeVisible();
+  await page.getByRole('heading', { name: reserve.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
   await page.getByRole('button', { name: /模板验收事件/ }).click();
-  await page.getByLabel('搜索节点和属性').fill('运行模板验收');
-  await page.getByRole('button', { name: /子图模板/ }).locator('..').getByRole('button', { name: '子图模板验收：运行模板验收', exact: true }).click();
+  await page.getByLabel('搜索节点和属性').fill('快速运行');
+  await page.getByRole('button', { name: /子图模板/ }).locator('..').getByRole('button', { name: '子图模板验收：快速运行', exact: true }).click();
   await expect(page.locator('.graph-canvas')).toContainText('运行模板验收');
   await page.getByRole('button', { name: '保存作品', exact: true }).click();
   const getDocument = async () => (await readLibrary()).definitions.find(item => item.id === reserve.id)?.effectGraph;
@@ -50,6 +68,10 @@ test('saves a local subgraph as a template and inserts an independent copy', asy
   expect(call.config).toEqual({ graphId: document.graphs[2].id });
   expect(document.graphs[2].name).toBe('运行模板验收');
   const template = (await readTemplates()).find(item => item.name === '运行模板验收')!;
+  expect(template.displayName).toBe('快速运行');
+  const reset = await request.patch('/api/subgraph-templates', { headers, data: { id: template.id, displayName: ' ' } });
+  expect(reset.ok()).toBe(true);
+  expect((await readTemplates()).find(item => item.id === template.id)?.displayName).toBeUndefined();
   expect((await request.delete('/api/subgraph-templates', { headers, data: { id: template.id } })).ok()).toBe(true);
   expect(await getDocument()).toEqual(document);
 });
@@ -287,6 +309,62 @@ test('node configuration dropdowns share inspector updates, undo and dynamic por
   const savedFaces = (await (await request.get('/api/library')).json()).definitions.find((d: { id: string }) => d.id === reserve.id).effectGraph.graphs[0].nodes.find((n: { id: string }) => n.id === faces.id);
   expect(savedFaces.config.faces).toEqual(['3']);
   expect(savedFaces.config.purposes).toEqual(['移动']);
+});
+
+test('reserve selectors use standalone reserves and the current work draft', async ({ page, request }) => {
+  const graph = createGraph('event', '储备选择验收', 'onPlay');
+  const inlineGraph = createGraph('event', '卡内储备验收', 'turnStart');
+  const reserveNode = createNode('action:endReserve', { x: 340, y: 80 });
+  const inlineNode = createNode('action:endReserve', { x: 340, y: 80 });
+  const doc = (graph: EffectGraphDocument['graphs'][number]): EffectGraphDocument => ({ version: 2, graphs: [graph], records: [], variables: [] });
+  const standalone: ReserveDefinition = {
+    kind: 'reserve', id: 'scope-standalone', name: '独立储备选择验收',
+    description: '', author: '', revision: 1, unit: 'turn', stacking: 'stack', scripts: [],
+  };
+  const own = { ...standalone, id: 'scope-own-reserve', name: '本作品内置储备', effectGraph: doc(inlineGraph) };
+  const foreign = { ...standalone, id: 'scope-foreign-reserve', name: '其它作品内置储备' };
+  reserveNode.values.definition = { $ref: 'reserveDefinition', id: foreign.id };
+  graph.nodes.push(reserveNode);
+  inlineGraph.nodes.push(inlineNode);
+  const card: CardDefinition = {
+    kind: 'card', cardType: 'boost', id: 'scope-owner', name: '储备归属验收', description: '', author: '', revision: 1,
+    cost: 0, level: 1, maxCopies: 0, hyper: false, scripts: [], effectGraph: doc(graph), inlineReserves: [own],
+  };
+  const otherCard = { ...card, id: 'scope-other-owner', name: '其它储备归属验收', effectGraph: undefined, inlineReserves: [foreign] };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const saved = await request.post('/api/library', {
+    headers: { 'X-Forge-Key': hostKey },
+    data: { format: 'orange-forge', version: CONTENT_VERSION, name: card.name, definitions: [card, otherCard, standalone] },
+  });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+
+  const mainNode = page.locator(`.react-flow__node[data-id="${reserveNode.id}"]`);
+  const onNode = mainNode.getByLabel('储备定义', { exact: true });
+  await mainNode.locator('header').click();
+  const inInspector = page.locator('.graph-inspector').getByLabel('储备定义', { exact: true });
+  for (const picker of [onNode, inInspector]) {
+    await expect(picker.locator(`option[value="${standalone.id}"]`)).toBeEnabled();
+    await expect(picker.locator(`option[value="${own.id}"]`)).toBeEnabled();
+    await expect(picker).toHaveValue(foreign.id);
+    await expect(picker.locator(`option[value="${foreign.id}"]`)).toBeDisabled();
+  }
+  await inInspector.selectOption(standalone.id);
+  await expect(onNode).toHaveValue(standalone.id);
+  await expect(onNode.locator(`option[value="${foreign.id}"]`)).toHaveCount(0);
+
+  const pages = page.getByLabel('节点页面');
+  await pages.selectOption(own.id);
+  await page.getByLabel('储备效果名称').fill('草稿内置储备');
+  const onInlineNode = page.locator(`.react-flow__node[data-id="${inlineNode.id}"]`).getByLabel('储备定义', { exact: true });
+  await expect(onInlineNode.locator(`option[value="${own.id}"]`)).toHaveText('草稿内置储备');
+  await expect(onInlineNode.locator(`option[value="${standalone.id}"]`)).toBeEnabled();
+  await expect(onInlineNode.locator(`option[value="${foreign.id}"]`)).toHaveCount(0);
+  await pages.selectOption('');
+  await expect(onNode.locator(`option[value="${own.id}"]`)).toHaveText('草稿内置储备');
 });
 
 test('inline content selectors and infinity controls persist, and deletion does not strand the inspector', async ({ page, request }) => {

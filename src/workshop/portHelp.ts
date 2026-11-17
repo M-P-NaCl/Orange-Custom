@@ -112,6 +112,7 @@ const outputs: Record<string, PortNotes> = {
   lookup: { value: t('port.lookup_value') },
   cast: { value: t('port.cast_value') },
   exists: { value: t('port.exists_value.2') },
+  'action:giveCard': { value: t('port.give_card_instance') },
   unwrap: { value: t('port.unwrap_value.2') },
   coalesce: { value: t('port.coalesce_value.2') },
   binary: { value: t('port.binary_value') },

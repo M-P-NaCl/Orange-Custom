@@ -38,7 +38,7 @@ import { EffectLocationError, type EffectLocation } from '../shared/effectErrors
 import { readGraphDraft, writeGraphDraft, listGraphDrafts } from '../client/graphDrafts';
 import { synchronizeCardLibrary } from '../shared/graph/library';
 import { inlineReservesOf, supportsInlineReserves } from '../shared/inlineReserves';
-import { legacyTemplateCatalog, migrateSubgraphWorks, templateDisplayName, type SubgraphTemplate } from '../shared/graph/subgraphTemplates';
+import { legacyTemplateCatalog, migrateSubgraphWorks, subgraphTemplateNameLimit, templateDisplayName, type SubgraphTemplate } from '../shared/graph/subgraphTemplates';
 import { sharedSubgraphDependencies } from '../shared/graph/sharedSubgraphs';
 import { compileEffectGraph } from '../shared/graph/compiler';
 import { chooseFileTemplates, downloadGraphFile, fileGraphChoices, readGraphFile } from './graphFiles';
@@ -50,7 +50,7 @@ import { migrateLegacyEffects, remapGraphReferences } from '../shared/graph/migr
 // FB-047：复制作品并自动重映射引用的那份口径挪到了 copyWorks.ts（房间分享也要用）。
 import { copyDefinitions as shareCopyDefinitions } from './copyWorks';
 
-interface Props { library: ContentPack; initial?: Definition; faultBlockId?: string; savePack: (pack: ContentPack) => Promise<void>; deleteWorks: (ids: string[]) => Promise<void>; updateSubgraphTemplates: (method: 'POST' | 'DELETE', payload: SubgraphTemplate | SubgraphTemplate[] | { id: string }) => Promise<SubgraphTemplate[]>; notify: (message: string) => void; openSettings: () => void }
+interface Props { library: ContentPack; initial?: Definition; faultBlockId?: string; savePack: (pack: ContentPack) => Promise<void>; deleteWorks: (ids: string[]) => Promise<void>; updateSubgraphTemplates: (method: 'POST' | 'PATCH' | 'DELETE', payload: SubgraphTemplate | SubgraphTemplate[] | { id: string; displayName?: string }) => Promise<SubgraphTemplate[]>; notify: (message: string) => void; openSettings: () => void }
 const newId = (kind: string) => `${kind}-${crypto.randomUUID().slice(0, 12)}`;
 const kindLabels = { card: t('workshop.value_0.6'), character: t('workshop.value_1.5'), map: t('workshop.value_2.4'), reserve: t('workshop.value_3.4'), subgraph: t('subgraph.kind') };
 function newReserve(): ReserveDefinition {
@@ -122,6 +122,8 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   // 改为重试到编辑器句柄出现为止。
   useEffect(()=>{if(faultBlockId&&tab==='effects'){let tries=0;const timer=setInterval(()=>{if(editor.current){clearInterval(timer);editor.current.highlight(faultBlockId);}},80);const stop=setTimeout(()=>clearInterval(timer),4000);return()=>{clearInterval(timer);clearTimeout(stop);};}},[faultBlockId,tab,draft?.id]);
   const [templates, setTemplates] = useState<SubgraphTemplate[]>([]);
+  const [templateRename, setTemplateRename] = useState<{ id: string; displayName: string }>();
+  const [renamingTemplate, setRenamingTemplate] = useState(false);
   const [templateFile, setTemplateFile] = useState<GraphFile>();
   useEffect(() => {
     let active = true;
@@ -222,9 +224,19 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     catch (error) { notify(error instanceof Error ? error.message : String(error)); }
   }
   async function deleteTemplate(template: SubgraphTemplate) {
-    if (!confirm(t('subgraph.template_delete_confirm', { name: template.name }))) return;
+    if (!confirm(t('subgraph.template_delete_confirm', { name: templateDisplayName(template) }))) return;
     try { setTemplates(await updateSubgraphTemplates('DELETE', { id: template.id })); }
     catch (error) { notify(error instanceof Error ? error.message : String(error)); }
+  }
+
+  async function renameTemplate() {
+    if (!templateRename || renamingTemplate) return;
+    setRenamingTemplate(true);
+    try {
+      setTemplates(await updateSubgraphTemplates('PATCH', templateRename));
+      setTemplateRename(undefined);
+    } catch (error) { notify(error instanceof Error ? error.message : String(error)); }
+    finally { setRenamingTemplate(false); }
   }
 
   async function migrateDraft(definition: Definition) {
@@ -565,7 +577,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
           <div className="inline-actions"><code>{inline.id}</code><button className="button secondary" onClick={() => void copyReserveLink(inline)}>{t('workshop.jsx.111')}</button><button className="text-button danger" onClick={removeInlineReserve}>{t('workshop.jsx.146')}</button></div>
         </>}
       </section>}
-      <button className="button secondary" onClick={() => setAiOpen(true)}>{t('workshop.s167')}</button>{aiUndo && aiUndo.before.id === draft.id && <button className="button secondary" onClick={undoAi}>{t('workshop.jsx.147')}</button>}<AiComposer key={draft.id} definition={draft} catalog={catalog} open={aiOpen} close={() => setAiOpen(false)} apply={applyAi} /><div className="effects-tip">{t('workshop.jsx.148')}</div><ReferenceBrowser catalog={catalog} draft={draft} notify={notify} /><EffectEditor key={aiEpoch} catalog={catalog} ref={editor} definition={activeDefinition!} readOnly={!!draft.locked} templates={templates} onSaveTemplates={saveTemplates} templateSourceName={draft.name} privateReserveIds={inlineReserves.map(reserve => reserve.id)} onValidateSnapshot={validateSnapshot} snapshotSharesLibrary={!!inlineReserves.length} onReference={(kind, id) => {
+      <button className="button secondary" onClick={() => setAiOpen(true)}>{t('workshop.s167')}</button>{aiUndo && aiUndo.before.id === draft.id && <button className="button secondary" onClick={undoAi}>{t('workshop.jsx.147')}</button>}<AiComposer key={draft.id} definition={draft} catalog={catalog} open={aiOpen} close={() => setAiOpen(false)} apply={applyAi} /><div className="effects-tip">{t('workshop.jsx.148')}</div><ReferenceBrowser catalog={catalog} draft={draft} notify={notify} /><EffectEditor key={aiEpoch} catalog={catalog} ref={editor} definition={activeDefinition!} readOnly={!!draft.locked} templates={templates} onSaveTemplates={saveTemplates} templateSourceName={draft.name} ownInlineReserves={inlineReserves} onValidateSnapshot={validateSnapshot} snapshotSharesLibrary={!!inlineReserves.length} onReference={(kind, id) => {
       const work = kind === 'subgraph' ? catalog.subgraphs?.[id] : undefined;
       if (work) setInspection(inspectDefinition(work));
     }} onChange={updateEffectPage} saveLocation={saveLocation} errorMessage={compileError} onError={(message, blockId) => { setCompileError(message); setCompileBlockId(blockId); }} /><div className="effects-footer"><span>{t('workshop.jsxp.16', { p0: tp(activeDefinition!.scripts?.length ?? 0), p1: tp(JSON.stringify(activeDefinition!.scripts ?? []).length) })}</span><span>{t('workshop.jsx.149')}</span></div></div>{testOpen && <aside className="test-panel"><div className="section-heading"><h3><FlaskConical size={17} />{t('workshop.jsx.150')}</h3><button className="icon-button" onClick={() => setTestOpen(false)} aria-label={t('workshop.arialabel.4')}><X size={16} /></button></div><NumberField label={t('workshop.label.4')} value={seed} min={0} max={4294967295} onChange={setSeed} /><label>{t('workshop.text_10.2')}<select value={selectedTestHook && testHooks.includes(selectedTestHook) ? selectedTestHook : testHooks[0] ?? ''} onChange={e => test(e.target.value as Hook)}>{testHooks.map(id => <option value={id} key={id}>{id === 'onPlay' ? cardActivationLabel(activeDefinition!.kind === 'card' ? activeDefinition!.cardType : undefined) : HOOK_LABELS[id]}</option>)}</select></label><button className="button secondary wide" disabled={!testHooks.length} onClick={() => test(testSession?.activation.hook)}><Play size={15} />{t('workshop.jsx.151')}</button>{trace && <><div className={`test-result ${trace.error ? 'error' : ''}`}><strong>{trace.error ? t('workshop.s148') : trace.waiting ? t('workshop.s149') : trace.steps.length ? t('workshop.s150') : t('workshop.s151')}</strong><span>{t('workshop.jsxp.17', { p0: tp(trace.operations) })}</span>{trace.error && <p>{trace.error}<br />{t('workshop.jsxp.18', { p0: tp(trace.blockId ?? t('workshop.s152')) })}</p>}</div>{testState?.pending?.kind === 'effect' && <div className="test-choices"><p>{testState.pending.label}</p>{testState.pending.options.map(o => <button className="button secondary" key={o.value} onClick={() => testAnswer(o.value)}>{o.label}</button>)}</div>}<div className="trace-controls"><button className="button secondary" disabled={cursor <= 0} onClick={() => step(cursor-1)}>{t('workshop.jsx.152')}</button><span>{trace.steps.length ? cursor+1 : 0} / {trace.steps.length}</span><button className="button secondary" disabled={cursor >= trace.steps.length-1} onClick={() => step(cursor+1)}><SkipForward size={14} />{t('workshop.jsx.153')}</button></div><div className="trace-controls"><button className="button secondary" onClick={() => step(cursor + 1)}>{t('workshop.jsx.154')}</button><button className="button secondary" onClick={stepOver}>{t('workshop.jsx.155')}</button></div><label>{t('workshop.jsx.156')}<select value={watchedVariable} onChange={e => setWatchedVariable(e.target.value)}><option value="">{t('workshop.jsx.157')}</option>{activeDefinition?.effectGraph?.variables.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}</select></label>{watchedVariable && <pre>{JSON.stringify(trace.steps[cursor]?.variables[watchedVariable] ?? null, null, 2)}</pre>}<h4>{t('workshop.jsx.158')}</h4><code>{trace.steps[cursor]?.op ?? '—'}<br />{trace.steps[cursor]?.blockId ?? ''}</code><h4>{t('workshop.jsx.159')}</h4>{traceWork && <button className="button secondary" onClick={() => setInspection({ ...inspectDefinition(traceWork), blockId: traceSite?.nodeId })}>{t('subgraph.trace_open', { name: traceWork.name })}</button>}<pre>{JSON.stringify(trace.steps[cursor]?.graph ?? {}, null, 2)}</pre><h4>{t('workshop.jsx.160')}</h4><pre>{JSON.stringify(trace.steps[cursor]?.variables ?? {}, (key, value) => key && isInfinite(value) ? displayValue(value) : value, 2)}</pre><h4>{t('workshop.jsx.161')}</h4>{testState?.players.map(p => <div className="test-player" key={p.id}><strong>{p.name}</strong><span>{t('workshop.jsxp.19', { p0: tp(displayValue(p.hp)), p1: tp(displayValue(p.stars)), p2: tp(p.hand.length) })}</span></div>)}</>}</aside>}</div>}</div>{tab === 'properties' && draft.kind === 'card' && <aside className="panel live-card-preview" aria-label={t('workshop.arialabel.5')}><h2>{t('workshop.jsx.162')}</h2><HandCard card={draft} showFlavor aria-disabled="true" tabIndex={-1} /></aside>}{tab === 'properties' && draft.kind === 'character' && <aside className="panel live-card-preview" aria-label={t('workshop.arialabel.6')}><h2>{t('workshop.jsx.163')}</h2><CharacterCard character={draft} showFlavor /></aside>}</div>
@@ -620,10 +632,27 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
         const file = event.target.files?.[0]; event.target.value = ''; if (file) void importTemplateFile(file);
       }} /></label>
       {!!templates.length && <ul>{templates.map(template => <li key={template.id}>
-        <strong>{templateDisplayName(template)}</strong><div className="inline-actions">
+        <strong>{templateDisplayName(template)}</strong>
+        {templateRename?.id === template.id ? <form className="template-rename" onSubmit={event => {
+          event.preventDefault(); void renameTemplate();
+        }} onKeyDown={event => {
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing && !renamingTemplate) setTemplateRename(undefined);
+        }}>
+          <label>{t('subgraph.template_display_name')}
+            <input autoFocus maxLength={subgraphTemplateNameLimit} placeholder={template.name}
+              value={templateRename.displayName} disabled={renamingTemplate}
+              onChange={event => setTemplateRename({ id: template.id, displayName: event.target.value })} />
+          </label>
+          <small>{t('subgraph.template_restore_hint')}</small>
+          <div className="inline-actions">
+            <button type="submit" className="button primary" disabled={renamingTemplate}>{t('subgraph.template_save_name')}</button>
+            <button type="button" className="text-button" disabled={renamingTemplate} onClick={() => setTemplateRename(undefined)}>{t('workshop.jsx.103')}</button>
+          </div>
+        </form> : <div className="inline-actions">
+          <button className="text-button" disabled={renamingTemplate} onClick={() => setTemplateRename({ id: template.id, displayName: template.displayName ?? template.name })}>{t('subgraph.template_rename')}</button>
           <button className="text-button" onClick={() => downloadGraphFile({ kind: 'subgraph', template })}>{t('subgraph.template_export')}</button>
-          <button className="text-button" onClick={() => void deleteTemplate(template)}>{t('subgraph.template_delete')}</button>
-        </div>
+          <button className="text-button" disabled={renamingTemplate} onClick={() => void deleteTemplate(template)}>{t('subgraph.template_delete')}</button>
+        </div>}
       </li>)}</ul>}
     </aside></div>{pendingImport && <div className="import-lock-scrim"><div className="import-lock-panel" role="dialog" aria-modal="true" aria-label={t('workshop.arialabel.8')}>
     <h2>{t('workshop.text_26')}</h2>

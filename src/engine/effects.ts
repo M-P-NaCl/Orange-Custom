@@ -14,7 +14,7 @@ import { executeGraph, type GraphTraceData } from './graphRuntime';
 import { DURATION_LABELS, STAT_LABELS } from '../shared/labels';
 // FB-066：「限时属性调整」内部那份合成储备的定义与「不弹储备窗」的口径集中在 shared/statTuning.ts。
 import { skipsReservePopup, statTuneDefinition, statTuneId } from '../shared/statTuning';
-import { findCard, objectId } from './graphObjects';
+import { findCard, objectId, ref } from './graphObjects';
 import { isReference } from '../shared/graph/types';
 
 export interface TraceStep { blockId?: string; op: string; variables: Record<string, Value>; step: number; sourceId: string; graph?: GraphTraceData }
@@ -108,6 +108,16 @@ function effectRunner(
   const textId = (v: Value) => { if (typeof v !== 'string') throw new Error(t('engine.error_id_not_text')); return v; };
   const list = (v: Value): Value[] => { if (!Array.isArray(v) || v.length > 256) throw new Error(t('engine.error_list_too_long')); return v; };
   const reserveFor = (ctx: EffectContext) => s.reserves?.find(effect => effect.id === ctx.reserveInstanceId);
+  function giveCard(ctx: EffectContext, target: string, cardId: string): Value {
+    const recipient = player(s, target);
+    if (!s.catalog.cards[cardId]) throw new Error(t('engineconv.1043', { p0: cardId }));
+    if (recipient.hand.length >= 256) throw new Error(t('engine.error_hand_overflow_limit'));
+    if (s.disabled.includes(cardId)) return null;
+    const card = { uid: uid(s, 'c'), definitionId: cardId, generated: true };
+    recipient.hand.push(card);
+    hooks.push({ hook: 'onTake', context: context(s, recipient.id, recipient.id, 0, { ...cardEvent(card), eventActor: ctx.self, eventMethod: 'generate' }) });
+    return ref('card', card.uid);
+  }
   // FB-020：卡片实例随行的记录存储（记忆 scope 'card'、写入与手牌标记共用）。
   const cardRecord = (ctx: EffectContext): Record<string, Value> => {
     if (!ctx.cardInstanceId) throw new Error(t('engine.error_card_memory_needs_instance'));
@@ -255,6 +265,7 @@ function effectRunner(
               // FB-032：notice 与 log 一样只发布信息、不动游戏状态，所以在手记录图里也允许。
               if (ctx.triggerRecord && op !== 'setMarker' && op !== 'log' && op !== 'notice') throw new Error(t('engine.error_hand_trigger_record_only'));
               if (op === 'useCard') return useCard(inputs.card, ctx.self, config);
+              if (op === 'giveCard') return giveCard(ctx, objectId(inputs.target), objectId(inputs.definition));
               if (op === 'discardCard' || op === 'transferCard') {
                 const found = findCard(s, objectId(inputs.card));
                 if (!found?.owner) throw new Error(t('engine.error_card_not_in_hand'));
@@ -296,7 +307,7 @@ function effectRunner(
               }
               const statement: Record<string, unknown> = { ...config, op, id };
               for (const [key, value] of Object.entries(inputs)) {
-                if (key === 'definition') statement[op === 'giveCard' || op === 'addToDeck' ? 'cardId' : 'reserveId'] = objectId(value);
+                if (key === 'definition') statement[op === 'addToDeck' ? 'cardId' : 'reserveId'] = objectId(value);
                 else if((op === 'log' || op === 'notice') && key === 'text') statement.text = String(value);
                 else statement[key] = { op: 'literal', value: isReference(value) ? value.id : value };
               }
@@ -523,16 +534,7 @@ function effectRunner(
         case 'heal': healHp(s, textId(ev(node.target)), ordered(ev(node.amount)), presentationOrigin(s, currentSource)); break;
         case 'damage': damageHp(s, textId(ev(node.target)), ordered(ev(node.amount)), ctx.self, hooks, false, presentationOrigin(s, currentSource)); break;
         case 'draw': drawCards(s, textId(ev(node.target)), numeric(ev(node.count)), node.mode, hooks, ctx.self, presentationOrigin(s, currentSource)); break;
-        case 'giveCard': {
-          const p = player(s, textId(ev(node.target))); if (!s.catalog.cards[node.cardId]) throw new Error(t('engineconv.1043', { p0: node.cardId }));
-          if (p.hand.length >= 256) throw new Error(t('engine.error_hand_overflow_limit'));
-          if (!s.disabled.includes(node.cardId)) {
-            const card = { uid: uid(s, 'c'), definitionId: node.cardId, generated: true };
-            p.hand.push(card);
-            hooks.push({ hook: 'onTake', context: context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self, eventMethod: 'generate' }) });
-          }
-          break;
-        }
+        case 'giveCard': giveCard(ctx, textId(ev(node.target)), node.cardId); break;
         case 'discard': {
           const p = player(s, textId(ev(node.target))); const count = bounded(numeric(ev(node.count)), 0, 256);
           let discarded = 0;

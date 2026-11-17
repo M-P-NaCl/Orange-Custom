@@ -156,6 +156,7 @@ const local = createServer(async (req, res) => {
       if (url.pathname === '/api/library' && req.method === 'POST') { manager.saveLibrary(await body(req) as import('../src/shared/types').ContentPack); json(res, 200, { ok: true }); return; }
       if (url.pathname === '/api/subgraph-templates') {
         if (req.method === 'POST') manager.saveSubgraphTemplate(await body(req));
+        else if (req.method === 'PATCH') manager.renameSubgraphTemplate(await body(req));
         else if (req.method === 'DELETE') manager.deleteSubgraphTemplate(z.object({ id: z.string() }).parse(await body(req)).id);
         else if (req.method !== 'GET') { json(res, 405, { error: t('server.http.not_found') }); return; }
         json(res, 200, manager.subgraphTemplates); return;

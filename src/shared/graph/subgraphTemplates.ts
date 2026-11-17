@@ -12,14 +12,21 @@ export interface SubgraphTemplate {
   id: string;
   name: string;
   sourceName?: string;
+  displayName?: string;
   entryGraphId: string;
   document: EffectGraphDocument;
 }
 
+const templateId = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
+export const subgraphTemplateNameLimit = 80;
+const templateName = z.string().trim().max(subgraphTemplateNameLimit);
+export const subgraphTemplateRenameSchema = z.object({ id: templateId, displayName: templateName });
+
 const templateSchema = z.object({
-  id: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/),
-  name: z.string().trim().min(1).max(80),
+  id: templateId,
+  name: templateName.min(1),
   sourceName: z.string().trim().min(1).max(80).optional(),
+  displayName: templateName.min(1).optional(),
   entryGraphId: z.string().min(1).max(100),
   document: graphDocumentSchema,
 });
@@ -46,10 +53,11 @@ export function makeSubgraphTemplate(document: EffectGraphDocument, entryGraphId
     document: copySubgraphDocument(document, entryGraphId, privateReserves, owner.id, root) });
 }
 
-export function templateDisplayName(template: Pick<SubgraphTemplate, 'name' | 'sourceName'>) {
+export function templateDisplayName(template: Pick<SubgraphTemplate, 'name' | 'sourceName' | 'displayName'>) {
+  const name = template.displayName ?? template.name;
   return template.sourceName
-    ? tx('subgraph.template_source_name', { source: template.sourceName, name: template.name })
-    : template.name;
+    ? tx('subgraph.template_source_name', { source: template.sourceName, name })
+    : name;
 }
 
 export function templateEntry(template: SubgraphTemplate) {

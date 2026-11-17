@@ -33,14 +33,14 @@ export function App() {
   async function deleteWorks(ids: string[]) {
     await updateLibrary('DELETE', { ids });
   }
-  async function updateSubgraphTemplates(method: 'POST' | 'DELETE', payload: SubgraphTemplate | SubgraphTemplate[] | { id: string }): Promise<SubgraphTemplate[]> {
+  async function updateSubgraphTemplates(method: 'POST' | 'PATCH' | 'DELETE', payload: SubgraphTemplate | SubgraphTemplate[] | { id: string; displayName?: string }): Promise<SubgraphTemplate[]> {
     return await writeLocalContent('/api/subgraph-templates', method, payload);
   }
   async function updateLibrary(method: 'POST' | 'DELETE', payload: ContentPack | { ids: string[] }) {
     await writeLocalContent('/api/library', method, payload);
     const stored = await fetch('/api/library').then(r => r.json()); setLibrary(validatePack(stored, true));
   }
-  async function writeLocalContent(path: string, method: 'POST' | 'DELETE', payload: unknown) {
+  async function writeLocalContent(path: string, method: 'POST' | 'PATCH' | 'DELETE', payload: unknown) {
     const currentResponse = await fetch('/api/config', { cache: 'no-store' });
     if (!currentResponse.ok) throw new Error(t('room.ui.value_1.5'));
     const current: LocalConfig = await currentResponse.json();

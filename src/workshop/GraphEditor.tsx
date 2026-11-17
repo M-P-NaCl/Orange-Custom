@@ -11,7 +11,7 @@ import { extractSubgraph, pasteNodes, reconcilePropertyConnections, connectGraph
 import { assignable, createGraph, createNode, graphId, requiredType, t, typeLabel, type EffectGraphDocument, type EffectGraph, type GraphNode } from '../shared/graph/types';
 import { acceptsEffectHook, effectRoots, passiveOnlyNodeTypes } from '../shared/effectRoots';
 import { HOOK_LABELS } from '../shared/labels';
-import type { Catalog, Definition, Hook, Value } from '../shared/types';
+import type { Catalog, Definition, Hook, ReserveDefinition, Value } from '../shared/types';
 import { EffectLocationError, type EffectLocation } from '../shared/effectErrors';
 import { insertSubgraphTemplate, matchingTemplateRoot, templateDisplayName, templateEntry, type SubgraphTemplate } from '../shared/graph/subgraphTemplates';
 import type { GraphFile } from '../shared/graph/graphFiles';
@@ -32,7 +32,7 @@ export interface GraphEditorProps {
   templates?: SubgraphTemplate[];
   onSaveTemplates?: (templates: SubgraphTemplate[]) => Promise<void>;
   templateSourceName?: string;
-  privateReserveIds?: string[];
+  ownInlineReserves?: readonly ReserveDefinition[];
   onValidateSnapshot?: (document: EffectGraphDocument) => void;
   snapshotSharesLibrary?: boolean;
   saveLocation?: EffectLocation; errorMessage?: string;
@@ -50,7 +50,7 @@ function compileDraft(document: EffectGraphDocument, definition: Definition, cat
   }
   return result;
 }
-type NodeData = { catalog?: Catalog; node: GraphNode; graph: EffectGraph; document: EffectGraphDocument; highlight?: boolean; invalid?: boolean; readonly?: boolean; onConfig?: (id: string, key: string, value: unknown) => void; onValue?: (id: string, port: string, value: Value) => void; [key: string]: unknown };
+type NodeData = { catalog?: Catalog; ownInlineReserves: readonly ReserveDefinition[]; node: GraphNode; graph: EffectGraph; document: EffectGraphDocument; highlight?: boolean; invalid?: boolean; readonly?: boolean; onConfig?: (id: string, key: string, value: unknown) => void; onValue?: (id: string, port: string, value: Value) => void; [key: string]: unknown };
 const EffectNode = memo(function EffectNode({ data, selected }: NodeProps<FlowNode<NodeData>>) {
   const { spec, issue } = nodePresentation(data.node, data.graph, data.document);
   const node = data.node;
@@ -69,7 +69,7 @@ const EffectNode = memo(function EffectNode({ data, selected }: NodeProps<FlowNo
           连线自己的端头，不再是浮在画布上的一个圆，见 graph-editor.css）——落到别的兼容输入端
           就是改接，落在空白处松手就是删掉这条连线（见下面的 onReconnectEnd）。 */}
       <Handle id={p.id} type="target" position={Position.Left} className={`${p.type.kind === 'exec' ? 'exec-handle' : ''}${linked ? ' port-linked' : ''}`} />
-      <span>{p.label}{p.type.kind !== 'exec' && <small className="port-type">{typeLabel(p.type)}</small>}</span>{!data.readonly && data.catalog && isContentType(p.type) && !data.graph.edges.some(e => e.target === node.id && e.targetPort === p.id) && <ObjectConstant type={p.type} catalog={data.catalog} label={p.label} value={Object.hasOwn(node.values, p.id) ? node.values[p.id] : p.default ?? null} change={value => data.onValue?.(node.id, p.id, value)} />}{p.type.kind !== 'exec' && !data.graph.edges.some(e => e.target === node.id && e.targetPort === p.id) && !data.readonly && node.type !== 'properties' && ['finite', 'number', 'text', 'boolean', 'any', 'enum'].includes(p.type.kind) && <InlineValue value={node.values[p.id] ?? p.default ?? (p.type.kind === 'text' ? '' : p.type.kind === 'boolean' ? false : 0)} type={p.type} change={value => data.onValue?.(node.id, p.id, value)} />}
+      <span>{p.label}{p.type.kind !== 'exec' && <small className="port-type">{typeLabel(p.type)}</small>}</span>{!data.readonly && data.catalog && isContentType(p.type) && !data.graph.edges.some(e => e.target === node.id && e.targetPort === p.id) && <ObjectConstant type={p.type} catalog={data.catalog} ownInlineReserves={data.ownInlineReserves} label={p.label} value={Object.hasOwn(node.values, p.id) ? node.values[p.id] : p.default ?? null} change={value => data.onValue?.(node.id, p.id, value)} />}{p.type.kind !== 'exec' && !data.graph.edges.some(e => e.target === node.id && e.targetPort === p.id) && !data.readonly && node.type !== 'properties' && ['finite', 'number', 'text', 'boolean', 'any', 'enum'].includes(p.type.kind) && <InlineValue value={node.values[p.id] ?? p.default ?? (p.type.kind === 'text' ? '' : p.type.kind === 'boolean' ? false : 0)} type={p.type} change={value => data.onValue?.(node.id, p.id, value)} />}
     </div>; })}</div><div>{spec.outputs.map(p => <div className={`node-port output ${p.type.kind}`} key={p.id} title={typeLabel(p.type)}><span>{p.label}{p.type.kind !== 'exec' && <small className="port-type">{typeLabel(p.type)}</small>}</span><Handle id={p.id} type="source" position={Position.Right} className={p.type.kind === 'exec' ? 'exec-handle' : ''} /></div>)}</div></div>
     {node.type === 'properties' && !spec.outputs.length && <small className="node-comment">{tx('workshop.text_0.2')}</small>}
     {node.type === 'literal' && !data.readonly && <InlineValue type={spec.outputs[0]?.type ?? t.any} value={node.values.value ?? 0} change={value => data.onValue?.(node.id, 'value', value)} />}
@@ -77,10 +77,12 @@ const EffectNode = memo(function EffectNode({ data, selected }: NodeProps<FlowNo
 });
 const nodeTypes = { effect: EffectNode };
 
+const EMPTY_INLINE_RESERVES: readonly ReserveDefinition[] = [];
+
 export const GraphEditor = forwardRef<GraphEditorHandle, GraphEditorProps>(function GraphEditor(props, ref) {
   return <ReactFlowProvider><GraphEditorInner {...props} ref={ref} /></ReactFlowProvider>;
 });
-const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(function GraphEditorInner({ definition, catalog, readOnly = false, onReference, onChange, onError, templates = [], onSaveTemplates, templateSourceName = definition.name, privateReserveIds = [], onValidateSnapshot, snapshotSharesLibrary = false, saveLocation }: GraphEditorProps, ref) {
+const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(function GraphEditorInner({ definition, catalog, readOnly = false, onReference, onChange, onError, templates = [], onSaveTemplates, templateSourceName = definition.name, ownInlineReserves = EMPTY_INLINE_RESERVES, onValidateSnapshot, snapshotSharesLibrary = false, saveLocation }: GraphEditorProps, ref) {
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 680px)').matches);
   useEffect(() => { const media = window.matchMedia('(max-width: 680px)'); const change = () => setCompact(media.matches); media.addEventListener('change', change); return () => media.removeEventListener('change', change); }, []);
   readOnly = readOnly || compact;
@@ -226,7 +228,7 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(functio
   const setConfig = useCallback((id: string, key: string, value: unknown) => mutate((_, g) => { const node = g!.nodes.find(n => n.id === id)!; if (['ranges', 'cases'].includes(key) && Array.isArray(value) && (!Array.isArray(node.config[key]) || (node.config[key] as unknown[]).length !== value.length)) g!.edges = g!.edges.filter(e => e.source !== node.id || !e.sourcePort.startsWith('case')); node.config[key] = value; if (key === 'operation' && !usesSubgraphCallback(node)) { delete node.config.subgraphId; delete node.config.subgraphSignature; } if (node.type === 'kit:filterProperty' && ['object', 'property'].includes(key)) delete node.values.compare; if (key === 'valueType') node.values.value = value === 'text' ? '' : value === 'boolean' ? false : 0; }), [mutate]);
   const setValue = useCallback((id: string, port: string, value: Value) => mutate((_, g) => { const node = g?.nodes.find(n => n.id === id); if (node) node.values[port] = value; }), [mutate]);
   const hidden = new Set(graph?.nodes.filter(n => n.group && graph.nodes.find(g => g.id === n.group)?.collapsed && !expandedGroups.has(n.group)).map(n => n.id));
-  const baseNodes = useMemo(() => (graph?.nodes ?? []).filter(n => !hidden.has(n.id)).map(node => ({ id: node.id, type: 'effect', position: node.position, selected: selection.includes(node.id), data: { catalog, node, graph: graph!, document, readonly: readOnly, onValue: setValue, onConfig: setConfig, highlight: node.id === highlight, invalid: compiled.diagnostics.some(d => d.nodeId === node.id && d.severity === 'error') } })), [graph, document, catalog, readOnly, setValue, setConfig, selection, highlight, compiled, expandedGroups]);
+  const baseNodes = useMemo(() => (graph?.nodes ?? []).filter(n => !hidden.has(n.id)).map(node => ({ id: node.id, type: 'effect', position: node.position, selected: selection.includes(node.id), data: { catalog, ownInlineReserves, node, graph: graph!, document, readonly: readOnly, onValue: setValue, onConfig: setConfig, highlight: node.id === highlight, invalid: compiled.diagnostics.some(d => d.nodeId === node.id && d.severity === 'error') } })), [graph, document, catalog, ownInlineReserves, readOnly, setValue, setConfig, selection, highlight, compiled, expandedGroups]);
   const visibleNodes = baseNodes.map(node => dragPositions[node.id] ? { ...node, position: dragPositions[node.id], dragging: true } : node);
   // FB-001：React Flow 12 偶发漏掉节点尺寸/端口测量，节点会被留在 visibility:hidden 的未初始化态——
   // 看不见也点不中，保存或切换图之后更容易撞上。挂载与内容变化后补一轮 updateNodeInternals 自愈
@@ -284,7 +286,7 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(functio
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)); }
   }
   function selectedTemplates(ids: string[]) {
-    return chooseGraphTemplates(current.current, ids, { id: definition.id, name: templateSourceName }, new Set(privateReserveIds));
+    return chooseGraphTemplates(current.current, ids, { id: definition.id, name: templateSourceName }, new Set(ownInlineReserves.map(reserve => reserve.id)));
   }
   function fileActions(file: GraphFile): GraphChoiceAction[] {
     const actions: GraphChoiceAction[] = [];
@@ -364,7 +366,7 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(functio
    setSelectedEdges(previous => previous.filter(id => id !== dragged.id));
  }} onNodeDragStart={() => { history.current.past.push(structuredClone(current.current)); history.current.future = []; }} onEdgeDoubleClick={(event, edge) => { if (!readOnly) { setSearch(''); setMenu({ x: event.clientX, y: event.clientY, source: edge.source, port: edge.sourceHandle ?? undefined, edgeId: edge.id }); } }} onNodeDoubleClick={(_, node) => { if (onReference && (readOnly || sharedSubgraphId(node.data.node))) { const target = referenceTarget(node.data.node); if (target) { onReference(target.kind, target.id); return; } }
  if (readOnly && node.data.node.type === 'comment') { setExpandedGroups(previous => { const next = new Set(previous); if (next.has(node.id)) next.delete(node.id); else next.add(node.id); return next; }); return; } if (node.data.node.type === 'call') setActiveId(String(node.data.node.config.graphId)); else if (node.data.node.type === 'comment') mutate((_, g) => { const n = g?.nodes.find(n => n.id === node.id); if (n) n.collapsed = !n.collapsed; }, false); }} onConnectEnd={(event, state) => { if (readOnly || state.isValid || !state.fromNode || state.fromHandle?.type !== 'source') return; const point = 'changedTouches' in event ? event.changedTouches[0] : event; setSearch(''); setPanel('nodes'); setMenu({ x: point.clientX, y: point.clientY, source: state.fromNode.id, port: state.fromHandle?.id ?? undefined }); }} onPaneContextMenu={event => { if (readOnly) return; event.preventDefault(); setSearch(''); setMenu({ x: event.clientX, y: event.clientY }); }} nodesDraggable={!readOnly} nodesConnectable={!readOnly} edgesReconnectable={!readOnly} deleteKeyCode={readOnly ? null : ['Backspace', 'Delete']} minZoom={.15} maxZoom={2} fitView><Background gap={24} color="#d7dfd5" /><Controls showInteractive={false} /><MiniMap pannable zoomable /></ReactFlow>{!graph && <div className="graph-empty">{tx('workshop.text_1.2')}</div>}{menu && <div className="graph-add-menu" style={{ left: Math.min(menu.x, window.innerWidth - 300), top: Math.min(menu.y, window.innerHeight - 380) }}><div><strong>{menu.source ? tx('workshop.s206') : tx('workshop.s207')}</strong><button onClick={() => setMenu(undefined)}>{tx('workshop.jsx.58')}</button></div><input autoFocus aria-label={tx('workshop.arialabel.26')} value={search} onChange={e => setSearch(e.target.value)} placeholder={tx('workshop.placeholder.8')} /><NodeLibrary items={filteredNodes} search={search} add={add} /></div>}</div>
-    {!readOnly && <aside ref={inspectorRef} className="graph-inspector"><h3>{tx('workshop.jsx.59')}</h3>{selected ? <><label>{tx('workshopx.9306')}<input value={selected.label ?? ''} placeholder={tx('workshop.placeholder.9')} onChange={e => mutate((_, g) => { g!.nodes.find(n => n.id === selected.id)!.label = e.target.value; }, false)} /></label><label>{tx('workshop.s196')}<textarea value={selected.comment ?? ''} onChange={e => mutate((_, g) => { g!.nodes.find(n => n.id === selected.id)!.comment = e.target.value; }, false)} /></label><NodeConfig node={selected} graph={graph!} document={document} catalog={catalog} change={(key, value) => setConfig(selected.id, key, value)} changeValue={(key, value) => setValue(selected.id, key, value)} />{selected.type === 'comment' && <button onClick={() => mutate((_, g) => { const node = g!.nodes.find(n => n.id === selected.id)!; node.collapsed = !node.collapsed; }, false)}>{selected.collapsed ? tx('workshop.s208') : tx('workshop.s209')}</button>}{editableCallback && callbackTemplates.length > 0 && <label>{tx('subgraph.template_callback')}<select value="" onChange={event => {
+    {!readOnly && <aside ref={inspectorRef} className="graph-inspector"><h3>{tx('workshop.jsx.59')}</h3>{selected ? <><label>{tx('workshopx.9306')}<input value={selected.label ?? ''} placeholder={tx('workshop.placeholder.9')} onChange={e => mutate((_, g) => { g!.nodes.find(n => n.id === selected.id)!.label = e.target.value; }, false)} /></label><label>{tx('workshop.s196')}<textarea value={selected.comment ?? ''} onChange={e => mutate((_, g) => { g!.nodes.find(n => n.id === selected.id)!.comment = e.target.value; }, false)} /></label><NodeConfig node={selected} graph={graph!} document={document} catalog={catalog} ownInlineReserves={ownInlineReserves} change={(key, value) => setConfig(selected.id, key, value)} changeValue={(key, value) => setValue(selected.id, key, value)} />{selected.type === 'comment' && <button onClick={() => mutate((_, g) => { const node = g!.nodes.find(n => n.id === selected.id)!; node.collapsed = !node.collapsed; }, false)}>{selected.collapsed ? tx('workshop.s208') : tx('workshop.s209')}</button>}{editableCallback && callbackTemplates.length > 0 && <label>{tx('subgraph.template_callback')}<select value="" onChange={event => {
       const template = callbackTemplates.find(item => item.id === event.target.value);
       if (!template) return;
       mutate((doc, g) => {
