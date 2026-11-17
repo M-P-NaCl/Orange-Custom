@@ -456,7 +456,7 @@ describe('host rooms, content sync and durable seats',()=>{
   it('lets a seat share only the works it picked and syncs them once the host accepts',()=>{
     const m=manager();const h=create(m);const id=roomId(h.messages);const g=client(m,'朋友');m.handle(g.c,{type:'join',roomId:id});
     const room=m.rooms.get(id)!;
-    const card={...samplePack().definitions[0],id:'guest-original',name:'朋友创作的卡片'};
+    const card={...samplePack().definitions[0],id:'guest-original',name:'朋友创作的卡片',flavorText:'风把旅途的故事带回了家。'};
     const twin={...(samplePack().definitions.find(definition=>definition.kind==='card' && definition.id!=='guest-original') as CardDefinition),id:'seed-brave',name:'攻击提升（朋友改过）',cost:3};
     m.handle(g.c,{type:'propose',pack:{format:'orange-forge',version:CONTENT_VERSION,name:'朋友的作品',definitions:[card,twin]},ids:['guest-original','seed-brave']});
     expect(room.proposals).toHaveLength(1);
@@ -471,9 +471,11 @@ describe('host rooms, content sync and durable seats',()=>{
     expect(room.catalog.cards['guest-original'].name).toBe('朋友创作的卡片');
     expect(room.catalog.cards['seed-brave'].name).toBe('攻击提升');
     expect(room.proposals).toHaveLength(0);
-    const synced=g.messages.filter(m=>m.type==='content').flatMap(m=>m.entries).map(entry=>entry.definition.id);
-    expect(synced).toContain('guest-original');
+    const synced=g.messages.filter(m=>m.type==='content').flatMap(m=>m.entries).find(entry=>entry.definition.id==='guest-original');
+    expect(synced?.definition.flavorText).toBe(card.flavorText);
     expect(h.messages.filter(m=>m.type==='notice').at(-1)?.message).toContain('已加入本局房间 1 项');
+    const restored = new RoomManager(m.directory).rooms.get(id);
+    expect(restored?.catalog.cards['guest-original'].flavorText).toBe(card.flavorText);
   });
   it('keeps a proposal out of the host library unless the host explicitly imports it read-only',()=>{
     const m=manager();const h=create(m);const id=roomId(h.messages);const g=client(m,'朋友');m.handle(g.c,{type:'join',roomId:id});

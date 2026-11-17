@@ -101,6 +101,7 @@ export interface PassiveEffect { target?: PassiveTarget; body: Statement[]; id?:
 export interface ContentBase {
   effectGraph?: import('./graph/types').EffectGraphDocument;
   id: string; kind: ContentKind; name: string; description: string; author: string; revision: number;
+  flavorText?: string;
   image?: string; scripts: Script[]; workspace?: Record<string, unknown>;
   /** FB-019：作品标签。规则上没有额外含义，只供判断节点（属性包含）与列表筛选使用；旧作品缺省即无标签。 */
   tags?: string[];

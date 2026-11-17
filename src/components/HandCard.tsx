@@ -4,10 +4,13 @@ import { cardTypeLabel } from '../shared/labels';
 import { blankHyperBadge, isBlankHyperDefinition } from '../shared/blankHyper';
 import { isHiddenCard } from '../shared/hiddenCard';
 import { CardArt } from './CardArt';
+import { FlavorText } from './FlavorText';
 import { authoredReserveLinks } from '../shared/reserveLinks';
 import { t } from '../shared/text';
 
-export function HandCard({ card, selected, marker, className, ...props }: ComponentPropsWithoutRef<'button'> & { card: CardDefinition; selected?: boolean; marker?: string }) {
+export function HandCard({ card, selected, marker, showFlavor = false, className, ...props }: ComponentPropsWithoutRef<'button'> & {
+  card: CardDefinition; selected?: boolean; marker?: string; showFlavor?: boolean;
+}) {
   // FB-052：卡组里那张空白 Hyper 卡数值跟着本席位的 Hyper 卡走，但卡面必须看得出来它还没变成成品卡。
   const blankHyper = isBlankHyperDefinition(card);
   // FB-073（真人 2026-11-13 21:55）：场地事件「混乱」期间这张卡只是占位卡面，
@@ -18,6 +21,7 @@ export function HandCard({ card, selected, marker, className, ...props }: Compon
     <CardArt item={card} />
     <div>{!hidden && <span className="small-label">{cardTypeLabel(card)} · LV.{card.level}<b>✦ {card.cost}</b></span>}
       <h3>{card.name}</h3><p>{authoredReserveLinks(card.description).map(part => typeof part === 'string' ? part : part.label).join('')}</p>
+      {showFlavor && !hidden && <FlavorText text={card.flavorText} />}
       {marker && <span className="hand-card-marker" title={t('room.ui.s239')}>{marker}</span>}
       {blankHyper && <span className="blank-hyper-badge">{blankHyperBadge()}</span>}
       {selected && <span className="use-card-label">{t('room.ui.jsx.19')}</span>}

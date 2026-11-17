@@ -4,6 +4,7 @@ import type { Definition, MapDefinition } from '../shared/types';
 import { contentWorkLabel } from '../shared/labels';
 import { Board } from './Board';
 import { CardArt } from './CardArt';
+import { FlavorText } from './FlavorText';
 import { t, tp } from '../shared/text';
 
 /**
@@ -36,6 +37,7 @@ export function HomeShowcase({ works, onEdit, onInspect }: {
         <span className="small-label">{t('room.ui.jsxp.8', { p0: tp(contentWorkLabel(work)), p1: tp(work.revision) })}</span>
         <h3>{work.name}</h3>
         <p>{work.description || t('room.ui.s228')}</p>
+        <FlavorText text={work.flavorText} />
         <div className="home-showcase-meta"><span>{work.author ? t('roomx.5280', { p0: work.author }) : t('room.ui.s229')}</span><span>{work.id}</span></div>
         <div className="inline-actions">
           <button className="button secondary" onClick={() => onInspect(work)}>{t('room.ui.jsx.21')}</button>

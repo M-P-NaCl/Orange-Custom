@@ -1,4 +1,5 @@
 export const workshopTexts = {
+  'workshop.flavor_text': '风味文本',
   'workshop.value_0': '全部作品',
   'workshop.value_1': '这项只有「卡片」标签页能排：别的作品没有卡片类型、等级与星星。',
   'workshop.value_2': '（卡片）',

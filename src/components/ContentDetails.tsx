@@ -14,6 +14,7 @@ import { authoredContentLinks, collectDefinitionReferences, emptyContentReferenc
 import { graphEffectText } from '../shared/graph/text';
 import { supportsInlineReserves } from '../shared/inlineReserves';
 import { CharacterCard } from './CharacterCard';
+import { FlavorText } from './FlavorText';
 
 /** FB-069（真人 11-13 10:30）：格子上插着的旗帜那份清单的类型与算法都在 `shared/bannerStatus.ts`，棋盘与这里同源。 */
 /** FB-069：只有对局里的「格子明细」带这一份；从明细跳到别的作品之后不再显示（它属于最初点开的那一格）。
@@ -184,6 +185,7 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
         : <span>{banner.name}</span>}{target && <small>　{contentWorkLabel(target)}</small>}<small>　{t('room.ui.detail_banner_by', { name: banner.by })}</small></li>;
     })}</ul></section>}
     <h3>{t('room.ui.text_0.3')}</h3><p className="description-text">{renderParts(authorParts)}</p>
+    <FlavorText text={currentDefinition?.flavorText} />
     {relatedReserves.length > 0 && <section aria-label={t('room.arialabel.2')}><h3>{t('room.arialabel.2')}</h3><ul>{relatedReserves.map(effect =>
       <li key={effect.id}><a className="reserve-link" href={`#reserve-${effect.id}`} onClick={event => { event.preventDefault(); openReserve(effect); }}>{effect.name}</a></li>)}</ul></section>}
     {relatedWorks.length > 0 && <section aria-label={t('room.arialabel.3')}><h3>{t('room.arialabel.3')}</h3><ul>{relatedWorks.map(work =>

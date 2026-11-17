@@ -55,6 +55,7 @@ export function blankHyperDefinition(catalog: Catalog, characterId: string | nul
     id: BLANK_HYPER_ID, kind: 'card', hyper: true, maxCopies: 0, author: '', revision: 1,
     name: t('common.card_type.blank_hyper_name', { name: source.name }),
     description: t('common.card_type.blank_hyper_description', { name: source.name }),
+    flavorText: undefined,
   };
 }
 

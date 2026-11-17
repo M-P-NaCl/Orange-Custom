@@ -51,6 +51,7 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
         const card = known ? priced ? { ...known, cost: priced.cost } : known : hiddenCard;
         const usable = !!handPick && choice!.options.some(option => option.value === item.uid);
         return <HandCard key={item.uid} card={card} selected={selectedCard === item.uid}
+          showFlavor={mode === 'expanded'}
           marker={known && typeof item.memory?.__marker === 'string' && item.memory.__marker ? item.memory.__marker : undefined}
           className={`${usable ? 'usable' : ''}${blockedBy ? ' restricted' : ''}`.trim()} aria-disabled={!usable || !enabled}
           aria-pressed={!!handPick && ['standby', 'battleCard'].includes(choice!.kind) && usable ? selectedCard === item.uid : undefined}

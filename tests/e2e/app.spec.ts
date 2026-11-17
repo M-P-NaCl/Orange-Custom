@@ -72,6 +72,8 @@ test('card and character uploads fit their entire artwork into a square', async 
   await page.getByRole('button', { name: '内容工坊', exact: true }).click();
   for (const [kind, width, height] of [['卡片', 480, 240], ['角色', 240, 480]] as const) {
     await page.getByRole('button', { name: `新${kind}`, exact: true }).click();
+    await page.getByRole('textbox', { name: '风味文本', exact: true }).fill('山上的灯还亮着。');
+    await expect(page.locator('.live-card-preview .flavor-text')).toHaveText('山上的灯还亮着。');
     const png = await page.evaluate(({ width, height }) => {
       const canvas = document.createElement('canvas');
       canvas.width = width; canvas.height = height;
@@ -1754,6 +1756,43 @@ test('the home page showcases one local work at random and opens it from there (
   await page.getByRole('button', { name: '关闭明细' }).click();
   await showcase.getByRole('button', { name: '去工坊编辑' }).click();
   await expect(page.getByLabel('作品名称')).toHaveValue(name);
+});
+
+test('a work saves its flavor text and shows it in the live preview, showcase and details', async ({ page }) => {
+  const name = '风味文本测试卡';
+  const flavor = '夜风翻过了山。\n灯仍亮着。';
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByLabel('作品名称', { exact: true }).fill(name);
+  const field = page.getByRole('textbox', { name: '风味文本', exact: true });
+  const preview = page.locator('.live-card-preview .flavor-text');
+  await field.fill('   ');
+  await expect(preview).toHaveCount(0);
+  await field.fill(flavor);
+  await expect(preview).toBeVisible();
+  await expect(preview).toHaveCSS('font-style', 'italic');
+  await expect(preview).toHaveCSS('font-synthesis-style', 'auto');
+  expect(await preview.textContent()).toBe(flavor);
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+
+  await page.route('**/api/library', async route => {
+    const response = await route.fetch();
+    const pack = await response.json();
+    await route.fulfill({ response, json: { ...pack, definitions: pack.definitions.filter((work: { name: string }) => work.name === name) } });
+  });
+  await page.reload();
+  const showcase = page.getByRole('region', { name: '随机作品' });
+  await expect(showcase.getByRole('heading', { name })).toBeVisible();
+  await expect(showcase.locator('.flavor-text')).toHaveText(flavor);
+  await showcase.getByRole('button', { name: '查看明细' }).click();
+  await expect(page.getByRole('dialog').locator('.description-text + .flavor-text')).toHaveText(flavor);
+  await page.getByRole('button', { name: '关闭明细' }).click();
+  await showcase.getByRole('button', { name: '去工坊编辑' }).click();
+  await expect(field).toHaveValue(flavor);
+  await field.fill('');
+  await expect(preview).toHaveCount(0);
 });
 
 test('work tags are added and removed one chip at a time (FB-038)', async ({ page }) => {

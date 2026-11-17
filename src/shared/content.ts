@@ -130,7 +130,7 @@ const passiveTarget = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('seat'), seat: z.number().int().min(1).max(8) }),
 ]).optional();
 const passiveEffect = z.object({ target: passiveTarget, body: statements, id: nodeId }).optional();
-const base = { id, name, locked: z.boolean().optional(), passive, passiveTarget, passiveEffect, description: z.string().max(2000), author: z.string().max(80), revision: z.number().int().min(1).max(1_000_000), image, tags: z.array(z.string().min(1).max(24)).max(16).optional(), scripts: z.array(z.object({ event: z.enum(hookNames), body: statements, turnScope: z.enum(['all', 'others', 'self']).optional(), id: nodeId })).max(32).default([]), workspace: z.record(z.unknown()).optional(), effectGraph: graphDocumentSchema.optional() };
+const base = { id, name, locked: z.boolean().optional(), passive, passiveTarget, passiveEffect, description: z.string().max(2000), flavorText: z.string().max(2000).optional(), author: z.string().max(80), revision: z.number().int().min(1).max(1_000_000), image, tags: z.array(z.string().min(1).max(24)).max(16).optional(), scripts: z.array(z.object({ event: z.enum(hookNames), body: statements, turnScope: z.enum(['all', 'others', 'self']).optional(), id: nodeId })).max(32).default([]), workspace: z.record(z.unknown()).optional(), effectGraph: graphDocumentSchema.optional() };
 export const hasValidEffectScripts = (scripts: unknown) => base.scripts.safeParse(scripts).success;
 const reserveSchema = z.object({ ...base, kind: z.literal('reserve'), stacking: z.enum(['cross', 'stack']), unit: durationUnit });
 // FB-054：卡内储备这个容器卡片与角色共用同一份口径——同名、同 16 项上限、同一条内层储备校验。

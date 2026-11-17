@@ -6,8 +6,7 @@ import { defaultDeck, definitions, samplePack, toCatalog } from '../../src/share
 import { presentationFields, type PresentationSnapshot } from '../../src/shared/presentationState';
 import type { PresentationData, RoomView } from '../../src/shared/types';
 
-async function match(page: Page, autoRoll = true, freezeTime = true) {
-  const catalog = toCatalog(samplePack());
+async function match(page: Page, autoRoll = true, freezeTime = true, catalog = toCatalog(samplePack())) {
   const state = createGame(catalog, 'seed-orbit', [{ id: 'u0', name: '演出测试玩家', characterId: 'seed-wanderer', deck: defaultDeck(catalog) }]);
   const view = getPlayerView(state, 'u0');
   const entries = await Promise.all(definitions(catalog).map(async definition => ({ hash: await contentHash(definition), definition })));
@@ -617,13 +616,17 @@ test('path and warp targets support keyboard and pointer without confusing arbit
 });
 
 test('hand modes retain inspection and confirmation, reopen on a new choice and support discard', async ({ page }) => {
-  const { view, update, commands } = await match(page);
+  const flavor = '风把旧车票吹进了口袋。';
+  const catalog = toCatalog(samplePack());
+  catalog.cards['seed-pocket'].flavorText = flavor;
+  const { view, update, commands } = await match(page, true, true, catalog);
   view.players[0].hand = [{ uid: 'ui-card', definitionId: 'seed-pocket' }];
   view.players[0].handCount = 1;
   view.pending = { id: 'ui-card-choice', actor: 'u0', kind: 'standby', label: '选择卡片', options: [{ value: 'ui-card', label: '卡片' }] };
   update();
   const card = page.locator('.board-stage .hand-card');
   await expect(card).toHaveCount(1);
+  await expect(card.locator('.flavor-text')).toHaveCount(0);
   const confirm = page.getByRole('button', { name: '使用卡片', exact: true });
   await expect(confirm).toBeDisabled();
   await card.click();
@@ -636,13 +639,16 @@ test('hand modes retain inspection and confirmation, reopen on a new choice and 
   expect(commands).toHaveLength(0);
   await page.keyboard.press('Escape'); await page.clock.runFor(400);
   await page.getByRole('button', { name: '展开', exact: true }).click();
-  await expect(page.locator('.hand-expanded .hand-card p')).toBeVisible();
+  await expect(card.locator('p').first()).toBeVisible();
+  await expect(card.locator('.flavor-text')).toBeVisible();
+  await expect(card.locator('.flavor-text')).toHaveText(flavor);
   await card.click(); await confirm.click();
   await expect.poll(() => commands.at(-1)?.value).toBe('ui-card');
   await page.getByRole('button', { name: '收起', exact: true }).click();
   await expect(page.locator('.hand-cards')).toBeHidden();
   view.pending = { ...view.pending!, id: 'ui-discard', kind: 'discard', label: '手牌超限' }; update();
   await expect(page.locator('.hand-compact .hand-card')).toBeVisible();
+  await expect(card.locator('.flavor-text')).toHaveCount(0);
   await expect(page.locator('.hand-hint')).toHaveText('选择一张弃掉');
   await expect(confirm).toHaveCount(0);
   await card.click();

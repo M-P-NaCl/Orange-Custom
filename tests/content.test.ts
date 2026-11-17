@@ -43,6 +43,17 @@ describe('portable, validated content',()=>{
     const legacy=structuredClone(samplePack()); (legacy.definitions.find(d=>d.kind==='card') as CardDefinition).tags=undefined;
     expect((validatePack(legacy).definitions.find(d=>d.kind==='card') as CardDefinition).tags).toBeUndefined();
   });
+  it('preserves optional flavor text in packs and stored definitions', () => {
+    const pack = upgradePackGraphs(samplePack());
+    const card = pack.definitions.find(d => d.kind === 'card')!;
+    card.flavorText = '夜风翻过了山。\n灯仍亮着。';
+    const restored = decodePack(encodePack(pack));
+    const work = restored.definitions.find(d => d.id === card.id)!;
+    expect(work.flavorText).toBe(card.flavorText);
+    expect(upgradeStoredDefinition(JSON.parse(JSON.stringify(work)))).toMatchObject({ flavorText: card.flavorText });
+    expect(restored.definitions.find(d => d.kind === 'map')?.flavorText).toBeUndefined();
+  });
+
   it('lets ordinary cards subscribe standard events and ignores the retired triggers field (FB-020)',()=>{
     const pack=structuredClone(samplePack());
     const card=pack.definitions.find(d=>d.kind==='card'&&(d as CardDefinition).cardType!=='gift'&&(d as CardDefinition).cardType!=='banner')! as CardDefinition;
