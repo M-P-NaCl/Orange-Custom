@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { asNumber } from '../src/shared/effectValues';
 import { applyCommand, cpuCommand, cpuCharacterRoster, createGame, getPlayerView, advance, STAR_GOALS, WIN_GOALS } from '../src/engine/game';
 import { executeEffect, evaluatePassiveModifier } from '../src/engine/effects';
-import { damageHp, context, drawCards, discardCard, expire, expireReserves, roll, stat, type HookEvent } from '../src/engine/helpers';
+import { damageHp, context, drawCards, discardCard, refreshDeck, expire, expireReserves, roll, stat, type HookEvent } from '../src/engine/helpers';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
 import { ref, objectProperty } from '../src/engine/graphObjects';
 import { BLANK_HYPER_ID, blankHyperBadge } from '../src/shared/blankHyper';
@@ -422,6 +422,70 @@ describe('normal rules and deterministic games', () => {
     expect(defense).toBeGreaterThanOrEqual(1);
     expect(defense).toBeLessThanOrEqual(6);
   });
+  it('opens the battle card window to cards marked battleUsable without turning them into battle cards', () => {
+    // 卡片属性「可以在战斗中使用」（battleUsable）只多开一个使用场合：非战斗卡能进战斗那张秘密选卡窗口，
+    // 卡片类型一字未改——待机窗口照旧收它，战斗卡照旧进不了待机（判定在 shared/cardUseRules.ts）。
+    let s = game(2);
+    const marker: Statement[] = [{ op: 'remember', name: '打过', value: literal(1) }];
+    s.catalog.cards['ready-boost'] = { ...s.catalog.cards['seed-pocket'], id: 'ready-boost', name: '战时可用的增益', cost: 1, battleUsable: true, scripts: [{ event: 'onPlay', body: marker }] };
+    s.catalog.cards['plain-boost'] = { ...s.catalog.cards['seed-pocket'], id: 'plain-boost', name: '普通增益', cost: 1, scripts: [{ event: 'onPlay', body: marker }] };
+    const u0 = s.players[0];
+    u0.level = 5; u0.stars = 99; u0.cardsPlayed = 0;
+    u0.hand = [
+      { uid: 'k-battle', definitionId: 'seed-brave' },
+      { uid: 'k-ready', definitionId: 'ready-boost' },
+      { uid: 'k-plain', definitionId: 'plain-boost' },
+    ];
+    s.battle = { attacker: 'u0', defender: 'u1', choices: {}, revealed: false, strike: 0 };
+    s.pending = undefined; s.tasks = [{ type: 'battleCard', player: 'u0' }];
+    s = advance(s);
+    expect(s.pending?.kind).toBe('battleCard');
+    // 战斗卡照旧在、勾了那条的增益卡进来了、没勾的那张进不来。
+    expect(s.pending!.options.map(option => option.value)).toEqual(['skip', 'k-battle', 'k-ready']);
+    // 同一份手牌在待机窗口里：这张卡本来就能出，战斗卡仍然被挡在外面。
+    delete s.battle;
+    s.pending = undefined; s.tasks = [{ type: 'standby' }];
+    s = advance(s);
+    expect(s.pending?.kind).toBe('standby');
+    expect(s.pending!.options.map(option => option.value)).toEqual(['move', 'k-ready', 'k-plain']);
+    // 在战斗窗口里把这张增益卡当战斗卡打出去：扣星、离开手牌、进弃牌堆，效果照它自己那份结算。
+    const stars = asNumber(u0.stars);
+    s.battle = { attacker: 'u0', defender: 'u1', choices: {}, revealed: false, strike: 0 };
+    s.pending = undefined;
+    s.tasks = [{ type: 'battleCard', player: 'u0' }, { type: 'battleCard', player: 'u1' }, { type: 'revealCards' }, { type: 'attack' }];
+    s = advance(s);
+    expect(s.pending?.actor).toBe('u0');
+    s = choose(s, 'k-ready');
+    expect(s.pending?.actor).toBe('u1');
+    s = choose(s, 'skip');
+    expect(s.memory['ready-boost:u0'].打过).toBe(1);
+    expect(s.players[0].hand.some(card => card.uid === 'k-ready')).toBe(false);
+    expect(s.discard.some(card => card.uid === 'k-ready')).toBe(true);
+    expect(asNumber(s.players[0].stars)).toBe(stars - 1);
+    expect(s.players[0].hand.some(card => card.uid === 'k-plain'), '没勾那条的卡不该被顺手打出去').toBe(true);
+  });
+  it('keeps a battleUsable trap place under its owner when played from the battle card window', () => {
+    // 口径（真人 2026-11-18 当面拍）：带这条属性的卡在战斗里仍按**自己类型**的落点结算——
+    // 陷阱还是放在脚下那一格、不进弃牌堆，与「使用卡片」节点在战斗中出非战斗卡同一口径。
+    let s = game(2);
+    s.catalog.cards['ready-trap'] = { ...s.catalog.cards['seed-trip'], id: 'ready-trap', name: '战时陷阱', cost: 1, battleUsable: true };
+    const u0 = s.players[0];
+    u0.level = 5; u0.stars = 99;
+    u0.hand = [{ uid: 'k-trap', definitionId: 'ready-trap' }];
+    s.battle = { attacker: 'u0', defender: 'u1', choices: {}, revealed: false, strike: 0 };
+    s.pending = undefined;
+    s.tasks = [{ type: 'battleCard', player: 'u0' }, { type: 'battleCard', player: 'u1' }, { type: 'revealCards' }, { type: 'attack' }];
+    s = advance(s);
+    expect(s.pending?.options.map(option => option.value)).toEqual(['skip', 'k-trap']);
+    s = choose(s, 'k-trap');
+    s = choose(s, 'skip');
+    const placed = s.traps.find(item => item.card.uid === 'k-trap');
+    expect(placed?.panel).toBe(s.players[0].position);
+    expect(placed?.owner).toBe('u0');
+    expect(s.discard.some(card => card.uid === 'k-trap')).toBe(false);
+    // 陷阱的效果等踩中时才结算，战斗窗口里打出这一张只是「放下一张陷阱」。
+    expect(s.memory['ready-trap:u0']).toBeUndefined();
+  });
   it('limits healing but preserves extra HP from direct increases', () => {
     let s = game();
     const heal: Statement = { op: 'heal', target: self, amount: literal(4) };
@@ -580,7 +644,7 @@ describe('normal rules and deterministic games', () => {
     expect(waiting3.pending!.options.map(option => option.value)).toEqual(uids);
     // FB-027：卡片对象引用的列表同样带来源区域，弹窗才写得出一张卡是从哪来的。
     expect(waiting3.pending!.options.map(option => option.cardZone)).toEqual(uids.map(() => 'ownHand'));
-    // 真人复验第三轮：待选卡片不在手牌里（例如「查看卡组顶」取到的牌堆顶实例）也要走卡片弹窗，
+    // 真人复验第三轮：待选卡片不在手牌里（例如「获取牌组顶」取到的牌堆顶实例）也要走卡片弹窗，
     // 弹窗按 cardId 渲染卡面，不再要求从手牌栏挑。
     const s4 = game(1);
     const top = s4.deck.slice(0, 2);
@@ -661,7 +725,7 @@ describe('effect sandbox and transactional isolation', () => {
   });
   it('transforms blank Hyper cards and preserves their identity on discard', () => {
     const s=game();s.deck=[{uid:'h-test',definitionId:'__hyper',blank:true}];const hooks: import('../src/engine/helpers').HookEvent[]=[];drawCards(s,'u0',1,'draw',hooks);
-    const hyper=s.players[0].hand.at(-1)!;expect(hyper.definitionId).toBe('seed-hyper');discardCard(s,hyper);expect(s.discard.at(-1)?.definitionId).toBe('__hyper');expect(hooks[0].hook).toBe('onDraw');
+    const hyper=s.players[0].hand.at(-1)!;expect(hyper.definitionId).toBe('seed-hyper');discardCard(s,hyper);expect(s.discard.at(-1)?.definitionId).toBe('seed-hyper');expect(hooks[0].hook).toBe('onDraw');
   });
 });
 
@@ -752,6 +816,20 @@ describe('blank Hyper cards are a special card of their own before entering hand
     expect(objectProperty(s, ref('card', inHand.uid), 'blank', asPlayer, false)).toBe(false);
   });
 
+  it('reads the battle-usable flag as a card definition property and answers false for older works', () => {
+    // 「获取属性 → 卡片定义 → 可在战斗中使用」：作者能拿它接「按属性筛选对象」，
+    // 做「只挑能在战斗里打出的那几张」这类判断（属性清单在 shared/graph/registry.ts）。
+    const s = game(2);
+    const viewer = context(s, 'u0');
+    s.catalog.cards['ready-boost'] = { ...s.catalog.cards['seed-pocket'], id: 'ready-boost', name: '战时可用的增益', battleUsable: true };
+    expect(objectProperty(s, ref('cardDefinition', 'ready-boost'), 'battleUsable', viewer, false)).toBe(true);
+    // 旧作品没有那一条字段：答「否」而不是空值，否则筛「等于 否」会漏掉所有老卡。
+    expect(objectProperty(s, ref('cardDefinition', 'seed-pocket'), 'battleUsable', viewer, false)).toBe(false);
+    // 空白 Hyper 那张按视角角色的真卡现取，这一条跟着那张走。
+    s.catalog.cards['seed-hyper'] = { ...s.catalog.cards['seed-hyper'], battleUsable: true };
+    expect(objectProperty(s, ref('cardDefinition', BLANK_HYPER_ID), 'battleUsable', viewer, false)).toBe(true);
+  });
+
   it('refuses an effect that pins the blank Hyper definition when it runs (FB-052)', () => {
     const s = twoCharacterGame();
     // 可筛不可钉：作品目录里没有这件东西，所以「加入卡组」写死它当场报错（保存时也被静态校验拦下，见 tests/content.test.ts）。
@@ -761,7 +839,30 @@ describe('blank Hyper cards are a special card of their own before entering hand
     expect(r.state.disabled).toContain('test-effect');
   });
 
-  it('still converts blanks on entering hand and restores blank identity on discard', () => {
+  it('keeps a concrete Hyper through deck moves, shuffling and another player taking it', () => {
+    const s = twoCharacterGame();
+    const concrete = { uid: 'concrete-hyper', definitionId: 'seed-hyper', blank: true, memory: { count: 2 } };
+    s.discard = [concrete];
+    const moved = executeEffect(s, card(s, [
+      { op: 'addToDeck', cards: { op: 'literal', value: [ref('card', concrete.uid)] }, position: 'top' },
+      { op: 'shuffleDeck' },
+      { op: 'deckToHand', target: literal('u1'), cards: { op: 'literal', value: [ref('card', concrete.uid)] } },
+    ]));
+    expect(moved.trace.error).toBeUndefined();
+    expect(moved.state.players[1].hand.find(entry => entry.uid === concrete.uid)).toEqual(concrete);
+    moved.state.deck = [concrete, { uid: 'ordinary', definitionId: 'seed-hyper' }];
+    moved.state.players[1].hand = [];
+    drawCards(moved.state, 'u1', 1, 'draw', []);
+    expect(moved.state.players[1].hand[0]).toEqual(concrete);
+    const discarded = executeEffect(moved.state, card(moved.state, [
+      { op: 'addToDeck', cards: { op: 'literal', value: [ref('card', concrete.uid)] }, position: 'top' },
+      { op: 'deckToDiscard', target: self, cards: { op: 'literal', value: [ref('card', concrete.uid)] } },
+    ]));
+    expect(discarded.trace.error).toBeUndefined();
+    expect(discarded.state.discard.find(entry => entry.uid === concrete.uid)).toEqual(concrete);
+  });
+
+  it('converts blanks on entering hand and keeps concrete identity until recycling', () => {
     const s = twoCharacterGame();
     const blank = s.deck.find(entry => entry.blank)!;
     const act = card(s, [{ op: 'deckToHand', target: { op: 'context', key: 'self' }, cards: { op: 'literal', value: [ref('card', blank.uid)] } }]);
@@ -775,11 +876,22 @@ describe('blank Hyper cards are a special card of their own before entering hand
     const moved = executeEffect(next, toOther).state;
     const back = moved.players[1].hand.find(entry => entry.uid === second.uid)!;
     expect(back.definitionId).toBe('alt-hyper');
-    // 弃回公共牌堆又变回空白，uid 与实例记录都留着。
+    // 弃牌保留具体身份和记录，刷新洗回时才还原空白。
     discardCard(moved, back);
-    expect(moved.discard.at(-1)?.definitionId).toBe(BLANK_HYPER_ID);
+    expect(moved.discard.at(-1)?.definitionId).toBe('alt-hyper');
     expect(moved.discard.at(-1)?.blank).toBe(true);
     expect(moved.discard.at(-1)?.uid).toBe(second.uid);
+    moved.players[1].hand = moved.players[1].hand.filter(entry => entry.uid !== back.uid);
+    back.memory = { __marker: 'kept', count: 3 };
+    expect(moved.discard.at(-1)?.memory).toEqual(back.memory);
+    expect(objectProperty(moved, ref('card', back.uid), 'blank', context(moved, 'u0'), false)).toBe(false);
+    moved.deck = [];
+    expect(refreshDeck(moved)).toBe(true);
+    expect(moved.players[0].hand.find(entry => entry.uid === taken.uid)?.definitionId).toBe('seed-hyper');
+    const recycled = moved.deck.find(entry => entry.uid === second.uid)!;
+    expect(recycled).toEqual({ uid: second.uid, definitionId: BLANK_HYPER_ID, blank: true });
+    drawCards(moved, 'u0', 1, 'take', []);
+    expect(moved.players[0].hand.find(entry => entry.uid === second.uid)?.definitionId).toBe('seed-hyper');
   });
 });
 

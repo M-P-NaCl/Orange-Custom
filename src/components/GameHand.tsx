@@ -52,6 +52,8 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
         const usable = !!handPick && choice!.options.some(option => option.value === item.uid);
         return <HandCard key={item.uid} card={card} selected={selectedCard === item.uid}
           showFlavor={mode === 'expanded'}
+          // 注音与风味文本同一档：只有「展开」这份是完整卡面，紧凑档那张是缩略卡面。
+          showRuby={mode === 'expanded'}
           marker={known && typeof item.memory?.__marker === 'string' && item.memory.__marker ? item.memory.__marker : undefined}
           className={`${usable ? 'usable' : ''}${blockedBy ? ' restricted' : ''}`.trim()} aria-disabled={!usable || !enabled}
           aria-pressed={!!handPick && ['standby', 'battleCard'].includes(choice!.kind) && usable ? selectedCard === item.uid : undefined}

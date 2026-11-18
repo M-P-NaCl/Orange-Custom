@@ -50,4 +50,11 @@ export const roomTexts = {
 
   // 「保留双方」时落选那一版另存副本的命名口径（FB-047）
   'room.share_copy.suffix': ' · 他人版本',
+
+  // 卡片明细那一段末尾多出来的一句：这张卡勾了「可以在战斗中使用」，而且是张非战斗卡。
+  'room.card.battle_usable': '可在战斗中使用',
+  // 房间提案比对两个版本时，这一项的字段名（与上面那两处卡片字段同一个写法）。
+  'room.field_hint.battle_usable': '可在战斗中使用',
+  // 作品名「注音」在改动摘要里的字段名（显示用的一条，但两份作品确实因此不同）。
+  'room.field_hint.name_ruby': '名称注音',
 } as const;

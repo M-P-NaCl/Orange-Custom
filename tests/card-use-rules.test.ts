@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { advance, applyCommand, createGame, getPlayerView } from '../src/engine/game';
 import { cardPassiveRules } from '../src/engine/helpers';
 import {
-  cardMatchesUseFilter, cardUseFilterIsEmpty, cardUseFilterSummary, cardUseRestriction, effectiveCardCost, emptyCardPassiveRules,
+  cardMatchesUseFilter, cardUseFilterIsEmpty, cardUseFilterSummary, cardUseRestriction, effectiveCardCost, emptyCardPassiveRules, usableInBattle,
   type CardPassiveRules,
 } from '../src/shared/cardUseRules';
 import { defaultDeck, literal, samplePack, toCatalog } from '../src/shared/sample';
@@ -27,6 +27,20 @@ const rules = (partial: Partial<CardPassiveRules>): CardPassiveRules => ({ restr
 const source = { sourceId: 'giver', sourceName: '限制作' };
 
 describe('card use restrictions and cost adjustments (FB-056)', () => {
+  it('opens the battle card window only to battle cards and cards marked battleUsable', () => {
+    // 卡片属性「可以在战斗中使用」（battleUsable）：非战斗卡要勾上才进那份候选；战斗卡不看这一条
+    // （它的类型本来就要求在战斗里用）。这一条不改卡片类型，也不改待机的出卡候选（game.ts 的 usableCards）。
+    expect(usableInBattle(definition({ cardType: 'battle' }))).toBe(true);
+    expect(usableInBattle(definition({ cardType: 'battle', battleUsable: false }))).toBe(true);
+    expect(usableInBattle(definition({ cardType: 'boost' }))).toBe(false);
+    expect(usableInBattle(definition({ cardType: 'boost', battleUsable: true }))).toBe(true);
+    // 陷阱、旗帜这类也认这一条：它们进得了战斗窗口，落点仍按自己的类型（引擎那两条用例钉在 tests/engine.test.ts）。
+    expect(usableInBattle(definition({ cardType: 'trap', battleUsable: true }))).toBe(true);
+    expect(usableInBattle(definition({ cardType: 'banner', battleUsable: true }))).toBe(true);
+    // 旧作品没有这个字段，答「不能在战斗里用」，与改前一字不差。
+    expect(usableInBattle({ cardType: 'event' })).toBe(false);
+  });
+
   it('treats an empty condition as nothing-blocks for cannot and blocks-all for canOnly', () => {
     const boost = definition({ cardType: 'boost' });
     expect(cardUseFilterIsEmpty({})).toBe(true);

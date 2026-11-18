@@ -70,13 +70,16 @@ export function objectProperty(s: GameState, value: Value, key: string, ctx: Eff
     if (key === 'panel') return reference('panel', found.panel);
     // 卡片实例本身不存标签，读 tags 时回落到其卡片定义（FB-019）；空白 Hyper 回落到它将要变成的那张真卡（FB-052）。
     if (key === 'tags') return resolveCardDefinition(s.catalog, found.card.definitionId, perspectiveCharacterId(s, ctx.self))?.tags ?? [];
-    // FB-052：「是空白 Hyper」读的是**当前**还是不是牌堆里那张空白卡（实例上的 blank 标记要留到弃牌时还原空白身份，
+    // FB-052：「是空白 Hyper」读的是**当前**还是不是牌堆里那张空白卡（实例上的 blank 标记要留到卡组刷新时还原空白身份，
     // 所以不能直接照它回答），免得作者拿它筛手牌时把已经变成成品 Hyper 的那张也算进去。
     if (key === 'blank') return found.card.definitionId === BLANK_HYPER_ID;
     return !!found.card[key as 'generated'];
   }
   // FB-054：「获取属性 → 卡内储备定义」对卡片定义与角色定义都可用（角色这一侧的对象种类就叫 character）。
   if ((kind === 'cardDefinition' || kind === 'character') && key === 'inlineReserves') return ((object.inlineReserves ?? []) as { id: string }[]).map(r => ref('reserveDefinition', r.id));
+  // 「可以在战斗中使用」是后加的可选字段：旧作品与旧内容包里没有那一条，读出来要答「否」而不是空值，
+  // 否则「按属性筛选对象」里筛「等于 否」会漏掉所有老卡。空白 Hyper 那张按视角角色的真卡现取，跟着那张走。
+  if (kind === 'cardDefinition' && key === 'battleUsable') return !!object.battleUsable;
   if (kind === 'panel') {
     if (key === 'type') {
       if (s.players.some(p => p.home === id)) return 'home';

@@ -93,6 +93,18 @@ export function cardUseRestriction(rules: CardPassiveRules, definition: CardDefi
 }
 
 /**
+ * 战斗那张秘密选卡窗口的资格：战斗卡照旧（它的类型本来就要求在战斗里用），
+ * 非战斗卡要勾上「可以在战斗中使用」才进这份候选（`game.ts` 的 `usableCards` 战斗分支调这一条）。
+ * 这一条**只多开一个使用场合，不改卡片类型**：陷阱在战斗里打出去仍在脚下放陷阱、旗帜仍挂旗，
+ * 明细里的类型标签、「使用卡片限制」按类型的判定、「使用卡片」节点那句「战斗卡只能在战斗中使用」
+ * 全都照原类型走；战斗卡也不看这一条（勾不勾都能在战斗里用）。
+ * 判定写在这一层，是为了与「使用卡片限制」「使用费用修正」同一处出卡资格同源，单测也直接钉这里。
+ */
+export function usableInBattle(definition: Pick<CardDefinition, 'cardType' | 'battleUsable'>): boolean {
+  return definition.cardType === 'battle' || !!definition.battleUsable;
+}
+
+/**
  * 修正后的使用费用：先把加值累加（可为负），再逐条乘倍率，最后向下取整、小于 0 按 0。
  * 倍率取 0 也把费用压成 0（免费），倍率超过 1 才叫涨价；数值非有限时不参与，别把费用乘成 NaN。
  * 中间一步都不取整（FB-056 复验：写「乘 0.33333」就得真的乘 0.33333），只在最后向下取整一次。

@@ -199,7 +199,7 @@ export function perspectiveCharacterId(s: GameState, unitId: string | null | und
 }
 export function discardCard(s: GameState, card: CardInstance) {
   if (s.disabled.includes(card.definitionId) || card.generated) return;
-  s.discard.push(card.blank ? { uid: card.uid, definitionId: BLANK_HYPER_ID, blank: true } : card);
+  s.discard.push(card);
 }
 /**
  * 弃牌演出。使用卡片与触发陷阱的弃牌由各自的出卡演出呈现，不走这里；
@@ -227,8 +227,8 @@ export function presentationOrigin(s: GameState, sourceId: string): string | und
  * FB-064（真人 11-13 00:49）：卡组一清零就当场把弃牌堆洗回来，不再像以前那样等到下一次抽牌时才刷。
  * 所以这条不只给抽牌用——凡会让卡组见底的动作（「卡组 → 手牌」「卡组 → 弃牌堆」）都要在自己那一步之后叫一次。
  * FB-063（真人 11-13 00:48）：洗进新卡组的每一张剥掉实例随行的记录——作者的「卡片记录」变量与界面显示的
- * 手牌标记都在 CardInstance.memory 里（__marker 是那颗标记），身份字段 uid / definitionId / blank / generated / originId
- * 一律保留，所以它仍是同一张卡（长按明细、卡片弹窗的「来源 · 卡组」、空白 Hyper 的身份还原都不受影响）。
+ * 手牌标记都在 CardInstance.memory 里（__marker 是那颗标记），身份字段 uid / blank / generated / originId
+ * 一律保留；原空白 Hyper 在此次洗回时才将 definitionId 还原为 __hyper，所以它仍是同一张卡（长按明细、卡片弹窗的「来源 · 卡组」、空白 Hyper 的身份还原都不受影响）。
  * 弃牌堆也空时什么都不做：卡组留 0 张，不报错也不卡流程。
  * 刷新时写一行日志（沿用「洗切卡组」那颗节点那句 engine.plain_34），按真人 11-13 定的口径不弹演出。
  */
@@ -238,7 +238,7 @@ export function refreshDeck(s: GameState, silent = false) {
   if (!coming.length) return false;
   // 与原先那条内联洗切同样：被失效的作品当场从弃牌堆清掉，不跟着洗回卡组。
   s.discard = [];
-  s.deck = shuffle(s, coming.map(card => { const fresh = { ...card }; delete fresh.memory; return fresh; }));
+  s.deck = shuffle(s, coming.map(card => { const fresh = { ...card }; delete fresh.memory; if (fresh.blank) fresh.definitionId = BLANK_HYPER_ID; return fresh; }));
   // 抽牌那条路径自己攒着日志，等「抽了 N 张牌」之后才补这一行，读起来才对得上先后（silent 就是这个开关）。
   if (!silent) log(s, t('engine.plain_34'), 'info');
   return true;
@@ -255,7 +255,7 @@ export function drawCards(s: GameState, id: string, count: number, mode: 'draw' 
     // FB-064：正常情况下卡组不会在这里还是空的（见底那一刻已经刷过），留这一句兜「两边都空」与旧存档续局。
     refreshIfNeeded();
     const card = s.deck.shift(); if (!card) { report(); logRefreshes(); return; }
-    if (card.blank) card.definitionId = s.catalog.characters[p.characterId].hyperId!;
+    if (card.definitionId === BLANK_HYPER_ID) card.definitionId = s.catalog.characters[p.characterId].hyperId!;
     if (s.disabled.includes(card.definitionId)) continue;
     p.hand.push(card);
     drawn++;

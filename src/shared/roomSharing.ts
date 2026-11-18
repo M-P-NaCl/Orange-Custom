@@ -23,7 +23,9 @@ export async function proposalItems(pack: ContentPack): Promise<{ definition: De
 /** 顶层字段 → 中文说法（改动摘要用；没列到的字段按原样显示，至少看得出改了哪一项）。 */
 const FIELD_HINTS: Record<string, string> = {
   name: t('room.field_hint.name'), description: t('room.field_hint.description'), author: t('room.field_hint.author'), tags: t('room.field_hint.tags'), cardType: t('room.field_hint.card_type'), cost: t('room.field_hint.cost'),
-  level: t('room.field_hint.level'), maxCopies: t('room.field_hint.max_copies'), hyper: t('room.field_hint.hyper'), hp: t('room.field_hint.hp'), maxHp: t('room.field_hint.max_hp'),
+  // 注音与风味文本一样只是显示用，但改了它两份作品确实不一样，摘要里得说得出这一条改的是哪一行。
+  nameRuby: t('room.field_hint.name_ruby'),
+  level: t('room.field_hint.level'), maxCopies: t('room.field_hint.max_copies'), hyper: t('room.field_hint.hyper'), battleUsable: t('room.field_hint.battle_usable'), hp: t('room.field_hint.hp'), maxHp: t('room.field_hint.max_hp'),
   handKeep: t('room.field_hint.hand_keep'), cardUses: t('room.field_hint.card_uses'), atk: t('room.field_hint.atk'), def: t('room.field_hint.def'), evd: t('room.field_hint.evd'), rec: t('room.field_hint.rec'),
   stars: t('room.field_hint.stars'), wins: t('room.field_hint.wins'), role: t('room.field_hint.role'), effectGraph: t('room.field_hint.effect_graph'), scripts: t('room.field_hint.scripts'), passive: t('room.field_hint.passive'),
   passiveEffect: t('room.field_hint.passive_effect'), inlineReserves: t('room.field_hint.inline_reserves'), bossId: t('room.field_hint.boss_id'), wildIds: t('room.field_hint.wild_ids'),

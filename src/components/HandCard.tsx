@@ -5,11 +5,14 @@ import { blankHyperBadge, isBlankHyperDefinition } from '../shared/blankHyper';
 import { isHiddenCard } from '../shared/hiddenCard';
 import { CardArt } from './CardArt';
 import { FlavorText } from './FlavorText';
+import { NameRuby } from './NameRuby';
 import { authoredReserveLinks } from '../shared/reserveLinks';
 import { t } from '../shared/text';
 
-export function HandCard({ card, selected, marker, showFlavor = false, className, ...props }: ComponentPropsWithoutRef<'button'> & {
+export function HandCard({ card, selected, marker, showFlavor = false, showRuby = false, className, ...props }: ComponentPropsWithoutRef<'button'> & {
   card: CardDefinition; selected?: boolean; marker?: string; showFlavor?: boolean;
+  /** 作品名注音只在完整卡面上显示（缩略卡面与卡片选择弹窗都不给，口径见 shared/types.ts）。 */
+  showRuby?: boolean;
 }) {
   // FB-052：卡组里那张空白 Hyper 卡数值跟着本席位的 Hyper 卡走，但卡面必须看得出来它还没变成成品卡。
   const blankHyper = isBlankHyperDefinition(card);
@@ -20,7 +23,7 @@ export function HandCard({ card, selected, marker, showFlavor = false, className
   return <button type="button" className={`hand-card ${className ?? ''} ${selected ? 'selected' : ''} ${marker ? 'has-marker' : ''} ${blankHyper ? 'is-blank-hyper' : ''} ${hidden ? 'is-hidden-card' : ''}`} {...props}>
     <CardArt item={card} />
     <div>{!hidden && <span className="small-label">{cardTypeLabel(card)} · LV.{card.level}<b>✦ {card.cost}</b></span>}
-      <h3>{card.name}</h3><p>{authoredReserveLinks(card.description).map(part => typeof part === 'string' ? part : part.label).join('')}</p>
+      <h3><NameRuby text={showRuby && !hidden ? card.nameRuby : undefined} />{card.name}</h3><p>{authoredReserveLinks(card.description).map(part => typeof part === 'string' ? part : part.label).join('')}</p>
       {showFlavor && !hidden && <FlavorText text={card.flavorText} />}
       {marker && <span className="hand-card-marker" title={t('room.ui.s239')}>{marker}</span>}
       {blankHyper && <span className="blank-hyper-badge">{blankHyperBadge()}</span>}

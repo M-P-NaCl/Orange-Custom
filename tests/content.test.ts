@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { encodePack, decodePack, validatePack, mergePack, contentHash, upgradePackGraphs, upgradeStoredDefinition, validateReferences, droppedPlayerStartStars } from '../src/shared/content';
+import { encodePack, decodePack, validatePack, mergePack, contentHash, canonical, upgradePackGraphs, upgradeStoredDefinition, validateReferences, droppedPlayerStartStars } from '../src/shared/content';
 import { CONTENT_VERSION } from '../src/shared/types';
 import { findReserve } from '../src/engine/reserves';
 import { upgradeLegacyStats } from '../src/shared/legacyStats';
@@ -13,6 +13,26 @@ import { BLANK_HYPER_ID } from '../src/shared/blankHyper';
 import type { CardDefinition, CharacterDefinition, Definition, MapDefinition, ReserveDefinition, Script } from '../src/shared/types';
 
 describe('portable, validated content',()=>{
+  it('carries the battle-usable flag through saving and leaves older works untouched',()=>{
+    // 卡片属性「可以在战斗中使用」（battleUsable）是可选字段：勾上的那张随作品与内容包一起走，
+    // 旧作品没这一条也不会凭空多出一个 false（四个版本号一律不动；旧版读到新包只把不认识的那一条剥掉，
+    // 行为回到「不能在战斗里用」，不会把老作品判死）。
+    const pack=structuredClone(samplePack());
+    const marked=pack.definitions.find(item=>item.kind==='card'&&item.cardType==='boost') as CardDefinition;
+    const untouched=pack.definitions.find(item=>item.kind==='card'&&item.cardType==='battle') as CardDefinition;
+    marked.battleUsable=true;
+    const validated=validatePack(pack);
+    expect((validated.definitions.find(item=>item.id===marked.id) as CardDefinition).battleUsable).toBe(true);
+    expect('battleUsable' in (validated.definitions.find(item=>item.id===untouched.id) as CardDefinition)).toBe(false);
+    // 导出 → 导入这一趟字节往返之后仍然带着它（同一个校验通道）。
+    const round=decodePack(encodePack(validated));
+    expect((round.definitions.find(item=>item.id===marked.id) as CardDefinition).battleUsable).toBe(true);
+    // 没这一条的老作品照旧通得过校验，也没有被补写。
+    const legacy=structuredClone(samplePack());
+    (legacy.definitions as CardDefinition[]).forEach(item=>{ if(item.kind==='card') delete item.battleUsable; });
+    expect(validatePack(legacy).definitions.every(item=>item.kind!=='card'||!('battleUsable' in item))).toBe(true);
+  });
+
   it('refuses works that pin or impersonate the built-in blank Hyper id (FB-052)',()=>{
     const catalog=toCatalog(samplePack());
     // 内置空白 Hyper 只在按席位下发的视图与结算里现取，作品目录里从来没有这件东西。
@@ -52,6 +72,29 @@ describe('portable, validated content',()=>{
     expect(work.flavorText).toBe(card.flavorText);
     expect(upgradeStoredDefinition(JSON.parse(JSON.stringify(work)))).toMatchObject({ flavorText: card.flavorText });
     expect(restored.definitions.find(d => d.kind === 'map')?.flavorText).toBeUndefined();
+  });
+
+  it('carries the display-only name reading on every kind of work and leaves older works untouched', () => {
+    // 作品名「注音」：与风味文本同一类，只在界面上显示（哪些地方显示写在 shared/types.ts 的
+    // ContentBase.nameRuby）。字段挂在共用的 base 上，所以每一种作品与卡内储备都能带；
+    // 旧作品没这一条照常通过校验，四个版本号一律不动。
+    const pack = upgradePackGraphs(samplePack());
+    for (const work of pack.definitions) work.nameRuby = 'よみの なまえ';
+    const owner = pack.definitions.find(work => work.kind === 'card' && (work as CardDefinition).inlineReserves?.length) as CardDefinition;
+    owner.inlineReserves![0].nameRuby = '储备よみ';
+    const restored = decodePack(encodePack(pack));
+    for (const work of restored.definitions) {
+      expect(work.nameRuby).toBe('よみの なまえ');
+      expect(upgradeStoredDefinition(JSON.parse(JSON.stringify(work)))).toMatchObject({ nameRuby: 'よみの なまえ' });
+    }
+    // 卡内储备随本体一起走，也带着自己那一行注音。
+    expect((restored.definitions.find(work => work.id === owner.id) as CardDefinition).inlineReserves?.[0].nameRuby).toBe('储备よみ');
+    // 旧作品与旧内容包没有这一条：照旧通得过校验，也不会被补写一个空串进去。
+    const legacy = validatePack(structuredClone(samplePack()));
+    for (const work of legacy.definitions) expect('nameRuby' in work).toBe(false);
+    // 工坊把那一行清空时写的是 undefined 而不是空串，所以没碰过这条的旧作品保存之后规范哈希不变
+    // （房间分享按哈希判「这件已经有了」那类比对不会被惊动，与 battleUsable 同一条口径）。
+    expect(canonical({ ...legacy.definitions[0], nameRuby: undefined })).toBe(canonical(legacy.definitions[0]));
   });
 
   it('lets ordinary cards subscribe standard events and ignores the retired triggers field (FB-020)',()=>{

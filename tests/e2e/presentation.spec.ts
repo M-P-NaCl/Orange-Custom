@@ -699,6 +699,35 @@ test('hand modes retain inspection and confirmation, reopen on a new choice and 
   await expect(page.locator('.empty-hand')).toHaveText('无手牌');
 });
 
+// 作品名「注音」：只有完整卡面显示——手牌「展开」档那张有，「紧凑」档那张缩略卡面没有，
+// 卡片选择弹窗里的卡面也没有；作品明细的标题上方是另一处显示位置（口径在 src/shared/types.ts）。
+test('the name reading rides the full card face and the details title only', async ({ page }) => {
+  const ruby = '朗读ふりがな';
+  const catalog = toCatalog(samplePack());
+  catalog.cards['seed-pocket'].nameRuby = ruby;
+  const { view, update } = await match(page, true, true, catalog);
+  view.players[0].hand = [{ uid: 'ui-ruby-card', definitionId: 'seed-pocket' }];
+  view.players[0].handCount = 1;
+  view.pending = { id: 'ui-ruby-standby', actor: 'u0', kind: 'standby', label: '选择卡片', options: [{ value: 'ui-ruby-card', label: '卡片' }] };
+  update();
+  const card = page.locator('.board-stage .hand-card');
+  await expect(card).toHaveCount(1);
+  await expect(card.locator('.name-ruby')).toHaveCount(0);
+  await page.getByRole('button', { name: '展开', exact: true }).click();
+  await expect(card.locator('h3 > .name-ruby')).toHaveText(ruby);
+  await card.click({ button: 'right' });
+  const details = page.locator('.content-details');
+  await expect(details.locator('h2 .name-ruby')).toHaveText(ruby);
+  await details.getByRole('button', { name: '关闭明细' }).click();
+  await page.clock.runFor(400);
+  await expect(details).toHaveCount(0);
+  // 手牌仍停在「展开」档，但那份弹窗里的卡面是缩略的那份，注音不跟着过去。
+  view.pending = { id: 'ui-ruby-picker', actor: 'u0', kind: 'effect', label: '挑一张牌', options: [{ value: 'ui-ruby-card', label: '卡片', card: true, cardId: 'seed-pocket', cardZone: 'ownHand' }] }; update();
+  const picker = page.locator('.card-choice');
+  await expect(picker.locator('.hand-card')).toHaveCount(1);
+  await expect(picker.locator('.name-ruby')).toHaveCount(0);
+});
+
 // FB-056：手牌卡面上的费用数字与「这张被谁限制」都是引擎随视图下发的（cardCosts / cardBlocked），
 // 界面只负责显示。真人复验时最先看见的正是这两处（费用被改过、某张卡点不动），所以在真浏览器里钉一遍。
 test('the hand shows the adjusted cost and names what blocks a card (FB-056)', async ({ page }) => {

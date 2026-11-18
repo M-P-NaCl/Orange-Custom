@@ -110,10 +110,12 @@ function effectRunner(
   const reserveFor = (ctx: EffectContext) => s.reserves?.find(effect => effect.id === ctx.reserveInstanceId);
   function giveCard(ctx: EffectContext, target: string, cardId: string): Value {
     const recipient = player(s, target);
+    const blank = cardId === BLANK_HYPER_ID;
+    if (blank) cardId = s.catalog.characters[recipient.characterId]?.hyperId ?? BLANK_HYPER_ID;
     if (!s.catalog.cards[cardId]) throw new Error(t('engineconv.1043', { p0: cardId }));
     if (recipient.hand.length >= 256) throw new Error(t('engine.error_hand_overflow_limit'));
     if (s.disabled.includes(cardId)) return null;
-    const card = { uid: uid(s, 'c'), definitionId: cardId, generated: true };
+    const card: CardInstance = { uid: uid(s, 'c'), definitionId: cardId, generated: true, ...(blank && { blank: true }) };
     recipient.hand.push(card);
     hooks.push({ hook: 'onTake', context: context(s, recipient.id, recipient.id, 0, { ...cardEvent(card), eventActor: ctx.self, eventMethod: 'generate' }) });
     return ref('card', card.uid);
@@ -307,6 +309,10 @@ function effectRunner(
               }
               const statement: Record<string, unknown> = { ...config, op, id };
               for (const [key, value] of Object.entries(inputs)) {
+                // DEV-67：「加入卡组」的两个端口都是可选的，只接「卡片列表」是常态（尤其接「获取弃牌堆顶 X 张」这类
+                // 现成实例的查询）。定义端口空着不该抛「需要游戏对象引用」，干脆不带 cardId，让语句那一条去判
+                // 「列表与定义至少要有一个」。其它节点的「定义」端口是必填，空值照旧当场点名。
+                if (key === 'definition' && op === 'addToDeck' && (value === null || value === undefined)) continue;
                 if (key === 'definition') statement[op === 'addToDeck' ? 'cardId' : 'reserveId'] = objectId(value);
                 else if((op === 'log' || op === 'notice') && key === 'text') statement.text = String(value);
                 else statement[key] = { op: 'literal', value: isReference(value) ? value.id : value };
@@ -563,7 +569,7 @@ function effectRunner(
           refreshDeck(s);
           const origin = presentationOrigin(s, currentSource);
           for (const card of picked) {
-            if (card.blank) card.definitionId = s.catalog.characters[p.characterId].hyperId!;
+            if (card.definitionId === BLANK_HYPER_ID) card.definitionId = s.catalog.characters[p.characterId].hyperId!;
             p.hand.push(card);
             hooks.push({ hook: 'onTake', context: context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self, eventMethod: 'deck' }) });
           }
@@ -579,7 +585,7 @@ function effectRunner(
             const index = s.deck.findIndex(card => card.uid === objectId(item));
             if (index < 0) throw new Error(t('engine.error_card_not_in_deck'));
             const [card] = s.deck.splice(index, 1);
-            s.discard.push(card.blank ? { uid: card.uid, definitionId: BLANK_HYPER_ID, blank: true } : card);
+            s.discard.push(card);
             discarded++;
             hooks.push({ hook: 'onDiscard', context: context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self }) });
           }

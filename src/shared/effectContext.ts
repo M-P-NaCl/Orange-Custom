@@ -149,9 +149,17 @@ export function allowsBattleOpponent(hook?: Hook, cardType?: CardType) {
 
 export function acceptsEffectContext(key: ContextKey, definition: Definition, hook?: Hook) {
   const cardType = definition.kind === 'card' ? definition.cardType : undefined;
+  // 「可以在战斗中使用」的非战斗卡在战斗窗口里就是当战斗卡打出，所以「使用卡片时」这一入口也认战斗那两头。
+  // 新式节点图本来就能读「上下文 → 攻击者 / 防御者」（任何作品都能读，见 shared/graph/registry.ts 的 battle），
+  // 这里补的是旧式语句与旧图 lowering 这一条通道：不改卡片类型，只在 onPlay 这一个入口放行。
+  const playedAsBattleCard = hook === 'onPlay' && definition.kind === 'card' && !!definition.battleUsable;
   if (key === 'layers') return definition.kind === 'reserve';
   // FB-020：卡片记录图 / onPlay 用「这张卡片实例」与事件参数（如被抽到的卡实例 ID）比对相关性。
   if (key === 'cardInstance') return definition.kind === 'card';
-  if (key === 'battleOpponent') return allowsBattleOpponent(hook, cardType);
-  return Object.hasOwn(commonContexts, key) || !!hook && effectEventParameters(hook, cardType).some(([parameter]) => parameter === key);
+  if (key === 'battleOpponent') return allowsBattleOpponent(hook, cardType) || playedAsBattleCard;
+  return Object.hasOwn(commonContexts, key) || !!hook && (
+    effectEventParameters(hook, cardType).some(([parameter]) => parameter === key)
+    // 战斗卡的「使用卡片时」多出来的那一个「用卡者在这场战斗中的对手」（词表里的 eventTarget）同样放开。
+    || playedAsBattleCard && key === 'eventTarget'
+  );
 }

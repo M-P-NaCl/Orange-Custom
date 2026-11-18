@@ -130,13 +130,16 @@ const passiveTarget = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('seat'), seat: z.number().int().min(1).max(8) }),
 ]).optional();
 const passiveEffect = z.object({ target: passiveTarget, body: statements, id: nodeId }).optional();
-const base = { id, name, locked: z.boolean().optional(), passive, passiveTarget, passiveEffect, description: z.string().max(2000), flavorText: z.string().max(2000).optional(), author: z.string().max(80), revision: z.number().int().min(1).max(1_000_000), image, tags: z.array(z.string().min(1).max(24)).max(16).optional(), scripts: z.array(z.object({ event: z.enum(hookNames), body: statements, turnScope: z.enum(['all', 'others', 'self']).optional(), id: nodeId })).max(32).default([]), workspace: z.record(z.unknown()).optional(), effectGraph: graphDocumentSchema.optional() };
+// 作品名注音：纯显示用（小字号排在作品名上方），不参与任何规则结算，所以与 flavorText 同类——
+// 可选、旧作品没有这一条照常通过校验，四个版本号与 CONTENT_VERSION 一律不动（旧版读到只会把这条剥掉）。
+const nameRuby = z.string().max(80).optional();
+const base = { id, name, nameRuby, locked: z.boolean().optional(), passive, passiveTarget, passiveEffect, description: z.string().max(2000), flavorText: z.string().max(2000).optional(), author: z.string().max(80), revision: z.number().int().min(1).max(1_000_000), image, tags: z.array(z.string().min(1).max(24)).max(16).optional(), scripts: z.array(z.object({ event: z.enum(hookNames), body: statements, turnScope: z.enum(['all', 'others', 'self']).optional(), id: nodeId })).max(32).default([]), workspace: z.record(z.unknown()).optional(), effectGraph: graphDocumentSchema.optional() };
 export const hasValidEffectScripts = (scripts: unknown) => base.scripts.safeParse(scripts).success;
 const reserveSchema = z.object({ ...base, kind: z.literal('reserve'), stacking: z.enum(['cross', 'stack']), unit: durationUnit });
 // FB-054：卡内储备这个容器卡片与角色共用同一份口径——同名、同 16 项上限、同一条内层储备校验。
 const inlineReserveList = z.array(reserveSchema).max(16).optional();
 const storedInlineReserveList = z.array(reserveSchema.extend({ scripts: z.unknown() })).max(16).optional();
-const cardSchema = z.object({ ...base, kind: z.literal('card'), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), inlineReserves: inlineReserveList });
+const cardSchema = z.object({ ...base, kind: z.literal('card'), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), battleUsable: z.boolean().optional(), inlineReserves: inlineReserveList });
 // FB-077（真人 2026-11-13 22:14）：`stars` 从「所有角色都有的开局星星」改成**只有野怪与 Boss 用的
 // 「起始持有星星」**——玩家角色那一份在载入时被丢掉（见 validatePack 里的 prepare），真人席位开局几颗星
 // 改由等待室的「对局设置」给（FB-076，src/shared/matchSettings.ts）。字段留着且可选，是为了旧包与旧作品库

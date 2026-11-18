@@ -15,21 +15,27 @@ import { graphEffectText } from '../shared/graph/text';
 import { supportsInlineReserves } from '../shared/inlineReserves';
 import { CharacterCard } from './CharacterCard';
 import { FlavorText } from './FlavorText';
+import { NameRuby } from './NameRuby';
 
 /** FB-069（真人 11-13 10:30）：格子上插着的旗帜那份清单的类型与算法都在 `shared/bannerStatus.ts`，棋盘与这里同源。 */
 /** FB-069：只有对局里的「格子明细」带这一份；从明细跳到别的作品之后不再显示（它属于最初点开的那一格）。
  *  FB-080 收尾（真人 2026-11-14 02:14）之后，这份旗帜清单是 `markers` 里的第一组；`markers` 没传时才退回
  *  单独显示旗帜那一节（工坊那侧的格子明细只有地图数据、没有对局标记，两者都不传）。 */
-export interface Inspection { blockId?: string; title: string; description: string; facts?: string; scriptLabel?: string; cardType?: CardType; character?: CharacterDefinition; definition?: Definition; banners?: PlacedBannerWork[]; /** FB-080：这一格上那些标记（旗帜 / 陷阱 / 地雷 / 拾取）按类型分组那份，算法在 `shared/tileMarkers.ts`。 */ markers?: TileMarkerDetailGroup[]; scripts: Script[] }
+export interface Inspection { blockId?: string; title: string; /** 作品名「注音」，小字号排在标题上方；纯显示用，格子明细那类合成标题没有这一条。 */ titleRuby?: string; description: string; facts?: string; scriptLabel?: string; cardType?: CardType; character?: CharacterDefinition; definition?: Definition; banners?: PlacedBannerWork[]; /** FB-080：这一格上那些标记（旗帜 / 陷阱 / 地雷 / 拾取）按类型分组那份，算法在 `shared/tileMarkers.ts`。 */ markers?: TileMarkerDetailGroup[]; scripts: Script[] }
 
 export function inspectDefinition(definition: Definition): Inspection {
   let facts: string | undefined;
-  if (definition.kind === 'card') facts = t('roomx.5274', { p0: cardTypeLabel(definition), p1: definition.level, p2: definition.cost, p3: definition.maxCopies });
+  // 「可以在战斗中使用」只在**非战斗卡**上多说一句（明细里那一段的类型标签仍写它自己的类型）：
+  // 战斗卡本来就只能在那个窗口里打出，再写一遍只是噪音。判定口径在 shared/cardUseRules.ts。
+  if (definition.kind === 'card') facts = [
+    t('roomx.5274', { p0: cardTypeLabel(definition), p1: definition.level, p2: definition.cost, p3: definition.maxCopies }),
+    definition.battleUsable && definition.cardType !== 'battle' ? t('room.card.battle_usable') : '',
+  ].filter(Boolean).join(' · ');
   if (definition.kind === 'reserve') facts = t('roomx.5284', { p0: definition.stacking === 'cross' ? t('roomx.5282') : t('roomx.5283'), p1: DURATION_LABELS[definition.unit] });
   if (definition.kind === 'subgraph') facts = contentWorkLabel(definition);
   const passive = Object.entries(definition.passive ?? {}).filter(([, value]) => value !== 0);
   if (passive.length) facts = [facts, t('roomx.5288', { p0: definition.kind === 'reserve' ? t('room.ui.detail_layered') : t('roomx.5289'), p1: passiveTargetLabel(definition.passiveTarget), p2: passive.map(([key, value]) => `${STAT_LABELS[key]} ${value >= 0 ? '+' : ''}${value}`).join(' · ') })].filter(Boolean).join(' · ');
-  return { title: definition.name, description: definition.description, facts, scripts: definition.scripts, cardType: definition.kind === 'card' ? definition.cardType : undefined, character: definition.kind === 'character' ? definition : undefined, definition };
+  return { title: definition.name, titleRuby: definition.nameRuby, description: definition.description, facts, scripts: definition.scripts, cardType: definition.kind === 'card' ? definition.cardType : undefined, character: definition.kind === 'character' ? definition : undefined, definition };
 }
 
 const panelRules: Record<PanelType, string> = {
@@ -150,7 +156,7 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => { dialog.current?.scrollTo(0, 0); }, [view]);
   return <dialog className={`content-details ${closing ? 'is-closing' : ''}`} ref={dialog} aria-labelledby={heading} onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === 'details-leave') closeRef.current(); }} onClose={close} onCancel={event => { event.preventDefault(); requestClose(); }}>
-    <header><h2 id={heading}>{current.title}</h2><button className="button secondary" onClick={requestClose} disabled={closing}>{t('room.ui.jsx.6')}</button></header>
+    <header><h2 id={heading}><NameRuby text={current.titleRuby} />{current.title}</h2><button className="button secondary" onClick={requestClose} disabled={closing}>{t('room.ui.jsx.6')}</button></header>
     {view && <button className="button secondary" onClick={() => { setHistory(previous => previous.slice(0, -1)); setShowBlocks(false); setShowGenerated(false); }}>{t('room.ui.jsx.7')}</button>}
     {current.facts && <p>{current.facts}</p>}
     {/* FB-019：明细里展示作品标签（仅信息展示，规则无额外含义）。 */}

@@ -179,7 +179,7 @@ test('a card-scope record still resolves while the card is being played in the s
 });
 test('the sandbox card popup shows each card source zone (FB-025, FB-027)', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
-  // 两个「玩家选择」串在一张卡上：先挑自己手牌（获取属性 → 手牌），再挑卡组顶（查看卡组顶）。
+  // 两个「玩家选择」串在一张卡上：先挑自己手牌（获取属性 → 手牌），再挑牌组顶（获取牌组顶）。
   // 前者选项是卡片对象引用，后者是牌堆顶的实例引用——都不该要求从手牌栏挑，并且要写明来源区域。
   const properties = { id: 'fb25-props', type: 'properties', position: { x: 380, y: 300 }, config: {}, values: {} };
   const deckTop = { id: 'fb25-decktop', type: 'kit:deckTop', position: { x: 380, y: 460 }, config: {}, values: { count: 3 } };
@@ -236,7 +236,7 @@ test('the sandbox card popup shows each card source zone (FB-025, FB-027)', asyn
 });
 test('the deck confirmation shows blank Hyper cards as their own special card (FB-052)', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
-  // 「查看卡组顶 64 张」→「玩家选择」：整个公共牌堆都进弹窗，里面必然有牌堆里那两张空白 Hyper 卡。
+  // 「获取牌组顶 64 张」→「玩家选择」：整个公共牌堆都进弹窗，里面必然有牌堆里那两张空白 Hyper 卡。
   // 它们原来既没有卡面、也只写着一串实例 ID（真人报的是「h36」），现在要走内置「空白 Hyper 卡」那份合成定义。
   const deckTop = { id: 'fb52-decktop', type: 'kit:deckTop', position: { x: 380, y: 300 }, config: {}, values: { count: 64 } };
   const chooser = { id: 'fb52-chooser', type: 'choose', position: { x: 720, y: 300 }, config: { label: '挑一张卡组的牌' }, values: {} };
@@ -284,6 +284,57 @@ test('the deck confirmation shows blank Hyper cards as their own special card (F
   await expect(page.locator('.card-choice')).toHaveCount(0);
   await expect(page.getByLabel('对局日志，最新记录在前')).toContainText('使用了');
   await expect(page.getByLabel('对局日志，最新记录在前')).not.toContainText('已禁用');
+});
+// DEV-67：新增的「获取弃牌堆顶 X 张」要在对局里真能用。这张卡先弃掉自己一张手牌，再把弃牌堆顶那张
+// 摊给玩家挑——弹窗里那一项要有卡面、来源写「弃牌堆」，而不是退化成一串实例 ID（与 FB-027 同一条判定）。
+test('the discard pile query lists the newest discarded card with its own zone (DEV-67)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const drop = { id: 'fb67-discard', type: 'action:discard', position: { x: 380, y: 80 }, config: {}, values: { count: 1 } };
+  const pileTop = { id: 'fb67-pile', type: 'kit:discardTop', position: { x: 380, y: 460 }, config: {}, values: { count: 1 } };
+  const chooser = { id: 'fb67-chooser', type: 'choose', position: { x: 720, y: 80 }, config: { label: '挑一张刚弃掉的牌' }, values: {} };
+  const graph = {
+    id: 'fb67-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay',
+    nodes: [{ id: 'fb67-entry', type: 'entry', position: { x: 60, y: 80 }, config: {}, values: {} }, drop, pileTop, chooser],
+    edges: [
+      { id: 'fb67-e1', source: 'fb67-entry', sourcePort: 'next', target: drop.id, targetPort: 'in', kind: 'exec' },
+      { id: 'fb67-e2', source: 'fb67-entry', sourcePort: 'self', target: drop.id, targetPort: 'target', kind: 'data' },
+      { id: 'fb67-e3', source: drop.id, sourcePort: 'next', target: chooser.id, targetPort: 'in', kind: 'exec' },
+      { id: 'fb67-e4', source: pileTop.id, sourcePort: 'value', target: chooser.id, targetPort: 'options', kind: 'data' },
+    ],
+    inputs: [], outputs: [],
+  };
+  const card = { kind: 'card', id: 'fb67-card', name: '弃牌堆挑选测试', author: '', revision: 1, description: '使用时弃掉一张手牌，再把刚弃掉的那张摊开给你认。', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
+    effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await page.locator('.hand-card', { hasText: card.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+
+  const picker = page.locator('.card-choice');
+  await expect(picker).toBeVisible();
+  await expect(picker).toHaveAccessibleName('挑一张刚弃掉的牌');
+  // 弃牌堆顶只有刚弃掉那一张：有卡面、来源写弃牌堆，不是一串实例 ID。
+  await expect(picker.locator('.hand-card')).toHaveCount(1);
+  await expect(picker.locator('.card-choice-source')).toHaveText(['来源 · 弃牌堆']);
+  await expect(picker.locator('.hand-card h3', { hasText: /^h\d+$/ })).toHaveCount(0);
+  // 长按这张弃牌堆里的卡照样开明细（走的是同一份卡片定义通道）。
+  await picker.locator('.hand-card').first().click({ button: 'right' });
+  const details = page.locator('.content-details');
+  await expect(details).toBeVisible();
+  await details.getByRole('button', { name: '关闭明细' }).click();
+  await picker.locator('.hand-card').first().click();
+  await picker.getByRole('button', { name: '确认选择' }).click();
+  await expect(page.locator('.card-choice')).toHaveCount(0);
+  const log = page.getByLabel('对局日志，最新记录在前');
+  await expect(log).toContainText('使用了');
+  await expect(log).not.toContainText('已禁用');
 });
 test('the sandbox error log entry jumps back to the failing node in the editor (FB-026)', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
@@ -1791,6 +1842,52 @@ test('a work saves its flavor text and shows it in the live preview, showcase an
   await page.getByRole('button', { name: '关闭明细' }).click();
   await showcase.getByRole('button', { name: '去工坊编辑' }).click();
   await expect(field).toHaveValue(flavor);
+  await field.fill('');
+  await expect(preview).toHaveCount(0);
+});
+
+// 作品名「注音」：小字号排在作品名上方（日文中给汉字标读法那种样子），规则上没有任何含义。
+// 显示位置只有作品明细的标题上方、工坊实时卡面预览、对局手牌「展开」档、等待室角色卡与首页随机作品
+// （口径写在 src/shared/types.ts 的 ContentBase.nameRuby）。这条用例覆盖工坊这一侧的三处。
+test('a work carries a name reading shown above its name, not as part of the rules', async ({ page }) => {
+  const name = '注音测试卡';
+  const ruby = 'ふりがな · テスト';
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByLabel('作品名称', { exact: true }).fill(name);
+  const field = page.getByRole('textbox', { name: '作品名注音', exact: true });
+  const preview = page.locator('.live-card-preview .name-ruby');
+  // 只填空格＝没有注音（工坊把那一行写成 undefined，所以旧作品的规范哈希不会因此改变）。
+  await field.fill('   ');
+  await expect(preview).toHaveCount(0);
+  await field.fill(ruby);
+  await expect(preview).toHaveText(ruby);
+  await expect(preview).toHaveCSS('display', 'block');
+  // 注音那颗排在名字前面、字号比名字小（另起一行靠 display:block，所以在名字上方）。
+  const sizes = await page.locator('.live-card-preview .hand-card h3').evaluate(node => {
+    const reading = node.querySelector('.name-ruby');
+    return { name: parseFloat(getComputedStyle(node).fontSize), reading: reading ? parseFloat(getComputedStyle(reading).fontSize) : 0, first: node.firstElementChild === reading };
+  });
+  expect(sizes.first).toBe(true);
+  expect(sizes.reading).toBeGreaterThan(0);
+  expect(sizes.reading).toBeLessThan(sizes.name);
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+
+  await page.route('**/api/library', async route => {
+    const response = await route.fetch();
+    const pack = await response.json();
+    await route.fulfill({ response, json: { ...pack, definitions: pack.definitions.filter((work: { name: string }) => work.name === name) } });
+  });
+  await page.reload();
+  const showcase = page.getByRole('region', { name: '随机作品' });
+  await expect(showcase.locator('.name-ruby')).toHaveText(ruby);
+  await showcase.getByRole('button', { name: '查看明细' }).click();
+  await expect(page.getByRole('dialog').locator('h2 .name-ruby')).toHaveText(ruby);
+  await page.getByRole('button', { name: '关闭明细' }).click();
+  await showcase.getByRole('button', { name: '去工坊编辑' }).click();
+  await expect(field).toHaveValue(ruby);
   await field.fill('');
   await expect(preview).toHaveCount(0);
 });

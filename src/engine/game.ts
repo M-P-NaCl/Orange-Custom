@@ -16,7 +16,7 @@ import { DEFAULT_MATCH_SETTINGS, type MatchSettings } from '../shared/matchSetti
 import { executeEffect } from './effects';
 import { chapterEvents } from './fields';
 import { bounded, cardEvent, cardPassiveRules, changeStars, combatDisplay, context, damageHp, discardCard, drawCards, expire, expireReserves, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
-import { cardCostSources, cardUseRestriction, effectiveCardCost } from '../shared/cardUseRules';
+import { cardCostSources, cardUseRestriction, effectiveCardCost, usableInBattle } from '../shared/cardUseRules';
 
 export const STAR_GOALS = [10, 30, 70, 120, 200];
 export const WIN_GOALS = [0, 2, 5, 9, 14];
@@ -121,11 +121,14 @@ function usableCards(s: GameState, id: string, battle = false) {
   const p = player(s, id);
   // FB-056：「使用卡片限制」与「使用费用修正」都判在这一个函数里——三个调用点（待机候选、战斗卡候选、
   // 执行前复查）跟着一起生效，界面能不能点也由这份候选列表决定，不会「列表里有、点下去才发现扣不起星」。
+  // 「可以在战斗中使用」也判在这里：战斗这一头不再只认 cardType === 'battle'，勾了那条的非战斗卡一起进候选
+  // （判定在 shared/cardUseRules.ts 的 usableInBattle，与上面的限制同层）；待机这一头照旧不收战斗卡，
+  // 带这条属性的非战斗卡也照常能在待机时打出——它只是多了一个使用场合，卡片类型一字未变。
   const rules = cardPassiveRules(s, id);
   return p.hand.filter(item => {
     const c = s.catalog.cards[item.definitionId];
     return !!c && !s.disabled.includes(c.id) && p.level >= c.level && asNumber(p.stars) >= effectiveCardCost(c.cost, rules)
-      && !cardUseRestriction(rules, c) && (battle ? c.cardType === 'battle' : c.cardType !== 'battle');
+      && !cardUseRestriction(rules, c) && (battle ? usableInBattle(c) : c.cardType !== 'battle');
   });
 }
 function activation(s: GameState, id: string, cardUid: string): Activation {

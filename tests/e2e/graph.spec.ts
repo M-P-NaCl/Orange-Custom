@@ -508,6 +508,12 @@ test('folders organize existing and convenience nodes, search opens matches and 
   await expect(portDetails.getByText('「大奖」是首个匹配区间时执行。')).toBeVisible();
   await search.fill(''); await expect(library.getByRole('button', { name: '获取储备总层数', exact: true })).toBeVisible();
   await expect(library.getByRole('button', { name: '保存值', exact: true })).toHaveCount(0);
+  // DEV-67：两颗牌堆查询节点成对出现——旧的「查看卡组顶 X 张」改名「获取牌组顶 X 张」，新增「获取弃牌堆顶 X 张」。
+  await search.fill('获取弃牌堆顶');
+  await expect(library.getByRole('button', { name: '获取弃牌堆顶 X 张', exact: true })).toBeVisible();
+  await search.fill('获取牌组顶');
+  await expect(library.getByRole('button', { name: '获取牌组顶 X 张', exact: true })).toBeVisible();
+  await expect(library.getByRole('button', { name: '查看卡组顶 X 张', exact: true })).toHaveCount(0);
   await page.screenshot({ path: '.cache/screenshots/node-folders-help.png', fullPage: true });
   expect(errors).toEqual([]);
 });

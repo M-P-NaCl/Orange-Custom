@@ -199,6 +199,46 @@ describe('shared subgraphs', () => {
 });
 
 describe('typed graph compiler and runtime', () => {
+  it('generates a blank Hyper definition as the recipient’s Hyper and preserves generated-card rules', () => {
+    const s = setup();
+    const recipient = s.state.players[1];
+    s.state.catalog.cards['recipient-hyper'] = { ...s.state.catalog.cards['seed-hyper'], id: 'recipient-hyper' };
+    s.state.catalog.characters['recipient-hero'] = { ...s.state.catalog.characters[recipient.characterId], id: 'recipient-hero', hyperId: 'recipient-hyper' };
+    recipient.characterId = 'recipient-hero';
+    const blank = { uid: 'generate-blank-source', definitionId: BLANK_HYPER_ID, blank: true };
+    s.state.deck.push(blank);
+    const definition = s.node('property', { object: 'card', property: 'definition' }, { object: ref('card', blank.uid) });
+    const give = s.node('action:giveCard', {}, { target: ref('player', recipient.id) });
+    const guard = s.node('kit:whenPresent');
+    const discard = s.node('action:discardCard');
+    s.edge(s.graph.nodes[0], 'next', give, 'in', 'exec');
+    s.edge(definition, 'value', give, 'definition');
+    s.edge(give, 'next', guard, 'in', 'exec');
+    s.edge(give, 'value', guard, 'value');
+    s.edge(guard, 'then', discard, 'in', 'exec');
+    s.edge(guard, 'value', discard, 'card');
+    const result = s.run();
+    expect(result.trace.error).toBeUndefined();
+    const output = result.trace.steps.find(step => step.graph?.nodeId === give.id && step.graph.outputs)?.graph?.outputs?.value;
+    expect(output).toMatchObject({ $ref: 'card' });
+    expect(result.state.players[1].hand).toEqual(recipient.hand);
+    expect(result.state.discard.some(entry => entry.uid === (output as { id: string }).id)).toBe(false);
+    expect(result.state.deck).toContainEqual(blank);
+
+    // Inspect generation before the downstream discard.
+    s.graph.edges = s.graph.edges.filter(edge => edge.source !== give.id || edge.sourcePort !== 'next');
+    const generated = s.run();
+    expect(generated.trace.error).toBeUndefined();
+    expect(generated.state.players[1].hand.at(-1)).toMatchObject({ definitionId: 'recipient-hyper', generated: true, blank: true });
+    expect(objectProperty(generated.state, ref('card', generated.state.players[1].hand.at(-1)!.uid), 'blank', context(generated.state, 'u0'), false)).toBe(false);
+
+    s.state.disabled.push('recipient-hyper');
+    const skipped = s.run();
+    expect(skipped.trace.error).toBeUndefined();
+    expect(skipped.state.players[1].hand).toEqual(recipient.hand);
+    expect(skipped.trace.steps.find(step => step.graph?.nodeId === give.id && step.graph.outputs)?.graph?.outputs?.value).toBeNull();
+  });
+
   it('outputs the new hand card for downstream actions and null if generation is disabled', () => {
     const s = setup();
     const existing = { uid: 'existing-pocket', definitionId: 'seed-pocket' };
@@ -321,7 +361,7 @@ describe('typed graph compiler and runtime', () => {
       expect(resumed.players[0].stars).toBe(6);
     });
 
-    it('uses a blank Hyper as the actor’s card and restores the blank after a trap is triggered', () => {
+    it('uses a blank Hyper as the actor’s card and keeps its identity after a trap is triggered', () => {
       const s = cardUse();
       const p = s.state.players[0];
       s.select();
@@ -334,7 +374,7 @@ describe('typed graph compiler and runtime', () => {
       placed.tasks = [{ type: 'land' }];
       const triggered = advance(placed);
       expect(triggered.events.some(event => event.text === 'child effect')).toBe(true);
-      expect(triggered.discard).toContainEqual({ uid: s.instance.uid, definitionId: BLANK_HYPER_ID, blank: true });
+      expect(triggered.discard).toContainEqual({ uid: s.instance.uid, definitionId: hyperId, blank: true });
     });
   });
 
@@ -355,6 +395,13 @@ describe('typed graph compiler and runtime', () => {
     // 旧图里还选着手牌上限 → 编译期当场报错（措辞沿用「此属性不能直接调整」）。
     raise.config.stat = 'handKeep';
     expect(compileEffectGraph(s.document, s.definition).diagnostics.some(d => d.severity === 'error' && d.message === '此属性不能直接调整')).toBe(true);
+  });
+  it('lists the battle-usable flag among the readable card definition properties', () => {
+    // 「获取属性 → 卡片定义」的候选里要有「可在战斗中使用」这一条，且答布尔；
+    // 运行时读数（勾了的答是、旧作品答否）钉在 tests/engine.test.ts。
+    const field = objectProperties.cardDefinition.find(p => p.id === 'battleUsable');
+    expect(field?.label).toBe('可在战斗中使用');
+    expect(field?.type).toEqual(t.boolean);
   });
   it('adds text concatenation into the existing operator list of 计算 / 比较 (FB-067)', () => {
     const s = setup();
@@ -937,6 +984,24 @@ describe('convenience graph integration', () => {
     bad.edge(bad.graph.nodes[0], 'next', badToHand, 'in', 'exec');
     bad.edge(bad.graph.nodes[0], 'self', badToHand, 'target');
     expect(bad.run().trace.error).toMatch(/不在卡组中/);
+  });
+
+  // DEV-67：新增的「获取弃牌堆顶 X 张」走的是同一条图运行期通道——编译要干净、只读，
+  // 拿到的实例引用能被「加入卡组」从弃牌堆里搬回牌堆（deckToHand 那条「只认卡组」的判定不在这条路上）。
+  it('recovers the newest discarded card through the new discard-pile query node (DEV-67)', () => {
+    const s = setup();
+    s.state.discard = [{ uid: 'old-1', definitionId: 'seed-brave' }, { uid: 'new-1', definitionId: 'seed-rest' }];
+    const deckBefore = s.state.deck.map(card => card.uid);
+    const top = s.node('kit:discardTop', {}, { count: 1 });
+    const backToTop = s.node('action:addToDeck', { position: 'top' });
+    s.edge(s.graph.nodes[0], 'next', backToTop, 'in', 'exec');
+    s.edge(top, 'value', backToTop, 'cards');
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    const result = s.run();
+    expect(result.trace.error).toBeUndefined();
+    // 「顶」＝最后进堆的那张，所以搬回牌堆顶的是 new-1，old-1 仍留在弃牌堆。
+    expect(result.state.deck.map(card => card.uid)).toEqual(['new-1', ...deckBefore]);
+    expect(result.state.discard.map(card => card.uid)).toEqual(['old-1']);
   });
 
   // FB-058（真人 11-12 18:16 提的新需求）：常驻节点「属性固定」在节点语言这一侧的接线——

@@ -30,8 +30,8 @@ function setup() {
 const a = ref('player', 'a'), b = ref('player', 'b'), c = ref('player', 'c'), reserve = { target: a, definition: ref('reserveDefinition', 'r') };
 
 describe('convenience nodes', () => {
-  it('registers all 41 nodes with folders and actionable documentation', () => {
-    expect(convenienceNodes).toHaveLength(42);
+  it('registers all 43 nodes with folders and actionable documentation', () => {
+    expect(convenienceNodes).toHaveLength(43);
     for (const n of convenienceNodes) { expect(n.help?.example).toBeTruthy(); expect(n.help?.notes.length).toBeGreaterThan(0); }
     for (const n of nodeDefinitions) { expect(n.category).toContain('/'); expect(n.description.length).toBeGreaterThan(n.label.length); }
   });
@@ -65,6 +65,36 @@ describe('convenience nodes', () => {
     expect(run('deckTop', { count: 2 }).outputs.value).toEqual(top);
     expect(run('deckTop', { count: 999 }).outputs.value).toHaveLength(Math.min(64, state.deck.length));
     expect(state.deck.length).toBeGreaterThan(0);
+  });
+  it('reads the discard pile top newest-first without touching it (DEV-67)', () => {
+    const { run, state } = setup();
+    const pile = [{ uid: 'd1', definitionId: 'seed-pocket' }, { uid: 'd2', definitionId: 'seed-brave' }, { uid: 'd3', definitionId: 'seed-rest' }];
+    state.discard = structuredClone(pile);
+    // 「顶」＝最后进堆的那张（discardCard 是 push），所以返回顺序从新到旧。
+    expect(run('discardTop', { count: 1 }).outputs.value).toEqual([ref('card', 'd3')]);
+    expect(run('discardTop', { count: 2 }).outputs.value).toEqual([ref('card', 'd3'), ref('card', 'd2')]);
+    expect(run('discardTop', { count: 999 }).outputs.value).toEqual([ref('card', 'd3'), ref('card', 'd2'), ref('card', 'd1')]);
+    expect(run('discardTop', { count: 0 }).outputs.value).toEqual([]);
+    expect(run('discardTop', { count: -3 }).outputs.value).toEqual([]);
+    // 只读：堆内容与顺序、牌组、手牌一字不动（与 deckTop 同一条口径，也不触发弃牌事件）。
+    expect(state.discard).toEqual(pile);
+    // 封顶 64，堆不足时给现有张数。
+    state.discard = Array.from({ length: 100 }, (_, index) => ({ uid: `x${index}`, definitionId: 'seed-pocket' }));
+    const list = run('discardTop', { count: 999 }).outputs.value as Value[];
+    expect(list).toHaveLength(64);
+    expect(list[0]).toEqual(ref('card', 'x99'));
+    expect(list.at(-1)).toEqual(ref('card', 'x36'));
+    // 拿到的引用能按「所在区域」筛回弃牌堆，也能按定义读属性（空白 Hyper 在堆里同理读得到）。
+    state.discard = [{ uid: 'blank-1', definitionId: BLANK_HYPER_ID, blank: true }, { uid: 'd9', definitionId: 'seed-pocket' }];
+    expect(run('filterProperty', { list: run('discardTop', { count: 5 }).outputs.value, compare: 'discard' }, { object: 'card', property: 'location', operator: '==' }).outputs.value).toEqual([ref('card', 'd9'), ref('card', 'blank-1')]);
+    expect(run('filterProperty', { list: run('discardTop', { count: 5 }).outputs.value, compare: true }, { object: 'card', property: 'blank', operator: '==' }).outputs.value).toEqual([ref('card', 'blank-1')]);
+    // 两颗查询节点的目录口径：同一个文件夹、同样只读（所以常驻图与在手记录图都允许），标题成对。
+    const spec = (id: string) => convenienceNodes.find(n => n.type === `kit:${id}`)!;
+    expect({ label: spec('discardTop').label, category: spec('discardTop').category, mode: spec('discardTop').mode, passive: spec('discardTop').passive }).toEqual({
+      label: '获取弃牌堆顶 X 张', category: '卡组/查询与整理', mode: 'pure', passive: true,
+    });
+    expect(spec('deckTop').label).toBe('获取牌组顶 X 张');
+    expect(spec('deckTop').category).toBe(spec('discardTop').category);
   });
   it('filters the deck top by the blank Hyper card and its derived definition (FB-052)', () => {
     const { run, state } = setup();

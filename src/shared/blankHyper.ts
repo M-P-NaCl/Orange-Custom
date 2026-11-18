@@ -3,7 +3,7 @@
  *
  * 口径（详见反馈表 FB-052 的 confirm 全文）：
  * - 开局每席往公共牌堆塞两张空白 Hyper（`game.ts`），实例写成 `{uid, definitionId:'__hyper', blank:true}`；
- *   抽到或用效果加入手牌的那一刻换成所属角色的 `hyperId`，弃回牌堆时又变回空白（一字未改的旧规则）。
+ *   抽到或用效果加入手牌的那一刻换成所属角色的 `hyperId`，之后保留具体身份，直到弃牌洗回卡组刷新时才变回空白。
  * - `__hyper` 过去只是实例上的一个字符串，目录里查不到这件作品，于是卡名回落到实例 ID（界面上看到「h36」）、
  *   卡面退化成普通按钮、效果层读「定义 / 标签」全部落空。现在给它一份**内置合成定义**：
  *   数值跟随「读它的那个席位」角色的真 Hyper 卡，名称 / 种类标签 / 说明 / 徽标一律另写，好让界面一眼分辨空白与成品。
@@ -56,6 +56,8 @@ export function blankHyperDefinition(catalog: Catalog, characterId: string | nul
     name: t('common.card_type.blank_hyper_name', { name: source.name }),
     description: t('common.card_type.blank_hyper_description', { name: source.name }),
     flavorText: undefined,
+    // 名称换成「空白 · 某某」了，那张真 Hyper 卡的注音贴在空白名下会读不通，跟着一起去掉。
+    nameRuby: undefined,
   };
 }
 

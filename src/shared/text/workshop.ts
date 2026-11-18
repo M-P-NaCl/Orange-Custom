@@ -158,6 +158,15 @@ export const workshopTexts = {
   // FB-077：导入旧包时那一条被去掉的作品，跟着导入提示报一句，免得数据静默变化。
   'workshop.import_dropped_start_stars': '（其中 {p0} 是旧包里的玩家角色，它的「开局星星」已去掉——本局真人席位的开局星星改在房间「对局设置」里设）',
   'workshop.s144': '自己回合移动前可使用卡片的次数（默认 1，战斗卡另限每窗口一张、不受影响）',
+  // 卡片属性「可以在战斗中使用」：勾选框与下面那句说明（判定口径在 shared/cardUseRules.ts 的 usableInBattle，
+  // 引擎的战斗候选 game.ts usableCards 调它；这一条只多开一个使用场合，不改卡片类型）。
+  'workshop.battle_usable': '可以在战斗中使用',
+  'workshop.battle_usable_hint': '非战斗卡勾上之后，战斗里能够当做战斗卡打出。不会因此变成战斗卡。战斗卡本来就只能在战斗中使用，这一条对它没有影响。',
+  // 作品名「注音」：属性页里紧跟「作品名称」那一个输入框，以及下面那句说明；卡内储备页那一格的标签写短一点的「注音」。
+  // 显示口径（哪些地方显示、哪些地方不显示）写在 shared/types.ts 的 ContentBase.nameRuby，规则上没有含义。
+  'workshop.name_ruby': '作品名注音',
+  'workshop.name_ruby_short': '注音',
+  'workshop.name_ruby_hint': '显示在作品名上方的小字读法，可以实现TCG中常见的那种效果。没有任何规则上的含义，只在明细和少量位置中显示。',
   'workshop.s145': '回合结束可保留的手牌张数',
   'workshop.s146': '压缩为正方形 WebP',
   'workshop.s147': '压缩为小尺寸 WebP',

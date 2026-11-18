@@ -102,6 +102,14 @@ export interface ContentBase {
   effectGraph?: import('./graph/types').EffectGraphDocument;
   id: string; kind: ContentKind; name: string; description: string; author: string; revision: number;
   flavorText?: string;
+  /**
+   * 作品名「注音」：排在作品名上方的一行小字（日文中常见的读法标注样子）。
+   * **规则上没有任何意义**——不参与结算、不进节点语言的「获取属性」、AI 编写效果也提不到它，
+   * 只在明细标题与完整卡面（工坊实时预览、对局手牌「展开」档、等待室角色卡、首页随机作品）显示，
+   * 缩略卡面（手牌「紧凑」档、卡片选择弹窗）与作品库列表都不显示。
+   * 与 flavorText 同类：可选，旧作品与旧内容包没有这一条照常通过校验，四个版本号一律不动。
+   */
+  nameRuby?: string;
   image?: string; scripts: Script[]; workspace?: Record<string, unknown>;
   /** FB-019：作品标签。规则上没有额外含义，只供判断节点（属性包含）与列表筛选使用；旧作品缺省即无标签。 */
   tags?: string[];
@@ -116,6 +124,14 @@ export interface ContentBase {
 }
 export interface CardDefinition extends ContentBase {
   kind: 'card'; cardType: CardType; cost: number; level: number; maxCopies: number; hyper: boolean;
+  /**
+   * 「可以在战斗中使用」：勾上的**非战斗卡**会进战斗那张秘密选卡窗口的候选，在战斗里当战斗卡打出去。
+   * 它只是多开一个使用场合，**不会因此变成战斗卡**——卡片类型、明细里的类型标签、陷阱与旗帜的落点、
+   * 「使用卡片限制」按类型的判定、「使用卡片」节点那句「战斗卡只能在战斗中使用」全都照原类型走；
+   * 反过来，战斗卡不看这一条（它的类型本来就要求在战斗里用）。
+   * 可选，旧作品与旧内容包没有这个字段即「没这个能力」，所以四个版本号一律不动（旧版读到也只是把这一条剥掉）。
+   */
+  battleUsable?: boolean;
   inlineReserves?: ReserveDefinition[];
 }
 export interface CharacterDefinition extends ContentBase {

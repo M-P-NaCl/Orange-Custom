@@ -92,6 +92,9 @@ export function runConvenience(node: GraphNode, input: Record<string, Value>, ho
     case 'filterProperty': return result(list().filter(v => matches(prop(v, String(cfg.property)), input.compare, String(cfg.operator))));
     // FB-018：查看牌堆顶最多 64 张（只读，不触发事件）。
     case 'deckTop': return result(state.deck.slice(0, Math.min(64, Math.max(0, Math.round(num(input.count))))).map(card => ref('card', card.uid)));
+    // DEV-67：弃牌堆的「顶」＝最后进堆的那张（`discardCard` 是 push，所以数组尾就是顶），返回顺序从新到旧。
+    // 其余口径与 deckTop 一致：只读、不改变弃牌堆、不触发弃牌事件、封顶 64、不足就给现有张数。
+    case 'discardTop': { const take = Math.min(64, Math.max(0, Math.round(num(input.count)))); const from = Math.max(0, state.discard.length - take); return result(state.discard.slice(from).reverse().map(card => ref('card', card.uid))); }
     case 'sortProperty': {
       const rows = list().map((value, index) => ({ value, index, key: prop(value, String(cfg.property)) }));
       rows.sort((a, b) => { host.tick(); return compare(a.key, b.key) * (cfg.descending ? -1 : 1) || a.index - b.index; }); return result(rows.map(r => r.value));
