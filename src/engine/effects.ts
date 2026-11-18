@@ -267,6 +267,25 @@ function effectRunner(
               // FB-032：notice 与 log 一样只发布信息、不动游戏状态，所以在手记录图里也允许。
               if (ctx.triggerRecord && op !== 'setMarker' && op !== 'log' && op !== 'notice') throw new Error(t('engine.error_hand_trigger_record_only'));
               if (op === 'useCard') return useCard(inputs.card, ctx.self, config);
+              if (op === 'battle') {
+                if (!isReference(inputs.target) || !['unit', 'player', 'npc'].includes(inputs.target.$ref)) return false;
+                const target = inputs.target.id;
+                const attacker = s.players.find(p => p.id === ctx.self);
+                const defender = s.players.find(p => p.id === target) ?? s.npcs.find(n => n.id === target);
+                if (!attacker || attacker.ko || asNumber(attacker.hp) <= 0 || !defender || asNumber(defender.hp) <= 0 || ('ko' in defender && defender.ko) || target === ctx.self || s.battle) return false;
+                s.tasks.unshift({ type: 'beginBattle', player: ctx.self, target });
+                return true;
+              }
+              // DEV-73：「结束战斗」「结束回合」都不当场改写流程，只往事务队列排一条任务：正在处理的
+              // 效果（这张图剩下的节点、嵌套用卡与本次触发的监听）全部结算完，才由 `game.ts` 的主循环中止。
+              // 没有正在进行的战斗时「结束战斗」无事可做，连任务都不排（同一效果里排在后面才开的那场战斗照旧开）。
+              // 「结束回合」结束的是**当前回合**（不管这个效果挂在谁身上），所以任务不带 player，
+              // 由主循环照既有 endTurn 的口径落到当回合的那个席位上。
+              if (op === 'endBattle' || op === 'endTurn') {
+                if (op === 'endBattle' && !s.battle) return false;
+                s.tasks.unshift({ type: op === 'endTurn' ? 'abortTurn' : 'abortBattle', sourceId: sourceId() });
+                return true;
+              }
               if (op === 'giveCard') return giveCard(ctx, objectId(inputs.target), objectId(inputs.definition));
               if (op === 'discardCard' || op === 'transferCard') {
                 const found = findCard(s, objectId(inputs.card));

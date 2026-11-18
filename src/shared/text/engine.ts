@@ -26,6 +26,10 @@ export const engineTexts = {
   'engine.log.won_stars_and_wins': '{unit} 获得 {stars} 颗星星与{wins} 胜利数',
   'engine.log.boss_cleared_panel_restored': 'Boss 已被击败，遭遇格恢复正常',
   'engine.log.reserve_duration_expired': '储备效果「{name}」持续时间到期，结束了',
+  // DEV-73（真人 11-19）：「结束战斗」「结束回合」两条流程节点留下的两行日志。
+  // 句子不写作品名：来源行由日志按事件的 sourceId 现取（components/MatchLog.tsx），与弹窗同一口径。
+  'engine.log.battle_aborted': '这场战斗被效果中止',
+  'engine.log.turn_aborted': '本回合被效果提前结束',
 
   // 运行期错误（界面与日志都会读到）
   'engine.error.resource_infinite': '{label}不能为∞',

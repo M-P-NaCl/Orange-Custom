@@ -207,10 +207,48 @@
 .readonly-blocks { position: relative; height: 340px; margin-top: 12px; }
 .effect-text-preview { margin-top: 16px; }
 .hand-card[aria-disabled="true"] { cursor: default; }
-.hand-card > .card-art, .character-card > .card-art {
+.hand-card > .hand-card-media, .character-card > .card-art {
+  align-self: start;
+}
+.hand-card > .hand-card-media > .card-art, .character-card > .card-art {
   aspect-ratio: 1;
   min-height: 0;
-  align-self: start;
+}
+/* 卡面上的标签（真人 2026-11-19 01:46：「在卡面里显示卡片持有的标签，位置放在卡图下方」）。
+   手牌「展开」档与工坊实时预览那两处，卡图是左边一条 44–72px 宽的竖条（`.hand-card-media`），
+   所以标签在那里一颗一行、长了打省略号；首页「随机作品」那张卡图有 300px 宽，那一列改成横排换行。
+   胶囊本身沿用作品库列表与明细那一份配色（styles.css 里 FB-019 的 `.tag-chips`），深色档也不另写——
+   那两处同样是这枚浅绿胶囊。超过 4 颗收成「+N」，上限在 components/CardTags.tsx。 */
+.hand-card > .hand-card-media {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.card-face-tags {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  margin: 5px 0 0;
+  max-width: 100%;
+}
+.card-face-tags em {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9px;
+  padding: 1px 5px;
+  letter-spacing: 0;
+}
+.home-showcase-art .card-face-tags {
+  flex-direction: row;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.home-showcase-art .card-face-tags em {
+  font-size: 10px;
+  padding: 1px 7px;
+  letter-spacing: .3px;
 }
 .card-art > img { object-fit: contain; }
 .hand-card.selected, .hand-card.selected:hover {

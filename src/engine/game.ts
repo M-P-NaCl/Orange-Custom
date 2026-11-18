@@ -143,6 +143,38 @@ function startBattle(s: GameState, attacker: string, defender: string) {
   log(s, t('engine.log.battle_start', { attacker: unitName(s, attacker), defender: unitName(s, defender) }), 'battle', { presentation: { type: 'battle', actor: attacker, target: defender, battle: { attacker, defender } } });
   prepend(s, hookTask('beforeBattle', attacker, defender), { type: 'battleCard', player: attacker }, { type: 'battleCard', player: defender }, { type: 'revealCards' }, { type: 'attack' });
 }
+/**
+ * DEV-73：「结束战斗」中止一场战斗时要整批作废的流程任务。
+ * 这几条只在 `startBattle` → 选战斗卡 → 攻防之间来回排队，战斗一结束就该一起丢掉。
+ * 「hook」「effect」不在里面：已经发生的事件仍要有人听。`playBattleCard` 列在这里只是兜底——
+ * 真到执行这条中止时，双方那次出卡早就被 `deferPastBattleCardPlays` 让到前头结算完了。
+ */
+const BATTLE_FLOW_TASKS = ['beginBattle', 'battleCard', 'revealCards', 'playBattleCard', 'attack', 'chooseDefense'];
+/**
+ * DEV-73 追加（真人 11-19 01:04：「通过战斗卡结束战斗时，不管是哪一方使用卡片，双方使用的卡片都会结算」）。
+ * `revealCards` 把双方那次出卡排在攻防之前，所以先出牌那张一登记中止，`unshift` 就把这条抢到了它们前面，
+ * 照直执行会让后出牌那张整个被跳过、卡还留在手里。这道工序把中止挪到最后一条 `playBattleCard` 之后、
+ * 本轮放过：另一方的那张照样在**这场战斗还在的时候**结算完（战斗卡给的「本次战斗中」储备也因此能被紧接着
+ * 的 `finishBattle` 正常收掉，不会挂到下一场战斗上），然后才中止。登记方是谁都一样——出卡任务还排在队列里就让。
+ * 返回 true ＝ 已经挪好，本轮先放过，调用处直接 break，等排到它再处理同一条请求。
+ */
+function deferPastBattleCardPlays(s: GameState, task: Task): boolean {
+  // 只认这场战斗里选出去的那几张实例，别的新战斗的出卡任务不该把这条中止往后挪。
+  const chosen = s.battle ? Object.values(s.battle.choices).filter((uid): uid is string => !!uid) : [];
+  let last = -1;
+  s.tasks.forEach((queued, index) => { if (queued.type === 'playBattleCard' && queued.cardUid && chosen.includes(queued.cardUid)) last = index; });
+  if (last < 0) return false;
+  s.tasks.splice(last + 1, 0, task);
+  return true;
+}
+/**
+ * DEV-73：「结束回合」作废本回合剩下的流程时要留下的收尾任务。
+ * `trapDiscard` 把已经触发、还没落进弃牌堆的那张陷阱卡送进去；`expireBattleReserves` 与「战斗结束时」监听
+ * 是一场刚结束的战斗的收尾（本轮那两条由下面的 `finishBattle` 现排，留着它们是防重复登记时误删）。
+ * 这些都是结算的收尾，不是「本回合还没走的流程」，所以回合作废时也照排。
+ */
+const TURN_KEEP_TASKS = ['trapDiscard', 'expireBattleReserves'];
+const turnAbortKeeps = (task: Task) => TURN_KEEP_TASKS.includes(task.type) || (task.type === 'hook' && task.hook === 'afterBattle');
 function finishBattle(s: GameState) {
   const b = s.battle; if (!b) return;
   const attackerAlive = asNumber(unit(s, b.attacker).hp) > 0;
@@ -183,6 +215,33 @@ export function advance(initial: GameState): GameState {
         s = executeEffect(s, act).state; break;
       }
       case 'beginBattle': startBattle(s, id, task.target!); break;
+      case 'abortBattle': {
+        // DEV-73：「结束战斗」节点登记的请求，走到这里时排它的效果已经结算完了。
+        // 此刻没有正在进行的战斗就什么都不做（同一效果里「发起战斗」排在后面才开的那场不受影响）。
+        if (!s.battle) break;
+        // 双方已经选出的战斗卡先结算完，再中止（真人 11-19 01:04 定的口径）。
+        if (deferPastBattleCardPlays(s, task)) break;
+        s.tasks = s.tasks.filter(queued => !BATTLE_FLOW_TASKS.includes(queued.type));
+        log(s, t('engine.log.battle_aborted'), 'battle', { sourceId: task.sourceId });
+        finishBattle(s);
+        break;
+      }
+      case 'abortTurn': {
+        // DEV-73：「结束回合」节点登记的请求。进行中的战斗一并结束，本回合排到的流程全部作废，
+        // 只留下陷阱弃牌与刚结束这场战斗的事件收尾，然后进既有的回合结束结算（手牌上限、turnEnd 事件照旧）。
+        // 与「结束战斗」同一条口径：双方已经选出的战斗卡先在这场战斗里结算完。
+        if (deferPastBattleCardPlays(s, task)) break;
+        s.tasks = s.tasks.filter(turnAbortKeeps);
+        if (s.battle) {
+          log(s, t('engine.log.battle_aborted'), 'battle', { sourceId: task.sourceId });
+          finishBattle(s);
+        }
+        log(s, t('engine.log.turn_aborted'), 'info', { sourceId: task.sourceId });
+        // 开头那次筛除已经把旧回合排好的 endTurn 丢掉了，所以这里补一条就够：
+        // 同一张图里登记两次「结束回合」也只会结束一个回合。
+        s.tasks.push({ type: 'endTurn' });
+        break;
+      }
       case 'expireBattleReserves': expireReserves(s, 'battle'); break;
       case 'chapterStart': chapterStart(s); break;
       case 'turnStart': {

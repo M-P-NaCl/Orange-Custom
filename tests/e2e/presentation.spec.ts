@@ -728,6 +728,43 @@ test('the name reading rides the full card face and the details title only', asy
   await expect(picker.locator('.name-ruby')).toHaveCount(0);
 });
 
+// FB-019 的标签从此多一处显示位置：贴在卡面卡图的正下方（真人 2026-11-19 01:46）。
+// 与注音、风味文本同一档：手牌「展开」档那张完整卡面有，「紧凑」档那份缩略卡面没有，
+// 卡片选择弹窗里那份也没有；超过四颗的收成一颗「+N」（口径写在 components/CardTags.tsx）。
+test('the full card face lists its tags in the strip under the artwork', async ({ page }) => {
+  const catalog = toCatalog(samplePack());
+  catalog.cards['seed-pocket'].tags = ['近战', '范围', '突袭', '守护', '连击', '远击'];
+  const { view, update } = await match(page, true, true, catalog);
+  view.players[0].hand = [{ uid: 'ui-tag-card', definitionId: 'seed-pocket' }];
+  view.players[0].handCount = 1;
+  view.pending = { id: 'ui-tag-standby', actor: 'u0', kind: 'standby', label: '选择卡片', options: [{ value: 'ui-tag-card', label: '卡片' }] };
+  update();
+  const card = page.locator('.board-stage .hand-card');
+  await expect(card).toHaveCount(1);
+  // 缩略那份（默认「紧凑」档）不排标签，卡图那条也仍只是插图。
+  await expect(card.locator('.card-face-tags')).toHaveCount(0);
+  await page.getByRole('button', { name: '展开', exact: true }).click();
+  const chips = card.locator('.card-face-tags em');
+  await expect(chips).toHaveText(['#近战', '#范围', '#突袭', '#守护', '+2']);
+  await expect(chips.last()).toHaveAttribute('title', '还有 2 个标签：#连击 #远击');
+  // 位置：标签落在卡图那一竖条的下端——在同一列里、排在插图之下，宽度不会把那条撑开。
+  const media = card.locator('.hand-card-media');
+  const art = await media.locator('.card-art').boundingBox();
+  const strip = await media.locator('.card-face-tags').boundingBox();
+  const info = await card.locator('h3').boundingBox();
+  expect(art && strip && info).toBeTruthy();
+  expect(strip!.y).toBeGreaterThan(art!.y + art!.height - 1);
+  expect(strip!.x).toBeGreaterThanOrEqual(art!.x - 1);
+  expect(strip!.width).toBeLessThanOrEqual(art!.width + 1);
+  mkdirSync('.cache/screenshots', { recursive: true });
+  await page.locator('.board-stage .hand-section').screenshot({ path: '.cache/screenshots/dev74-hand-expanded.png' });
+  // 手牌仍停在「展开」档，但弹窗里那份是缩略卡面，标签不跟着过去。
+  view.pending = { id: 'ui-tag-picker', actor: 'u0', kind: 'effect', label: '挑一张牌', options: [{ value: 'ui-tag-card', label: '卡片', card: true, cardId: 'seed-pocket', cardZone: 'ownHand' }] }; update();
+  const picker = page.locator('.card-choice');
+  await expect(picker.locator('.hand-card')).toHaveCount(1);
+  await expect(picker.locator('.card-face-tags')).toHaveCount(0);
+});
+
 // FB-056：手牌卡面上的费用数字与「这张被谁限制」都是引擎随视图下发的（cardCosts / cardBlocked），
 // 界面只负责显示。真人复验时最先看见的正是这两处（费用被改过、某张卡点不动），所以在真浏览器里钉一遍。
 test('the hand shows the adjusted cost and names what blocks a card (FB-056)', async ({ page }) => {

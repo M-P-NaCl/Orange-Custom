@@ -225,7 +225,7 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 
 ## 8 执行语义与数据流
 
-- 端口类型写 exec 的是执行端口，其余是数据端口。节点 mode 的含义：entry 图入口；action 有副作用的操作（输入 in，输出 next）；control 分支与循环（输入 in，输出 then / else / body / caseN / otherwise，再加 next）；pure 纯数据节点，不接执行线，只在被别的节点消费时求值。
+- 端口类型写 exec 的是执行端口，其余是数据端口。节点 mode 的含义：entry 图入口；action 有副作用的操作（输入 in，输出 next）；control 分支与循环（输入 in，输出 then / else / body / caseN / otherwise，再加 next）；pure 纯数据节点，不接执行线，只在被别的节点消费时求值。action:battle 是条件 control：先走「发起成功」或「发起失败」，再走「然后」。
 - 只有接入执行线的内容会执行：修改状态、授予或消耗储备、随机、掷骰、玩家选择、写入变量都必须挂在执行线上。
 - 每张图必须恰好一个 entry。执行链从 entry.next 出发，沿上一条的 next / then / else / body / caseN / otherwise 出口继续往后。
 - 执行线不能回连（要重复就使用 repeat、while 或 forEach）；一个节点的 in 只能被一条执行线进入。
@@ -235,6 +235,7 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 - pure 节点每被消费一次就重新读取当前状态。需要固定一份快照（例如改动前的生命）时用 capture，它是 action，必须接执行线。
 - 数据线不能成环；从 entry 到不了的节点不参与执行。
 - 一次效果激活里所有计算、循环和子图调用共用 10000 步预算，循环次数与列表规模都要有限。
+- action:endBattle 与 action:endTurn 没有数据端口，只登记一次「中止当前流程」的请求，正在处理的效果（本图剩下的节点、嵌套用卡与本次触发的事件）结算完之后才生效。action:endBattle 中止进行中的那场战斗并按战斗结束结算（不倒地、不分胜负），当前没有战斗时不做任何事；action:endTurn 结束当前回合（轮到谁就是谁的回合，与作品挂在谁身上无关），进行中的战斗一并结束，本回合剩下的移动、落地与战斗流程作废，回合结束的手牌整理与 turnEnd 事件照常。两条都不会跳过双方已经选出的那张战斗卡：那次出卡照样在这场战斗里结算完，作废的是之后的攻防。
 
 ## 9 只读图与子图
 

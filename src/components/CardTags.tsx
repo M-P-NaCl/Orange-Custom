@@ -1,0 +1,29 @@
+import { t } from '../shared/text';
+
+/**
+ * 卡面上排在**卡图正下方**的那一列标签（真人 2026-11-19 01:46：「在卡面里显示卡片持有的标签，位置放在卡图下方」）。
+ *
+ * 标签本身是作者内容（`ContentBase.tags`，FB-019），这条只是把它显示出来：
+ * 不改判定、不改规则、四个版本号与内容格式一字未动，也没有新增字段。
+ * 落点只有三处完整卡面：工坊「作品属性」右侧的实时卡面预览、对局手牌「展开」档那张、首页「随机作品」；
+ * 手牌「紧凑」档那份缩略卡面与卡片选择弹窗里的卡面不显示（与 `nameRuby` / `flavorText` 同一条口径），
+ * 场地事件「混乱」那张占位卡面按暗牌处理、同样不显示，**角色卡面也不显示**（真人选的是「只有卡片」）。
+ *
+ * 排版：手牌与工坊预览那两处卡图是左边一条 44–72px 宽的竖条，所以标签在那里是一颗一行、
+ * 长了截断；首页那张卡图有 300px 宽，那一列改成横排换行（见 minimal.css 的 `.card-face-tags`）。
+ * 超过 `CARD_FACE_TAG_LIMIT` 颗的收成一颗「+N」，鼠标停在「+N」上看得见没排下的那几颗。
+ */
+export const CARD_FACE_TAG_LIMIT = 4;
+
+export function CardTags({ tags, className }: { tags?: string[]; className?: string }) {
+  const list = (tags ?? []).map(tag => tag.trim()).filter(Boolean);
+  if (!list.length) return null;
+  const shown = list.slice(0, CARD_FACE_TAG_LIMIT);
+  const rest = list.slice(CARD_FACE_TAG_LIMIT);
+  // 胶囊样式沿用作品库列表与明细那一份（styles.css 里 FB-019 的 `.tag-chips`），只是排布按卡面这侧另写。
+  // 不写 aria-hidden：这三处是给人看完整卡面的，读屏也该读到标签（没排下的那几颗在「+N」的提示里）。
+  return <span className={`tag-chips card-face-tags ${className ?? ''}`.trim()}>
+    {shown.map(tag => <em key={tag}>#{tag}</em>)}
+    {!!rest.length && <em className="card-face-tags-more" title={t('room.ui.card_face_tags_more', { count: rest.length, tags: rest.map(tag => `#${tag}`).join(' ') })}>+{rest.length}</em>}
+  </span>;
+}

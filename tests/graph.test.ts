@@ -13,6 +13,8 @@ import { synchronizeCardLibrary } from '../src/shared/graph/library';
 import { nodePresentation } from '../src/workshop/nodePresentation';
 import { advance, applyCommand, createGame } from '../src/engine/game';
 import { context, stat } from '../src/engine/helpers';
+// DEV-73：新用例要读 EffectNumber 口径的星星与生命。
+import { asNumber } from '../src/shared/effectValues';
 import { executeEffect } from '../src/engine/effects';
 import { defaultDeck, samplePack, toCatalog, literal, self } from '../src/shared/sample';
 // FB-066：「限时属性调整」改的是游戏状态，不该进常驻图——判定就在 effectRoots 的常驻白名单那一条。
@@ -1048,5 +1050,201 @@ describe('convenience graph integration', () => {
     dice.edge(dice.graph.nodes[0], 'next', diceNode, 'in', 'exec');
     dice.edge(dice.graph.nodes[0], 'self', diceNode, 'target');
     expect(compileEffectGraph(dice.document, dice.definition).diagnostics.filter(d => d.severity === 'error').map(d => d.message).join('；')).toContain('不支持「属性固定」');
+  });
+});
+
+// DEV-73（真人 11-19 提的新需求，01:04 又补一条）：「结束战斗」与「结束回合」两颗流程节点。要钉住的口径：
+// ① 都不当场中断——正在处理的效果先处理完（本图剩下的节点照旧执行）；
+// ② 「结束战斗」只中止此刻正在打的那一场，作废的是之后的攻防流程；
+// ③ 双方已经选出的战斗卡都会结算，不管结束战斗的是哪一方那张卡（真人 01:04：「不管是哪一方使用卡片，双方使用的卡片都会结算」）；
+// ④ 「结束回合」结束的是**当前回合**（与效果挂在谁的作品上无关），进行中的战斗一并结束，
+//    本回合排到的流程作废，但陷阱弃牌这类「结算收尾」不作废。
+describe('end battle and end turn nodes (DEV-73)', () => {
+  // 把图编译进目录、再把效果排进任务队列：executeEffect 只看得到效果本身那一笔，
+  // 「中止」是登记给主循环的任务，必须靠 advance 才结算得出来。
+  function armed(s: ReturnType<typeof setup>) {
+    const compiled = requireCompiledGraph(s.document, s.definition);
+    s.state.catalog.cards[s.definition.id] = { ...s.definition, effectGraph: s.document, scripts: compiled.scripts, passiveEffect: compiled.passiveEffect };
+    s.state.pending = undefined;
+    return { type: 'effect', player: 'u0', sourceId: s.definition.id, hook: 'onPlay' as const };
+  }
+  const battleOf = (attacker: string, defender: string, strike = 0) => ({ attacker, defender, choices: {}, revealed: true, strike });
+
+  it('registers both nodes as plain flow actions with only exec ports', () => {
+    for (const [type, label] of [['action:endBattle', '结束战斗'], ['action:endTurn', '结束回合']] as const) {
+      const s = setup();
+      const spec = nodeDefinitions.find(node => node.type === type)!;
+      expect({ mode: spec.mode, inputs: spec.inputs.map(p => p.id), outputs: spec.outputs.map(p => p.id), passive: spec.passive })
+        .toEqual({ mode: 'action', inputs: ['in'], outputs: ['next'], passive: false });
+      expect(spec.label).toBe(label);
+      // 与「发起战斗」同一个文件夹，不另开大类。
+      expect(spec.category).toBe('游戏操作/单位与战斗');
+      expect(spec.description.length).toBeGreaterThan(label.length);
+      const node = s.node(type);
+      s.edge(s.graph.nodes[0], 'next', node, 'in', 'exec');
+      expect(compileEffectGraph(s.document, s.definition).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    }
+    // 普通卡片的标准事件图是「在手只读记录」，这两颗都改变流程，编译期当场点名，不用等到跑一局。
+    const record = setup();
+    record.graph.hook = 'onLand';
+    const stop = record.node('action:endTurn');
+    record.edge(record.graph.nodes[0], 'next', stop, 'in', 'exec');
+    expect(compileEffectGraph(record.document, record.definition).diagnostics.filter(d => d.severity === 'error').map(d => d.message))
+      .toContain('在手记录图只能记录或标记，不能改变游戏状态');
+  });
+
+  it('registers the abort as a deferred request instead of ending the battle inside the effect', () => {
+    const s = setup();
+    const stop = s.node('action:endBattle');
+    s.edge(s.graph.nodes[0], 'next', stop, 'in', 'exec');
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    s.state.battle = battleOf('u0', 'cpu-2');
+    const running = s.run();
+    expect(running.trace.error).toBeUndefined();
+    // 效果跑完了，战斗还在：中止只是登记成主循环的下一条任务，没有当场改流程。
+    expect(running.state.battle).toBeDefined();
+    expect(running.state.tasks.map(task => task.type)).toEqual(['abortBattle']);
+    expect(running.state.tasks[0].sourceId).toBe(s.definition.id);
+    expect(running.state.events.map(event => event.text)).not.toContain('战斗结束');
+    // 没有正在进行的战斗时「结束战斗」无事可做，连任务都不排。
+    delete s.state.battle;
+    const idle = s.run();
+    expect(idle.trace.error).toBeUndefined();
+    expect(idle.state.tasks).toEqual([]);
+  });
+
+  it('ends the running battle only after the whole effect settles and cancels the remaining strikes', () => {
+    const s = setup();
+    const before = s.node('action:change', { stat: 'stars' }, { amount: 1 });
+    const stop = s.node('action:endBattle');
+    const later = s.node('action:change', { stat: 'stars' }, { amount: 2 });
+    s.edge(s.graph.nodes[0], 'next', before, 'in', 'exec');
+    s.edge(before, 'next', stop, 'in', 'exec');
+    s.edge(stop, 'next', later, 'in', 'exec');
+    for (const target of [before, later]) s.edge(s.graph.nodes[0], 'self', target, 'target');
+    const effectTask = armed(s);
+    const u0 = s.state.players[0];
+    u0.level = 1; u0.stars = 20; u0.hand = [{ uid: 'k-brave', definitionId: 'seed-brave' }];
+    s.state.battle = { ...battleOf('u0', 'cpu-2'), choices: { u0: 'k-brave', 'cpu-2': null } };
+    s.state.tasks = [effectTask, { type: 'playBattleCard', player: 'u0', cardUid: 'k-brave' }, { type: 'attack' }];
+    const hp = [asNumber(u0.hp), asNumber(s.state.players[1].hp)];
+    const settled = advance(s.state);
+    // 「结束战斗」之后本图剩下的节点照旧执行（+1 与 +2），随后那张已经排着的战斗卡也照样打出去（seed-brave 费用 5）。
+    expect(asNumber(settled.players[0].stars)).toBe(20 + 3 - 5);
+    // 战斗按结束结算：中止不是分出胜负，双方都没倒下、也没人抢到星。
+    expect(settled.battle).toBeUndefined();
+    expect([asNumber(settled.players[0].hp), asNumber(settled.players[1].hp)]).toEqual(hp);
+    // 排着的战斗卡不会被中止跳过：这张卡照样结算（离开手牌、进弃牌堆）。
+    expect(settled.players[0].hand).toEqual([]);
+    expect(settled.discard.map(card => card.uid)).toEqual(['k-brave']);
+    // 它给的「本次战斗中」那层加成仍在战斗里授予，所以紧接着的战斗结束一并按战斗计时收掉——
+    // 结算排在中止之前才有的这个结果；要是让中止插到它前面，这行到期日志就不会出现。
+    expect(settled.reserves ?? []).toEqual([]);
+    expect(settled.events.map(event => event.text)).toContain('储备效果「攻击提升」持续时间到期，结束了');
+    // 作废的是这场战斗之后的攻防流程：回合没被顺带结束，也没留下等防御的那个选择。
+    expect(settled.turn).toBe(0);
+    expect(settled.pending).toBeUndefined();
+    const texts = settled.events.map(event => event.text);
+    expect(texts).toContain('这场战斗被效果中止');
+    expect(texts.indexOf('这场战斗被效果中止')).toBeLessThan(texts.indexOf('战斗结束'));
+    // 日志那条写明来源作品（MatchLog 按 sourceId 现取来源行，与弹窗同一口径）。
+    expect(settled.events.find(event => event.text === '这场战斗被效果中止')?.sourceId).toBe(s.definition.id);
+  });
+
+  it('ends the current turn together with the battle while keeping settlement housekeeping', () => {
+    const s = setup();
+    const stop = s.node('action:endTurn');
+    const later = s.node('action:change', { stat: 'stars' }, { amount: 1 });
+    s.edge(s.graph.nodes[0], 'next', stop, 'in', 'exec');
+    s.edge(stop, 'next', later, 'in', 'exec');
+    s.edge(s.graph.nodes[0], 'self', later, 'target');
+    const effectTask = armed(s);
+    const u0 = s.state.players[0];
+    u0.level = 1; u0.stars = 20; u0.hand = [{ uid: 'k-brave', definitionId: 'seed-brave' }];
+    // 效果挂在 u0 的作品上，可当前轮到 cpu-2 —— 结束的是当回合（cpu-2 那一回合）。
+    s.state.turn = 1;
+    s.state.battle = { ...battleOf('cpu-2', 'u0', 1), choices: { 'cpu-2': null, u0: 'k-brave' } };
+    s.state.tasks = [
+      effectTask,
+      // revealCards 之后的真实顺序：双方的出卡排在攻防前面。
+      { type: 'playBattleCard', player: 'u0', cardUid: 'k-brave' }, { type: 'attack' },
+      { type: 'moveStep' }, { type: 'land' }, { type: 'endTurn' },
+      { type: 'trapDiscard', player: 'u0', sourceId: 'seed-trip', cardUid: 't-1', triggeredTrap: { uid: 't-1', definitionId: 'seed-trip' } },
+    ];
+    const settled = advance(s.state);
+    // 登记之后本图剩下的节点照旧跑完（+1），那张排着的战斗卡也照样在这场战斗里打出去（费用 5）。
+    expect(asNumber(settled.players[0].stars)).toBe(20 + 1 - 5);
+    expect(settled.players[0].hand).toEqual([]);
+    // 进行中的战斗一并结束，本回合排到的流程（攻防、继续移动、落地、排好的回合结束）全部作废。
+    expect(settled.battle).toBeUndefined();
+    // 战斗卡给的加成仍在战斗里授予，所以被这次一并结束的战斗收掉。
+    expect(settled.reserves ?? []).toEqual([]);
+    expect(settled.turn).toBe(2);
+    expect(settled.pending).toMatchObject({ actor: 'cpu-3', kind: 'standby' });
+    // 作废的是流程，不是结算：那张已经触发、还没落进弃牌堆的陷阱卡照常进弃牌堆（排在战斗卡之后）。
+    expect(settled.discard.map(card => card.uid)).toEqual(['k-brave', 't-1']);
+    // 回合交接干净：没有旧回合剩下的任务漏到新回合里。
+    expect(settled.tasks).toEqual([]);
+    const texts = settled.events.map(event => event.text);
+    expect(texts).toContain('这场战斗被效果中止');
+    expect(texts.indexOf('这场战斗被效果中止')).toBeLessThan(texts.indexOf('战斗结束'));
+    expect(texts.indexOf('战斗结束')).toBeLessThan(texts.indexOf('本回合被效果提前结束'));
+  });
+
+  // 真人 11-19 01:04 追加的口径：「通过战斗卡结束战斗时，不管是哪一方使用卡片，双方使用的卡片都会结算。」
+  // 这里让先出牌的一方（攻击方）那张战斗卡里写「结束战斗」，另一方已经选出的战斗卡照样要在战斗里结算完。
+  it('settles both sides\' battle cards when a battle card ends the battle', () => {
+    const s = setup();
+    s.definition.cardType = 'battle';
+    const stop = s.node('action:endBattle');
+    s.edge(s.graph.nodes[0], 'next', stop, 'in', 'exec');
+    armed(s);
+    const u0 = s.state.players[0], foe = s.state.players[1];
+    u0.level = 1; u0.stars = 20; u0.hand = [{ uid: 'k-stop', definitionId: s.definition.id }];
+    foe.level = 1; foe.stars = 20; foe.hand = [{ uid: 'k-foe', definitionId: 'seed-brave' }];
+    s.state.battle = { ...battleOf('u0', 'cpu-2'), choices: { u0: 'k-stop', 'cpu-2': 'k-foe' } };
+    s.state.tasks = [
+      { type: 'playBattleCard', player: 'u0', cardUid: 'k-stop' },
+      { type: 'playBattleCard', player: 'cpu-2', cardUid: 'k-foe' },
+      { type: 'attack' },
+    ];
+    const hp = [asNumber(u0.hp), asNumber(foe.hp)];
+    const settled = advance(s.state);
+    // 双方的战斗卡都结算了：都离开手牌、都付了费用（stop 卡 0 星，seed-brave 5 星）、都进了弃牌堆。
+    expect([settled.players[0].hand, settled.players[1].hand]).toEqual([[], []]);
+    expect(settled.discard.map(card => card.uid)).toEqual(['k-stop', 'k-foe']);
+    expect([asNumber(settled.players[0].stars), asNumber(settled.players[1].stars)]).toEqual([20, 15]);
+    // 后那张是在**这场战斗还在的时候**结算的：它给的「本次战斗中」加成授予出去了，又被这场战斗的结束收掉
+    // （中止若排在它前面，这张根本不会被打出，那条到期日志也就不存在；战斗储备的到期本来就排在
+    //  「战斗结束时」之后，这是引擎既有口径，见 finishBattle 排的那条 expireBattleReserves 任务）。
+    expect(settled.reserves ?? []).toEqual([]);
+    const texts = settled.events.map(event => event.text);
+    expect(texts).toContain('储备效果「攻击提升」持续时间到期，结束了');
+    // 然后才中止：没打出手、双方都没倒下，排着的攻防作废。
+    expect(settled.battle).toBeUndefined();
+    expect([asNumber(settled.players[0].hp), asNumber(settled.players[1].hp)]).toEqual(hp);
+    expect(settled.pending).toBeUndefined();
+    expect(texts).toContain('这场战斗被效果中止');
+    // 反过来由后出牌那一方（这里是被攻击方）那张卡结束战斗：先出牌那张同样已经结算完，同样没留下攻防。
+    const other = setup();
+    other.definition.cardType = 'battle';
+    const stopBack = other.node('action:endBattle');
+    other.edge(other.graph.nodes[0], 'next', stopBack, 'in', 'exec');
+    armed(other);
+    const striker = other.state.players[0], respondent = other.state.players[1];
+    striker.level = 1; striker.stars = 20; striker.hand = [{ uid: 'k-foe', definitionId: 'seed-brave' }];
+    respondent.level = 1; respondent.stars = 20; respondent.hand = [{ uid: 'k-stop', definitionId: other.definition.id }];
+    other.state.battle = { ...battleOf('u0', 'cpu-2'), choices: { u0: 'k-foe', 'cpu-2': 'k-stop' } };
+    other.state.tasks = [
+      { type: 'playBattleCard', player: 'u0', cardUid: 'k-foe' },
+      { type: 'playBattleCard', player: 'cpu-2', cardUid: 'k-stop' },
+      { type: 'attack' },
+    ];
+    const reversed = advance(other.state);
+    expect(reversed.discard.map(card => card.uid)).toEqual(['k-foe', 'k-stop']);
+    expect([asNumber(reversed.players[0].stars), asNumber(reversed.players[1].stars)]).toEqual([15, 20]);
+    expect(reversed.players[0].hand).toEqual([]);
+    expect(reversed.battle).toBeUndefined();
+    expect(reversed.pending).toBeUndefined();
   });
 });

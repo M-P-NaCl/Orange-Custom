@@ -275,6 +275,13 @@ export function executeGraph(rootDocument: EffectGraphDocument, graphId: string,
             if (returned) return returned;
             cursor = next(node);
             continue;
+          } else if (node.type === 'action:battle') {
+            tick(node, values);
+            const success = host.operation('battle', values, node.config, legacyVars, node.id);
+            const returned = chain(next(node, success ? 'success' : 'failure'), depth + 1);
+            if (returned) return returned;
+            cursor = next(node);
+            continue;
           } else if (node.type.startsWith('action:')) outputs = { value: host.operation(node.type.slice(7), values, node.config, legacyVars, node.id) };
           else throw new Error(t('engine.graph_data_node_on_exec_wire'));
           produced.set(node.id, outputs); tick(node, values, outputs);

@@ -4,6 +4,7 @@ import type { Definition, MapDefinition } from '../shared/types';
 import { contentWorkLabel } from '../shared/labels';
 import { Board } from './Board';
 import { CardArt } from './CardArt';
+import { CardTags } from './CardTags';
 import { FlavorText } from './FlavorText';
 import { NameRuby } from './NameRuby';
 import { t, tp } from '../shared/text';
@@ -33,7 +34,7 @@ export function HomeShowcase({ works, onEdit, onInspect }: {
     <div className="home-showcase-body">
       {map
         ? <div className="home-showcase-map" aria-label={t('roomx.5268', { p0: map.name })}><Board map={map} small /></div>
-        : <div className="home-showcase-art"><CardArt item={work} large /></div>}
+        : <div className="home-showcase-art"><CardArt item={work} large />{work.kind === 'card' && <CardTags tags={work.tags} />}</div>}
       <div className="home-showcase-copy">
         <span className="small-label">{t('room.ui.jsxp.8', { p0: tp(contentWorkLabel(work)), p1: tp(work.revision) })}</span>
         <h3><NameRuby text={work.nameRuby} />{work.name}</h3>

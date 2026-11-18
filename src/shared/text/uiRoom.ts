@@ -24,6 +24,8 @@ export const uiRoomTexts = {
   'room.ui.badge_same_room': '已在房间内 · 内容相同',
     // FB-056：手牌卡面上被改过的费用与被限制的卡片，鼠标停上去看到的两句说明。
   'room.ui.title_cost_adjusted': '现在使用要 {cost} 星（原本 {base} 星，被「{source}」改动）',
+  // 卡面标签排在卡图下方，窄竖条里放不下全部：多出来的收成一颗「+N」，停在上面看得见没排下的那几颗。
+  'room.ui.card_face_tags_more': '还有 {count} 个标签：{tags}',
   // FB-057：只能看那份公开列表窗口的标题按钮与顶上那句说明。
   'room.ui.close_public_list': '关闭这份公开列表',
   'room.ui.button_got_it': '知道了',

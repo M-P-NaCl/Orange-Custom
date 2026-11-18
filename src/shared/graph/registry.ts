@@ -105,6 +105,9 @@ const actions: [string, string, GraphPort[], Record<string, unknown>?][] = [
   ['setMarker', tx('node.actions_set_marker'), [port('value', tx('node.actions_value'), t.text, '')]],
   ['move', tx('node.actions_move'), [port('target', tx('node.actions_target.3'), player), port('panel', tx('node.actions_panel'), t.object('panel'))]],
   ['battle', tx('node.actions_battle'), [target]], ['knockOut', tx('node.actions_knock_out'), [target]], ['revive', tx('node.actions_revive'), [port('target', tx('node.actions_target.3'), player), port('hp', tx('node.unit_properties_hp'), t.number, 1)]],
+  // DEV-73（真人 11-19 提的）：两条流程节点。「结束战斗」中止正在进行的这场战斗，「结束回合」结束当前回合
+  // 并一并结束进行中的战斗；都不当场中断，正在处理的效果先结算完（落点见 engine/effects.ts 与 engine/game.ts）。
+  ['endBattle', tx('node.actions_end_battle'), []], ['endTurn', tx('node.actions_end_turn'), []],
   ['panel', tx('node.actions_panel.2'), [port('panel', tx('node.actions_panel.3'), t.object('panel'))], { panelType: 'neutral' }],
   ['grantReserve', tx('node.actions_grant_reserve'), [target, port('definition', tx('node.object_properties_definition.2'), t.object('reserveDefinition')), port('duration', tx('node.actions_duration'), t.number, 1), port('layers', tx('node.object_properties_layers'), t.finite, 1)]],
   ['endReserve', tx('node.actions_end_reserve'), [target, port('definition', tx('node.object_properties_definition.2'), t.object('reserveDefinition'))]],
@@ -117,8 +120,10 @@ const actions: [string, string, GraphPort[], Record<string, unknown>?][] = [
   ['notice', tx('node.actions_notice'), [port('text', tx('node.actions_text'), t.text, '')]],
 ];
 for (const [op, label, inputs, config] of actions) {
-  const outputs = op === 'giveCard' ? [port('value', tx('node.actions_give_card_instance'), t.optional(t.object('card')))] : [];
-  define(`action:${op}`, label, tx('engine.s80'), 'action', inputs, outputs, config, op === 'passiveModifier', tx('roomx.5255', { p0: label }));
+  const outputs = op === 'giveCard' ? [port('value', tx('node.actions_give_card_instance'), t.optional(t.object('card')))]
+    : op === 'battle' ? [port('success', tx('node.actions_battle_success'), t.exec), port('failure', tx('node.actions_battle_failure'), t.exec), next]
+    : [];
+  define(`action:${op}`, label, tx('engine.s80'), op === 'battle' ? 'control' : 'action', inputs, outputs, config, op === 'passiveModifier', tx('roomx.5255', { p0: label }));
 }
 define('action:useCard', tx('node.actions_use_card'), tx('engine.s80'), 'control',
   [port('card', tx('node.actions_card'), t.optional(t.object('card')), null)],

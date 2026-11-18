@@ -1892,6 +1892,75 @@ test('a work carries a name reading shown above its name, not as part of the rul
   await expect(preview).toHaveCount(0);
 });
 
+// 卡面上的标签（真人 2026-11-19 01:46：「位置放在卡图下方」）：工坊「作品属性」右侧那张实时卡面预览
+// 跟着标签编辑器当场变，首页「随机作品」那张排在卡图正下方；超过四颗收成一颗「+N」（口径在 components/CardTags.tsx）。
+test('a card face carries its own tags below the artwork', async ({ page }) => {
+  const name = '卡面标签测试卡';
+  const tags = ['近战', '范围', '突袭', '守护', '连击', '远击'];
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByLabel('作品名称', { exact: true }).fill(name);
+  const preview = page.locator('.live-card-preview .card-face-tags em');
+  // 没打标签时那一列根本不渲染（不是排一颗空的胶囊）。
+  await expect(page.locator('.live-card-preview .card-face-tags')).toHaveCount(0);
+  for (const tag of tags) {
+    await page.getByRole('button', { name: '添加标签', exact: true }).click();
+    await page.getByLabel('新标签名称').fill(tag);
+    await page.keyboard.press('Enter');
+  }
+  // 预览里只排前四颗，其余收成「+2」，停在上面看得见没排下的那两颗。
+  await expect(preview).toHaveText(['#近战', '#范围', '#突袭', '#守护', '+2']);
+  await expect(preview.last()).toHaveAttribute('title', '还有 2 个标签：#连击 #远击');
+  // 标签在预览里落在卡图那条的下端，与手牌那一处同一排布。
+  const previewBoxes = await page.locator('.live-card-preview .hand-card-media').evaluate(node => {
+    const art = node.querySelector('.card-art')!.getBoundingClientRect();
+    const strip = node.querySelector('.card-face-tags')!.getBoundingClientRect();
+    return { artBottom: art.bottom, stripTop: strip.top, stripWidth: strip.width, artWidth: art.width };
+  });
+  expect(previewBoxes.stripTop).toBeGreaterThanOrEqual(previewBoxes.artBottom - 1);
+  expect(previewBoxes.stripWidth).toBeLessThanOrEqual(previewBoxes.artWidth + 1);
+  // 实拍两份（浅色与纯深灰）：窄竖条里标签一颗一行、长了打省略号，第五颗起是「+2」。
+  mkdirSync('.cache/screenshots', { recursive: true });
+  await page.locator('.live-card-preview').screenshot({ path: '.cache/screenshots/dev74-workshop-preview-light.png' });
+  await page.getByRole('button', { name: '黑夜模式' }).click();
+  await page.locator('.live-card-preview').screenshot({ path: '.cache/screenshots/dev74-workshop-preview-dark.png' });
+  // 侧栏那颗按钮的文字随配色变（切到深色后读「浅色模式」），所以第二下点的是这个名字。
+  await page.getByRole('button', { name: '浅色模式' }).click();
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+
+  await page.route('**/api/library', async route => {
+    const response = await route.fetch();
+    const pack = await response.json();
+    await route.fulfill({ response, json: { ...pack, definitions: pack.definitions.filter((work: { name: string }) => work.name === name) } });
+  });
+  await page.reload();
+  const showcase = page.getByRole('region', { name: '随机作品' });
+  const shown = showcase.locator('.home-showcase-art .card-face-tags em');
+  await expect(shown).toHaveText(['#近战', '#范围', '#突袭', '#守护', '+2']);
+  const showcaseBoxes = await showcase.locator('.home-showcase-art').evaluate(node => {
+    const art = node.querySelector('.card-art')!.getBoundingClientRect();
+    const strip = node.querySelector('.card-face-tags')!.getBoundingClientRect();
+    return { artBottom: art.bottom, stripTop: strip.top };
+  });
+  expect(showcaseBoxes.stripTop).toBeGreaterThanOrEqual(showcaseBoxes.artBottom - 1);
+  // 实拍：首页那张卡图宽（300px 一列），标签在图下方横排换行，第四颗之后仍是「+2」。
+  await showcase.screenshot({ path: '.cache/screenshots/dev74-home-showcase.png' });
+  // 存进去的还是那六颗标签本身：卡面这一列只是显示，不改数据（回到工坊仍是六颗）。
+  await showcase.getByRole('button', { name: '去工坊编辑' }).click();
+  await expect(page.locator('.tag-editor-chip em')).toHaveText(tags.map(tag => `#${tag}`));
+  // 真人选的是「只有卡片显示」：角色同样有这个字段，但角色卡面不排这一列。
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await page.getByRole('button', { name: '新角色', exact: true }).click();
+  await page.getByLabel('作品名称', { exact: true }).fill('卡面标签角色对照');
+  await page.getByRole('button', { name: '添加标签', exact: true }).click();
+  await page.getByLabel('新标签名称').fill('近战');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.tag-editor-chip em')).toHaveText(['#近战']);
+  await expect(page.locator('.live-card-preview .character-card .card-face-tags')).toHaveCount(0);
+});
+
 test('work tags are added and removed one chip at a time (FB-038)', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '内容工坊', exact: true }).click();
