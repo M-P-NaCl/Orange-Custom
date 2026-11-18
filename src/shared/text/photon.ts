@@ -5,7 +5,7 @@ export const photonTexts = {
   'photon.app_id': 'Photon App ID',
   'photon.enable': '启用 Photon',
   'photon.save': '保存联机设置',
-  'photon.reset': '恢复随包默认设置',
+  'photon.reset_app_id': '恢复默认 App ID',
   'photon.connect': '连接大厅',
   'photon.close': '断开 Photon',
   'photon.create': '创建 Photon 房间',

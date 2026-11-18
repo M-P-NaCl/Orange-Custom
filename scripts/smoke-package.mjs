@@ -14,6 +14,19 @@ try{
   for(let i=0;i<50;i++){try{config=await fetch('http://127.0.0.1:24766/api/config').then(r=>r.json());break;}catch{await new Promise(r=>setTimeout(r,100));}}
   assert.ok(config?.hostKey,output);
   assert.equal(config.build, readFileSync(resolve(root, 'dist/build-id.txt'), 'utf8').trim());
+  const photonAddress = 'http://127.0.0.1:24766/api/photon';
+  const photon = await fetch(photonAddress).then(r => r.json());
+  assert.equal(photon.phase, 'idle');
+  assert.match(photon.config.appId, /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i);
+  if (process.env.FORGE_EXPECTED_PHOTON_APP_ID) assert.equal(photon.config.appId, process.env.FORGE_EXPECTED_PHOTON_APP_ID);
+  const photonPost = async value => {
+    const response = await fetch(photonAddress, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forge-Key': config.hostKey }, body: JSON.stringify(value) });
+    assert.equal(response.status, 200); return response.json();
+  };
+  await photonPost({ action: 'config', config: { enabled: false, appId: '11111111-1111-4111-8111-111111111111', region: 'eu' } });
+  const restored = await photonPost({ action: 'resetAppId' });
+  assert.deepEqual(restored.config, { enabled: false, appId: photon.config.appId, region: 'eu' });
+  await photonPost({ action: 'reset' });
   assert.equal(child.exitCode, null);
   const page=await fetch('http://127.0.0.1:24766/').then(r=>r.text());assert.match(page,/Orange Custom/);
   const pack=await fetch('http://127.0.0.1:24766/api/library').then(r=>r.json());assert.equal(pack.definitions.length,10);

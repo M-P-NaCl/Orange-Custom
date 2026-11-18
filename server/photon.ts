@@ -86,6 +86,7 @@ export class PhotonService {
     try {
       const request = z.discriminatedUnion('action', [
         z.object({ action: z.literal('config'), config: configSchema }), z.object({ action: z.literal('reset') }),
+        z.object({ action: z.literal('resetAppId') }),
         z.object({ action: z.literal('lobby'), region: z.enum(PHOTON_REGIONS) }), z.object({ action: z.literal('disconnect') }),
         z.object({ action: z.literal('visibility'), visible: z.boolean() }),
       ]).parse(input);
@@ -100,7 +101,7 @@ export class PhotonService {
       } else {
         if (this.options) throw new Error(t('photon.busy'));
         if (request.action === 'lobby') await this.connect(request.region);
-        else { this.stop(); this.config = request.action === 'reset' ? this.defaults() : request.config; writeFileSync(this.path('photon.json'), JSON.stringify(this.config)); }
+        else { this.stop(); this.config = request.action === 'reset' ? this.defaults() : request.action === 'resetAppId' ? { ...this.config, appId: this.defaults().appId } : request.config; writeFileSync(this.path('photon.json'), JSON.stringify(this.config)); }
       }
       return this.state();
     } catch (error) { this.error = error instanceof Error ? error.message : String(error); throw error; }

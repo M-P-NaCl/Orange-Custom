@@ -28,15 +28,15 @@ export function PhotonSettings({ config, notify }: { config?: LocalConfig; notif
   async function save(reset = false) {
     if (!config || !draft) return;
     setBusy(true);
-    try { const next = await photonControl(config, reset ? { action: 'reset' } : { action: 'config', config: draft }); setState(next); setDraft(next.config); }
+    try { const next = await photonControl(config, reset ? { action: 'resetAppId' } : { action: 'config', config: draft }); setState(next); setDraft(next.config); }
     catch (error) { notify(String(error)); } finally { setBusy(false); }
   }
   if (!draft) return null;
   return <section className="panel settings-section"><h2>{t('photon.mode')}</h2><p className="subtle">{t('photon.settings_hint')}</p>
     <label className="checkbox-label"><input type="checkbox" checked={draft.enabled} onChange={e => setDraft({ ...draft, enabled: e.target.checked })} />{t('photon.enable')}</label>
-    <label>{t('photon.app_id')}<input value={draft.appId} maxLength={36} onChange={e => setDraft({ ...draft, appId: e.target.value.trim() })} /></label>
+    <label>{t('photon.app_id')}<input type="password" autoComplete="off" spellCheck={false} value={draft.appId} maxLength={36} onChange={e => setDraft({ ...draft, appId: e.target.value.trim() })} /></label>
     <label>{t('photon.region')}<select value={draft.region} onChange={e => setDraft({ ...draft, region: e.target.value })}>{PHOTON_REGIONS.map(region => <option key={region} value={region}>{region.toUpperCase()}</option>)}</select></label>
-    <div className="inline-actions"><button className="button primary" disabled={busy} onClick={() => void save()}>{t('photon.save')}</button><button className="button secondary" disabled={busy} onClick={() => void save(true)}>{t('photon.reset')}</button></div>
+    <div className="inline-actions"><button className="button primary" disabled={busy} onClick={() => void save()}>{t('photon.save')}</button><button className="button secondary" disabled={busy} onClick={() => void save(true)}>{t('photon.reset_app_id')}</button></div>
   </section>;
 }
 export function PhotonConnect({ network, config, name, setName, notify }: { network: ReturnType<typeof useRoom>; config?: LocalConfig; name: string; setName: (value: string) => void; notify: (message: string) => void }) {

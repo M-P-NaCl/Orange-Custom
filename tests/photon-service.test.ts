@@ -9,6 +9,7 @@ import { PhotonService } from '../server/photon';
 import { RoomManager } from '../server/rooms';
 import { BUILD_ID, CONTENT_VERSION, PROTOCOL_VERSION, RULE_VERSION, type ClientMessage, type ServerMessage } from '../src/shared/types';
 import { defaultDeck } from '../src/shared/sample';
+import { PHOTON_DEFAULT_APP_ID } from '../src/shared/photon';
 
 const APP_ID = '11111111-1111-4111-8111-111111111111';
 class LocalSocket extends EventEmitter {
@@ -94,6 +95,17 @@ async function attach(service: PhotonService, options: object, name: string, tok
 }
 
 describe('Photon room adapter with isolated real rule services', () => {
+  it('restores the bundled App ID while preserving the saved enable flag and region', async () => {
+    vi.stubEnv('FORGE_PHOTON_APP_ID', undefined);
+    try {
+      const cloud = new FakeCloud(), { service } = await instance(cloud);
+      await service.control({ action: 'config', config: { enabled: false, appId: APP_ID, region: 'eu' } });
+      const state = await service.control({ action: 'resetAppId' });
+      expect(state.config).toEqual({ enabled: false, appId: PHOTON_DEFAULT_APP_ID, region: 'eu' });
+      expect(PHOTON_DEFAULT_APP_ID).toMatch(/^[a-f0-9-]{36}$/i);
+      expect(cloud.clients).toHaveLength(0);
+    } finally { vi.unstubAllEnvs(); }
+  });
   it('reports the original disconnect cause instead of a pending-operation error', async () => {
     const cloud = new FakeCloud();
     const directory = mkdtempSync(join(tmpdir(), 'orange-photon-failure-')); dirs.push(directory);

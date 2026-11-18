@@ -5,6 +5,10 @@ Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前
 
 核验于 **2026-11-19**，环境为 Windows、PowerShell、Node.js 24.19.0。
 
+**2026-11-19 · DEV-78「Windows 预览包 0.1.1-preview.10 与默认 Photon 应用」**。开工基线 `master` / `01ba203`，工作树干净。随包默认 App ID 取自开发目录已有的 `data/photon.json`，以 Base64 常量内置，普通玩家无需填写。设置页使用密码输入框遮挡，提供「恢复默认 App ID」按钮，仅恢复应用标识，保留已保存的区域和启用状态；本机配置优先级不变。本次只上调发行包版本 `0.1.1-preview.9` → `0.1.1-preview.10`，不改内部存档、内容与规则版本。包含 Photon 联机及 DEV-75 卡片获得事件等近期改动。源码构建 `e3af92f352ca63dd`，与 `dist/build-id.txt` 一致。
+
+**DEV-78 验证与交付**。`npm.cmd run check`、正式构建、25 文件 393 项单测、隔离数据目录中的 2 项 Photon 浏览器用例通过，覆盖密码框及恢复默认后保留区域 / 启用状态。Windows x64 交付路径为 `release/OrangeCustom-0.1.1-preview.10-win-x64.zip`，约 37.6 MiB、114 项，含 Node.js 24.19.0 和 Photon SDK / WASM；打包脚本自动生成同名 `.zip.sha256` 侧车文件，以侧车为最终 ZIP 哈希依据。`node scripts/smoke-package.mjs` 在独立 `.cache/package-smoke-*` 数据目录、空 PATH 下通过，额外校验包内默认 App ID 与开发配置一致、恢复默认只改标识，并复验网页、工坊图往返、管理权限、联机端口与正常退出。ZIP 检查通过：包内 VERSION / Build 一致、SDK 与许可证齐全、开发数据目录未入包、默认 ID 未以明文字面量出现在服务端构建中、SHA-256 侧车与 ZIP 字节一致。旧版预览包保留；开发目录原配置、作品和存档未修改。交接说明同步后只重新归档同一构建。真人跨设备与物理断网验证沿用 DEV-77 待办。
+
 **2026-11-19 · DEV-77「Photon 默认连接端口与保留席位重入」**。基线 `master` / `8c63acd`，保留 DEV-75 / DEV-76 全部未提交改动，本波未提交。用户反馈所有 Photon 操作均显示 `Disconnected while operation was pending`。用本机已有配置只读诊断，确认 SDK 6.0.2 默认实际连接 NameServer 的 19093，TLS 握手前收到连接重置，原始原因为 `exceptionOnConnect`；仅设置 `useAlternativePorts` 并未改变该 NameServer 地址。现明确使用官方 `ns.photonengine.io:443` 并开启备用端口配置，失败时显示原始断线原因。真实云追加验证发现：进程重启后同一 UserId 的旧席位仍在，普通加入返回 Photon 32749，SDK 映射为 `alreadyJoined`，现改为显式 rejoin 恢复原席位，兼容 `slotError` 映射。
 
 **DEV-77 验证**。最终构建 `c4fec8f68fc1c6d6`，源码计算值与 `dist/build-id.txt` 一致。`npm.cmd run check`、正式构建、Photon 两文件 11 项单测、最终构建的 2 项 Photon Playwright 用例通过。新增可重复执行的 `node --import tsx scripts/smoke-photon-cloud.mts --config data/photon.json`，只读指定配置，写入全新的隔离目录；在 `.cache/photon-cloud-H4gHb2` 真实连接香港云区，通过四端开房加房、大厅公开切换、接近图片上限的作品上传与分发、开局、私有手牌隔离、一次对局操作、浏览器刷新和普通玩家进程重启恢复原席位。该次房主分块统计发送 1,094,924 字节、接收 105,047 字节、重试 0、单目标队列峰值 202,869 字节，不含 Photon 协议开销。真实云脚本跑源码适配器，构建及浏览器验收另行执行；没有修改正式数据目录中的作品、存档或配置，没有覆盖发行 ZIP。使用与排查见 [Photon 联机](PHOTON.md)。

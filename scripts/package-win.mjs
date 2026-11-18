@@ -1,6 +1,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { zipSync } from 'fflate';
+import { createHash } from 'node:crypto';
 
 if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('请在 Windows x64 上使用 Node.js 24+ 制作 Windows 包');
 if (Number(process.versions.node.split('.')[0]) < 24) throw new Error('发布包需要 Node.js 24 或更高版本');
@@ -30,4 +31,6 @@ notice('node_modules');writeFileSync(join(root,'THIRD-PARTY-NOTICES.txt'),notice
 const entries={};
 function visit(dir,prefix=''){for(const item of readdirSync(dir,{withFileTypes:true})){if(item.name==='data')continue;const file=join(dir,item.name);const name=prefix+item.name;if(item.isDirectory())visit(file,name+'/');else entries['OrangeCustom/'+name]=new Uint8Array(readFileSync(file));}}
 visit(root);const bytes=zipSync(entries,{level:6});writeFileSync(join('release',releaseName+'.zip'),bytes);
+const checksum=createHash('sha256').update(bytes).digest('hex');
+writeFileSync(join('release',releaseName+'.zip.sha256'),`${checksum}  ${releaseName}.zip\n`);
 console.log(`Windows 游戏包：${root}\nZIP ${(bytes.length/1024/1024).toFixed(1)} MiB；包含独立 Node.js 运行时。`);

@@ -1,4 +1,5 @@
-export const PHOTON_DEFAULT_APP_ID = '';
+// Keep the bundled identifier out of casual plain-text searches.
+export const PHOTON_DEFAULT_APP_ID = atob('YWUwOTcyYTUtZDk4My00NTZkLWI2MzYtNjlhNzliYTdjMmFj');
 export const PHOTON_REGIONS = ['hk', 'asia', 'jp', 'kr', 'eu', 'us', 'usw', 'au', 'in', 'cae', 'za', 'sa', 'tr', 'uae', 'ussc'] as const;
 export interface PhotonConfig { enabled: boolean; appId: string; region: string }
 export interface PhotonOptions { mode: 'host' | 'join'; region: string; code?: string; visible?: boolean; resume?: string }

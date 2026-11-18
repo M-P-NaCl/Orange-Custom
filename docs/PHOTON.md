@@ -4,7 +4,7 @@ Photon 模式让每位玩家的游戏包主动连接 Photon Realtime。房主电
 
 ## 配置与使用
 
-在「设置 → Photon 公网联机」填写 Realtime App ID，启用 Photon 并保存。当前默认 App ID 留空，等待项目维护者提供；随包默认值位于 `src/shared/photon.ts` 的 `PHOTON_DEFAULT_APP_ID`。开发时可用 `FORGE_PHOTON_APP_ID` 提供默认值。本机保存的设置优先于默认值，「恢复随包默认设置」会重新读取默认值。
+预览包内置默认 Realtime App ID，通常无需填写。在「设置 → Photon 公网联机」可改用其他 App ID；输入框以密码形式遮挡，点击「恢复默认 App ID」只恢复应用标识，保留已保存的启用状态和默认区域。随包默认值位于 `src/shared/photon.ts` 的 `PHOTON_DEFAULT_APP_ID`，以 Base64 字符串编码后在运行时还原。开发时可用 `FORGE_PHOTON_APP_ID` 提供默认值，本机保存的设置优先于默认值。
 
 所有玩家必须使用同一个应用和同一构建。App ID 是客户端应用标识，设置页不接受 Photon 账号密码或管理凭据。默认区域为香港 `hk`，也可选择其他可用区域；不可用的区域会明确报错。
 

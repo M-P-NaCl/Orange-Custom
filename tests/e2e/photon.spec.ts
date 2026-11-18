@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { PHOTON_DEFAULT_APP_ID } from '../../src/shared/photon';
 
 test('Photon settings persist locally and the disabled service leaves LAN available', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
@@ -9,11 +10,15 @@ test('Photon settings persist locally and the disabled service leaves LAN availa
     await page.goto('/');
     await page.getByRole('button', { name: '设置', exact: true }).click();
     const panel = page.locator('.settings-section').filter({ has: page.getByRole('heading', { name: 'Photon 公网联机', exact: true }) });
+    await expect(panel.getByLabel('Photon App ID', { exact: true })).toHaveAttribute('type', 'password');
     await panel.getByLabel('Photon App ID', { exact: true }).fill('11111111-1111-4111-8111-111111111111');
     await panel.getByLabel('启用 Photon', { exact: true }).uncheck();
     await panel.getByRole('combobox', { name: '联机区域', exact: true }).selectOption('eu');
     await panel.getByRole('button', { name: '保存联机设置', exact: true }).click();
     await expect.poll(async () => (await (await request.get('/api/photon')).json()).config).toEqual({ enabled: false, appId: '11111111-1111-4111-8111-111111111111', region: 'eu' });
+    await panel.getByRole('button', { name: '恢复默认 App ID', exact: true }).click();
+    await expect.poll(async () => (await (await request.get('/api/photon')).json()).config).toEqual({ enabled: false, appId: PHOTON_DEFAULT_APP_ID, region: 'eu' });
+    await expect(panel.getByLabel('Photon App ID', { exact: true })).toHaveValue(PHOTON_DEFAULT_APP_ID);
     await page.screenshot({ path: '.cache/screenshots/photon-settings.png', fullPage: true });
     await page.reload();
     await page.getByRole('button', { name: '开始游戏', exact: true }).click();
