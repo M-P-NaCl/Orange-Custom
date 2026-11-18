@@ -2,7 +2,7 @@ import { kitBranches } from './convenience';
 import { tx } from '../text';
 import { z } from 'zod';
 import type { Definition, PassiveStat, Value } from '../types';
-import { acceptsEffectHook, effectRoots, passiveStats, validateEffectProgram, isRecordOnlyCard } from '../effectRoots';
+import { acceptsEffectHook, effectRoots, passiveStats, validateEffectProgram, isRecordOnlyEvent } from '../effectRoots';
 import { HOOK_LABELS } from '../labels';
 // FB-058：「属性固定」可固定的属性清单（与判定层、zod 校验、节点属性页同源）。
 import { isFixableStat } from '../statFixes';
@@ -190,7 +190,9 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
         if (node.type === 'action:adjustStatTimed' && !isFixableStat(node.config.stat)) issue(tx('engine.error_stat_tune_stat'), graph.id, node.id);
         if (node.type === 'action:adjustStatTimed' && !STAT_TUNE_UNITS.includes(String(node.config.unit) as typeof STAT_TUNE_UNITS[number])) issue(tx('engine.error_stat_tune_unit'), graph.id, node.id);
         // FB-020（第三轮）：普通卡片的标准事件图＝在手只读记录，只允许记录 / 标记 / 日志，禁止随机、投掷与一切改变游戏状态的操作。
-        if (graph.kind === 'event' && graph.hook && graph.hook !== 'onPlay' && isRecordOnlyCard(definition)) {
+        // DEV-75：判定换成 isRecordOnlyEvent——除普通卡片那一批之外，还罩住手牌里 BANNER 订阅的「获得此卡时」
+        // （旗帜卡这一条入口能写标记、能记日志，仍然不能改状态，与 FB-062 那条口径不打架）。
+        if (graph.kind === 'event' && isRecordOnlyEvent(definition, graph.hook)) {
           if (node.type.startsWith('action:') && node.type !== 'action:setMarker' && node.type !== 'action:log' && node.type !== 'action:notice') issue(tx('engine.plain_64'), graph.id, node.id);
           if (node.type === 'random' || node.type === 'rollDie' || node.type === 'choose' || node.type === 'choosePublic' || node.type === 'kit:randomInt' || node.type === 'kit:rollDie') issue(tx('engine.plain_65'), graph.id, node.id);
         }

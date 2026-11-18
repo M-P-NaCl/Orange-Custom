@@ -77,6 +77,9 @@ export const commonTexts = {
   'common.hook.turn_start': '有玩家开始回合时',
   'common.hook.turn_end': '有玩家结束回合时',
   'common.hook.on_draw': '有玩家抽牌后',
+  // DEV-75（真人 11-19 02:18）：卡片自己的那一条——只有被拿到手里的这一张实例响应，
+  // 用来在进手那一刻就把「设置手牌标记」这类状态写好（普通卡片仍受在手只读记录限制）。
+  'common.hook.on_acquire': '获得此卡时',
   'common.hook.on_take': '有玩家获得卡片后',
   'common.hook.on_discard': '有玩家弃掉手牌后',
   'common.hook.before_move': '玩家选择前进、掷骰前',

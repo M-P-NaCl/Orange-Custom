@@ -54,7 +54,9 @@ npm.cmd run package:win # Windows x64 独立运行包及 ZIP
 
 浏览器测试优先使用本机 Chrome，其次使用 Edge；都没有安装时，可通过 Playwright 安装 Chromium。每次测试使用 24666 / 24667 端口及单独的 `.cache/e2e-data-*` 目录。
 
-环境变量：`FORGE_PORT`（本机网页端口，默认 24566）、`FORGE_ROOM_PORT`（联机端口，默认 24567）、`FORGE_DATA_DIR`（数据目录，默认 `data`）、`FORGE_CPU_MS`（CPU 决策间隔，默认 800 毫秒）。
+环境变量：`FORGE_PORT`（本机网页端口，默认 24566）、`FORGE_ROOM_PORT`（联机端口，默认 24567）、`FORGE_DATA_DIR`（数据目录，默认 `data`）、`FORGE_CPU_MS`（CPU 决策间隔，默认 800 毫秒）、`FORGE_PHOTON_APP_ID`（Photon Realtime 默认应用标识，可由本机设置覆盖）。
+
+游戏新增可选的「Photon 公网联机」入口，提供房间码、公开大厅及作品共享。当前随包 App ID 留空；在设置中填写有效 App ID 后再使用，局域网模式不受影响。使用、续局与隔离验证步骤见 [Photon 联机](docs/PHOTON.md)。
 
 优化项与 Bug 反馈记录用独立的本地表格工具，不参与上面的构建与打包：`node tools/feedback/serve.mjs --open`（双击 `tools/feedback/打开反馈表.cmd` 效果相同），命令行读写见 [反馈表说明](tools/feedback/README.md)。
 

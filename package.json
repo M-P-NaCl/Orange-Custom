@@ -16,6 +16,7 @@
     "package:win": "npm run build && node scripts/package-win.mjs"
   },
   "dependencies": {
+    "@photonengine/realtime-core": "6.0.2",
     "@xyflow/react": "^12.12.1",
     "elkjs": "^0.12.1",
     "fflate": "^0.8.2",

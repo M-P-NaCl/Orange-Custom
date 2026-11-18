@@ -18,7 +18,10 @@ export const DEFAULT_CARD_USES = 1;
 export type ContentKind = 'card' | 'character' | 'map' | 'reserve' | 'subgraph';
 export type CardType = 'boost' | 'battle' | 'trap' | 'event' | 'gift' | 'banner';
 export type PanelType = 'neutral' | 'bonus' | 'drop' | 'draw' | 'warp' | 'encounter' | 'home' | 'boss' | 'move' | 'moveBonus' | 'moveDrop' | 'slide' | 'ice' | 'warpMove' | 'warpNode' | 'goo' | 'heal' | 'damage';
-export type Hook = 'onPlay' | 'chapterStart' | 'chapterEnd' | 'turnStart' | 'turnEnd' | 'onDraw' | 'onTake' | 'onDiscard' | 'beforeMove' | 'afterMove' | 'onLand' | 'beforeBattle' | 'afterBattle' | 'onDamage' | 'onKO' | 'onRecover' | 'onNorma' | 'onCardPlayed' | 'onTrap' | 'onEffectRoll';
+// DEV-75（真人 11-19 02:18）：`onAcquire`「获得此卡时」是**只属于这一张卡片实例**的入口，
+// 与 `onTake`「有玩家获得卡片后」同时登记、共用同一份事件参数；能不能用、按不按只读记录，
+// 判定集中在 `shared/effectRoots.ts` 的 acceptsEffectHook / isRecordOnlyEvent。
+export type Hook = 'onPlay' | 'chapterStart' | 'chapterEnd' | 'turnStart' | 'turnEnd' | 'onDraw' | 'onAcquire' | 'onTake' | 'onDiscard' | 'beforeMove' | 'afterMove' | 'onLand' | 'beforeBattle' | 'afterBattle' | 'onDamage' | 'onKO' | 'onRecover' | 'onNorma' | 'onCardPlayed' | 'onTrap' | 'onEffectRoll';
 export type TurnScope = 'all' | 'others' | 'self';
 export type DurationUnit = 'turn' | 'chapter' | 'battle';
 export type PassiveStat = 'atk' | 'def' | 'evd' | 'rec' | 'move' | 'handKeep' | 'cardUses' | 'diceCount' | 'diceMultiply' | 'diceFaces';

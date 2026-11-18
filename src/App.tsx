@@ -10,6 +10,7 @@ import { CREATE_AFTER_RELOAD, useRoom, type LocalConfig } from './client/useRoom
 import { useTheme } from './client/theme';
 import { Play } from './components/Play';
 import { Settings } from './components/Settings';
+import { PhotonSettings } from './components/PhotonConnect';
 import { HomeShowcase } from './components/HomeShowcase';
 import { ContentDetails, inspectDefinition } from './components/ContentDetails';
 import { Workshop } from './workshop/Workshop';
@@ -76,7 +77,7 @@ export function App() {
       {page === 'play' && <Play network={room} config={config} library={library} savePack={savePack} notify={notify} onInspectFault={(id,blockId)=>{const source=definitions(room.room?.catalog??catalog).find(d=>d.id===id);if(source){setEditing(source);setInspection(blockId);setPage('workshop');}}} />}
       {page === 'workshop' && <Workshop library={library} initial={editing} faultBlockId={inspection} savePack={savePack} deleteWorks={deleteWorks} updateSubgraphTemplates={updateSubgraphTemplates} notify={notify} openSettings={() => { setEditing(undefined); setPage('settings'); }} />}
       {page === 'help' && <Help />}
-      {page === 'settings' && <Settings theme={theme} preference={preference} setPreference={setPreference} />}
+      {page === 'settings' && <><Settings theme={theme} preference={preference} setPreference={setPreference} /><div className="page-inner"><PhotonSettings config={config} notify={notify} /></div></>}
     </main>
     {showcase && <ContentDetails item={inspectDefinition(showcase)} catalog={catalog} close={() => setShowcase(undefined)} />}
     {toast && <div className="toast" role="status"><span>{toast}</span><button onClick={() => setToast('')} aria-label={t('room.ui.s309')}><X size={16} /></button></div>}

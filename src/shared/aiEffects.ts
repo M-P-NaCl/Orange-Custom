@@ -301,7 +301,7 @@ export function aiSystemPrompt(definition: Definition, references: Definition[])
 
 ### 主作品
 
-kind 决定主作品可用的图种类：activation 是卡片「使用此卡时」的 onPlay 图，event 是事件图，passive 是常驻图；取值里为 false 的种类不得出现对应的图。hooks 是主作品事件图能写的 hook。卡内储备按独立的储备效果结算，可以使用「事件目录」里除 onPlay 之外的任何事件。
+kind 决定主作品可用的图种类：activation 是卡片「使用此卡时」的 onPlay 图，event 是事件图，passive 是常驻图；取值里为 false 的种类不得出现对应的图。hooks 是主作品事件图能写的 hook（onAcquire「获得此卡时」只有卡片本体能订阅，见下）。卡内储备按独立的储备效果结算，可以使用「事件目录」里除 onPlay 与 onAcquire 之外的任何事件。
 
 \`\`\`json
 {"definition":${JSON.stringify(referenceSummary(definition))},"roots":${JSON.stringify(effectRoots(definition))},"hooks":${JSON.stringify(Object.keys(HOOK_LABELS).filter(h => acceptsEffectHook(definition,h as Hook)))}}
@@ -317,7 +317,7 @@ ${JSON.stringify(references.map(referenceSummary))}
 
 ### 事件目录
 
-每行一个事件；hook 写进事件图的 hook 字段，parameters 按 [端口id, 中文名] 列出该事件在 entry 上额外的参数端口（端口类型见「对象属性」里 event 对象同名的属性）。可用范围由上一节的 roots / hooks 与卡内储备规则决定。非 GIFT / BANNER 的普通卡片也能订阅这些事件，但它在手牌期间只能「只读记录」：事件图里只能用变量（本地 / 卡片记录）、设置手牌标记、记录日志、条件分支与纯计算节点，任何改变游戏状态的节点都会被校验拒绝（这些记录可在该卡 onPlay 使用时用「卡片记录」变量读取）。
+每行一个事件；hook 写进事件图的 hook 字段，parameters 按 [端口id, 中文名] 列出该事件在 entry 上额外的参数端口（端口类型见「对象属性」里 event 对象同名的属性）。可用范围由上一节的 roots / hooks 与卡内储备规则决定。非 GIFT / BANNER 的普通卡片也能订阅这些事件，但它在手牌期间只能「只读记录」：事件图里只能用变量（本地 / 卡片记录）、设置手牌标记、记录日志、条件分支与纯计算节点，任何改变游戏状态的节点都会被校验拒绝（这些记录可在该卡 onPlay 使用时用「卡片记录」变量读取）。onAcquire「获得此卡时」是卡片专属：只有**这一张实例自己**进手时触发（开局发牌、抽牌、取牌、效果给卡与生成、别席转交、卡组加入手牌、踩格拾取都算），游戏已经替你按实例筛过，不必再用 eventCardUid 与「这张卡片实例的 ID」比对；BANNER 手牌期间只响应 onPlay 与 onAcquire 两条，其中 onAcquire 同样按只读记录跑。
 
 \`\`\`json
 ${events.map(item => JSON.stringify(item)).join('\n')}

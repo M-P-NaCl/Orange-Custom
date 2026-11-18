@@ -56,7 +56,7 @@ export const HOOK_LABELS = {
   onPlay: t('common.hook.on_play'),
   chapterStart: t('common.hook.chapter_start'), chapterEnd: t('common.hook.chapter_end'),
   turnStart: t('common.hook.turn_start'), turnEnd: t('common.hook.turn_end'),
-  onDraw: t('common.hook.on_draw'), onTake: t('common.hook.on_take'), onDiscard: t('common.hook.on_discard'),
+  onDraw: t('common.hook.on_draw'), onAcquire: t('common.hook.on_acquire'), onTake: t('common.hook.on_take'), onDiscard: t('common.hook.on_discard'),
   beforeMove: t('common.hook.before_move'), afterMove: t('common.hook.after_move'), onLand: t('common.hook.on_land'),
   beforeBattle: t('common.hook.before_battle'), afterBattle: t('common.hook.after_battle'),
   onDamage: t('common.hook.on_damage'), onKO: t('common.hook.on_ko'), onRecover: t('common.hook.on_recover'),

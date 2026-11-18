@@ -26,6 +26,9 @@ export const graphTexts = {
   'graph.param.turn_end_event_actor': '刚结束回合的玩家',
   'graph.param.on_draw_event_actor': '执行抽牌操作的单位',
   'graph.param.on_draw_event_target': '把抽出的牌收入手牌的单位',
+  // DEV-75「获得此卡时」：只有被拿到手里的那一张实例响应，所以说法一律写「这张卡」；
+  // 卡片作品 ID 与实例 ID 沿用上面「此卡的作品 ID / 此卡的实例 ID」那两条（同一个含义），进手方式沿用下面那一句「抽牌、取牌、生成、转交或拾取」。
+  'graph.param.on_acquire_event_actor': '让这张卡进手的单位（自己抽到就是自己）',
   'graph.param.on_take_event_actor': '执行抽牌、取牌、给卡或拾取的单位',
   'graph.param.on_take_event_target': '获得卡片的玩家',
   'graph.param.on_take_event_method': '抽牌、取牌、生成、转交或拾取',
@@ -81,6 +84,8 @@ export const graphTexts = {
   'graph.param.on_take_event_actor_2': '获得卡片的操作者',
   'graph.param.on_take_event_target_2': '收卡者',
   'graph.param.on_take_event_method_2': '获得方式',
+  // DEV-75：「获得此卡时」入口上那颗参数端口的名字（卡片两项与「获得方式」直接沿用上面的现成词条）。
+  'graph.param.on_acquire_event_actor_2': '让这张卡进手的人',
   'graph.param.on_damage_event_actor_2': '伤害来源',
   'graph.param.on_damage_event_target_2': '受伤单位',
   'graph.param.on_damage_event_hp_2': '扣血后生命',

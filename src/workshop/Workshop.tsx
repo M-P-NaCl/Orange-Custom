@@ -7,7 +7,7 @@ import { collectWorkFilterOptions, EMPTY_WORK_FILTER, matchesWorkFilter, sortWor
 import { asNumber, displayValue, isInfinite } from '../shared/effectValues';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, CheckSquare, Copy, Download, FlaskConical, CircleHelp, ImagePlus, Link2, MousePointer2, Play, Plus, Save, Search, SkipForward, Square, Trash2, Upload, X } from 'lucide-react';
-import { CONTENT_VERSION, type Activation, type ContentKind, type ContentPack, type Definition, type DurationUnit, type FieldEvent, type GameState, type Hook, type MapDefinition, type PanelType, type ReserveDefinition } from '../shared/types';
+import { CONTENT_VERSION, type Activation, type CardInstance, type ContentKind, type ContentPack, type Definition, type DurationUnit, type FieldEvent, type GameState, type Hook, type MapDefinition, type PanelType, type ReserveDefinition } from '../shared/types';
 import { decodePack, encodePack, mergePack, panelTypes, validatePack, droppedPlayerStartStars } from '../shared/content';
 import { createPackLock, readOnlyImport, unlockedImport, verifyPackLock, withoutReadOnly } from '../shared/packLock';
 import { storedPassphrase } from '../client/passphrase';
@@ -464,6 +464,15 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
           activation.context.panel = base.players[1].position;
           activation.context.event = { eventActor: self, eventTarget: other };
         }
+      }
+      // DEV-75（真人 11-19 02:18）：「获得此卡时」天生绑着这一张实例（引擎派发时按实例 ID 筛，见 engine/effects.ts 的 listeners），
+      // 而这套试跑原先只给 onPlay 造实例——不补一张，图上那颗「设置手牌标记」当场报「卡片记录只能绑定到卡片实例」，
+      // 作者连自己的标记都试不出来。这里塞一张这张卡的在手实例，并把事件参数按真的进手那一刻那样填上。
+      if (event === 'onAcquire' && activeDefinition.kind === 'card') {
+        const instance: CardInstance = { uid: uid(base, 'test-card'), definitionId: activeDefinition.id, generated: true };
+        base.players[0].hand.push(instance);
+        activation.cardUid = instance.uid;
+        activation.context.event = { ...activation.context.event, eventCard: activeDefinition.id, eventCardUid: instance.uid, eventMethod: 'draw' };
       }
       if (event === 'afterBattle') delete base.battle;
       if (activeDefinition.kind === 'reserve') {

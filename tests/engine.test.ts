@@ -178,6 +178,113 @@ describe('normal rules and deterministic games', () => {
     const afterPlace = fire(placed);
     expect(asNumber(afterPlace.players[0].hp)).toBe(placedHp + 1);
   });
+  // DEV-75（真人 2026-11-19 02:18）：「给卡片响应的事件添加一个种类『获得此卡时』。可以用于即时显示卡片标记等状态。」
+  // 单测钉三件事：① 六种进手途径都登记这条，进手那一刻标记就写好（不必等下一个事件才看得见）；
+  // ② 只有被拿到那一张实例响应——同作品另一张在手的、别的作品在手的都不跟着打标记；
+  // ③ 这条同样受「在手只读记录」那套约束，并且手牌里的旗帜卡只听见这一条（FB-062 其余事件照旧不响）。
+  it('marks a card the moment it is acquired, on every route into hand (DEV-75)', () => {
+    const carrier = 'seed-rest';
+    const armed = () => {
+      const state = game(2);
+      // 标记正文直接写「进手方式」，这样哪条途径触发的当场就能读出来。
+      state.catalog.cards[carrier] = { ...state.catalog.cards[carrier], scripts: [{
+        event: 'onAcquire', body: [{ op: 'setMarker', value: { op: 'context', key: 'eventMethod' } }],
+      }] };
+      return state;
+    };
+    const markerOf = (state: GameState, cardUid: string) => state.players[0].hand.find(c => c.uid === cardUid)?.memory?.__marker;
+    // ①② 抽牌与「取牌」（`draw` 节点的两种模式，牌堆顶先摆上这张卡）
+    for (const mode of ['draw', 'take'] as const) {
+      const s = armed();
+      s.deck.unshift({ uid: `in-${mode}`, definitionId: carrier });
+      const fired = executeEffect(s, card(s, [{ op: 'draw', target: self, count: literal(1), mode }]), [], true);
+      expect(fired.trace.error, `抽牌 / 取牌这条途径 ${mode}`).toBeUndefined();
+      expect(markerOf(fired.state, `in-${mode}`), mode).toBe(mode);
+    }
+    // ③ 效果「生成卡片」
+    const given = armed();
+    const generated = executeEffect(given, card(given, [{ op: 'giveCard', target: self, cardId: carrier }]), [], true);
+    expect(generated.trace.error).toBeUndefined();
+    expect(generated.state.players[0].hand.some(c => c.definitionId === carrier && c.memory?.__marker === 'generate'),
+      '效果生成的那张一进手就该有标记').toBe(true);
+    // ④ 转交给另一席（旧式「转移卡片」是从自己手里给人，所以这张先在 u0 手里）——收到那一席手里的实例响。
+    const handed = armed();
+    handed.players[0].hand.push({ uid: 'to-u1', definitionId: carrier });
+    const moved = executeEffect(handed, card(handed, [{ op: 'transferCard', target: literal('u1'), card: literal('to-u1') }]), [], true);
+    expect(moved.trace.error).toBeUndefined();
+    expect(moved.state.players[1].hand.find(c => c.uid === 'to-u1')?.memory?.__marker, '收到那张才算被获得').toBe('transfer');
+    expect(moved.state.players[0].hand.some(c => c.uid === 'to-u1'), '卡片已经离开 u0 的手').toBe(false);
+    // ⑤ 「将卡组卡片加入手牌」——不占抽牌，同样算获得
+    const hoisted = armed();
+    hoisted.deck.unshift({ uid: 'from-deck', definitionId: carrier });
+    const toHand = executeEffect(hoisted, card(hoisted, [{ op: 'deckToHand', target: self, cards: { op: 'literal', value: [ref('card', 'from-deck')] } }]), [], true);
+    expect(toHand.trace.error).toBeUndefined();
+    expect(markerOf(toHand.state, 'from-deck')).toBe('deck');
+    // ⑥ 踩格拾取（宝藏 Hyper / 孢子那两种拾取物，走 `game.ts` 的 land 分支）
+    const picked = armed();
+    picked.turn = 0;
+    picked.pending = undefined;
+    picked.pickups = [{ panel: picked.players[0].position, kind: 'hyper', cardId: carrier }];
+    picked.tasks = [{ type: 'land' }];
+    const landed = advance(picked);
+    const lifted = landed.players[0].hand.find(c => c.definitionId === carrier && c.memory?.__marker);
+    expect(lifted?.memory?.__marker, '拾取到手也该有标记').toBe('pickup');
+    // 只有这一张实例响应：同一件作品另一张已在手的、以及别的作品那一张都不跟着写标记。
+    const scoped = armed();
+    scoped.players[0].hand.push({ uid: 'already-held', definitionId: carrier }, { uid: 'other-work', definitionId: 'seed-pocket' });
+    scoped.deck.unshift({ uid: 'arriving', definitionId: carrier });
+    const arrived = executeEffect(scoped, card(scoped, [{ op: 'draw', target: self, count: literal(1), mode: 'draw' }]), [], true);
+    expect(arrived.trace.error).toBeUndefined();
+    expect(markerOf(arrived.state, 'arriving')).toBe('draw');
+    expect(markerOf(arrived.state, 'already-held'), '同作品的另一张不该被连带打上').toBeUndefined();
+    expect(markerOf(arrived.state, 'other-work'), '别的作品更不该响').toBeUndefined();
+  });
+
+  it('keeps the acquisition entry a read-only hand record and lets a banner in hand hear only it (DEV-75)', () => {
+    const carrier = 'seed-rest';
+    // 只读那一档照旧：标记写好，改状态的节点被静默跳过，来源作品不被禁用，日志留一行「跳过在手记录」。
+    const strict = game(2);
+    strict.catalog.cards[carrier] = { ...strict.catalog.cards[carrier], scripts: [{
+      event: 'onAcquire', body: [
+        { op: 'setMarker', value: { op: 'literal', value: '已获得' } },
+        { op: 'change', target: { op: 'context', key: 'self' }, stat: 'stars', amount: { op: 'literal', value: 100 } },
+      ],
+    }] };
+    strict.deck.unshift({ uid: 'strict-card', definitionId: carrier });
+    const starsBefore = asNumber(strict.players[0].stars);
+    const strictRun = executeEffect(strict, card(strict, [{ op: 'draw', target: self, count: literal(1), mode: 'draw' }]), [], true);
+    expect(strictRun.state.players[0].hand.find(c => c.uid === 'strict-card')?.memory?.__marker).toBe('已获得');
+    expect(asNumber(strictRun.state.players[0].stars)).toBe(starsBefore);
+    expect(strictRun.state.disabled).not.toContain(carrier);
+    expect(strictRun.state.events.some(event => event.text.includes('跳过在手记录'))).toBe(true);
+    // 真人 11-19 当面定的口径：手牌里的旗帜卡也能听见这一条，但按只读记录跑。
+    // 同一条定义上再挂一条「有玩家抽牌后」——那条按 FB-062 在手不响，所以标记是「旗子到手」而不是它，正好一起钉住。
+    const flagState = game(2);
+    const banner: CardDefinition = { ...flagState.catalog.cards[carrier], id: 'test-flag', cardType: 'banner', scripts: [
+      { event: 'onDraw', body: [{ op: 'setMarker', value: { op: 'literal', value: '抽到就该不响' } }] },
+      { event: 'onAcquire', body: [
+        { op: 'setMarker', value: { op: 'literal', value: '旗子到手' } },
+        { op: 'change', target: { op: 'context', key: 'self' }, stat: 'stars', amount: { op: 'literal', value: 100 } },
+      ] },
+    ] };
+    flagState.catalog.cards[banner.id] = banner;
+    flagState.deck.unshift({ uid: 'flag-card', definitionId: banner.id });
+    const flagStars = asNumber(flagState.players[0].stars);
+    const flagRun = executeEffect(flagState, card(flagState, [{ op: 'draw', target: self, count: literal(1), mode: 'draw' }]), [], true);
+    expect(flagRun.state.players[0].hand.find(c => c.uid === 'flag-card')?.memory?.__marker).toBe('旗子到手');
+    expect(asNumber(flagRun.state.players[0].stars)).toBe(flagStars);
+    // 已经插到地图上的旗帜不再响应这一条：它手上那份实例早就不在了（没有可绑的实例 ID）。
+    const placedOnly = game(2);
+    placedOnly.catalog.cards['test-flag2'] = { ...banner, id: 'test-flag2', scripts: [
+      { event: 'onAcquire', body: [{ op: 'remember', name: '听见了', value: { op: 'context', key: 'eventCardUid' } }] },
+    ] };
+    placedOnly.banners.push({ card: { uid: 'placed-flag2', definitionId: 'test-flag2' }, owner: 'u0', panel: placedOnly.players[0].position, hidden: false });
+    placedOnly.deck.unshift({ uid: 'unrelated', definitionId: carrier });
+    const placedRun = executeEffect(placedOnly, card(placedOnly, [{ op: 'draw', target: self, count: literal(1), mode: 'draw' }]), [], true);
+    expect(placedRun.trace.error).toBeUndefined();
+    expect(placedRun.state.memory['test-flag2:u0'], '地图上的那面旗不该替新拿到那张做事').toBeUndefined();
+  });
+
   it('refills the deck the moment it runs empty and clears per-instance records on the way in (FB-063 / FB-064)', () => {
     const s = game(1);
     // 造现场：卡组只剩最后一张，其余都在弃牌堆里，其中一张带着作者写的卡片记录与手牌标记。

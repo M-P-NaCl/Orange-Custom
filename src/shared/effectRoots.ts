@@ -21,6 +21,21 @@ export function isRecordOnlyCard(definition: Definition) {
   return definition.kind === 'card' && definition.cardType !== 'gift' && definition.cardType !== 'banner';
 }
 
+/**
+ * DEV-75（真人 11-19 02:18）：这件作品的这个事件入口是否按「只读记录」执行。
+ * 口径与普通卡片那条一致（只能写卡片记录 / 设置手牌标记 / 日志 / 弹窗提示），但多覆盖一种情形：
+ * **手牌里的 BANNER 订阅「获得此卡时」也只读**。FB-062 定的是「还没插到地图上的旗子不能在手心里改血、
+ * 扣星、移动」，而真人这一波要的是「获得此卡时能即时把标记写好」——标记与记录本来就是只读那一档的东西，
+ * 所以这里给旗帜卡开的只是「能听见、只能记」，不是全功率。GIFT 照旧全功率，onPlay 照旧全功率。
+ * 编译器（shared/graph/compiler.ts）、共享子图调用检查（shared/graph/sharedSubgraphs.ts）与引擎派发
+ * （engine/effects.ts 的 listeners）三处都读这一条判定，免得界面放行、跑起来才报错。
+ */
+export function isRecordOnlyEvent(definition: Definition, hook?: Hook) {
+  if (!hook || hook === 'onPlay') return false;
+  if (isRecordOnlyCard(definition)) return true;
+  return definition.kind === 'card' && definition.cardType === 'banner' && hook === 'onAcquire';
+}
+
 // FB-024：只在「常驻生效」图里有意义的专用节点（执行时要求常驻上下文，放进事件 / 子图必然报错）。
 // 注意不能用 spec.passive 判定——「保存值」等共享节点同样带 passive 标记但两类图都可用。
 export const passiveOnlyNodeTypes = ['action:passiveModifier', 'action:restrictDiceFaces', 'action:restrictCardUse', 'action:adjustCardCost', 'action:fixStat'];
@@ -34,6 +49,10 @@ export function hasOwnTurn(definition: Definition) {
 }
 
 export function acceptsEffectHook(definition: Definition, hook: Hook) {
+  // DEV-75：「获得此卡时」绑的是这一张卡片实例（引擎派发时按实例 ID 筛，见 engine/effects.ts 的 listeners），
+  // 所以只有**卡片本体**能订阅：角色、地图、独立储备效果与卡内储备都没有「这张卡」可绑——
+  // 卡内储备那份实例是发给玩家的，不随这张卡走。
+  if (hook === 'onAcquire') return definition.kind === 'card';
   const roots = effectRoots(definition);
   return hook === 'onPlay' ? roots.activation : roots.event;
 }

@@ -7,8 +7,8 @@ import { integer, shuffle } from '../shared/random';
 import { consumeReserves, endReserves, findReserve, grantReserve } from './reserves';
 import { inlineReservesOf } from '../shared/inlineReserves';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
-import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, isRecordOnlyCard, passiveRecipient } from '../shared/effectRoots';
-import { bounded, cardEvent, cardPassiveRules, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, logDiscard, moveUnit, log, player, reconcileMaxHp, refreshDeck, removeDisabled, roll, stat, presentationOrigin, perspectiveCharacterId, uid, unit, unitName, type HookEvent } from './helpers';
+import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, isRecordOnlyEvent, passiveRecipient } from '../shared/effectRoots';
+import { bounded, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, logDiscard, moveUnit, log, player, reconcileMaxHp, refreshDeck, removeDisabled, roll, stat, presentationOrigin, perspectiveCharacterId, uid, unit, unitName, type HookEvent } from './helpers';
 import { BLANK_HYPER_ID, resolveCardDefinition } from '../shared/blankHyper';
 import { executeGraph, type GraphTraceData } from './graphRuntime';
 import { DURATION_LABELS, STAT_LABELS } from '../shared/labels';
@@ -64,15 +64,23 @@ function listeners(s: GameState, event: HookEvent): Job[] {
   const jobs: Job[] = [];
   const add = (id: string, self: string, reserveInstanceId?: string, cardInstanceId?: string) => {
     const source = findDefinition(s, id);
+    // DEV-75（真人 11-19 02:18：「给卡片响应的事件添加一个种类『获得此卡时』。可以用于即时显示卡片标记等状态」）：
+    // 这一条只属于**被拿到手里的那一张实例**，所以先按实例 ID 筛掉其余订阅者——作者不用再在图上比
+    // 「事件卡片实例 ID == 这张卡片实例」（那是「有玩家获得卡片后」那种全局事件的写法）。
+    // 放在最前面：角色、地图、储备效果与已经插到地图上的旗帜手上那份实例根本不存在，一并挡掉，
+    // 与 shared/effectRoots.ts 里「只有卡片本体能订阅」那条互为两道门（界面不给出、跑起来也不响）。
+    if (event.hook === 'onAcquire' && cardInstanceId !== event.context.event?.eventCardUid) return;
     // FB-062（真人 11-13 00:18）：手牌里的 BANNER 只订阅「使用卡片时」。此前它和 GIFT 一样以全功率订阅标准事件全集，
     // 卡在手上就能扣血、扣星、移动，比 FB-020 给普通卡片定的「只读记录」还宽；插上地图（下面遍历 s.banners 那条循环）才开始响应其余事件。
     // GIFT 仍按 FB-020 第六波的既有口径在手上全功率生效；BANNER 的常驻修正本来就只认已放置那份，没在这条循环里。
-    if (cardInstanceId !== undefined && source?.kind === 'card' && source.cardType === 'banner' && event.hook !== 'onPlay') return;
+    // DEV-75 开的一个小口子：手牌里的旗帜卡也能听见「获得此卡时」，但下面 isRecordOnlyEvent 把它按只读记录跑——
+    // 旗子在手里能给自己打个标记，仍然改不了血、扣不了星，不与 FB-062 打架。
+    if (cardInstanceId !== undefined && source?.kind === 'card' && source.cardType === 'banner' && event.hook !== 'onPlay' && event.hook !== 'onAcquire') return;
     if (source && !s.disabled.includes(id) && acceptsEffectHook(source, event.hook) && source.scripts.some(v => v.event === event.hook)) {
       // FB-020（第三轮返工）：手牌里的普通卡片（非 GIFT / BANNER）也订阅标准事件，但以「只读记录」模式执行：
       // 绑定这张实例（卡片记录写它自己），triggerRecord 门控禁一切改变游戏状态的操作。GIFT 一并绑定实例便于记录。
       const bind = cardInstanceId !== undefined && (source.kind === 'card');
-      jobs.push({ source, hook: event.hook, context: { ...event.context, self, reserveInstanceId, ...(bind ? { cardInstanceId } : {}), ...(bind && isRecordOnlyCard(source) ? { triggerRecord: true } : {}) } });
+      jobs.push({ source, hook: event.hook, context: { ...event.context, self, reserveInstanceId, ...(bind ? { cardInstanceId } : {}), ...(bind && isRecordOnlyEvent(source, event.hook) ? { triggerRecord: true } : {}) } });
     }
   };
   for (const p of s.players) {
@@ -117,7 +125,8 @@ function effectRunner(
     if (s.disabled.includes(cardId)) return null;
     const card: CardInstance = { uid: uid(s, 'c'), definitionId: cardId, generated: true, ...(blank && { blank: true }) };
     recipient.hand.push(card);
-    hooks.push({ hook: 'onTake', context: context(s, recipient.id, recipient.id, 0, { ...cardEvent(card), eventActor: ctx.self, eventMethod: 'generate' }) });
+    // DEV-75：效果「生成卡片」发到手，同样算这张卡被获得（空白定义生成的那份也一样）。
+    hooks.push(...cardAcquireHookEvents(context(s, recipient.id, recipient.id, 0, { ...cardEvent(card), eventActor: ctx.self, eventMethod: 'generate' })));
     return ref('card', card.uid);
   }
   // FB-020：卡片实例随行的记录存储（记忆 scope 'card'、写入与手牌标记共用）。
@@ -296,7 +305,8 @@ function effectRunner(
                   if (recipient.id === owner.id) return null;
                   if (recipient.hand.length >= 256) throw new Error(t('engine.error_target_hand_overflow'));
                   owner.hand = owner.hand.filter(c => c.uid !== found.card.uid); recipient.hand.push(found.card);
-                  hooks.push({ hook: 'onTake', context: context(s, recipient.id, recipient.id, 0, { ...cardEvent(found.card), eventActor: owner.id, eventMethod: 'transfer' }) });
+                  // DEV-75：从别席手里转过来的那一张也认「获得此卡时」（绑收到那一席手里的实例）。
+                  hooks.push(...cardAcquireHookEvents(context(s, recipient.id, recipient.id, 0, { ...cardEvent(found.card), eventActor: owner.id, eventMethod: 'transfer' })));
                 } else {
                   owner.hand = owner.hand.filter(c => c.uid !== found.card.uid); discardCard(s, found.card); logDiscard(s, owner.id, 1, presentationOrigin(s, currentSource));
                   hooks.push({ hook: 'onDiscard', context: context(s, owner.id, owner.id, 0, { ...cardEvent(found.card), eventActor: ctx.self }) });
@@ -538,7 +548,8 @@ function effectRunner(
           if (target.hand.length >= 256) throw new Error(t('engine.error_target_hand_overflow'));
           const [card] = p.hand.splice(index, 1);
           target.hand.push(card);
-          hooks.push({ hook: 'onTake', context: context(s, target.id, target.id, 0, { ...cardEvent(card), eventActor: p.id, eventMethod: 'transfer' }) }); break;
+          // DEV-75：旧式「转移卡片」语句同样登记这一条（与上面那份 transferCard 同一个途径）。
+          hooks.push(...cardAcquireHookEvents(context(s, target.id, target.id, 0, { ...cardEvent(card), eventActor: p.id, eventMethod: 'transfer' }))); break;
         }
         case 'change': {
           const id = textId(ev(node.target)); const value = ev(node.amount); const p = unit(s, id);
@@ -590,7 +601,8 @@ function effectRunner(
           for (const card of picked) {
             if (card.definitionId === BLANK_HYPER_ID) card.definitionId = s.catalog.characters[p.characterId].hyperId!;
             p.hand.push(card);
-            hooks.push({ hook: 'onTake', context: context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self, eventMethod: 'deck' }) });
+            // DEV-75：「将卡组卡片加入手牌」不占抽牌，但这条不放过（真人 11-19 定的口径：所有进手途径都算）。
+            hooks.push(...cardAcquireHookEvents(context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self, eventMethod: 'deck' })));
           }
           log(s, t('engine.log.deck_to_hand_cards', { name: p.name, count: picked.length }), 'card', { player: p.id, presentation: { type: 'draw', actor: p.id, count: picked.length, ...(origin && { source: origin }) } });
           break;

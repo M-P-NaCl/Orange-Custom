@@ -15,7 +15,7 @@ import { HIDDEN_CARD_DEFINITION_ID } from '../shared/hiddenCard';
 import { DEFAULT_MATCH_SETTINGS, type MatchSettings } from '../shared/matchSettings';
 import { executeEffect } from './effects';
 import { chapterEvents } from './fields';
-import { bounded, cardEvent, cardPassiveRules, changeStars, combatDisplay, context, damageHp, discardCard, drawCards, expire, expireReserves, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
+import { bounded, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeStars, combatDisplay, context, damageHp, discardCard, drawCards, expire, expireReserves, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
 import { cardCostSources, cardUseRestriction, effectiveCardCost, usableInBattle } from '../shared/cardUseRules';
 
 export const STAR_GOALS = [10, 30, 70, 120, 200];
@@ -322,7 +322,8 @@ export function advance(initial: GameState): GameState {
             if (cardId && !s.disabled.includes(cardId)) {
               const card = { uid: uid(s, 'pickup'), definitionId: cardId, generated: true };
               current.hand.push(card);
-              hooks.push({ hook: 'onTake', context: context(s, current.id, current.id, 0, { ...cardEvent(card), eventMethod: 'pickup' }) });
+              // DEV-75：踩格拾取（宝藏 Hyper、孢子）也是「获得此卡时」的一条途径。
+              hooks.push(...cardAcquireHookEvents(context(s, current.id, current.id, 0, { ...cardEvent(card), eventMethod: 'pickup' })));
             }
           }
           log(s,t('engine.log.pickup', { name: current.name, what: pickup.kind==='spore'?t('engine.log.pickup_spore'):t('engine.log.pickup_treasure') }),'card');

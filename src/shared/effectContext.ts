@@ -32,6 +32,15 @@ const eventParameters: Record<Hook, readonly EventParameter[]> = {
     ['eventTarget', t('graph.param.on_draw_event_target')],
     ...cardParameters,
   ],
+  // DEV-75（真人 11-19 02:18）：「获得此卡时」——只绑定被拿到手里的那一张实例，所以参数里没有「收卡者」
+  // （那一定是这张卡现在的持有者，入口的「自己」就是），只留操作者与这张卡自身。
+  // 卡片作品 / 实例两条沿用「使用此卡时」那两条现成词条，进手方式沿用「有玩家获得卡片后」那一条。
+  onAcquire: [
+    ['eventActor', t('graph.param.on_acquire_event_actor')],
+    ['eventCard', t('graph.param.on_play_event_card')],
+    ['eventCardUid', t('graph.param.on_play_event_card_uid')],
+    ['eventMethod', t('graph.param.on_take_event_method')],
+  ],
   onTake: [
     ['eventActor', t('graph.param.on_take_event_actor')],
     ['eventTarget', t('graph.param.on_take_event_target')],
@@ -114,6 +123,8 @@ const eventOptionLabels: Partial<Record<Hook | 'trap' | 'battleCard', Partial<Re
   trap: { eventActor: t('graph.param.trap_event_actor_2'), eventTarget: t('graph.param.trap_event_target_2'), panel: t('graph.param.trap_panel_2') },
   onCardPlayed: { eventActor: t('graph.param.on_card_played_event_actor') },
   onTrap: { eventActor: t('graph.param.on_trap_event_actor_2'), panel: t('graph.param.trap_panel_2') },
+  // DEV-75：「获得此卡时」那三颗端口的名字；卡片作品 / 实例两项沿用「使用此卡时」的写法。
+  onAcquire: { eventActor: t('graph.param.on_acquire_event_actor_2'), eventCard: t('graph.param.on_play_event_card'), eventCardUid: t('graph.param.on_play_event_card_uid'), eventMethod: t('graph.param.on_take_event_method_2') },
   onTake: { eventActor: t('graph.param.on_take_event_actor_2'), eventTarget: t('graph.param.on_take_event_target_2'), eventMethod: t('graph.param.on_take_event_method_2') },
   onDamage: { eventActor: t('graph.param.on_damage_event_actor_2'), eventTarget: t('graph.param.on_damage_event_target_2'), amount: t('graph.param.on_damage_amount'), eventHp: t('graph.param.on_damage_event_hp_2') },
   onRecover: { eventTarget: t('graph.param.on_recover_event_target_2'), eventHp: t('graph.param.on_recover_event_hp_2'), eventMethod: t('graph.param.on_recover_event_method_2') },

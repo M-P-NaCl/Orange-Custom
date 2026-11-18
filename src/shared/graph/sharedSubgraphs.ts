@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import type { Catalog, Definition, SubgraphDefinition } from '../types';
 import { inlineReservesOf } from '../inlineReserves';
+// DEV-75：「这个入口按只读记录跑」这一条判定只有 effectRoots 一份（编译器、引擎派发、这里三处同源），
+// 免得界面放行、跑起来才报「在手记录不能调用含有状态修改、选择或随机节点的子图」。
+import { isRecordOnlyEvent } from '../effectRoots';
 import { EffectLocationError } from '../effectErrors';
 import { tx } from '../text';
 import { convenienceNodes, predicateKits } from './convenience';
@@ -130,10 +133,12 @@ function validateSharedRecordCalls(definitions: Definition[], catalog: Pick<Cata
     return true;
   }
   for (const work of definitions) {
-    if (work.kind !== 'card' || work.cardType === 'gift' || work.cardType === 'banner') continue;
+    // DEV-75：这一圈从前是「普通卡片才查、GIFT / BANNER 整件作品跳过」；现在改成逐图问 isRecordOnlyEvent，
+    // 于是手牌里 BANNER 那条「获得此卡时」只读图也一起受这条约束（它调一个会改状态的共享子图，保存当场就该点名）。
+    if (work.kind !== 'card') continue;
     const graphs = work.effectGraph?.graphs ?? [];
     const scanned = new Set<EffectGraph>();
-    const queue = graphs.filter(graph => graph.kind === 'event' && graph.hook !== 'onPlay');
+    const queue = graphs.filter(graph => graph.kind === 'event' && isRecordOnlyEvent(work, graph.hook));
     for (const graph of queue) {
       if (scanned.has(graph)) continue;
       scanned.add(graph);

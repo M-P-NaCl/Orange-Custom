@@ -190,6 +190,17 @@ export function cardEvent(card: CardInstance) {
   return { eventCard: card.definitionId, eventCardUid: card.uid };
 }
 /**
+ * DEV-75（真人 11-19 02:18「给卡片响应的事件添加一个种类『获得此卡时』」）：
+ * 一张卡片进到某个席位手牌的那一刻要登记的两条事件，共用同一份事件参数。
+ * 「获得此卡时」排在「有玩家获得卡片后」之前——主循环照登记顺序派发（`game.ts` 的 queueHooks 把它们排到队首），
+ * 所以先让这张实例自己把标记与卡片记录写好，别的作品再按全局那一条跟进。
+ * 六个进手落点（抽牌 / 取牌、效果给卡与生成、两处从别席手里转走、「将卡组卡片加入手牌」、踩格拾取）都走这一条，
+ * 免得日后加一种进手途径就漏登记；「这张实例才算、别的卡片不响应」那条筛在 `effects.ts` 的 listeners。
+ */
+export function cardAcquireHookEvents(hookContext: EffectContext): HookEvent[] {
+  return [{ hook: 'onAcquire', context: hookContext }, { hook: 'onTake', context: hookContext }];
+}
+/**
  * FB-052：读公共牌堆里那张空白 Hyper 卡时，按「哪个角色的 Hyper 卡」现取数值。
  * 执行效果的是玩家就按他自己的角色；是野怪 / Boss（没有自己的 Hyper 卡）就落到本局第一个玩家角色兜底，
  * 保证同一局里读数稳定。界面侧同一条口径由 `getPlayerView` 按查看者角色合成。
@@ -261,7 +272,8 @@ export function drawCards(s: GameState, id: string, count: number, mode: 'draw' 
     drawn++;
     const eventContext = context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: actor, eventTarget: p.id, eventMethod: mode });
     if (mode === 'draw') hooks.push({ hook: 'onDraw', context: eventContext });
-    hooks.push({ hook: 'onTake', context: eventContext });
+    // DEV-75：抽牌 / 取牌进手同样是「获得此卡时」的一条途径（开局发牌也走这里，所以标记一开局就在）。
+    hooks.push(...cardAcquireHookEvents(eventContext));
     // FB-064：这张一出去卡组就见底 → 当场刷新，不留「卡组 0 张、等下次抽牌才洗回来」那个空窗。
     refreshIfNeeded();
   }

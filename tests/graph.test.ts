@@ -18,7 +18,8 @@ import { asNumber } from '../src/shared/effectValues';
 import { executeEffect } from '../src/engine/effects';
 import { defaultDeck, samplePack, toCatalog, literal, self } from '../src/shared/sample';
 // FB-066：「限时属性调整」改的是游戏状态，不该进常驻图——判定就在 effectRoots 的常驻白名单那一条。
-import { acceptsPassiveNode } from '../src/shared/effectRoots';
+// DEV-75：同一份 effectRoots 里的 acceptsEffectHook（谁能订阅哪条入口）与 isRecordOnlyEvent（哪条入口按只读记录跑）。
+import { acceptsEffectHook, acceptsPassiveNode, isRecordOnlyEvent } from '../src/shared/effectRoots';
 import { decodePack, encodePack, mergePack, upgradePackGraphs, validatePack } from '../src/shared/content';
 import { createSubgraphWork, detachSharedSubgraph, replaceLocalSubgraph } from '../src/shared/graph/subgraphEditing';
 import { sharedSubgraphDependencies, subgraphReference, withSharedSubgraphs } from '../src/shared/graph/sharedSubgraphs';
@@ -910,6 +911,60 @@ describe('convenience graph integration', () => {
     const giftDefinition: CardDefinition = { ...definition, cardType: 'gift' };
     expect(compileEffectGraph(document, giftDefinition).diagnostics.some(d => d.severity === 'error' && /在手记录图/.test(d.message))).toBe(false);
   });
+  // DEV-75（真人 2026-11-19 02:18）：新增事件入口「获得此卡时」（`onAcquire`）。
+  // 编译期这一层要钉四件事：卡片本体能用（且入口带上那四颗参数端口）、别的作品种类都不能用、
+  // 卡片这条仍按「在手只读记录」限制、旗帜卡这一条也只读而 GIFT 照旧全功率。
+  it('offers 获得此卡时 to card works only and keeps it a read-only record graph (DEV-75)', () => {
+    const catalog = toCatalog(samplePack());
+    const graph = createGraph('event', '获得此卡时', 'onAcquire');
+    const document: EffectGraphDocument = { version: 2, graphs: [graph], records: [], variables: [] };
+    const marker = createNode('action:setMarker'); marker.values.value = '我刚到手'; graph.nodes.push(marker);
+    const entry = graph.nodes.find(n => n.type === 'entry')!;
+    graph.edges.push({ id: 'e-marker', source: entry.id, sourcePort: 'next', target: marker.id, targetPort: 'in', kind: 'exec' });
+    const definition: CardDefinition = { ...catalog.cards['seed-pocket'], id: 'test-acquire', name: '到手标记', scripts: [], effectGraph: document };
+    const errors = (doc: EffectGraphDocument, target: Definition) => compileEffectGraph(doc, target).diagnostics.filter(d => d.severity === 'error').map(d => d.message);
+    expect(errors(document, definition)).toEqual([]);
+    expect(compileEffectGraph(document, definition).scripts.some(script => script.event === 'onAcquire')).toBe(true);
+    // 入口上多出来的四颗参数端口：这张卡自己（作品与实例）＋ 让它的到手的人 ＋ 进手方式。
+    const ports = nodeDefinition(entry, graph, document).outputs.map(port => [port.id, port.label]);
+    expect(ports.map(([id]) => id)).toEqual(['next', 'self', 'game', 'event', 'eventActor', 'eventCard', 'eventCardUid', 'eventMethod']);
+    expect(ports.find(([id]) => id === 'eventActor')?.[1]).toBe('让这张卡进手的人');
+    expect(ports.find(([id]) => id === 'eventCard')?.[1]).toBe('此卡的作品 ID');
+    expect(ports.find(([id]) => id === 'eventCardUid')?.[1]).toBe('此卡的实例 ID');
+    // 角色、地图与卡内储备都不认这条：它们没有「这一张卡片实例」可绑（真人 11-19 定的口径）。
+    const others: Definition[] = [
+      { ...catalog.characters['seed-wanderer'], id: 'test-acquire-char', effectGraph: document },
+      { ...catalog.maps['seed-orbit'], id: 'test-acquire-map', effectGraph: document },
+      { ...catalog.cards['seed-brave'].inlineReserves![0], id: 'test-acquire-reserve', effectGraph: document },
+    ];
+    for (const other of others) {
+      expect(errors(document, other).some(message => message.includes('此作品不支持该事件入口')), `${other.kind} ${other.id}`).toBe(true);
+    }
+    // 普通卡片这条与其余标准事件同样只读：图里接一颗改状态的节点，编译期当场点名。
+    const heal = createNode('action:heal'); heal.values.amount = 1; graph.nodes.push(heal);
+    graph.edges.push({ id: 'e-heal', source: marker.id, sourcePort: 'next', target: heal.id, targetPort: 'in', kind: 'exec' });
+    expect(errors(document, definition).some(message => /在手记录图只能记录或标记/.test(message))).toBe(true);
+    // 旗帜卡这一条能听见，但也只能记（FB-062 那条「旗子没插到地图上就别改状态」不因这一波放开）。
+    expect(errors(document, { ...definition, cardType: 'banner' } as CardDefinition).some(message => /在手记录图只能记录或标记/.test(message))).toBe(true);
+    // GIFT 是持续卡，这条照旧全功率，不受只读限制。
+    expect(errors(document, { ...definition, cardType: 'gift' } as CardDefinition).some(message => /在手记录图/.test(message))).toBe(false);
+    // 这条入口的只读口径是一张共享的表（`shared/effectRoots.ts` 的 isRecordOnlyEvent）：编译器、引擎派发
+    // 与共享子图调用检查三处都读它，所以在这里一次点齐，免得界面放行、跑起来才报「在手记录图只能记录或标记」。
+    expect([
+      isRecordOnlyEvent(definition, 'onAcquire'), isRecordOnlyEvent(definition, 'onPlay'), isRecordOnlyEvent(definition, 'onDamage'),
+      isRecordOnlyEvent({ ...definition, cardType: 'banner' } as CardDefinition, 'onAcquire'),
+      isRecordOnlyEvent({ ...definition, cardType: 'banner' } as CardDefinition, 'onDamage'),
+      isRecordOnlyEvent({ ...definition, cardType: 'gift' } as CardDefinition, 'onAcquire'),
+      isRecordOnlyEvent({ ...definition, cardType: 'gift' } as CardDefinition, 'onDamage'),
+    ]).toEqual([true, false, true, true, false, false, false]);
+    // 「只有卡片本体能订阅」同样是一张表（acceptsEffectHook）：角色 / 地图 / 储备效果一律否。
+    expect([
+      acceptsEffectHook(definition, 'onAcquire'),
+      acceptsEffectHook(others[0], 'onAcquire'), acceptsEffectHook(others[1], 'onAcquire'), acceptsEffectHook(others[2], 'onAcquire'),
+      acceptsEffectHook(definition, 'onDamage'), acceptsEffectHook(others[0], 'onDamage'),
+    ]).toEqual([true, false, false, false, true, true]);
+  });
+
   it('keeps the card being played resolvable for card-scope records during onPlay (FB-020 复验返工)', () => {
     // 复现真人反馈：在「使用卡片时」的流程里读写「卡片记录」变量，会提示「卡片实例已失效」。
     // 出牌先把卡片移出手牌（生成的卡片连弃牌堆都不进），脚本执行期间这份实例在状态里无处可寻。
