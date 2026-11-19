@@ -29,7 +29,7 @@ function temporary(value: Value): boolean {
   return !!value && typeof value === 'object' && '$record' in value && Object.values(value.fields).some(temporary);
 }
 
-export function executeGraph(rootDocument: EffectGraphDocument, graphId: string, host: GraphHost, sharedLegacyVars: Record<string, Value> = {}) {
+export function executeGraph(rootDocument: EffectGraphDocument, graphId: string, host: GraphHost, sharedLegacyVars: Record<string, Value> = {}, rootParameters: Record<string, Value> = {}) {
   const locateCard = (state: GameState, id: string) => host.findCard?.(state, id) ?? findCard(state, id);
   function call(document: EffectGraphDocument, definitionId: string, id: string, parameters: Record<string, Value>, path: string[], legacyVars: Record<string, Value>): Record<string, Value> {
     const frame = `${definitionId}/${id}`;
@@ -294,5 +294,5 @@ export function executeGraph(rootDocument: EffectGraphDocument, graphId: string,
     for (const output of graph.outputs) if (!Object.hasOwn(result, output.id) || !validValue(result[output.id], output.type, document)) throw new Error(t('engineconv.1047', { p0: output.label }));
     return result;
   }
-  return call(rootDocument, host.definition.id, graphId, {}, [], sharedLegacyVars);
+  return call(rootDocument, host.definition.id, graphId, rootParameters, [], sharedLegacyVars);
 }

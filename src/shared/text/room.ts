@@ -10,6 +10,10 @@ export const roomTexts = {
   'room.field_hint.tags': '标签',
   'room.field_hint.card_type': '卡片类型',
   'room.field_hint.cost': '费用',
+  // 动态费用（真人 2026-11-19）：房间分享做两版差异摘要时，这条要写人话而不是原始字段名。
+  'room.field_hint.cost_graph': '费用计算子图',
+  // 那颗「费用来自动态计算」的开关（真人 2026-11-19 复验改的口：始终可勾、那张图与功能绑死）：同样只写人话。
+  'room.field_hint.dynamic_cost': '费用来自动态计算',
   'room.field_hint.level': '使用等级',
   'room.field_hint.max_copies': '可携带张数',
   'room.field_hint.hyper': 'Hyper 标记',

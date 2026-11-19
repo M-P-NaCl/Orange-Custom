@@ -65,13 +65,17 @@ function inRange(value: number, min: number | undefined, max: number | undefined
  * 一件卡片是否命中这组条件。空条件一律答「不命中」：
  * 这样「只能」+ 空条件＝命中集为空（一张都用不了），「不能」+ 空条件＝谁都没被排除（等于没这条），
  * 两边都落在真人拍的口径上，不需要调用处再特判。
+ * `cost` 是这张卡**此刻的基础费用**（动态费用作品由那台费用计算机现算，普通卡就是 `cost` 那格）。
+ * 真人 2026-11-19 定的口径：「使用卡片限制」的费用上下限跟着动态费用走，否则「费用 3 以上才能用」
+ * 会对不上一张实际要 5 星的卡。与从前一致的是：这组条件仍**不含**别处压上来的加值与倍率（FB-056 那条口径），
+ * 所以调用处传的是修正之前的基础值。
  */
-export function cardMatchesUseFilter(definition: CardDefinition, filter: CardUseFilter): boolean {
+export function cardMatchesUseFilter(definition: CardDefinition, filter: CardUseFilter, cost: number = definition.cost): boolean {
   if (cardUseFilterIsEmpty(filter)) return false;
   if (filter.cardType && filter.cardType !== 'all' && definition.cardType !== filter.cardType) return false;
   if (filter.hyper === 'yes' && !definition.hyper) return false;
   if (filter.hyper === 'no' && definition.hyper) return false;
-  if (!inRange(definition.cost, filter.costMin, filter.costMax)) return false;
+  if (!inRange(cost, filter.costMin, filter.costMax)) return false;
   if (!inRange(definition.level, filter.levelMin, filter.levelMax)) return false;
   const tags = cardFilterTags(filter);
   if (tags.length) {
@@ -85,11 +89,12 @@ export function cardMatchesUseFilter(definition: CardDefinition, filter: CardUse
 /**
  * 出卡资格：先过所有「只能」（多条之间取并集——不同作品各自放开一批，命中任意一条即算放开），
  * 再过「不能」（命中任意一条即排除）。返回排除它的那条限制，界面拿 `sourceName` 写清是谁压的。
+ * `cost` 同上一条：动态费用由手上有对局状态的调用处把现算出来的基础值递进来，不传＝读 `cost` 那格。
  */
-export function cardUseRestriction(rules: CardPassiveRules, definition: CardDefinition): CardUseRestriction | undefined {
+export function cardUseRestriction(rules: CardPassiveRules, definition: CardDefinition, cost?: number): CardUseRestriction | undefined {
   const canOnly = rules.restrictions.filter(rule => rule.mode === 'canOnly');
-  if (canOnly.length && !canOnly.some(rule => cardMatchesUseFilter(definition, rule))) return canOnly[0];
-  return rules.restrictions.find(rule => rule.mode === 'cannot' && cardMatchesUseFilter(definition, rule));
+  if (canOnly.length && !canOnly.some(rule => cardMatchesUseFilter(definition, rule, cost))) return canOnly[0];
+  return rules.restrictions.find(rule => rule.mode === 'cannot' && cardMatchesUseFilter(definition, rule, cost));
 }
 
 /**

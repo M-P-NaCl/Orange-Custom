@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { createGraph, createNode, type EffectGraphDocument } from '../../src/shared/graph/types';
+import { createGraph, createNode, t, type EffectGraphDocument } from '../../src/shared/graph/types';
 import { nodeDefinitions } from '../../src/shared/graph/registry';
 import type { SubgraphTemplate } from '../../src/shared/graph/subgraphTemplates';
 import { decodeGraphFile } from '../../src/shared/graph/graphFiles';
@@ -947,4 +947,112 @@ test('uses a deck card through the workshop node and sandbox (FB-081)', async ({
   await expect(page.locator('.cue-result')).toHaveCount(0);
   await manualRoll.click();
   await expect(page.locator('.cue-result')).toBeVisible();
+});
+
+// 动态费用（真人 2026-11-19 提的这条，复验时改了两处口：「改为始终可以勾选动态费用。在采用动态费用时自动添加一个
+// 已经设置好参数和输出的子图」「不再能够主动选择计算子图作为费用，而是将这个功能与这个初始准备好参数的子图绑定，
+// 费用子图不能删除，只要生成过这个子图，即使关掉动态费用也只会隐藏而不会删除」）。
+// 这条用例钉界面这一侧：勾选框任何时候都能动、开关与那张专属图绑死、关掉只隐藏不删除、没生成过时当场生成一张；
+// 结算那一侧（现算扣星、极端状态按 0、修正与限制叠加、编译期点名形状）钉在 tests/dynamic-cost.test.ts。
+test('the dynamic-cost switch binds one prepared subgraph, hides it when off and generates one when missing', async ({ page, request }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  // 作品 A：一张参数与输出都备好的费用子图（返回 2，与卡面那格 3 不同），开关已经开着。
+  const priced = createGraph('function', '费用算法');
+  const returns = createNode('return');
+  priced.nodes.push(returns);
+  priced.edges.push({ id: 'cost-exec', source: priced.nodes[0].id, sourcePort: 'next', target: returns.id, targetPort: 'in', kind: 'exec' });
+  priced.inputs = [
+    { id: 'user', label: '使用者', type: t.object('unit') },
+    { id: 'card', label: '这张卡', type: t.optional(t.object('card')) },
+    { id: 'base', label: '卡面费用', type: t.finite },
+    { id: 'game', label: '对局', type: t.object('game') },
+  ];
+  priced.outputs = [{ id: 'cost', label: '费用', type: t.finite, default: 2 }];
+  const bound = { kind: 'card', id: 'dynamic-cost-bound', name: '动态费用绑定', author: '', revision: 1, description: '', cardType: 'boost', cost: 3, level: 1, maxCopies: 1, hyper: false, scripts: [],
+    dynamicCost: true, costGraphId: priced.id, effectGraph: { version: 2, graphs: [priced], variables: [], records: [] } };
+  // 作品 B：一张图都没有，勾上那一刻才当场生成。
+  const fresh = { kind: 'card', id: 'dynamic-cost-fresh', name: '动态费用新建', author: '', revision: 1, description: '', cardType: 'boost', cost: 4, level: 1, maxCopies: 1, hyper: false, scripts: [],
+    effectGraph: { version: 2, graphs: [], variables: [], records: [] } };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const headers = { 'X-Forge-Key': hostKey };
+  for (const work of [bound, fresh]) {
+    const saved = await request.post('/api/library', { headers, data: { format: 'orange-forge', version: CONTENT_VERSION, name: work.name, definitions: [work] } });
+    expect(saved.ok(), await saved.text()).toBe(true);
+  }
+  const stored = async (id: string) => (await (await request.get('/api/library')).json()).definitions.find((item: { id: string }) => item.id === id);
+  const costGraphs = async (id: string) => (await stored(id)).effectGraph.graphs.filter((item: { kind: string }) => item.kind === 'function');
+  const face = page.locator('.live-card-preview .small-label');
+  const dynamic = page.getByRole('checkbox', { name: '费用来自动态计算', exact: true });
+  const navGraph = (name: RegExp) => page.locator('.graph-navigation').getByRole('button', { name });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: bound.name, exact: true }).click();
+  // 局外没有对局状态：卡面写「不定」；这一颗勾选框任何时候都能动（旧版没图时是灰的，已经改掉）。
+  await expect(face).toContainText('不定');
+  await expect(dynamic).toBeChecked();
+  await expect(dynamic).toBeEnabled();
+  // 斜体这条显示口径（真人 2026-11-20）：开着动态费用时卡面那一枚星数排斜体，与写死的费用区分开。
+  await expect(face.locator('.cost-dynamic')).toHaveCount(1);
+  await expect(face.locator('.cost-dynamic')).toHaveCSS('font-style', 'italic');
+  await expect(page.getByText('第一次勾上会自动生成一张', { exact: false })).toBeVisible();
+
+  // 那张专属图认得出来：图列表里有它、「图设置」写明它的身份与删除限制、参数端口都备好了（不用补）。
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await navGraph(/费用算法/).click();
+  await page.getByRole('button', { name: '图设置', exact: true }).click();
+  await expect(page.getByText('这张图是这张卡的费用计算子图')).toBeVisible();
+  await expect(page.getByText('这张图不能删除，也不能换成别的图', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: '删除此图', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '补回费用参数', exact: true })).toHaveCount(0);
+  for (const label of ['使用者', '这张卡', '卡面费用', '对局']) await expect(page.locator(`input[value="${label}"]`)).toHaveCount(1);
+
+  // 关掉开关：卡面回到卡面那格的数字，那张图从图列表里消失——但只是被藏起来。
+  await page.getByRole('button', { name: '作品属性', exact: true }).click();
+  await dynamic.uncheck();
+  await expect(face).toContainText('✦ 3');
+  await expect(page.getByText('这张作品已经有一张「费用计算」子图', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await expect(navGraph(/费用算法/)).toHaveCount(0);
+  // 再勾上：用的还是**同一张**，图列表里它又出现，作品里也不会多出一张新的。
+  await page.getByRole('button', { name: '作品属性', exact: true }).click();
+  await dynamic.check();
+  await expect(face).toContainText('不定');
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await expect(navGraph(/费用算法/)).toHaveCount(1);
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  expect(await stored(bound.id)).toMatchObject({ dynamicCost: true, costGraphId: priced.id });
+  expect(await costGraphs(bound.id)).toHaveLength(1);
+
+  // 对局沙盒：这一张的手牌卡面写引擎现算的 2 星——不是卡面那格 3，也不是局外那句「不定」。
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  const hand = page.locator('.hand-card', { hasText: bound.name }).first();
+  await expect(hand).toContainText('✦ 2');
+  await expect(hand).not.toContainText('不定');
+  // 对局里那张手牌卡面也一样：引擎现算的数字排斜体（真人 2026-11-20）。
+  await expect(hand.locator('.cost-dynamic')).toHaveCSS('font-style', 'italic');
+  await page.screenshot({ path: '.cache/screenshots/dev79-cost-sandbox-hand.png', fullPage: true });
+
+  // 作品 B：什么图都没有也照样能勾——当场生成一张三个入参与数值输出都备好的「费用计算」。
+  await page.reload();
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: fresh.name, exact: true }).click();
+  await expect(dynamic).not.toBeChecked();
+  await expect(dynamic).toBeEnabled();
+  await expect(face).toContainText('✦ 4');
+  // 没开动态费用时不该有斜体标记（这条区分只跟着开关走）。
+  await expect(face.locator('.cost-dynamic')).toHaveCount(0);
+  await expect(page.getByText('不勾就用这格「费用」的固定数', { exact: false })).toBeVisible();
+  await dynamic.check();
+  await expect(face).toContainText('不定');
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  const created = await costGraphs(fresh.id);
+  expect(created).toHaveLength(1);
+  expect(created[0].name).toBe('费用计算');
+  expect(created[0].inputs.map((port: { id: string }) => port.id)).toEqual(['user', 'card', 'base', 'game']);
+  expect(created[0].outputs.map((port: { id: string; type: { kind: string } }) => [port.id, port.type.kind])).toEqual([['cost', 'finite']]);
+  expect(await stored(fresh.id)).toMatchObject({ dynamicCost: true, costGraphId: created[0].id });
+
+  expect(errors).toEqual([]);
+  expect((await request.delete('/api/library', { headers, data: { ids: [bound.id, fresh.id] } })).ok()).toBe(true);
 });

@@ -142,7 +142,12 @@ const reserveSchema = z.object({ ...base, kind: z.literal('reserve'), stacking: 
 // FB-054：卡内储备这个容器卡片与角色共用同一份口径——同名、同 16 项上限、同一条内层储备校验。
 const inlineReserveList = z.array(reserveSchema).max(16).optional();
 const storedInlineReserveList = z.array(reserveSchema.extend({ scripts: z.unknown() })).max(16).optional();
-const cardSchema = z.object({ ...base, kind: z.literal('card'), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), battleUsable: z.boolean().optional(), inlineReserves: inlineReserveList });
+// 动态费用（真人 2026-11-19，复验后改成「一张自动生成、删不掉的专属费用子图」）：
+// `dynamicCost` 是那颗勾选框，`costGraphId` 是那张图的 ID——关掉勾选只把图藏起来，ID 与图本体都留在作品里，
+// 所以两条都是独立可选字段。图 ID 的形状照 subgraph 作品的 `entryGraphId`（由编辑器生成，不走作品 ID 那套字符限制）。
+// 旧作品与旧内容包没有这两条 ＝ 固定费用，四个版本号与 CONTENT_VERSION 一律不动（旧版读到只会把这两条剥掉）。
+const costGraphRef = z.string().min(1).max(100);
+const cardSchema = z.object({ ...base, kind: z.literal('card'), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), battleUsable: z.boolean().optional(), dynamicCost: z.boolean().optional(), costGraphId: costGraphRef.optional(), inlineReserves: inlineReserveList });
 // FB-077（真人 2026-11-13 22:14）：`stars` 从「所有角色都有的开局星星」改成**只有野怪与 Boss 用的
 // 「起始持有星星」**——玩家角色那一份在载入时被丢掉（见 validatePack 里的 prepare），真人席位开局几颗星
 // 改由等待室的「对局设置」给（FB-076，src/shared/matchSettings.ts）。字段留着且可选，是为了旧包与旧作品库

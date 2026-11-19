@@ -6,6 +6,8 @@ import { CONTENT_VERSION } from '../shared/types';
 import { contentHash, encodePack, unavailableCardIds } from '../shared/content';
 import { definitions } from '../shared/sample';
 import { CARD_LABELS, contentWorkLabel } from '../shared/labels';
+// 动态费用（真人 2026-11-19）：分享列表里的费用读数与明细同源（局外显示「不定」）。
+import { cardCostText } from '../shared/cardCost';
 import { definitionReferenceIds } from '../client/importPlan';
 import { groupShareVersions, sharePickFlags } from '../shared/roomSharing';
 import { ImportPicker, type ImportCandidate, type ImportConflict } from '../workshop/ImportPicker';
@@ -138,7 +140,8 @@ export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, li
         </div>
         {open[proposal.id] && <ul className="room-proposal-items">{proposal.items.map(item => <li key={item.definition.id}>
           <span>{item.definition.name}</span>
-          <small>{contentWorkLabel(item.definition)}{item.definition.kind === 'card' ? t('roomx.5247', { p0: CARD_LABELS[item.definition.cardType], p1: item.definition.level, p2: item.definition.cost }) : ''} · r{item.definition.revision}</small>
+          {/* 动态费用（真人 2026-11-19）：分享列表与明细一样没有对局状态，接了费用计算子图的卡写「不定」。 */}
+          <small>{contentWorkLabel(item.definition)}{item.definition.kind === 'card' ? t('roomx.5247', { p0: CARD_LABELS[item.definition.cardType], p1: item.definition.level, p2: tp(cardCostText(item.definition)) }) : ''} · r{item.definition.revision}</small>
           {conflictGroups.get(item.definition.id)?.conflict && <em className="room-proposal-conflict" title={t('room.ui_conflict_hint')}>{t('room.ui.jsx.50')}</em>}
         </li>)}</ul>}
       </li>)}

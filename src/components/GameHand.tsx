@@ -46,11 +46,15 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
         const known = game.catalog.cards[item.definitionId];
         // FB-056：卡面上的费用数字、以及「这张卡被谁限制、现在不能用」都由引擎随视图下发
         // （cardCosts / cardBlocked），界面只负责显示，不重复一遍规则。
+        // 动态费用（真人 2026-11-19）：这一份多带两条标记——`dynamic` 说这个数是这张卡自己的计算子图
+        // 现算的，`adjusted` 说它另外被常驻的「使用费用修正」改过。悬停说明因此分三句，界面仍然只搬数字。
         const priced = known ? me.cardCosts?.[item.definitionId] : undefined;
         const blockedBy = known ? me.cardBlocked?.[item.definitionId] : undefined;
         const card = known ? priced ? { ...known, cost: priced.cost } : known : hiddenCard;
         const usable = !!handPick && choice!.options.some(option => option.value === item.uid);
         return <HandCard key={item.uid} card={card} selected={selectedCard === item.uid}
+          // 引擎这一刻算出来的费用：动态卡必须用它，卡面才不会在一局里退回那格静态数字。
+          resolvedCost={priced?.cost}
           showFlavor={mode === 'expanded'}
           // 注音、风味文本与卡图下方的标签同一档：只有「展开」这份是完整卡面，紧凑档那张是缩略卡面。
           showRuby={mode === 'expanded'}
@@ -58,7 +62,11 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
           marker={known && typeof item.memory?.__marker === 'string' && item.memory.__marker ? item.memory.__marker : undefined}
           className={`${usable ? 'usable' : ''}${blockedBy ? ' restricted' : ''}`.trim()} aria-disabled={!usable || !enabled}
           aria-pressed={!!handPick && ['standby', 'battleCard'].includes(choice!.kind) && usable ? selectedCard === item.uid : undefined}
-          title={known ? blockedBy ? t('room.ui.title_card_blocked', { source: blockedBy }) : priced ? t('room.ui.title_cost_adjusted', { cost: String(priced.cost), base: String(known.cost), source: priced.from }) : t('room.ui.s226') : undefined}
+          title={known ? blockedBy ? t('room.ui.title_card_blocked', { source: blockedBy })
+            : priced?.dynamic ? priced.adjusted
+              ? t('room.ui.title_cost_dynamic_adjusted', { cost: String(priced.cost), source: priced.from })
+              : t('room.ui.title_cost_dynamic', { cost: String(priced.cost) })
+            : priced ? t('room.ui.title_cost_adjusted', { cost: String(priced.cost), base: String(known.cost), source: priced.from }) : t('room.ui.s226') : undefined}
           {...press(known ? () => onInspect(card) : undefined)}
           onClick={() => { if (usable && enabled) onSelect(item.uid); }} />;
       })}

@@ -25,6 +25,10 @@ const FIELD_HINTS: Record<string, string> = {
   name: t('room.field_hint.name'), description: t('room.field_hint.description'), author: t('room.field_hint.author'), tags: t('room.field_hint.tags'), cardType: t('room.field_hint.card_type'), cost: t('room.field_hint.cost'),
   // 注音与风味文本一样只是显示用，但改了它两份作品确实不一样，摘要里得说得出这一条改的是哪一行。
   nameRuby: t('room.field_hint.name_ruby'),
+  // 动态费用（真人 2026-11-19，复验改成「开关 + 一张自动生成、绑死的专属图」）：这两条改了就是「费用改算法了」，
+  // 摘要里要写得出是哪一行改的，别把原始字段名露给玩家。
+  costGraphId: t('room.field_hint.cost_graph'),
+  dynamicCost: t('room.field_hint.dynamic_cost'),
   level: t('room.field_hint.level'), maxCopies: t('room.field_hint.max_copies'), hyper: t('room.field_hint.hyper'), battleUsable: t('room.field_hint.battle_usable'), hp: t('room.field_hint.hp'), maxHp: t('room.field_hint.max_hp'),
   handKeep: t('room.field_hint.hand_keep'), cardUses: t('room.field_hint.card_uses'), atk: t('room.field_hint.atk'), def: t('room.field_hint.def'), evd: t('room.field_hint.evd'), rec: t('room.field_hint.rec'),
   stars: t('room.field_hint.stars'), wins: t('room.field_hint.wins'), role: t('room.field_hint.role'), effectGraph: t('room.field_hint.effect_graph'), scripts: t('room.field_hint.scripts'), passive: t('room.field_hint.passive'),

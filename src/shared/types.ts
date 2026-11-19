@@ -135,6 +135,26 @@ export interface CardDefinition extends ContentBase {
    * 可选，旧作品与旧内容包没有这个字段即「没这个能力」，所以四个版本号一律不动（旧版读到也只是把这一条剥掉）。
    */
   battleUsable?: boolean;
+  /**
+   * 「动态费用」的开关（真人 2026-11-19 提的这条，复验时改成「始终可以勾选」）。
+   * 勾上之后这张卡的费用不读 `cost` 那格，而由本作品那张**专属**的「费用计算」子图（`costGraphId`）现算：
+   * 引擎按固定端口 ID 喂三个参数（使用者 / 这张卡 / 卡面费用，见 `shared/cardCost.ts`），
+   * 取它的**第一个输出**作为基础费用（向下取整、不足 0 按 0），之后才轮到常驻的「使用费用修正」。
+   * 关掉这一条只把那张图**藏起来**：图本体与 `costGraphId` 都留在作品里，再勾上用的还是同一张。
+   * 极端状态（图没了、跑出错、返回非数字、递归回到这张卡自己的费用）一律按 **0** 结算，不报错也不禁用作品。
+   * `cost` 那格仍然有用：它是喂给那张图的「卡面费用」参数，也是没勾上这条时的费用；
+   * 作品库里按星星筛选与排序照它比（局外没有对局状态，卡面改显示「不定」）。
+   * 两个字段都是可选的：旧作品与旧内容包没有 ＝ 固定费用，四个版本号与 `CONTENT_VERSION` 一律不动。
+   */
+  dynamicCost?: boolean;
+  /**
+   * 那张专属「费用计算」子图的 ID（`effectGraph.graphs[].id`，`kind === 'function'`）。
+   * 第一次勾上 `dynamicCost` 时由工坊**自动生成**：三个入参端口与那个数值输出都预先备好，
+   * 默认还把「卡面费用」接到了输出上（所以刚勾上时费用与从前一模一样）。
+   * 作者不能挑别的图当费用来源、也删不掉它（工坊「图设置」里那颗删除对它是禁的）；
+   * 生成过就一直留着，关掉勾选只是隐藏。判定与生成的那张图都在 `shared/cardCost.ts`。
+   */
+  costGraphId?: string;
   inlineReserves?: ReserveDefinition[];
 }
 export interface CharacterDefinition extends ContentBase {
@@ -260,7 +280,11 @@ export interface PlayerSetup { id: string; name: string; characterId: string; de
 export interface PlayerCommand { id: string; choiceId: string; value: string }
 export interface PlayerView extends Omit<GameState, 'capturePresentation' | 'rng' | 'deck' | 'discard' | 'players' | 'tasks' | 'effect' | 'nextId' | 'traps' | 'battle' | 'memory' | 'chainSteps' | 'reserves'> {
   reserves?: Omit<ReserveInstance, 'memory'>[];
-  players: (Omit<Player, 'hand'> & { hand: CardInstance[]; handCount: number; handKeep: number; cardUses: number; gifts: { definitionId: string; count: number }[]; combat?: UnitCombat; cardCosts?: Record<string, { cost: number; from: string }>; cardBlocked?: Record<string, string> })[];
+  players: (Omit<Player, 'hand'> & { hand: CardInstance[]; handCount: number; handKeep: number; cardUses: number; gifts: { definitionId: string; count: number }[]; combat?: UnitCombat; /**
+   * 手牌卡面那一枚星星与悬停说明的数据（FB-056）。`cost` 是**修正之后**的实付费用。
+   * `dynamic` ＝ 这张卡的费用由它自己的计算子图现算（动态费用，真人 2026-11-19），界面据此换一句悬停说明；
+   * `adjusted` ＝ 这份费用另外被常驻的「使用费用修正」改过，`from` 才是改动来源。
+   */ cardCosts?: Record<string, { cost: number; from: string; dynamic?: boolean; adjusted?: boolean }>; cardBlocked?: Record<string, string> })[];
   npcs: (Npc & { combat?: UnitCombat })[];
   deckCount: number; discardCount: number; traps: { panel: string; owner?: string; card?: CardInstance }[];
   battle?: Omit<Battle, 'choices'> & { choices: Record<string, string | null> };

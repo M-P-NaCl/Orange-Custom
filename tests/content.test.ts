@@ -7,6 +7,8 @@ import { authoredContentLinks, collectDefinitionReferences, emptyContentReferenc
 import { effectTextParts } from '../src/shared/effectText';
 import { graphEffectText } from '../src/shared/graph/text';
 import { compileEffectGraph } from '../src/shared/graph/compiler';
+// 动态费用（真人 2026-11-19）：造一张形状对得上的计算子图，用来钉 `costGraphId` 这条引用的存取。
+import { createGraph, createNode, t as gt } from '../src/shared/graph/types';
 import type { EffectGraphDocument } from '../src/shared/graph/types';
 import { samplePack, toCatalog, definitions } from '../src/shared/sample';
 import { BLANK_HYPER_ID } from '../src/shared/blankHyper';
@@ -33,6 +35,54 @@ describe('portable, validated content',()=>{
     expect(validatePack(legacy).definitions.every(item=>item.kind!=='card'||!('battleUsable' in item))).toBe(true);
   });
 
+  /** 一张形状对得上的专属费用子图：零入参、第一个输出是数值、直接返回 2。 */
+  function costGraph() {
+    const graph = createGraph('function', '费用算法');
+    const returns = createNode('return');
+    graph.nodes.push(returns);
+    graph.edges.push({ id: 'e-cost', source: graph.nodes[0].id, sourcePort: 'next', target: returns.id, targetPort: 'in', kind: 'exec' });
+    graph.outputs = [{ id: 'cost', label: '费用', type: gt.finite, default: 2 }];
+    return graph;
+  }
+
+  it('keeps the dynamic cost switch and its graph reference through packing', () => {
+    // 动态费用（真人 2026-11-19，复验改成「开关 + 一张自动生成、删不掉的专属图」）：
+    // `dynamicCost` 是开关、`costGraphId` 是那张图的 ID，两条都是可选字段，随作品与内容包一起走；
+    // 旧作品两条都没有照常通过校验、也不被补写（四个版本号一律不动，旧版读到只会把这两条剥掉）。
+    const pack = structuredClone(samplePack());
+    const marked = pack.definitions.find(item => item.kind === 'card' && item.cardType === 'boost') as CardDefinition;
+    const untouched = pack.definitions.find(item => item.kind === 'card' && item.cardType === 'battle') as CardDefinition;
+    const graph = costGraph();
+    marked.effectGraph!.graphs.push(graph);
+    marked.costGraphId = graph.id;
+    marked.dynamicCost = true;
+    const validated = validatePack(pack);
+    const kept = validated.definitions.find(item => item.id === marked.id) as CardDefinition;
+    expect(kept.costGraphId).toBe(graph.id);
+    expect(kept.dynamicCost).toBe(true);
+    expect('costGraphId' in (validated.definitions.find(item => item.id === untouched.id) as CardDefinition)).toBe(false);
+    // .ojpack 一来一回也还在（导出、导入、房间分享都走这条路）。
+    const round = decodePack(encodePack(validated));
+    const back = round.definitions.find(item => item.id === marked.id) as CardDefinition;
+    expect(back.costGraphId).toBe(graph.id);
+    expect(back.dynamicCost).toBe(true);
+    // 开着开关、却指着一张不存在的图（整图快照替换会弄成这样）：保存当场就该点名。
+    const dangling = structuredClone(samplePack());
+    const pinned = dangling.definitions.find(item => item.kind === 'card') as CardDefinition;
+    pinned.costGraphId = 'g-not-there';
+    pinned.dynamicCost = true;
+    expect(() => validatePack(dangling)).toThrow(/找不到这张卡的费用计算子图/);
+    // 图留着、开关关着（关掉动态费用只是把图藏起来）：照旧按固定费用结算，也不因图的形状拦下保存。
+    const dormant = structuredClone(samplePack());
+    const sleeper = dormant.definitions.find(item => item.kind === 'card') as CardDefinition;
+    sleeper.effectGraph!.graphs.push(costGraph());
+    sleeper.costGraphId = sleeper.effectGraph!.graphs.at(-1)!.id;
+    expect(validatePack(dormant).definitions.find(item => item.id === sleeper.id)).toMatchObject({ costGraphId: sleeper.costGraphId });
+    // 两条都没有的老作品：校验照过、也不被补写出来（规范哈希因此不变，房间分享不会被惊动）。
+    const legacy = structuredClone(samplePack());
+    (legacy.definitions as CardDefinition[]).forEach(item => { if (item.kind === 'card') { delete item.costGraphId; delete item.dynamicCost; } });
+    expect(validatePack(legacy).definitions.every(item => item.kind !== 'card' || !('costGraphId' in item) || !('dynamicCost' in item))).toBe(true);
+  });
   it('refuses works that pin or impersonate the built-in blank Hyper id (FB-052)',()=>{
     const catalog=toCatalog(samplePack());
     // 内置空白 Hyper 只在按席位下发的视图与结算里现取，作品目录里从来没有这件东西。

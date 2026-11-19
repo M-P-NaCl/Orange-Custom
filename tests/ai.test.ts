@@ -96,12 +96,17 @@ describe('AI effect authoring',()=>{
     // FB-058 再加一颗「属性固定」（action:fixStat，常驻图专用、结算排在属性修正之后），余量提到 55400；
     // FB-066 再加一颗「限时属性调整」（action:adjustStatTimed，内部走引擎自带的储备）与 FB-067「计算 / 比较」的文本档说明，余量提到 56400，仍然只是兜底、不是目标值；
     // DEV-67 再加一颗「获取弃牌堆顶 X 张」（kit:discardTop，与「获取牌组顶 X 张」同一形状、同一分类的只读查询），余量提到 57400，仍然只是兜底、不是目标值；
-    // DEV-73 再加两颗「结束战斗」「结束回合」（action:endBattle / action:endTurn，只登记一次中止请求、不当场改流程），余量提到 58400，仍然只是兜底、不是目标值）。
-    expect(prompt.length).toBeLessThan(58400);
+    // DEV-73 再加两颗「结束战斗」「结束回合」（action:endBattle / action:endTurn，只登记一次中止请求、不当场改流程），余量提到 58400，仍然只是兜底、不是目标值；
+    // 动态费用（真人 11-19）往说明书第 9 节加了两行（那台费用计算机怎么喂参、读不到按 0，以及「获取属性 → 费用」读的是现算值），
+    // 目录本身没多节点，正文长了 80 多字，余量提到 59400，仍然只是兜底、不是目标值）。
+    expect(prompt.length).toBeLessThan(59400);
     expect(prompt).toContain('optional<');expect(prompt).toContain('action:change');expect(prompt).not.toContain('undefined');
     // DEV-73：两颗中止节点得进目录（含「双方已经打出的战斗卡都会照常结算」这条口径），AI 才写得出「打完这张卡就把战斗收掉」。
     expect(prompt).toContain('action:endBattle');expect(prompt).toContain('action:endTurn');
     expect(prompt).toContain('结束战斗');expect(prompt).toContain('双方已经选出的战斗卡都会在这场战斗里照常结算完');
+    // 动态费用（真人 11-19）：AI 得知道 `dynamicCost` 这条标记是什么、那张自动生成的费用图喂哪三个参数、
+    // 以及「获取属性 → 费用」读的是现算出来的基础值——不然它会照着 cost 那格判断一张卡贵不贵。
+    expect(prompt).toContain('dynamicCost');expect(prompt).toContain('第一个输出端口 cost 的数值就是这张卡此刻的基础费用');
     // FB-066：这颗节点要在目录与规范正文里，AI 才知道「暂时的属性调整」不必先做一份储备效果。
     expect(prompt).toContain('action:adjustStatTimed');expect(prompt).toContain('__tune:');
     // FB-067：拼接是算法表里多出来的一项（不是并行模式），目录与说明书都要写清它输出文本。

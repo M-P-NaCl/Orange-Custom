@@ -101,4 +101,19 @@ export const graphTexts = {
   'graph.param.on_effect_roll_event_method_2': '掷骰方式',
   'graph.param.on_effect_roll_event_target_3': '用卡者在这场战斗中的对手',
   'graph.param.on_effect_roll_1': '当前储备效果实例的层数',
+  // 动态费用（真人 2026-11-19）：第一次勾上「费用来自动态计算」时工坊自动生成的那张专属图，
+  // 连它的名字与那个输出的名字一起写在这里（图名作者之后可以自己改，绑的是图 ID）。
+  'graph.cost_graph_name': '费用计算',
+  'graph.cost_graph_output': '费用',
+  // 引擎按端口 ID 喂给「费用计算子图」的三个参数。
+  // 名字（label）由生成器与「补回费用参数」按钮写死生成，作者改显示名不影响绑定（绑的是 ID）。
+  'graph.param.cost_user': '使用者',
+  'graph.param.cost_user_help': '打算用这张卡的那个人（野怪与 Boss 也算）',
+  'graph.param.cost_card': '这张卡',
+  'graph.param.cost_card_help': '手上的这一份实例；不在手里时是空值，所以端口要用可空类型',
+  'graph.param.cost_base': '卡面费用',
+  'graph.param.cost_base_help': '「费用」那格写的数；想在固定值上加减就从它起步，不必绕回来读自己的费用',
+  // 「对局」这条是真人 2026-11-20 点名加的（「另外给费用子图新增『对局』参数」）。
+  'graph.param.cost_game': '对局',
+  'graph.param.cost_game_help': '这一局本身：读得到「当前轮次」「当前玩家」「剩余卡组张数」「弃牌堆张数」「进行中的战斗」这些，按轮次或局势调价就从它起步',
 } as const;

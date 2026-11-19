@@ -3,6 +3,8 @@ import { t, tp } from '../shared/text';
 import { Search, X } from 'lucide-react';
 import type { ContentKind, Definition } from '../shared/types';
 import { CARD_LABELS, CONTENT_KIND_LABELS, contentWorkLabel } from '../shared/labels';
+// 动态费用（真人 2026-11-19）：导入清单里的费用读数与明细同源（局外显示「不定」）。
+import { cardCostText } from '../shared/cardCost';
 import { definitionReferenceIds, importReferenceClosure, pickPack } from '../client/importPlan';
 import { inlineReservesOf } from '../shared/inlineReserves';
 
@@ -131,7 +133,8 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
               {item.readonly && <em className="import-pick-badge is-readonly" title={t('workshop.s160')}>{t('workshop.s134')}</em>}
             </span>
             <small>{contentWorkLabel(definition)}
-              {definition.kind === 'card' && t('workshopx.9301', { p0: CARD_LABELS[definition.cardType], p1: definition.hyper ? ' · Hyper' : '', p2: definition.level, p3: definition.cost })}
+              {/* 动态费用（真人 2026-11-19）：导入清单这份同样是局外视图，接了费用计算子图的卡写「不定」。 */}
+              {definition.kind === 'card' && t('workshopx.9301', { p0: CARD_LABELS[definition.cardType], p1: definition.hyper ? ' · Hyper' : '', p2: definition.level, p3: tp(cardCostText(definition)) })}
               {` · r${definition.revision} · ${definition.author}`}
               {!!definition.tags?.length && <span className="tag-chips">{definition.tags.map(tag => <em key={tag}>#{tag}</em>)}</span>}
             </small>

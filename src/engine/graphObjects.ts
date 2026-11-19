@@ -1,9 +1,13 @@
-import type { EffectContext, GameState, Value, Stat, CardInstance, Player } from '../shared/types';
+import type { EffectContext, GameState, Value, Stat, CardInstance, CardDefinition, Player } from '../shared/types';
 import { t } from '../shared/text';
 import { EVENT_FIELD_DEFAULTS } from '../shared/types';
 import { isReference, type ObjectKind, type ObjectReference } from '../shared/graph/types';
 import { objectProperties } from '../shared/graph/registry';
 import { BLANK_HYPER_ID, blankHyperDefinition, resolveCardDefinition } from '../shared/blankHyper';
+// 动态费用：「获取属性 → 卡片定义 → 费用」要走那台费用计算机（这一处是唯一需要它的属性读取）。
+// 与本文件的循环引用（cardCost → graphRuntime → graphObjects → cardCost）只用到函数声明，
+// 模块求值期不读对方的绑定，所以 Node / Vite / esbuild 三份打包都跑得平。
+import { cardBaseCost } from './cardCost';
 import { perspectiveCharacterId, stat } from './helpers';
 import { findReserve } from './reserves';
 
@@ -80,6 +84,11 @@ export function objectProperty(s: GameState, value: Value, key: string, ctx: Eff
   // 「可以在战斗中使用」是后加的可选字段：旧作品与旧内容包里没有那一条，读出来要答「否」而不是空值，
   // 否则「按属性筛选对象」里筛「等于 否」会漏掉所有老卡。空白 Hyper 那张按视角角色的真卡现取，跟着那张走。
   if (kind === 'cardDefinition' && key === 'battleUsable') return !!object.battleUsable;
+  // 动态费用（真人 2026-11-19）：「获取属性 → 卡片定义 → 费用」读的是**这张卡在这个席位手里此刻的费用**，
+  // 也就是那台费用计算机现算出来的基础值（没接费用子图的卡仍读 `cost` 那格，与从前一字不差）。
+  // 按「读它的那个人」（`ctx.self`）算，与出牌扣星、手牌卡面、待机候选同一份算法；
+  // 极端状态（子图没了、跑出错、递归回这张卡自己）按 0，不报错也不禁用作品。
+  if (kind === 'cardDefinition' && key === 'cost') return cardBaseCost(s, object as unknown as CardDefinition, ctx.self);
   if (kind === 'panel') {
     if (key === 'type') {
       if (s.players.some(p => p.home === id)) return 'home';

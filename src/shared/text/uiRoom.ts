@@ -24,6 +24,14 @@ export const uiRoomTexts = {
   'room.ui.badge_same_room': '已在房间内 · 内容相同',
     // FB-056：手牌卡面上被改过的费用与被限制的卡片，鼠标停上去看到的两句说明。
   'room.ui.title_cost_adjusted': '现在使用要 {cost} 星（原本 {base} 星，被「{source}」改动）',
+  // 动态费用（真人 2026-11-19）：局外（工坊预览、作品库、明细、分享、首页）没有对局状态，
+  // 读不到那台费用计算机的读数，卡面那枚星星写「不定」，不拿一个根本不参与结算的占位数字糊过去。
+  'room.ui.cost_dynamic': '不定',
+  // 这一枚星数的「来源」：没有常驻修正时它就是这张卡自己的费用图算出来的，
+  // 不该套从前那句「别处的常驻效果」占位——那会让卡面悬停与明细看着像有人改动过它。
+  'room.ui.cost_from_dynamic': '这张卡自己的费用计算',
+  'room.ui.title_cost_dynamic': '现在使用要 {cost} 星（由这张卡自己的费用计算子图现算）',
+  'room.ui.title_cost_dynamic_adjusted': '现在使用要 {cost} 星（费用由这张卡自己的计算子图给出，再被「{source}」改动）',
   // 卡面标签排在卡图下方，窄竖条里放不下全部：多出来的收成一颗「+N」，停在上面看得见没排下的那几颗。
   'room.ui.card_face_tags_more': '还有 {count} 个标签：{tags}',
   // FB-057：只能看那份公开列表窗口的标题按钮与顶上那句说明。

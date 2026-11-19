@@ -1,6 +1,8 @@
 import { effectRoots, acceptsEffectHook } from './effectRoots';
 import { t } from './text';
 import { effectEventParameters } from './effectContext';
+// 动态费用（真人 2026-11-19）：「这张卡现在是不是用那张专属费用图算费用」的判定只有一份。
+import { isDynamicCostCard } from './cardCost';
 import type { Hook } from './types';
 import { shareGraphLibrary } from './graph/library';
 import { z } from 'zod';
@@ -62,7 +64,9 @@ export function effectReferenceIds(definition: Definition): string[] {
   documents(definition).forEach(d => found.delete(d.id)); return [...found];
 }
 // FB-054：给 AI 的引用摘要里，角色的卡内储备要和卡片一样列出来（没有时不带这个字段，输出形状不变）。
-export function referenceSummary(d: Definition) { const inline = inlineReservesOf(d).map(r => ({ id: r.id, name: r.name, unit: r.unit, stacking: r.stacking })); return { id: d.id, kind: d.kind, name: d.name, description: d.description, ...(d.kind === 'card' ? { cardType: d.cardType, cost: d.cost, level: d.level, hyper: d.hyper, inlineReserves: d.inlineReserves?.map(r => ({ id: r.id, name: r.name, unit: r.unit, stacking: r.stacking })) } : d.kind === 'character' ? { role: d.role, ...(inline.length ? { inlineReserves: inline } : {}) } : d.kind === 'reserve' ? { unit: d.unit, stacking: d.stacking } : {}) }; }
+// 动态费用（真人 2026-11-19）：开着动态费用的卡片多带一条 `dynamicCost`，模型才知道那张卡的 `cost`
+// 只是喂给那张专属费用图的基础值，不该据此判断它贵不贵（没开时不带这个字段，输出形状不变）。
+export function referenceSummary(d: Definition) { const inline = inlineReservesOf(d).map(r => ({ id: r.id, name: r.name, unit: r.unit, stacking: r.stacking })); return { id: d.id, kind: d.kind, name: d.name, description: d.description, ...(d.kind === 'card' ? { cardType: d.cardType, cost: d.cost, ...(isDynamicCostCard(d) ? { dynamicCost: true } : {}), level: d.level, hyper: d.hyper, inlineReserves: d.inlineReserves?.map(r => ({ id: r.id, name: r.name, unit: r.unit, stacking: r.stacking })) } : d.kind === 'character' ? { role: d.role, ...(inline.length ? { inlineReserves: inline } : {}) } : d.kind === 'reserve' ? { unit: d.unit, stacking: d.stacking } : {}) }; }
 export function parseAiResponse(text: string) {
   if (text.length > 2_000_000) throw new Error(t('ai.response_too_large'));
   const trimmed = text.trim(), fenced = /^```(?:json)?\s*\n([\s\S]*?)\n```$/.exec(trimmed);
@@ -240,7 +244,9 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 ## 9 只读图与子图
 
 - passive 常驻图和 function 计算子图是只读图：只能使用节点目录里 readonly 为 true 的节点；不能随机、掷骰、玩家选择，不能修改状态，也不能写非 local 变量。
-- action:passiveModifier 只能出现在常驻图，修正量要有限数值。常驻查询读取的是修正前的属性，因此不会自我递归。action:restrictCardUse 与 action:adjustCardCost 同样只能在常驻图：限制条件写在 config（cardType / hyper / costMin / costMax / levelMin / levelMax / tags / tagMode，数值 -1 为不限、tags 是逗号分隔文本），费用修正的 mode 取 add 或 multiply、amount 走 values；不填条件时「不能」等于没这条、「只能」等于一张都不能用。
+- 卡片的「动态费用」由本作品一张**自动生成、绑定专属**的 function 计算子图现算（dynamicCost 是那颗开关，costGraphId 指向那张图；资料 JSON 里 dynamicCost 为 true 就是这个意思，cost 那格这时只是喂给算法的基础值）。作品属性里勾上「费用来自动态计算」时工坊会生成一张已经备好的图：入参端口 id 为 user（打算用这张卡的单位）、card（这一份实例，不在相关区域里时为空值，所以端口类型是 optional card）、base（cost 那格写的固定值）、game（这一局本身，可读 当前轮次 / 当前玩家 / 剩余卡组张数 / 弃牌堆张数 / 进行中的战斗，按轮次或局势调价就靠它），**第一个输出端口 cost 的数值就是这张卡此刻的基础费用**（向下取整、不足 0 按 0），默认它已经接成「cost = base」，也就是与卡面费用一致。这张图不能换成别的图、也不能删除；作者要改费用在**这张图里**加算法。那四个 id 之外的入参必须写默认值；图跑不出结果（返回的不是数字、超过运算上限、或绕回这张卡自己的费用）一律按 0 结算，不报错也不禁用作品。
+- 「获取属性 → cardDefinition → cost」读到的同样是这张卡此刻的基础费用（普通卡就是 cost 那格）。别在费用计算子图里绕回来读自己那一条（会按 0），要起点就用 base 参数。
+- action:passiveModifier 只能出现在常驻图，修正量要有限数值。常驻查询读取的是修正前的属性，因此不会自我递归。action:restrictCardUse 与 action:adjustCardCost 同样只能在常驻图：限制条件写在 config（cardType / hyper / costMin / costMax / levelMin / levelMax / tags / tagMode，数值 -1 为不限、tags 是逗号分隔文本），费用修正的 mode 取 add 或 multiply、amount 走 values；不填条件时「不能」等于没这条、「只能」等于一张都不能用。restrictCardUse 的 costMin / costMax 判的是这张卡**此刻的基础费用**（接了动态费用的就是那台算法现算出来的数，不含别处的加值与倍率），adjustCardCost 的修正才加在这份基础值之上。
 - action:fixStat 同样只能在常驻图：config 写 {"stat":"atk"}（可固定 atk / def / evd / rec / move / handKeep / cardUses 七项）、amount 走 values 端口。固定不是加法：它排在常驻属性修正与状态修正之后，整体顶掉那一项属性的读数；同一个属性有多条 fixStat 时以最晚结算到的为准。骰子的数量 / 倍率 / 点数不参与固定（限定骰子点数用 action:restrictDiceFaces）。
 - action:adjustStatTimed 是可执行节点（不能进常驻图）：config 写 {"stat":"atk","unit":"turn"}（属性就是那七项，unit 取 turn / chapter / battle 三档），端口 target / amount / duration（duration 填 {"infinity":1} 表示永久）。它内部授予一份引擎自带的储备：方向随 amount 正负、层数＝绝对值，同一属性同一方向重复施加合并成一条（层数相加、剩余时间取最新一次），到期自动结束。这份储备不进作品库与导出，作者也不能把它的 ID（"__tune:atk:up:turn" 这种，__ 开头是引擎保留段）写死进作品引用；要提前收掉或扣层数，走「获取属性 → 单位 → 储备列表」拿到实例再接 action:endReserveInstance / action:consumeReserveInstance 这条动态路。它获得与到期都不弹储备窗，只在玩家面板的储备行与对局日志里可见；amount 为 0 时不改任何东西。
 - function 用 return 结束：每条完成路径都要 return，并给出全部声明的输出（接数据线或写进 values）。子图不能递归调用自己。

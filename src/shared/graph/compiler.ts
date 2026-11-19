@@ -3,6 +3,8 @@ import { tx } from '../text';
 import { z } from 'zod';
 import type { Definition, PassiveStat, Value } from '../types';
 import { acceptsEffectHook, effectRoots, passiveStats, validateEffectProgram, isRecordOnlyEvent } from '../effectRoots';
+// 动态费用：入参端口与输出端口的形状判定集中在这里一份，引擎跑起来时按同一张表喂参数。
+import { costInputProblem, costOutputUsable } from '../cardCost';
 import { HOOK_LABELS } from '../labels';
 // FB-058：「属性固定」可固定的属性清单（与判定层、zod 校验、节点属性页同源）。
 import { isFixableStat } from '../statFixes';
@@ -209,6 +211,26 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
         return returns(outgoing(start, 'next'), visited);
       };
       if (!returns(entries[0]?.id)) issue(tx('engine.plain_67'), graph.id);
+    }
+  }
+  // 动态费用（真人 2026-11-19，复验后改成「自动生成、绑死在这一张专属图上」）：
+  // 只有**开着**那颗开关时才校验形状——关着的时候那张图只是藏在作品里，不该因为它的形状拦下保存。
+  // 形状在编译期就对清楚：作者不该等到跑一局才发现费用一路读成 0。跑起来那一头仍然按 0 兜底
+  // （极端状态视为 0，避免报错），所以这几条是「提前点名」，不是「当场拦死」。
+  if (definition.kind === 'card' && definition.dynamicCost) {
+    const priced = document.graphs.find(item => item.id === definition.costGraphId);
+    if (!priced) issue(tx('engine.cost_graph_missing', { id: definition.costGraphId }), definition.costGraphId);
+    else if (priced.kind !== 'function') issue(tx('engine.cost_graph_kind'), priced.id);
+    else {
+      // 费用计算全程只读，旧版语句（legacy:）要回调引擎那套求值器，这一条通道给的是「当场算不出来」，
+      // 所以在编辑期就说清楚：重连一张原生节点的计算子图。
+      if (priced.nodes.some(node => node.type.startsWith('legacy:'))) issue(tx('engine.cost_graph_legacy'), priced.id);
+      if (!costOutputUsable(priced.outputs[0]?.type)) issue(tx('engine.cost_graph_output'), priced.id);
+      for (const port of priced.inputs) {
+        const problem = costInputProblem(port);
+        if (problem === 'type') issue(tx('engine.cost_graph_input_type', { label: port.label }), priced.id);
+        else if (problem === 'value') issue(tx('engine.cost_graph_input_value', { label: port.label }), priced.id);
+      }
     }
   }
   const checkedCalls = new Set<string>();

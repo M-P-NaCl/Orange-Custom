@@ -32,6 +32,8 @@ import { GraphGuide } from './GraphGuide';
 import { reserveLinkMarkup } from '../shared/reserveLinks';
 import { authoredContentLinks, contentLinkMarkup } from '../shared/contentLinks';
 import { cardActivationLabel, passiveProgram } from '../shared/effectRoots';
+// 动态费用（真人 2026-11-19）：那张专属图的生成与「关掉只隐藏」这一条口径都只在 shared/cardCost.ts 写一份。
+import { dynamicCostPatch, hasCostGraph } from '../shared/cardCost';
 import { walkEffectNodes } from '../shared/effectNodes';
 import { ReferenceBrowser } from './ReferenceBrowser';
 import { EffectLocationError, type EffectLocation } from '../shared/effectErrors';
@@ -529,9 +531,25 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     } catch (error) { notify(error instanceof Error ? error.message : t('workshop.value_0.4')); }
     finally { setManagingBusy(false); }
   }
+  // 动态费用（真人 2026-11-19 复验改的口：「改为始终可以勾选动态费用。在采用动态费用时自动添加一个已经
+  // 设置好参数和输出的子图」「不再能够主动选择计算子图作为费用，而是将这个功能与这个初始准备好参数的子图绑定」）。
+  // 勾选框始终可勾：勾上时若这张作品还没有那张专属的「费用计算」子图（没生成过，或被整图快照替换换掉了、
+  // 改成了别的种类），当场生成一张并绑上——三个入参端口与那个数值输出都备好、默认还把「卡面费用」接到输出上，
+  // 所以费用不会在勾上的那一刻突变。关掉只写 `dynamicCost: false`：那张图与它的 ID 都留在作品里
+  // （工坊的图列表把它藏起来），再勾上用的还是同一张，作者在里面写好的算法不丢。
+  function toggleDynamicCost(on: boolean) {
+    if (!draft || draft.kind !== 'card') return;
+    update(dynamicCostPatch(draft, on));
+  }
   const propertyForm = draft && <section className="panel property-form"><div className="section-heading"><h2>{t('workshop.jsx.133')}</h2></div><label>{t('workshop.jsx.134')}<input value={draft.name} maxLength={80} onChange={e => update({ name: e.target.value })} /></label><label>{t('workshop.name_ruby')}<input value={draft.nameRuby ?? ''} maxLength={80} onChange={e => update({ nameRuby: e.target.value || undefined })} /></label><small className="subtle">{t('workshop.name_ruby_hint')}</small><label>{t('workshop.jsx.135')}<input value={draft.author} maxLength={80} onChange={e => update({ author: e.target.value })} /></label><label>{t('workshop.jsx.136')}<textarea rows={3} value={draft.description} maxLength={2000} onChange={e => update({ description: e.target.value })} /></label>
     <label>{t('workshop.flavor_text')}<textarea rows={3} value={draft.flavorText ?? ''} maxLength={2000} onChange={e => update({ flavorText: e.target.value || undefined })} /></label><TagEditor tags={draft.tags ?? []} onChange={tags => update({ tags })} /><small className="subtle">{t('workshop.jsx.196')}<code>{t('workshop.jsx.137')}</code>、<code>{t('workshop.jsx.138')}</code>、<code>{t('workshop.jsx.139')}</code>、<code>{t('workshop.jsx.140')}</code>{t('workshop.jsx.141')}</small>
-      {draft.kind === 'card' && <><div className="form-columns"><label>{t('workshop.text_1')}<select value={draft.cardType} onChange={e => update({ cardType: e.target.value as 'boost' })}>{Object.keys(CARD_LABELS).map(id => <option key={id} value={id}>{cardTypeLabel({ cardType: id as keyof typeof CARD_LABELS, hyper: draft.hyper })}</option>)}</select></label><NumberField label={t('workshop.label')} value={draft.cost} min={0} max={1000000} onChange={cost => update({ cost })} /><NumberField label={t('workshop.label.2')} value={draft.level} min={1} max={5} onChange={level => update({ level })} /><NumberField label={t('workshop.label.3')} value={draft.maxCopies} min={0} max={10} onChange={maxCopies => update({ maxCopies })} /></div><label className="checkbox-label"><input type="checkbox" checked={draft.hyper} onChange={e => update({ hyper: e.target.checked, maxCopies: e.target.checked ? 0 : 3 })} />{t('workshop.jsx.142')}</label><label className="checkbox-label"><input type="checkbox" checked={!!draft.battleUsable} onChange={e => update({ battleUsable: e.target.checked || undefined })} />{t('workshop.battle_usable')}</label><small className="subtle">{t('workshop.battle_usable_hint')}</small></>}
+      {draft.kind === 'card' && <><div className="form-columns"><label>{t('workshop.text_1')}<select value={draft.cardType} onChange={e => update({ cardType: e.target.value as 'boost' })}>{Object.keys(CARD_LABELS).map(id => <option key={id} value={id}>{cardTypeLabel({ cardType: id as keyof typeof CARD_LABELS, hyper: draft.hyper })}</option>)}</select></label><NumberField label={t('workshop.label')} value={draft.cost} min={0} max={1000000} onChange={cost => update({ cost })} /><NumberField label={t('workshop.label.2')} value={draft.level} min={1} max={5} onChange={level => update({ level })} /><NumberField label={t('workshop.label.3')} value={draft.maxCopies} min={0} max={10} onChange={maxCopies => update({ maxCopies })} /></div><label className="checkbox-label"><input type="checkbox" checked={draft.hyper} onChange={e => update({ hyper: e.target.checked, maxCopies: e.target.checked ? 0 : 3 })} />{t('workshop.jsx.142')}</label><label className="checkbox-label"><input type="checkbox" checked={!!draft.battleUsable} onChange={e => update({ battleUsable: e.target.checked || undefined })} />{t('workshop.battle_usable')}</label><small className="subtle">{t('workshop.battle_usable_hint')}</small>
+        {/* 动态费用（真人 2026-11-19 复验改的口）：只有这一颗勾选框，不给挑图。
+            勾上＝沿用已有那张专属「费用计算」子图，没有就当场生成一张（参数与输出都备好）；
+            关掉＝只把那张图藏起来，图本体与绑定都留在作品里。图本体在「效果图」标签里编。 */}
+        <label className="checkbox-label"><input type="checkbox" checked={!!draft.dynamicCost} onChange={e => toggleDynamicCost(e.target.checked)} />{t('workshop.cost.dynamic')}</label>
+        <small className="subtle">{draft.dynamicCost ? t('workshop.cost.dynamic_hint') : hasCostGraph(draft) ? t('workshop.cost.hidden_hint') : t('workshop.cost.off_hint')}</small>
+        <small className="subtle">{t('workshop.cost.base_hint')}</small></>}
       {draft.kind === 'reserve' && <div className="form-columns">
         <label>{t('workshop.text_2')}<select value={draft.stacking} onChange={event => update({ stacking: event.target.value as ReserveDefinition['stacking'] })}><option value="cross">{t('workshop.text_3')}</option><option value="stack">{t('workshop.text_4')}</option></select></label>
         <label>{t('workshop.text_5')}<select value={draft.unit} onChange={event => update({ unit: event.target.value as DurationUnit })}>{Object.entries(DURATION_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>

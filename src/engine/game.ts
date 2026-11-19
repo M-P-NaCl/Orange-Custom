@@ -17,6 +17,8 @@ import { executeEffect } from './effects';
 import { chapterEvents } from './fields';
 import { bounded, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeStars, combatDisplay, context, damageHp, discardCard, drawCards, expire, expireReserves, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
 import { cardCostSources, cardUseRestriction, effectiveCardCost, usableInBattle } from '../shared/cardUseRules';
+// 动态费用（真人 2026-11-19）：取一张卡**此刻**的基础费用，再过 FB-056 那笔修正。
+import { cardBaseCost, usesDynamicCost } from './cardCost';
 
 export const STAR_GOALS = [10, 30, 70, 120, 200];
 export const WIN_GOALS = [0, 2, 5, 9, 14];
@@ -127,14 +129,20 @@ function usableCards(s: GameState, id: string, battle = false) {
   const rules = cardPassiveRules(s, id);
   return p.hand.filter(item => {
     const c = s.catalog.cards[item.definitionId];
-    return !!c && !s.disabled.includes(c.id) && p.level >= c.level && asNumber(p.stars) >= effectiveCardCost(c.cost, rules)
-      && !cardUseRestriction(rules, c) && (battle ? usableInBattle(c) : c.cardType !== 'battle');
+    if (!c) return false;
+    // 动态费用（真人 2026-11-19）：先取这张卡**此刻**的基础费用（接了费用子图就是现算出来的数，
+    // 普通卡仍是 `cost` 那格），再过 FB-056 那笔加值与倍率；「使用卡片限制」的费用上下限也按这个基础值判。
+    const base = cardBaseCost(s, c, id, item.uid);
+    return !s.disabled.includes(c.id) && p.level >= c.level && asNumber(p.stars) >= effectiveCardCost(base, rules)
+      && !cardUseRestriction(rules, c, base) && (battle ? usableInBattle(c) : c.cardType !== 'battle');
   });
 }
 function activation(s: GameState, id: string, cardUid: string): Activation {
   const p = player(s, id); const card = p.hand.find(c => c.uid === cardUid)!; const def = s.catalog.cards[card.definitionId];
   // FB-056：实付费用与候选判据同源（effectiveCardCost），扣星在这儿走的就是修正后的数。
-  return { sourceId: def.id, hook: 'onPlay', context: context(s, id, s.battle ? (s.battle.attacker === id ? s.battle.defender : s.battle.attacker) : id), cost: effectiveCardCost(def.cost, cardPassiveRules(s, id)), cardUid, discard: true, place: def.cardType === 'trap' ? 'trap' : def.cardType === 'banner' ? 'banner' : undefined };
+  // 动态费用：基础值在这张卡**还没离开手牌**的那一刻算（所以「这张卡」那个参数读得到这一份实例），
+  // 之后扣的就是这份数——同一次出牌里不会再变（真人 2026-11-19：算不出来按 0，别把出牌卡死）。
+  return { sourceId: def.id, hook: 'onPlay', context: context(s, id, s.battle ? (s.battle.attacker === id ? s.battle.defender : s.battle.attacker) : id), cost: effectiveCardCost(cardBaseCost(s, def, id, cardUid), cardPassiveRules(s, id)), cardUid, discard: true, place: def.cardType === 'trap' ? 'trap' : def.cardType === 'banner' ? 'banner' : undefined };
 }
 function startBattle(s: GameState, attacker: string, defender: string) {
   const resumeMovement = ['ice','slide'].includes(panelType(s, player(s, attacker).position)) ? s.movement : undefined;
@@ -534,16 +542,34 @@ export function getPlayerView(s: GameState, viewer: string): PlayerView {
         gifts: [...gifts].map(([definitionId, count]) => ({ definitionId, count })),
         // FB-056：只给看自己手牌的那一位下发「修正后的使用费用」和「被谁限制」，
         // 界面（手牌卡面与悬停说明）不再自己重复一遍规则；迷雾状态下这两份都不必给。
+        // 动态费用（真人 2026-11-19）多下发一条 `dynamic`：这张卡的费用是它自己的计算子图现算的，
+        // 卡面必须跟着这份数走（局外没有对局状态才显示「不定」），所以哪怕这一刻正好等于 `cost` 那格也要下发，
+        // 否则界面会退回那格静态数字。按作品 ID 记（与从前一致）：同一个作品在手上有多份、
+        // 而费用又按各份实例自己的记录算出不同数时，卡面按**第一份**显示，扣星仍按打出去那一份现算。
         ...(() => {
           if (p.id !== viewer || confused) return {};
           const rules = cardPassiveRules(s, p.id);
-          const costs: Record<string, { cost: number; from: string }> = {}, blocked: Record<string, string> = {};
+          const sources = cardCostSources(rules);
+          const costs: Record<string, { cost: number; from: string; dynamic?: boolean; adjusted?: boolean }> = {}, blocked: Record<string, string> = {};
           for (const card of p.hand) {
             const definition = s.catalog.cards[card.definitionId];
-            if (!definition) continue;
-            const cost = effectiveCardCost(definition.cost, rules);
-            if (cost !== definition.cost) costs[definition.id] = { cost, from: cardCostSources(rules).join(t('effect.statement.card_filter_separator')) || t('engine.label.unknown_source') };
-            const restriction = cardUseRestriction(rules, definition);
+            if (!definition || Object.hasOwn(costs, definition.id)) continue;
+            const base = cardBaseCost(s, definition, p.id, card.uid);
+            const cost = effectiveCardCost(base, rules);
+            const adjusted = sources.length > 0 && cost !== base;
+            // 「动态」这条标记只看那颗开关：关着的时候哪怕那张费用子图还留在作品里，这张卡也是按 `cost` 那格结算的。
+            const dynamic = usesDynamicCost(definition);
+            if (cost !== definition.cost || dynamic) {
+              costs[definition.id] = {
+                cost,
+                // 「这笔费用是谁改的」：动态卡在没有常驻来源时写「这张卡自己的费用计算」——那一枚星数是图现算的，
+                // 不是别处的常驻效果改的（沿用从前那句占位会让明细与悬停看着像有人改过它）。
+                from: sources.join(t('effect.statement.card_filter_separator')) || (dynamic ? t('room.ui.cost_from_dynamic') : t('engine.label.unknown_source')),
+                // 两条新标记只在动态费用作品上下发：普通卡那份 `cardCosts` 的形状与从前一字不差（界面与旧用例都不用改）。
+                ...(dynamic ? { dynamic: true, ...(adjusted ? { adjusted: true } : {}) } : {}),
+              };
+            }
+            const restriction = cardUseRestriction(rules, definition, base);
             if (restriction) blocked[definition.id] = restriction.sourceName || t('engine.label.unknown_source');
           }
           return { cardCosts: costs, cardBlocked: blocked };
@@ -630,13 +656,19 @@ export function cpuCommand(s: GameState): PlayerCommand | undefined {
     const rules = cardPassiveRules(s, me.id);
     const candidates = choice.options.filter(o => o.value !== 'move' && o.value !== 'skip');
     const candidate = candidates.find(o => {
-      const c = view.catalog.cards[me.hand.find(c => c.uid === o.value)?.definitionId ?? ''];
-      return c && effectiveCardCost(c.cost, rules) <= Math.max(5, asNumber(me.stars) / 4) && (!c.scripts.some(s => s.body.length > 0 && s.body.every(node => node.op === 'heal' && node.target.op === 'context' && node.target.key === 'self')) || asNumber(me.hp) < Number(stat(s, me.id, 'maxHp')) || choice.kind === 'battleCard');
+      const held = me.hand.find(c => c.uid === o.value);
+      const c = view.catalog.cards[held?.definitionId ?? ''];
+      // 动态费用：CPU 也算这张卡**此刻**的费用（与真人同一份算法），否则它会按一格静态数字挑卡。
+      return c && effectiveCardCost(cardBaseCost(s, c, me.id, held?.uid), rules) <= Math.max(5, asNumber(me.stars) / 4) && (!c.scripts.some(s => s.body.length > 0 && s.body.every(node => node.op === 'heal' && node.target.op === 'context' && node.target.key === 'self')) || asNumber(me.hp) < Number(stat(s, me.id, 'maxHp')) || choice.kind === 'battleCard');
     });
     value = candidate?.value ?? (choice.kind === 'standby' ? 'move' : 'skip');
   }
   if (choice.kind === 'discard' && me) value = [...choice.options].sort((a, b) => {
-    const cost = (v: string) => view.catalog.cards[me.hand.find(c => c.uid === v)?.definitionId ?? '']?.cost ?? 0;
+    // 弃牌同样按现算的费用比（动态卡的「卡面费用」只是喂给算法的基础值，不代表它此刻值多少星）。
+    const cost = (v: string) => {
+      const held = me.hand.find(c => c.uid === v);
+      return cardBaseCost(s, view.catalog.cards[held?.definitionId ?? ''], me.id, held?.uid);
+    };
     return cost(b.value) - cost(a.value);
   })[0].value;
   return { id: `cpu-${choice.id}`, choiceId: choice.id, value };

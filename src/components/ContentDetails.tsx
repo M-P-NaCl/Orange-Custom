@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { t } from '../shared/text';
+import { t, tp } from '../shared/text';
 const GraphEditor = lazy(() => import('../workshop/GraphEditor').then(module => ({ default: module.GraphEditor })));
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { effectTextParts } from '../shared/effectText';
@@ -13,6 +13,8 @@ import type { TileMarkerDetailGroup } from '../shared/tileMarkers';
 import { authoredContentLinks, collectDefinitionReferences, emptyContentReferences, isContentLinkPart, type ContentLinkKind, type ContentLinkPart } from '../shared/contentLinks';
 import { graphEffectText } from '../shared/graph/text';
 import { supportsInlineReserves } from '../shared/inlineReserves';
+// 动态费用（真人 2026-11-19）：明细里没有对局状态，费用读不到现算值就写「不定」（口径集中在 shared/cardCost.ts）。
+import { cardCostText } from '../shared/cardCost';
 import { CharacterCard } from './CharacterCard';
 import { FlavorText } from './FlavorText';
 import { NameRuby } from './NameRuby';
@@ -28,7 +30,9 @@ export function inspectDefinition(definition: Definition): Inspection {
   // 「可以在战斗中使用」只在**非战斗卡**上多说一句（明细里那一段的类型标签仍写它自己的类型）：
   // 战斗卡本来就只能在那个窗口里打出，再写一遍只是噪音。判定口径在 shared/cardUseRules.ts。
   if (definition.kind === 'card') facts = [
-    t('roomx.5274', { p0: cardTypeLabel(definition), p1: definition.level, p2: definition.cost, p3: definition.maxCopies }),
+    // 动态费用（真人 2026-11-19）：明细这里没有对局状态可读，接了费用计算子图的卡写「不定」，
+    // 不拿「卡面费用」那格冒充此刻的费用（判定与文案都在 shared/cardCost.ts）。
+    t('roomx.5274', { p0: cardTypeLabel(definition), p1: definition.level, p2: tp(cardCostText(definition)), p3: definition.maxCopies }),
     definition.battleUsable && definition.cardType !== 'battle' ? t('room.card.battle_usable') : '',
   ].filter(Boolean).join(' · ');
   if (definition.kind === 'reserve') facts = t('roomx.5284', { p0: definition.stacking === 'cross' ? t('roomx.5282') : t('roomx.5283'), p1: DURATION_LABELS[definition.unit] });

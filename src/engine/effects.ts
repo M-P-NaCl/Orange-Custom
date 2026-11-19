@@ -11,6 +11,8 @@ import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, isRecordOnlyEvent, p
 import { bounded, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, logDiscard, moveUnit, log, player, reconcileMaxHp, refreshDeck, removeDisabled, roll, stat, presentationOrigin, perspectiveCharacterId, uid, unit, unitName, type HookEvent } from './helpers';
 import { BLANK_HYPER_ID, resolveCardDefinition } from '../shared/blankHyper';
 import { executeGraph, type GraphTraceData } from './graphRuntime';
+// 动态费用（真人 2026-11-19）：「使用卡片」节点扣星前要取这张卡此刻的基础费用，与 game.ts 出牌那条同源。
+import { cardBaseCost } from './cardCost';
 import { DURATION_LABELS, STAT_LABELS } from '../shared/labels';
 // FB-066：「限时属性调整」内部那份合成储备的定义与「不弹储备窗」的口径集中在 shared/statTuning.ts。
 import { skipsReservePopup, statTuneDefinition, statTuneId } from '../shared/statTuning';
@@ -709,7 +711,22 @@ function effectRunner(
       if (hooks.length + jobs.length > 1024) throw new Error(t('engine.error_effect_queue_overflow'));
     }
   }
-  return { run, reserveFor };
+  return { run, reserveFor, evaluate };
+}
+
+/**
+ * DEV-81（真人 2026-11-20 报的 bug：「动态费用直接调用子图时数值是对的，但对局里手牌的显示和实际扣的星没适用上」）。
+ * 根因在这条通道上：`binary` 节点的加减乘除、`>` / `<=` 这类比较、文本拼接**不是** `graphRuntime` 自己算的，
+ * 而是交回 effects 这一份共享求值器（`graphRuntime.ts` 的 binary 分支调 `host.evaluate`）。
+ * 费用计算那条通道原先把 `evaluate` 直接做成「一律抛错」（当时以为它只服务于旧版节点），
+ * 于是任何带算术或大小比较的费用图都当场算不出来、按 0 结算——卡面显示 0 星、扣星也是 0。
+ * 这里把那份**纯表达式求值器**单独借出去给费用计算用：它本身就只读
+ * （`passive` 那条 `acceptsPassiveNode` 守卫照样生效），也不碰状态；
+ * 旧版语句（`execute`）与改状态的动作（`operation`）仍旧由调用方自己的宿主挡着。
+ */
+export function passiveExpressionEvaluator(s: GameState, sourceId: string, recipient: string, isPlayer: boolean) {
+  const { evaluate } = effectRunner(s, () => sourceId, () => {}, [], [], [], { stat: 'atk', recipient, isPlayer, defaultTarget: { op: 'literal', value: null }, total: 0 });
+  return (expression: Expr, context: EffectContext, variables: Record<string, Value>): Value => evaluate(expression, context, variables);
 }
 
 /**
@@ -833,8 +850,12 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
     const place = source.cardType === 'trap' ? 'trap' : source.cardType === 'banner' ? 'banner' : undefined;
     if (place === 'trap' && s.traps.some(trap => trap.panel === p.position)) return false;
     const rules = cardPassiveRules(s, actor);
-    if (cardUseRestriction(rules, source)) return false;
-    const cost = config.payCost === false ? 0 : effectiveCardCost(source.cost, rules);
+    // 动态费用（真人 2026-11-19）：「使用卡片」节点扣的星也与真人出牌同源——
+    // 先取这张卡**此刻**的基础费用（还在原区域里，所以「这张卡」那个参数读得到这一份实例），
+    // 再过 FB-056 那笔加值与倍率；「使用卡片限制」的费用条件也按这个基础值判。
+    const base = cardBaseCost(s, source, actor, card.uid);
+    if (cardUseRestriction(rules, source, base)) return false;
+    const cost = config.payCost === false ? 0 : effectiveCardCost(base, rules);
     if (cost && asNumber(p.stars) < cost) return false;
     if (inFlight.size >= 32) throw new Error(t('engine.error_nested_card_use_limit'));
 

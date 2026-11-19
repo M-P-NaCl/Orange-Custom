@@ -4,6 +4,8 @@ import { isReference, type GraphNode } from '../shared/graph/types';
 import { asNumber, isInfinite, storeNumber } from '../shared/effectValues';
 import { lookupObject, objectProperty, ref } from './graphObjects';
 import { resolveCardDefinition } from '../shared/blankHyper';
+// 动态费用：按费用筛手牌的那三颗端口读现算出来的费用（跑图与兜底都在 cardCost 一份，与 helpers ↔ effects 同一类循环引用）。
+import { cardBaseCost } from './cardCost';
 
 export interface ConvenienceHost {
   state: GameState; context: EffectContext; passive: boolean;
@@ -68,7 +70,10 @@ export function runConvenience(node: GraphNode, input: Record<string, Value>, ho
     const cards = player.hand.filter(c => {
       // FB-052：手牌里的卡片按实例上的 definitionId 现取定义（万一是空白 Hyper 也不会当场报「卡片定义不存在」）。
       host.tick(); const d = resolveCardDefinition(state.catalog, c.definitionId, player.characterId); if (!d) throw new Error(t('engine.card_definition_missing'));
-      return (!definition || d.id === definition) && (id === 'hasCard' || (cfg.cardType === 'all' || d.cardType === cfg.cardType) && (cfg.hyper === 'all' || d.hyper === (cfg.hyper === 'yes')) && d.cost >= min && d.cost <= max);
+      // 动态费用（真人 2026-11-19）：这三颗「按费用筛手牌」的端口读的是**这个席位手里这张卡此刻的费用**，
+      // 不是卡面那格固定数字；没接费用子图的卡照旧读 `cost`，一字未变。
+      const cost = cardBaseCost(state, d, player.id, c.uid);
+      return (!definition || d.id === definition) && (id === 'hasCard' || (cfg.cardType === 'all' || d.cardType === cfg.cardType) && (cfg.hyper === 'all' || d.hyper === (cfg.hyper === 'yes')) && cost >= min && cost <= max);
     });
     return result(id === 'filterHand' ? cards.map(c => ref('card', c.uid)) : id === 'countHand' ? cards.length : cards.length >= integer(input.minimum));
   }

@@ -8,14 +8,24 @@ import { CardTags } from './CardTags';
 import { FlavorText } from './FlavorText';
 import { NameRuby } from './NameRuby';
 import { authoredReserveLinks } from '../shared/reserveLinks';
+// 动态费用（真人 2026-11-19）：卡面那枚星数由 shared/cardCost.ts 一处决定——局内有现算值就用它，
+// 局外（工坊实时预览、首页随机作品、卡片选择弹窗）读不到就写「不定」，不拿占位数字冒充费用。
+// 真人 2026-11-20 又加一条显示口径：只要这张卡开的是动态费用，这一枚数（不管是具体数字还是「不定」）
+// 一律排**斜体**，让人一眼看出它不是卡面那格写死的数（判定同一条：`isDynamicCostCard`，样式是 `.cost-dynamic`）。
+import { cardCostText, isDynamicCostCard } from '../shared/cardCost';
 import { t } from '../shared/text';
 
-export function HandCard({ card, selected, marker, showFlavor = false, showRuby = false, showTags = false, className, ...props }: ComponentPropsWithoutRef<'button'> & {
+export function HandCard({ card, selected, marker, showFlavor = false, showRuby = false, showTags = false, resolvedCost, className, ...props }: ComponentPropsWithoutRef<'button'> & {
   card: CardDefinition; selected?: boolean; marker?: string; showFlavor?: boolean;
   /** 作品名注音只在完整卡面上显示（缩略卡面与卡片选择弹窗都不给，口径见 shared/types.ts）。 */
   showRuby?: boolean;
   /** 卡片标签排在卡图正下方，也只有完整卡面给（手牌「展开」档与工坊实时预览），口径见 CardTags。 */
   showTags?: boolean;
+  /**
+   * 引擎随视图下发的**此刻费用**（动态费用作品必须由它顶上，见 shared/cardCost.ts 的 cardCostText）。
+   * 不传＝这里没有对局状态可读：普通卡照 `cost` 那格显示，动态卡写「不定」。
+   */
+  resolvedCost?: number;
 }) {
   // FB-052：卡组里那张空白 Hyper 卡数值跟着本席位的 Hyper 卡走，但卡面必须看得出来它还没变成成品卡。
   const blankHyper = isBlankHyperDefinition(card);
@@ -30,7 +40,7 @@ export function HandCard({ card, selected, marker, showFlavor = false, showRuby 
       <CardArt item={card} />
       {showTags && !hidden && <CardTags tags={card.tags} />}
     </span>
-    <div>{!hidden && <span className="small-label">{cardTypeLabel(card)} · LV.{card.level}<b>✦ {card.cost}</b></span>}
+    <div>{!hidden && <span className="small-label">{cardTypeLabel(card)} · LV.{card.level}<b>✦ <span className={isDynamicCostCard(card) ? 'cost-dynamic' : undefined}>{cardCostText(card, resolvedCost)}</span></b></span>}
       <h3><NameRuby text={showRuby && !hidden ? card.nameRuby : undefined} />{card.name}</h3><p>{authoredReserveLinks(card.description).map(part => typeof part === 'string' ? part : part.label).join('')}</p>
       {showFlavor && !hidden && <FlavorText text={card.flavorText} />}
       {marker && <span className="hand-card-marker" title={t('room.ui.s239')}>{marker}</span>}
