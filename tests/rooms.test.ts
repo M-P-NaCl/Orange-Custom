@@ -422,13 +422,13 @@ describe('host rooms, content sync and durable seats',()=>{
     // ① 只有房主能改（与思考限时同一句错误，不给访客这条路也不在允许清单里）。
     expect(() => m.handle(other.c, { type: 'matchSettings', settings: { startStars: 9, startHand: 8, fieldEvents: null } })).toThrow('只有房主可以执行此操作');
     // ② 等待室快照连房主没动过也带一份默认值（0 星 / 3 张 / 照地图），界面不必再判 undefined。
-    expect(host.messages.filter(msg => msg.type === 'room').at(-1)!.room!.settings).toEqual({ startStars: 0, startHand: 3, fieldEvents: null });
+    expect(host.messages.filter(msg => msg.type === 'room').at(-1)!.room!.settings).toEqual({ musicAllowed: true, startStars: 0, startHand: 3, fieldEvents: null });
     // ③ 越界的数字夹到边界而不是拒收；认不出的场景事件名报错，且不留下改了一半的设置。
     // 星星上限 999 是真人 2026-11-14 00:03 抬的（原先是我自己定的 20）。
-    m.handle(host.c, { type: 'matchSettings', settings: { startStars: 1200, startHand: -3, fieldEvents: ['sprint'] } });
-    expect(room.settings).toEqual({ startStars: 999, startHand: 0, fieldEvents: ['sprint'] });
+    m.handle(host.c, { type: 'matchSettings', settings: { musicAllowed: false, startStars: 1200, startHand: -3, fieldEvents: ['sprint'] } });
+    expect(room.settings).toEqual({ musicAllowed: false, startStars: 999, startHand: 0, fieldEvents: ['sprint'] });
     expect(() => m.handle(host.c, { type: 'matchSettings', settings: { startStars: 1, startHand: 3, fieldEvents: ['nonsense'] as unknown as FieldEvent[] } })).toThrow(/不认/);
-    expect(room.settings).toEqual({ startStars: 999, startHand: 0, fieldEvents: ['sprint'] });
+    expect(room.settings).toEqual({ musicAllowed: false, startStars: 999, startHand: 0, fieldEvents: ['sprint'] });
     m.handle(host.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
     m.handle(other.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
     m.handle(host.c, { type: 'start' });
@@ -440,7 +440,7 @@ describe('host rooms, content sync and durable seats',()=>{
     expect(() => m.handle(host.c, { type: 'matchSettings', settings: { startStars: 3, startHand: 3, fieldEvents: null } })).toThrow(/下一局/);
     // 随房间存档写回，服务端重启续局还是这一份（旧存档没这个键时读回默认）。
     m.save();
-    expect(new RoomManager(directory).rooms.get(id)!.settings).toEqual({ startStars: 999, startHand: 0, fieldEvents: ['sprint'] });
+    expect(new RoomManager(directory).rooms.get(id)!.settings).toEqual({ musicAllowed: false, startStars: 999, startHand: 0, fieldEvents: ['sprint'] });
   });
 
   it('rejects incompatible clients and remote room creation',()=>{const m=manager();const guest=client(m,'朋友');expect(()=>m.handle(guest.c,{type:'create',name:'越权'})).toThrow(/本机/);const c:Connection={alive:true,hashes:new Set(),send:()=>{}};expect(()=>m.handle(c,{type:'hello',name:'旧端',protocol:0,rules:RULE_VERSION,build:BUILD_ID})).toThrow(/版本/);});

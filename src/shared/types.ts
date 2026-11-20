@@ -2,7 +2,7 @@ import { t } from './text';
 // FB-076（真人 2026-11-13 22:13）：等待室那份「对局设置」的类型（开局星星、开局手牌、场地事件覆盖）。
 // 只有类型引用，运行时无环：matchSettings.ts 那边也只 import type 这份里的 FieldEvent。
 import type { MatchSettings } from './matchSettings';
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 export const CONTENT_VERSION = 5;
 export const RULE_VERSION = 'oj-normal-3.30.1-forge-1';
 export const APP_VERSION = '0.1.0';
@@ -31,7 +31,7 @@ export type PassiveTarget = { kind: 'self' } | { kind: 'all' } | { kind: 'seat';
 export type Stat = 'hp' | 'maxHp' | 'stars' | 'wins' | 'atk' | 'def' | 'evd' | 'rec' | 'handKeep' | 'cardUses' | 'level' | 'position' | 'handSize' | 'move';
 export type InfiniteValue = { infinity: 1 | -1 };
 export type EffectNumber = number | InfiniteValue;
-export type Value = number | string | boolean | InfiniteValue | Value[] | null | import('./graph/types').ObjectReference | import('./graph/types').RecordValue;
+export type Value = import('./music').MusicValue | number | string | boolean | InfiniteValue | Value[] | null | import('./graph/types').ObjectReference | import('./graph/types').RecordValue;
 export type Expr =
   | { op: 'literal'; value: Value; id?: string }
   | { op: 'variable'; name: string; id?: string }
@@ -98,6 +98,7 @@ export type Statement =
   | { op: 'choosePublic'; options: Expr; target?: Expr; name: string; label: string; id?: string }
   | { op: 'log'; text: string; id?: string }
   /** FB-032：「弹窗提示」——与 log 同样不改游戏状态，只是除了留一条日志外还在画面中央弹一次文字。 */
+  | { op: 'playMusic'; music: Expr; id?: string }
   | { op: 'notice'; text: string; id?: string };
 export interface Script { event: Hook; body: Statement[]; turnScope?: TurnScope; id?: string }
 export interface PassiveEffect { target?: PassiveTarget; body: Statement[]; id?: string }
@@ -164,6 +165,7 @@ export interface CharacterDefinition extends ContentBase {
    * 「对局设置」统一给（`shared/matchSettings.ts`，FB-076）。所以它改成可选：旧包与旧作品库里野怪 / Boss
    * 那份照常读，玩家角色那份被丢掉之后也不留一个「 undefined 但其实曾经有」的坑。
    */
+  music?: import('./music').Music;
   kind: 'character'; role: 'player' | 'wild' | 'boss'; hp: number; handKeep: number; cardUses: number; atk: EffectNumber; def: EffectNumber; evd: EffectNumber; rec: EffectNumber; hyperId?: string; stars?: number;
   /**
    * FB-054：角色也能拥有卡内储备，字段名、16 项上限与「ID 全局唯一」判定与卡片一字不差。
@@ -177,6 +179,7 @@ export type FieldEvent = 'regeneration' | 'charity' | 'randomWarp' | 'miracle' |
 export interface MapPoint { x: number; y: number }
 export interface MapPlacementBounds { left: number; top: number; right: number; bottom: number }
 export interface MapDefinition extends ContentBase {
+  music?: import('./music').Music;
   kind: 'map'; panels: Panel[]; spawns: Record<string, string[]>; wildIds: string[]; bossId: string; events: FieldEvent[]; mineCardId?: string; sporeCardIds?: string[];
   titlePosition?: MapPoint;
   placementBounds?: MapPlacementBounds;
@@ -255,6 +258,7 @@ export interface EffectSession { activation: Activation; answers: string[] }
 export type Task = { type: string; player?: string; target?: string; amount?: number; hookAmount?: EffectNumber; hookContext?: EffectContext; panel?: string; hook?: Hook; sourceId?: string; cardUid?: string; triggeredTrap?: CardInstance };
 export interface GameState {
   capturePresentation?: boolean;
+  music?: import('./music').Music | null;
   id: string; rules: string; catalog: Catalog; mapId: string; rng: number; chapter: number; turn: number; players: Player[];
   deck: CardInstance[]; discard: CardInstance[]; traps: Trap[]; banners: Trap[]; npcs: Npc[]; disabled: string[]; memory: Record<string, Record<string, Value>>;
   reserves?: ReserveInstance[];

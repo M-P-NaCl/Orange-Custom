@@ -6,7 +6,7 @@ export type ObjectKind = 'unit' | 'player' | 'npc' | 'character' | 'card' | 'car
 export interface ObjectReference { $ref: ObjectKind; id: string }
 export interface RecordValue { $record: string; fields: Record<string, Value> }
 export type TypeDescriptor =
-  | { kind: 'any' | 'number' | 'finite' | 'boolean' | 'text' | 'exec' }
+  | { kind: 'any' | 'number' | 'finite' | 'boolean' | 'text' | 'exec' | 'music' }
   | { kind: 'enum'; values: string[] }
   | { kind: 'object'; object: ObjectKind }
   | { kind: 'list' | 'optional'; item: TypeDescriptor }
@@ -41,6 +41,7 @@ export interface NodeDefinition {
   outputRegions?: Record<string, string[]>;
 }
 export const t = {
+  music: { kind: 'music' } as TypeDescriptor,
   any: { kind: 'any' } as TypeDescriptor, exec: { kind: 'exec' } as TypeDescriptor,
   number: { kind: 'number' } as TypeDescriptor, finite: { kind: 'finite' } as TypeDescriptor,
   boolean: { kind: 'boolean' } as TypeDescriptor, text: { kind: 'text' } as TypeDescriptor,
@@ -54,7 +55,7 @@ export function typeLabel(type: TypeDescriptor): string {
   if (type.kind === 'optional') return tx('graph.type.optional', { item: typeLabel(type.item) });
   if (type.kind === 'record') return tx('graph.type.record');
   if (type.kind === 'enum') return type.values.join(' / ');
-  return ({ any: tx('graph.type.any'), number: tx('graph.type.number'), finite: tx('graph.type.finite'), boolean: tx('graph.type.boolean'), text: tx('graph.type.text'), exec: tx('graph.type.exec') })[type.kind];
+  return ({ any: tx('graph.type.any'), number: tx('graph.type.number'), finite: tx('graph.type.finite'), boolean: tx('graph.type.boolean'), text: tx('graph.type.text'), exec: tx('graph.type.exec'), music: tx('music.label') })[type.kind];
 }
 export const objectLabels: Record<ObjectKind, string> = { unit: tx('graph.object_label.unit'), player: tx('graph.object_label.player'), npc: tx('graph.object_label.npc'), character: tx('graph.object_label.character'), card: tx('graph.object_label.card'), cardDefinition: tx('graph.object_label.card_definition'), panel: tx('graph.object_label.panel'), map: tx('graph.object_label.map'), reserve: tx('graph.object_label.reserve'), reserveDefinition: tx('graph.object_label.reserve_definition'), game: tx('graph.object_label.game'), event: tx('graph.object_label.event'), battle: tx('graph.object_label.battle') };
 /** Unit, player and npc share one interchangeable creature type; the kind is marked by properties instead of port types. */
@@ -77,6 +78,7 @@ export function valueType(value: Value): TypeDescriptor {
   if (value === null) return t.optional(t.any);
   if (Array.isArray(value)) return t.list(value.length ? valueType(value[0]) : t.any);
   if (typeof value === 'object') {
+    if ('$music' in value) return t.music;
     if ('$ref' in value) return t.object(value.$ref);
     if ('$record' in value) return { kind: 'record', id: value.$record };
     return t.number;

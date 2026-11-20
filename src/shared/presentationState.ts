@@ -3,7 +3,7 @@ import { DEFAULT_CARD_USES, DEFAULT_HAND_KEEP } from './types';
 import { addNumbers, asNumber, storeNumber } from './effectValues';
 // FB-073（真人 2026-11-13 21:55）：演出快照里也按同一个保留 ID 遮手牌（与 engine/game.ts 的 getPlayerView 同源）。
 import { HIDDEN_CARD_DEFINITION_ID } from './hiddenCard';
-export const presentationFields = ['chapter', 'turn', 'players', 'npcs', 'battle', 'bossActive', 'bossDefeated', 'bossScheduled', 'movement', 'movementSteps', 'panelOverrides', 'chapterOverrides', 'activeFieldEvents', 'bombs', 'pickups', 'banners', 'reserves', 'winner', 'ended', 'deckCount', 'discardCount'] as const;
+export const presentationFields = ['music', 'chapter', 'turn', 'players', 'npcs', 'battle', 'bossActive', 'bossDefeated', 'bossScheduled', 'movement', 'movementSteps', 'panelOverrides', 'chapterOverrides', 'activeFieldEvents', 'bombs', 'pickups', 'banners', 'reserves', 'winner', 'ended', 'deckCount', 'discardCount'] as const;
 export type PresentationSnapshot = Pick<PlayerView, typeof presentationFields[number]>;
 const statusTotal = (statuses: Status[], key: string, disabled: string[]) => statuses.filter(status => status.stat === key && !disabled.includes(status.sourceId)).reduce((total, status) => total + status.amount, 0);
 /**
@@ -29,7 +29,7 @@ export function snapshotCombat(character: CharacterDefinition | undefined, statu
  */
 export function capturePresentation(s: GameState, combatOf?: (id: string) => UnitCombat): PresentationSnapshot {
   const fields = Object.fromEntries(presentationFields.map(key => [key, key in s ? s[key as keyof GameState] : undefined]));
-  return structuredClone({ ...fields, deckCount: s.deck.length, discardCount: s.discard.length,
+  return structuredClone({ ...fields, music: s.music === undefined ? s.catalog.maps[s.mapId]?.music ?? null : s.music, deckCount: s.deck.length, discardCount: s.discard.length,
     reserves: s.reserves?.map(({ memory: _, ...reserve }) => reserve),
     npcs: s.npcs.map(npc => ({ ...npc, combat: combatOf?.(npc.id) ?? snapshotCombat(s.catalog.characters[npc.characterId], npc.statuses, s.disabled) })),
     players: s.players.map(p => {

@@ -79,7 +79,7 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
   if (!map || !map.spawns[seats.length]) throw new Error(t('enginegraph.11110', { p0: seats.length }));
   for (const setup of seats) { validateDeck(catalog, setup.deck, true, unavailable); if (catalog.characters[setup.characterId]?.role !== 'player') throw new Error(t('engine.error_player_role_missing')); }
   const s: GameState = {
-    capturePresentation, id: gameId, rules: RULE_VERSION, catalog: structuredClone(catalog), mapId, rng: seed >>> 0, chapter: 1, turn: 0,
+    music: map.music ?? null, capturePresentation, id: gameId, rules: RULE_VERSION, catalog: structuredClone(catalog), mapId, rng: seed >>> 0, chapter: 1, turn: 0,
     players: [], deck: [], discard: [], traps: [], banners: [], npcs: [], disabled: unavailable.flatMap(id => [id, ...inlineReservesOf(catalog.cards[id] ?? catalog.characters[id]).map(reserve => reserve.id)]), memory: {}, events: [], nextId: 1, revision: 0,
     tasks: [], movement: 0, movementSteps: 0, chainSteps: 0, panelOverrides: {}, chapterOverrides: {}, activeFieldEvents: [], bombs: [], pickups: [], bossActive: false, bossDefeated: false, bossScheduled: false, ended: false,
     settings: structuredClone(settings),
@@ -203,6 +203,7 @@ function chapterStart(s: GameState) {
 }
 export function advance(initial: GameState): GameState {
   let s = initial;
+  if (s.music === undefined) s.music = s.catalog.maps[s.mapId]?.music ?? null;
   for (const effect of s.reserves ?? []) {
     if (findReserve(s.catalog, effect.definitionId)?.unit === 'chapter') {
       effect.chapterTick ??= { chapter: s.chapter + 1, player: s.players[s.turn].id };
@@ -378,7 +379,7 @@ export function advance(initial: GameState): GameState {
           const goal = current.norma === 'stars' ? STAR_GOALS[current.level - 1] : WIN_GOALS[current.level - 1];
           if ((current.norma === 'stars' ? asNumber(current.stars) : current.wins) >= goal) {
             if (current.level === 5) { s.winner = current.id; s.ended = true; log(s, t('engine.log.winner', { name: current.name }), 'norma', { presentation: { type: 'victory', actor: current.id } }); break; }
-            current.level++; log(s, t('engine.log.norma_up', { name: current.name, level: current.level }), 'norma', { presentation: { type: 'norma', actor: current.id, level: current.level } });
+            current.level++; s.music = s.catalog.characters[current.characterId]?.music ?? s.catalog.maps[s.mapId]?.music ?? null; log(s, t('engine.log.norma_up', { name: current.name, level: current.level }), 'norma', { presentation: { type: 'norma', actor: current.id, level: current.level } });
             if (current.level >= 4 && !s.bossActive && !s.bossDefeated) s.bossScheduled = true;
             prepend(s, eventTask('onNorma', context(s, current.id, current.id, 0, { eventLevel: current.level, eventMethod: current.norma })), { type: 'chooseNorma', player: current.id });
           } else log(s, t('engine.log.norma_failed', { name: current.name }));
@@ -534,7 +535,7 @@ export function getPlayerView(s: GameState, viewer: string): PlayerView {
   // 只写在这份按席位下发的视图目录里：对局状态、存档、房间内容、作品库都不带这件「作品」，版本号一律不动。
   publicState.catalog.cards[BLANK_HYPER_ID] = blankHyperDefinition(s.catalog, players.find(p => p.id === viewer)?.characterId);
   return {
-    ...publicState, events: publicState.events.map(event => event.snapshot ? { ...event, snapshot: projectPresentation(event.snapshot, viewer) } : event), you: viewer, deckCount: deck.length, discardCount: discard.length,
+    ...publicState, music: s.music === undefined ? s.catalog.maps[s.mapId]?.music ?? null : s.music, events: publicState.events.map(event => event.snapshot ? { ...event, snapshot: projectPresentation(event.snapshot, viewer) } : event), you: viewer, deckCount: deck.length, discardCount: discard.length,
     reserves: reserves?.map(({ memory: _private, ...effect }) => effect),
     // 战斗窗口与玩家状态显示的 ATK/DEF/EVD/REC/生命上限按实时结算下发，客户端不重复规则。
     npcs: npcs.map(npc => ({ ...npc, combat: combatDisplay(s, npc.id) })),

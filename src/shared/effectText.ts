@@ -165,6 +165,7 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
         : se('effect.statement.choose_public_no_chooser', { options: e(node.options), name: node.name, label: JSON.stringify(node.label) }))];
       case 'log': return [line(se('effect.statement.log', { text: JSON.stringify(node.text) }))];
       // FB-032：「弹窗提示」只出画面、不进结算，措辞里写明，免得作者以为它会改状态。
+      case 'playMusic': return [[prefix, tx('music.action_help')]];
       case 'notice': return [line(se('effect.statement.notice', { text: JSON.stringify(node.text) }))];
     }
   });

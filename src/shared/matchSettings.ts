@@ -12,6 +12,7 @@
 import type { FieldEvent } from './types';
 
 export interface MatchSettings {
+  musicAllowed?: boolean;
   /** 本局所有真人席位开局几颗星星（野怪与 Boss 用它们自己作品里的「起始持有星星」，不受这项影响）。 */
   startStars: number;
   /** 开局给每个席位发几张卡。 */
@@ -26,7 +27,7 @@ export interface MatchSettings {
 export const START_STARS_LIMIT = { min: 0, max: 999 };
 export const START_HAND_LIMIT = { min: 0, max: 10 };
 
-export const DEFAULT_MATCH_SETTINGS: MatchSettings = { startStars: 0, startHand: 3, fieldEvents: null };
+export const DEFAULT_MATCH_SETTINGS: MatchSettings = { startStars: 0, startHand: 3, fieldEvents: null, musicAllowed: true };
 
 const clampTo = (value: unknown, limit: { min: number; max: number }, fallback: number) => {
   const n = typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : NaN;
@@ -37,6 +38,7 @@ const clampTo = (value: unknown, limit: { min: number; max: number }, fallback: 
 export function normalizeMatchSettings(input: unknown): MatchSettings {
   const raw = (input && typeof input === 'object' ? input : {}) as Partial<MatchSettings>;
   return {
+    musicAllowed: raw.musicAllowed !== false,
     startStars: clampTo(raw.startStars, START_STARS_LIMIT, DEFAULT_MATCH_SETTINGS.startStars),
     startHand: clampTo(raw.startHand, START_HAND_LIMIT, DEFAULT_MATCH_SETTINGS.startHand),
     // 没给这个键（旧存档、旧客户端）才是「照地图」；给了就按清单走，空数组是「这局不要场地事件」，两件事不能混。

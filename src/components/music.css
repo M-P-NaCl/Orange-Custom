@@ -1,0 +1,10 @@
+.music-panel{margin:12px 0;padding:12px;border:1px solid var(--border,#ccc);border-radius:10px;max-width:520px;overflow:hidden;background:var(--panel-bg,transparent)}
+.music-panel p{margin:6px 0;font-size:12px}.music-panel small,.music-editor>small{display:block;margin-top:8px;color:var(--muted,#888)}
+.music-player iframe{border:0;width:100%;min-height:152px}.music-player-youtube iframe,.music-player-bilibili iframe{min-height:270px}
+.music-player-netease iframe{min-height:86px;height:86px}.music-player audio,.music-player video{width:100%}.music-player video{max-height:300px}
+.music-switch{display:inline-flex;align-items:center;gap:6px;font-size:12px}.music-switch input{width:auto}.music-switch small{max-width:120px}
+.game-toolbar .music-switch{display:inline-flex;flex-direction:row;align-items:center;white-space:nowrap;margin:0;gap:5px}
+.music-editor{border:1px solid var(--border,#ccc);border-radius:8px;margin:12px 0;min-width:0}
+.music-editor>summary{cursor:pointer;padding:10px 12px;font-weight:600}
+.music-editor>fieldset{border:0;margin:0;padding:0 12px 12px;min-width:0}
+.music-editor>fieldset>small{display:block;margin-top:8px;color:var(--muted,#888)}

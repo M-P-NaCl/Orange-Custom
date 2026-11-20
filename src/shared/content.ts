@@ -1,3 +1,4 @@
+import { musicSchema, musicValueSchema } from './music';
 import { z } from 'zod';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { CONTENT_VERSION, DEFAULT_HAND_KEEP, DEFAULT_CARD_USES, EVENT_FIELD_DEFAULTS, type Catalog, type ContentPack, type Definition, type EventField, type Expr, type Statement, type Value } from './types';
@@ -42,7 +43,7 @@ const safeVariable = z.string().min(1).max(80).refine(v => !['__proto__', 'proto
 const infinite = z.object({ infinity: z.union([z.literal(1), z.literal(-1)]) }).strict();
 const combatAttribute = z.union([number, infinite]);
 const value: z.ZodType<Value> = z.lazy(() => z.union([
-  z.null(),
+  z.null(), musicValueSchema,
   z.object({ $ref: z.enum(['unit', 'player', 'npc', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle']), id: z.string().max(100) }),
   z.object({ $record: z.string().max(100), fields: z.record(value) }),
   number, z.string().max(300), z.boolean(),
@@ -110,6 +111,7 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', 
   z.object({ op: z.literal('choosePublic'), options: expression, target: expression.optional(), name: safeVariable, label: z.string().max(160), id: nodeId }),
   z.object({ op: z.literal('log'), text: z.string().max(300), id: nodeId }),
   // FB-032：「弹窗提示」——同样只往外发布信息、不改游戏状态，区别是画面中央会弹一次这行字。
+  z.object({ op: z.literal('playMusic'), music: expression, id: nodeId }),
   z.object({ op: z.literal('notice'), text: z.string().max(300), id: nodeId }),
 ]));
 function validImage(value: string) {
@@ -152,7 +154,7 @@ const cardSchema = z.object({ ...base, kind: z.literal('card'), cardType: z.enum
 // 「起始持有星星」**——玩家角色那一份在载入时被丢掉（见 validatePack 里的 prepare），真人席位开局几颗星
 // 改由等待室的「对局设置」给（FB-076，src/shared/matchSettings.ts）。字段留着且可选，是为了旧包与旧作品库
 // 里野怪 / Boss 那份照常读，不需要给三类作品各写一套 schema。
-const characterSchema = z.object({ ...base, kind: z.literal('character'), role: z.enum(['player', 'wild', 'boss']), hp: number.min(1), handKeep: number.min(1).max(256).default(DEFAULT_HAND_KEEP), cardUses: number.min(1).max(64).default(DEFAULT_CARD_USES), atk: combatAttribute, def: combatAttribute, evd: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0).optional(), inlineReserves: inlineReserveList });
+const characterSchema = z.object({ ...base, kind: z.literal('character'), music: musicSchema.optional(), role: z.enum(['player', 'wild', 'boss']), hp: number.min(1), handKeep: number.min(1).max(256).default(DEFAULT_HAND_KEEP), cardUses: number.min(1).max(64).default(DEFAULT_CARD_USES), atk: combatAttribute, def: combatAttribute, evd: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0).optional(), inlineReserves: inlineReserveList });
 const mapX = z.number().finite().min(MAP_COORDINATE_LIMITS.left).max(MAP_COORDINATE_LIMITS.right);
 const mapY = z.number().finite().min(MAP_COORDINATE_LIMITS.top).max(MAP_COORDINATE_LIMITS.bottom);
 export const definitionSchema = z.discriminatedUnion('kind', [
@@ -160,7 +162,7 @@ export const definitionSchema = z.discriminatedUnion('kind', [
   reserveSchema,
   cardSchema,
   characterSchema,
-  z.object({ ...base, kind: z.literal('map'), panels: z.array(z.object({ id, x: mapX, y: mapY, type: z.enum(panelTypes), exits: z.array(id).min(1).max(8), label: z.string().max(40).optional(), warpGroup: z.number().int().min(0).max(3).optional(), multiplier: z.number().int().min(1).max(2).optional() })).min(4).max(256), spawns: z.record(z.array(id).min(4).max(8)), wildIds: z.array(id).min(1).max(16), bossId: id, events: z.array(z.enum(fieldEvents)).max(18), mineCardId: id.optional(), sporeCardIds: z.array(id).max(32).optional(),
+  z.object({ ...base, kind: z.literal('map'), music: musicSchema.optional(), panels: z.array(z.object({ id, x: mapX, y: mapY, type: z.enum(panelTypes), exits: z.array(id).min(1).max(8), label: z.string().max(40).optional(), warpGroup: z.number().int().min(0).max(3).optional(), multiplier: z.number().int().min(1).max(2).optional() })).min(4).max(256), spawns: z.record(z.array(id).min(4).max(8)), wildIds: z.array(id).min(1).max(16), bossId: id, events: z.array(z.enum(fieldEvents)).max(18), mineCardId: id.optional(), sporeCardIds: z.array(id).max(32).optional(),
     titlePosition: z.object({ x: mapX, y: mapY }).optional(),
     placementBounds: z.object({ left: mapX, right: mapX, top: mapY, bottom: mapY }).optional(),
   }),

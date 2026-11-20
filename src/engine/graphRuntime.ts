@@ -116,7 +116,7 @@ export function executeGraph(rootDocument: EffectGraphDocument, graphId: string,
     }
     function input(node: GraphNode, portId: string, cache: Map<string, Record<string, Value>>): Value {
       const edge = graph!.edges.find(e => e.kind === 'data' && e.target === node.id && e.targetPort === portId);
-      if (edge) { const value = data(edge.source, edge.sourcePort, cache); const port = targetSpec(node).inputs.find(p => p.id === portId); if (value === null && port && !['optional', 'any'].includes(port.type.kind)) throw new Error(t('enginegraph.11132', { p0: port.label })); return value; }
+      if (edge) { const value = data(edge.source, edge.sourcePort, cache); const port = targetSpec(node).inputs.find(p => p.id === portId); if (value === null && port && !['optional', 'any', 'music'].includes(port.type.kind)) throw new Error(t('enginegraph.11132', { p0: port.label })); return value; }
       const value = Object.hasOwn(node.values, portId) ? node.values[portId] : targetSpec(node).inputs.find(p => p.id === portId)?.default;
       if (value === undefined) throw new Error(t('enginegraph.11133', { p0: portId }));
       return structuredClone(value);

@@ -24,6 +24,7 @@ export async function proposalItems(pack: ContentPack): Promise<{ definition: De
 const FIELD_HINTS: Record<string, string> = {
   name: t('room.field_hint.name'), description: t('room.field_hint.description'), author: t('room.field_hint.author'), tags: t('room.field_hint.tags'), cardType: t('room.field_hint.card_type'), cost: t('room.field_hint.cost'),
   // 注音与风味文本一样只是显示用，但改了它两份作品确实不一样，摘要里得说得出这一条改的是哪一行。
+  music: t('music.label'),
   nameRuby: t('room.field_hint.name_ruby'),
   // 动态费用（真人 2026-11-19，复验改成「开关 + 一张自动生成、绑死的专属图」）：这两条改了就是「费用改算法了」，
   // 摘要里要写得出是哪一行改的，别把原始字段名露给玩家。

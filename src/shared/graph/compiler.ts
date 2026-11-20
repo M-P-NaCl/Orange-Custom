@@ -1,3 +1,4 @@
+import { isMusicValue } from '../music';
 import { kitBranches } from './convenience';
 import { tx } from '../text';
 import { z } from 'zod';
@@ -19,7 +20,7 @@ import { assignable, t, valueType, type EffectGraphDocument, type EffectGraph, t
 
 const identifier = z.string().min(1).max(100).refine(v => !['__proto__', 'constructor', 'prototype'].includes(v));
 const typeSchema: z.ZodType<TypeDescriptor> = z.lazy(() => z.union([
-  z.object({ kind: z.enum(['any', 'number', 'finite', 'boolean', 'text', 'exec']) }),
+  z.object({ kind: z.enum(['any', 'number', 'finite', 'boolean', 'text', 'exec', 'music']) }),
   z.object({ kind: z.literal('object'), object: z.enum(['unit', 'player', 'npc', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle']) }),
   z.object({ kind: z.enum(['list', 'optional']), item: typeSchema }), z.object({ kind: z.literal('record'), id: identifier }), z.object({ kind: z.literal('enum'), values: z.array(z.string().max(100)).max(64) }),
 ]));
@@ -252,7 +253,7 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
 
 export function validValue(value: Value, type: TypeDescriptor, document: EffectGraphDocument, depth = 0): boolean {
   if (depth > 16) return false;
-  if (value === null && !['optional', 'any'].includes(type.kind)) return false;
+  if (value === null && !['optional', 'any', 'music'].includes(type.kind)) return false;
   if (type.kind === 'optional') return value === null || validValue(value, type.item, document, depth + 1);
   if (type.kind === 'list') return Array.isArray(value) && value.length <= 256 && value.every(v => validValue(v, type.item, document, depth + 1));
   if (type.kind === 'record') {
@@ -261,6 +262,7 @@ export function validValue(value: Value, type: TypeDescriptor, document: EffectG
     const record = document.records.find(r => r.id === type.id);
     return !!record && Object.keys(value.fields).length === record.fields.length && record.fields.every(f => Object.hasOwn(value.fields, f.id) && validValue(value.fields[f.id], f.type, document, depth + 1));
   }
+  if (type.kind === 'music') return value === null || isMusicValue(value);
   if (type.kind === 'enum') return typeof value === 'string' && type.values.includes(value);
   if (type.kind === 'any') {
     if (value === null || typeof value === 'boolean') return true;
@@ -268,6 +270,7 @@ export function validValue(value: Value, type: TypeDescriptor, document: EffectG
     if (typeof value === 'number') return Number.isFinite(value);
     if (Array.isArray(value)) return value.length <= 256 && value.every(v => validValue(v, t.any, document, depth + 1));
     if (!value || typeof value !== 'object') return false;
+    if ('$music' in value) return isMusicValue(value);
     if ('$record' in value) return validValue(value, { kind: 'record', id: value.$record }, document, depth + 1);
     if ('$ref' in value) return typeof value.id === 'string' && identifier.safeParse(value.id).success && ['unit', 'player', 'npc', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle'].includes(value.$ref);
     return 'infinity' in value && (value.infinity === 1 || value.infinity === -1) && Object.keys(value).length === 1;

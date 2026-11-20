@@ -1,3 +1,4 @@
+import { isMusicValue, containsMusic } from '../shared/music';
 import { COMMAND_VALUE_LIMIT, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type CardDefinition, type CardZone, type Definition, type EffectContext, type EffectNumber, type EventField, type Expr, type GameState, type Hook, type PassiveEffect, type PassiveStat, type Statement, type Value } from '../shared/types';
 import { cardUseRestriction, effectiveCardCost, emptyCardPassiveRules, type CardPassiveRules } from '../shared/cardUseRules';
 // FB-058：「属性固定」能钉哪些属性、固定值怎么夹，判定与措辞都在 shared/statFixes.ts（与 cardUseRules 同一个思路）。
@@ -195,7 +196,7 @@ function effectRunner(
         switch (expr.operator) {
           // FB-067（真人 11-13 01:23，11-13 02:0x 改口径：拼接进现有算法表，不另开一档模式）：
           // 两个操作数按 displayValue 那套现成读法转成文本再首尾相连（对象引用取它的 ID、数字按界面那样写）。
-          case 'concat': return displayValue(left) + displayValue(right);
+          case 'concat': if (containsMusic(left) || containsMusic(right)) throw new Error(t('music.only_property')); return displayValue(left) + displayValue(right);
           case '==': return isInfinite(left) && isInfinite(right) ? left.infinity === right.infinity : left === right;
           case '!=': return isInfinite(left) && isInfinite(right) ? left.infinity !== right.infinity : left !== right;
           case 'and': return !!left && !!right; case 'or': return !!left || !!right;
@@ -296,6 +297,13 @@ function effectRunner(
                 if (op === 'endBattle' && !s.battle) return false;
                 s.tasks.unshift({ type: op === 'endTurn' ? 'abortTurn' : 'abortBattle', sourceId: sourceId() });
                 return true;
+              }
+              if (op === 'playMusic') {
+                const value = inputs.music;
+                if (value !== null && !isMusicValue(value)) throw new Error(t('music.invalid'));
+                s.music = value === null ? null : structuredClone(value.$music);
+                log(s, t('music.changed'), 'info', { logHidden: true });
+                return null;
               }
               if (op === 'giveCard') return giveCard(ctx, objectId(inputs.target), objectId(inputs.definition));
               if (op === 'discardCard' || op === 'transferCard') {
@@ -706,6 +714,7 @@ function effectRunner(
         case 'log': log(s, node.text, 'card', { sourceId: currentSource }); break;
         // FB-032：「弹窗提示」——日志照 log 留一条，另外带一次纯文字演出（不进任何规则结算）。
         // 来源标签与星星 / 抽牌那套同源：引擎只下发格式化好的文字，界面原样显示。
+        case 'playMusic': { const value = ev(node.music); if (value !== null && !isMusicValue(value)) throw new Error(t('music.invalid')); s.music = value === null ? null : structuredClone(value.$music); log(s, t('music.changed'), 'info', { logHidden: true }); break; }
         case 'notice': { const origin = presentationOrigin(s, currentSource); log(s, node.text, 'card', { player: ctx.self, sourceId: currentSource, presentation: { type: 'notice', actor: ctx.self, text: node.text, ...(origin && { source: origin }) } }); break; }
       }
       if (hooks.length + jobs.length > 1024) throw new Error(t('engine.error_effect_queue_overflow'));

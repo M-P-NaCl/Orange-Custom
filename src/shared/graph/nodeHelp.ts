@@ -58,6 +58,7 @@ const descriptions: Record<string, string> = {
   'action:fixStat': t('node.help.desc_fix_stat'),
   'action:log': t('node.help.descriptions_.20'),
   // FB-032：纯演出节点。措辞保持短句——AI 生成文档的目录要装进提示词，有体积上限。
+  'action:playMusic': t('music.action_help'),
   'action:notice': t('node.help.descriptions_.21'),
   // FB-066（真人 11-13 01:19）：泛用的限时属性调整（内部走引擎自带的储备，见 shared/statTuning.ts）。
   'action:adjustStatTimed': t('node.help.descriptions_adjust_stat_timed'),

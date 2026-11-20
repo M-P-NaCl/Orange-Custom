@@ -91,7 +91,7 @@ const groupedTypes: Record<NodeCategoryId, readonly string[]> = {
   'passive.stat': ['action:passiveModifier', 'action:fixStat'],
   'passive.dice': ['action:restrictDiceFaces'],
   'passive.card': ['action:restrictCardUse', 'action:adjustCardCost'],
-  'presentation': ['action:notice'],
+  'presentation': ['action:notice', 'action:playMusic'],
   'debug.log': ['action:log'],
   'canvas': ['reroute', 'comment'],
 };

@@ -1,5 +1,21 @@
 # 架构与协议
 
+## 音乐状态与播放器（DEV-90）
+
+地图／角色增加可选 `music: {source,url}`，六来源的纯 URL 校验与资源身份规范化位于 `src/shared/music.ts`。运行期使用带 `$music` 标记的专门值与 `{kind:'music'}` 端口类型；图编译、变量／容器／子图、内容包与存档值校验共用该类型。音乐的空值为 null，不增加音乐常量创建 UI，不转为文本／数值。新增 `playMusic` 动作与角色／地图的音乐属性；AI 交换和节点清单同步。
+
+DEV-93：`DIRECT_MUSIC_ENABLED=false` 暂停直链开放，`availableMusicSources` 控制创作菜单；MusicPanel 和低层 mountMusic 在加载前共同检查来源开关，已有直链即使经开局、升级、节点或导入内容选中也不会请求资源，不提供试听／原站操作。保留 direct 类型、URL 校验、存储与原生适配器，不删除或迁移既有作品。将来需要开放时统一调整此常量并复验直链；不提供客户端可自行绕过的开关。
+
+对局状态 `music` 保存当前选择，开局初始化地图音乐，升级先更新音乐再记录 Norma 演出，随后执行 onNorma。播放节点通过隐藏日志记录新的演出快照，但没有演出弹窗或等待时长。`presentationFields` 包含音乐，常驻播放器读取客户端正在呈现的状态，而非抢先读取最新网络包。旧档缺字段时从地图初始化；显式 null 保持停止，不能被缺省回退覆盖。
+
+`src/client/musicPlayer.ts` 管理原生媒体与官方嵌入／SDK，异步初始化有失效保护、SDK 加载／就绪超时；切换和关闭先销毁旧实例。原生媒体和 YouTube 原生循环，其余不合成循环。对无法观察内部播放的 iframe 只显示手动操作提示，不把 load 事件当播放成功。失败停播并保留重试／原站入口。
+
+个人偏好默认 true，以客户端存储和订阅同步设置／对局开关。`MatchSettings.musicAllowed` 缺省允许，沿用房主权限、开局后冻结和存档恢复；禁用优先于个人开关和节点选择，不创建对局播放器或 SDK。工坊试听由显式按钮独立开启。媒体不参与 presented 确认、CPU 追帧或服务器计时。
+
+YouTube iframe 在导航前设置 `referrerPolicy=strict-origin` 并传实际 origin，访客页面整体 no-referrer 策略保持原值，不向第三方发送邀请查询串。浏览器／平台仍可能拒播；音乐不引入服务端下载、代理、Cookie 或 OAuth token 存储。
+
+联机协议由 **1 升至 2**，防止混用新旧音乐状态／类型。发行版、内容版本和规则版本未改；旧内容可不带音乐，新音乐节点／类型需新版客户端。可复现真实外站冒烟为 `node scripts/smoke-music.mjs`，只写 `.cache/media-playback-*`，不读玩家数据；平台可用性不计入常规 CI 的通过条件。
+
 ## 可选 Photon 传输
 
 Photon Realtime 适配运行在每台电脑的 Node 进程中，浏览器通过回环 `/photon-room` 桥接；控制接口为回环 `/api/photon`，修改操作沿用 `X-Forge-Key` 校验。SDK 懒加载且随 Windows 包包含 WASM。局域网路径保持独立。

@@ -64,6 +64,7 @@ export function objectProperty(s: GameState, value: Value, key: string, ctx: Eff
     if (key === 'hand') return Array.isArray(object.hand) ? (object.hand as CardInstance[]).map(c => ref('card', c.uid)) : null;
     if (key === 'position' || key === 'home') return reference('panel', object[key]);
   }
+  if ((kind === 'character' || kind === 'map') && key === 'music') return object.music ? { $music: structuredClone(object.music) as import('../shared/music').Music } : null;
   if (kind === 'character' && key === 'hyper') return reference('cardDefinition', object.hyperId);
   if (kind === 'card') {
     const found = locateCard(s, id)!;

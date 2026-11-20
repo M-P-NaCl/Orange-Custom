@@ -192,6 +192,7 @@ record = {"id","name","fields":[{"id","label","type","default"}]}
 
 type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目录里的类型简写）
 
+- {"kind":"music"} 音乐：从地图或角色的 music 属性获取，可传递／存储，只能由 action:playMusic 播放；空值停止，不构造音乐常量、不转换文本或数值。
 - {"kind":"number"} 数值，可为 ±∞｜{"kind":"finite"} 有限数值｜{"kind":"boolean"}｜{"kind":"text"}｜{"kind":"any"}
 - {"kind":"object","object":对象类型}，对象类型取 unit｜player｜npc｜character｜card｜cardDefinition｜panel｜map｜reserve｜reserveDefinition｜game｜event｜battle
 - {"kind":"list","item":类型}｜{"kind":"optional","item":类型}｜{"kind":"record","id":"结构id"}｜{"kind":"enum","values":["a","b"]}
@@ -201,7 +202,7 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 适用于 values 里的值、变量 default、结构字段 default。
 
 - 有限数值写 JSON 数字，不要写成字符串数字，也不要写 Infinity 或 NaN。正负无穷写 {"infinity":1} / {"infinity":-1}，而且只有 number 类型接受，finite 类型会按类型错误拒绝。生命与星星不能被设成正无穷。number 结果要接 finite 输入时用 kit:toFinite 转换，并给 posInf / negInf 端口写有限常量或连线。
-- 布尔写 true / false，文本写字符串。null 只有对 optional 或 any 类型的端口 / 字段合法。
+- 布尔写 true / false，文本写字符串。null 对 optional、any 或 music 类型的端口 / 字段合法；music 的默认值使用 null。
 - 列表常量最多 256 项，嵌套深度不超过 16。
 - enum 常量必须是同处 type 的 values 里出现过的字符串，区分大小写。
 - 对象引用写 {"$ref":"对象类型","id":"作品id"}：id 只能取自「主作品」或「允许外部引用」清单里的定义。手牌卡片、储备实例、格子这类运行时实例不能写死 id，要通过事件入口、properties 或 lookup 取得。

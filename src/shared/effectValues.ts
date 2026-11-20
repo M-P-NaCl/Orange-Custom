@@ -20,6 +20,7 @@ export function addNumbers(left: number, right: number): number {
 }
 
 export function displayValue(value: Value): string {
+  if (value && typeof value === 'object' && '$music' in value) return t('music.label');
   if (value === null) return t('engine.s107');
   if (typeof value === 'object' && '$ref' in value) return value.id;
   if (typeof value === 'object' && '$record' in value) return JSON.stringify(value.fields);

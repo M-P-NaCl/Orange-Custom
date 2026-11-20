@@ -1,3 +1,4 @@
+import { MusicSwitch } from './MusicPanel';
 import { useState } from 'react';
 import type { ThemeName, ThemePreference } from '../client/theme';
 import { savePassphrase, storedPassphrase } from '../client/passphrase';
@@ -23,7 +24,7 @@ export function Settings({ theme, preference, setPreference }: {
     setHasPassphrase(!!value);
   }
   return <div className="page-inner settings-page">
-    <h1>{t('room.ui.value_8.4')}</h1>
+    <h1>{t('room.ui.value_8.4')}</h1><section className="panel settings-section"><MusicSwitch /><p className="subtle">{t('music.help')}</p></section>
     <p className="lead">{t('room.ui.jsx.53')}</p>
     <section className="panel settings-section">
       <h2>{t('room.ui.jsx.54')}</h2>
