@@ -33,7 +33,7 @@ describe('convenience nodes', () => {
   it('registers all 43 nodes with folders and actionable documentation', () => {
     expect(convenienceNodes).toHaveLength(43);
     for (const n of convenienceNodes) { expect(n.help?.example).toBeTruthy(); expect(n.help?.notes.length).toBeGreaterThan(0); }
-    for (const n of nodeDefinitions) { expect(n.category).toContain('/'); expect(n.description.length).toBeGreaterThan(n.label.length); }
+    for (const n of nodeDefinitions) { expect(n.category.split('/').every(part => part.trim().length > 0)).toBe(true); expect(n.description.length).toBeGreaterThan(n.label.length); }
   });
   it('queries reserve instances, totals, permanent time and capped bonuses', () => {
     const { run, state } = setup();
@@ -76,7 +76,7 @@ describe('convenience nodes', () => {
     expect(run('discardTop', { count: 999 }).outputs.value).toEqual([ref('card', 'd3'), ref('card', 'd2'), ref('card', 'd1')]);
     expect(run('discardTop', { count: 0 }).outputs.value).toEqual([]);
     expect(run('discardTop', { count: -3 }).outputs.value).toEqual([]);
-    // 只读：堆内容与顺序、牌组、手牌一字不动（与 deckTop 同一条口径，也不触发弃牌事件）。
+    // 只读：堆内容与顺序、卡组、手牌一字不动（与 deckTop 同一条口径，也不触发弃牌事件）。
     expect(state.discard).toEqual(pile);
     // 封顶 64，堆不足时给现有张数。
     state.discard = Array.from({ length: 100 }, (_, index) => ({ uid: `x${index}`, definitionId: 'seed-pocket' }));
@@ -91,9 +91,9 @@ describe('convenience nodes', () => {
     // 两颗查询节点的目录口径：同一个文件夹、同样只读（所以常驻图与在手记录图都允许），标题成对。
     const spec = (id: string) => convenienceNodes.find(n => n.type === `kit:${id}`)!;
     expect({ label: spec('discardTop').label, category: spec('discardTop').category, mode: spec('discardTop').mode, passive: spec('discardTop').passive }).toEqual({
-      label: '获取弃牌堆顶 X 张', category: '卡组/查询与整理', mode: 'pure', passive: true,
+      label: '获取弃牌堆顶 X 张', category: '卡片/卡组与弃牌堆查询', mode: 'pure', passive: true,
     });
-    expect(spec('deckTop').label).toBe('获取牌组顶 X 张');
+    expect(spec('deckTop').label).toBe('获取卡组顶 X 张');
     expect(spec('deckTop').category).toBe(spec('discardTop').category);
   });
   it('filters the deck top by the blank Hyper card and its derived definition (FB-052)', () => {

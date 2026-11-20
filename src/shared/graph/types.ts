@@ -1,5 +1,6 @@
 import type { Hook, Script, PassiveEffect, Value } from '../types';
 import { tx } from '../text';
+import type { NodeCategoryId } from './catalogMetadata';
 
 export type ObjectKind = 'unit' | 'player' | 'npc' | 'character' | 'card' | 'cardDefinition' | 'panel' | 'map' | 'reserve' | 'reserveDefinition' | 'game' | 'event' | 'battle';
 export interface ObjectReference { $ref: ObjectKind; id: string }
@@ -32,6 +33,7 @@ export interface GraphCompilation {
 }
 export interface NodeDefinition {
   type: string; label: string; category: string; description: string;
+  categoryId?: NodeCategoryId;
   mode: 'pure' | 'action' | 'control' | 'entry'; passive: boolean;
   inputs: GraphPort[]; outputs: GraphPort[]; config?: Record<string, unknown>;
   help?: { example: string; notes: string[] };

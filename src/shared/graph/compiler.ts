@@ -2,7 +2,8 @@ import { kitBranches } from './convenience';
 import { tx } from '../text';
 import { z } from 'zod';
 import type { Definition, PassiveStat, Value } from '../types';
-import { acceptsEffectHook, effectRoots, passiveStats, validateEffectProgram, isRecordOnlyEvent } from '../effectRoots';
+import { acceptsEffectHook, effectRoots, passiveStats, validateEffectProgram } from '../effectRoots';
+import { nodePlacementProblems } from './placement';
 // 动态费用：入参端口与输出端口的形状判定集中在这里一份，引擎跑起来时按同一张表喂参数。
 import { costInputProblem, costOutputUsable } from '../cardCost';
 import { HOOK_LABELS } from '../labels';
@@ -158,8 +159,7 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
         if (inactive) continue;
         if (node.type === 'properties') { const type = propertyInputType(node, graph, document); if (!['object', 'record'].includes(type.kind)) issue(tx('engine.plain_52'), graph.id, node.id, 'object'); }
         if (node.type === 'literal' && Object.hasOwn(node.values, 'value') && !validValue(node.values.value, spec.outputs[0].type, document)) issue(tx('engine.plain_53'), graph.id, node.id, 'value');
-        if ((graph.kind === 'passive' || graph.kind === 'function') && !spec.passive) issue(tx('engine.plain_54'), graph.id, node.id);
-        if (graph.kind !== 'passive' && node.type === 'action:passiveModifier') issue(tx('engine.plain_55'), graph.id, node.id);
+        for (const problem of nodePlacementProblems(node, spec, graph, definition)) issue(problem, graph.id, node.id);
         for (const input of spec.inputs.filter(p => p.type.kind !== 'exec')) {
           if (graph.edges.some(e => e.target === node.id && e.targetPort === input.id && e.kind === 'data')) continue;
           const value = Object.hasOwn(node.values, input.id) ? node.values[input.id] : input.default;
@@ -179,25 +179,16 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
             if (node.config.operation === 'sum' && !assignable(fn.outputs[0].type, t.number)) issue(tx('engine.plain_60'), graph.id, node.id);
           }
         }
-        if (['function', 'procedure'].includes(graph.kind) && node.type === 'context') issue(tx('engine.plain_61'), graph.id, node.id);
         // FB-061（真人 11-12 22:49）：「调整属性」的属性候选里没有手牌上限了（与 zod 那四项同源），旧图里选了它的当场报错。
         if (node.type === 'action:change' && !['hp', 'maxHp', 'stars', 'wins'].includes(String(node.config.stat))) issue(tx('engine.plain_62'), graph.id, node.id);
         if (node.type === 'action:passiveModifier' && !passiveStats.includes(String(node.config.stat) as typeof passiveStats[number])) issue(tx('engine.plain_63'), graph.id, node.id);
         // FB-058（真人 11-12 18:16）：「属性固定」同样只在「常驻生效」图里有意义（放在事件图里执行会当场报错，
         // 作者不该等到跑一局才发现）；可固定的属性也只有那七项——骰子三项另有 FB-021 的合并口径，不参与固定。
-        if (graph.kind !== 'passive' && node.type === 'action:fixStat') issue(tx('engine.plain_55'), graph.id, node.id);
         if (node.type === 'action:fixStat' && !isFixableStat(node.config.stat)) issue(tx('engine.error_stat_fix_stat'), graph.id, node.id);
         // FB-066（真人 11-13 01:19）：「限时属性调整」的可调属性沿用那七项（与 zod、属性页下拉同源），
         // 计时单位沿用储备效果那三档；填错都在编译期点名，不用等到跑一局。
         if (node.type === 'action:adjustStatTimed' && !isFixableStat(node.config.stat)) issue(tx('engine.error_stat_tune_stat'), graph.id, node.id);
         if (node.type === 'action:adjustStatTimed' && !STAT_TUNE_UNITS.includes(String(node.config.unit) as typeof STAT_TUNE_UNITS[number])) issue(tx('engine.error_stat_tune_unit'), graph.id, node.id);
-        // FB-020（第三轮）：普通卡片的标准事件图＝在手只读记录，只允许记录 / 标记 / 日志，禁止随机、投掷与一切改变游戏状态的操作。
-        // DEV-75：判定换成 isRecordOnlyEvent——除普通卡片那一批之外，还罩住手牌里 BANNER 订阅的「获得此卡时」
-        // （旗帜卡这一条入口能写标记、能记日志，仍然不能改状态，与 FB-062 那条口径不打架）。
-        if (graph.kind === 'event' && isRecordOnlyEvent(definition, graph.hook)) {
-          if (node.type.startsWith('action:') && node.type !== 'action:setMarker' && node.type !== 'action:log' && node.type !== 'action:notice') issue(tx('engine.plain_64'), graph.id, node.id);
-          if (node.type === 'random' || node.type === 'rollDie' || node.type === 'choose' || node.type === 'choosePublic' || node.type === 'kit:randomInt' || node.type === 'kit:rollDie') issue(tx('engine.plain_65'), graph.id, node.id);
-        }
       } catch (error) { issue(error instanceof Error ? error.message : tx('engine.plain_66'), graph.id, node.id, undefined, inactive); }
     }
     if (['function', 'procedure'].includes(graph.kind) && graph.outputs.length) {

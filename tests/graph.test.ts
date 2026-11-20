@@ -437,7 +437,7 @@ describe('typed graph compiler and runtime', () => {
     s.edge(s.graph.nodes[0], 'self', tune, 'target');
     const fields = nodeConfigFields(tune, s.graph, s.document);
     expect(fields.options.stat.map(([id]) => id)).toEqual(['atk', 'def', 'evd', 'rec', 'move', 'handKeep', 'cardUses']);
-    expect(fields.options.unit.map(([id]) => id)).toEqual(['turn', 'chapter', 'battle']);
+    expect(fields.options.unit.map(([id]) => id)).toEqual(['turn', 'chapter', 'battle', 'eachTurn']);
     expect(compileEffectGraph(s.document, s.definition).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
     // 属性或单位写错都在编译期点名，不用等到跑一局才发现。
     tune.config.stat = 'hp';
@@ -1132,8 +1132,7 @@ describe('end battle and end turn nodes (DEV-73)', () => {
       expect({ mode: spec.mode, inputs: spec.inputs.map(p => p.id), outputs: spec.outputs.map(p => p.id), passive: spec.passive })
         .toEqual({ mode: 'action', inputs: ['in'], outputs: ['next'], passive: false });
       expect(spec.label).toBe(label);
-      // 与「发起战斗」同一个文件夹，不另开大类。
-      expect(spec.category).toBe('游戏操作/单位与战斗');
+      expect(spec.category).toBe(type === 'action:endBattle' ? '游戏操作/战斗' : '游戏操作/回合');
       expect(spec.description.length).toBeGreaterThan(label.length);
       const node = s.node(type);
       s.edge(s.graph.nodes[0], 'next', node, 'in', 'exec');

@@ -150,6 +150,7 @@ export const commonTexts = {
   'common.duration.turn': '自身回合',
   'common.duration.chapter': '轮次',
   'common.duration.battle': '战斗',
+  'common.duration.each_turn': '每回合消耗',
 
   // 常驻修正的作用对象。
   'common.passive_target.self': '使用者',

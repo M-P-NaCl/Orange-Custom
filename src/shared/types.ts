@@ -23,7 +23,7 @@ export type PanelType = 'neutral' | 'bonus' | 'drop' | 'draw' | 'warp' | 'encoun
 // 判定集中在 `shared/effectRoots.ts` 的 acceptsEffectHook / isRecordOnlyEvent。
 export type Hook = 'onPlay' | 'chapterStart' | 'chapterEnd' | 'turnStart' | 'turnEnd' | 'onDraw' | 'onAcquire' | 'onTake' | 'onDiscard' | 'beforeMove' | 'afterMove' | 'onLand' | 'beforeBattle' | 'afterBattle' | 'onDamage' | 'onKO' | 'onRecover' | 'onNorma' | 'onCardPlayed' | 'onTrap' | 'onEffectRoll';
 export type TurnScope = 'all' | 'others' | 'self';
-export type DurationUnit = 'turn' | 'chapter' | 'battle';
+export type DurationUnit = 'turn' | 'chapter' | 'battle' | 'eachTurn';
 export type PassiveStat = 'atk' | 'def' | 'evd' | 'rec' | 'move' | 'handKeep' | 'cardUses' | 'diceCount' | 'diceMultiply' | 'diceFaces';
 /** FB-058：「属性固定」能钉住的属性＝常驻属性修正实际作用到的那七项（骰子三项另有 FB-021 的口径，不在这里）。 */
 export type FixableStat = 'atk' | 'def' | 'evd' | 'rec' | 'move' | 'handKeep' | 'cardUses';
@@ -205,7 +205,7 @@ export interface Player {
 }
 export interface Npc { id: string; characterId: string; hp: EffectNumber; stars: EffectNumber; statuses: Status[]; boss: boolean; defeats: number }
 export interface Trap { card: CardInstance; owner: string; panel: string; hidden: boolean }
-export interface ReserveInstance { id: string; definitionId: string; owner: string; remaining: number | 'permanent'; layers: number; memory?: Record<string, Value> }
+export interface ReserveInstance { id: string; definitionId: string; owner: string; remaining: number | 'permanent'; layers: number; chapterTick?: { chapter: number; player: string }; memory?: Record<string, Value> }
 /**
  * 随视图下发的当前属性。实时视图由服务端按角色基础值、状态修正与常驻修正结算；
  * 演出快照只按角色基础值加状态修正近似（与 handKeep 同一做法），旧快照缺省时界面回退到卡面数值。

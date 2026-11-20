@@ -17,14 +17,14 @@ import type { DurationUnit, FixableStat, ReserveDefinition } from './types';
 //
 // 口径细节（2026-11-13 与真人确认）：
 // ① 可调整的属性＝与「属性固定 / 常驻属性修正」同源那七项（FIXABLE_STATS 一份，不另列清单）；
-// ② 计时沿用现成储备的三档（DURATION_LABELS 那一份措辞：自身回合 / 轮次 / 战斗），数值填「永久」则持续到被结束或被消耗；
+// ② 计时沿用现成储备的四档（DURATION_LABELS 那一份措辞：自身回合 / 轮次 / 战斗 / 每回合消耗），数值填「永久」则持续到被结束或被消耗；
 // ③ 同一属性同一方向的重复调整合并成一条（stacking: 'stack'：层数相加、剩余时间取最新一次），
 //    不同方向是两份不同定义、各算一行，靠层数彼此抵不掉；
 // ④ 这类内部储备不弹 FB-022 那种储备弹窗，只在日志各留一行（见 skipsReservePopup）。
 
 export const STAT_TUNE_PREFIX = '__tune';
 export type StatTuneDirection = 'up' | 'down';
-const DURATION_UNITS: readonly DurationUnit[] = ['turn', 'chapter', 'battle'];
+const DURATION_UNITS: readonly DurationUnit[] = ['turn', 'chapter', 'battle', 'eachTurn'];
 
 export function statTuneId(stat: FixableStat, direction: StatTuneDirection, unit: DurationUnit) {
   return `${STAT_TUNE_PREFIX}:${stat}:${direction}:${unit}`;
@@ -77,6 +77,6 @@ export function statTuneDefinition(id: string): ReserveDefinition | undefined {
   return definition;
 }
 
-/** 节点属性页与措辞用的两份清单：可调属性沿用 FIXABLE_STATS，计时单位沿用现成储备那三档。 */
+/** 节点属性页与措辞用的两份清单：可调属性沿用 FIXABLE_STATS，计时单位沿用现成储备那四档。 */
 export const STAT_TUNE_STATS = FIXABLE_STATS;
 export const STAT_TUNE_UNITS = DURATION_UNITS;

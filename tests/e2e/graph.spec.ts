@@ -34,6 +34,9 @@ test('renames a saved subgraph template and inserts it with its original graph n
   await page.getByRole('heading', { name: reserve.name, exact: true }).click();
   await page.getByRole('button', { name: /效果节点/ }).click();
   await page.locator('.graph-navigation').getByRole('button', { name: /运行模板验收/ }).click();
+  await page.getByLabel('搜索节点和属性').fill('返回');
+  await expect(page.locator('.graph-navigation .node-library').getByRole('button', { name: '返回 / 完成', exact: true })).toHaveAttribute('title', '流程 › 入口与返回');
+  await page.getByLabel('搜索节点和属性').fill('');
   await page.getByRole('button', { name: '导出/保存子图', exact: true }).click();
   await page.getByRole('button', { name: '保存进工坊', exact: true }).click();
   await expect.poll(async () => (await readTemplates()).some(item => item.name === '运行模板验收')).toBe(true);
@@ -508,12 +511,31 @@ test('folders organize existing and convenience nodes, search opens matches and 
   await expect(portDetails.getByText('「大奖」是首个匹配区间时执行。')).toBeVisible();
   await search.fill(''); await expect(library.getByRole('button', { name: '获取储备总层数', exact: true })).toBeVisible();
   await expect(library.getByRole('button', { name: '保存值', exact: true })).toHaveCount(0);
-  // DEV-67：两颗牌堆查询节点成对出现——旧的「查看卡组顶 X 张」改名「获取牌组顶 X 张」，新增「获取弃牌堆顶 X 张」。
+  // DEV-67：两颗牌堆查询节点成对出现——旧的「查看卡组顶 X 张」改名「获取卡组顶 X 张」，新增「获取弃牌堆顶 X 张」。
   await search.fill('获取弃牌堆顶');
   await expect(library.getByRole('button', { name: '获取弃牌堆顶 X 张', exact: true })).toBeVisible();
-  await search.fill('获取牌组顶');
-  await expect(library.getByRole('button', { name: '获取牌组顶 X 张', exact: true })).toBeVisible();
+  await search.fill('获取卡组顶');
+  await expect(library.getByRole('button', { name: '获取卡组顶 X 张', exact: true })).toBeVisible();
   await expect(library.getByRole('button', { name: '查看卡组顶 X 张', exact: true })).toHaveCount(0);
+  for (const [name, folder] of [
+    ['获取卡组顶 X 张', '卡片 › 卡组与弃牌堆查询'],
+    ['获取弃牌堆顶 X 张', '卡片 › 卡组与弃牌堆查询'],
+    ['造成伤害', '游戏操作 › 生命与属性'],
+    ['结束战斗', '游戏操作 › 战斗'],
+    ['结束回合', '游戏操作 › 回合'],
+    ['列表查询', '列表 › 通用查询'],
+    ['弹窗提示', '演出与提示'],
+    ['记录消息', '调试 › 执行记录'],
+    ['转接点', '画布整理'],
+    ['注释 / 分组', '画布整理'],
+  ]) {
+    await search.fill(name);
+    await expect(library.getByRole('button', { name, exact: true })).toHaveAttribute('title', folder);
+  }
+  await search.fill('查看牌组顶');
+  await expect(library.getByRole('button', { name: '获取卡组顶 X 张', exact: true })).toBeVisible();
+  await search.fill('查询与整理');
+  await expect(library.getByRole('button', { name: '获取弃牌堆顶 X 张', exact: true })).toBeVisible();
   await page.screenshot({ path: '.cache/screenshots/node-folders-help.png', fullPage: true });
   expect(errors).toEqual([]);
 });
@@ -586,7 +608,7 @@ test('the card-use passive nodes load in the passive graph, explain empty condit
 });
 
 // FB-058（真人 2026-11-12 18:16 提的新需求）：常驻生效节点「属性固定」。
-// 界面落点：只在「常驻生效」图提供、归入「常驻效果/属性固定」大类；属性下拉给那七项（骰子三项不在里面）；
+// 界面落点：只在「常驻生效」图提供、归入「常驻效果/属性」；属性下拉给那七项（骰子三项不在里面）；
 // 「固定不是加法、排在属性修正之后、多条以最晚结算为准」这句写在属性页里；config 与数值存得进去也读得回来。
 test('the FB-058 stat-fix node loads in the passive graph, explains the pin and survives a save', async ({ page, request }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
@@ -609,6 +631,9 @@ test('the FB-058 stat-fix node loads in the passive graph, explains the pin and 
   // 节点库：搜得到「属性固定」（与「常驻属性修正」「限制骰子点数」一样只在常驻图这一侧列出，FB-024 口径）。
   await page.getByLabel('搜索节点和属性').fill('属性固定');
   await expect(page.locator('.node-library-item', { hasText: '属性固定' })).toBeVisible();
+  await expect(page.locator('.graph-navigation .node-library').getByRole('button', { name: '属性固定', exact: true })).toHaveAttribute('title', '常驻效果 › 属性');
+  await page.getByLabel('搜索节点和属性').fill('常驻属性修正');
+  await expect(page.locator('.graph-navigation .node-library').getByRole('button', { name: '常驻属性修正', exact: true })).toHaveAttribute('title', '常驻效果 › 属性');
   await page.getByLabel('搜索节点和属性').fill('');
 
   // 节点上的属性下拉只有那七项（外加「请选择」那颗占位项）：骰子数量 / 倍率 / 点数不在候选里（它们另有 FB-021 的合并口径）。
@@ -643,7 +668,7 @@ test('the FB-058 stat-fix node loads in the passive graph, explains the pin and 
 });
 
 // FB-066 / FB-067 / FB-061（真人 2026-11-12 22:49 – 11-13 01:23 连提的三条工坊侧改动）：
-// ① 新节点「限时属性调整」：属性下拉就是「属性固定」那七项，另有「计时单位」三档，幅度与持续时间走端口；
+// ① 新节点「限时属性调整」：属性下拉就是「属性固定」那七项，另有「计时单位」四档，幅度与持续时间走端口；
 // ② 「计算 / 比较」的算法下拉里多一项「拼接」（就在现有那张表里，不是另开一档模式）：选了它节点标签变成「文本拼接」、输出一段文本；
 // ③ 「调整属性」的属性下拉从此没有「手牌上限」（它已经是角色属性，走常驻效果那条通道）。
 test('the FB-066 timed adjustment, the FB-067 concat operator and the FB-061 trimmed stat list load and survive a save', async ({ page, request }) => {
@@ -686,9 +711,9 @@ test('the FB-066 timed adjustment, the FB-067 concat operator and the FB-061 tri
     await expect(tuneStat.locator('option', { hasText: label })).toHaveCount(1);
   }
   await expect(tuneStat.locator('option', { hasText: '骰子' })).toHaveCount(0);
-  // 计时单位沿用储备效果那三档（DURATION_LABELS 那一份措辞：自身回合 / 轮次 / 战斗）。
+  // 计时单位沿用储备效果那四档（DURATION_LABELS 那一份措辞：自身回合 / 轮次 / 战斗 / 每回合消耗）。
   const tuneUnit = tuneNode.getByLabel('计时单位', { exact: true });
-  for (const label of ['自身回合', '轮次', '战斗']) {
+  for (const label of ['自身回合', '轮次', '战斗', '每回合消耗']) {
     await expect(tuneUnit.locator('option', { hasText: label })).toHaveCount(1);
   }
   // 字段名写全（共用那两个字在这里看不出是「要限时调整的那一项」）。

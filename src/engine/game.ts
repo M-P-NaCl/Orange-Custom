@@ -16,6 +16,7 @@ import { DEFAULT_MATCH_SETTINGS, type MatchSettings } from '../shared/matchSetti
 import { executeEffect } from './effects';
 import { chapterEvents } from './fields';
 import { bounded, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeStars, combatDisplay, context, damageHp, discardCard, drawCards, expire, expireReserves, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
+import { findReserve } from './reserves';
 import { cardCostSources, cardUseRestriction, effectiveCardCost, usableInBattle } from '../shared/cardUseRules';
 // 动态费用（真人 2026-11-19）：取一张卡**此刻**的基础费用，再过 FB-056 那笔修正。
 import { cardBaseCost, usesDynamicCost } from './cardCost';
@@ -202,6 +203,11 @@ function chapterStart(s: GameState) {
 }
 export function advance(initial: GameState): GameState {
   let s = initial;
+  for (const effect of s.reserves ?? []) {
+    if (findReserve(s.catalog, effect.definitionId)?.unit === 'chapter') {
+      effect.chapterTick ??= { chapter: s.chapter + 1, player: s.players[s.turn].id };
+    }
+  }
   let guard = 0;
   while (!s.pending && !s.ended && s.tasks.length) {
     if (++guard > 2048) { log(s, t('engine.plain_23'), 'error'); s.tasks = [{ type: 'endTurn' }]; guard = 0; }
@@ -253,6 +259,7 @@ export function advance(initial: GameState): GameState {
       case 'expireBattleReserves': expireReserves(s, 'battle'); break;
       case 'chapterStart': chapterStart(s); break;
       case 'turnStart': {
+        expireReserves(s, 'chapter', current.id);
         current.cardsPlayed = 0; current.turns++; s.movement = 0; s.movementSteps = 0; delete s.movementOrigin; s.chainSteps=0;
         log(s, t('enginegraph.11143', { p0: current.name }), 'info', { player: current.id, presentation: { type: 'turn', actor: current.id } });
         prepend(s, hookTask('turnStart', current.id), { type: current.ko ? 'recover' : 'standby' }); break;

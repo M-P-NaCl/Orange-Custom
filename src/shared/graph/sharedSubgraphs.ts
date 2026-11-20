@@ -6,7 +6,8 @@ import { inlineReservesOf } from '../inlineReserves';
 import { isRecordOnlyEvent } from '../effectRoots';
 import { EffectLocationError } from '../effectErrors';
 import { tx } from '../text';
-import { convenienceNodes, predicateKits } from './convenience';
+import { predicateKits } from './convenience';
+import { recordNodeProblem } from './placement';
 import type { EffectGraph, EffectGraphDocument, GraphNode, GraphPort, TypeDescriptor } from './types';
 
 export interface SubgraphSignature {
@@ -89,10 +90,6 @@ export function resolveSubgraph(catalog: Pick<Catalog, 'subgraphs'>, node: Graph
   return { work, graph };
 }
 
-const recordActions = new Set(['action:setMarker', 'action:log', 'action:notice']);
-const recordBlocked = new Set(['random', 'rollDie', 'choose', 'choosePublic',
-  ...convenienceNodes.filter(node => !node.passive).map(node => node.type)]);
-
 function reachableNodes(graph: EffectGraph) {
   const adjacent = new Map<string, string[]>();
   for (const edge of graph.edges) {
@@ -113,16 +110,14 @@ function reachableNodes(graph: EffectGraph) {
   return graph.nodes.filter(node => seen.has(node.id));
 }
 
-function validateSharedRecordCalls(definitions: Definition[], catalog: Pick<Catalog, 'subgraphs'>) {
-  const safe = new Set<EffectGraph>();
-  function checkShared(target: { work: Definition; graph: EffectGraph }): boolean {
+export function recordSubgraphSafe(target: { work: Definition; graph: EffectGraph }, catalog: Pick<Catalog, 'subgraphs'>, safe = new Set<EffectGraph>()): boolean {
     const seen = new Set<EffectGraph>();
     const queue = [target];
     for (const { work, graph } of queue) {
       if (safe.has(graph) || seen.has(graph)) continue;
       seen.add(graph);
       for (const node of reachableNodes(graph)) {
-        if (recordBlocked.has(node.type) || node.type.startsWith('action:') && !recordActions.has(node.type)) return false;
+        if (recordNodeProblem(node.type)) return false;
         const id = localSubgraphId(node);
         const local = id && work.effectGraph?.graphs.find(item => item.id === id);
         if (local) queue.push({ work, graph: local });
@@ -131,7 +126,10 @@ function validateSharedRecordCalls(definitions: Definition[], catalog: Pick<Cata
     }
     for (const graph of seen) safe.add(graph);
     return true;
-  }
+}
+
+function validateSharedRecordCalls(definitions: Definition[], catalog: Pick<Catalog, 'subgraphs'>) {
+  const safe = new Set<EffectGraph>();
   for (const work of definitions) {
     // DEV-75：这一圈从前是「普通卡片才查、GIFT / BANNER 整件作品跳过」；现在改成逐图问 isRecordOnlyEvent，
     // 于是手牌里 BANNER 那条「获得此卡时」只读图也一起受这条约束（它调一个会改状态的共享子图，保存当场就该点名）。
@@ -146,7 +144,7 @@ function validateSharedRecordCalls(definitions: Definition[], catalog: Pick<Cata
         const id = localSubgraphId(node);
         const local = id && graphs.find(item => item.id === id);
         if (local) queue.push(local);
-        if (!sharedSubgraphId(node) || checkShared(resolveSubgraph(catalog, node))) continue;
+        if (!sharedSubgraphId(node) || recordSubgraphSafe(resolveSubgraph(catalog, node), catalog, safe)) continue;
         throw new EffectLocationError(tx('subgraph.caller_error', { name: work.name, message: tx('subgraph.record_only') }),
           { definitionId: work.id, graphId: graph.id, nodeId: node.id, blockId: node.id });
       }

@@ -751,7 +751,7 @@ describe('normal rules and deterministic games', () => {
     expect(waiting3.pending!.options.map(option => option.value)).toEqual(uids);
     // FB-027：卡片对象引用的列表同样带来源区域，弹窗才写得出一张卡是从哪来的。
     expect(waiting3.pending!.options.map(option => option.cardZone)).toEqual(uids.map(() => 'ownHand'));
-    // 真人复验第三轮：待选卡片不在手牌里（例如「获取牌组顶」取到的牌堆顶实例）也要走卡片弹窗，
+    // 真人复验第三轮：待选卡片不在手牌里（例如「获取卡组顶」取到的牌堆顶实例）也要走卡片弹窗，
     // 弹窗按 cardId 渲染卡面，不再要求从手牌栏挑。
     const s4 = game(1);
     const top = s4.deck.slice(0, 2);

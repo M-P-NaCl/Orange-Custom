@@ -1,5 +1,6 @@
 import { enrichNodeDefinition } from './nodeHelp';
 import { tx } from '../text';
+import { nodeCategory } from './catalogMetadata';
 import { convenienceNodes, variableKits, propertyKits, predicateKits } from './convenience';
 import { referenceSignature, sharedSubgraphId } from './sharedSubgraphs';
 import { HOOK_LABELS, PANEL_LABELS, STAT_LABELS, EVENT_FIELD_LABELS } from '../labels';
@@ -39,50 +40,50 @@ export const objectProperties: Record<ObjectKind, ObjectProperty[]> = {
   panel: props([['id', 'ID', t.text], ['label', tx('node.identity_name'), t.text], ['type', tx('node.object_properties_type'), t.text], ['baseType', tx('node.object_properties_base_type'), t.text], ['exits', tx('node.object_properties_exits'), t.list(t.object('panel'))], ['players', tx('node.object_properties_players'), t.list(player)], ['owners', tx('node.object_properties_owners'), t.list(player)], ['multiplier', tx('node.object_properties_multiplier'), t.finite], ['warpGroup', tx('node.object_properties_warp_group'), t.optional(t.finite)], ['x', tx('node.object_properties_x'), t.finite], ['y', tx('node.object_properties_y'), t.finite]]),
   map: props([...identity, ['panels', tx('node.object_properties_panels'), t.list(t.object('panel'))], ['wilds', tx('node.object_properties_wilds'), t.list(t.object('character'))], ['boss', tx('node.object_properties_boss'), t.object('character')]]),
   reserve: props([['id', tx('node.object_properties_id'), t.text], ['owner', tx('node.object_properties_owner.2'), unit], ['definition', tx('node.object_properties_definition.2'), t.object('reserveDefinition')], ['layers', tx('node.object_properties_layers'), t.finite], ['remaining', tx('node.object_properties_remaining'), t.number], ['permanent', tx('node.object_properties_permanent'), t.boolean]]),
-  reserveDefinition: props([...identity, ['unit', tx('node.object_properties_unit'), { kind: 'enum', values: ['turn', 'chapter', 'battle'] }], ['stacking', tx('node.object_properties_stacking'), { kind: 'enum', values: ['cross', 'stack'] }]]),
+  reserveDefinition: props([...identity, ['unit', tx('node.object_properties_unit'), { kind: 'enum', values: ['turn', 'chapter', 'battle', 'eachTurn'] }], ['stacking', tx('node.object_properties_stacking'), { kind: 'enum', values: ['cross', 'stack'] }]]),
   game: props([['chapter', tx('node.object_properties_chapter'), t.finite], ['currentPlayer', tx('node.object_properties_current_player'), player], ['players', tx('node.object_properties_players.2'), t.list(player)], ['npcs', tx('node.object_properties_npcs'), t.list(t.object('npc'))], ['map', tx('node.object_properties_map'), t.object('map')], ['battle', tx('node.object_properties_battle'), t.optional(t.object('battle'))], ['fieldEvents', tx('node.object_properties_field_events'), t.list(t.text)], ['movement', tx('node.object_properties_movement'), t.finite], ['deckCount', tx('node.object_properties_deck_count'), t.finite], ['discardCount', tx('node.object_properties_discard_count'), t.finite], ['bossActive', tx('node.object_properties_boss_active'), t.boolean]]),
   event: props(Object.entries(EVENT_FIELD_LABELS).map(([key, label]): [string, string, TypeDescriptor] => [key, label, ['eventHp', 'eventLevel', 'eventRollTotal', 'eventDiceCount'].includes(key) ? t.number : key === 'eventMethod' ? t.text : t.optional(t.object(key === 'eventCard' ? 'cardDefinition' : key === 'eventCardUid' ? 'card' : key === 'eventFromPanel' ? 'panel' : 'unit'))]).concat([['amount', tx('node.object_properties_amount'), t.number], ['panel', tx('node.object_properties_panel'), t.optional(t.object('panel'))]])),
   battle: props([['attacker', tx('node.object_properties_attacker'), unit], ['defender', tx('node.object_properties_defender'), unit], ['currentAttacker', tx('node.object_properties_current_attacker'), t.optional(unit)], ['strike', tx('node.object_properties_strike'), t.finite], ['attackRoll', tx('node.object_properties_attack_roll'), t.optional(t.number)], ['revealed', tx('node.object_properties_revealed'), t.boolean]]),
 };
 
 const nodes: NodeDefinition[] = [];
-function define(type: string, label: string, category: string, mode: NodeDefinition['mode'], inputs: GraphPort[], outputs: GraphPort[], config: Record<string, unknown> = {}, passive = mode === 'pure', description = '') {
-  nodes.push({ type, label, category, mode, inputs: mode === 'action' || mode === 'control' ? [execIn, ...inputs] : inputs, outputs: mode === 'action' ? [next, ...outputs] : outputs, config, passive, description: description || label });
+function define(type: string, label: string, mode: NodeDefinition['mode'], inputs: GraphPort[], outputs: GraphPort[], config: Record<string, unknown> = {}, passive = mode === 'pure', description = '') {
+  nodes.push({ type, label, ...nodeCategory(type), mode, inputs: mode === 'action' || mode === 'control' ? [execIn, ...inputs] : inputs, outputs: mode === 'action' ? [next, ...outputs] : outputs, config, passive, description: description || label });
 }
-define('entry', tx('node.define_entry'), tx('node.define_'), 'entry', [], [next], {}, true);
-define('return', tx('node.define_return'), tx('node.define_'), 'control', [], [], {}, true);
-define('if', tx('node.define_if'), tx('node.define_'), 'control', [port('condition', tx('node.define_condition'), t.boolean, false)], [port('then', tx('node.define_then'), t.exec), port('else', tx('node.define_else'), t.exec), next], {}, true);
-define('repeat', tx('node.define_repeat'), tx('node.define_'), 'control', [port('count', tx('node.define_count'), t.finite, 1)], [port('body', tx('node.define_body'), t.exec), next], {}, true);
-define('while', tx('node.define_while'), tx('node.define_'), 'control', [port('condition', tx('node.define_condition.2'), t.boolean, false)], [port('condition', tx('node.define_condition.3'), t.exec), port('body', tx('node.define_body'), t.exec), next], {}, true);
-define('forEach', tx('node.define_for_each'), tx('node.define_'), 'control', [port('list', tx('node.define_list'), t.list(t.any))], [port('body', tx('node.define_body'), t.exec), next, port('item', tx('node.define_item'), t.any), port('index', tx('node.define_index'), t.finite)], {}, true);
-define('literal', tx('node.define_literal'), tx('node.define_.2'), 'pure', [], [result()], { valueType: 'finite' });
-define('context', tx('node.define_context'), tx('node.define_.3'), 'pure', [], [result(unit)], { key: 'self' });
-define('properties', tx('node.define_properties'), tx('node.define_.3'), 'pure', [port('object', tx('node.define_object'), t.any)], [], {}, true, tx('node.define_.4'));
-define('property', tx('node.define_property'), tx('node.define_.3'), 'pure', [port('object', tx('node.define_.3'), unit)], [result(t.number)], { object: 'unit', property: 'hp' });
-define('lookup', tx('node.define_lookup'), tx('node.define_.3'), 'pure', [port('id', 'ID', t.text, '')], [result(t.optional(unit))], { object: 'unit' });
-define('cast', tx('node.define_cast'), tx('node.define_.3'), 'pure', [port('object', tx('node.define_.3'), unit)], [result(t.optional(player))], { object: 'player' });
-define('exists', tx('node.define_exists'), tx('node.define_.2'), 'pure', [port('value', tx('node.define_value'), t.any)], [result(t.boolean)]);
-define('unwrap', tx('node.define_unwrap'), tx('node.define_.2'), 'pure', [port('value', tx('node.define_value'), t.any)], [result()], {}, true, tx('node.define_.5'));
-define('coalesce', tx('node.define_coalesce'), tx('node.define_.2'), 'pure', [port('value', tx('node.define_value'), t.any), port('fallback', tx('node.define_coalesce'), t.any, 0)], [result()]);
-define('binary', tx('node.define_binary'), tx('node.define_.2'), 'pure', [port('left', tx('node.define_left'), t.number, 0), port('right', tx('node.define_right'), t.number, 0)], [result(t.number)], { operator: '+' });
-define('not', tx('node.define_not'), tx('node.define_.2'), 'pure', [port('value', tx('node.define_condition'), t.boolean, false)], [result(t.boolean)]);
-define('capture', tx('node.define_capture'), tx('node.define_.6'), 'action', [port('value', tx('node.define_value.2'), t.any, 0)], [result()], {}, true);
-define('random', tx('node.define_random'), tx('node.define_.7'), 'action', [port('min', tx('node.define_min'), t.finite, 1), port('max', tx('node.define_max'), t.finite, 6)], [result(t.finite)]);
-define('rollDie', tx('node.define_roll_die'), tx('node.define_.7'), 'action', [port('target', tx('node.define_target'), unit)], [result(t.finite)]);
-define('choose', tx('node.define_choose'), tx('node.define_.7'), 'action', [port('options', tx('node.define_options'), t.list(t.any))], [result()], { label: tx('node.define_label') });
+define('entry', tx('node.define_entry'), 'entry', [], [next], {}, true);
+define('return', tx('node.define_return'), 'control', [], [], {}, true);
+define('if', tx('node.define_if'), 'control', [port('condition', tx('node.define_condition'), t.boolean, false)], [port('then', tx('node.define_then'), t.exec), port('else', tx('node.define_else'), t.exec), next], {}, true);
+define('repeat', tx('node.define_repeat'), 'control', [port('count', tx('node.define_count'), t.finite, 1)], [port('body', tx('node.define_body'), t.exec), next], {}, true);
+define('while', tx('node.define_while'), 'control', [port('condition', tx('node.define_condition.2'), t.boolean, false)], [port('condition', tx('node.define_condition.3'), t.exec), port('body', tx('node.define_body'), t.exec), next], {}, true);
+define('forEach', tx('node.define_for_each'), 'control', [port('list', tx('node.define_list'), t.list(t.any))], [port('body', tx('node.define_body'), t.exec), next, port('item', tx('node.define_item'), t.any), port('index', tx('node.define_index'), t.finite)], {}, true);
+define('literal', tx('node.define_literal'), 'pure', [], [result()], { valueType: 'finite' });
+define('context', tx('node.define_context'), 'pure', [], [result(unit)], { key: 'self' });
+define('properties', tx('node.define_properties'), 'pure', [port('object', tx('node.define_object'), t.any)], [], {}, true, tx('node.define_.4'));
+define('property', tx('node.define_property'), 'pure', [port('object', tx('node.define_.3'), unit)], [result(t.number)], { object: 'unit', property: 'hp' });
+define('lookup', tx('node.define_lookup'), 'pure', [port('id', 'ID', t.text, '')], [result(t.optional(unit))], { object: 'unit' });
+define('cast', tx('node.define_cast'), 'pure', [port('object', tx('node.define_.3'), unit)], [result(t.optional(player))], { object: 'player' });
+define('exists', tx('node.define_exists'), 'pure', [port('value', tx('node.define_value'), t.any)], [result(t.boolean)]);
+define('unwrap', tx('node.define_unwrap'), 'pure', [port('value', tx('node.define_value'), t.any)], [result()], {}, true, tx('node.define_.5'));
+define('coalesce', tx('node.define_coalesce'), 'pure', [port('value', tx('node.define_value'), t.any), port('fallback', tx('node.define_coalesce'), t.any, 0)], [result()]);
+define('binary', tx('node.define_binary'), 'pure', [port('left', tx('node.define_left'), t.number, 0), port('right', tx('node.define_right'), t.number, 0)], [result(t.number)], { operator: '+' });
+define('not', tx('node.define_not'), 'pure', [port('value', tx('node.define_condition'), t.boolean, false)], [result(t.boolean)]);
+define('capture', tx('node.define_capture'), 'action', [port('value', tx('node.define_value.2'), t.any, 0)], [result()], {}, true);
+define('random', tx('node.define_random'), 'action', [port('min', tx('node.define_min'), t.finite, 1), port('max', tx('node.define_max'), t.finite, 6)], [result(t.finite)]);
+define('rollDie', tx('node.define_roll_die'), 'action', [port('target', tx('node.define_target'), unit)], [result(t.finite)]);
+define('choose', tx('node.define_choose'), 'action', [port('options', tx('node.define_options'), t.list(t.any))], [result()], { label: tx('node.define_label') });
 // FB-057：「公开列表」——列表对全部席位可见，其中由「选择者」那个输入指定的那个人挑（不接＝纯展示、
 // 不阻塞流程）。选择者一侧的表现与「玩家选择」完全一致（卡片选项照样走卡片专用弹窗），别人那份只能看不能选。
-define('choosePublic', tx('node.define_choose_public'), tx('node.define_.7'), 'action', [port('options', tx('node.define_options'), t.list(t.any)), port('target', tx('node.define_choose_public_target'), t.optional(player), null)], [result()], { label: tx('node.define_label') });
-define('variable', tx('node.define_variable'), tx('node.define_.6'), 'pure', [], [result()], { variableId: '' }, true, tx('node.define_.8'));
-define('setVariable', tx('node.define_set_variable'), tx('node.define_.6'), 'action', [port('value', tx('node.define_value.2'), t.any, 0)], [], { variableId: '' }, true, tx('node.define_.9'));
-define('record', tx('node.define_record'), tx('node.define_.10'), 'pure', [], [result()], { recordId: '' });
-define('field', tx('node.define_field'), tx('node.define_.10'), 'pure', [port('record', tx('node.define_.10'), t.any)], [result()], { recordId: '', field: '' });
-define('updateField', tx('node.define_update_field'), tx('node.define_.10'), 'pure', [port('record', tx('node.define_.10'), t.any), port('value', tx('node.define_value.3'), t.any)], [result()], { recordId: '', field: '' });
-define('list', tx('node.define_list.2'), tx('node.define_list'), 'pure', [port('item0', tx('node.define_item0'), t.any, 0)], [result(t.list(t.any))], { count: 1 });
-define('collection', tx('node.define_collection'), tx('node.define_list'), 'pure', [port('list', tx('node.define_list'), t.list(t.any))], [result()], { operation: 'length', functionId: '' });
-define('call', tx('node.define_call'), tx('node.define_.11'), 'pure', [], [], { graphId: '' });
-define('reroute', tx('node.define_reroute'), tx('node.define_.12'), 'pure', [port('value', tx('node.define_value.4'), t.any)], [result()]);
-define('comment', tx('node.define_comment'), tx('node.define_.12'), 'pure', [], [], { text: '' });
+define('choosePublic', tx('node.define_choose_public'), 'action', [port('options', tx('node.define_options'), t.list(t.any)), port('target', tx('node.define_choose_public_target'), t.optional(player), null)], [result()], { label: tx('node.define_label') });
+define('variable', tx('node.define_variable'), 'pure', [], [result()], { variableId: '' }, true, tx('node.define_.8'));
+define('setVariable', tx('node.define_set_variable'), 'action', [port('value', tx('node.define_value.2'), t.any, 0)], [], { variableId: '' }, true, tx('node.define_.9'));
+define('record', tx('node.define_record'), 'pure', [], [result()], { recordId: '' });
+define('field', tx('node.define_field'), 'pure', [port('record', tx('node.define_.10'), t.any)], [result()], { recordId: '', field: '' });
+define('updateField', tx('node.define_update_field'), 'pure', [port('record', tx('node.define_.10'), t.any), port('value', tx('node.define_value.3'), t.any)], [result()], { recordId: '', field: '' });
+define('list', tx('node.define_list.2'), 'pure', [port('item0', tx('node.define_item0'), t.any, 0)], [result(t.list(t.any))], { count: 1 });
+define('collection', tx('node.define_collection'), 'pure', [port('list', tx('node.define_list'), t.list(t.any))], [result()], { operation: 'length', functionId: '' });
+define('call', tx('node.define_call'), 'pure', [], [], { graphId: '' });
+define('reroute', tx('node.define_reroute'), 'pure', [port('value', tx('node.define_value.4'), t.any)], [result()]);
+define('comment', tx('node.define_comment'), 'pure', [], [], { text: '' });
 
 const target = port('target', tx('node.target_target'), unit), amount = port('amount', tx('node.target_amount'), t.number, 1), count = port('count', tx('node.target_count'), t.finite, 1);
 const actions: [string, string, GraphPort[], Record<string, unknown>?][] = [
@@ -123,23 +124,23 @@ for (const [op, label, inputs, config] of actions) {
   const outputs = op === 'giveCard' ? [port('value', tx('node.actions_give_card_instance'), t.optional(t.object('card')))]
     : op === 'battle' ? [port('success', tx('node.actions_battle_success'), t.exec), port('failure', tx('node.actions_battle_failure'), t.exec), next]
     : [];
-  define(`action:${op}`, label, tx('engine.s80'), op === 'battle' ? 'control' : 'action', inputs, outputs, config, op === 'passiveModifier', tx('roomx.5255', { p0: label }));
+  define(`action:${op}`, label, op === 'battle' ? 'control' : 'action', inputs, outputs, config, op === 'passiveModifier', tx('roomx.5255', { p0: label }));
 }
-define('action:useCard', tx('node.actions_use_card'), tx('engine.s80'), 'control',
+define('action:useCard', tx('node.actions_use_card'), 'control',
   [port('card', tx('node.actions_card'), t.optional(t.object('card')), null)],
   [port('success', tx('node.actions_use_card_success'), t.exec), port('failure', tx('node.actions_use_card_failure'), t.exec), next],
   { requireLevel: true, payCost: true }, false, tx('node.actions_use_card_help'));
 // FB-021（复验改进）：点数限定独立成节点——不吃「修正数值」输入，节点里只见场合与点数勾选框。
-define('action:restrictDiceFaces', tx('node.actions_action_restrict_dice_faces'), tx('node.help.folders_roll_die'), 'action', [port('target', tx('node.target_target'), unit)], [], { faces: [], purposes: [] }, true, tx('node.actions_'));
+define('action:restrictDiceFaces', tx('node.actions_action_restrict_dice_faces'), 'action', [port('target', tx('node.target_target'), unit)], [], { faces: [], purposes: [] }, true, tx('node.actions_'));
 // FB-056：两条「使用卡片」常驻节点（真人 2026-11-12 04:16 提的 FB-056）。
 // 条件都写死在节点属性里（数值 -1 表示不限、标签是逗号分隔文本），没有表达式端口；
 // 判定、合并口径与措辞都在 src/shared/cardUseRules.ts，引擎与界面共用一份。
-define('action:restrictCardUse', tx('node.actions_restrict_card_use'), tx('node.help.folders_roll_die'), 'action', [port('target', tx('node.target_target'), unit)], [], { mode: 'cannot', cardType: 'all', hyper: 'all', costMin: -1, costMax: -1, levelMin: -1, levelMax: -1, tags: '', tagMode: 'any' }, true, tx('node.actions_restrict_card_use_help'));
-define('action:adjustCardCost', tx('node.actions_adjust_card_cost'), tx('node.help.folders_roll_die'), 'action', [port('target', tx('node.target_target'), unit), port('amount', tx('node.actions_amount'), t.finite, 1)], [], { mode: 'add' }, true, tx('node.actions_adjust_card_cost_help'));
+define('action:restrictCardUse', tx('node.actions_restrict_card_use'), 'action', [port('target', tx('node.target_target'), unit)], [], { mode: 'cannot', cardType: 'all', hyper: 'all', costMin: -1, costMax: -1, levelMin: -1, levelMax: -1, tags: '', tagMode: 'any' }, true, tx('node.actions_restrict_card_use_help'));
+define('action:adjustCardCost', tx('node.actions_adjust_card_cost'), 'action', [port('target', tx('node.target_target'), unit), port('amount', tx('node.actions_amount'), t.finite, 1)], [], { mode: 'add' }, true, tx('node.actions_adjust_card_cost_help'));
 // FB-058（真人 11-12 18:16）：常驻「属性固定」。端口与「常驻属性修正」同款（对象 + 数值），
 // 区别是它不参与累加：生效期间那一项属性直接就是这个数，结算排在属性修正之后（判定与措辞见 shared/statFixes.ts）。
 // 「属性」是节点属性里的下拉（七项，走 configuration.ts 的 stat 一组），骰子三项不在候选里。
-define('action:fixStat', tx('node.actions_fix_stat'), tx('node.help.folders_roll_die'), 'action', [port('target', tx('node.target_target'), unit), port('amount', tx('node.actions_amount'), t.finite, 1)], [], { stat: 'atk' }, true, tx('node.actions_fix_stat_help'));
+define('action:fixStat', tx('node.actions_fix_stat'), 'action', [port('target', tx('node.target_target'), unit), port('amount', tx('node.actions_amount'), t.finite, 1)], [], { stat: 'atk' }, true, tx('node.actions_fix_stat_help'));
 nodes.push(...convenienceNodes);
 nodes.forEach(enrichNodeDefinition);
 export const nodeDefinitions = nodes;

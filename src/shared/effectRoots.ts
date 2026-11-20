@@ -4,6 +4,7 @@ import { walkEffectNodes } from './effectNodes';
 import { EffectLocationError, type EffectPath } from './effectErrors';
 import { validateEffectInputs } from './effectInputs';
 import { inlineReservesOf } from './inlineReserves';
+import { nodeMetadata } from './graph/catalogMetadata';
 
 export function effectRoots(definition: Definition) {
   const sustainedCard = definition.kind === 'card' && (definition.cardType === 'gift' || definition.cardType === 'banner');
@@ -38,7 +39,7 @@ export function isRecordOnlyEvent(definition: Definition, hook?: Hook) {
 
 // FB-024：只在「常驻生效」图里有意义的专用节点（执行时要求常驻上下文，放进事件 / 子图必然报错）。
 // 注意不能用 spec.passive 判定——「保存值」等共享节点同样带 passive 标记但两类图都可用。
-export const passiveOnlyNodeTypes = ['action:passiveModifier', 'action:restrictDiceFaces', 'action:restrictCardUse', 'action:adjustCardCost', 'action:fixStat'];
+export const passiveOnlyNodeTypes = nodeMetadata.filter(item => item.identity === 'passive').map(item => item.type);
 
 export function cardActivationLabel(cardType?: CardType) {
   return cardType === 'trap' ? t('engine.plain_12') : t('engine.plain_13');

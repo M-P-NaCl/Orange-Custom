@@ -97,7 +97,6 @@ export const engineGraphTexts = {
   'engine.plain_77': '未连接',
   'engine.plain_78': '流程连接错误',
   'engine.plain_79': '无操作。',
-  'engine.s80': '游戏操作',
   'engine.s81': '存储变量',
   'engine.s82': '设置变量',
   'engine.s83': '写入存储',

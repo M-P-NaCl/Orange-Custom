@@ -99,7 +99,7 @@ export const engineGeneratedTexts = {
   'engine.log.stat_tune_gain': '{owner} 的{stat}{direction} {amount}（{duration}）',
   'engine.log.stat_tune_zero': '{owner} 的{stat}没有变化（这次调整量算成 0）',
   'engine.error_stat_tune_stat': '「限时属性调整」只能调整攻击 / 防御 / 闪避 / 恢复 / 移动 / 手牌上限 / 可用卡片次数这七项',
-  'engine.error_stat_tune_unit': '「限时属性调整」的计时单位只能选自身回合、轮次或战斗',
+  'engine.error_stat_tune_unit': '「限时属性调整」的计时单位只能选自身回合、轮次、战斗或每回合消耗',
   'engine.error_node_too_deep': '节点嵌套超过 32 层',
   'engine.error_operation_not_passive': '操作不能用于常驻效果',
   'engine.error_hand_trigger_record_only': '在手触发只能记录、分支或标记',

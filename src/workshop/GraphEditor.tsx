@@ -1,4 +1,5 @@
 import { NodeLibrary } from './NodeLibrary';
+import { createNodeCatalog, matchesNodeSearch, nodeInsertionProblem, type GraphGuideContext, type NodeCatalogItem } from './nodeCatalog';
 import { tx, tp } from '../shared/text';
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { ReactFlow, Background, Controls, MiniMap, Handle, Position, ReactFlowProvider, useReactFlow, useUpdateNodeInternals, type NodeProps, type Node as FlowNode, type Connection, type NodeChange, type EdgeChange } from '@xyflow/react';
@@ -9,7 +10,7 @@ import { migrateLegacyEffects } from '../shared/graph/migration';
 import { nodeDefinition, nodeDefinitions, graphTitle } from '../shared/graph/registry';
 import { extractSubgraph, pasteNodes, reconcilePropertyConnections, connectGraphPorts } from '../shared/graph/editing';
 import { assignable, createGraph, createNode, graphId, requiredType, t, typeLabel, type EffectGraphDocument, type EffectGraph, type GraphNode } from '../shared/graph/types';
-import { acceptsEffectHook, effectRoots, passiveOnlyNodeTypes } from '../shared/effectRoots';
+import { acceptsEffectHook, effectRoots } from '../shared/effectRoots';
 import { HOOK_LABELS } from '../shared/labels';
 import type { Catalog, Definition, Hook, ReserveDefinition, Value } from '../shared/types';
 import { EffectLocationError, type EffectLocation } from '../shared/effectErrors';
@@ -38,6 +39,7 @@ export interface GraphEditorProps {
   onValidateSnapshot?: (document: EffectGraphDocument) => void;
   snapshotSharesLibrary?: boolean;
   saveLocation?: EffectLocation; errorMessage?: string;
+  onGuideContext?: (context?: GraphGuideContext) => void;
 }
 
 function compileDraft(document: EffectGraphDocument, definition: Definition, catalog?: Catalog) {
@@ -84,7 +86,7 @@ const EMPTY_INLINE_RESERVES: readonly ReserveDefinition[] = [];
 export const GraphEditor = forwardRef<GraphEditorHandle, GraphEditorProps>(function GraphEditor(props, ref) {
   return <ReactFlowProvider><GraphEditorInner {...props} ref={ref} /></ReactFlowProvider>;
 });
-const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(function GraphEditorInner({ definition, catalog, readOnly = false, onReference, onChange, onError, templates = [], onSaveTemplates, templateSourceName = definition.name, ownInlineReserves = EMPTY_INLINE_RESERVES, onValidateSnapshot, snapshotSharesLibrary = false, saveLocation }: GraphEditorProps, ref) {
+const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(function GraphEditorInner({ definition, catalog, readOnly = false, onReference, onChange, onError, templates = [], onSaveTemplates, templateSourceName = definition.name, ownInlineReserves = EMPTY_INLINE_RESERVES, onValidateSnapshot, snapshotSharesLibrary = false, saveLocation, onGuideContext }: GraphEditorProps, ref) {
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 680px)').matches);
   useEffect(() => { const media = window.matchMedia('(max-width: 680px)'); const change = () => setCompact(media.matches); media.addEventListener('change', change); return () => media.removeEventListener('change', change); }, []);
   readOnly = readOnly || compact;
@@ -176,6 +178,8 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(functio
   }
   function add(type: string, config?: Record<string, unknown>) {
     if (!graph) return;
+    const problem = insertionProblem({ type, config });
+    if (problem) { setMessage(problem); return; }
     const position = menu ? flow.screenToFlowPosition({ x: menu.x, y: menu.y }) : flow.screenToFlowPosition({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
     const template = templates.find(item => item.id === config?.templateId);
     const node = createNode(type, position); node.config = { ...nodeDefinitions.find(n => n.type === type)?.config, ...config };
@@ -310,20 +314,12 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(functio
       run: () => applyDocument(structuredClone(file.document), file.document.graphs[0]?.id ?? '') });
     return actions;
   }
-  const catalogNodes = useMemo(() => [
-    ...nodeDefinitions.filter(n => !['entry', 'return', 'property'].includes(n.type)).map(n => ({ key: n.type, type: n.type, label: n.label, category: n.category, config: n.config })),
-    ...(graph && ['function', 'procedure'].includes(graph.kind) ? [{ key: 'return', type: 'return', label: tx('workshop.value_3.2'), category: tx('workshop.value_4.3'), config: {} }] : []),
-    ...document.graphs.filter(g => ['function', 'procedure'].includes(g.kind) && g.id !== graph?.id).map(g => ({ key: g.id, type: 'call', label: g.name, category: tx('workshop.value_5.3'), config: { graphId: g.id } as Record<string, unknown> })),
-    ...templates.filter(template => {
-      const kind = templateEntry(template).kind;
-      return kind === 'function' || kind === 'procedure' && graph?.kind !== 'function' && graph?.kind !== 'passive';
-    })
-      .map(template => ({ key: template.id, type: 'call', label: templateDisplayName(template), category: tx('subgraph.template_library'), config: { templateId: template.id } })),
-  ], [document.graphs, graph?.id, graph?.kind, templates]);
+  const insertionProblem = (item: Pick<NodeCatalogItem, 'type' | 'config'>) => nodeInsertionProblem(item, { definition, document, graph, templates, catalog });
+  const catalogNodes = useMemo(() => createNodeCatalog(document, graph, templates), [document, graph?.id, graph?.kind, templates]);
+  useEffect(() => { onGuideContext?.({ definitionId: definition.id, document, graphId: graph?.id }); }, [definition.id, document, graph?.id, onGuideContext]);
+  useEffect(() => () => onGuideContext?.(undefined), [onGuideContext]);
   const filteredNodes = catalogNodes.filter(item => {
-    // FB-024：常驻专用节点只在「常驻生效」图里提供，避免混入事件 / 子图后执行才报错。
-    if (graph && graph.kind !== 'passive' && passiveOnlyNodeTypes.includes(item.type)) return false;
-    if (search && !`${item.label} ${item.category} ${nodeDefinitions.find(n => n.type === item.type)?.description ?? ''}`.toLowerCase().includes(search.toLowerCase())) return false;
+    if (!matchesNodeSearch(item, search, nodeDefinitions.find(n => n.type === item.type)?.description)) return false;
     if (!menu?.source || !menu.port || !graph) return true;
     try { const source = graph.nodes.find(n => n.id === menu.source)!, from = nodeDefinition(source, graph, document).outputs.find(p => p.id === menu.port)!;
       if (item.type === 'properties') return ['object', 'record'].includes(requiredType(outputType(source, menu.port!, graph, document)).kind);
@@ -333,7 +329,7 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(functio
       const schema = preview ? { ...document, graphs: [...document.graphs, preview] } : document;
       return nodeDefinition(receiver, graph, schema).inputs.some(p => from.type.kind === 'exec' ? p.type.kind === 'exec' : p.type.kind !== 'exec' && assignable(outputType(source, menu.port!, graph, document), p.type));
     } catch { return false; }
-  });
+  }).map(item => ({ ...item, disabledReason: insertionProblem(item) }));
   // In the read-only viewer, double-clicking a node that pins a fixed work (card, character, map or reserve) opens that work's details.
   const referenceTarget = (node: GraphNode) => {
     const shared = sharedSubgraphId(node);

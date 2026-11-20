@@ -28,7 +28,7 @@ function card(s: GameState, body: Statement[]) {
   s.catalog.cards['fb066-source'] = { ...s.catalog.cards['seed-pocket'], id: 'fb066-source', name: '限时调整', cost: 0, scripts: [{ event: 'onPlay', body }] } as CardDefinition;
   return { sourceId: 'fb066-source', hook: 'onPlay' as Hook, context: context(s, 'u0') };
 }
-const tune = (stat: FixableStat, amount: number, duration: Expr | number, unit: 'turn' | 'chapter' | 'battle'): Statement => ({
+const tune = (stat: FixableStat, amount: number, duration: Expr | number, unit: 'turn' | 'chapter' | 'battle' | 'eachTurn'): Statement => ({
   op: 'adjustStatTimed', target: self, stat, amount: literal(amount),
   duration: typeof duration === 'number' ? literal(duration) : duration, unit,
 });
@@ -37,7 +37,7 @@ describe('FB-066 泛用的限时属性调整（内部走引擎自带的储备）
   it('合成定义的清单与判定', () => {
     // ① 属性范围与「属性固定」同源那七项，骰子三项不参与；② 单位就是现成储备那三档。
     expect([...STAT_TUNE_STATS]).toEqual(['atk', 'def', 'evd', 'rec', 'move', 'handKeep', 'cardUses']);
-    expect([...STAT_TUNE_UNITS]).toEqual(['turn', 'chapter', 'battle']);
+    expect([...STAT_TUNE_UNITS]).toEqual(['turn', 'chapter', 'battle', 'eachTurn']);
     const id = statTuneId('atk', 'up', 'turn');
     expect(id).toBe('__tune:atk:up:turn');
     expect(parseStatTuneId(id)).toEqual({ stat: 'atk', direction: 'up', unit: 'turn' });
@@ -101,8 +101,15 @@ describe('FB-066 泛用的限时属性调整（内部走引擎自带的储备）
     expect(stat(chapter.state, 'u0', 'handKeep')).toBe(4);
     expireReserves(chapter.state, 'turn', 'u0');
     expect(stat(chapter.state, 'u0', 'handKeep')).toBe(4);
-    expireReserves(chapter.state, 'chapter');
+    chapter.state.chapter++;
+    expireReserves(chapter.state, 'chapter', 'u0');
     expect(stat(chapter.state, 'u0', 'handKeep')).toBe(3);
+    const turnState = game();
+    const eachTurn = executeEffect(turnState, card(turnState, [tune('atk', 2, 1, 'eachTurn')]));
+    expect(eachTurn.trace.error).toBeUndefined();
+    expect(stat(eachTurn.state, 'u0', 'atk')).toBe(2);
+    expireReserves(eachTurn.state, 'eachTurn');
+    expect(stat(eachTurn.state, 'u0', 'atk')).toBe(0);
     // 「永久」＝持续时间那一路给无穷大，与「授予储备」同一种写法（真人 11-13 确认沿用现成三档 + 永久）。
     // 注意现场只建一次：activation 里的 context 与作品都取自那份状态，跨状态用会报「效果来源不存在」。
     const foreverState = game();

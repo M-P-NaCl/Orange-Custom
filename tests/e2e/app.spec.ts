@@ -179,7 +179,7 @@ test('a card-scope record still resolves while the card is being played in the s
 });
 test('the sandbox card popup shows each card source zone (FB-025, FB-027)', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
-  // 两个「玩家选择」串在一张卡上：先挑自己手牌（获取属性 → 手牌），再挑牌组顶（获取牌组顶）。
+  // 两个「玩家选择」串在一张卡上：先挑自己手牌（获取属性 → 手牌），再挑卡组顶（获取卡组顶）。
   // 前者选项是卡片对象引用，后者是牌堆顶的实例引用——都不该要求从手牌栏挑，并且要写明来源区域。
   const properties = { id: 'fb25-props', type: 'properties', position: { x: 380, y: 300 }, config: {}, values: {} };
   const deckTop = { id: 'fb25-decktop', type: 'kit:deckTop', position: { x: 380, y: 460 }, config: {}, values: { count: 3 } };
@@ -236,7 +236,7 @@ test('the sandbox card popup shows each card source zone (FB-025, FB-027)', asyn
 });
 test('the deck confirmation shows blank Hyper cards as their own special card (FB-052)', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
-  // 「获取牌组顶 64 张」→「玩家选择」：整个公共牌堆都进弹窗，里面必然有牌堆里那两张空白 Hyper 卡。
+  // 「获取卡组顶 64 张」→「玩家选择」：整个公共牌堆都进弹窗，里面必然有牌堆里那两张空白 Hyper 卡。
   // 它们原来既没有卡面、也只写着一串实例 ID（真人报的是「h36」），现在要走内置「空白 Hyper 卡」那份合成定义。
   const deckTop = { id: 'fb52-decktop', type: 'kit:deckTop', position: { x: 380, y: 300 }, config: {}, values: { count: 64 } };
   const chooser = { id: 'fb52-chooser', type: 'choose', position: { x: 720, y: 300 }, config: { label: '挑一张卡组的牌' }, values: {} };
@@ -687,6 +687,7 @@ test('the workshop saves standalone and inline reserve node documents', async ({
   await page.getByRole('button', { name: '新储备效果', exact: true }).click();
   await page.getByLabel('作品名称').fill('独立储备测试');
   await page.getByLabel('重复获得').selectOption('stack');
+  await page.getByLabel('计时单位').selectOption({ label: '每回合消耗' });
   await page.getByRole('button', { name: /效果节点/ }).click();
   await page.getByLabel('新建图').selectOption('passive');
   await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/library') && response.request().method() === 'POST' && response.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
@@ -697,14 +698,15 @@ test('the workshop saves standalone and inline reserve node documents', async ({
   await page.getByRole('button', { name: /效果节点/ }).click();
   await page.getByRole('button', { name: '新建卡内储备效果', exact: true }).click();
   await page.getByLabel('储备效果名称').fill('随卡储备测试');
-  await page.getByLabel('计时单位').selectOption('battle');
+  await page.getByLabel('计时单位').selectOption({ label: '每回合消耗' });
   await page.getByLabel('新建图').selectOption('turnStart');
   await page.getByLabel('节点页面').selectOption({ label: '卡片效果' });
   await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/library') && response.request().method() === 'POST' && response.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
   await expect(page.getByRole('status')).toContainText('作品已保存');
   const library = await (await request.get('/api/library')).json();
   const card = library.definitions.find((d: {name: string}) => d.name === '储备测试卡');
-  expect(card.inlineReserves[0].unit).toBe('battle');
+  expect(library.definitions.find((d: {name: string}) => d.name === '独立储备测试').unit).toBe('eachTurn');
+  expect(card.inlineReserves[0].unit).toBe('eachTurn');
   expect(card.inlineReserves[0].effectGraph.graphs.some((g: {hook: string}) => g.hook === 'turnStart')).toBe(true);
   expect(library.definitions.some((d: {name: string}) => d.name === '随卡储备测试')).toBe(false);
 });

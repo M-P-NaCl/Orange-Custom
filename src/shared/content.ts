@@ -37,7 +37,7 @@ export const fieldEvents = ['regeneration', 'charity', 'randomWarp', 'miracle', 
 // 只在旧清单里**加**一项：旧作品、旧内容包里没有这一条，照常通过校验；只有用了这条的新作品，
 // 旧版读到才会在 `scripts[].event` 上判无效——四个版本号与 `CONTENT_VERSION` 一律不动（口径同 DEV-72 / DEV-73 的新节点）。
 export const hookNames = ['onPlay', 'chapterStart', 'chapterEnd', 'turnStart', 'turnEnd', 'onDraw', 'onAcquire', 'onTake', 'onDiscard', 'beforeMove', 'afterMove', 'onLand', 'beforeBattle', 'afterBattle', 'onDamage', 'onKO', 'onRecover', 'onNorma', 'onCardPlayed', 'onTrap', 'onEffectRoll'] as const;
-const durationUnit = z.enum(['turn', 'chapter', 'battle']);
+const durationUnit = z.enum(['turn', 'chapter', 'battle', 'eachTurn']);
 const safeVariable = z.string().min(1).max(80).refine(v => !['__proto__', 'prototype', 'constructor'].includes(v), t('validate.variable_name_invalid'));
 const infinite = z.object({ infinity: z.union([z.literal(1), z.literal(-1)]) }).strict();
 const combatAttribute = z.union([number, infinite]);
@@ -76,8 +76,8 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', 
   // FB-058：常驻「属性固定」。属性写死在 config（七项之一，见 shared/statFixes.ts 的 FIXABLE_STATS），
   // 「固定数值」与「对象」走表达式端口；不引入骰子三项——它们另有 FB-021 的合并口径。
   z.object({ op: z.literal('fixStat'), stat: z.enum(FIXABLE_STATS), amount: expression, target: z.union([expression, z.literal('all')]).optional(), id: nodeId }),
-  // FB-066（真人 11-13 01:19）：「限时属性调整」的三档计时沿用现成储备效果那三个值（shared/statTuning.ts）。
-  z.object({ op: z.literal('adjustStatTimed'), target: expression, stat: z.enum(FIXABLE_STATS), amount: expression, duration: expression, unit: z.enum(['turn', 'chapter', 'battle']), id: nodeId }),
+  // FB-066（真人 11-13 01:19）：「限时属性调整」的四档计时沿用现成储备效果的单位（shared/statTuning.ts）。
+  z.object({ op: z.literal('adjustStatTimed'), target: expression, stat: z.enum(FIXABLE_STATS), amount: expression, duration: expression, unit: z.enum(['turn', 'chapter', 'battle', 'eachTurn']), id: nodeId }),
   z.object({ op: z.literal('grantReserve'), target: expression, reserveId: id, duration: expression, layers: expression, id: nodeId }),
   z.object({ op: z.literal('endReserve'), target: expression, reserveId: id, id: nodeId }),
   z.object({ op: z.literal('consumeReserve'), target: expression, reserveId: id, mode: z.enum(['layers', 'duration']), amount: expression, id: nodeId }),

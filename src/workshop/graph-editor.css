@@ -27,3 +27,4 @@
 .graph-canvas .react-flow__edgeupdater-target{r:5px;fill:#aa713d;opacity:.6;stroke:transparent;stroke-width:10;cursor:grab;touch-action:none;pointer-events:all;transition:opacity .12s ease}
 .graph-canvas .react-flow__edgeupdater-target:hover{opacity:1;r:6px}
 .graph-canvas .react-flow__edgeupdater-target:active{cursor:grabbing;opacity:1}
+.node-library-reason{display:block;margin-top:4px;font-size:10px;line-height:1.5;font-weight:400;white-space:normal}.graph-editor .node-library-item:disabled{cursor:not-allowed;opacity:.7}

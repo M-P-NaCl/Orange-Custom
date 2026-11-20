@@ -25,8 +25,6 @@ export const workshopTexts = {
   'workshop.value_0.4': '操作失败',
   'workshop.value_1.3': '此节点不能插入当前连线',
   'workshop.value_2.2': '布局失败',
-  'workshop.value_3.2': '返回 / 完成',
-  'workshop.value_4.3': '子图',
   'workshop.value_5.3': '我的子图',
   'workshop.value_6.3': '需要修复',
   'workshop.value_7.3': '图检查通过',

@@ -24,7 +24,7 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
     tagMode: node.type === 'action:restrictCardUse' ? [['any', t('graph.option.tag_mode_any')], ['all', t('graph.option.tag_mode_all')]] : [],
     // FB-018：「加入卡组」的放置位置。
     position: [['top', t('graph.option.position_top')], ['bottom', t('graph.option.position_bottom')]],
-    // FB-066（真人 11-13 01:19）：「限时属性调整」的计时单位，沿用储备效果那三档（DURATION_LABELS 一份，不另写一套措辞）。
+    // FB-066（真人 11-13 01:19）：「限时属性调整」的计时单位，沿用储备效果那四档（DURATION_LABELS 一份，不另写一套措辞）。
     unit: Object.entries(DURATION_LABELS),
     property: (objectProperties[String(node.config.object ?? 'unit') as ObjectKind] ?? []).map(p => [p.id, p.label]),
     field: document.records.find(r => r.id === node.config.recordId)?.fields.map(f => [f.id, f.label]) ?? [],

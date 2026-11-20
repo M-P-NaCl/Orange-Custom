@@ -65,22 +65,6 @@ const descriptions: Record<string, string> = {
   'action:endBattle': t('node.help.desc_end_battle'),
   'action:endTurn': t('node.help.desc_end_turn'),
 };
-const folders: Record<string, string> = {
-  entry: t('node.help.folders_entry'), return: t('node.help.folders_entry'), if: t('node.help.folders_if'), repeat: t('node.help.folders_repeat'), while: t('node.help.folders_repeat'), forEach: t('node.help.folders_repeat'),
-  literal: t('node.help.folders_literal'), binary: t('node.help.folders_binary'), not: t('node.help.folders_not'),
-  exists: t('node.help.folders_exists'), unwrap: t('node.help.folders_exists'), coalesce: t('node.help.folders_exists'),
-  context: t('node.help.folders_context'), lookup: t('node.help.folders_context'), cast: t('node.help.folders_cast'), properties: t('node.help.folders_properties'), property: t('node.help.folders_properties'),
-  capture: t('node.help.folders_capture'), variable: t('node.help.folders_capture'), setVariable: t('node.help.folders_capture'),
-  record: t('node.help.folders_record'), field: t('node.help.folders_record'), updateField: t('node.help.folders_record'),
-  list: t('node.help.folders_list'), collection: t('node.help.folders_collection'), random: t('node.help.folders_random'), rollDie: t('node.help.folders_roll_die'), choose: t('node.help.folders_choose'), choosePublic: t('node.help.folders_choose'),
-  call: t('node.help.folders_call'), reroute: t('node.help.folders_reroute'), comment: t('node.help.folders_comment'),
-};
 export function enrichNodeDefinition(spec: NodeDefinition): void {
   spec.description = descriptions[spec.type] ?? spec.description;
-  spec.category = folders[spec.type] ?? spec.category;
-  if (spec.type.startsWith('action:')) {
-    const op = spec.type.slice(7);
-    // FB-024：常驻专用节点独立大类，不与执行节点混排。
-    spec.category = op === 'passiveModifier' ? t('node.help.enrich_node_definition_') : op === 'restrictDiceFaces' ? t('node.help.enrich_node_definition_.2') : op === 'fixStat' ? t('node.help.category_stat_fix') : op === 'restrictCardUse' || op === 'adjustCardCost' ? t('node.help.category_card_use') : /Reserve/.test(op) ? t('node.help.enrich_node_definition_.3') : ['deckToHand', 'deckToDiscard', 'addToDeck', 'shuffleDeck'].includes(op) ? t('node.help.enrich_node_definition_.4') : ['draw','discard','giveCard','transferCard','discardCard','useCard','setMarker'].includes(op) ? t('node.help.enrich_node_definition_.5') : ['move','panel'].includes(op) ? t('node.help.enrich_node_definition_.6') : op === 'log' || op === 'notice' ? t('node.help.enrich_node_definition_.7') : t('node.help.enrich_node_definition_.8');
-  }
 }

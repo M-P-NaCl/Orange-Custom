@@ -20,7 +20,7 @@ export interface AiResult { kind: 'clarify' | 'unsupported' | 'candidate'; messa
 export interface AiJob { id: string; status: 'running' | 'done' | 'error' | 'cancelled'; phase?: 'validating' | 'layout'; result?: AiResult; error?: string }
 export const aiRequestSchema = z.object({ definition: z.unknown(), referenceIds: z.array(z.string().max(100)).max(128), messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(1000000) })).min(1).max(40) });
 const documentSchema = graphDocumentSchema.extend({ graphs: z.array(graphDocumentSchema.shape.graphs.element.extend({ nodes: z.array(graphDocumentSchema.shape.graphs.element.shape.nodes.element.omit({ position: true }).extend({ position: z.object({ x: z.number(), y: z.number() }).optional() })).max(2048) })).max(128) });
-const exchangeSchema = z.object({ version: z.literal(1), effect: documentSchema, reserves: z.array(z.object({ id: z.string().min(1).max(100), name: z.string().min(1).max(80), description: z.string().max(4000), unit: z.enum(['turn','chapter','battle']), stacking: z.enum(['cross','stack']), effect: documentSchema })).max(16) });
+const exchangeSchema = z.object({ version: z.literal(1), effect: documentSchema, reserves: z.array(z.object({ id: z.string().min(1).max(100), name: z.string().min(1).max(80), description: z.string().max(4000), unit: z.enum(['turn','chapter','battle','eachTurn']), stacking: z.enum(['cross','stack']), effect: documentSchema })).max(16) });
 const responseSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('clarify'), message: z.string().min(1).max(10000) }), z.object({ kind: z.literal('unsupported'), message: z.string().min(1).max(10000) }), z.object({ kind: z.literal('candidate'), message: z.string().max(10000), effects: exchangeSchema })]);
 export type AiExchange = z.infer<typeof exchangeSchema>;
 
@@ -136,7 +136,7 @@ effects = {"version":1,"effect":节点文档,"reserves":[卡内储备,…]}
 
 - version 固定写数字 1。只有主作品 kind 为 card（卡片）或 character（角色，FB-054）时 reserves 才可以有元素，其他作品必须写空数组。
 - 卡内储备 = {"id","name","description","unit","stacking","effect":节点文档}。
-  - unit 取 "turn"（按持有者回合计时）｜"chapter"（按轮次）｜"battle"（按战斗）。
+  - unit 取 "turn"（按持有者回合计时）｜"chapter"（以获得时的当前行动席位为起点，每过一整轮、再次到该席位回合开始时扣减）｜"battle"（按战斗）｜"eachTurn"（任意玩家回合结束时扣减）。
   - stacking 取 "cross"（并存多个实例）｜"stack"（同类叠加层数）。
 - 沿用现有卡内储备时保持它的 id，并把 name / description / unit / stacking 原样带回；新建储备用一个临时短 id（游戏会换成正式 id）。
 
@@ -248,7 +248,7 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 - 「获取属性 → cardDefinition → cost」读到的同样是这张卡此刻的基础费用（普通卡就是 cost 那格）。别在费用计算子图里绕回来读自己那一条（会按 0），要起点就用 base 参数。
 - action:passiveModifier 只能出现在常驻图，修正量要有限数值。常驻查询读取的是修正前的属性，因此不会自我递归。action:restrictCardUse 与 action:adjustCardCost 同样只能在常驻图：限制条件写在 config（cardType / hyper / costMin / costMax / levelMin / levelMax / tags / tagMode，数值 -1 为不限、tags 是逗号分隔文本），费用修正的 mode 取 add 或 multiply、amount 走 values；不填条件时「不能」等于没这条、「只能」等于一张都不能用。restrictCardUse 的 costMin / costMax 判的是这张卡**此刻的基础费用**（接了动态费用的就是那台算法现算出来的数，不含别处的加值与倍率），adjustCardCost 的修正才加在这份基础值之上。
 - action:fixStat 同样只能在常驻图：config 写 {"stat":"atk"}（可固定 atk / def / evd / rec / move / handKeep / cardUses 七项）、amount 走 values 端口。固定不是加法：它排在常驻属性修正与状态修正之后，整体顶掉那一项属性的读数；同一个属性有多条 fixStat 时以最晚结算到的为准。骰子的数量 / 倍率 / 点数不参与固定（限定骰子点数用 action:restrictDiceFaces）。
-- action:adjustStatTimed 是可执行节点（不能进常驻图）：config 写 {"stat":"atk","unit":"turn"}（属性就是那七项，unit 取 turn / chapter / battle 三档），端口 target / amount / duration（duration 填 {"infinity":1} 表示永久）。它内部授予一份引擎自带的储备：方向随 amount 正负、层数＝绝对值，同一属性同一方向重复施加合并成一条（层数相加、剩余时间取最新一次），到期自动结束。这份储备不进作品库与导出，作者也不能把它的 ID（"__tune:atk:up:turn" 这种，__ 开头是引擎保留段）写死进作品引用；要提前收掉或扣层数，走「获取属性 → 单位 → 储备列表」拿到实例再接 action:endReserveInstance / action:consumeReserveInstance 这条动态路。它获得与到期都不弹储备窗，只在玩家面板的储备行与对局日志里可见；amount 为 0 时不改任何东西。
+- action:adjustStatTimed 是可执行节点（不能进常驻图）：config 写 {"stat":"atk","unit":"turn"}（属性就是那七项，unit 取 turn / chapter / battle / eachTurn 四档），端口 target / amount / duration（duration 填 {"infinity":1} 表示永久）。它内部授予一份引擎自带的储备：方向随 amount 正负、层数＝绝对值，同一属性同一方向重复施加合并成一条（层数相加、剩余时间取最新一次），到期自动结束。这份储备不进作品库与导出，作者也不能把它的 ID（"__tune:atk:up:turn" 这种，__ 开头是引擎保留段）写死进作品引用；要提前收掉或扣层数，走「获取属性 → 单位 → 储备列表」拿到实例再接 action:endReserveInstance / action:consumeReserveInstance 这条动态路。它获得与到期都不弹储备窗，只在玩家面板的储备行与对局日志里可见；amount 为 0 时不改任何东西。
 - function 用 return 结束：每条完成路径都要 return，并给出全部声明的输出（接数据线或写进 values）。子图不能递归调用自己。
 - function 与 procedure 内不能放 context 节点：需要的对象一律由调用者通过参数传入。
 - procedure 用来组织一串操作：调用点有 in 与 next，内部同样以 return 收尾。

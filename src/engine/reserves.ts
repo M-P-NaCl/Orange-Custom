@@ -18,12 +18,14 @@ export function findReserve(catalog: Catalog, id: string): ReserveDefinition | u
 export function grantReserve(state: GameState, definition: ReserveDefinition, owner: string, duration: ReserveInstance['remaining'], layers: number) {
   const reserves = state.reserves ??= [];
   const existing = definition.stacking === 'stack' && reserves.find(effect => effect.owner === owner && effect.definitionId === definition.id);
+  const chapterTick = definition.unit === 'chapter' ? { chapter: state.chapter + 1, player: state.players[state.turn].id } : undefined;
   if (existing) {
+    existing.chapterTick = chapterTick;
     existing.remaining = duration;
     existing.layers = Math.min(9999, existing.layers + layers);
   } else {
     if (reserves.length >= 1024) throw new Error(t('engine.s108'));
-    reserves.push({ id: `reserve-${state.nextId++}`, definitionId: definition.id, owner, remaining: duration, layers });
+    reserves.push({ id: `reserve-${state.nextId++}`, definitionId: definition.id, owner, remaining: duration, layers, ...(chapterTick && { chapterTick }) });
   }
 }
 

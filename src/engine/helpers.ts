@@ -386,10 +386,13 @@ export function expire(s: GameState, scope: 'turn' | 'chapter' | 'battle', id?: 
     p.statuses = p.statuses.filter(v => v.unit !== scope || (scope === 'turn' && p.id !== id) || --v.remaining > 0);
     reconcileMaxHp(s, p, previousMax);
   }
-  if (scope !== 'battle') expireReserves(s, scope, id);
+  if (scope === 'turn') {
+    expireReserves(s, 'turn', id);
+    expireReserves(s, 'eachTurn');
+  }
 }
 
-export function expireReserves(s: GameState, scope: 'turn' | 'chapter' | 'battle', id?: string) {
+export function expireReserves(s: GameState, scope: 'turn' | 'chapter' | 'battle' | 'eachTurn', id?: string) {
   if (!s.reserves) return;
   const expired: ReserveInstance[] = [];
   s.reserves = s.reserves.filter(effect => {
@@ -397,6 +400,12 @@ export function expireReserves(s: GameState, scope: 'turn' | 'chapter' | 'battle
     if (!definition) return false;
     if (effect.remaining === 'permanent' || definition.unit !== scope) return true;
     if (scope === 'turn' && effect.owner !== id && !s.npcs.some(npc => npc.id === effect.owner)) return true;
+    if (scope === 'chapter') {
+      // 旧存档无法还原获得时机，从续局时的当前席位重新起算。
+      effect.chapterTick ??= { chapter: s.chapter + 1, player: s.players[s.turn].id };
+      if (effect.chapterTick.player !== id || s.chapter < effect.chapterTick.chapter) return true;
+      effect.chapterTick.chapter = s.chapter + 1;
+    }
     effect.remaining = Number(effect.remaining) - 1;
     if (effect.remaining > 0) return true;
     expired.push(effect);

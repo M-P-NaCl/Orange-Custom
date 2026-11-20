@@ -92,8 +92,8 @@ export const RESPONSE_EVENT_LABELS = Object.fromEntries(
   Object.entries(HOOK_LABELS).filter(([hook]) => hook !== 'onPlay'),
 ) as Record<Exclude<Hook, 'onPlay'>, string>;
 export const DURATION_LABELS = {
-  turn: t('common.duration.turn'), chapter: t('common.duration.chapter'), battle: t('common.duration.battle'),
-} satisfies Record<'turn' | 'chapter' | 'battle', string>;
+  turn: t('common.duration.turn'), chapter: t('common.duration.chapter'), battle: t('common.duration.battle'), eachTurn: t('common.duration.each_turn'),
+} satisfies Record<'turn' | 'chapter' | 'battle' | 'eachTurn', string>;
 export const PASSIVE_TARGET_LABELS = {
   self: t('common.passive_target.self'), all: t('common.passive_target.all'), seat: t('common.passive_target.seat'),
 } satisfies Record<'self' | 'all' | 'seat', string>;
