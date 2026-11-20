@@ -208,6 +208,35 @@ describe('presentation queue', () => {
     expect(css).not.toContain('discard-flight 650ms');
   });
 });
+describe('board camera and app chrome', () => {
+  it('keeps the whole-map lock (FB-086) and the collapsible left menu (FB-085) wired', () => {
+    // 这两条的行为都在真浏览器里钉：FB-086 见 tests/e2e/presentation.spec.ts「the whole-map switch…」，
+    // FB-085 与那颗「全图」的实际拖不动 / 滚轮不动见 tests/e2e/app.spec.ts。这里只钉接线本身还在，
+    // 免得哪天把「全图」改回一次性取景、或把图标条那套尺寸当冗余样式删掉，浏览器套件才发现。
+    const hook = readFileSync(new URL('../src/components/useBoardCamera.ts', import.meta.url), 'utf8');
+    // 三段闸门：换回合不居中、走格子不跟随、滚轮与拖动都不接。
+    expect(hook).toContain('if (turn && point && !locked)');
+    expect(hook).toContain('if (!turn || !followKey || !point || lockedRef.current) return;');
+    expect(hook).toContain('if (!active || locked || !node) return;');
+    expect(hook).toContain('if (!active || locked || event.button !== 0) return;');
+    const board = readFileSync(new URL('../src/components/Board.tsx', import.meta.url), 'utf8');
+    expect(board).toContain('locked: overview');
+    expect(board).toContain('aria-pressed={overview}');
+    expect(board).toContain('disabled={overview}');
+    const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+    // 宽屏手动收起那一档与窄屏 ≤900px 的自动图标栏必须是同一套尺寸（78px / 同一套内边距），
+    // 两处分开写迟早漂；窄屏那颗按钮不出现也钉在这里。
+    expect(css).toContain('.app-shell.nav-collapsed .sidebar{width:78px;padding:28px 11px 18px}');
+    expect(css).toContain('@media(max-width:900px){.sidebar-collapse{display:none}}');
+    expect(css).toContain('.game-page .board-camera .button[aria-pressed="true"]');
+    expect(css).toContain('.game-page .board-camera .button:disabled');
+    const shell = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+    expect(shell).toContain("navCollapsed ? 'nav-collapsed' : ''");
+    expect(shell).toContain('<button type="button" className="sidebar-collapse"');
+    // 当面定的口径：这条**不落本机**（FB-079 的动画三档与音乐开关才写 localStorage），刷新回到展开。
+    expect(shell).not.toContain('localStorage.setItem');
+  });
+});
 describe('public presentation facts', () => {
   it('keeps a discarded card private, exactly like drawing cards', () => {
     const s = scene(); s.capturePresentation = true;

@@ -150,6 +150,9 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
   // 所以界面不需要自己存草稿态，也不会出现「房主改了但别人还看着旧值」。
   const settings = roomMatchSettings(room.settings);
   const pickedEvents = matchSettingsFieldEvents(room.settings, catalog.maps[room.mapId]?.events ?? []);
+  // 场地事件那块现在默认折起来（见下面这块面板的注释），所以折叠行自己写明「照地图」还是「已覆盖」、
+  // 这一局到底发动几项——不展开也得看得见结论。判据与「与地图一致」那颗按钮的 disabled 同一份。
+  const eventOverridden = room.settings?.fieldEvents != null;
   const sendSettings = (patch: Partial<MatchSettings>) => send({ type: 'matchSettings', settings: { ...settings, ...patch } });
   // FB-047：房主不再有「提交自己的工坊」这个入口（他的库本来就是房间内容的来源）；
   // 参与者改挑着提交，房主的两种落点（加入本局 / 加入自己工坊）都在 RoomSharing 面板里。
@@ -175,17 +178,29 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
           开局星星数量、开局手卡数量、场景事件」）：等待室新开一块「对局设置」，原来散在席位面板里的
           「思考限时」搬进来，加上三项。只有房主能改（别人看到的是 disabled 的同一组，与选地图那块一样），
           开局之后服务端直接锁死（改的话报「本局已经开始，对局设置请在下一局修改」），所以这里只在等待室出现。
-          场地事件那组默认照着这张地图带的项勾，房主可以改；「与地图一致」把覆盖清掉（发 null）。 */}
+          场地事件那组默认照着这张地图带的项勾，房主可以改；「与地图一致」把覆盖清掉（发 null）。
+          真人 2026-11-20 20:43 两条：①「房间设置的部分非常凌乱，将其中的样式统一」——这四项原来是一套 flex 行里
+          混着三种排版（允许音乐是复选框与文字并排、思考限时标题在左、两个数字框标题在上），又各自压了字号与
+          宽度，加上全局 `label+label{margin-top:18px}` 只打在相邻的 label 上，一行里就高低不齐；现在四项一律
+          「标题在上、控件在下」的等宽格子，皮肤（字号、内边距、宽度）全部交回全局那一份 input / select，
+          与这块上下的「你的角色」「地图」两处 select 完全同一档，窄屏自动折成一列不必另写媒体查询。
+          ②「内容量太多的设置（场景事件）改为可折叠（默认折叠）」——18 格复选网格换成原生 details、默认收起
+          （与工坊音乐设置区同一做法），折叠行自己写明这一局发动几项、有没有盖过这张地图。 */}
       <section className="panel lobby-match-settings"><div className="section-heading"><h2>{t('room.ui.match_settings')}</h2></div><p className="subtle">{t('room.ui.settings_hint')}</p>
-        <div className="match-settings-fields"><label><input type="checkbox" aria-label={t('music.allowed')} disabled={!isHost} checked={settings.musicAllowed !== false} onChange={event => sendSettings({ musicAllowed: event.target.checked })} />{t('music.allowed')}</label>
-          <label className="turn-timer-setting"><span>{t('room.ui.text_21')}</span><select disabled={!isHost} value={room.turnTimer ?? 0} onChange={e => send({ type: 'timer', seconds: Number(e.target.value) })}><option value="0">{t('room.ui.text_22')}</option>{[15, 30, 45, 60, 90, 120].map(v => <option key={v} value={v}>{t('room.ui.bodytail.3', { p0: v })}</option>)}</select></label>
-          <label><span>{t('room.ui.settings_start_stars')}</span><input type="number" disabled={!isHost} min={START_STARS_LIMIT.min} max={START_STARS_LIMIT.max} value={settings.startStars} onChange={event => sendSettings({ startStars: Number(event.target.value) })} /></label>
-          <label><span>{t('room.ui.settings_start_hand')}</span><input type="number" disabled={!isHost} min={START_HAND_LIMIT.min} max={START_HAND_LIMIT.max} value={settings.startHand} onChange={event => sendSettings({ startHand: Number(event.target.value) })} /></label>
+        <div className="match-settings-fields">
+          <label className="match-field"><span>{t('music.allowed')}</span><input type="checkbox" disabled={!isHost} checked={settings.musicAllowed !== false} onChange={event => sendSettings({ musicAllowed: event.target.checked })} /></label>
+          <label className="match-field"><span>{t('room.ui.text_21')}</span><select disabled={!isHost} value={room.turnTimer ?? 0} onChange={e => send({ type: 'timer', seconds: Number(e.target.value) })}><option value="0">{t('room.ui.text_22')}</option>{[15, 30, 45, 60, 90, 120].map(v => <option key={v} value={v}>{t('room.ui.bodytail.3', { p0: v })}</option>)}</select></label>
+          <label className="match-field"><span>{t('room.ui.settings_start_stars')}</span><input type="number" disabled={!isHost} min={START_STARS_LIMIT.min} max={START_STARS_LIMIT.max} value={settings.startStars} onChange={event => sendSettings({ startStars: Number(event.target.value) })} /></label>
+          <label className="match-field"><span>{t('room.ui.settings_start_hand')}</span><input type="number" disabled={!isHost} min={START_HAND_LIMIT.min} max={START_HAND_LIMIT.max} value={settings.startHand} onChange={event => sendSettings({ startHand: Number(event.target.value) })} /></label>
         </div>
-        <div className="match-settings-events"><span>{t('room.ui.settings_field_events')}</span><small className="subtle">{t('room.ui.settings_field_events_hint')}</small>
+        <details className="match-settings-events">
+          <summary><ChevronRight size={13} /><span>{t('room.ui.settings_field_events')}</span><small>{eventOverridden
+            ? t('room.ui.settings_events_overridden', { p0: tp(pickedEvents.length) })
+            : t('room.ui.settings_events_follow_map', { p0: tp(pickedEvents.length) })}</small></summary>
+          <p className="subtle match-settings-events-hint">{t('room.ui.settings_field_events_hint')}</p>
           <div className="field-event-picks">{FIELD_EVENT_OPTIONS.map(event => <label key={event} className="checkbox-label"><input type="checkbox" disabled={!isHost} checked={pickedEvents.includes(event)} onChange={() => sendSettings({ fieldEvents: pickedEvents.includes(event) ? pickedEvents.filter(item => item !== event) : [...pickedEvents, event] })} />{FIELD_LABELS[event]}</label>)}</div>
-          <button type="button" className="button secondary" disabled={!isHost || room.settings?.fieldEvents == null} onClick={() => sendSettings({ fieldEvents: null })}>{t('room.ui.settings_reset_map')}</button>
-        </div>
+          <button type="button" className="button secondary" disabled={!isHost || !eventOverridden} onClick={() => sendSettings({ fieldEvents: null })}>{t('room.ui.settings_reset_map')}</button>
+        </details>
       </section>
       <section className="panel lobby-map"><div className="section-heading"><h2>{t('room.ui.text_23')}</h2><span className="subtle">{isHost ? t('room.ui.s176') : t('room.ui.s177')}</span></div><select disabled={!isHost} value={room.mapId} onChange={e => send({ type: 'map', mapId: e.target.value })}>{Object.values(catalog.maps).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select></section>
       {isHost && config && network.transport !== 'photon' && <WebInvite roomId={room.id} port={config.roomPort} notify={notify} />}

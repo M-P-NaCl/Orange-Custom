@@ -146,6 +146,10 @@ export const uiRoomTexts = {
   'room.ui.settings_field_events': '场地事件',
   'room.ui.settings_field_events_hint': '默认与这张地图带的项一致。勾掉的这一局不发动；地图没带的勾上也会发动。',
   'room.ui.settings_reset_map': '与地图一致',
+  // 真人 2026-11-20 20:43：「将内容量太多的设置（场景事件）改为可折叠（默认折叠）」——那 18 格复选网格
+  // 收起来之后只剩这一行，所以这一行得自己说清两件事：这一局到底发动几项、有没有盖过这张地图带的项。
+  'room.ui.settings_events_follow_map': '照地图 · 发动 {p0} 项',
+  'room.ui.settings_events_overridden': '已覆盖 · 发动 {p0} 项',
   'room.ui.text_24': '地图图例',
   // FB-075（真人 2026-11-13 22:10）：棋盘中央圆盘下面那两行场地事件，名字超过八个时收成这一句。
   // 清单标题复用现成的 room.ui.jsx.46「场地事件」（界面里这项一直叫场地事件，真人这条写的是场景事件）。
@@ -537,6 +541,14 @@ export const uiRoomTexts = {
   'room.ui.jsxp.28': '房间里共 {p0} 项{p1}',
   'room.ui.jsxp.29': ' · 手牌上限 {p0} · 出卡次数 {p1}',
   'room.ui.jsx.76': '，或你配置的 HTTPS 域名。',
+  // FB-086（真人 2026-11-20 15:03）：对局那四颗镜头按钮里，「全图」变成一颗会锁住镜头的开关，
+  // 悬停说明得分开写（开着时放大/缩小是灰的，也要说一句为什么点不动）。
+  'room.ui.overview_on': '开启全图：镜头装下整张地图并钉住，不再跟随玩家；再点一次恢复跟随。',
+  'room.ui.overview_off': '关闭全图：镜头回到当前玩家，继续跟随。',
+  'room.ui.overview_zoom_off': '全图开着时镜头钉在整盘上，不能缩放；先关掉全图。',
+  // FB-085（真人 2026-11-20 14:58）：屏幕左侧菜单的收起/展开（那颗骑缝小圆钮，只有图标时用 aria-label）。
+  'room.ui.nav_collapse': '收起左侧菜单',
+  'room.ui.nav_expand': '展开左侧菜单',
 } as const;
 
 

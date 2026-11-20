@@ -1042,21 +1042,85 @@ test('a draft can be inspected and played in an adjustable sandbox', async ({ pa
   const focused = await board.getAttribute('viewBox');
   await page.getByRole('button', { name: '放大', exact: true }).click();
   await expect(board).not.toHaveAttribute('viewBox', focused!);
-  await page.getByRole('button', { name: '全图', exact: true }).click();
+  // FB-086（真人 2026-11-20 15:03：「选择“全图”时，镜头默认装下整个地图，且不能进行移动」）：
+  // 「全图」不再是一次性取景，而是一颗会把镜头钉住的开关——点下去装下整张地图，此后拖不动、
+  // 滚轮缩放也不动（放大/缩小那两颗当场变灰），直到再点一次或点「当前玩家」。
+  const overview = page.getByRole('button', { name: '全图', exact: true });
+  await overview.click();
+  await expect(overview).toHaveAttribute('aria-pressed', 'true');
   const full = await board.getAttribute('viewBox');
+  await expect(page.getByRole('button', { name: '放大', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '缩小', exact: true })).toBeDisabled();
   const rect = (await board.boundingBox())!;
   await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
   await page.mouse.down();
   await page.mouse.move(rect.x + rect.width / 2 + 50, rect.y + rect.height / 2 + 20, { steps: 5 });
   await page.mouse.up();
-  await expect(board).not.toHaveAttribute('viewBox', full!);
+  await expect(board).toHaveAttribute('viewBox', full!);
+  await page.mouse.wheel(0, -240);
+  await expect(board).toHaveAttribute('viewBox', full!);
   await expect(details).toHaveCount(0);
-  await page.getByRole('button', { name: '全图', exact: true }).click();
+  // 退出这颗开关：缩放那两颗恢复可用，退出之后仍能自己取景（回到当前玩家那一段由
+  // tests/e2e/presentation.spec.ts 的 FB-086 那条按镜头落点钉死）。
+  await overview.click();
+  await expect(overview).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('button', { name: '放大', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: '放大', exact: true }).click();
+  await expect(board).not.toHaveAttribute('viewBox', full!);
   await page.locator('.board-panel').first().click({ button: 'right' });
   await expect(details).toContainText('地图级事件');
   await details.getByRole('button', { name: '关闭明细' }).click();
   await page.locator('.player-status').first().click({ button: 'right' });
   await expect(details).toContainText('HP 5');
+});
+
+test('the left menu collapses to an icon rail and hands the freed width to the page (FB-085)', async ({ page }) => {
+  // 真人 2026-11-20 14:58 提的这条要的是「屏幕其余元素的排版别被挤乱」，所以这里钉的不是按钮本身，
+  // 而是收起来之后的三件事：内容区把让出来的宽度全接住（不是留一条空档）、导航只剩图标但还能点、
+  // 底部那颗深色模式开关在图标条里仍然点得着。当面定的口径是不写本机存储，最后一并钉住。
+  await page.goto('/');
+  const shell = page.locator('.app-shell');
+  const collapse = page.getByRole('button', { name: '收起左侧菜单', exact: true });
+  const expand = page.getByRole('button', { name: '展开左侧菜单', exact: true });
+  const sidebarWidth = async () => (await page.locator('.sidebar').boundingBox())!.width;
+  const contentWidth = async () => (await page.locator('.main-content').boundingBox())!.width;
+  const home = page.getByRole('button', { name: '概览', exact: true });
+  const wide = await sidebarWidth();
+  const pageWide = await contentWidth();
+  expect(wide).toBeGreaterThan(200);
+  await collapse.click();
+  await expect(shell).toHaveClass(/nav-collapsed/);
+  // 收起来那一档与窄屏 ≤900px 的自动图标栏是同一套尺寸（styles.css 的 .app-shell.nav-collapsed .sidebar）。
+  expect(await sidebarWidth()).toBeLessThanOrEqual(80);
+  expect(await contentWidth()).toBeGreaterThan(pageWide);
+  // 图标条上仍能导航：文字藏了、图标还在、可访问名没丢（读屏与点选都不受影响）。
+  await expect(home.locator('span')).toBeHidden();
+  await expect(home.locator('svg')).toBeVisible();
+  await expect(page.locator('.sidebar-footer')).toBeVisible();
+  await expect(page.locator('.sidebar-footer .theme-toggle svg')).toBeVisible();
+  // 骑缝那颗钮没跑到屏幕外（它一半在侧栏内一半在外）。按类名取：可访问名跟着状态翻，别拿名字定位它自己。
+  const knob = (await page.locator('.sidebar-collapse').boundingBox())!;
+  expect(knob.x).toBeGreaterThan(0);
+  // 那颗钮只有一个，名字跟着状态翻（收起 ⇄ 展开），读屏不会同时报两条。
+  await expect(page.getByRole('button', { name: '收起左侧菜单', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await expect(page.getByRole('button', { name: '新角色', exact: true })).toBeVisible();
+  await home.click();
+  await expect(page.locator('h1')).toHaveText('Orange Custom');
+  // 再点一次展开，尺寸回到从前那一档。
+  await expand.click();
+  await expect(shell).not.toHaveClass(/nav-collapsed/);
+  expect(await sidebarWidth()).toBe(wide);
+  expect(await contentWidth()).toBe(pageWide);
+  // 不跨刷新记忆（与「动画效果」「音乐开关」那两条记 localStorage 的口味不同，是他当面选的）。
+  await collapse.click();
+  await expect(shell).toHaveClass(/nav-collapsed/);
+  await page.reload();
+  await expect(page.locator('.app-shell')).not.toHaveClass(/nav-collapsed/);
+  // 窄屏本来就是图标栏，那颗按钮不该再多占一处（≤900px 那条媒体查询把它藏了）。
+  await page.setViewportSize({ width: 820, height: 900 });
+  await expect(collapse).toBeHidden();
+  await expect(page.locator('.nav-item').first().locator('span')).toBeHidden();
 });
 test('unsaved character and map drafts open in the shared sandbox', async ({ page }) => {
   await page.goto('/');
@@ -1194,22 +1258,68 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
   await kickContext.close();
 
   // FB-009：房主设置思考限时，房间信息条即时同步。
-  await host.locator('.turn-timer-setting select').selectOption('15');
+  // 真人 2026-11-20 20:43「样式统一」之后这块不再有「标题在左」的 .turn-timer-setting 专属皮肤，
+  // 思考限时与其他三项同一个格子，按 label 取词就能定位。
+  await host.getByLabel('思考限时').selectOption('15');
   await expect(host.locator('.timer-chip')).toContainText('思考限时 15 秒');
   // FB-076（真人 2026-11-13 22:13：「新增一个用于设置的模块或弹窗，将这个设置移进去并新增以下的设置：
   // 开局星星数量、开局手卡数量、场景事件（覆盖地图的对应配置，默认和地图配置一样）」）：
   // 思考限时现在搬在等待室这块「对局设置」里，同一块还有那三项；改一项就发一条消息，服务端夹完广播回来。
   const settingsPanel = host.locator('.lobby-match-settings');
   await expect(settingsPanel.getByRole('heading', { name: '对局设置' })).toBeVisible();
-  await expect(settingsPanel.locator('.turn-timer-setting')).toBeVisible();
+  // 「样式统一」落到可核对的形状：四格等宽、同一行里顶边齐平，标题一律在控件上方，控件左边缘与格子左边缘
+  // 齐平；皮肤不在这块另压一套，所以计算样式与旁边那块「地图」的下拉一字不差（全局那份 input / select）。
+  const fields = settingsPanel.locator('.match-settings-fields .match-field');
+  await expect(fields).toHaveCount(4);
+  const fieldShape = await fields.evaluateAll(nodes => nodes.map(node => {
+    const cell = node.getBoundingClientRect();
+    const caption = node.querySelector('span')!.getBoundingClientRect();
+    const control = node.querySelector('input, select')!;
+    const box = control.getBoundingClientRect();
+    const style = getComputedStyle(control);
+    return {
+      top: Math.round(cell.top), left: Math.round(cell.left), width: Math.round(cell.width),
+      kind: control instanceof HTMLInputElement ? control.type : control.tagName.toLowerCase(),
+      captionTop: Math.round(caption.top), controlTop: Math.round(box.top),
+      controlLeft: Math.round(box.left), controlWidth: Math.round(box.width),
+      font: style.fontSize, padding: style.padding,
+    };
+  }));
+  const mapSkin = await host.locator('.lobby-map select').evaluate(node => {
+    const style = getComputedStyle(node); return { font: style.fontSize, padding: style.padding };
+  });
+  expect(new Set(fieldShape.map(shape => shape.width)).size).toBe(1);
+  // 这一栏的宽度排得下两列，四格因而是 2×2（再窄会自动收成一行，所以只钉「不超过两行」）。
+  const fieldRows = [...new Set(fieldShape.map(shape => shape.top))];
+  expect(fieldRows.length).toBeLessThanOrEqual(2);
+  for (const top of fieldRows) {
+    const row = fieldShape.filter(shape => shape.top === top);
+    expect(new Set(row.map(shape => shape.captionTop)).size).toBe(1);
+    expect(new Set(row.map(shape => shape.controlTop)).size).toBe(1);
+  }
+  // 复选框那一格本来就只有 18px 见方，只跟「标题在上、控件左边缘与格子左边缘齐平」这两条；
+  // 皮肤那条只比对撑满整格的下拉与数字框（复选框的 width / height / padding 是它自己那一份）。
+  const boxed = fieldShape.filter(shape => shape.kind !== 'checkbox');
+  for (const shape of fieldShape) {
+    expect(shape.controlLeft).toBe(shape.left);
+    expect(shape.controlTop).toBeGreaterThan(shape.captionTop);
+  }
+  for (const shape of boxed) {
+    expect(shape.controlWidth).toBe(shape.width);
+    expect(shape.font).toBe(mapSkin.font);
+    expect(shape.padding).toBe(mapSkin.padding);
+  }
+  // 真人 2026-11-20 20:43 第二条「内容量太多的设置（场景事件）改为可折叠（默认折叠）」：
+  // 18 格复选网格默认收起，收起时点不到也看不见，那一行自己写明这一局发动几项、照不照地图。
+  const eventBlock = settingsPanel.locator('.match-settings-events');
+  const eventSummary = eventBlock.locator('> summary');
+  await expect(eventSummary).toContainText('场地事件');
+  await expect(eventSummary).toContainText('照地图 · 发动 2 项');
+  await expect(eventBlock.locator('.field-event-picks')).toBeHidden();
   const startStars = settingsPanel.getByLabel('开局星星数量');
   const startHand = settingsPanel.getByLabel('开局手卡数量');
   await expect(startStars).toHaveValue('0');
   await expect(startHand).toHaveValue('3');
-  // 场地事件默认照着这张地图带的项画着（内置地图带两条：生命回复、劫富济贫）；
-  // 没覆盖过之前「与地图一致」那颗按钮点不动。
-  await expect(settingsPanel.locator('.field-event-picks input:checked')).toHaveCount(2);
-  await expect(settingsPanel.getByRole('button', { name: '与地图一致' })).toBeDisabled();
   await startStars.fill('4');
   await expect(startStars).toHaveValue('4');
   await startHand.fill('1');
@@ -1220,15 +1330,29 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
   await expect(startStars).toHaveValue('999');
   await startStars.fill('0');
   await startHand.fill('3');
+  // 展开之后这 18 格才进得到达树：场地事件默认照着这张地图带的项画着（内置地图带两条：生命回复、
+  // 劫富济贫），没覆盖过之前「与地图一致」那颗按钮点不动。
+  await eventSummary.click();
+  await expect(eventBlock.locator('.field-event-picks')).toBeVisible();
+  const resetToMap = settingsPanel.getByRole('button', { name: '与地图一致' });
+  await expect(resetToMap.locator('xpath=ancestor::details')).toHaveCount(1);
+  await expect(resetToMap).toBeDisabled();
+  await expect(settingsPanel.locator('.field-event-picks input:checked')).toHaveCount(2);
   // 勾掉一条地图带的项 → 覆盖建立起来，那颗按钮这才可点；点下去清掉覆盖、回到照地图。
   // 用 click 而不是 setChecked：这颗勾是受控的，新状态要等服务端夹完广播回来才落到 DOM，
   // setChecked 会在点击后立刻自查状态因而报错（e2e 当场踩到的）。
   await settingsPanel.locator('.field-event-picks input:checked').first().click();
   await expect(settingsPanel.locator('.field-event-picks input:checked')).toHaveCount(1);
-  await expect(settingsPanel.getByRole('button', { name: '与地图一致' })).toBeEnabled();
-  await settingsPanel.getByRole('button', { name: '与地图一致' }).click();
+  // 折回去那一行要跟着改口（不展开也得看得见这一局到底发动几项、有没有盖过地图）。
+  await eventSummary.click();
+  await expect(eventSummary).toContainText('已覆盖 · 发动 1 项');
+  await expect(eventBlock.locator('.field-event-picks')).toBeHidden();
+  await eventSummary.click();
+  await expect(resetToMap).toBeEnabled();
+  await resetToMap.click();
   await expect(settingsPanel.locator('.field-event-picks input:checked')).toHaveCount(2);
-  await expect(settingsPanel.getByRole('button', { name: '与地图一致' })).toBeDisabled();
+  await expect(resetToMap).toBeDisabled();
+  await expect(eventSummary).toContainText('照地图 · 发动 2 项');
   // 非房主那边这组控件看得到但点不动（与选地图那块一个口径）；这条只在后来加入的席位上验，
   // 上面那位被移出的旅人已经不在了。
   const lateContext = await browser.newContext(); const late = await lateContext.newPage();
@@ -1243,6 +1367,25 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
   await host.screenshot({ path: '.cache/screenshots/第三十五波/light-01-等待室对局设置.png', fullPage: true });
   await host.emulateMedia({ colorScheme: 'dark' });
   await host.screenshot({ path: '.cache/screenshots/第三十五波/dark-01-等待室对局设置.png', fullPage: true });
+  await host.emulateMedia({ colorScheme: null });
+  // 2026-11-20 这几张只截面板本身（真人 20:43「样式统一」＋「场景事件默认折叠」）：折叠 / 展开 × 浅 / 深，
+  // 核对四项控件是不是同一档皮肤、折叠那一行有没有写明「照地图 · 发动 2 项」。上面那段结束时是展开状态；
+  // 浅底那两张得显式写 light——`colorScheme: null` 是「不覆盖」，会跟着这台系统的深浅色偏好走。
+  await host.emulateMedia({ colorScheme: 'light' });
+  await eventSummary.click();
+  await settingsPanel.screenshot({ path: '.cache/screenshots/dev95-01-settings-collapsed-light.png' });
+  await eventSummary.click();
+  await settingsPanel.screenshot({ path: '.cache/screenshots/dev95-02-settings-expanded-light.png' });
+  await host.emulateMedia({ colorScheme: 'dark' });
+  await settingsPanel.screenshot({ path: '.cache/screenshots/dev95-03-settings-expanded-dark.png' });
+  await eventSummary.click();
+  await settingsPanel.screenshot({ path: '.cache/screenshots/dev95-04-settings-collapsed-dark.png' });
+  // 手机那一档（390×844）：面板窄下来之后四项收成一行一格，场地事件仍旧折着。
+  await host.setViewportSize({ width: 390, height: 844 });
+  await settingsPanel.screenshot({ path: '.cache/screenshots/dev95-05-settings-collapsed-phone.png' });
+  await eventSummary.click();
+  await settingsPanel.screenshot({ path: '.cache/screenshots/dev95-06-settings-expanded-phone.png' });
+  await host.setViewportSize({ width: 1440, height: 1100 });
   await host.emulateMedia({ colorScheme: null });
 
   // FB-008：浏览器不占席位也能进房；开局后自动进入只读观战。访客页走公网端口。

@@ -98,6 +98,11 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
     });
   })();
   const turn = active ? `${map.id}:${game?.chapter}:${active.id}` : undefined;
+  // FB-086：对局「全图」模式的开关（口径与为什么这么做写在下面镜头那一段）。
+  const [overview, setOverview] = useState(false);
+  const matchId = game?.id;
+  // 换一局（含重开、换地图）回到默认跟随：这一局的镜头口味不该带到下一局。
+  useEffect(() => { setOverview(false); }, [matchId]);
   // FB-031：虫洞节点这类「不在脚下、但要你点棋盘选」的候选——从落脚点直接画一条带箭头的指引线过去。
   // 紧邻的分叉候选已经由 forkPanels 画过，这里只补其余区域（传送节点可能在棋盘另一头）。
   const choiceRoutes = (() => {
@@ -106,11 +111,17 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
     return selectablePanels.filter(id => !taken.has(id)).map(id => map.panels.find(panel => panel.id === id)).filter((panel): panel is Panel => !!panel);
   })();
   // FB-006：落脚点（含演出分步位置）变化即驱动镜头全程跟随回合玩家。
+  // FB-086（真人 2026-11-20 15:03，原话「对局中地图开启“全图”选项时，镜头不再跟随玩家」＋
+  // 「选择“全图”时，镜头默认装下整个地图，且不能进行移动」）：改口径之前那颗「全图」只是
+  // **一次性**取景——点一下把视野复位到整盘，可 `turn` 一变，下面那段跟随就把镜头重新拉回棋子
+  // 身上、还顺手放大到 1.55 档，“看整张地图”在对局里根本保持不住。现在它是一颗开关：
+  // 开着就把 `locked` 交给镜头（不跟随、不能拖动平移、滚轮缩放一并停掉），
+  // 退出走「再点一次全图」或「当前玩家」，那两条都会立刻回到回合玩家身上（当面确认过的口径）。
   const camera = useBoardCamera(maxX, maxY, turn,
     map.panels.find(panel => panel.id === (active && positionOf(active))),
     active ? `${turn}:${positionOf(active)}` : undefined,
     movement ? movementStepMs(movement) : undefined,
-    { origin: { x: layout.left, y: layout.top }, ...(cameraTools ? { freeLook: true, zoomMin: 0.6 } : {}) });
+    { origin: { x: layout.left, y: layout.top }, locked: overview, ...(cameraTools ? { freeLook: true, zoomMin: 0.6 } : {}) });
   const { svg } = camera;
   // FB-071（真人 11-13 13:31）：编辑器取景的包围盒＝所有格子的中心点各外扩 60（34×34 的格子连同编号文字都装得下）。
   // 「适应整盘」就是把它框进画布：8 格小图因此能放大看，48 格大图也不会切掉边。
@@ -192,10 +203,10 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
     return game?.bossActive && base === 'encounter' ? 'boss' : base;
   }
   return <>{game && <div className="board-camera" aria-label={t('room.ui.s217')}>
-    <button className="button secondary" onClick={() => camera.scale(1.4)}>{t('room.ui.jsx')}</button>
-    <button className="button secondary" onClick={() => camera.scale(1 / 1.4)}>{t('room.ui.jsx.2')}</button>
-    <button className="button secondary" onClick={camera.reset}>{t('room.ui.jsx.3')}</button>
-    <button className="button secondary" onClick={camera.recenter}>{t('room.ui.jsx.4')}</button>
+    <button className="button secondary" disabled={overview} title={overview ? t('room.ui.overview_zoom_off') : undefined} onClick={() => camera.scale(1.4)}>{t('room.ui.jsx')}</button>
+    <button className="button secondary" disabled={overview} title={overview ? t('room.ui.overview_zoom_off') : undefined} onClick={() => camera.scale(1 / 1.4)}>{t('room.ui.jsx.2')}</button>
+    <button className="button secondary" aria-pressed={overview} title={overview ? t('room.ui.overview_off') : t('room.ui.overview_on')} onClick={() => { const next = !overview; setOverview(next); if (next) camera.reset(); }}>{t('room.ui.jsx.3')}</button>
+    <button className="button secondary" onClick={() => { setOverview(false); camera.recenter(); }}>{t('room.ui.jsx.4')}</button>
   </div>}{cameraTools && <div className="board-camera map-camera" aria-label={t('workshop.map.camera_group')}>
     <button className="button secondary" onClick={() => camera.scale(1.4)}>{t('workshop.map.zoom_in')}</button>
     <button className="button secondary" onClick={() => camera.scale(1 / 1.4)}>{t('workshop.map.zoom_out')}</button>

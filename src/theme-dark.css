@@ -119,6 +119,12 @@ html[data-theme="dark"] .map-center-event-idle{fill:#7a7a7a}
    与工坊那两颗「框选 / 平移」互斥按钮同一套（上面 .map-workspace 那档）。 */
 html[data-theme="dark"] .pace-caption{color:#8b8b8b}
 html[data-theme="dark"] .game-page .pace-toggle .button[aria-pressed="true"]{border-color:#7d9d83;background:#334d3a;color:#e0f0df}
+/* FB-086（真人 2026-11-20 15:03）：对局棋盘「全图」这颗开关在纯深灰下的选中底色，
+   与上面「动画效果」那三颗、工坊那两颗「框选 / 平移」互斥按钮同一档。
+   FB-085（真人 2026-11-20 14:58）：侧栏右边缘那颗骑缝收起钮，深色下走深色那两套 .button.secondary 的料。 */
+html[data-theme="dark"] .game-page .board-camera .button[aria-pressed="true"]{border-color:#7d9d83;background:#334d3a;color:#e0f0df}
+html[data-theme="dark"] .sidebar-collapse{background:#2c2c2c;border-color:#4b4b4b;color:#c5c5c5}
+html[data-theme="dark"] .sidebar-collapse:hover{background:#363636;border-color:#606060;color:#d3d8cf}
 html[data-theme="dark"] .player-status:hover{background:#2c2c2c}
 html[data-theme="dark"] .player-status.current{background:#313131;border-color:#484848}
 html[data-theme="dark"] .level-badge{background:#333333;color:#adadad}
@@ -143,7 +149,11 @@ html[data-theme="dark"] .seat-kick:hover{background:#3b2a23}
 html[data-theme="dark"] .spectator-flag{background:#313131;color:#b5b5b5}
 html[data-theme="dark"] .spectator-strip{background:#2a2a2a;color:#a2a2a2}
 html[data-theme="dark"] .spectator-chip,html[data-theme="dark"] .timer-chip{color:#a2a2a2}
-html[data-theme="dark"] .turn-timer-setting{color:#a2a2a2}
+/* 等待室「对局设置」里折叠起来的场地事件（浅色那条见 styles.css 的 FB-076 那一段）：分隔线与 summary
+   那两档灰字在黑夜下的配色，与对局日志 / 局内聊天 summary 同一档。 */
+html[data-theme="dark"] .match-settings-events{border-top-color:#3a3a3a}
+html[data-theme="dark"] .match-settings-events>summary{color:#bdbdbd}
+html[data-theme="dark"] .match-settings-events>summary small,html[data-theme="dark"] .match-settings-events>summary svg{color:#8f8f8f}
 html[data-theme="dark"] .game-page .board-stage .action-panel{background:#282828f2;border-color:#434343;box-shadow:0 5px 20px #00000055}
 html[data-theme="dark"] .action-panel{background:#282828;border-top-color:#3f3f3f}
 html[data-theme="dark"] .your-action{background:#2d2c21}

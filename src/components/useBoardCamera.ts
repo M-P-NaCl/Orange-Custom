@@ -13,12 +13,18 @@ export function useBoardCamera(
   target?: Point,
   followKey?: string,
   followMs = 380,
-  options: { zoomMin?: number; freeLook?: boolean; origin?: Point } = {},
+  options: { zoomMin?: number; freeLook?: boolean; origin?: Point; /** FB-086（真人 2026-11-20 15:03）：「全图」开着的时候镜头钉在整盘上，不跟随、也不能平移缩放。 */ locked?: boolean } = {},
 ) {
   const svg = useRef<SVGSVGElement>(null);
   const origin = options.origin ?? { x: 0, y: 0 };
   const center = { x: origin.x + width / 2, y: origin.y + height / 2 };
   const zoomMin = options.zoomMin ?? 1;
+  // FB-086：这一条只关对局那侧的「全图」。地图编辑器（`freeLook`）没有这个开关，仍可自由取景。
+  const locked = !!options.locked;
+  // 跟随那两段按 ref 读这份开关：解锁时那两个 effect 的依赖并没有变（落脚点是同一个），
+  // 不该被重新触发一遍——「立刻回到当前玩家」由下面那条 `turn` 的 effect 一次做完。
+  const lockedRef = useRef(locked);
+  lockedRef.current = locked;
   // `turn` 是对局镜头（跟着回合玩家走）；FB-071 的地图编辑器没有回合玩家，靠 `freeLook` 只把
   // 滚轮缩放与拖动平移打开，跟随那两段照旧不生效。
   const live = !!turn;
@@ -33,14 +39,14 @@ export function useBoardCamera(
 
   useEffect(() => {
     const point = focus.current;
-    if (turn && point) setCamera(previous => ({ ...point, zoom: Math.max(previous.zoom, 1.55) }));
-  }, [turn]);
+    if (turn && point && !locked) setCamera(previous => ({ ...point, zoom: Math.max(previous.zoom, 1.55) }));
+  }, [turn, locked]);
 
   // FB-006：回合玩家移动期间（followKey 随落脚点变化）全程重新居中，
   // 只移动视野、保留玩家自己调整的缩放；镜头用短时缓动跟上棋子的分步移动。
   useEffect(() => {
     const point = focus.current;
-    if (!turn || !followKey || !point) return;
+    if (!turn || !followKey || !point || lockedRef.current) return;
     const from = { ...cameraRef.current };
     if (Math.abs(from.x - point.x) < 1 && Math.abs(from.y - point.y) < 1) return;
     const duration = Math.max(80, followMs);
@@ -75,7 +81,7 @@ export function useBoardCamera(
 
   useEffect(() => {
     const node = svg.current;
-    if (!active || !node) return;
+    if (!active || locked || !node) return;
     const wheel = (event: WheelEvent) => {
       const matrix = node.getScreenCTM();
       if (!matrix) return;
@@ -84,10 +90,10 @@ export function useBoardCamera(
     };
     node.addEventListener('wheel', wheel, { passive: false });
     return () => node.removeEventListener('wheel', wheel);
-  }, [turn, active]);
+  }, [turn, active, locked]);
 
   function pointerDown(event: PointerEvent<SVGSVGElement>) {
-    if (!active || event.button !== 0) return;
+    if (!active || locked || event.button !== 0) return;
     if (!points.current.size) dragged.current = false;
     points.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
   }

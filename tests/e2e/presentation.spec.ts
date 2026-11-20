@@ -4,6 +4,8 @@ import { createGame, getPlayerView } from '../../src/engine/game';
 import { contentHash } from '../../src/shared/content';
 import { defaultDeck, definitions, samplePack, toCatalog } from '../../src/shared/sample';
 import { presentationFields, type PresentationSnapshot } from '../../src/shared/presentationState';
+// FB-086（真人 2026-11-20 15:03）：「全图」要钉的判据就是这张棋盘的外接框，几何从这里那一份读。
+import { mapBoardLayout } from '../../src/shared/mapLayout';
 import type { PresentationData, RoomView } from '../../src/shared/types';
 
 async function match(page: Page, autoRoll = true, freezeTime = true, catalog = toCatalog(samplePack())) {
@@ -1256,4 +1258,64 @@ test('the camera keeps following the current seat across every step of its move 
   const p3 = panelOf('p3');
   expect(Math.abs(done.x - p3.x)).toBeLessThan(6);
   expect(Math.abs(done.y - p3.y)).toBeLessThan(6);
+});
+
+// FB-086（真人 2026-11-20 15:03 提「对局中地图开启“全图”选项时，镜头不再跟随玩家」，
+// 补一句「选择“全图”时，镜头默认装下整个地图，且不能进行移动」）。上一钉是「镜头跟着棋子走」（FB-006），
+// 这一钉是它的反面：「全图」开着的时候视野就是这张棋盘的外接框，棋子走完一整段镜头都不动，
+// 关掉之后立刻回到棋子身上、并且恢复跟随（换局自动回到跟随那条在 app.spec.ts 的沙盘流程里一起看）。
+test('the whole-map switch frames the entire board and stops the camera from following (FB-086)', async ({ page }) => {
+  const { view, emit } = await match(page);
+  const board = page.locator('.game-board');
+  const map = toCatalog(samplePack()).maps['seed-orbit'];
+  const panelOf = (id: string) => map.panels.find(panel => panel.id === id)!;
+  const layout = mapBoardLayout(map);
+  const box = async () => (await board.getAttribute('viewBox'))!.split(/\s+/).map(Number);
+  const centerOf = async () => {
+    const [x, y, w, h] = await box();
+    return { x: x + w / 2, y: y + h / 2 };
+  };
+  // 镜头落点用 web-first 的轮询判：React 的 effect 在绘制之后才跑，点完按钮当场读 viewBox 会读到旧的。
+  const centeredOn = async (point: { x: number; y: number }) => {
+    const c = await centerOf();
+    return Math.abs(c.x - point.x) < 6 && Math.abs(c.y - point.y) < 6;
+  };
+  // 「装得下整张地图」＝视野宽高就是棋盘外接框（zoom 回到 1，一格都不裁）。
+  const whole = [layout.left, layout.top, layout.right - layout.left, layout.bottom - layout.top];
+  const fitsWholeBoard = async () => {
+    const view_box = await box();
+    view_box.forEach((value, index) => expect(value, `viewBox 第 ${index} 项`).toBeCloseTo(whole[index], 1));
+  };
+  const overview = page.getByRole('button', { name: '全图', exact: true });
+  await overview.click();
+  await expect(overview).toHaveAttribute('aria-pressed', 'true');
+  await fitsWholeBoard();
+  // 锁住的样子也得看得见：这颗是选中态，放大/缩小那两颗点不动（不是坏了）。
+  await expect(page.getByRole('button', { name: '放大', exact: true })).toBeDisabled();
+  // 棋子照样走完整段（上面那条 FB-006 用的同一次移动），镜头一寸不让。
+  const homeId = view.players[0].position;
+  view.players[0].position = 'p3';
+  emit({ type: 'move', actor: 'u0', path: [homeId, 'p1', 'p2', 'p3'], method: 'walk' });
+  // 先确认这段演出真的在播（走过格子的那条轨迹画出来了），不然「镜头没动」等于什么都没核。
+  for (let step = 0; step < 10 && !(await page.locator('.movement-trail').count()); step++) await page.clock.runFor(300);
+  await expect(page.locator('.movement-trail')).toHaveCount(1);
+  const midway = await centerOf();
+  for (let step = 0; step < 10; step++) await page.clock.runFor(300);
+  const ended = await centerOf();
+  expect(Math.hypot(midway.x - ended.x, midway.y - ended.y)).toBeLessThan(1);
+  await fitsWholeBoard();
+  // 退出这颗开关：镜头回到棋子身上（视野比整盘小一圈），并且下一次移动重新开始跟随。
+  const p3 = panelOf('p3');
+  await overview.click();
+  await expect(overview).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => centeredOn(p3)).toBe(true);
+  expect((await box())[2]).toBeLessThan(whole[2]);
+  // 退出之后 FB-006 那条跟随照旧（这条改动没把它弄坏）：再走一段，镜头跟着挪到落脚的那一格。
+  await page.getByRole('button', { name: '放大', exact: true }).click();
+  view.players[0].position = 'p1';
+  emit({ type: 'move', actor: 'u0', path: ['p3', 'p2', 'p1'], method: 'walk' });
+  const p1 = panelOf('p1');
+  // 虚拟钟一小段一小段推：一次推太长会跑在 WebSocket 消息落地之前，那段演出根本没开始。
+  for (let step = 0; step < 12 && !(await centeredOn(p1)); step++) await page.clock.runFor(500);
+  await expect.poll(() => centeredOn(p1)).toBe(true);
 });

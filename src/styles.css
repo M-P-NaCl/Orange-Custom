@@ -17,8 +17,8 @@
 .spectator-chip,.timer-chip{display:inline-flex;align-items:center;gap:4px;color:#6b7c63;font-size:11px}
 .spectator-flag{padding:2px 9px;border-radius:9px;background:#e7eadd;color:#5d6e55;font-size:10px;font-weight:650}
 .spectator-strip{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px;padding:8px 10px;border-radius:9px;background:#eef1e6;color:#697563;font-size:11px}
-.turn-timer-setting{display:flex;flex-direction:row;align-items:center;gap:10px;margin-top:12px;font-size:11px;color:#697563;flex-wrap:wrap}
-.turn-timer-setting select{width:auto;min-width:110px;padding:7px 9px}
+/* 思考限时原来单独有一套「标题在左」的 label 皮肤（.turn-timer-setting），FB-076 之后它搬进
+   等待室「对局设置」与其余三项并排，2026-11-20 那两条改口统一排版时整套删掉，只留下面这颗通用小 select。 */
 .timer-select{display:inline-flex;align-items:center;gap:5px;font-size:10px;color:#5f6f56;font-weight:600}
 .timer-select select{width:auto;padding:4px 8px;font-size:11px}
 /* FB-009：回合思考倒计时 */
@@ -288,15 +288,52 @@
 .pace-toggle{display:inline-flex;gap:4px}
 .pace-toggle .button{font-size:9px;padding:6px 10px;min-height:28px}
 .game-page .pace-toggle .button[aria-pressed="true"]{border-color:#75927b;background:#e1ecdd;color:#23492d;font-weight:650}
-/* FB-076（真人 2026-11-13 22:13）：等待室那块「对局设置」——思考限时搬进来，加开局星星数量、
-   开局手卡数量与场地事件覆盖。三个数字与下拉排一行（窄屏自动折），场地事件是一格一格的复选网格，
-   18 项在 1440 宽下排六列、手机上自动收成两列。控件都用现成的 input / select 皮肤，只有布局在这里给。 */
-.lobby-match-settings{margin-top:12px}
-.match-settings-fields{display:flex;flex-wrap:wrap;gap:10px 14px;margin-top:8px;align-items:center}
-.match-settings-fields label{display:flex;align-items:center;gap:8px;font-size:11px}
-.match-settings-fields input[type=number]{width:78px;font-size:12px;padding:7px 9px}
-.match-settings-fields select{font-size:11px}
-.match-settings-events{margin-top:12px;display:flex;flex-direction:column;gap:6px;font-size:11px}
+/* FB-076（真人 2026-11-13 22:13）＋ 2026-11-20 20:43 两条（「房间设置非常凌乱，将其中的样式统一」/
+   「内容量太多的设置（场景事件）改为可折叠（默认折叠）」）：等待室这块「对局设置」的四项控件原来是一套
+   flex 行里混着三种排版（允许音乐＝复选框与文字并排、思考限时＝标题在左、两个数字框＝标题在上），
+   字号与控件宽度也各自压过一遍（11px / 12px、78px / 110px），再加上全局 `label+label{margin-top:18px}`
+   只打在相邻的 label 上——一行里自然对不齐。现在统一成同一种格子：标题在上、控件在下，两列等宽
+   （等待室右栏那份宽度正好排下 2×2，再窄由 minmax 自己收成一行），**控件皮肤一字不改**：字号、内边距、
+   宽度全部交回全局那一份 input / select，与这块上下的「你的角色」「地图」两处 select 同一档，
+   不需要在这里另写媒体查询。
+   场地事件那 18 格改成原生 details、默认收起（与工坊音乐设置区 DEV-91 同一做法）：收起时那一行写明
+   这一局发动几项、照地图还是已被房主覆盖，尖头随开合转 90°，长相沿用对局日志 / 局内聊天那两处 summary
+   （标题＋右边一行灰字），上面一条分隔线与四项控件隔开。 */
+.lobby-match-settings .match-settings-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-top:2px}
+.lobby-match-settings .match-field{margin:0}
+.lobby-match-settings .match-field input[type=checkbox]{width:18px;height:18px;padding:0;margin:0;align-self:flex-start}
+.match-settings-events{margin-top:16px;padding-top:11px;border-top:1px solid #e2e9d9}
+.match-settings-events>summary{display:flex;align-items:center;gap:6px;list-style:none;cursor:pointer;font-size:11px;font-weight:650;color:#5f6f56}
+.match-settings-events>summary::-webkit-details-marker{display:none}
+.match-settings-events>summary svg{flex:none;color:#93a08a;transition:transform .16s ease}
+.match-settings-events[open]>summary svg{transform:rotate(90deg)}
+.match-settings-events>summary small{font-weight:400;font-size:9px;letter-spacing:.3px;color:#93a08a}
+.match-settings-events-hint{margin:8px 0 0;font-size:10px;line-height:1.7}
+.match-settings-events .field-event-picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:4px 10px;margin-top:10px}
 .match-settings-events .checkbox-label{font-size:10px;gap:6px;margin:0}
-.field-event-picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:3px 10px}
-.match-settings-events .button{align-self:flex-start;font-size:9px;padding:6px 10px;min-height:28px;margin-top:4px}
+.match-settings-events .button{margin-top:10px;font-size:9px;padding:6px 10px;min-height:28px}
+/* FB-085（真人 2026-11-20 14:58：「给屏幕左侧菜单增加收起/展开功能。要注意屏幕其余元素的排版」，
+   当面定的落点＝侧栏右边缘那颗骑缝小圆钮）：展开 224px、收起 78px，收起来那一档与窄屏（≤900px）
+   用的是同一套尺寸与同一套隐字规则，所以宽屏手动收起和窄屏自动收起长得一模一样，不会漂成两套图标条。
+   按钮压在侧栏右边框上（right:-13px＝一半在内一半在外），收起与展开都停在同一个位置，
+   不动品牌行、导航项、底部版本号那一行的排版；≤900px 本来就是图标条，那时这颗不再出现（见最后一条）。
+   收成图标条之后仍留两件东西：底部那颗深色模式开关（版本号与「浅色/深色」那两个字走 font-size:0，
+   里面的 svg 不受字号影响），以及品牌位换成「OC」缩写——那行字是文本节点、选择器点不到它，
+   只能整行 font-size:0 再补一个 ::after（窄屏那条媒体查询藏的是 .brand>span，这里根本没有 span）。 */
+.sidebar-collapse{position:absolute;top:34px;right:-13px;z-index:21;width:26px;height:26px;min-height:0;padding:0;display:flex;align-items:center;justify-content:center;border-radius:50%;border:1px solid var(--border);background:#fff;color:#6b7568;box-shadow:0 1px 3px #0000001f}
+.sidebar-collapse:hover{background:#eef0f3;color:#3c5e42}
+.app-shell.nav-collapsed .sidebar{width:78px;padding:28px 11px 18px}
+.app-shell.nav-collapsed .main-content{margin-left:78px}
+.app-shell.nav-collapsed .brand{justify-content:center;padding:0;margin-bottom:40px;font-size:0}
+.app-shell.nav-collapsed .brand::after{content:'OC';font-size:16px;font-weight:650;letter-spacing:.4px}
+.app-shell.nav-collapsed .nav-label,.app-shell.nav-collapsed .sidebar-note,.app-shell.nav-collapsed .nav-item>span,.app-shell.nav-collapsed .nav-item.active::after{display:none}
+.app-shell.nav-collapsed .nav-item{padding:15px 17px;margin:8px 0}
+.app-shell.nav-collapsed .sidebar-footer{justify-content:center;padding:0;font-size:0}
+.app-shell.nav-collapsed .sidebar-footer button{margin:0;padding:2px 4px}
+@media(max-width:900px){.sidebar-collapse{display:none}}
+/* FB-086（真人 2026-11-20 15:03：「选择“全图”时，镜头默认装下整个地图，且不能进行移动」）：
+   对局棋盘那排镜头按钮里「全图」现在是一颗会锁住镜头的开关——选中态沿用 FB-079「动画效果」
+   那三颗的绿底，一眼看得出镜头此刻是钉住的；锁住时「放大」「缩小」点不动，在原生 disabled
+   之上再压淡一档（这两颗此前没有任何禁用样式，灰掉才不像坏了）。 */
+.game-page .board-camera .button[aria-pressed="true"]{border-color:#75927b;background:#e1ecdd;color:#23492d;font-weight:650}
+.game-page .board-camera .button:disabled{opacity:.45;cursor:default}
