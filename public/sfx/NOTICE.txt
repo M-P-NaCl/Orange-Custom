@@ -1,0 +1,20 @@
+THIRD-PARTY GAME SOUND EFFECTS
+
+These sounds retain their authors' copyrights and are not covered by the source-code license.
+Use only as embedded game feedback. Do not extract, reuse or redistribute the audio files as a sound library. Obtain independent permission/licensing from the authors for other uses.
+
+TAM Music Factory - Copyright TAM
+https://www.tam-music.com/
+Terms: https://www.tam-music.com/interface
+
+The Matchmakers - Copyright The Matchmakers
+https://osabisi.sakura.ne.jp/m2/
+Terms: https://osabisi.sakura.ne.jp/m2/material3.html
+
+On-Jin - Copyright On-Jin
+https://on-jin.com/
+Terms: https://on-jin.com/kiyaku.php
+Unauthorized secondary distribution or use of the audio is prohibited. Business use requires the author's permission as specified in their terms.
+
+Processing: leading silence removed, converted to mono 22050 Hz Ogg Vorbis q3, peak gain adjusted for audition. The game preserves the selected files without additional timbre, pitch or speed changes.
+See credits.json for individual source files, authors, URLs and hashes.

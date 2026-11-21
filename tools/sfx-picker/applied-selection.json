@@ -1,0 +1,157 @@
+{
+  "schemaVersion": 1,
+  "catalogId": "beb6f7d1d42e0769",
+  "volume": 0.5,
+  "selections": {
+    "12": {
+      "decision": "selected",
+      "assetId": "tam-get1",
+      "note": ""
+    },
+    "15": {
+      "decision": "selected",
+      "assetId": "tmm-beep01",
+      "note": ""
+    },
+    "01": {
+      "decision": "selected",
+      "assetId": "onjin-botan-b02",
+      "note": ""
+    },
+    "02": {
+      "decision": "selected",
+      "assetId": "onjin-spo-ge-saikoro-single01",
+      "note": ""
+    },
+    "03": {
+      "decision": "selected",
+      "assetId": "tam-get1",
+      "note": "需要更清脆的音效"
+    },
+    "04a": {
+      "decision": "selected",
+      "assetId": "tmm-kachi00",
+      "note": ""
+    },
+    "04b": {
+      "decision": "selected",
+      "assetId": "tmm-bom06",
+      "note": ""
+    },
+    "05": {
+      "decision": "selected",
+      "assetId": "tmm-burst00",
+      "note": ""
+    },
+    "06a": {
+      "decision": "selected",
+      "assetId": "tmm-hit05",
+      "note": ""
+    },
+    "06b": {
+      "decision": "selected",
+      "assetId": "tmm-kan00",
+      "note": ""
+    },
+    "06c": {
+      "decision": "selected",
+      "assetId": "tam-sword2",
+      "note": ""
+    },
+    "07a": {
+      "decision": "selected",
+      "assetId": "tam-status2",
+      "note": ""
+    },
+    "07b": {
+      "decision": "selected",
+      "assetId": "tam-status3",
+      "note": ""
+    },
+    "08a": {
+      "decision": "selected",
+      "assetId": "tam-decide1",
+      "note": ""
+    },
+    "08b": {
+      "decision": "selected",
+      "assetId": "tam-decide18",
+      "note": ""
+    },
+    "08c": {
+      "decision": "skip",
+      "assetId": null,
+      "note": ""
+    },
+    "09a": {
+      "decision": "skip",
+      "assetId": null,
+      "note": ""
+    },
+    "09b": {
+      "decision": "selected",
+      "assetId": "tmm-warp01",
+      "note": ""
+    },
+    "10a": {
+      "decision": "selected",
+      "assetId": "onjin-sei-ge-albam-page-hajiku01",
+      "note": ""
+    },
+    "10b": {
+      "decision": "selected",
+      "assetId": "tmm-arrow02",
+      "note": ""
+    },
+    "11a": {
+      "decision": "selected",
+      "assetId": "tmm-coin00",
+      "note": ""
+    },
+    "11b": {
+      "decision": "selected",
+      "assetId": "tmm-coin02",
+      "note": ""
+    },
+    "13a": {
+      "decision": "selected",
+      "assetId": "tam-status1",
+      "note": ""
+    },
+    "13b": {
+      "decision": "skip",
+      "assetId": null,
+      "note": ""
+    },
+    "13c": {
+      "decision": "selected",
+      "assetId": "tam-status2",
+      "note": ""
+    },
+    "14a": {
+      "decision": "selected",
+      "assetId": "tam-pattern03",
+      "note": ""
+    },
+    "14b": {
+      "decision": "selected",
+      "assetId": "tmm-alarm01",
+      "note": ""
+    },
+    "16a": {
+      "decision": "skip",
+      "assetId": null,
+      "note": ""
+    },
+    "16b": {
+      "decision": "skip",
+      "assetId": null,
+      "note": ""
+    },
+    "16c": {
+      "decision": "skip",
+      "assetId": null,
+      "note": ""
+    }
+  }
+}

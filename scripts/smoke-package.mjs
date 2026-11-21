@@ -62,6 +62,15 @@ try{
   const host=await fetch('http://127.0.0.1:24766/api/host',{method:'POST',headers:{'X-Forge-Key':config.hostKey}});assert.equal(host.status,200);
   const health=await fetch('http://127.0.0.1:24767/health').then(r=>r.json());assert.equal(health.service,'Orange Custom room server');
   const guestPage=await fetch('http://127.0.0.1:24767/join');assert.equal(guestPage.status,200);assert.match(await guestPage.text(),/assets\/guest-/);
+  const soundCredits = JSON.parse(readFileSync(resolve(root, 'dist/client/sfx/credits.json'), 'utf8'));
+  for (const asset of soundCredits.assets) {
+    for (const port of [24766, 24767]) {
+      const audio = await fetch(`http://127.0.0.1:${port}/sfx/${asset.file}`);
+      assert.equal(audio.status, 200);
+      assert.equal(audio.headers.get('content-type'), 'audio/ogg');
+      assert.deepEqual(Buffer.from(await audio.arrayBuffer()), readFileSync(resolve(root, 'dist/client/sfx', asset.file)));
+    }
+  }
   assert.equal((await fetch('http://127.0.0.1:24767/api/config')).status,404);
   const quit = await fetch('http://127.0.0.1:24766/api/quit', { method: 'POST', headers: { 'X-Forge-Key': config.hostKey } });
   assert.equal(quit.status, 200);

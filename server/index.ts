@@ -33,7 +33,7 @@ const network = createServer((req, res) => {
       res.writeHead(302, { Location: `/join${url.search}` });
       return res.end();
     }
-    if (url.pathname === '/join' || url.pathname.startsWith('/assets/')) {
+    if (url.pathname === '/join' || url.pathname.startsWith('/assets/') || url.pathname.startsWith('/sfx/')) {
       if (dev) return json(res, 503, { error: t('server.http.need_build_join') });
       res.setHeader('Referrer-Policy', 'no-referrer');
       return serveClient(req, res, url.pathname === '/join' ? '/guest.html' : url.pathname);
@@ -105,7 +105,7 @@ function json(res: ServerResponse, code: number, value: unknown) { res.writeHead
 let vite: import('vite').ViteDevServer | undefined;
 if (dev) { const { createServer: createViteServer } = await import('vite'); vite = await createViteServer({ server: { middlewareMode: true }, appType: 'spa' }); }
 const clientDir = resolve(root, 'dist/client');
-const mime: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json' };
+const mime: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json', '.ogg': 'audio/ogg', '.txt': 'text/plain; charset=utf-8' };
 function serveClient(req: IncomingMessage, res: ServerResponse, path: string) {
   const file = resolve(clientDir, `.${decodeURIComponent(path)}`);
   if (!file.startsWith(`${clientDir}${sep}`)) return json(res, 403, { error: t('server.http.bad_path') });

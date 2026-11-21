@@ -26,6 +26,7 @@ for(const name of ['启动游戏.cmd','README.md','试玩说明.md'])cpSync(name
 writeFileSync(join(root,'VERSION.txt'), `${version}\nBuild: ${readFileSync('dist/build-id.txt','utf8').trim()}\nNode: ${process.version}\n`);
 if(existsSync('docs'))cpSync('docs',join(root,'docs'),{recursive:true});
 const notices=[];
+if(existsSync('licenses/SFX-NOTICE.txt'))notices.push(readFileSync('licenses/SFX-NOTICE.txt','utf8'));
 function notice(path){if(!existsSync(path))return;for(const entry of readdirSync(path,{withFileTypes:true})){if(!entry.isDirectory()||entry.name.startsWith('.'))continue;const pkg=join(path,entry.name);if(entry.name.startsWith('@')){notice(pkg);continue;}const file=join(pkg,'package.json');if(!existsSync(file))continue;const meta=JSON.parse(readFileSync(file,'utf8'));const license=readdirSync(pkg).find(n=>/^licen[sc]e(\.|$)/i.test(n));notices.push(`${meta.name} ${meta.version}\n${meta.license??'See package license'}\n${license?readFileSync(join(pkg,license),'utf8'):''}`);}}
 notice('node_modules');writeFileSync(join(root,'THIRD-PARTY-NOTICES.txt'),notices.join('\n\n================================\n\n'));
 const entries={};
