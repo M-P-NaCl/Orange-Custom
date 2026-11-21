@@ -2,6 +2,9 @@ import type { Catalog, GameState, ReserveDefinition, ReserveInstance } from '../
 // FB-066：「限时属性调整」那份引擎自带的储备不在 catalog 里，按 ID 现合成（清单与口径见 shared/statTuning.ts）。
 import { statTuneDefinition } from '../shared/statTuning';
 import { t } from '../shared/text';
+// helpers 本来就 import 这里的 findReserve（函数级互相引用，与 effects ↔ helpers 同款），
+// 作品自带音乐在「授予」这一漏斗里顺手换掉，工坊沙盒直接 grantReserve 的那条路径也一样生效。
+import { applyWorkMusic } from './helpers';
 
 export function findReserve(catalog: Catalog, id: string): ReserveDefinition | undefined {
   const tuned = statTuneDefinition(id);
@@ -27,6 +30,9 @@ export function grantReserve(state: GameState, definition: ReserveDefinition, ow
     if (reserves.length >= 1024) throw new Error(t('engine.s108'));
     reserves.push({ id: `reserve-${state.nextId++}`, definitionId: definition.id, owner, remaining: duration, layers, ...(chapterTick && { chapterTick }) });
   }
+  // 本波：储备效果自带音乐＝**获得时**改 BGM——新获得与叠层刷新（再授予一次）都算获得；
+  // 没配音乐就完全不改动当前音乐（不套用地图音乐、不停止）。引擎合成的限时属性储备没有这条，自然不动。
+  applyWorkMusic(state, definition.music);
 }
 
 export function endReserves(state: GameState, owner: string, definitionId: string) {

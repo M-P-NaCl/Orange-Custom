@@ -190,14 +190,31 @@ export function cardEvent(card: CardInstance) {
   return { eventCard: card.definitionId, eventCardUid: card.uid };
 }
 /**
+ * 作品自带的音乐属性切 BGM（本波把音乐从角色／地图放开到全部作品后的共用写入口径）。
+ * 与「播放音乐」节点同一份写法（structuredClone + 一条隐藏日志，让演出快照在这一刻就带上新音乐），
+ * 但**空配置什么都不写**：不套用地图音乐、也不停止当前音乐——
+ * 角色升级那套「角色→地图」回退（game.ts 的 Norma 那条）只属于升级，不进这一条。
+ * 相同来源与资源身份不重播由客户端按 musicKey 判，这里不做去重。
+ */
+export function applyWorkMusic(s: GameState, music?: import('../shared/music').Music | null) {
+  if (!music) return;
+  s.music = structuredClone(music);
+  log(s, t('music.changed'), 'info', { logHidden: true });
+}
+/**
  * DEV-75（真人 11-19 02:18「给卡片响应的事件添加一个种类『获得此卡时』」）：
  * 一张卡片进到某个席位手牌的那一刻要登记的两条事件，共用同一份事件参数。
  * 「获得此卡时」排在「有玩家获得卡片后」之前——主循环照登记顺序派发（`game.ts` 的 queueHooks 把它们排到队首），
  * 所以先让这张实例自己把标记与卡片记录写好，别的作品再按全局那一条跟进。
  * 六个进手落点（抽牌 / 取牌、效果给卡与生成、两处从别席手里转走、「将卡组卡片加入手牌」、踩格拾取）都走这一条，
  * 免得日后加一种进手途径就漏登记；「这张实例才算、别的卡片不响应」那条筛在 `effects.ts` 的 listeners。
+ * 本波追加：**礼物卡（GIFT）自带音乐属性的触发时机就是「获得时」**——六条进手途径（含开局发牌）都在这条漏斗里
+ * 顺手把音乐换掉；别的卡片类型在这里不改动音乐（普通卡与旗帜是「使用时」、陷阱是「触发时」，都在 effects.ts）。
+ * 事件参数里带的 eventCard 已经是**转换过空白 Hyper 之后**的定义 ID（抽牌那条先转换再登记）。
  */
-export function cardAcquireHookEvents(hookContext: EffectContext): HookEvent[] {
+export function cardAcquireHookEvents(s: GameState, hookContext: EffectContext): HookEvent[] {
+  const gift = hookContext.event?.eventCard ? s.catalog.cards[hookContext.event.eventCard] : undefined;
+  if (gift?.cardType === 'gift') applyWorkMusic(s, gift.music);
   return [{ hook: 'onAcquire', context: hookContext }, { hook: 'onTake', context: hookContext }];
 }
 /**
@@ -273,7 +290,7 @@ export function drawCards(s: GameState, id: string, count: number, mode: 'draw' 
     const eventContext = context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: actor, eventTarget: p.id, eventMethod: mode });
     if (mode === 'draw') hooks.push({ hook: 'onDraw', context: eventContext });
     // DEV-75：抽牌 / 取牌进手同样是「获得此卡时」的一条途径（开局发牌也走这里，所以标记一开局就在）。
-    hooks.push(...cardAcquireHookEvents(eventContext));
+    hooks.push(...cardAcquireHookEvents(s, eventContext));
     // FB-064：这张一出去卡组就见底 → 当场刷新，不留「卡组 0 张、等下次抽牌才洗回来」那个空窗。
     refreshIfNeeded();
   }

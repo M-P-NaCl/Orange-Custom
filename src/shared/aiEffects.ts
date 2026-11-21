@@ -192,7 +192,7 @@ record = {"id","name","fields":[{"id","label","type","default"}]}
 
 type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目录里的类型简写）
 
-- {"kind":"music"} 音乐：从地图或角色的 music 属性获取，可传递／存储，只能由 action:playMusic 播放；空值停止，不构造音乐常量、不转换文本或数值。
+- {"kind":"music"} 音乐：从地图、角色、卡片或储备效果的 music 属性获取，可传递／存储，只能由 action:playMusic 播放；空值停止，不构造音乐常量、不转换文本或数值。作品自带音乐由对局自动播放：储备＝获得时、礼物＝获得时、其余卡片＝使用时、陷阱＝触发时；没配置就不改变当前音乐，不回退地图。
 - {"kind":"number"} 数值，可为 ±∞｜{"kind":"finite"} 有限数值｜{"kind":"boolean"}｜{"kind":"text"}｜{"kind":"any"}
 - {"kind":"object","object":对象类型}，对象类型取 unit｜player｜npc｜character｜card｜cardDefinition｜panel｜map｜reserve｜reserveDefinition｜game｜event｜battle
 - {"kind":"list","item":类型}｜{"kind":"optional","item":类型}｜{"kind":"record","id":"结构id"}｜{"kind":"enum","values":["a","b"]}

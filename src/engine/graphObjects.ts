@@ -64,7 +64,8 @@ export function objectProperty(s: GameState, value: Value, key: string, ctx: Eff
     if (key === 'hand') return Array.isArray(object.hand) ? (object.hand as CardInstance[]).map(c => ref('card', c.uid)) : null;
     if (key === 'position' || key === 'home') return reference('panel', object[key]);
   }
-  if ((kind === 'character' || kind === 'map') && key === 'music') return object.music ? { $music: structuredClone(object.music) as import('../shared/music').Music } : null;
+  // 本波：音乐属性从角色／地图放开到卡片与储备效果的定义（子图没有运行时对象，读不到是常态）。
+  if (['character', 'map', 'cardDefinition', 'reserveDefinition'].includes(kind) && key === 'music') return object.music ? { $music: structuredClone(object.music) as import('../shared/music').Music } : null;
   if (kind === 'character' && key === 'hyper') return reference('cardDefinition', object.hyperId);
   if (kind === 'card') {
     const found = locateCard(s, id)!;

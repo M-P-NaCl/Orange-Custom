@@ -9,7 +9,7 @@ import { consumeReserves, endReserves, findReserve, grantReserve } from './reser
 import { inlineReservesOf } from '../shared/inlineReserves';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, isRecordOnlyEvent, passiveRecipient } from '../shared/effectRoots';
-import { bounded, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, logDiscard, moveUnit, log, player, reconcileMaxHp, refreshDeck, removeDisabled, roll, stat, presentationOrigin, perspectiveCharacterId, uid, unit, unitName, type HookEvent } from './helpers';
+import { bounded, applyWorkMusic, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, logDiscard, moveUnit, log, player, reconcileMaxHp, refreshDeck, removeDisabled, roll, stat, presentationOrigin, perspectiveCharacterId, uid, unit, unitName, type HookEvent } from './helpers';
 import { BLANK_HYPER_ID, resolveCardDefinition } from '../shared/blankHyper';
 import { executeGraph, type GraphTraceData } from './graphRuntime';
 // 动态费用（真人 2026-11-19）：「使用卡片」节点扣星前要取这张卡此刻的基础费用，与 game.ts 出牌那条同源。
@@ -129,7 +129,7 @@ function effectRunner(
     const card: CardInstance = { uid: uid(s, 'c'), definitionId: cardId, generated: true, ...(blank && { blank: true }) };
     recipient.hand.push(card);
     // DEV-75：效果「生成卡片」发到手，同样算这张卡被获得（空白定义生成的那份也一样）。
-    hooks.push(...cardAcquireHookEvents(context(s, recipient.id, recipient.id, 0, { ...cardEvent(card), eventActor: ctx.self, eventMethod: 'generate' })));
+    hooks.push(...cardAcquireHookEvents(s, context(s, recipient.id, recipient.id, 0, { ...cardEvent(card), eventActor: ctx.self, eventMethod: 'generate' })));
     return ref('card', card.uid);
   }
   // FB-020：卡片实例随行的记录存储（记忆 scope 'card'、写入与手牌标记共用）。
@@ -316,7 +316,7 @@ function effectRunner(
                   if (recipient.hand.length >= 256) throw new Error(t('engine.error_target_hand_overflow'));
                   owner.hand = owner.hand.filter(c => c.uid !== found.card.uid); recipient.hand.push(found.card);
                   // DEV-75：从别席手里转过来的那一张也认「获得此卡时」（绑收到那一席手里的实例）。
-                  hooks.push(...cardAcquireHookEvents(context(s, recipient.id, recipient.id, 0, { ...cardEvent(found.card), eventActor: owner.id, eventMethod: 'transfer' })));
+                  hooks.push(...cardAcquireHookEvents(s, context(s, recipient.id, recipient.id, 0, { ...cardEvent(found.card), eventActor: owner.id, eventMethod: 'transfer' })));
                 } else {
                   owner.hand = owner.hand.filter(c => c.uid !== found.card.uid); discardCard(s, found.card); logDiscard(s, owner.id, 1, presentationOrigin(s, currentSource));
                   hooks.push({ hook: 'onDiscard', context: context(s, owner.id, owner.id, 0, { ...cardEvent(found.card), eventActor: ctx.self }) });
@@ -559,7 +559,7 @@ function effectRunner(
           const [card] = p.hand.splice(index, 1);
           target.hand.push(card);
           // DEV-75：旧式「转移卡片」语句同样登记这一条（与上面那份 transferCard 同一个途径）。
-          hooks.push(...cardAcquireHookEvents(context(s, target.id, target.id, 0, { ...cardEvent(card), eventActor: p.id, eventMethod: 'transfer' }))); break;
+          hooks.push(...cardAcquireHookEvents(s, context(s, target.id, target.id, 0, { ...cardEvent(card), eventActor: p.id, eventMethod: 'transfer' }))); break;
         }
         case 'change': {
           const id = textId(ev(node.target)); const value = ev(node.amount); const p = unit(s, id);
@@ -612,7 +612,7 @@ function effectRunner(
             if (card.definitionId === BLANK_HYPER_ID) card.definitionId = s.catalog.characters[p.characterId].hyperId!;
             p.hand.push(card);
             // DEV-75：「将卡组卡片加入手牌」不占抽牌，但这条不放过（真人 11-19 定的口径：所有进手途径都算）。
-            hooks.push(...cardAcquireHookEvents(context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self, eventMethod: 'deck' })));
+            hooks.push(...cardAcquireHookEvents(s, context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self, eventMethod: 'deck' })));
           }
           log(s, t('engine.log.deck_to_hand_cards', { name: p.name, count: picked.length }), 'card', { player: p.id, presentation: { type: 'draw', actor: p.id, count: picked.length, ...(origin && { source: origin }) } });
           break;
@@ -829,6 +829,11 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
 
   function cardPlayed(source: CardDefinition, ctx: EffectContext, cardUid?: string, place?: Activation['place']): EffectContext {
     const cardContext = { ...ctx, event: { ...ctx.event, eventCard: source.id, eventCardUid: cardUid } };
+    // 本波：卡片自带音乐属性的触发时机——普通卡（含旗帜）＝**使用时**（出牌这一趟，两条路径——
+    // 玩家从手牌打出与「使用卡片」节点——都先过这里再跑 onPlay 图），陷阱＝**触发时**（触发那一趟的
+    // activation 没带 place，布防那一趟 place === 'trap'，正好只把前者换歌），礼物＝**获得时**
+    // （在 helpers 的 cardAcquireHookEvents 漏斗里换，这里不重复）。没配音乐完全不改动当前音乐。
+    if (source.cardType !== 'gift' && !(source.cardType === 'trap' && place === 'trap')) applyWorkMusic(s, source.music);
     if (place !== 'trap') {
       const actor = unitName(s, ctx.self);
       const text = source.cardType === 'trap' ? t('roomx.5264', { p0: actor }) : t('roomx.5265', { p0: actor });

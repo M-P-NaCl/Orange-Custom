@@ -127,6 +127,14 @@ export interface ContentBase {
   passiveTarget?: PassiveTarget;
 }
 export interface CardDefinition extends ContentBase {
+  /**
+   * 卡片自带的音乐属性（本波把这一条从角色／地图放开到全部作品）。
+   * 触发时机按卡片类型分流：普通卡（含旗帜）＝**使用时**，礼物（GIFT）＝**获得时**，
+   * 陷阱＝**触发时**（不是布防那一刻）。没有配置就完全不改动当前音乐——不套用地图音乐、也不停止，
+   * 与角色升级那套「角色→地图」回退不同（那条回退只属于 Norma 升级，见 docs/RULES.md 音乐一节）。
+   * 可选，旧作品没有即「没有音乐」，四个版本号与 CONTENT_VERSION 一律不动。
+   */
+  music?: import('./music').Music;
   kind: 'card'; cardType: CardType; cost: number; level: number; maxCopies: number; hyper: boolean;
   /**
    * 「可以在战斗中使用」：勾上的**非战斗卡**会进战斗那张秘密选卡窗口的候选，在战斗里当战斗卡打出去。
@@ -185,9 +193,23 @@ export interface MapDefinition extends ContentBase {
   placementBounds?: MapPlacementBounds;
 }
 export interface ReserveDefinition extends ContentBase {
+  /**
+   * 储备效果自带的音乐属性（本波放开到全部作品）。
+   * 触发时机＝**获得时**：每次「授予储备」（含叠层刷新那一次再授予）都会换成这份音乐；
+   * 没有配置就完全不改动当前音乐——不套用地图音乐、也不停止。
+   * 可选，旧作品没有即「没有音乐」，四个版本号与 CONTENT_VERSION 一律不动。
+   */
+  music?: import('./music').Music;
   kind: 'reserve'; stacking: 'cross' | 'stack'; unit: DurationUnit;
 }
 export interface SubgraphDefinition extends ContentBase {
+  /**
+   * 子图也带音乐属性（本波把这一条放开到全部作品），但子图没有「获得／使用」这类触发时刻，
+   * 所以它**不会自动播放**——只是让五类作品的属性页长着同一份「音乐」设置区；
+   * 真正要切歌仍走「播放音乐」节点或别类作品自带的时机。
+   * 可选，旧作品没有即「没有音乐」，四个版本号与 CONTENT_VERSION 一律不动。
+   */
+  music?: import('./music').Music;
   kind: 'subgraph'; entryGraphId: string; effectGraph: import('./graph/types').EffectGraphDocument;
 }
 export type Definition = CardDefinition | CharacterDefinition | MapDefinition | ReserveDefinition | SubgraphDefinition;

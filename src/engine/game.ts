@@ -339,7 +339,7 @@ export function advance(initial: GameState): GameState {
               const card = { uid: uid(s, 'pickup'), definitionId: cardId, generated: true };
               current.hand.push(card);
               // DEV-75：踩格拾取（宝藏 Hyper、孢子）也是「获得此卡时」的一条途径。
-              hooks.push(...cardAcquireHookEvents(context(s, current.id, current.id, 0, { ...cardEvent(card), eventMethod: 'pickup' })));
+              hooks.push(...cardAcquireHookEvents(s, context(s, current.id, current.id, 0, { ...cardEvent(card), eventMethod: 'pickup' })));
             }
           }
           log(s,t('engine.log.pickup', { name: current.name, what: pickup.kind==='spore'?t('engine.log.pickup_spore'):t('engine.log.pickup_treasure') }),'card');

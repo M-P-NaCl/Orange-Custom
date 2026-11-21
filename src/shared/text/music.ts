@@ -10,6 +10,6 @@ export const musicTexts = {
   'music.blocked': '浏览器阻止了自动播放，请点击播放。', 'music.failed': '音乐加载失败或来源不可用。',
   'music.play': '播放', 'music.pause': '暂停', 'music.paused': '已暂停', 'music.ended': '播放完毕',
   'music.action': '播放音乐', 'music.action_help': '为全房间选择音乐；空音乐停止。播放不阻塞结算，房间禁止音乐时不会播放。',
-  'music.only_property': '从地图或角色的音乐属性获取', 'music.changed': '音乐选择已更新',
+  'music.only_property': '从地图、角色、卡片或储备效果的音乐属性获取', 'music.changed': '音乐选择已更新',
   'music.once': '该来源不模拟循环，可能只支持试听；请使用播放器内的控件。',
 };

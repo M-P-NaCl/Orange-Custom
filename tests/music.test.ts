@@ -5,8 +5,10 @@ import { requireCompiledGraph, validValue } from '../src/shared/graph/compiler';
 import { nodePlacementProblems } from '../src/shared/graph/placement';
 import { nodeDefinitions } from '../src/shared/graph/registry';
 import { defaultDeck, samplePack, toCatalog } from '../src/shared/sample';
+import type { CardDefinition, ReserveDefinition } from '../src/shared/types';
 import { advance, createGame, getPlayerView } from '../src/engine/game';
-import { context, log } from '../src/engine/helpers';
+import { context, drawCards, log, type HookEvent } from '../src/engine/helpers';
+import { grantReserve } from '../src/engine/reserves';
 import { objectProperty, ref } from '../src/engine/graphObjects';
 import { executeEffect } from '../src/engine/effects';
 import { validatePack, encodePack, decodePack } from '../src/shared/content';
@@ -149,5 +151,81 @@ describe('music selection and graph type', () => {
       const result = executeEffect(s, { sourceId: card.id, hook: 'onPlay', context: context(s, 'u0') }, [], true);
       expect(result.trace.error).toBeTruthy();
     }
+  });
+});
+describe('work music on cards and reserves', () => {
+  const songMusic: Music = { source: 'soundcloud', url: 'https://soundcloud.com/forss/flickermood' };
+  const musicReserve = (music?: Music) => ({ id: 'music-reserve', kind: 'reserve', name: 'm', description: '', author: 'x', revision: 1, scripts: [], stacking: 'stack', unit: 'turn', ...(music ? { music } : {}) }) as ReserveDefinition;
+
+  it('plays reserve music when granted, keeps it on refresh and never falls back to the map', () => {
+    const s = scene();
+    s.catalog.reserves ??= {}; s.catalog.reserves['music-reserve'] = musicReserve(songMusic);
+    grantReserve(s, musicReserve(songMusic), 'u0', 3, 1);
+    expect(s.music).toEqual(songMusic);
+    // 叠层刷新也算一次获得，音乐仍然指回这份
+    grantReserve(s, musicReserve(songMusic), 'u0', 3, 1);
+    expect(s.music).toEqual(songMusic);
+    // 没配音乐：完全不动当前音乐——不套地图音乐，也不清空
+    s.music = mapMusic; grantReserve(s, musicReserve(), 'u0', 3, 1); expect(s.music).toEqual(mapMusic);
+    s.music = null; grantReserve(s, musicReserve(), 'u0', 3, 1); expect(s.music).toBeNull();
+  });
+  it('switches to a card\'s music when it is used and leaves the map music without one', () => {
+    const s = scene(), p = s.players[0];
+    s.catalog.cards['seed-pocket'].music = songMusic;
+    p.hand.push({ uid: 'music-card', definitionId: 'seed-pocket' });
+    const played = executeEffect(s, { sourceId: 'seed-pocket', hook: 'onPlay', context: context(s, 'u0'), cardUid: 'music-card', cost: 0, discard: true }, [], true).state;
+    expect(played.music).toEqual(songMusic);
+    const plain = scene(), plainPlayer = plain.players[0];
+    plainPlayer.hand.push({ uid: 'plain-card', definitionId: 'seed-pocket' });
+    const noMusic = executeEffect(plain, { sourceId: 'seed-pocket', hook: 'onPlay', context: context(plain, 'u0'), cardUid: 'plain-card', cost: 0, discard: true }, [], true).state;
+    expect(noMusic.music).toEqual(mapMusic);
+  });
+  it('leaves the music alone when a trap is placed and switches when it triggers', () => {
+    const s = scene(), p = s.players[0];
+    s.catalog.cards['seed-trip'].music = songMusic;
+    p.hand.push({ uid: 'trap-1', definitionId: 'seed-trip' });
+    const placed = executeEffect(s, { sourceId: 'seed-trip', hook: 'onPlay', context: { self: p.id, target: p.id, eventPlayer: p.id, amount: 0, panel: p.position }, cardUid: 'trap-1', place: 'trap' }, [], true).state;
+    expect(placed.music).toEqual(mapMusic);
+    placed.tasks = [{ type: 'land', player: p.id }];
+    expect(advance(placed).music).toEqual(songMusic);
+  });
+  it('plays gift music when it enters hand, including the opening deal', () => {
+    const s = scene();
+    s.catalog.cards['music-gift'] = { id: 'music-gift', kind: 'card', name: '礼物', description: '', author: 'x', revision: 1, scripts: [], cardType: 'gift', cost: 0, level: 1, maxCopies: 1, hyper: false, music: songMusic } as CardDefinition;
+    s.deck.unshift({ uid: 'gift-1', definitionId: 'music-gift' });
+    const hooks: HookEvent[] = [];
+    drawCards(s, 'u0', 1, 'draw', hooks);
+    expect(s.music).toEqual(songMusic);
+    // 没配音乐的礼物不改变当前音乐
+    delete s.catalog.cards['music-gift'].music;
+    s.deck.unshift({ uid: 'gift-2', definitionId: 'music-gift' });
+    drawCards(s, 'u0', 1, 'draw', hooks);
+    expect(s.music).toEqual(songMusic);
+    // 开局发牌走同一条获得漏斗
+    const catalog = toCatalog(samplePack());
+    catalog.cards['music-gift'] = { id: 'music-gift', kind: 'card', name: '礼物', description: '', author: 'x', revision: 1, scripts: [], cardType: 'gift', cost: 0, level: 1, maxCopies: 10, hyper: false, music: songMusic } as CardDefinition;
+    const opened = createGame(catalog, 'seed-orbit', [{ id: 'u0', name: 'P0', characterId: 'seed-wanderer', deck: Array.from({ length: 10 }, () => 'music-gift') }], 42, 'gift-music-test', true);
+    expect(opened.music).toEqual(songMusic);
+  });
+  it('reads music from card and reserve definitions', () => {
+    const s = scene(), ctx = context(s, 'u0');
+    s.catalog.cards['seed-pocket'].music = songMusic;
+    const value = objectProperty(s, ref('cardDefinition', 'seed-pocket'), 'music', ctx, false);
+    expect(value).toEqual({ $music: songMusic }); expect(valueType(value)).toEqual(t.music);
+  });
+  it('round trips card, reserve and subgraph music through the real content pack', async () => {
+    const pack = samplePack();
+    for (const def of pack.definitions) def.music = mapMusic;
+    const withInline = pack.definitions.find((d): d is CardDefinition => d.kind === 'card' && d.inlineReserves?.length !== undefined)!;
+    for (const inline of withInline.inlineReserves!) inline.music = mapMusic;
+    const fn = createGraph('function', 'fn');
+    pack.definitions.push({ id: 'music-sub', kind: 'subgraph', entryGraphId: fn.id, name: 'sub', author: 'x', description: '', revision: 1, scripts: [], music: mapMusic, effectGraph: { version: 2, graphs: [fn], variables: [], records: [] } });
+    const validated = validatePack(pack);
+    expect(validated.definitions.every(d => 'music' in d && d.music?.url === mapMusic.url)).toBe(true);
+    const decoded = await decodePack(await encodePack(validated));
+    expect(decoded.definitions.find(d => d.kind === 'card')).toMatchObject({ music: mapMusic });
+    expect(decoded.definitions.find(d => d.kind === 'subgraph')).toMatchObject({ music: mapMusic });
+    expect(decoded.definitions.find((d): d is CardDefinition => d.kind === 'card' && d.inlineReserves?.length !== undefined)?.inlineReserves?.[0]).toMatchObject({ music: mapMusic });
+    expect(validatePack(samplePack()).definitions.find(d => d.kind === 'card')).not.toHaveProperty('music');
   });
 });

@@ -1,0 +1,802 @@
+[
+  {
+    "number": "01",
+    "operation": "轮到自己操作",
+    "provider": "On-Jin",
+    "source_file": "botan_b01.mp3",
+    "source_path": ".cache\\sfx-same-source\\onjin\\botan_b01.mp3",
+    "source_page": "https://on-jin.com/sound/listshow.php?pagename=muci&title=%E3%83%9C%E3%82%BF%E3%83%B3%E9%9F%B301&janl=%E6%9B%B2%E7%B3%BB%E9%9F%B3&bunr=%E3%82%AF%E3%83%AA%E3%83%83%E3%82%AF%E3%83%BB%E9%81%B8%E6%8A%9E%E3%83%BB%E3%82%AD%E3%83%A3%E3%83%B3%E3%82%BB%E3%83%AB&kate=%E3%83%9C%E3%82%BF%E3%83%B3%E9%9F%B3",
+    "acquisition_url": "https://on-jin.com/sound/ag/sde1057d/botan/botan_b01.mp3",
+    "terms": "https://on-jin.com/kiyaku.php",
+    "source_sha256": "9d8ef181b4e23d1616272032ac66ac18ec0bb45cd83c4a453a0da5f34abfc075",
+    "source": {
+      "bytes": 8142,
+      "duration": 0.674333
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\01.ogg",
+    "preview": {
+      "bytes": 4003,
+      "duration": 0.570839
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "02",
+    "operation": "掷骰（滚动与落定）",
+    "provider": "On-Jin",
+    "source_file": "spo_ge_saikoro_single01.mp3",
+    "source_path": ".cache\\sfx-same-source\\onjin\\spo_ge_saikoro_single01.mp3",
+    "source_page": "https://on-jin.com/sound/listshow.php?pagename=spo&title=%E3%82%B5%E3%82%A4%E3%82%B3%E3%83%AD%E3%83%BB1%E3%81%A4%E8%BB%A2%E3%81%8C%E3%81%9901&janl=%E9%81%8B%E5%8B%95%E3%83%BB%E9%81%8A%E6%88%AF%E7%B3%BB%E9%9F%B3&bunr=%E3%82%B5%E3%82%A4%E3%82%B3%E3%83%AD&kate=%E7%8E%A9%E5%85%B7",
+    "acquisition_url": "https://on-jin.com/sound/ag/sde1057d/se/h/spo_ge_saikoro_single01.mp3",
+    "terms": "https://on-jin.com/kiyaku.php",
+    "source_sha256": "610bbaab2cd159f6900ad4b17f78f0e7fbad25f64a46faeb0a76c867d709a468",
+    "source": {
+      "bytes": 13628,
+      "duration": 1.588667
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\02.ogg",
+    "preview": {
+      "bytes": 6540,
+      "duration": 1.481088
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "03",
+    "operation": "使用卡片",
+    "provider": "The Matchmakers",
+    "source_file": "power08.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tmm-old\\power08.wav",
+    "source_page": "https://osabisi.sakura.ne.jp/m2/archive00.html",
+    "acquisition_url": "https://osabisi.sakura.ne.jp/m2/tm4/se/se_old_pack00.zip",
+    "terms": "https://osabisi.sakura.ne.jp/m2/material3.html",
+    "source_sha256": "5a7c69113fe6abf391852d7a529f4145b81b3bea8eab184c31691509b79b3256",
+    "source": {
+      "bytes": 5978,
+      "duration": 0.537052
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\03.ogg",
+    "preview": {
+      "bytes": 6435,
+      "duration": 0.534059
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "04a",
+    "operation": "布置陷阱",
+    "provider": "The Matchmakers",
+    "source_file": "kachi00.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tmm-old\\kachi00.wav",
+    "source_page": "https://osabisi.sakura.ne.jp/m2/archive00.html",
+    "acquisition_url": "https://osabisi.sakura.ne.jp/m2/tm4/se/se_old_pack00.zip",
+    "terms": "https://osabisi.sakura.ne.jp/m2/material3.html",
+    "source_sha256": "034755491e9403589b38df1cce8094468b884e86442f49cf0880927d0ec081e2",
+    "source": {
+      "bytes": 5676,
+      "duration": 0.254785
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\04a.ogg",
+    "preview": {
+      "bytes": 4486,
+      "duration": 0.250068
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "04b",
+    "operation": "陷阱触发",
+    "provider": "The Matchmakers",
+    "source_file": "bom06.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tmm-old\\bom06.wav",
+    "source_page": "https://osabisi.sakura.ne.jp/m2/archive00.html",
+    "acquisition_url": "https://osabisi.sakura.ne.jp/m2/tm4/se/se_old_pack00.zip",
+    "terms": "https://osabisi.sakura.ne.jp/m2/material3.html",
+    "source_sha256": "ef9ccd66fe075decb99b7bbaa0c91d82e796e708b48b04d54d7f20143dc08983",
+    "source": {
+      "bytes": 13938,
+      "duration": 0.629433
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\04b.ogg",
+    "preview": {
+      "bytes": 7204,
+      "duration": 0.62381
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": "MISSILEHIT",
+    "match_evidence": {
+      "reference": "MISSILEHIT",
+      "source": "tmm-old/bom06.wav",
+      "correlation_32k": 0.9895857092359844,
+      "best_correlation": 0.9895858004025377,
+      "speed_ratio": 1.0,
+      "reference_trimmed_seconds": 0.62946875,
+      "source_trimmed_seconds": 0.6290625
+    },
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "05",
+    "operation": "战斗开始",
+    "provider": "The Matchmakers",
+    "source_file": "burst00.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tmm-old\\burst00.wav",
+    "source_page": "https://osabisi.sakura.ne.jp/m2/archive00.html",
+    "acquisition_url": "https://osabisi.sakura.ne.jp/m2/tm4/se/se_old_pack00.zip",
+    "terms": "https://osabisi.sakura.ne.jp/m2/material3.html",
+    "source_sha256": "b8db98e2f05ce63e6f74fb69d5fd3081b2f12cff1c41d703ea17de7796fc2b8c",
+    "source": {
+      "bytes": 31187,
+      "duration": 0.70619
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\05.ogg",
+    "preview": {
+      "bytes": 7215,
+      "duration": 0.703175
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": "LAUNCH",
+    "match_evidence": {
+      "reference": "LAUNCH",
+      "source": "tmm-old/burst00.wav",
+      "correlation_32k": 0.9834371370212883,
+      "best_correlation": 0.9834371370212883,
+      "speed_ratio": 1.0,
+      "reference_trimmed_seconds": 0.64271875,
+      "source_trimmed_seconds": 0.70621875
+    },
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "06a",
+    "operation": "战斗／非战斗受伤",
+    "provider": "The Matchmakers",
+    "source_file": "hit23.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tmm-old\\hit23.wav",
+    "source_page": "https://osabisi.sakura.ne.jp/m2/archive00.html",
+    "acquisition_url": "https://osabisi.sakura.ne.jp/m2/tm4/se/se_old_pack00.zip",
+    "terms": "https://osabisi.sakura.ne.jp/m2/material3.html",
+    "source_sha256": "16aa7524e8c5bb6f6a64faad3da66b9e1f27da0e5539306ee21ad8080987eb15",
+    "source": {
+      "bytes": 6142,
+      "duration": 0.275918
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\06a.ogg",
+    "preview": {
+      "bytes": 5111,
+      "duration": 0.272834
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "06b",
+    "operation": "成功格挡",
+    "provider": "The Matchmakers",
+    "source_file": "kan00.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tmm-old\\kan00.wav",
+    "source_page": "https://osabisi.sakura.ne.jp/m2/archive00.html",
+    "acquisition_url": "https://osabisi.sakura.ne.jp/m2/tm4/se/se_old_pack00.zip",
+    "terms": "https://osabisi.sakura.ne.jp/m2/material3.html",
+    "source_sha256": "730e02747a13492490ce9320ea66824f1ae8084bb6ff1f3c1731b9ec37166d62",
+    "source": {
+      "bytes": 45032,
+      "duration": 0.510068
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\06b.ogg",
+    "preview": {
+      "bytes": 6593,
+      "duration": 0.507075
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "06c",
+    "operation": "成功闪避",
+    "provider": "TAM Music Factory",
+    "source_file": "sword2.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tam-game\\sword2.wav",
+    "source_page": "https://www.tam-music.com/se/game",
+    "acquisition_url": "https://www.tam-music.com/se_data/game/wave/sword2.wav",
+    "terms": "https://www.tam-music.com/interface",
+    "source_sha256": "db2bfcdd879e2379d40f62441e656033ea27ce6d7d9ac188931b29cd44e1456d",
+    "source": {
+      "bytes": 10050,
+      "duration": 0.226893
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\06c.ogg",
+    "preview": {
+      "bytes": 4752,
+      "duration": 0.211746
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "07a",
+    "operation": "倒地",
+    "provider": "TAM Music Factory",
+    "source_file": "se06.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tam-game\\se06.wav",
+    "source_page": "https://www.tam-music.com/se/game",
+    "acquisition_url": "https://www.tam-music.com/se_data/game/wave/se06.wav",
+    "terms": "https://www.tam-music.com/interface",
+    "source_sha256": "094214b0993525e26ea79a60b1bd0e6f0483c20548caa0335899dab701f0801f",
+    "source": {
+      "bytes": 34368,
+      "duration": 0.776372
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\07a.ogg",
+    "preview": {
+      "bytes": 7567,
+      "duration": 0.773379
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "07b",
+    "operation": "复活",
+    "provider": "TAM Music Factory",
+    "source_file": "status3.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tam-game\\status3.wav",
+    "source_page": "https://www.tam-music.com/se/game",
+    "acquisition_url": "https://www.tam-music.com/se_data/game/wave/status3.wav",
+    "terms": "https://www.tam-music.com/interface",
+    "source_sha256": "c2dd2b4e032909edc518f2e4651b70572a646f3f83d7751296da8ff0f5161f76",
+    "source": {
+      "bytes": 174986,
+      "duration": 1.982358
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\07b.ogg",
+    "preview": {
+      "bytes": 13323,
+      "duration": 1.978503
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "08a",
+    "operation": "升级",
+    "provider": "TAM Music Factory",
+    "source_file": "decide16.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tam-menu\\decide16.wav",
+    "source_page": "https://www.tam-music.com/se/menu",
+    "acquisition_url": "https://www.tam-music.com/se_data/menu/wave/decide16.wav",
+    "terms": "https://www.tam-music.com/interface",
+    "source_sha256": "982b803a5290cf571168830e7be4b81bf114bc4b58943b503040f5c456d6cb42",
+    "source": {
+      "bytes": 244268,
+      "duration": 2.76898
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\08a.ogg",
+    "preview": {
+      "bytes": 14372,
+      "duration": 2.685215
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "08b",
+    "operation": "自己获胜",
+    "provider": "TAM Music Factory",
+    "source_file": "clear1.mp3",
+    "source_path": ".cache\\sfx-same-source\\sources\\tam-phrase\\clear1.mp3",
+    "source_page": "https://www.tam-music.com/se/phrase",
+    "acquisition_url": "https://www.tam-music.com/se_data/phrase/mp3/clear1.mp3",
+    "terms": "https://www.tam-music.com/interface",
+    "source_sha256": "4af4ab4218b222b9e34428d2ee983cf4b37a83bbd933835a332d06ed9523f4e2",
+    "source": {
+      "bytes": 30665,
+      "duration": 4.380714
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\08b.ogg",
+    "preview": {
+      "bytes": 22905,
+      "duration": 4.283764
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "08c",
+    "operation": "其他玩家获胜",
+    "provider": "TAM Music Factory",
+    "source_file": "error3.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tam-menu\\error3.wav",
+    "source_page": "https://www.tam-music.com/se/menu",
+    "acquisition_url": "https://www.tam-music.com/se_data/menu/wave/error3.wav",
+    "terms": "https://www.tam-music.com/interface",
+    "source_sha256": "6cc62cafa8608b657aa1a60eb39a71175e550fd0d6bf993970c9b0305a264864",
+    "source": {
+      "bytes": 94334,
+      "duration": 1.068073
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\08c.ogg",
+    "preview": {
+      "bytes": 6974,
+      "duration": 1.057415
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "09a",
+    "operation": "走格落子",
+    "provider": "On-Jin",
+    "source_file": "spo_ge_osero01.mp3",
+    "source_path": ".cache\\sfx-same-source\\onjin\\spo_ge_osero01.mp3",
+    "source_page": "https://on-jin.com/sound/listshow.php?pagename=spo&title=%E3%82%AA%E3%82%BB%E3%83%AD%E3%83%BB%E3%82%B3%E3%83%9E01&janl=%E9%81%8B%E5%8B%95%E3%83%BB%E9%81%8A%E6%88%AF%E7%B3%BB%E9%9F%B3&bunr=%E3%82%AA%E3%82%BB%E3%83%AD&kate=%E7%8E%A9%E5%85%B7",
+    "acquisition_url": "https://on-jin.com/sound/ag/sde1057d/se/h/spo_ge_osero01.mp3",
+    "terms": "https://on-jin.com/kiyaku.php",
+    "source_sha256": "90efff710665d89a88bad98566d9bc29214b1e929651cb1ce85573d76024dc1e",
+    "source": {
+      "bytes": 5824,
+      "duration": 0.9665
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\09a.ogg",
+    "preview": {
+      "bytes": 5749,
+      "duration": 0.867937
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "09b",
+    "operation": "传送",
+    "provider": "The Matchmakers",
+    "source_file": "warp00.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tmm-old\\warp00.wav",
+    "source_page": "https://osabisi.sakura.ne.jp/m2/archive00.html",
+    "acquisition_url": "https://osabisi.sakura.ne.jp/m2/tm4/se/se_old_pack00.zip",
+    "terms": "https://osabisi.sakura.ne.jp/m2/material3.html",
+    "source_sha256": "106849b6644339a4143a69cdfa3cea79da0acf4d2cd456a338ca5749481f3ddb",
+    "source": {
+      "bytes": 23496,
+      "duration": 2.125986
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\09b.ogg",
+    "preview": {
+      "bytes": 11916,
+      "duration": 2.122993
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "10a",
+    "operation": "抽牌",
+    "provider": "On-Jin",
+    "source_file": "sei_ge_albam_page_hajiku01.mp3",
+    "source_path": ".cache\\sfx-same-source\\onjin\\sei_ge_albam_page_hajiku01.mp3",
+    "source_page": "https://on-jin.com/sound/listshow.php?pagename=sei&title=%E6%9C%AC%E3%83%BB%E3%82%A2%E3%83%AB%E3%83%90%E3%83%A0%E3%83%BB%E3%83%9A%E3%83%BC%E3%82%B8%E5%BC%BE%E3%81%8F&janl=%E7%94%9F%E6%B4%BB%E7%B3%BB%E9%9F%B3&bunr=%E6%9C%AC%E3%83%BB%E9%9B%91%E8%AA%8C&kate=%E6%9B%B8%E7%89%A9",
+    "acquisition_url": "https://on-jin.com/sound/ag/sde1057d/se/c/sei_ge_albam_page_hajiku01.mp3",
+    "terms": "https://on-jin.com/kiyaku.php",
+    "source_sha256": "e494aee75fbcf4c844e774b8953aa439385472fbd298ca9cf5260833a36ee936",
+    "source": {
+      "bytes": 11120,
+      "duration": 1.170667
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\10a.ogg",
+    "preview": {
+      "bytes": 5727,
+      "duration": 1.061134
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "10b",
+    "operation": "弃牌",
+    "provider": "TAM Music Factory",
+    "source_file": "sword1.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tam-game\\sword1.wav",
+    "source_page": "https://www.tam-music.com/se/game",
+    "acquisition_url": "https://www.tam-music.com/se_data/game/wave/sword1.wav",
+    "terms": "https://www.tam-music.com/interface",
+    "source_sha256": "7ac73eb9d90faa1362a4fe1f09603e61e0e643c2c1d7f80fea571ae2e64f6c2f",
+    "source": {
+      "bytes": 11180,
+      "duration": 0.252517
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\10b.ogg",
+    "preview": {
+      "bytes": 4826,
+      "duration": 0.235964
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "11a",
+    "operation": "星星增加",
+    "provider": "The Matchmakers",
+    "source_file": "coin00.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tmm-old\\coin00.wav",
+    "source_page": "https://osabisi.sakura.ne.jp/m2/archive00.html",
+    "acquisition_url": "https://osabisi.sakura.ne.jp/m2/tm4/se/se_old_pack00.zip",
+    "terms": "https://osabisi.sakura.ne.jp/m2/material3.html",
+    "source_sha256": "8618a58f0a6c9e7a258b86cafa5a5c4c81ea6af093488ee9978644c5728de207",
+    "source": {
+      "bytes": 9332,
+      "duration": 0.420544
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\11a.ogg",
+    "preview": {
+      "bytes": 7009,
+      "duration": 0.411927
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "11b",
+    "operation": "星星减少",
+    "provider": "TAM Music Factory",
+    "source_file": "status2.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tam-game\\status2.wav",
+    "source_page": "https://www.tam-music.com/se/game",
+    "acquisition_url": "https://www.tam-music.com/se_data/game/wave/status2.wav",
+    "terms": "https://www.tam-music.com/interface",
+    "source_sha256": "894f0c1c83dda459ff56ac3893ce246b41e78af889523aa2a18ad20d5c144624",
+    "source": {
+      "bytes": 55830,
+      "duration": 0.63161
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\11b.ogg",
+    "preview": {
+      "bytes": 6771,
+      "duration": 0.623537
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "12",
+    "operation": "HP 恢复",
+    "provider": "TAM Music Factory",
+    "source_file": "get1.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tam-game\\get1.wav",
+    "source_page": "https://www.tam-music.com/se/game",
+    "acquisition_url": "https://www.tam-music.com/se_data/game/wave/get1.wav",
+    "terms": "https://www.tam-music.com/interface",
+    "source_sha256": "e74501039556b873318cf9b589e33bad6aff9a15a7b2b89535d228505d63d7cb",
+    "source": {
+      "bytes": 43540,
+      "duration": 0.983946
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\12.ogg",
+    "preview": {
+      "bytes": 8537,
+      "duration": 0.980952
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "13a",
+    "operation": "获得储备效果",
+    "provider": "TAM Music Factory",
+    "source_file": "status1.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tam-game\\status1.wav",
+    "source_page": "https://www.tam-music.com/se/game",
+    "acquisition_url": "https://www.tam-music.com/se_data/game/wave/status1.wav",
+    "terms": "https://www.tam-music.com/interface",
+    "source_sha256": "3ec13f85f26961b1876bf46bf01f9ca54a43ca340b6f1a6c28a51b4139aa84f7",
+    "source": {
+      "bytes": 89238,
+      "duration": 1.010385
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\13a.ogg",
+    "preview": {
+      "bytes": 8589,
+      "duration": 1.003492
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": "STATUS1",
+    "match_evidence": {
+      "reference": "STATUS1",
+      "source": "tam-game/status1.wav",
+      "correlation_32k": 0.9644276002521084,
+      "best_correlation": 0.9644276002521084,
+      "speed_ratio": 1.0,
+      "reference_trimmed_seconds": 1.009125,
+      "source_trimmed_seconds": 1.00915625
+    },
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "13b",
+    "operation": "消耗储备效果",
+    "provider": "TAM Music Factory",
+    "source_file": "se05.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tam-game\\se05.wav",
+    "source_page": "https://www.tam-music.com/se/game",
+    "acquisition_url": "https://www.tam-music.com/se_data/game/wave/se05.wav",
+    "terms": "https://www.tam-music.com/interface",
+    "source_sha256": "f5c26e1cde397f797e0eb08dac4bd12a901311e08ee20d7c56be3bfdda3991e2",
+    "source": {
+      "bytes": 2636,
+      "duration": 0.117551
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\13b.ogg",
+    "preview": {
+      "bytes": 4435,
+      "duration": 0.114558
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "13c",
+    "operation": "储备结束／到期",
+    "provider": "TAM Music Factory",
+    "source_file": "status4.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tam-game\\status4.wav",
+    "source_page": "https://www.tam-music.com/se/game",
+    "acquisition_url": "https://www.tam-music.com/se_data/game/wave/status4.wav",
+    "terms": "https://www.tam-music.com/interface",
+    "source_sha256": "fbeca8f5613cbd1c1ff1a09ef7202d206437449934f7d5dd84297e9928c46e52",
+    "source": {
+      "bytes": 174966,
+      "duration": 1.982358
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\13c.ogg",
+    "preview": {
+      "bytes": 13496,
+      "duration": 1.965669
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": "STATUS2",
+    "match_evidence": {
+      "reference": "STATUS2",
+      "source": "tam-game/status4.wav",
+      "correlation_32k": 0.9457880249496783,
+      "best_correlation": 0.9457880250258819,
+      "speed_ratio": 1.0,
+      "reference_trimmed_seconds": 1.982375,
+      "source_trimmed_seconds": 1.982375
+    },
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "14a",
+    "operation": "场地事件",
+    "provider": "TAM Music Factory",
+    "source_file": "pattern03.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tam-game\\pattern03.wav",
+    "source_page": "https://www.tam-music.com/se/game",
+    "acquisition_url": "https://www.tam-music.com/se_data/game/wave/pattern03.wav",
+    "terms": "https://www.tam-music.com/interface",
+    "source_sha256": "bc8292bb0649e0ac40535190750acc2e181cb046800f002492b7a2f80322f462",
+    "source": {
+      "bytes": 203134,
+      "duration": 2.301633
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\14a.ogg",
+    "preview": {
+      "bytes": 16843,
+      "duration": 2.298639
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": "MIRACLE",
+    "match_evidence": {
+      "reference": "MIRACLE",
+      "source": "tam-game/pattern03.wav",
+      "correlation_32k": 0.9709256243835886,
+      "best_correlation": 0.9709256319169992,
+      "speed_ratio": 1.0,
+      "reference_trimmed_seconds": 2.3016875,
+      "source_trimmed_seconds": 2.27125
+    },
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "14b",
+    "operation": "Boss 登场",
+    "provider": "The Matchmakers",
+    "source_file": "alarm01.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tmm-old\\alarm01.wav",
+    "source_page": "https://osabisi.sakura.ne.jp/m2/archive00.html",
+    "acquisition_url": "https://osabisi.sakura.ne.jp/m2/tm4/se/se_old_pack00.zip",
+    "terms": "https://osabisi.sakura.ne.jp/m2/material3.html",
+    "source_sha256": "d7bc6e83194c1448d5454c68a189d1ed011795610ac9ae0672b0c7168c79bfc2",
+    "source": {
+      "bytes": 68048,
+      "duration": 3.083537
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\14b.ogg",
+    "preview": {
+      "bytes": 20650,
+      "duration": 3.080454
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": "ALERT",
+    "match_evidence": {
+      "reference": "ALERT",
+      "source": "tmm-old/alarm01.wav",
+      "correlation_32k": 0.9960428616212289,
+      "best_correlation": 0.9960428661555644,
+      "speed_ratio": 1.0,
+      "reference_trimmed_seconds": 3.0835625,
+      "source_trimmed_seconds": 3.0835625
+    },
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "15",
+    "operation": "思考时间提醒",
+    "provider": "On-Jin",
+    "source_file": "botan_b03.mp3",
+    "source_path": ".cache\\sfx-same-source\\onjin\\botan_b03.mp3",
+    "source_page": "https://on-jin.com/sound/listshow.php?pagename=muci&title=%E3%83%9C%E3%82%BF%E3%83%B3%E9%9F%B303&janl=%E6%9B%B2%E7%B3%BB%E9%9F%B3&bunr=%E3%82%AF%E3%83%AA%E3%83%83%E3%82%AF%E3%83%BB%E9%81%B8%E6%8A%9E%E3%83%BB%E3%82%AD%E3%83%A3%E3%83%B3%E3%82%BB%E3%83%AB&kate=%E3%83%9C%E3%82%BF%E3%83%B3%E9%9F%B3",
+    "acquisition_url": "https://on-jin.com/sound/ag/sde1057d/botan/botan_b03.mp3",
+    "terms": "https://on-jin.com/kiyaku.php",
+    "source_sha256": "8bf9b69f1be153e96fcac2e4d6ab81748d4448c3485027da15cfde644c7b2a76",
+    "source": {
+      "bytes": 3943,
+      "duration": 0.653
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\15.ogg",
+    "preview": {
+      "bytes": 6116,
+      "duration": 0.57034
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "16a",
+    "operation": "选中卡片／路径／选项",
+    "provider": "TAM Music Factory",
+    "source_file": "cursor1.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tam-menu\\cursor1.wav",
+    "source_page": "https://www.tam-music.com/se/menu",
+    "acquisition_url": "https://www.tam-music.com/se_data/menu/wave/cursor1.wav",
+    "terms": "https://www.tam-music.com/interface",
+    "source_sha256": "532dc48256ce84ebdd621025dc566241769be2d5f2acc2b7e87be5199acf88bf",
+    "source": {
+      "bytes": 3748,
+      "duration": 0.163265
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\16a.ogg",
+    "preview": {
+      "bytes": 4786,
+      "duration": 0.160272
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "16b",
+    "operation": "确认提交",
+    "provider": "TAM Music Factory",
+    "source_file": "decide7.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tam-menu\\decide7.wav",
+    "source_page": "https://www.tam-music.com/se/menu",
+    "acquisition_url": "https://www.tam-music.com/se_data/menu/wave/decide7.wav",
+    "terms": "https://www.tam-music.com/interface",
+    "source_sha256": "08152cc0144b87514700665fc45a92b12336a5da2d49a060d2ab033b4d4ae050",
+    "source": {
+      "bytes": 82792,
+      "duration": 0.937279
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\16b.ogg",
+    "preview": {
+      "bytes": 8143,
+      "duration": 0.932653
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "16c",
+    "operation": "取消／返回",
+    "provider": "TAM Music Factory",
+    "source_file": "cancel1.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tam-menu\\cancel1.wav",
+    "source_page": "https://www.tam-music.com/se/menu",
+    "acquisition_url": "https://www.tam-music.com/se_data/menu/wave/cancel1.wav",
+    "terms": "https://www.tam-music.com/interface",
+    "source_sha256": "56efd770d408ede642a6d2f99ca51138d5648798f03290bfff9ddcc40428a415",
+    "source": {
+      "bytes": 4490,
+      "duration": 0.199909
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\16c.ogg",
+    "preview": {
+      "bytes": 4597,
+      "duration": 0.196281
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": null,
+    "match_evidence": null,
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  },
+  {
+    "number": "M7",
+    "operation": "同源备选：原作 QPS_DAMAGE",
+    "provider": "The Matchmakers",
+    "source_file": "puu46.wav",
+    "source_path": ".cache\\sfx-same-source\\sources\\tmm-old\\puu46.wav",
+    "source_page": "https://osabisi.sakura.ne.jp/m2/archive00.html",
+    "acquisition_url": "https://osabisi.sakura.ne.jp/m2/tm4/se/se_old_pack00.zip",
+    "terms": "https://osabisi.sakura.ne.jp/m2/material3.html",
+    "source_sha256": "3662ef4d949abe1fe8f03e7a7dde73454dcf86b9f30ab332d2f42dbefd19bf7b",
+    "source": {
+      "bytes": 27926,
+      "duration": 1.2639
+    },
+    "preview_path": ".cache\\sfx-same-source\\review-audio\\M7.ogg",
+    "preview": {
+      "bytes": 10233,
+      "duration": 1.260907
+    },
+    "processing": "leading silence removed at -50dB; mono 22050 Hz Ogg Vorbis q3; no time/pitch change",
+    "same_source_reference": "QPS_DAMAGE",
+    "match_evidence": {
+      "reference": "QPS_DAMAGE",
+      "source": "tmm-old/puu46.wav",
+      "correlation_32k": 0.9857082862342247,
+      "best_correlation": 0.9857082865709352,
+      "speed_ratio": 1.0,
+      "reference_trimmed_seconds": 1.2639375,
+      "source_trimmed_seconds": 1.26390625
+    },
+    "status": "pending user audition; source identity evidence does not establish same original usage"
+  }
+]
