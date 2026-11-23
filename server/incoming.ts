@@ -11,8 +11,11 @@ export const incoming = z.discriminatedUnion('type', [
   // FB-076（真人 2026-11-13 22:13）：等待室那块「对局设置」。这里只管形状——数字给宽一点，
   // 越界由 `shared/matchSettings.ts` 的 normalizeMatchSettings 夹到边界（0–20 星、0–10 张），
   // 认不出的场地事件名由 rooms.ts 那侧报「这张游戏不认的项目」，不在传输层判死客户端。
-  z.object({ type: z.literal('matchSettings'), settings: z.object({ musicAllowed: z.boolean().optional(), startStars: z.number().finite(), startHand: z.number().finite(), fieldEvents: z.union([z.array(text).max(18), z.null()]) }) }),
-  z.object({ type: z.literal('configure'), characterId: text, deck: z.array(text).max(10), ready: z.boolean() }),
+  // FB-089 / FB-091（真人 2026-11-23）：再添两条可选面（卡组数量 10 或 20、游戏节奏 normal 或 fast）；
+  // 旧客户端不带这两条 → normalize 退回 10 张 / 正常，也就是改之前的行为，所以 `PROTOCOL_VERSION` 不动。
+  z.object({ type: z.literal('matchSettings'), settings: z.object({ musicAllowed: z.boolean().optional(), startStars: z.number().finite(), startHand: z.number().finite(), fieldEvents: z.union([z.array(text).max(18), z.null()]), deckSize: z.union([z.literal(10), z.literal(20)]).optional(), tempo: z.enum(['normal', 'fast']).optional() }) }),
+  // FB-089：牌位从 10 抬到 20（形状上界；实际要凑满几档由服务端按房主的「卡组数量」硬校验）。
+  z.object({ type: z.literal('configure'), characterId: text, deck: z.array(text).max(20), ready: z.boolean() }),
   z.object({ type: z.literal('map'), mapId: text }),
   // FB-047：等待室里的按作品分享。提交侧带整包快照 + 勾选的作品 ID（服务端只留勾选的那些），
   // pack 本身仍由 validatePack 负责校验，这里只管形状与数量上限。

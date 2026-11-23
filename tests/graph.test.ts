@@ -1207,6 +1207,9 @@ describe('end battle and end turn nodes (DEV-73)', () => {
 
   it('ends the current turn together with the battle while keeping settlement housekeeping', () => {
     const s = setup();
+    // FB-095 之后先手与走位是抽的；这条要钉的是「结束当回合」那一串收尾，所以把出手次序钉回席位顺序
+    // （cpu-2 那一手之后该轮到 cpu-3）。
+    s.state.turnOrder = s.state.players.map(p => p.id);
     const stop = s.node('action:endTurn');
     const later = s.node('action:change', { stat: 'stars' }, { amount: 1 });
     s.edge(s.graph.nodes[0], 'next', stop, 'in', 'exec');

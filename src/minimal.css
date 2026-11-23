@@ -274,6 +274,17 @@
 .sandbox-hand { margin-top: 12px; align-items: flex-end; }
 .sandbox-hand-list { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-left: 0; list-style: none; }
 .sandbox-hand-list li { display: flex; align-items: center; gap: 6px; }
+/* FB-096（dev 2026-11-23 14:02）：对局沙盒里卡组与弃牌堆并排摊开，窄屏自动收成一条；两堆沿用现成的 .sandbox-hand-list 排版。 */
+.sandbox-pile-add { margin-top: 10px; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sandbox-pile-add > span { font-size: 13px; color: var(--muted); }
+.sandbox-pile-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-top: 10px; }
+.sandbox-pile { min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+/* FB-096 追加（dev 2026-11-23 18:27：「功能正常，但太占页面位置，将两者均改为可折叠展开的样式」）：
+   两堆各是一个原生 details。原来那个 h4 换成 summary：字号还是原来那一档，只补回 summary 默认没有的粗体，
+   收起时这一行仍带着「共 N 张」，不展开也数得清这两堆现在多少张。 */
+.sandbox-pile summary { display: flex; align-items: baseline; gap: 8px; margin: 0 0 4px; font-weight: 600; cursor: pointer; }
+.sandbox-pile summary small { font-weight: 400; color: var(--muted); }
+.sandbox-pile-hint, .sandbox-pile-empty { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
 .card-editor-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) max-content;

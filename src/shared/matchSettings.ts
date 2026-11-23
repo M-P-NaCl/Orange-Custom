@@ -9,7 +9,17 @@
 //      开局手牌 3 张、场景事件照地图作品带的项。
 //   ③ 这份对象随房间存档（rooms.json）保存；旧存档没有它 → 读回默认，四个版本号里 APP 与 RULE 不动。
 // FB-077（真人 2026-11-13 22:14）去掉玩家角色的「开局星星」属性之后，这一份就是真人席位开局星星的唯一来源。
+// FB-089（真人 2026-11-23 10:43）加「卡组数量」、FB-091（同日 10:51）加「游戏节奏」：都是**可选**面，
+//   旧存档与旧客户端读不到就走默认（10 张 / 正常），默认值与这两条之前的行为一字不差，
+//   因此四个版本号与存档格式一律不动（口径同 FB-076 / FB-078）。
 import type { FieldEvent } from './types';
+
+/** FB-089：等待室「卡组数量」的两个取值（每位玩家投入的普通卡片张数）。 */
+export const DECK_SIZE_OPTIONS = [10, 20] as const;
+export type DeckSizeOption = (typeof DECK_SIZE_OPTIONS)[number];
+/** FB-091：等待室「游戏节奏」的两个取值（与 FB-079 那三档演出节奏是两码事，那条只管动画快慢）。 */
+export const TEMPO_OPTIONS = ['normal', 'fast'] as const;
+export type MatchTempo = (typeof TEMPO_OPTIONS)[number];
 
 export interface MatchSettings {
   musicAllowed?: boolean;
@@ -19,6 +29,10 @@ export interface MatchSettings {
   startHand: number;
   /** 本局要发动的场地事件；null ＝ 照这张地图作品带的项。数组可以为空（＝这局没有任何场地事件）。 */
   fieldEvents: FieldEvent[] | null;
+  /** FB-089：每位玩家往公共牌堆投入几张普通卡片（缺省＝10，与这条之前的行为一致）。 */
+  deckSize?: DeckSizeOption;
+  /** FB-091：本局节奏（缺省＝正常）。高速：非战斗、非卡片／角色效果的星星与抽卡翻倍，跳过 2 级与 4 级。 */
+  tempo?: MatchTempo;
 }
 
 // FB-076 复验加要求（真人 2026-11-14 00:03：「把开局星星数量的上限提升到999」）：上限从我自己定的 20
@@ -27,12 +41,59 @@ export interface MatchSettings {
 export const START_STARS_LIMIT = { min: 0, max: 999 };
 export const START_HAND_LIMIT = { min: 0, max: 10 };
 
-export const DEFAULT_MATCH_SETTINGS: MatchSettings = { startStars: 0, startHand: 3, fieldEvents: null, musicAllowed: true };
+export const DEFAULT_MATCH_SETTINGS: MatchSettings = { startStars: 0, startHand: 3, fieldEvents: null, musicAllowed: true, deckSize: 10, tempo: 'normal' };
 
 const clampTo = (value: unknown, limit: { min: number; max: number }, fallback: number) => {
   const n = typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : NaN;
   return Number.isFinite(n) ? Math.min(limit.max, Math.max(limit.min, n)) : fallback;
 };
+
+/** FB-089：这份设置里每位玩家投入几张卡；读不出来（旧存档、旧客户端）就是 10 张。 */
+export function matchDeckSize(settings: Pick<MatchSettings, 'deckSize'> | undefined): DeckSizeOption {
+  return settings?.deckSize === 20 ? 20 : 10;
+}
+
+/** FB-091：这份设置里的对局节奏；读不出来就是「正常」，也就是这两条之前的行为。 */
+export function matchTempo(settings: Pick<MatchSettings, 'tempo'> | undefined): MatchTempo {
+  return settings?.tempo === 'fast' ? 'fast' : 'normal';
+}
+
+export function isFastTempo(settings: Pick<MatchSettings, 'tempo'> | undefined) { return matchTempo(settings) === 'fast'; }
+
+/**
+ * FB-089：每席往公共牌堆塞几张空白 Hyper（`engine/game.ts` 那两处都读这一份）。
+ * 10 张那一档仍是原来的 2 张；20 张按他这条变 4 张——比例都是「每 5 张投入换 1 张」。
+ */
+export function blankHyperCount(deckSize: number) { return Math.max(2, Math.round(deckSize / 5)); }
+
+/**
+ * FB-091：高速节奏下「战斗与卡片／角色效果以外」的星星收入翻倍。
+ * 只放大**进账**（amount > 0），掉星不动；0 与负数原样交回，调用处不必再判符号。
+ */
+export function tempoStarGain(settings: Pick<MatchSettings, 'tempo'> | undefined, amount: number) {
+  return isFastTempo(settings) && amount > 0 ? amount * 2 : amount;
+}
+
+/** FB-091：高速节奏下「战斗与卡片／角色效果以外」的抽卡张数翻倍（与场地事件的「奇迹」这类加倍叠乘）。 */
+export function tempoDrawCount(settings: Pick<MatchSettings, 'tempo'> | undefined, count: number) {
+  return isFastTempo(settings) && count > 0 ? count * 2 : count;
+}
+
+/**
+ * FB-091：高速那一档从 1 级直接上 3 级、3 级直接上 5 级（跳过 2 级与 4 级），
+ * 正常那一档仍是 +1 级。5 级到底，不再往上跳（到了 5 级再达成目标是获胜，不走这里）。
+ */
+export function tempoNextLevel(settings: Pick<MatchSettings, 'tempo'> | undefined, level: number) {
+  return isFastTempo(settings) ? Math.min(5, level + 2) : level + 1;
+}
+
+/**
+ * FB-091：Boss 从哪一级开始排进下一章。正常是 4 级（改之前的行为），高速因为跳过了 4 级，
+ * 按他这条改成「有玩家达到 5 级时出现」。
+ */
+export function tempoBossLevel(settings: Pick<MatchSettings, 'tempo'> | undefined) {
+  return isFastTempo(settings) ? 5 : 4;
+}
 
 /** 服务端收下这份设置、以及读旧存档时都走这里：认不出的值一律退回默认，不抛错也不留半个字段。 */
 export function normalizeMatchSettings(input: unknown): MatchSettings {
@@ -43,6 +104,10 @@ export function normalizeMatchSettings(input: unknown): MatchSettings {
     startHand: clampTo(raw.startHand, START_HAND_LIMIT, DEFAULT_MATCH_SETTINGS.startHand),
     // 没给这个键（旧存档、旧客户端）才是「照地图」；给了就按清单走，空数组是「这局不要场地事件」，两件事不能混。
     fieldEvents: Array.isArray(raw.fieldEvents) ? [...new Set(raw.fieldEvents.filter(event => typeof event === 'string'))] as FieldEvent[] : null,
+    // FB-089 / FB-091：只认这两份枚举里的取值，别的（旧客户端不带、旧存档缺、手改出一个 15）一律退回默认，
+    // 判据与引擎、界面读的那两处同源（matchDeckSize / matchTempo）。
+    deckSize: matchDeckSize(raw),
+    tempo: matchTempo(raw),
   };
 }
 

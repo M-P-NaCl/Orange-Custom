@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { literal, samplePack, starterMap, toCatalog } from '../src/shared/sample';
-import { validateMap } from '../src/shared/content';
+import { ValidationNoticeError, mapTopologyIssues, validateMap, validatePack, spawnProblemMessages, spawnProblems } from '../src/shared/content';
 import {
   MIN_MAP_PANELS,
   appendSpawnSeat,
@@ -136,8 +136,10 @@ describe('FB-071：批量删格的连锁', () => {
     expect(result.openedSeats).toEqual([{ profile: '4', seats: 1 }, { profile: '8', seats: 1 }]);
     expect(result.map.spawns['4']).toEqual(['p0', '', 'p24', 'p36']);
     expect(result.map.spawns['6']).toEqual(ring.spawns['6']);
-    // 空位留着保存会被拦住。
-    expect(() => validateMap(result.map)).toThrow(/出生点无效/);
+    // 空位留着保存会被拦住。FB-097（玩家 2026-11-23：界面当时只报 `definitions.0.spawns.5.0: Invalid`）之后
+    // 这句得是创作者看得懂的话：哪一件作品、哪一档人数、差几席、第几席，一个都不少；那串字段路径不再露脸。
+    expect(() => validateMap(result.map)).toThrow('「环形地图」4 人局的出生点还差 1 席没点（第 2 席）');
+    expect(() => validateMap(result.map)).not.toThrow(/definitions\./);
     // 把空出来的两席随手点回还活着的格子，这时才轮到连通性说话：p9 被顺手接回 p8，有向环断了，
     // 从 p0 走不到 p13——接回去仍是作者的活（「连接路线」），保存时由 validateMap 拦。
     const refilled = setSpawnSeat(setSpawnSeat(result.map, '4', 1, 'p13'), '8', 2, 'p14');
@@ -194,7 +196,9 @@ describe('FB-071：出生点按席位填', () => {
     const cleared = clearSpawnSeat(starter, '4', 0);
     expect(spawnSeats(cleared, '4')).toEqual(['', 't3', 't5', 't7']);
     // 空位留着就是无效数据：保存由 validateMap 拦住，界面提前用「还差几席」提示。
-    expect(() => validateMap(cleared)).toThrow(/出生点无效/);
+    // FB-097（玩家 2026-11-23）之后这两处说的是同一份话（`content.spawnProblemMessages`），并写明差的是第几席。
+    expect(() => validateMap(cleared)).toThrow('的出生点还差 1 席没点（第 1 席）');
+    expect(spawnSeatsMissing(cleared, '4')).toBe(1);
     const whole = clearSpawnProfile(starter, '4');
     expect(whole.spawns['4']).toBeUndefined();
     expect(Object.keys(whole.spawns).sort()).toEqual(['5', '6', '7', '8']);
@@ -202,5 +206,97 @@ describe('FB-071：出生点按席位填', () => {
     for (let seat = 0; seat < starter.spawns['5'].length; seat++) drained = clearSpawnSeat(drained, '5', seat);
     expect(spawnSeatCount(drained, '5')).toBe(0);
     expect(spawnSeatsMissing(drained, '5')).toBe(5);
+  });
+});
+
+// FB-097（玩家 2026-11-23：「玩家反馈制作地图过程中无法保存并弹出 definitions.0.spawns.5.0: Invalid；
+// definitions.0.spawns.5.1: Invalid；definitions.0.spawns.5.2: Invalid」）：
+// 那一档人数的出生点没配齐，本来就拦得对（缺了那一档，那个人数开不了局）——坏的是话：编辑器里没填的席位
+// 存的就是空串，空串过不了格子 ID 那条 pattern，于是保存时先撞上 zod，抛出来的是字段路径＋「Invalid」，
+// 玩家看不出这是「哪一档人数、差第几席」。这里钉的是：话说成人能懂的，而且保存那一侧与「检查地图」那一侧一份话。
+describe('FB-097：出生点没配齐时报的是人话，不是字段路径', () => {
+  const ids = ring.panels.slice(0, 8).map(panel => panel.id);
+  function packWith(spawns: Record<string, string[]>) {
+    const pack = samplePack();
+    const map = pack.definitions.find(item => item.kind === 'map') as unknown as MapDefinition;
+    map.spawns = { ...map.spawns, ...spawns };
+    return { pack, map };
+  }
+  const thrown = (pack: unknown) => { try { validatePack(pack); return ''; } catch (error) { return (error as Error).message; } };
+  /**
+   * FB-097 追加（dev 2026-11-23 18:24：「弹出的提示过于冗长。推荐错误提示里仅弹错误信息，另外弹一条提示显示修复操作」）：
+   * 保存拦下来时抛的这种错分两句——`message` 只说错在哪、`fix` 只说怎么修。这条 helper 把两句各取一份，
+   * 下面每条都同时钉「错误那句里不许混进修法」与「修法确实跟着一起给了」。
+   */
+  const thrownNotice = (pack: unknown) => {
+    try { validatePack(pack); return { message: '', fix: '' }; }
+    catch (error) { return { message: (error as Error).message, fix: error instanceof ValidationNoticeError ? error.fix : '' }; }
+  };
+
+  it('turns the unfilled seats into「还差几席、第几席」instead of a zod path', () => {
+    const { pack, map } = packWith({ '5': ['', '', ids[2], ids[3], ids[4]] });
+    const message = thrown(pack);
+    expect(message).toContain('5 人局的出生点还差 2 席没点（第 1、2 席）');
+    expect(message, '真人截图里那串字段路径不该再露脸').not.toMatch(/definitions\s*\./);
+    // 「怎么修」不再挤在这一句里（dev 18:24 那条追加的原话：错误提示里仅弹错误信息）。
+    expect(message, '修法该另起一条，不该混进错误那句').not.toContain('在图上点选出生点');
+    const notice = thrownNotice(pack);
+    expect(notice.fix, '另给的那条写清去哪儿补').toContain('在图上点选出生点');
+    expect(notice.fix).toContain('把这一档清空');
+    // 「检查地图」那一页与保存说的是同一份话，并带上跳过去要用的档位与席位。
+    const issues = [...mapTopologyIssues(map)].filter(issue => issue.profile === '5');
+    expect(issues.map(issue => issue.message)).toEqual([message]);
+    expect(issues[0].fix, '那一页给的修法与保存那条一字不差').toBe(notice.fix);
+    expect(issues[0].seat, '界面那颗跳转按钮要点到第 1 席').toBe(0);
+  });
+
+  it('tells 那一格已被删掉 apart from 跟别席撞了同一格', () => {
+    // 这一条不是空串（zod 收得下），本来就是语义层在拦，如今也说清是哪一席、为什么。
+    const stale = thrownNotice(packWith({ '5': [ids[0], ids[1], ids[2], 'p-deleted', ids[4]] }).pack);
+    expect(stale.message).toContain('5 人局第 4 席出生点指着一张已经不在图里的格子');
+    expect(stale.message, '错误那句里不带修法').not.toContain('重新点');
+    expect(stale.fix, '这一类的修法是重新点一席').toContain('重新点一格');
+    const duplicated = thrownNotice(packWith({ '5': [ids[0], ids[1], ids[2], ids[2], ids[4]] }).pack);
+    expect(duplicated.message).toContain('5 人局第 4 席与别的席位点了同一格');
+    expect(duplicated.message, '错误那句里不带修法').not.toContain('换到别的一格');
+    // 三类的修法各不一样，所以分开给：混成一句「无效」玩家照样不知道点哪儿。
+    expect(duplicated.fix).toContain('换到别的一格');
+    expect(duplicated.fix).not.toContain('把这一档清空');
+  });
+
+  it('looks at every profile, not just the one being edited（真人那句「我这档明明点满了」）', () => {
+    const { map } = packWith({ '8': [ids[0], '', ids[2], '', ids[4], ids[5], ids[6], ids[7]] });
+    expect(spawnSeatsMissing(map, '4'), '正在编辑的 4 人档是齐的').toBe(0);
+    const problems = spawnProblems(map);
+    expect(problems.map(problem => problem.profile), '差的是 8 人那一档，别只盯着当前档').toEqual(['8']);
+    expect(spawnProblemMessages(map, problems[0])[0].message).toContain('8 人局的出生点还差 2 席没点（第 2、4 席）');
+  });
+
+  it('把同一句修法只说一遍（dev 2026-11-23 23:34：「虽然分开了，但是相同的操作提示显示了复数次」）', () => {
+    // 玩家那种坏法不是「只坏一档」：删掉一张正当出生点的格子会把**同一席在每一档里**都清成空串
+    // （mapEditing.removePanels 的口径，留着别的席不串号）。于是错误按人数档各一句（那几句各自写着
+    // 档位与第几席，本来就该都列），而修法是按类别给的同一句话——合并之前保存那条提示的第二行
+    // 会把这句「去哪儿补」连着念五遍。
+    const spawns: Record<string, string[]> = {};
+    for (const count of ['4', '5', '6', '7', '8']) {
+      const seats = ids.slice(0, Number(count));
+      seats[1] = '';
+      spawns[count] = seats;
+    }
+    const { pack, map } = packWith(spawns);
+    const notice = thrownNotice(pack);
+    for (const count of ['4', '5', '6', '7', '8']) {
+      expect(notice.message, `${count} 人那一档的错误仍要说出来`).toContain(`${count} 人局的出生点还差 1 席没点（第 2 席）`);
+    }
+    expect(notice.fix.split('在图上点选出生点').length - 1, '同一句修法在修法那条里只出现一次').toBe(1);
+    expect(notice.fix.split('把这一档清空').length - 1, '「不做这一档人数」那半句也只跟着一次').toBe(1);
+    // 「检查地图」那一页与那一栏读的仍是同一份：五条错误各带一句修法，合并发生在界面按文案去重
+    // （src/workshop/MapEditor.tsx 的 fixOnce），判据这边不把别的档位抹掉。
+    const issues = [...mapTopologyIssues(map)].filter(issue => issue.profile !== undefined && issue.fix);
+    expect(issues, '那一页仍按人数档各列一条').toHaveLength(5);
+    expect(new Set(issues.map(issue => issue.fix)).size, '五句修法本来就是同一句话').toBe(1);
+  });
+  it('lets a fully filled profile through（防的是把合法数据也判死）', () => {
+    expect(thrown(packWith({ '5': [ids[0], ids[1], ids[2], ids[3], ids[4]] }).pack)).toBe('');
   });
 });

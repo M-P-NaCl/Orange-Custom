@@ -1,25 +1,43 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { PROTOCOL_VERSION, RULE_VERSION } from '../../src/shared/types';
+// FB-088 那条多人局预设归属的用例按内置作品的 ID 直接写站点数据，所以这里现取那份目录。
+import { samplePack, toCatalog } from '../../src/shared/sample';
 
 async function playPage(page: Page) { await page.goto('/'); await page.getByRole('button', { name: '开始游戏', exact: true }).click(); }
 // FB-028：真人席位进门不再预填一副卡组（要自己构筑满 10 张才能准备），联机用例统一用它点满。
-// 逐行轮转点「增加」，已到携带上限的那一行是空点击（force 跳过可用性等待，不会卡在 disabled 按钮上）。
+// FB-094（2026-11-23 记的既有偶发红）：这一份原来靠「增加{卡片名}」这个无障碍名字找按钮、只轮两轮。
+// 一条 e2e 跑起来本机作品库会被别的用例攒到四五十张（实测某次跑完 library.json 里 49 张卡片），
+// 名字长的、带时间戳的那种在满负载下更容易点空（每次点击都要等服务端回一份席位状态），两轮下来
+// 常常不满 10 张，「我准备好了」一直 disabled，这条就偶发红。改成按行点（一行里最后一个 .step-button
+// 就是「＋」，界面 markup 是 −、张数、＋），轮次放宽到四轮。根因没钉死，见反馈表 FB-094。
 async function fillDeck(page: Page) {
   const ready = page.getByRole('button', { name: '我准备好了' });
   const rows = page.locator('.deck-row');
-  const total = await rows.count();
-  for (let pass = 0; pass < 2 && !(await ready.isEnabled()); pass++) {
-    for (let index = 0; index < total && !(await ready.isEnabled()); index++) {
-      const name = await rows.nth(index).locator('strong').innerText();
-      const add = page.getByRole('button', { name: `增加${name}`, exact: true });
-      for (let copy = 0; copy < 3; copy++) {
-        if (await ready.isEnabled()) break;
-        await add.click({ force: true, timeout: 3_000 }).catch(() => {});
-      }
+  // FB-094 的①（本波 6 连跑又红过一次）真正的原因不是"点空"，而是**卡组面板还没渲染就先数了行数**：
+  // 刚进等待室那一刻 `rows.count()` 读到 0，下面整个循环一次都没点，直接就跑到那句「点不满」的断言上。
+  // 所以先等第一行出来，再把行数在每一轮重新数（房主把「卡组数量」挑成 20 张那一档时行会变多）。
+  await expect(rows.first(), '等待室那张卡组表一直没出行').toBeVisible({ timeout: 10_000 });
+  // 实拍第二张（本波 6 连跑第 5 次）：表出来了，但**每一行的「＋」都是灰的、张数停在 0/10**——那不是点空，
+  // 是这块面板还在等内容同步（右侧「房间作品」那时已经攒到 16 项，一轮 e2e 跑下来只会更多）。
+  // 所以真正的处理在下面那段：按墙上时间等到有可用的「＋」为止（上限 30 秒），不对着灰按钮空点。
+  // 加牌这段改成"按墙上时间等 30 秒、每次只点一个当前可用的 ＋"：先前两版都栽在同一件事上——
+  // 这块卡组面板在房间内容同步完之前整排「＋」都是灰的（本机作品库攒到 18 项之后这段窗口更长），
+  // 而"先数行数再按行扫"与"按 attempt 取模点 150 次"这两种写法在整排都灰时**几秒内就把次数烧完**了，
+  // 于是还是 0/10 就去断言（本波 8 连跑红的两次现场都是这样：张数 0/10、整排灰）。
+  for (let deadline = Date.now() + 30_000; Date.now() < deadline && !(await ready.isEnabled());) {
+    const total = await rows.count();
+    let clicked = false;
+    for (let index = 0; index < total && !clicked; index++) {
+      const add = rows.nth(index).locator('.step-button').last();
+      if (!(await add.isEnabled().catch(() => false))) continue;
+      await add.click({ force: true, timeout: 1_500 }).catch(() => {});
+      clicked = true;
     }
+    // 整排还灰着＝还在同步房间作品，歇 300 毫秒再来，别把次数空烧。
+    if (!clicked) await page.waitForTimeout(300);
   }
-  await expect(ready).toBeEnabled();
+  await expect(ready, '卡组点不满就先看 .deck-heading 那行的张数').toBeEnabled({ timeout: 10_000 });
 }
 test('event graphs expose typed event ports and searchable object properties', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
@@ -336,6 +354,99 @@ test('the discard pile query lists the newest discarded card with its own zone (
   await expect(log).toContainText('使用了');
   await expect(log).not.toContainText('已禁用');
 });
+test('the sandbox can arrange the deck and discard pile so deck-top effects are testable (FB-096)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  // 作者要测的就是「从卡组顶挑一张」这类节点。以前沙盒只能摆玩家那几项，牌堆顺序只能靠真实抽放撞；
+  // 这条把 FB-096 新加的两堆编辑器走一遍，并且验到最后：摆到卡组顶的那一张，真的就是弹窗里排第一的那一张。
+  const entry = { id: 'fb96-entry', type: 'entry', position: { x: 60, y: 80 }, config: {}, values: {} };
+  const deckTop = { id: 'fb96-decktop', type: 'kit:deckTop', position: { x: 380, y: 220 }, config: {}, values: { count: 3 } };
+  const chooser = { id: 'fb96-chooser', type: 'choose', position: { x: 720, y: 80 }, config: { label: '挑一张卡组的牌' }, values: {} };
+  const graph = {
+    id: 'fb96-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay',
+    nodes: [entry, deckTop, chooser],
+    edges: [
+      { id: 'fb96-e1', source: 'fb96-entry', sourcePort: 'next', target: chooser.id, targetPort: 'in', kind: 'exec' },
+      { id: 'fb96-e2', source: deckTop.id, sourcePort: 'value', target: chooser.id, targetPort: 'options', kind: 'data' },
+    ],
+    inputs: [], outputs: [],
+  };
+  const card = {
+    kind: 'card', id: 'fb96-pile-card', name: '卡组顶编排测试', author: '', revision: 1,
+    description: '使用时从卡组顶挑一张。', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
+    effectGraph: { version: 2, graphs: [graph], variables: [], records: [] },
+  };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+
+  const deckColumn = page.locator('.sandbox-pile').filter({ hasText: '卡组' }).first();
+  const discardColumn = page.locator('.sandbox-pile').filter({ hasText: '弃牌堆' }).first();
+  const handList = page.locator('.sandbox-hand-list').first();
+  const picker = page.getByLabel('添加手牌');
+  // FB-096 追加（dev 2026-11-23 18:27：「功能正常，但太占页面位置，将两者均改为可折叠展开的样式」）：
+  // 两堆默认收起——标题那一行还写着「共 N 张」，堆里那几行与「谁是堆顶」那两句小字都得展开才看得见。
+  await expect(deckColumn.locator('summary'), '收起时标题那一行仍要数得清有多少张').toContainText('共');
+  await expect(discardColumn.locator('summary')).toContainText('共');
+  await expect(deckColumn.getByText('排在最上面的就是卡组顶'), '没展开就不该占着页面位置').toBeHidden();
+  await expect(discardColumn.getByText('排在最上面的就是弃牌堆顶')).toBeHidden();
+  await deckColumn.locator('summary').click();
+  await discardColumn.locator('summary').click();
+  await expect(deckColumn.getByText('排在最上面的就是卡组顶'), '点标题那一行就展开').toBeVisible();
+  // 实拍两张（都由这条用例现截）：收起那一档要看得到「这一栏现在多省地方」，展开那一档要看得到堆里的行。
+  await deckColumn.locator('summary').click();
+  await discardColumn.locator('summary').click();
+  await page.locator('.sandbox-setup').screenshot({ path: '.cache/screenshots/fb096/piles-collapsed.png' });
+  await deckColumn.locator('summary').click();
+  await discardColumn.locator('summary').click();
+  await page.locator('.sandbox-setup').screenshot({ path: '.cache/screenshots/fb096/piles-expanded.png' });
+  // 挑一张不是本作的那张卡当道具，名字从下拉里读出来，后面每一步都拿它对答案。
+  await picker.selectOption({ index: 1 });
+  // `option:selected` 不是合法 CSS 选择器（Playwright 会原样丢给 querySelectorAll），所以直接读 selectedOptions。
+  const prop = (await picker.evaluate(element => (element as HTMLSelectElement).selectedOptions[0]?.textContent ?? '')).trim();
+  expect(prop.length, '道具卡的名字要读得出来').toBeTruthy();
+  expect(prop).not.toBe(card.name);
+
+  // ① 放进卡组顶：那一列第一行就是它，计数也跟着涨。
+  const deckCount = deckColumn.locator('summary small');
+  const before = await deckColumn.locator('li').count();
+  await page.getByRole('button', { name: '放进卡组顶' }).click();
+  await expect(deckColumn.locator('li').first()).toContainText(prop);
+  await expect(deckColumn.locator('li')).toHaveCount(before + 1);
+  await expect(deckCount).toHaveText(`共 ${before + 1} 张`);
+  // ② 放进弃牌堆顶：弃牌堆那一列最上面那张就是最后弃掉的那张（引擎的 discardTop 从尾部取）。
+  await page.getByRole('button', { name: '放进弃牌堆顶' }).click();
+  await expect(discardColumn.locator('li').first()).toContainText(prop);
+  // ③ 弃牌堆里移除：这一列回到空。
+  await discardColumn.locator('li').first().getByRole('button', { name: '移除' }).click();
+  await expect(discardColumn.locator('li')).toHaveCount(0);
+  await expect(discardColumn.getByText('这一堆现在是空的。')).toBeVisible();
+  // ④ 卡组顶移给「编辑玩家」那一席的手牌（那一栏默认就是第一位）：手牌出现它，卡组少一张且顶换成了下一张。
+  await deckColumn.locator('li').first().getByRole('button', { name: '移到手牌' }).click();
+  await expect(handList).toContainText(prop);
+  await expect(deckColumn.locator('li')).toHaveCount(before);
+  await expect(deckColumn.locator('li').first()).not.toContainText(prop);
+  // ⑤ 再摆一次顶，然后「应用局面」进对局：使用时那个「挑一张卡组的牌」弹窗排第一的就是它。
+  //    这一趟先把卡组那一列收回去——放进去的那一张在收起着的堆里等于没反馈，所以放进去要自己展开。
+  await deckColumn.locator('summary').click();
+  await expect(deckColumn.locator('li').first()).toBeHidden();
+  await page.getByRole('button', { name: '放进卡组顶' }).click();
+  await expect(deckColumn.getByText('排在最上面的就是卡组顶'), '放进去的那一堆要自己展开').toBeVisible();
+  await expect(deckColumn.locator('li').first()).toContainText(prop);
+  await page.getByRole('button', { name: '应用局面' }).click();
+  await page.locator('.hand-card', { hasText: card.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  const picker2 = page.locator('.card-choice');
+  await expect(picker2).toBeVisible();
+  await expect(picker2.locator('.hand-card').first()).toContainText(prop);
+  await expect(picker2.locator('.card-choice-source').first()).toHaveText('来源 · 卡组');
+});
+
 test('the sandbox error log entry jumps back to the failing node in the editor (FB-026)', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
   // 「玩家选择」的选项列表为空 → 使用这张卡时引擎报「没有可选择的目标」，错误落在玩家选择节点上。
@@ -1242,6 +1353,10 @@ test('the live service accepts presentation reports instead of an invalid-format
 });
 
 test('kicks, spectating, the turn timer and the offline banner behave end to end (FB-005, FB-007, FB-008, FB-009)', async ({ browser }) => {
+  // FB-094 收尾期间把这条的预算单独抬到 90 秒（全局默认 45 秒）：FB-095 打乱走位之后，房主那一手可能要等
+  // 最多三位补位 CPU 各走完一整手带演出的回合才轮到，实测这条整条 12～42 秒，45 秒的默认值已经不是余量而是天花板。
+  // 判据本身没放宽：该等的还是等（每处等待的上限写在各自那一段的注释里）。
+  test.setTimeout(90_000);
   const hostContext = await browser.newContext(); const host = await hostContext.newPage();
   await playPage(host); await host.getByLabel('玩家昵称').fill('房主旅人'); await host.getByRole('button', { name: '创建房间', exact: true }).click();
   await expect(host.locator('.room-info-strip')).toBeVisible();
@@ -1270,7 +1385,9 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
   // 「样式统一」落到可核对的形状：四格等宽、同一行里顶边齐平，标题一律在控件上方，控件左边缘与格子左边缘
   // 齐平；皮肤不在这块另压一套，所以计算样式与旁边那块「地图」的下拉一字不差（全局那份 input / select）。
   const fields = settingsPanel.locator('.match-settings-fields .match-field');
-  await expect(fields).toHaveCount(4);
+  // FB-089（真人 2026-11-23 10:43）与 FB-091（同日 10:51）在这一栏里又添了两格（卡组数量、游戏节奏），
+  // 一律走 FB-087 定下的那一档格子，所以「四格」的判据原样套在六格上。
+  await expect(fields).toHaveCount(6);
   const fieldShape = await fields.evaluateAll(nodes => nodes.map(node => {
     const cell = node.getBoundingClientRect();
     const caption = node.querySelector('span')!.getBoundingClientRect();
@@ -1289,9 +1406,9 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
     const style = getComputedStyle(node); return { font: style.fontSize, padding: style.padding };
   });
   expect(new Set(fieldShape.map(shape => shape.width)).size).toBe(1);
-  // 这一栏的宽度排得下两列，四格因而是 2×2（再窄会自动收成一行，所以只钉「不超过两行」）。
+  // 这一栏的宽度排得下两列；FB-089／FB-091 添到六格之后是 2×3（再窄会自动收成一行，所以只钉「不超过三行」）。
   const fieldRows = [...new Set(fieldShape.map(shape => shape.top))];
-  expect(fieldRows.length).toBeLessThanOrEqual(2);
+  expect(fieldRows.length).toBeLessThanOrEqual(3);
   for (const top of fieldRows) {
     const row = fieldShape.filter(shape => shape.top === top);
     expect(new Set(row.map(shape => shape.captionTop)).size).toBe(1);
@@ -1403,19 +1520,54 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
   await expect(viewer.locator('.status-pill')).toContainText('观战中');
   await expect(viewer.locator('.hand-heading')).toHaveCount(0);
   await expect(viewer.getByLabel('对局日志，最新记录在前')).toContainText('对局开始');
-  // FB-009：待操作一方看到倒计时。
-  await expect(host.locator('.turn-timer')).toContainText('剩');
+  // FB-009：待操作一方看到倒计时。FB-095（开局抽出手次序）之后**第一手不一定轮到房主**，而这份倒计时只在
+  // 轮到自己那一手时才渲染——以前这句必绿是因为房主总是第一手，现在得等补位的那几手 CPU 自己走完。
+  // 40 秒是按「最多三位 CPU 各走一手」留的宽裕上限：本波改完之后单跑这条 3 次全绿，整条每次 20～25 秒。
+  await expect(host.locator('.turn-timer')).toContainText('剩', { timeout: 40_000 });
   // FB-008：他人（CPU）回合里观战端也必须跟着刷新，而不是憋到轮到主视角才跳变。
   const hostMove = host.getByRole('button', { name: '掷骰前进', exact: true });
   await hostMove.click();
   const rollDice = host.getByRole('button', { name: '点击掷骰', exact: true });
   await rollDice.click();
   // Landing can generate another manual roll before the CPU turn starts.
-  const nextTurn = viewer.locator('.turn-label strong');
+  // FB-094 收尾①（真人 2026-11-23 15:5x 选的方案）：这条 poll 原本只补点「点击掷骰」，于是房主一旦撞上
+  // 「选择一张战斗卡，或跳过」那一步（实拍现场就是这样：日志写着「房主旅人 向 野怪 发起战斗」），回合就一直
+  // 交不出去——服务端要**等满那一档思考限时**（这条为 FB-009 设的是最短一档 15 秒）才替真人席位代打，
+  // 而浏览器没追平演出时那段倒计时根本不开始走（上限 12 秒，`server/rooms.ts:641~645`），最坏 27 秒 > 20 秒预算。
+  // 现在把三种「只是把当下这一手推下去、不改变走向」的按钮一起顺手点掉：「点击掷骰」（手动掷骰）、
+  // 「不使用卡片」（战斗里不出卡，攻击与伤害照旧）、「继续前进」（应战那一步选不打）。
+  // 判据没动：还是等「轮到下一位」，只是不再靠服务端超时代打去解自己的死锁。
+  const pushOnes = [rollDice,
+    host.getByRole('button', { name: '掷骰前进', exact: true }).first(),
+    host.getByRole('button', { name: '不使用卡片', exact: true }).first(),
+    host.getByRole('button', { name: '继续前进', exact: true }).first()];
+  // 还有一种收尾要挑的是**卡片**而不是按钮：回合结束整理时手牌超上限（实拍里那句是「手牌 4/3，选择一张弃掉」）。
+  // 只在标题带「弃掉」的那份弹窗里点第一张，别的地方不乱点（别的弹窗里点卡会走进「使用卡片」那一步）。
+  const discardCard = host.locator('.card-choice').filter({ hasText: '弃掉' }).locator('.hand-card').first();
+  // 点之前必须先看它**可用不可用**：实拍那次「掷骰前进」灰着（要等这一次损失掷骰掷完），而 Playwright 的
+  // click 会一直等它变成可点——一次采样就能把 20 秒预算吃掉一大半，反而比原先更容易红（本波加宽按钮清单的
+  // 第一版就是这么红的，8 连跑红了三次）。所以这里先 visibility 再 enabled，单次点击最多等 2 秒。
+  const tap = async (target: typeof rollDice) => {
+    if (!(await target.isVisible().catch(() => false))) return;
+    if (!(await target.isEnabled().catch(() => false))) return;
+    await target.click({ timeout: 2_000 }).catch(() => {});
+  };
+  // 判据要看的是「回合确实交出去了」。两种写法都不能用：
+  // ① 「标签文本不等于房主旅人」——FB-095 打乱走位之后一圈转得快，标签在两次采样之间会又变回房主，白等到超时；
+  // ② 数日志里「轮到 …」的行数（我上一版就是这么写的）——那块日志是**只显示最近若干条**的（实拍写着「最近 19 条」），
+  //    条目数早就顶到上限不再涨，这条于是怎么等都不过。
+  // 所以这里记下进入这一刻的标签，之后只要有一次采到**不一样**的就行（三位 CPU 一手各有几秒，采样密度够）。
+  const turnLabel = viewer.locator('.turn-label strong');
+  const before = (await turnLabel.textContent()) ?? '';
   await expect.poll(async () => {
-    if (await rollDice.isVisible()) await rollDice.click();
-    return nextTurn.textContent();
-  }, { timeout: 20_000 }).not.toBe('房主旅人');
+    for (const button of pushOnes) await tap(button);
+    await tap(discardCard);
+    const now = (await turnLabel.textContent()) ?? '';
+    return now === before ? now : '已经交出去';
+    // 预算 40 秒：把该点的都点掉之后，这里要等的其实是**演出队列跑完**（那一手里排着陷阱、拾取与多次掷骰的
+    // 弹窗，长度随动画档位与排队数量变）。原来的 20 秒是按「没人操作就该由思考限时解套」拍的，那个前提没了
+    // 就不成立了；本波改完之后这条整条实测 12～42 秒。
+  }, { timeout: 40_000 }).toBe('已经交出去');
   await expect(viewer.getByLabel('对局日志，最新记录在前')).toContainText('轮到');
   // FB-005：房主掉线后，观战端出现醒目的断线横幅（随后 CPU 代打）。
   await hostContext.close();
@@ -1423,6 +1575,9 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
   await viewerContext.close();
 });
 test('a phone opens a room invite, builds from room content, plays and rejoins', async ({ browser, page: host, request }) => {
+  // 同上：这条里面那句「等得到能点的按钮」的轮询上限是 45 秒，而全局测试预算只有 45 秒，等于一撞就顶穿。
+  // 实测本条整条 5～22 秒，所以抬到 90 秒只是把天花板挪到判据之外，判据自己仍是那 45 秒（写在注释里）。
+  test.setTimeout(90_000);
   await playPage(host);
   await host.getByRole('button', { name: '创建房间', exact: true }).click();
   const publicAddress = 'http://127.0.0.1:24667';
@@ -1437,6 +1592,12 @@ test('a phone opens a room invite, builds from room content, plays and rejoins',
   await context.addInitScript(() => {
     for (const key of ['subtle', 'randomUUID']) Object.defineProperty(crypto, key, { value: undefined });
   });
+  // 真人 2026-11-23 12:23：「访客不需要准备预设功能」。预设存在这台浏览器的站点数据里，所以就算那台手机
+  // 上真躺着两份预设（下面这样塞），等待室里也不渲染那块——不是禁用了事，整块不给访客看。
+  await context.addInitScript(() => window.localStorage.setItem('forge-deck-presets', JSON.stringify([
+    { id: 'preset-phone-1', name: '手机上凑的一份', cards: ['a', 'b', 'c'] },
+    { id: 'preset-phone-2', name: '手机上另一份', cards: ['a', 'b'] },
+  ])));
   const phone = await context.newPage();
   await phone.goto(invite);
   await expect(phone.getByLabel('房间码', { exact: true })).toHaveValue(new URL(invite).searchParams.get('room')!);
@@ -1455,6 +1616,10 @@ test('a phone opens a room invite, builds from room content, plays and rejoins',
   // FB-047：手机访客页没有作品库，也没有任何分享入口（提案与房间作品两块都不给）。
   await expect(phone.getByRole('heading', { name: '内容提案' })).toHaveCount(0);
   await expect(phone.getByRole('heading', { name: '房间作品' })).toHaveCount(0);
+  // 真人 2026-11-23 12:23：「访客不需要准备预设功能」——那台手机的站点数据里现在躺着两份预设，
+  // 等待室里那块「卡组预设」也不渲染（不是禁掉，是不给访客看），构筑还是照旧在下面逐张挑。
+  await expect(phone.locator('.deck-heading')).toBeVisible();
+  await expect(phone.locator('.deck-preset-pick')).toHaveCount(0);
   const cardTitle = `网页访客构筑测试-${Date.now()}`;
   await host.getByRole('button', { name: '内容工坊', exact: true }).click();
   await host.getByRole('button', { name: '新卡片', exact: true }).click();
@@ -1505,21 +1670,50 @@ test('a phone opens a room invite, builds from room content, plays and rejoins',
   expect(hand!.y).toBeLessThan(sidebar!.y);
   mkdirSync('.cache/screenshots', { recursive: true });
   await phone.screenshot({ path: '.cache/screenshots/web-guest-game.png' });
+  // 本波实测：这台手机页上「合并那条移动日志」要等它自己那一手的演出跑完才出现（日志是按演出推进的游标渲染的），
+  // 6 连跑跑到第 5 次时 20 秒、40 秒都被顶穿过一次——不是产品坏了，是固定秒数对上了一张 390 像素页面上一整手的
+  // 演出（那一手掷出 6 格、路上还踩了传送）。这条要验的是 FB-078 那句合并日志的**写法**，不是演出时长，
+  // 所以把这台手机页的动画切成「无」（就是顶部那一组「动画效果 无／快／慢」，presentation 那一套也这么用），
+  // 演出即时落定、日志当场就有；上面那 40 秒的预算留着当兜底。
+  const phoneNoAnimation = phone.getByRole('button', { name: '动画效果：无' });
+  if (await phoneNoAnimation.isVisible().catch(() => false)) await phoneNoAnimation.tap().catch(() => {});
   const phoneMove = phone.getByRole('button', { name: '掷骰前进', exact: true });
   const nextAction = '.action-options button:enabled, .hand-section:has(.hand-hint) .hand-card[aria-disabled="false"]';
   const hostAction = host.locator(nextAction).first();
   const phoneAction = phone.locator(nextAction).first();
   for (let actions = 0; actions < 24; actions++) {
-    await expect.poll(async () => await phoneMove.isVisible() || await phoneAction.isVisible() || await hostAction.isVisible(), { timeout: 15000 }).toBe(true);
+    // FB-095（开局抽出手次序）之后，手机访客那一手不一定排在前面：排在它前面的补位 CPU 席位各自要走完
+    // 带演出的整手，这两边「能点的按钮」会有一段都不存在的空窗。原来 15 秒的等待是按「房主与访客总走在前头」
+    // 留的，实测打乱之后会撞超时（本波整套第二轮就是红在这句），所以按最多三位 CPU 各走一手放宽到 45 秒。
+    await expect.poll(async () => await phoneMove.isVisible() || await phoneAction.isVisible() || await hostAction.isVisible(), { timeout: 45_000 }).toBe(true);
     if (await phoneMove.isVisible()) break;
     const action = await phoneAction.isVisible() ? phoneAction : hostAction;
     await action.evaluateAll(buttons => (buttons[0] as HTMLButtonElement | undefined)?.click());
   }
   await phoneMove.tap();
-  await expect(phone.getByLabel('对局日志，最新记录在前')).toContainText(/手机访客.*移动/);
+  // FB-094 收尾① 的同一处做法搬到这台手机页：那句合并的移动日志是**演出推进到哪儿、日志就渲染到哪儿**的，
+  // 而这一手里手机访客会踩到需要它自己点一下的东西（再掷一次、战斗里出不出卡、应战不应、手牌超上限要弃一张），
+  // 它不点，游标就停在那儿，那句合并行永远不落笔——实测连抬到 40 秒都不够（现场一直是「手机访客 掷出 5，向前移动」
+  // 后面没有合并行，而下面几手的 CPU 记录都在），把这几种按钮在等的过程中顺手点掉才是对症的。
+  const phonePush = [phone.getByRole('button', { name: '点击掷骰', exact: true }).first(),
+    phone.getByRole('button', { name: '不使用卡片', exact: true }).first(),
+    phone.getByRole('button', { name: '继续前进', exact: true }).first()];
+  const phoneDiscard = phone.locator('.card-choice').filter({ hasText: '弃掉' }).locator('.hand-card').first();
+  const tapPhone = async (target: typeof phoneMove) => {
+    if (!(await target.isVisible().catch(() => false))) return;
+    if (!(await target.isEnabled().catch(() => false))) return;
+    await target.tap({ timeout: 2_000 }).catch(() => {});
+  };
+  const phoneLog = phone.getByLabel('对局日志，最新记录在前');
+  await expect.poll(async () => {
+    for (const button of phonePush) await tapPhone(button);
+    await tapPhone(phoneDiscard);
+    return (await phoneLog.textContent().catch(() => '')) ?? '';
+  }, { timeout: 40_000 }).toMatch(/手机访客 从 p\d+ 移动到 p\d+/);
+  await expect(phoneLog).toContainText(/手机访客.*移动/);
   // FB-078（真人 2026-11-13 22:15：「移动日志显示非常碎」）：一整次移动只有一条，写清起点、终点与格数；
   // 走一格那种「×× 移动至 p7」的行不再出现在日志里（棋盘上的一步步演出照旧，只是不进日志）。
-  await expect(phone.getByLabel('对局日志，最新记录在前')).toContainText(/手机访客 从 p\d+ 移动到 p\d+（\d+ 格）/);
+  await expect(phoneLog).toContainText(/手机访客 从 p\d+ 移动到 p\d+（\d+ 格）/);
   await expect(phone.locator('.log-entry p').filter({ hasText: '移动至 p' })).toHaveCount(0);
   await phone.reload();
   await phone.getByRole('button', { name: '加入房间', exact: true }).tap();
@@ -1586,6 +1780,72 @@ test('map workspace clears, rebuilds and saves routes while preserving spawn sea
   await expect(page.locator('.map-spawn-seat')).toHaveCount(6);
   await button('检查地图').click();
   await expect(page.getByText('路线与出生点检查通过。')).toBeVisible();
+  // FB-097（玩家 2026-11-23：「制作地图过程中无法保存并弹出 definitions.0.spawns.5.0: Invalid…」）：
+  // 少一席本来就该拦（那一档人数开不了局），坏的是话——原来抛的是 zod 的字段路径。这一一段钉三件事：
+  // 出生点那一栏当场写明差第几席、「检查地图」那一页同一句、保存那句里不再出现字段路径。
+  // 出生点那一栏只在「在图上点选出生点」那一页里，上面刚切去「检查地图」，这里先切回来。
+  await button('在图上点选出生点').click();
+  const seatFour = page.getByLabel('第 4 席');
+  const seatFourValue = await seatFour.inputValue();
+  await seatFour.selectOption('');
+  await expect(page.locator('.map-edit-notice.warn'), '出生点那一栏要当场说清差哪一席').toContainText('6 人局的出生点还差 1 席没点（第 4 席）');
+  await expect(page.locator('.map-edit-notice.warn')).not.toContainText('另外');
+  // FB-097 追加（dev 2026-11-23 18:24：「弹出的提示过于冗长。推荐错误提示里仅弹错误信息，另外弹一条提示显示修复操作」）：
+  // 错误与修法分成两条——赭色那条只说差哪一席，另起一条压淡的提示写去哪儿补。
+  await expect(page.locator('.map-edit-notice.warn'), '错误那一句里不该再夹着修法').not.toContainText('在图上点选出生点');
+  await expect(page.locator('.map-edit-notice.hint'), '修法另起一条').toContainText('在图上点选出生点');
+  await button('检查地图').click();
+  await expect(page.getByRole('button', { name: '6 人局的出生点还差 1 席没点（第 4 席）' })).toBeVisible();
+  await expect(page.locator('.map-issue-fix'), '那一页也在每条问题下面另给一行怎么修').toContainText('在图上点选出生点');
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  const blocked = await page.locator('.toast').innerText();
+  expect(blocked).toContain('6 人局的出生点还差 1 席没点（第 4 席）');
+  expect(blocked, '真人那张截图里的字段路径不该再出现在界面上').not.toContain('definitions.');
+  // 保存拦下那一条：第一行只有错误，修法在第二行（同一个提示条里两行，不再挤成一句长话）。
+  const toastLines = await page.locator('.toast-copy > span').allInnerTexts();
+  expect(toastLines, '提示条两行：错在哪＋怎么修').toHaveLength(2);
+  expect(toastLines[0]).not.toContain('在图上点选出生点');
+  expect(toastLines[1], '另起那一行写怎么补').toContain('在图上点选出生点');
+  // 实拍一条（由这条用例现截）：保存被拦下那一刻的提示条，两行都在画面里。
+  await page.locator('.toast').screenshot({ path: '.cache/screenshots/fb097/save-error-and-fix-toast.png' });
+  // 补回那一席就存得下去——这条同时防「把合法数据也判死」。上面又切去了「检查地图」，先回出生点那一栏。
+  await button('在图上点选出生点').click();
+  await seatFour.selectOption(seatFourValue);
+  // 补齐之后那句警告就该收掉（防的是把合法数据也判死）。这里不再点保存：下面本来就还有一次改名保存，
+  // 同一份作品连写三次会让那次改名落不进库（这条流程保存两次才稳）。
+  await expect(page.locator('.map-edit-notice.warn'), '补齐之后那句警告就该收掉').toHaveCount(0);
+  // FB-097 追加（dev 2026-11-23 23:34：「虽然分开了，但是相同的操作提示显示了复数次。需要合并相同的提示」）：
+  // 玩家那种坏法（删掉一张正当出生点的格子）会把**同一席在每一档里**都清成空串，于是错误按人数档各一句、
+  // 修法却是同一句话。这里连着把 6／7／8 三档的第 4 席清空，钉两处合并：「检查地图」那一页同一句修法只出现
+  // 一行（三句错误照旧各列一条），保存那条提示的第二行也只念一遍。
+  const profilePicker = page.getByLabel('出生点配置');
+  const seatValues = new Map<string, string>();
+  for (const count of ['6', '7', '8']) {
+    await profilePicker.selectOption(count);
+    const seat = page.getByLabel('第 4 席');
+    seatValues.set(count, await seat.inputValue());
+    await seat.selectOption('');
+  }
+  await button('检查地图').click();
+  for (const count of ['6', '7', '8']) {
+    await expect(page.getByRole('button', { name: `${count} 人局的出生点还差 1 席没点（第 4 席）` }), `${count} 人那一档那句错误要还列着`).toBeVisible();
+  }
+  await expect(page.locator('.map-issue-fix'), '同一句修法在这一页只写一行，不跟着档位重复').toHaveCount(1);
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  const merged = await page.locator('.toast-copy > span').allInnerTexts();
+  expect(merged, '提示条仍是「错在哪」＋「怎么修」两行').toHaveLength(2);
+  for (const count of ['6', '7', '8']) expect(merged[0], `${count} 人那一档的错误仍在第一行`).toContain(`${count} 人局的出生点还差 1 席没点（第 4 席）`);
+  expect(merged[1].split('在图上点选出生点').length - 1, '第二行不把同一句修法念三遍').toBe(1);
+  await page.locator('.toast').screenshot({ path: '.cache/screenshots/fb097/merged-fix-toast.png' });
+  // 补回去：后面那次改名保存与沙盒六席都要按配齐走。
+  await button('在图上点选出生点').click();
+  for (const count of ['6', '7', '8']) {
+    await profilePicker.selectOption(count);
+    await page.getByLabel('第 4 席').selectOption(seatValues.get(count)!);
+  }
+  await expect(page.locator('.map-edit-notice.warn'), '补回来之后那句警告当场收掉').toHaveCount(0);
+  // 档位切回 6 人：那颗「对局沙盒」起的是**当前那一档**人数的局，下面那几步按六席断言。
+  await profilePicker.selectOption('6');
   const view = await canvas.getAttribute('viewBox');
   await button('对局沙盒').click();
   await expect(page.locator('.player-status')).toHaveCount(6);
@@ -1951,6 +2211,10 @@ test('the home page showcases one local work at random and opens it from there (
   await expect(page.getByRole('dialog')).toContainText(name);
   await page.getByRole('button', { name: '关闭明细' }).click();
   await showcase.getByRole('button', { name: '去工坊编辑' }).click();
+  // FB-093（2026-11-23 记的既有偶发红）：这块展示的是**随机**一件作品，选到卡片／角色时工坊直接就有「作品名称」
+  // 那一格；选到**地图**时名称在「地图设置」那个弹窗里（与上面那条新建地图的用例同一走法），
+  // 所以先按有没有那一格决定要不要开地图设置，别把随机性当 bug。
+  if (await page.getByLabel('作品名称').count() === 0) await page.getByRole('button', { name: '地图设置', exact: true }).click();
   await expect(page.getByLabel('作品名称')).toHaveValue(name);
 });
 
@@ -2495,4 +2759,306 @@ test('the work library rows show the same content as the home showcase (FB-060)'
   expect(artBox!.x, '小图在文字块左边').toBeLessThan(infoBox!.x);
   expect(Math.abs(artBox!.y - infoBox!.y), '小图与文字块大致同一水平带').toBeLessThan(40);
   await page.screenshot({ path: '.cache/screenshots/第二十九波/light-03-作品库一行的内容.png' });
+});
+
+// FB-088（真人 2026-11-23 10:41：「增加“卡组预设”功能……进入房间时可以一键设置好本局的卡组。入口在工坊与首页
+// 都提供一个」）、FB-089（同日 10:43：「可以决定每一个玩家给卡组投入10张还是20张卡片」）、FB-090（同日 10:47：
+// 「将那些卡片在房间的卡组构筑中隐藏」）在浏览器那一侧的走查：攒预设 → 一键套用 → 牌位档位与内容闸门 → 节奏档位。
+// 高速节奏的引擎效果（星星与抽卡翻倍、跳 2／4 级、Boss 5 级）钉在 tests/match-tempo.test.ts，这条只管界面接得上。
+test('each seat picks deck presets from its own browser, never the host\'s list (FB-088)', async ({ browser }) => {
+  // 多人局里「那位非房主席位看到的预设是谁的」——这条把口径钉住：预设是**这台浏览器**的站点数据，
+  // 不进协议、不进房间内容，所以两边各看各的；服务端只收到套用后那份卡组。
+  // 两份上下文＝两份独立站点数据（与真实两个人各开一台电脑等价），预设直接写进站点数据，
+  // 省掉在概览页逐张点十次（写站点数据这条路本身由 tests/deck-presets.test.ts 钉着）。
+  const hostContext = await browser.newContext(); const seatContext = await browser.newContext();
+  const host = await hostContext.newPage(); const seat = await seatContext.newPage();
+  const carryable = Object.values(toCatalog(samplePack()).cards).filter(card => !card.hyper && card.maxCopies > 0);
+  const writePreset = async (page: Page, name: string, cards: string[]) => {
+    const key = `preset-${name}`;
+    // 同一个 context 里可能要写两份（②那份合规、③那份含房里没有的作品），所以按累积写、不是覆盖写。
+    const previous = await page.evaluate((storageKey) => window.localStorage.getItem(storageKey), 'forge-deck-presets');
+    const list = previous ? JSON.parse(previous) : [];
+    list.push({ id: key, name, cards });
+    await page.evaluate(([storageKey, value]) => window.localStorage.setItem(storageKey, value), ['forge-deck-presets', JSON.stringify(list)]);
+  };
+  const seedPreset = async (page: Page, name: string, cards: string[]) => {
+    await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), ['forge-deck-presets', JSON.stringify([{ id: `preset-${name}`, name, cards }])]);
+  };
+  await seedPreset(host, '房主这台电脑的预设', carryable.slice(0, 3).flatMap(card => [card.id, card.id]));   // 6 张
+  // 朋友那份先塞一件**这间房里没有**的作品（他本机做的、房主没收到）：ID 取不到名字就退回 ID。
+  await seedPreset(seat, '朋友这台电脑的预设', [...carryable.slice(1, 4).flatMap(card => [card.id, card.id, card.id]).slice(0, 7), 'friend-own-card', 'friend-own-card']);   // 9 张，其中 2 张未上传
+
+  await playPage(host); await host.getByLabel('玩家昵称').fill('房主旅人');
+  await host.getByRole('button', { name: '创建房间', exact: true }).click();
+  const code = (await host.locator('.room-info-strip strong').textContent())!.replace('房间码 ', '').trim();
+  await playPage(seat); await seat.getByLabel('玩家昵称').fill('朋友旅人');
+  await seat.getByLabel('房主地址').fill('127.0.0.1:24667'); await seat.getByLabel('房间码', { exact: true }).fill(code);
+  await seat.getByRole('button', { name: '加入房间', exact: true }).click();
+  await expect(seat.locator('.deck-heading')).toBeVisible();
+
+  // ① 两边各自的下拉里只有自己那一份，看不见对方的名字；朋友那一份后面跟着「几张作品未上传」（12:23 那条）
+  const optionsOf = async (page: Page) => (await page.getByLabel('预设 1').locator('option').allInnerTexts()).filter(text => text !== '（不用）');
+  expect(await optionsOf(host), '房主只看得到自己这台浏览器的预设，且他那一份没有未上传的作品').toEqual(['房主这台电脑的预设 · 6 张']);
+  expect(await optionsOf(seat), '朋友只看得到自己这台浏览器的预设，那一行自己标出未上传的张数').toEqual(['朋友这台电脑的预设 · 9 张（2 张作品未上传）']);
+
+  // ② 挑中之后底下先写一句是哪几件（不用等套用），套用之后按「作品未上传」分开报
+  await seat.getByLabel('预设 1').selectOption({ index: 1 });
+  await expect(seat.locator('.deck-preset-warn')).toContainText('2 张作品还没上传到这间房间：friend-own-card');
+  // 实拍：那台电脑自己标的「2 张作品未上传」与底下那句提醒（浅色整页，由这条用例现截）。
+  await seat.emulateMedia({ colorScheme: 'light' });
+  await seat.screenshot({ path: '.cache/screenshots/fb0889/preset-works-not-uploaded.png', fullPage: true });
+  await seat.getByRole('button', { name: '套用', exact: true }).click();
+  await expect(seat.locator('.deck-heading'), '房里没有的那 2 张跳过，只填进 7 张').toContainText('7 / 10 张');
+  const seatToast = await seat.locator('.toast').innerText();
+  expect(seatToast).toContain('已套用 1 份预设，共 7 / 10 张');
+  expect(seatToast, '未上传那几句要单独说，别混进「少投 N 张」').toContain('作品未上传：「friend-own-card」，这局跳过 2 张');
+  expect(seatToast).toContain('离凑满还差 3 张');
+  await expect(host.locator('.deck-heading'), '房主那份构筑还是空的').toContainText('0 / 10 张');
+  await expect(host.locator('.seat-row').filter({ hasText: '朋友旅人' }), '房主只看得到这一行有没有准备').toBeVisible();
+  await expect(host.locator('.seat-row').filter({ hasText: '朋友旅人' })).not.toContainText('预设');
+  // 房主那边看不到对方的提醒，也不因为他缺作品就被卡住准备（缺的是参加者自己的事）
+  await expect(host.locator('.deck-preset-warn')).toHaveCount(0);
+  await hostContext.close(); await seatContext.close();
+});
+test('the waiting room hides uncarryable works, gates the twenty-card size and fills the deck from a preset (FB-088, FB-089, FB-090)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  // 一件「只能靠效果进手」的普通卡片：携带上限写 0。改之前它会排在构筑列表里、那颗 ＋ 还是死的。
+  const uncarryable = { kind: 'card', id: 'uncarryable-card', name: '只能靠效果进手', author: '', revision: 1, description: '', cardType: 'boost', cost: 1, level: 1, maxCopies: 0, hyper: false, scripts: [] };
+  const posted = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: uncarryable.name, definitions: [uncarryable] } });
+  expect(posted.ok(), await posted.text()).toBe(true);
+
+  // ① 概览页那份入口：新建一份 10 张的预设，候选里同样看不到上限 0 的那件（FB-090 与构筑同源）。
+  await page.goto('/');
+  await page.getByRole('button', { name: '卡组预设', exact: true }).click();
+  await expect(page.locator('.deck-preset-list'), '概览页的卡组预设入口打开的是同一份管理器').toBeVisible();
+  await page.getByRole('button', { name: '新建预设', exact: true }).click();
+  const presetRows = page.locator('.deck-preset-cards .deck-row');
+  await expect(presetRows.filter({ hasText: uncarryable.name }), '上限 0 的作品不进预设候选').toHaveCount(0);
+  // 逐行轮转点「增加」直到那份预设满 10 张（每张的携带上限不同，与等待室 fillDeck 一个走法）。
+  const rowCount = await presetRows.count();
+  for (let pass = 0; pass < 4 && !(await page.locator('.deck-preset-editor').getByText('10 / 10 张').isVisible()); pass++) {
+    for (let index = 0; index < rowCount; index++) {
+      const cardName = await presetRows.nth(index).locator('strong').innerText();
+      const add = page.getByRole('button', { name: `增加${cardName}`, exact: true });
+      if (await add.isEnabled()) await add.click({ timeout: 3_000 }).catch(() => {});
+      if (await page.locator('.deck-preset-editor').getByText('10 / 10 张').isVisible()) break;
+    }
+  }
+  await expect(page.locator('.deck-preset-editor'), '预设挑满 10 张').toContainText('10 / 10 张');
+  await page.getByRole('button', { name: '保存预设', exact: true }).click();
+  await expect(page.locator('.toast')).toContainText('已保存预设「我的卡组 1」');
+
+  // ② 建房：构筑列表里没有上限 0 的那件（FB-090），并且旁边就是刚存下的预设（FB-088）。
+  await playPage(page);
+  await page.getByLabel('玩家昵称').fill('房主旅人');
+  await page.getByRole('button', { name: '创建房间', exact: true }).click();
+  await expect(page.locator('.deck-heading')).toContainText('0 / 10 张');
+  await expect(page.locator('.deck-row').filter({ hasText: uncarryable.name }), '上限 0 的作品不出现在房间构筑里').toHaveCount(0);
+  await expect(page.locator('.deck-preset-pick')).toBeVisible();
+  await page.getByLabel('预设 1').selectOption({ index: 1 });
+  await page.getByRole('button', { name: '套用', exact: true }).click();
+  await expect(page.locator('.deck-heading'), '一键套用之后构筑就是这 10 张').toContainText('10 / 10 张');
+  await expect(page.locator('.toast'), '套用结果当场写清几份、几张').toContainText('已套用 1 份预设，共 10 / 10 张');
+  await expect(page.getByRole('button', { name: '我准备好了', exact: true })).toBeEnabled();
+
+  // ③ FB-089：这一档收不收得下来，取决于**这套内容凑不凑得出 20 张**（补位 CPU 也得按同一档凑卡组，
+  //    凑不满的话开局才撞硬校验，太难懂，所以服务端在房主改档位那一刻就按房间目录现算一次）。
+  //    判据就在这块构筑列表自己那几行的小字里（每张写「最多 N 张」），于是这条在「只有内置内容」与
+  //    「前面几条用例已经往本机库导过作品」两种跑法下都成立；凑不满那一档的报错文案另钉在
+  //    tests/rooms.test.ts（那边按内置内容判，确定）。
+  const supply = await page.locator('.deck-row small').evaluateAll(nodes => nodes.reduce(
+    (sum, node) => sum + Number(node.textContent?.match(/最多 (\d+) 张/)?.[1] ?? 0), 0,
+  ));
+  await page.getByLabel('卡组数量').selectOption('20');
+  if (supply < 20) {
+    await expect(page.locator('.toast')).toContainText('凑不满 20 张');
+    await expect(page.getByLabel('卡组数量'), '被拒之后档位留在 10').toHaveValue('10');
+    await expect(page.locator('.deck-heading'), '刚套好的 10 张不会被这道错吞掉').toContainText('10 / 10 张');
+  } else {
+    // 收得下来：牌位一改，刚套好的 10 张就不够了，那份「只挑一份」的预设变成他举的第一个例子 10 / 20。
+    await expect(page.getByLabel('卡组数量')).toHaveValue('20');
+    await expect(page.locator('.deck-preset-slots select'), '20 张那一档要挑两份预设').toHaveCount(2);
+    await expect(page.locator('.deck-heading')).toContainText('10 / 20 张');
+    await expect(page.getByRole('button', { name: '我准备好了', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: '套用', exact: true }).click();
+    await expect(page.locator('.toast')).toContainText('已套用 1 份预设，共 10 / 20 张');
+  }
+  await page.getByLabel('卡组数量').selectOption('10');
+  await expect(page.getByRole('button', { name: '我准备好了', exact: true })).toBeEnabled();
+  // ④ FB-091：同一块面板里的「游戏节奏」挑「高速」，房主这边当场记得住（引擎那侧的效果见单测）。
+  await page.getByLabel('游戏节奏').selectOption('fast');
+  await expect(page.getByLabel('游戏节奏')).toHaveValue('fast');
+  // 三张实拍（这块界面是本波新加的，只有浅色一张不够）：1440 浅色整页、1440 深色整页、390×844 手机那一档。
+  // 本机系统偏好是深色，emulateMedia 不显式写 light 就会跟着系统走（DEV-95 记过这条坑）。
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.screenshot({ path: '.cache/screenshots/fb0889/lobby-deck-presets-and-settings.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: '.cache/screenshots/fb0889/lobby-deck-presets-dark.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: null });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: '.cache/screenshots/fb0889/lobby-deck-presets-phone.png', fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await page.getByRole('button', { name: '我准备好了', exact: true }).click();
+  await expect(page.getByRole('button', { name: /开始对局/ })).toBeEnabled();
+  await page.getByRole('button', { name: /开始对局/ }).click();
+  await expect(page.locator('.game-page'), '高速＋预设构筑这局照样开得起来').toBeVisible();
+});
+
+test('the board center lists six events in two lines and collapses the rest behind a full list (FB-100)', async ({ page, request }) => {
+  // 真人 2026-11-23 18:33：「目前场景事件超过4个时地图上只会显示4个。如果空间上不允许显示更多的话，
+  // 添加『+2』一类的数字进行收起，并提供更多方式确认目前的所有场景事件。」
+  // 取证之后根因不在「装不下」：圆盘里的清单本来就排得下两行八项（一行四个，再多收成「等 N 项」），
+  // 坏在工坊「地图设置」那块预览——MapCanvas 在标题下方**固定 43**的位置另画了一行「牌堆 XX 张」，
+  // 而清单第二行在 35：两项一过四，第二行就与那一行叠在一起，看着就像只画得出四个。
+  // 现在这一行交回 BoardTitle 一起排（有清单时它自己挪到清单之下），并给收起来的清单挂一份全量名单在原生 title 上。
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const allEvents = ['regeneration', 'charity', 'randomWarp', 'miracle', 'airRaid', 'battlefield', 'sprint', 'freeze', 'goo', 'amplify'];
+  const library = await (await request.get('/api/library')).json();
+  const source = library.definitions.find((item: { kind: string }) => item.kind === 'map');
+  expect(source, '库里要有一张内置地图可抄').toBeTruthy();
+  const postMap = async (count: number) => {
+    const definition = { ...structuredClone(source), id: `fb100-map-${count}`, name: `FB100 探针图 ${count}`, events: allEvents.slice(0, count) };
+    const posted = await request.post('/api/library', {
+      headers: { 'X-Forge-Key': hostKey },
+      data: { format: 'orange-forge', version: 1, name: definition.name, definitions: [definition] },
+    });
+    expect(posted.ok(), await posted.text()).toBe(true);
+    await page.goto('/');
+    await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+    await page.getByRole('heading', { name: definition.name, exact: true }).click();
+    await page.getByRole('button', { name: '地图设置', exact: true }).click();
+    return page.locator('.board-center');
+  };
+  const centerSix = await postMap(6);
+  await expect(centerSix).toBeVisible();
+  const six = await centerSix.evaluate((node: SVGGElement) => {
+    const lines = [...node.querySelectorAll('.map-center-events')].map(el => {
+      const box = el.getBoundingClientRect();
+      return { text: el.textContent ?? '', top: box.top, bottom: box.bottom };
+    });
+    const deckLine = node.querySelector('.map-center-sub');
+    const deck = deckLine?.getBoundingClientRect();
+    return { lines, deck: deck ? { top: deck.top, bottom: deck.bottom, text: deckLine?.textContent ?? '' } : null };
+  });
+  expect(six.lines, '六项要排成两行').toHaveLength(2);
+  expect(six.lines[1].text, '第五、第六项写在第二行，不是被吞掉').toBe('空袭 · 战场');
+  expect(six.deck?.text, '牌堆那一行仍在').toContain('牌堆');
+  const overlap = Math.min(six.lines[1].bottom, six.deck!.bottom) - Math.max(six.lines[1].top, six.deck!.top);
+  expect(overlap, '清单第二行与「牌堆 XX 张」那一行不许再叠在一起（改之前这两行差 8px、字高约 11px）').toBeLessThan(1);
+  await page.locator('.map-workspace-svg').screenshot({ path: '.cache/screenshots/fb100/board-center-6-events.png' });
+
+  // 十项：前两行八项写出来，剩下的收成「等 2 项」，并把**全量**名单挂在原生 title 里（鼠标停在清单上就能看全）。
+  const centerTen = await postMap(10);
+  const ten = await centerTen.evaluate((node: SVGGElement) => ({
+    lines: [...node.querySelectorAll('.map-center-events')].map(el => el.textContent ?? ''),
+    titles: [...node.querySelectorAll('title')].map(el => el.textContent ?? ''),
+  }));
+  expect(ten.lines.join(''), '多于两行要收成「等 N 项」').toContain('等 2 项');
+  expect(ten.titles.join(''), '收起来的那两项停在鼠标上就看得到').toContain('黏液');
+  expect(ten.titles.join(''), 'title 里是十项全量').toContain('强化');
+  await page.locator('.map-workspace-svg').screenshot({ path: '.cache/screenshots/fb100/board-center-10-events.png' });
+});
+test('the board lists the field events the room actually enabled, not the map ones (FB-100)', async ({ page }) => {
+  // dev 2026-11-23 23:33 第二轮原话：「并不是只能显示4个事件，而是显示的事件并非房间设置启用的事件，
+  // 而是地图原本的事件（之前选用的地图正好是4个事件而已）。需要显示的是实际房间设置采用的事件。」
+  // 上一轮治的是工坊预览那两行重叠，这一条治的是**读的那一份**：房主覆盖过的那份清单只写进引擎自己那份
+  // 克隆目录（engine/game.ts 开局那一刻），联机时浏览器上的 game.catalog 是按内容哈希从房间作品重建的
+  // （src/client/useRoom.ts），那份克隆不下发 —— 于是圆盘与右栏读回来的还是地图自带的两项。
+  // 所以这条必须走真实联机路径（建房→开局），单机沙盒撞不到（那边 catalog 就是引擎那份）。
+  // 选法刻意留两处「只有照房间才看得见」与一处「只有照地图才看得见」：
+  // 地图自带 再生＋慈善，房主取消慈善、另勾五项 → 圆盘与右栏都要写这六项，且不出现慈善。
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await playPage(page);
+  await page.getByLabel('玩家昵称').fill('圆盘旅人');
+  await page.getByRole('button', { name: '创建房间', exact: true }).click();
+  await expect(page.locator('.room-info-strip')).toBeVisible();
+  const settings = page.locator('.lobby-match-settings');
+  const eventBlock = settings.locator('.match-settings-events');
+  await eventBlock.locator('> summary').click();
+  const picks = eventBlock.locator('.field-event-picks');
+  // 内置地图那两项本来勾着（与 1433 行那条同一事实），取消慈善、再勾五项地图没有的。
+  await picks.locator('label').filter({ hasText: '慈善' }).click();
+  for (const name of ['空袭', '战场', '疾行', '冰冻', '黏液']) {
+    await picks.locator('label').filter({ hasText: name }).click();
+  }
+  await expect(picks.locator('input:checked')).toHaveCount(6);
+  await eventBlock.locator('> summary').click();
+  await expect(eventBlock.locator('> summary')).toContainText('已覆盖 · 发动 6 项');
+  await fillDeck(page);
+  await page.getByRole('button', { name: '我准备好了' }).click();
+  await page.getByRole('button', { name: '开始对局' }).click();
+  await expect(page.locator('.game-page')).toBeVisible();
+  // 右栏那块「场地事件」清单：要的是这一局实际采用的六项，一项不多一项不少。
+  const sidebar = page.locator('.field-events');
+  await expect(sidebar.locator('span')).toHaveText(['再生', '空袭', '战场', '疾行', '冰冻', '黏液']);
+  await expect(sidebar, '取消掉的地图自带项不该还挂在清单里').not.toContainText('慈善');
+  // 中央圆盘那份清单：六项要排成两行（一行四个），第五、第六项在第二行——
+  // 改之前这里画的是地图自带那两项，第二行根本不存在。
+  const boardLines = await page.locator('.board-center .map-center-events').evaluateAll(nodes => nodes.map(node => ({
+    text: node.textContent ?? '',
+    active: [...node.querySelectorAll('tspan')].filter(span => span.classList.contains('map-center-event-active')).map(span => span.textContent ?? ''),
+  })));
+  expect(boardLines, '圆盘里那两行是房间的六项，不是地图的两项').toHaveLength(2);
+  expect(boardLines[1].text, '第五、第六项写在第二行').toContain('冰冻');
+  expect(boardLines[1].text, '第六项也在圆盘里').toContain('黏液');
+  expect(boardLines.map(line => line.text).join(' '), '前四项排在第一行').toContain('疾行');
+  await page.locator('.game-board').screenshot({ path: '.cache/screenshots/fb100/room-events-board.png' });
+  // 生效标记仍交回引擎那份 activeFieldEvents 画：再生的周期是第五章一次（engine/fields.ts 的 FIELD_PERIOD），
+  // 所以第一章这一局没有任何项在跑，清单里一项都不该亮。本波没动那条判据。
+  await expect(sidebar.locator('span.is-active'), '第一章没有到点的场地事件').toHaveCount(0);
+});
+
+test('the two preset pickers line up with their titles at the twenty-card size (FB-099)', async ({ page, request }) => {
+  // 真人 2026-11-23 18:19：「卡组20张时，两套卡组预设的选框与标题没有对齐」。
+  // 根因不在这块自己的样式，在全局那条 `label+label{margin-top:18px}`：10 张那一档只有一格，碰不到它；
+  // 20 张那一档并排两格，第二格紧挨在第一格后面，整格被压下去 18px，于是标题与选框都比第一格低一截。
+  // 同一颗坑 FB-087 在「对局设置」那行踩过一次（那边的修法是格子自己清掉外边距，间距交给 grid 的 gap）。
+  const { hostKey } = await (await request.get('/api/config')).json();
+  // 先把 20 张那一档的供给凑够：内置那五张普通卡片只有 15 份，服务端会在房主改档位那一刻就拦下来
+  // （见 tests/rooms.test.ts 那条），那样根本看不到两个并排选框。补六张每张可带四份。
+  const supply = Array.from({ length: 6 }, (_, index) => ({
+    kind: 'card' as const, id: `fb099-card-${index}`, name: `FB099供给卡片${index}`, author: '', revision: 1, description: '',
+    cardType: 'boost' as const, cost: 1, level: 1, maxCopies: 4, hyper: false, scripts: [],
+  }));
+  const posted = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: 'FB099 供给', definitions: supply } });
+  expect(posted.ok(), await posted.text()).toBe(true);
+  // 两份预设直接写进这台浏览器的站点数据（这条路本身由 tests/deck-presets.test.ts 钉着），省掉在概览页逐张点二十次。
+  const carryable = Object.values(toCatalog(samplePack()).cards).filter(card => !card.hyper && card.maxCopies > 0);
+  const ten = (offset: number) => carryable.slice(offset, offset + 5).flatMap(card => [card.id, card.id]);
+  await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), ['forge-deck-presets', JSON.stringify([
+    { id: 'fb099-preset-1', name: '第一份预设', cards: ten(0) },
+    { id: 'fb099-preset-2', name: '第二份预设', cards: ten(1) },
+  ])]);
+
+  await playPage(page);
+  await page.getByLabel('玩家昵称').fill('房主旅人');
+  await page.getByRole('button', { name: '创建房间', exact: true }).click();
+  // 10 张那一档只挑一份，一格；错位正是从这一档切到 20 张那一刻才出现的。
+  await expect(page.locator('.deck-preset-slots select')).toHaveCount(1);
+  await page.getByLabel('卡组数量').selectOption('20');
+  await expect(page.getByLabel('卡组数量'), '这套内容凑得满 20 张，档位收得下来').toHaveValue('20');
+  await expect(page.locator('.deck-preset-slots select'), '20 张那一档要挑两份预设').toHaveCount(2);
+
+  const boxes = await page.locator('.deck-preset-slot').evaluateAll(nodes => nodes.map(node => {
+    const title = (node as HTMLElement).querySelector('span')!.getBoundingClientRect();
+    const field = (node as HTMLElement).querySelector('select')!.getBoundingClientRect();
+    return { titleTop: Math.round(title.top * 100) / 100, fieldTop: Math.round(field.top * 100) / 100, width: Math.round(field.width * 100) / 100 };
+  }));
+  expect(boxes, '两格都要量得到').toHaveLength(2);
+  expect(boxes[1].titleTop - boxes[0].titleTop, '第二格的标题不该比第一格低').toBeLessThan(0.5);
+  expect(boxes[1].fieldTop - boxes[0].fieldTop, '第二格的选框不该比第一格低（FB-099 报的就是这一截）').toBeLessThan(0.5);
+  // 顺手钉一句等宽：与 FB-087 那块「对局设置」六格同一口径（窄屏自动折成一列，两行时也要齐）。
+  expect(Math.abs(boxes[1].width - boxes[0].width), '两格等宽').toBeLessThan(0.5);
+
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.locator('.deck-preset-pick').screenshot({ path: '.cache/screenshots/fb099/preset-slots-20-cards.png' });
+  // 窄屏那一档两格会折成一列，这时同样不许错位（折行之后它们是上下两格，标题各自齐自己的框）。
+  await page.setViewportSize({ width: 700, height: 1100 });
+  const stacked = await page.locator('.deck-preset-slot').evaluateAll(nodes => nodes.map(node => {
+    const title = (node as HTMLElement).querySelector('span')!.getBoundingClientRect();
+    const field = (node as HTMLElement).querySelector('select')!.getBoundingClientRect();
+    return { titleTop: Math.round(title.top * 100) / 100, fieldTop: Math.round(field.top * 100) / 100, left: Math.round(field.left * 100) / 100 };
+  }));
+  expect(stacked[1].left, '折成一列之后两格左边缘齐').toBe(stacked[0].left);
+  expect(stacked[1].fieldTop, '折成一列之后各自齐自己的标题').toBeGreaterThan(stacked[0].titleTop);
 });

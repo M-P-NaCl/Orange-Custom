@@ -4,12 +4,15 @@ import { GameMusic, MusicSwitch } from './MusicPanel';
 import { asNumber, displayValue } from '../shared/effectValues';
 import { t, tp } from '../shared/text';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, CheckCheck, ChevronRight, Circle, Copy, Dice5, Download, Eye, Flag, Heart, LogOut, Radio, Star, Swords, Timer, Trash2, Upload, UserMinus, Users, Wifi, WifiOff } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CheckCheck, ChevronRight, Circle, Copy, Dice5, Download, Eye, Flag, Heart, LogOut, Radio, Star, Swords, Timer, Trash2, Upload, UserMinus, Users, Wand2, Wifi, WifiOff } from 'lucide-react';
 import type { ChatMessage, ContentPack, PendingChoice, PlayerView } from '../shared/types';
 import { definitions, toCatalog } from '../shared/sample';
 import { unavailableCardIds, fieldEvents } from '../shared/content';
 // FB-076（真人 2026-11-13 22:13）：等待室那块「对局设置」的默认值、边界与「场地事件照地图」那份算法。
-import { START_HAND_LIMIT, START_STARS_LIMIT, matchSettingsFieldEvents, roomMatchSettings, type MatchSettings } from '../shared/matchSettings';
+// FB-089（真人 2026-11-23 10:43）：同一块里再添「卡组数量」；FB-091（同时 10:51）：再添「游戏节奏」。
+import { DECK_SIZE_OPTIONS, START_HAND_LIMIT, START_STARS_LIMIT, TEMPO_OPTIONS, matchDeckSize, matchSettingsFieldEvents, matchTempo, roomMatchSettings, type MatchSettings, type MatchTempo } from '../shared/matchSettings';
+// FB-088（真人 2026-11-23 10:41）：卡组预设——进房间一键把本局构筑填好，20 张那一档挑两份预设拼。
+import { deckPresetCardState, deckPresetIssueCounts, deckPresetLimitOf, deckPresetShortfall, loadDeckPresets } from '../shared/deckPresets';
 import { CARD_LABELS, DURATION_LABELS, FIELD_LABELS, PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
 import { PANEL_ARROW_TEXT, PANEL_COLORS, PANEL_MOVE_ARROW, PANEL_STROKES, PANEL_SYMBOLS, PANEL_TYPE_ORDER } from '../shared/panelVisuals';
 import { bannersOnPanel } from '../shared/bannerStatus';
@@ -60,6 +63,12 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
   const [resumeId, setResumeId] = useState<string>();
   const [mode, setMode] = useState<'lan' | 'photon'>('lan');
   const [hostRooms, setHostRooms] = useState<SavedHostRoom[]>([]);
+  // FB-088（真人 2026-11-23 10:41）：卡组预设存在**这台浏览器**的站点数据里（它不是作品、不进服务端也不进房间
+  // 内容），换一间房重读一次。这两份 state 与下面那条 effect 必须排在 `Play` 里那几个提前 return 之前——
+  // 挪到等待室那段之后就会撞上「Rendered more hooks than during the previous render」（React #310）。
+  const [deckPresets, setDeckPresets] = useState(() => loadDeckPresets());
+  const [presetPicks, setPresetPicks] = useState<string[]>([]);
+  useEffect(() => { setDeckPresets(loadDeckPresets()); setPresetPicks([]); }, [room?.id]);
   const me = room?.seats.find(s => s.id === playerId);
   const localUrl = config ? socketAddress(`ws://127.0.0.1:${config.localPort}`) : '';
   const selectedRoom = hostRooms.find(saved => saved.id === resumeId) ?? hostRooms[0];
@@ -156,6 +165,46 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
   // 这一局到底发动几项——不展开也得看得见结论。判据与「与地图一致」那颗按钮的 disabled 同一份。
   const eventOverridden = room.settings?.fieldEvents != null;
   const sendSettings = (patch: Partial<MatchSettings>) => send({ type: 'matchSettings', settings: { ...settings, ...patch } });
+  // FB-089（真人 2026-11-23 10:43）：这一局每位玩家往公共牌堆投几张普通卡片（10 张还是 20 张）。
+  // 构筑那几处「凑满了没有」的判据一律读这一份，不再写死 10——房主中途改档位，别人那边当场跟着变。
+  const deckSize = matchDeckSize(room.settings);
+  // FB-091（同时 10:51）：本局节奏。等待室只摊控件，真正的影响在 `shared/matchSettings.ts` 那几条 tempo* 函数
+  // 与引擎的落点上（星星、抽卡、升级跳档、Boss 出现那一档），界面这边只负责「房主能改、别人看得见」。
+  const tempo = matchTempo(room.settings);
+  // FB-088（同时 10:41）：卡组预设的这两份 state 与那条重读 effect 排在 `Play` 开头（那几个提前 return 之前），
+  // 这里只留下从它们算出来的东西——20 张那一档要挑两份预设拼一副，所以牌位有几档就摆几个下拉（只挑一份就是 10 / 20）。
+  const presetSlots = Math.max(1, Math.round(deckSize / 10));
+  const chosenPresets = presetPicks.slice(0, presetSlots).map(id => deckPresets.find(preset => preset.id === id)).filter((preset): preset is NonNullable<typeof preset> => !!preset);
+  // 真人 2026-11-23 12:23：参加者本机攒的预设引用了**这间房里还没有**的作品时要提醒「作品未上传」。
+  // 房间目录里查不到＝未上传（`deckPresetCardState` 判 missing）；房里有但这局用不了是另一回事（blocked），
+  // 两种分开报，因为前者要的是「请房主把这件作品上传到房间」、后者只是这张本局不能作为构筑卡。
+  // 名字优先取房间目录，取不到再取这台电脑的作品库（房里没有也能叫出名字），再取不到就用 ID。
+  const presetWorkName = (cardId: string) => catalog.cards[cardId]?.name ?? library?.definitions.find(definition => definition.id === cardId)?.name ?? cardId;
+  // 张数按「几张卡」算（跟下拉那一行的标法一致），名字按「几件作品」列（同一件重复写几次没必要）。
+  const pickedMissingCards = chosenPresets.flatMap(preset => preset.cards.filter(cardId => deckPresetCardState(catalog, cardId, unavailableCards) === 'missing'));
+  const pickedMissing = [...new Set(pickedMissingCards)];
+  const applyDeckPresetPicks = () => {
+    if (!chosenPresets.length) return;
+    // FB-089 那句「减到合规数量之后，清空卡组并只投入正规的数量」：两份预设里某张合计超出携带上限、
+    // 或这张本局用不了（缺作品 / 脚本失效 / Hyper），那几张直接少投，凑不满也不自动补，当场写给他看。
+    const { applied, dropped, unfilled } = deckPresetShortfall(chosenPresets, {
+      size: deckSize,
+      maxCopiesOf: id => deckPresetLimitOf(catalog, id, unavailableCards),
+      stateOf: id => deckPresetCardState(catalog, id, unavailableCards),
+    });
+    update({ deck: applied });
+    const parts = [t('room.ui.deck_presets_applied', { p0: tp(chosenPresets.length), p1: tp(applied.length), p2: tp(deckSize) })];
+    // 三种少投原因分开报：「作品未上传」是这位参加者本机有、房里没有（要房主上传）；「这局用不了」是房里有
+    // 但被禁用／是 Hyper／作者把携带上限写成 0；「超出携带上限」才是他 10:43 那条「减到合规数量」的少投。
+    // 前两种合成一句（列名字＋合计张数），最后一种按每张各一句，因为各自的张数不同。
+    const missing = dropped.filter(drop => drop.reason === 'missing');
+    const blocked = dropped.filter(drop => drop.reason === 'blocked');
+    if (missing.length) parts.push(t('room.ui.deck_presets_missing', { p0: tp(missing.map(drop => `「${presetWorkName(drop.id)}」`).join(t('room.ui.deck_presets_separator_list'))), p1: tp(missing.reduce((sum, drop) => sum + drop.count, 0)) }));
+    if (blocked.length) parts.push(t('room.ui.deck_presets_blocked', { p0: tp(blocked.map(drop => `「${presetWorkName(drop.id)}」`).join(t('room.ui.deck_presets_separator_list'))), p1: tp(blocked.reduce((sum, drop) => sum + drop.count, 0)) }));
+    for (const drop of dropped) if (drop.reason === 'limit') parts.push(t('room.ui.deck_presets_dropped', { p0: tp(presetWorkName(drop.id)), p1: tp(drop.count) }));
+    if (unfilled) parts.push(t('room.ui.deck_presets_unfilled', { p0: tp(unfilled) }));
+    notify(parts.join(t('room.ui.deck_presets_separator')));
+  };
   // FB-047：房主不再有「提交自己的工坊」这个入口（他的库本来就是房间内容的来源）；
   // 参与者改挑着提交，房主的两种落点（加入本局 / 加入自己工坊）都在 RoomSharing 面板里。
   const update = (patch: Partial<NonNullable<typeof me>>) => { if (me) send({ type: 'configure', characterId: patch.characterId ?? me.characterId, deck: patch.deck ?? me.deck, ready: patch.ready ?? false }); };
@@ -163,16 +212,42 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
   const changeCard = (id: string, amount: number) => {
     if (!me) return; const deck = [...me.deck]; const index = deck.indexOf(id);
     if (amount < 0 && index >= 0) deck.splice(index, 1);
-    if (amount > 0 && deck.length < 10 && deck.filter(c => c === id).length < catalog.cards[id].maxCopies) deck.push(id);
+    if (amount > 0 && deck.length < deckSize && deck.filter(c => c === id).length < catalog.cards[id].maxCopies) deck.push(id);
     update({ deck });
   };
+  // FB-090（真人 2026-11-23 10:47）：构筑这份候选剔掉「投入量 0」的卡片。那些卡只能靠效果进手
+  // （例如某些礼物卡、陷阱卡，作者在工坊把「卡组携带上限」写成 0 就是这个意思），留在列表里只会
+  // 出现「点 ＋ 点不动」的死控件。判据与 `validateDeck`、`defaultDeck` 完全同源：0 ＝ 不能正常编入卡组。
+  const deckPool = Object.values(catalog.cards).filter(card => !card.hyper && card.maxCopies > 0 && !unavailableCards.includes(card.id));
   return <div className="page-inner lobby-page"><div className="lobby-heading"><div><h1>{room.name}</h1></div><button className="button secondary" onClick={network.disconnect}><LogOut size={16} />{t('room.ui.jsx.29')}</button></div>
     {room.game?.ended && <div className="winner-banner"><Flag size={24} /><span><strong>{t('room.ui.bodytail', { p0: room.game.players.find(p => p.id === room.game!.winner)?.name })}</strong></span></div>}
     {room.game?.ended && <MatchLog events={room.game.events} catalog={room.game.catalog} open={false} onInspectFault={onInspectFault} onInspectCard={id => { const card = room.game?.catalog.cards[id]; if (card) setInspection(inspectDefinition(card)); }} />}
     <div className="room-info-strip"><span className="live-dot" /><strong>{t('room.ui.jsxp.12', { p0: tp(room.id) })}</strong><button className="icon-button" aria-label={t('room.arialabel')} onClick={() => void copyRoomCode(room.id)}><Copy size={15} /></button><span className="strip-separator" /><span>{t('room.ui.bodytail.2', { p0: room.seats.length })}</span>{!room.running && <span>{t('room.ui.bodytail.6', { p0: Math.max(0, 4 - room.seats.length) })}</span>}{room.spectators?.length ? <><span className="strip-separator" /><span className="spectator-chip"><Eye size={13} />{t('room.ui.bodytail.7', { p0: room.spectators.length })}</span></> : null}{room.spectator ? <span className="spectator-flag">{t('room.ui.text_13')}</span> : null}{room.turnTimer ? <span className="timer-chip"><Timer size={13} />{t('room.ui.jsxp.13', { p0: tp(room.turnTimer) })}</span> : null}<span className="room-connection"><Wifi size={15} />{network.status}</span></div>
     <div className="lobby-grid"><section className="panel lobby-setup"><div className="section-heading"><h2>{t('room.ui.text_14')}</h2></div><label>{t('room.ui.text_15')}<select value={me?.characterId ?? ''} onChange={e => update({ characterId: e.target.value })}>{Object.values(catalog.characters).filter(c => c.role === 'player').map(c => <option value={c.id} key={c.id}>{c.name}</option>)}</select></label>{character && <button className="character-card-button" onClick={() => setInspection(inspectDefinition(character))}><CharacterCard character={character} showRuby /></button>}
       {unavailableCards.length > 0 && <p className="subtle">{t('room.ui.jsxp.14', { p0: tp(unavailableCards.map(id => catalog.cards[id]?.name ?? id).join("、")) })}</p>}
-      <div className="deck-heading"><h3>{t('room.deck_count_of_ten')}</h3>{me && me.deck.length > 0 && <button type="button" className="text-button" onClick={() => update({ deck: [] })}>{t('room.ui.jsx.30')}</button>}<span className={me?.deck.length === 10 ? 'good' : ''}>{t('room.ui.jsxp.15', { p0: tp(me?.deck.length ?? 0) })}</span></div><div className="deck-list">{Object.values(catalog.cards).filter(c => !c.hyper && !unavailableCards.includes(c.id)).map(c => { const count = me?.deck.filter(id => id === c.id).length ?? 0; return <div key={c.id} className="deck-row" tabIndex={0} {...pressRow(() => setInspection(inspectDefinition(c)))}><span className={`card-type-dot type-${c.cardType}`} /><div><strong>{c.name}</strong><small>{t('room.ui.jsxp.16', { p0: tp(CARD_LABELS[c.cardType]), p1: tp(c.maxCopies) })}</small></div><button className="step-button" disabled={!count} onPointerDown={event => event.stopPropagation()} onClick={() => changeCard(c.id, -1)} aria-label={t('roomx.5271', { p0: c.name })}>−</button><span>{count}</span><button className="step-button" disabled={count >= c.maxCopies || (me?.deck.length ?? 0) >= 10} onPointerDown={event => event.stopPropagation()} onClick={() => changeCard(c.id, 1)} aria-label={t('roomx.5272', { p0: c.name })}>+</button></div>; })}</div><button className={`button wide ${me?.ready ? 'ready-button' : 'primary'}`} disabled={me?.deck.length !== 10} onClick={() => update({ ready: !me?.ready })}><Check size={18} />{me?.ready ? t('room.ui.s174') : t('room.ui.s175')}</button></section>
+      <div className="deck-heading"><h3>{t('room.deck_count_of_ten')}</h3>{me && me.deck.length > 0 && <button type="button" className="text-button" onClick={() => update({ deck: [] })}>{t('room.ui.jsx.30')}</button>}<span className={me?.deck.length === deckSize ? 'good' : ''}>{t('room.ui.jsxp.15', { p0: tp(me?.deck.length ?? 0), p1: tp(deckSize) })}</span></div>
+      {/* FB-088（真人 2026-11-23 10:41）：卡组预设一键填入本局构筑，省得每次开局前逐张加减十次。
+          10 张那一档挑一份、20 张那一档挑两份（FB-089 的口径：只挑一份就是 10 / 20，两份里撞携带上限的
+          那几张「减到合规数量」少投）。预设存在这台浏览器的站点数据里、不是房间内容，所以这里只有「挑＋套用」，
+          要攒与改在概览页和内容工坊那两处入口（FB-088 点名要的两处）。
+          真人 2026-11-23 12:23 两条：① 「访客不需要准备预设功能」——手机访客页（guest）连攒预设的两处入口都没有，
+          这一整块对访客直接不渲染（不是禁用：那块本来只在有预设时才有内容，访客那台浏览器上永远是空的，
+          留个空壳只会多一行看不懂的提示）；② 「多人局参加者的预设里包含房间内暂时没有的作品时需要提醒
+          “作品未上传”」——预设存的是卡片 ID，参加者本机有、房里没有的那几件在房间目录里查不到
+          （`deckPresetCardState` 判成 missing），所以下面每一行预设自己标出「几张作品未上传」，
+          挑中之后底下一句写是哪几件（名字优先从这台电脑的作品库取，房里查不到也能叫出名字），
+          套用之后还按「未上传／这局用不了／超出携带上限」三种原因分开报（见 applyDeckPresetPicks）。*/}
+      {!guest && <div className="deck-preset-pick">
+        <div className="deck-preset-heading"><span>{t('room.ui.deck_presets')}</span>{deckPresets.length > 0 && <button type="button" className="button secondary deck-preset-apply" disabled={!chosenPresets.length} onClick={applyDeckPresetPicks}><Wand2 size={14} />{t('room.ui.deck_presets_apply')}</button>}</div>
+        {deckPresets.length === 0
+          ? <p className="subtle">{t('room.ui.deck_presets_none')}</p>
+          : <>
+            <div className="deck-preset-slots">{Array.from({ length: presetSlots }, (_, slot) => <label className="deck-preset-slot" key={slot}><span>{t('room.ui.deck_presets_slot', { p0: tp(slot + 1) })}</span><select value={presetPicks[slot] ?? ''} onChange={event => setPresetPicks(current => { const next = [...current]; next[slot] = event.target.value; return next; })}><option value="">{t('room.ui.deck_presets_slot_empty')}</option>{deckPresets.map(preset => { const issues = deckPresetIssueCounts(preset, catalog, unavailableCards); return <option key={preset.id} value={preset.id}>{t('room.ui.deck_presets_option', { p0: tp(preset.name), p1: tp(preset.cards.length) })}{issues.missing > 0 ? t('room.ui.deck_presets_option_missing', { p0: tp(issues.missing) }) : ''}</option>; })}</select></label>)}</div>
+            <p className="subtle">{t('room.ui.deck_presets_hint', { p0: tp(presetSlots) })}</p>
+            {pickedMissingCards.length > 0 && <p className="subtle deck-preset-warn">{t('room.ui.deck_presets_missing_warn', { p0: tp(pickedMissingCards.length), p1: tp(pickedMissing.map(presetWorkName).join(t('room.ui.deck_presets_separator_list'))) })}</p>}
+          </>}
+      </div>}
+      <div className="deck-list">{deckPool.map(c => { const count = me?.deck.filter(id => id === c.id).length ?? 0; return <div key={c.id} className="deck-row" tabIndex={0} {...pressRow(() => setInspection(inspectDefinition(c)))}><span className={`card-type-dot type-${c.cardType}`} /><div><strong>{c.name}</strong><small>{t('room.ui.jsxp.16', { p0: tp(CARD_LABELS[c.cardType]), p1: tp(c.maxCopies) })}</small></div><button className="step-button" disabled={!count} onPointerDown={event => event.stopPropagation()} onClick={() => changeCard(c.id, -1)} aria-label={t('roomx.5271', { p0: c.name })}>−</button><span>{count}</span><button className="step-button" disabled={count >= c.maxCopies || (me?.deck.length ?? 0) >= deckSize} onPointerDown={event => event.stopPropagation()} onClick={() => changeCard(c.id, 1)} aria-label={t('roomx.5272', { p0: c.name })}>+</button></div>; })}</div><button className={`button wide ${me?.ready ? 'ready-button' : 'primary'}`} disabled={me?.deck.length !== deckSize} onClick={() => update({ ready: !me?.ready })}><Check size={18} />{me?.ready ? t('room.ui.s174') : t('room.ui.s175')}</button></section>
       <div className="lobby-side"><section className="panel"><div className="section-heading"><h2>{t('room.ui.text_16')}</h2><Users size={18} /></div><div className="seat-list">{room.seats.map((seat, index) => <div className="seat-row" key={seat.id}><span className="seat-avatar" style={{ background: SEAT_COLORS[index] }}>{index + 1}</span><div><strong>{seat.name}{seat.id === room.hostId && <small>{t('room.ui.text_17')}</small>}{seat.id === playerId && <small>{t('room.ui.text_18')}</small>}</strong><span>{catalog.characters[seat.characterId]?.name}</span></div>{seat.ready ? <CheckCheck size={18} className="good" /> : <Circle size={16} className="muted" />}{!seat.connected && <span className="seat-offline"><WifiOff size={13} />{t('room.ui.jsx.31')}</span>}{isHost && !room.running && seat.id !== room.hostId && <button className="text-button seat-kick" title={t('room.title')} onClick={() => send({ type: 'kick', playerId: seat.id })}><UserMinus size={13} />{t('room.ui.jsx.32')}</button>}</div>)}{Array.from({ length: Math.max(0, 4 - room.seats.length) }, (_, i) => <div className="seat-row cpu-seat" key={i}><span className="seat-avatar">{room.seats.length + i + 1}</span><div><strong>{t('room.ui.text_19')}</strong><span>{t('room.ui.text_20')}</span></div></div>)}</div>
         {room.spectators?.length ? <div className="spectator-strip"><Eye size={13} /><span>{t('room.ui.jsxp.17', { p0: tp(room.spectators.length), p1: tp(room.spectators.map(s => s.name).join('、')) })}</span>{isHost && room.spectators.map(s => <button className="text-button" key={s.id} title={t('roomx.5273', { p0: s.name })} onClick={() => send({ type: 'kick', playerId: s.id })}><UserMinus size={12} />{t('room.ui.jsx.32')}</button>)}</div> : null}
         {!isHost && room.turnTimer ? <p className="subtle">{t('room.ui.jsxp.18', { p0: tp(room.turnTimer) })}</p> : null}</section>
@@ -194,6 +269,12 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
           <label className="match-field"><span>{t('room.ui.text_21')}</span><select disabled={!isHost} value={room.turnTimer ?? 0} onChange={e => send({ type: 'timer', seconds: Number(e.target.value) })}><option value="0">{t('room.ui.text_22')}</option>{[15, 30, 45, 60, 90, 120].map(v => <option key={v} value={v}>{t('room.ui.bodytail.3', { p0: v })}</option>)}</select></label>
           <label className="match-field"><span>{t('room.ui.settings_start_stars')}</span><input type="number" disabled={!isHost} min={START_STARS_LIMIT.min} max={START_STARS_LIMIT.max} value={settings.startStars} onChange={event => sendSettings({ startStars: Number(event.target.value) })} /></label>
           <label className="match-field"><span>{t('room.ui.settings_start_hand')}</span><input type="number" disabled={!isHost} min={START_HAND_LIMIT.min} max={START_HAND_LIMIT.max} value={settings.startHand} onChange={event => sendSettings({ startHand: Number(event.target.value) })} /></label>
+          {/* FB-089（真人 2026-11-23 10:43）：每位玩家投入 10 张还是 20 张。档位只有这两档——他要的就是
+              「10 或 20」这个开关形状，不是自由数字；20 那一档还牵动空白 Hyper 的份数，见 blankHyperCount）。
+              FB-091（同时 10:51）：本局节奏 正常／高速。两条都沿用 FB-087 定下的那一格样式（标题在上、
+              控件在下、皮肤交回全局 select），非房主看得到点不动，开局之后与整块一起锁死。*/}
+          <label className="match-field"><span>{t('room.ui.settings_deck_size')}</span><select disabled={!isHost} title={t('room.ui.settings_deck_size_hint')} value={deckSize} onChange={event => sendSettings({ deckSize: Number(event.target.value) as (typeof DECK_SIZE_OPTIONS)[number] })}>{DECK_SIZE_OPTIONS.map(size => <option key={size} value={size}>{t('room.ui.settings_deck_size_option', { p0: tp(size) })}</option>)}</select></label>
+          <label className="match-field"><span>{t('room.ui.settings_tempo')}</span><select disabled={!isHost} title={t('room.ui.settings_tempo_hint')} value={tempo} onChange={event => sendSettings({ tempo: event.target.value as MatchTempo })}>{TEMPO_OPTIONS.map(option => <option key={option} value={option}>{t(option === 'fast' ? 'room.ui.settings_tempo_fast' : 'room.ui.settings_tempo_normal')}</option>)}</select></label>
         </div>
         <details className="match-settings-events">
           <summary><ChevronRight size={13} /><span>{t('room.ui.settings_field_events')}</span><small>{eventOverridden
@@ -289,6 +370,11 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
   }
 
   const map = game.catalog.maps[game.mapId];
+  // FB-100 第二轮（dev 2026-11-23 23:33：「需要显示的是实际房间设置采用的事件」）：这块「场地事件」清单
+  // 以前直接列 `map.events`。本地单机那份目录是引擎状态自带的克隆、上面写着房主的覆盖，所以看着是对的；
+  // 联机时浏览器上的 `game.catalog` 是按内容哈希从**房间作品**重建的（`src/client/useRoom.ts`），
+  // 那一层没有覆盖，于是清单又变回地图作品自带的那几项。这里与圆盘那块同一份判据现算。
+  const listedEvents = matchSettingsFieldEvents(game.settings, map.events);
   const [inspection, setInspection] = useState<Inspection>();
   const pressItem = useInspectPress<HTMLButtonElement>();
   const inspectCharacter = (id: string) => {
@@ -381,7 +467,7 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
         <span className="board-legend-note">{t('room.ui.legend_home_seat')}</span>
       </div></details>
     </div></section>
-    <aside className="game-sidebar"><section className="game-side panel"><h3 className="game-side-title">{t('room.ui.jsxp.20', { p0: tp(game.players.length) })}</h3><div className="player-list">{game.players.map(p => <button key={p.id} {...pressItem(() => inspectCharacter(p.characterId))} title={t('room.title.2')} className={`player-status ${p.id === current.id ? 'current' : ''} ${p.ko ? 'is-ko' : ''} ${cue?.presentation?.actor === p.id ? `status-cue-${cue.presentation.type}` : ''}`} onClick={() => setDetail(detail === p.id ? undefined : p.id)}><div className="player-status-top"><span className="seat-avatar" style={{ background: SEAT_COLORS[p.seat] }}>{p.seat + 1}</span><div><strong>{p.name}{p.id === me.id && <small>{t('room.ui.text_18')}</small>}</strong><span>{p.ko ? t('roomx.5290', { p0: recoveryTarget(p.recovery) }) : liveDropped.has(p.id) ? t('room.ui.s185') : liveCpu.has(p.id) || p.cpu || p.disconnected ? t('room.ui.s186') : game.catalog.characters[p.characterId]?.name}</span></div><span className="level-badge">LV.{p.level}</span></div><div className="player-stats"><span><Heart size={13} />{displayValue(p.hp)}/{p.combat?.maxHp ?? (game.catalog.characters[p.characterId]?.hp ?? 0) + p.statuses.filter(s => s.stat === 'maxHp').reduce((n,s) => n+s.amount,0)}</span><span><Star size={13} />{displayValue(p.stars)}</span><span><Swords size={13} />{p.wins}</span><span>▤ {p.handCount}/{p.handKeep}</span><span title={t('room.title.3')}>🎴 {p.cardsPlayed}/{p.cardUses}</span></div><div className="norma-progress"><span style={{ width: `${Math.min(100, (p.norma === 'stars' ? asNumber(p.stars) / STAR_GOALS[p.level-1] : p.wins / WIN_GOALS[p.level-1]) * 100)}%`, background: SEAT_COLORS[p.seat] }} /></div><small className="norma-caption">{t('room.ui.jsxp.21', { p0: tp(p.norma === 'stars' ? t('engine.label.norma_stars', { target: STAR_GOALS[p.level - 1] }) : t('engine.label.norma_wins', { target: WIN_GOALS[p.level - 1] })) })}</small>{detail === p.id && <div className="status-details">{t('room.ui.jsxp.22', { p0: tp(displayValue(p.combat?.atk ?? game.catalog.characters[p.characterId]?.atk ?? 0)), p1: tp(displayValue(p.combat?.def ?? game.catalog.characters[p.characterId]?.def ?? 0)), p2: tp(displayValue(p.combat?.evd ?? game.catalog.characters[p.characterId]?.evd ?? 0)), p3: tp(displayValue(p.combat?.rec ?? game.catalog.characters[p.characterId]?.rec ?? 0)), p4: tp(p.handKeep) })}<br />家园 {p.home} · 位置 {p.position}{p.gifts.map(gift => { const card = game.catalog.cards[gift.definitionId]; return <button key={gift.definitionId} type="button" className="status-effect" title={t('room.title.gift_detail')} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); if (card) setInspection(inspectDefinition(card)); }}>GIFT · {card?.name ?? gift.definitionId}{gift.count > 1 ? ' ×' + gift.count : ''}</button>;})}{game.reserves?.filter(effect => effect.owner === p.id).map(effect => { const definition = findReserve(game.catalog, effect.definitionId); return <button key={effect.id} type="button" className="status-effect" title={t('room.title.reserve_detail', { name: definition?.name ?? effect.definitionId })} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); if (definition) setInspection(inspectDefinition(definition)); }}>{t('room.ui.jsxp.23', { p0: tp(definition?.name ?? effect.definitionId), p1: tp(effect.layers), p2: tp(effect.remaining === 'permanent' ? t('room.ui.s187') : t('room.ui.s188') + effect.remaining + ' ' + (definition ? DURATION_LABELS[definition.unit] : '')) })}</button>; })}{p.statuses.map(s => <p key={s.id}>{t('room.ui.jsxp.24', { p0: tp(s.stat), p1: tp(s.amount >= 0 ? '+' : ''), p2: tp(s.amount), p3: tp(s.remaining), p4: tp(s.unit) })}</p>)}</div>}</button>)}<div className="field-events"><h4>{t('room.ui.jsx.46')}</h4>{map.events.map(e => <span key={e}>{FIELD_LABELS[e]}</span>)}</div></div></section>{onChat && <GameChat messages={chat ?? []} me={you?.id} canSend={online} onSend={onChat} />}<MatchLog events={playback.logEvents} catalog={game.catalog} onInspectFault={onInspectFault} onInspectCard={id => { const card = game.catalog.cards[id]; if (card) setInspection(inspectDefinition(card)); }} /></aside></div>
+    <aside className="game-sidebar"><section className="game-side panel"><h3 className="game-side-title">{t('room.ui.jsxp.20', { p0: tp(game.players.length) })}</h3><div className="player-list">{game.players.map(p => <button key={p.id} {...pressItem(() => inspectCharacter(p.characterId))} title={t('room.title.2')} className={`player-status ${p.id === current.id ? 'current' : ''} ${p.ko ? 'is-ko' : ''} ${cue?.presentation?.actor === p.id ? `status-cue-${cue.presentation.type}` : ''}`} onClick={() => setDetail(detail === p.id ? undefined : p.id)}><div className="player-status-top"><span className="seat-avatar" style={{ background: SEAT_COLORS[p.seat] }}>{p.seat + 1}</span><div><strong>{p.name}{p.id === me.id && <small>{t('room.ui.text_18')}</small>}</strong><span>{p.ko ? t('roomx.5290', { p0: recoveryTarget(p.recovery) }) : liveDropped.has(p.id) ? t('room.ui.s185') : liveCpu.has(p.id) || p.cpu || p.disconnected ? t('room.ui.s186') : game.catalog.characters[p.characterId]?.name}</span></div><span className="level-badge">LV.{p.level}</span></div><div className="player-stats"><span><Heart size={13} />{displayValue(p.hp)}/{p.combat?.maxHp ?? (game.catalog.characters[p.characterId]?.hp ?? 0) + p.statuses.filter(s => s.stat === 'maxHp').reduce((n,s) => n+s.amount,0)}</span><span><Star size={13} />{displayValue(p.stars)}</span><span><Swords size={13} />{p.wins}</span><span>▤ {p.handCount}/{p.handKeep}</span><span title={t('room.title.3')}>🎴 {p.cardsPlayed}/{p.cardUses}</span></div><div className="norma-progress"><span style={{ width: `${Math.min(100, (p.norma === 'stars' ? asNumber(p.stars) / STAR_GOALS[p.level-1] : p.wins / WIN_GOALS[p.level-1]) * 100)}%`, background: SEAT_COLORS[p.seat] }} /></div><small className="norma-caption">{t('room.ui.jsxp.21', { p0: tp(p.norma === 'stars' ? t('engine.label.norma_stars', { target: STAR_GOALS[p.level - 1] }) : t('engine.label.norma_wins', { target: WIN_GOALS[p.level - 1] })) })}</small>{detail === p.id && <div className="status-details">{t('room.ui.jsxp.22', { p0: tp(displayValue(p.combat?.atk ?? game.catalog.characters[p.characterId]?.atk ?? 0)), p1: tp(displayValue(p.combat?.def ?? game.catalog.characters[p.characterId]?.def ?? 0)), p2: tp(displayValue(p.combat?.evd ?? game.catalog.characters[p.characterId]?.evd ?? 0)), p3: tp(displayValue(p.combat?.rec ?? game.catalog.characters[p.characterId]?.rec ?? 0)), p4: tp(p.handKeep) })}<br />家园 {p.home} · 位置 {p.position}{p.gifts.map(gift => { const card = game.catalog.cards[gift.definitionId]; return <button key={gift.definitionId} type="button" className="status-effect" title={t('room.title.gift_detail')} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); if (card) setInspection(inspectDefinition(card)); }}>GIFT · {card?.name ?? gift.definitionId}{gift.count > 1 ? ' ×' + gift.count : ''}</button>;})}{game.reserves?.filter(effect => effect.owner === p.id).map(effect => { const definition = findReserve(game.catalog, effect.definitionId); return <button key={effect.id} type="button" className="status-effect" title={t('room.title.reserve_detail', { name: definition?.name ?? effect.definitionId })} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); if (definition) setInspection(inspectDefinition(definition)); }}>{t('room.ui.jsxp.23', { p0: tp(definition?.name ?? effect.definitionId), p1: tp(effect.layers), p2: tp(effect.remaining === 'permanent' ? t('room.ui.s187') : t('room.ui.s188') + effect.remaining + ' ' + (definition ? DURATION_LABELS[definition.unit] : '')) })}</button>; })}{p.statuses.map(s => <p key={s.id}>{t('room.ui.jsxp.24', { p0: tp(s.stat), p1: tp(s.amount >= 0 ? '+' : ''), p2: tp(s.amount), p3: tp(s.remaining), p4: tp(s.unit) })}</p>)}</div>}</button>)}<div className="field-events"><h4>{t('room.ui.jsx.46')}</h4>{listedEvents.map(e => <span key={e} className={game.activeFieldEvents.includes(e) ? 'is-active' : undefined} title={game.activeFieldEvents.includes(e) ? t('room.ui.field_event_active_tip') : t('room.ui.field_event_idle_tip')}>{FIELD_LABELS[e]}</span>)}</div></div></section>{onChat && <GameChat messages={chat ?? []} me={you?.id} canSend={online} onSend={onChat} />}<MatchLog events={playback.logEvents} catalog={game.catalog} onInspectFault={onInspectFault} onInspectCard={id => { const card = game.catalog.cards[id]; if (card) setInspection(inspectDefinition(card)); }} /></aside></div>
     <GameMusic music={game.music} allowed={(online || sandbox) && game.settings?.musicAllowed !== false} session={`${game.id}:${online}`} />
     {inspection && <ContentDetails item={inspection} catalog={game.catalog} close={() => setInspection(undefined)} />}
     {/* FB-025：「玩家选择」的选项全是卡片时的卡片专用弹窗（卡面 + 长按明细 + 确认选择）。 */}

@@ -6,7 +6,7 @@ import { stat, uid } from '../engine/helpers';
 import { grantReserve } from '../engine/reserves';
 import { defaultDeck, definitions } from '../shared/sample';
 import { PANEL_LABELS } from '../shared/labels';
-import type { Catalog, Definition, GameState, Player, Task } from '../shared/types';
+import type { CardInstance, Catalog, Definition, GameState, Player, Task } from '../shared/types';
 import { t, tp } from '../shared/text';
 
 export function initialScene(catalog: Catalog, draft: Definition, mapId: string, seats: number): GameState {
@@ -87,6 +87,9 @@ export function GameSandbox({ draft, initial, close, onFault }: { draft: Definit
   const [error, setError] = useState('');
   const [sceneEpoch, setSceneEpoch] = useState(0);
   const [addCard, setAddCard] = useState(draft.kind === 'card' ? draft.id : Object.keys(catalog.cards)[0]);
+  // FB-096 追加（dev 2026-11-23 18:27：「功能正常，但太占页面位置，将两者均改为可折叠展开的样式」）：
+  // 这两堆默认收起，标题那一行看得见张数就够了；往里放一张卡时自己展开，免得点了「放进卡组顶」看不到动静。
+  const [openPiles, setOpenPiles] = useState<{ deck: boolean; discard: boolean }>({ deck: false, discard: false });
   const player = scene.players.find(p => p.id === selected)!;
   const map = catalog.maps[scene.mapId];
   const viewer = state.players.find(p => p.id === state.pending?.actor)?.id ?? state.players[state.turn].id;
@@ -104,6 +107,57 @@ export function GameSandbox({ draft, initial, close, onFault }: { draft: Definit
       const draft = structuredClone(previous);
       update(draft.players.find(p => p.id === selected)!, draft);
       return draft;
+    });
+  }
+
+  /**
+   * FB-096（dev 2026-11-23 14:02：「现在沙盒只能操作玩家有关的内容，对于一部份效果的测试没有帮助。
+   * 希望添加编辑卡组和弃牌堆内容的功能」）。两堆都是**全局**状态（`s.deck` / `s.discard`，不按席位各一份），
+   * 所以单独一份改堆的入口，跟 updatePlayer 一样先把整份场景克隆一遍再改。
+   * 谁是「堆顶」按引擎的读法定：抽牌从 `deck[0]` 拿（helpers.ts 的 drawCards 用 shift），
+   * 弃牌堆顶在**数组末尾**（graphConvenience.ts 的 discardTop 从尾部倒着取），
+   * 因此两堆一律按「堆顶排在最上面」显示，界面里的上移／下移就是往堆顶／堆底挪一格，写回时再把弃牌堆翻回去。
+   */
+  function editPile(zone: 'deck' | 'discard', update: (shown: CardInstance[], draft: GameState) => CardInstance[]) {
+    setScene(previous => {
+      const draft = structuredClone(previous);
+      const shown = update(zone === 'deck' ? [...draft.deck] : [...draft.discard].reverse(), draft);
+      // 256 是对局里那张共用安全上限（drawCards 与手牌都用它），沙盒不在这里放宽。
+      const capped = shown.slice(0, 256);
+      if (zone === 'deck') draft.deck = capped; else draft.discard = capped.reverse();
+      return draft;
+    });
+  }
+  const pileShown = (zone: 'deck' | 'discard') => (zone === 'deck' ? [...scene.deck] : [...scene.discard].reverse());
+  /** 把这一张在堆里挪一格（position 是显示位，不是数组下标）。越界就不动。 */
+  function moveInPile(zone: 'deck' | 'discard', from: number, to: number) {
+    editPile(zone, shown => {
+      if (to < 0 || to >= shown.length) return shown;
+      const next = [...shown];
+      const [card] = next.splice(from, 1);
+      next.splice(to, 0, card);
+      return next;
+    });
+  }
+  /** 把这一张从堆里挪给「检查的玩家」那一席的手牌（手牌满了就不动，不让它凭空消失）。 */
+  function handFromPile(zone: 'deck' | 'discard', position: number) {
+    editPile(zone, (shown, draft) => {
+      const card = shown[position];
+      const seat = draft.players.find(player => player.id === selected)!;
+      if (!card || seat.hand.length >= 256) return shown;
+      const next = [...shown];
+      next.splice(position, 1);
+      seat.hand.push(card);
+      return next;
+    });
+  }
+  /** 一张卡放进堆顶／堆底（用的是上面那个「添加手牌」旁边选中的卡片）。 */
+  function cardIntoPile(zone: 'deck' | 'discard', atTop: boolean) {
+    // 放进去的那一张就在这一堆的第一行／最后一行，收起着等于没反馈，所以顺手把这一堆展开。
+    setOpenPiles(current => ({ ...current, [zone]: true }));
+    editPile(zone, (shown, draft) => {
+      const card: CardInstance = { uid: uid(draft, 'sandbox-card'), definitionId: addCard, generated: true };
+      return atTop ? [card, ...shown] : [...shown, card];
     });
   }
 
@@ -169,6 +223,37 @@ export function GameSandbox({ draft, initial, close, onFault }: { draft: Definit
         <button className="button secondary" disabled={player.hand.length >= 256} onClick={() => updatePlayer((p, draft) => p.hand.push({ uid: uid(draft, 'sandbox-card'), definitionId: addCard, generated: true }))}>{t('workshop.jsx.41')}</button>
       </div>
       <ul className="sandbox-hand-list">{player.hand.map(item => <li key={item.uid}>{catalog.cards[item.definitionId]?.name ?? item.definitionId} <button className="text-button" onClick={() => updatePlayer(p => { p.hand = p.hand.filter(c => c.uid !== item.uid); })}>{t('workshop.jsx.42')}</button></li>)}</ul>
+      {/* FB-096（dev 2026-11-23 14:02）：手牌之外再给卡组与弃牌堆。这两堆以前只能靠真实抽放撞出来，
+          而作者要测的正是「获取卡组顶」「获取弃牌堆顶」「按属性筛选对象（牌堆）」这类节点——
+          所以两堆都摊开摆在同一栏里，能加、能删、能挪顺序、能直接挪进上面那位的手牌。
+          同日 18:27 那条追加（「功能正常，但太占页面位置，将两者均改为可折叠展开的样式」）：两堆各包进一个
+          原生 details，默认收起——与等待室「场景事件」那块同一做法（FB-076）。收起时标题那一行仍带着
+          「共 N 张」，不用展开也知道这两堆现在多少张；「谁是堆顶」那两句小字提示跟着挪到展开之后，
+          这才是它们真正被读到的时刻（正要把卡摆到堆顶的时候）。 */}
+      <div className="inline-actions sandbox-pile-add">
+        <span>{t('workshop.sandbox.pile_add')}</span>
+        <button className="button secondary" disabled={scene.deck.length >= 256} onClick={() => cardIntoPile('deck', true)}>{t('workshop.sandbox.pile_deck_top')}</button>
+        <button className="button secondary" disabled={scene.deck.length >= 256} onClick={() => cardIntoPile('deck', false)}>{t('workshop.sandbox.pile_deck_bottom')}</button>
+        <button className="button secondary" disabled={scene.discard.length >= 256} onClick={() => cardIntoPile('discard', true)}>{t('workshop.sandbox.pile_discard_top')}</button>
+        <button className="button secondary" disabled={scene.discard.length >= 256} onClick={() => cardIntoPile('discard', false)}>{t('workshop.sandbox.pile_discard_bottom')}</button>
+      </div>
+      <div className="sandbox-pile-columns">
+        {(['deck', 'discard'] as const).map(zone => {
+          const shown = pileShown(zone);
+          return <details className="sandbox-pile" key={zone} open={openPiles[zone]} onToggle={event => setOpenPiles(current => ({ ...current, [zone]: (event.currentTarget as HTMLDetailsElement).open }))}>
+            <summary>{t(zone === 'deck' ? 'workshop.sandbox.pile_deck' : 'workshop.sandbox.pile_discard')}<small>{t('workshop.sandbox.pile_count', { n: shown.length })}</small></summary>
+            <p className="sandbox-pile-hint">{t(zone === 'deck' ? 'workshop.sandbox.pile_deck_hint' : 'workshop.sandbox.pile_discard_hint')}</p>
+            {!shown.length && <p className="sandbox-pile-empty">{t('workshop.sandbox.pile_empty')}</p>}
+            <ul className="sandbox-hand-list">{shown.map((item, position) => <li key={item.uid}>
+              {catalog.cards[item.definitionId]?.name ?? item.definitionId}{' '}
+              <button className="text-button" disabled={position === 0} onClick={() => moveInPile(zone, position, position - 1)}>{t('workshop.sandbox.pile_up')}</button>{' '}
+              <button className="text-button" disabled={position === shown.length - 1} onClick={() => moveInPile(zone, position, position + 1)}>{t('workshop.sandbox.pile_down')}</button>{' '}
+              <button className="text-button" onClick={() => handFromPile(zone, position)}>{t('workshop.sandbox.pile_to_hand')}</button>{' '}
+              <button className="text-button" onClick={() => editPile(zone, list => list.filter((_, index) => index !== position))}>{t('workshop.jsx.42')}</button>
+            </li>)}</ul>
+          </details>;
+        })}
+      </div>
       <div className="inline-actions">
         <button className="button primary" onClick={applyScene}>{t('workshop.jsx.43')}</button>
         <button className="button secondary" onClick={() => setScene(structuredClone(state))}>{t('workshop.jsx.44')}</button>

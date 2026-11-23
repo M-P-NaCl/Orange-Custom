@@ -19,6 +19,19 @@ export const validateTexts = {
   'validate.map_exit_missing': '格子 {id} 的路线指向不存在的格子',
   'validate.map_needs_spawn': '地图至少需要一套出生点配置',
   'validate.map_spawn_invalid': '{count} 人出生点无效',
+  // FB-097（玩家 2026-11-23：「制作地图过程中无法保存并弹出 definitions.0.spawns.5.0: Invalid」）：
+  // 那一档人数的出生点没配齐本来就该拦（缺了那一档，那个人数开不了局），拦得对；玩家看不懂的是原来那串字段路径。
+  // 出生点坏掉分三种、修法各不一样，所以各一句：这一席没点过、指的格子已被删、跟别席撞了同一格。
+  // dev 2026-11-23 18:24 追加（「弹出的提示过于冗长：错误提示里仅弹错误信息，另外弹一条提示显示修复操作」）：
+  // 每一类都拆成两句——`*_spawn_*` 只说**错在哪**（保存拦下时弹的就是这一句，短到一屏放得下），
+  // `*_fix` 只说**怎么修**（跟着错误一起给，界面上另起一条提示；见 content.ts 的 ValidationNoticeError）。
+  'validate.map_spawn_missing': '「{name}」{count} 人局的出生点还差 {n} 席没点（第 {seats} 席）。',
+  'validate.map_spawn_missing_fix': '在地图编辑器里用「在图上点选出生点」把缺的那几席补上；不做这一档人数，就在「出生点」那一栏把这一档清空。',
+  'validate.map_spawn_stale': '「{name}」{count} 人局第 {seats} 席出生点指着一张已经不在图里的格子（多半是那张格子后来被删掉了）。',
+  'validate.map_spawn_stale_fix': '用「在图上点选出生点」给这一席重新点一格。',
+  'validate.map_spawn_duplicated': '「{name}」{count} 人局第 {seats} 席与别的席位点了同一格——同一档里一格只能占一席。',
+  'validate.map_spawn_duplicated_fix': '用「在图上点选出生点」把这一席换到别的一格。',
+  'validate.list_separator': '、',
   'validate.map_spawn_unreachable': '从出生点 {start} 无法到达其他出生点',
   'validate.character_needs_hyper_card': '{name} 需要一张有效的 Hyper 卡',
   'validate.map_boss_invalid': '{name} 的 Boss 无效',

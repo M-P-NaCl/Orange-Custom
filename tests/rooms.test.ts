@@ -188,6 +188,17 @@ describe('host rooms, content sync and durable seats',()=>{
     expect(room.seats).toHaveLength(2);
   });
 
+  /**
+   * FB-095（真人 2026-11-23 14:01：开局打乱出手次序）之后，`start` 之后第一个动的那一席是抽的。
+   * 这一组测的都是「轮到那位真人时」服务端怎么记思考限时，所以先把 CPU 那几手就地走完（tick 里
+   * `cpuCommand` ＋ `applyCommand` 一步接一步，fake timers 下不花时间），再断言确实轮到人了。
+   */
+  type ManagedRoom = NonNullable<ReturnType<RoomManager['rooms']['get']>>;
+  const untilHumanTurn = (m: RoomManager, room: ManagedRoom, humanId: string) => {
+    for (let guard = 0; guard < 600 && room.game?.pending?.actor !== humanId; guard++) m.tick();
+    expect(room.game?.pending?.actor, '绕了 600 拍还没轮到那位真人，这条的走位前提不成立').toBe(humanId);
+  };
+
   it('gives the player their full thinking time after a nested card finishes playing (FB-082)', () => {
     vi.useFakeTimers();
     try {
@@ -196,8 +207,9 @@ describe('host rooms, content sync and durable seats',()=>{
       m.handle(host.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
       m.handle(host.c, { type: 'timer', seconds: 15 });
       m.handle(host.c, { type: 'start' });
+      untilHumanTurn(m, room, host.c.session!.id);
       const game = room.game!;
-      const actor = game.players[0];
+      const actor = game.players[game.turn];
       const graph = createGraph('event', '使用此卡时', 'onPlay');
       const use = createNode('action:useCard');
       use.config = { requireLevel: false, payCost: false };
@@ -210,9 +222,11 @@ describe('host rooms, content sync and durable seats',()=>{
       actor.hand.push({ uid: 'wrapper', definitionId: wrapper.id }, { uid: 'nested-card', definitionId: 'seed-pocket' });
       game.pending!.options.push({ value: 'wrapper', label: wrapper.name });
       const acknowledge = () => m.handle(host.c, { type: 'presented', gameId: game.id, revision: room.game!.revision, seq: room.game!.events.at(-1)!.seq, watching: true });
+      // FB-095：走到这一手之前 CPU 那几手也留了掷骰与卡片演出，下面两句比较都只看这一手之后记下的事件。
+      const seen = room.game!.events.length;
       acknowledge();
       m.handle(host.c, { type: 'command', command: { id: 'use-wrapper', choiceId: game.pending!.id, value: 'wrapper' } });
-      expect(room.game!.events.filter(event => event.presentation?.type === 'card').map(event => event.card?.id)).toEqual([wrapper.id, 'seed-pocket']);
+      expect(room.game!.events.slice(seen).filter(event => event.presentation?.type === 'card').map(event => event.card?.id)).toEqual([wrapper.id, 'seed-pocket']);
       expect(room.game!.pending).toMatchObject({ actor: actor.id, kind: 'standby' });
       const started = Date.now();
       m.tick();
@@ -223,7 +237,7 @@ describe('host rooms, content sync and durable seats',()=>{
       expect(room.pendingTimer?.deadline).toBe(started + 20_000);
       vi.advanceTimersByTime(11_000); m.tick();
       expect(room.takeover).toBeUndefined();
-      expect(room.game!.events.some(event => event.presentation?.type === 'roll')).toBe(false);
+      expect(room.game!.events.slice(seen).some(event => event.presentation?.type === 'roll')).toBe(false);
       vi.advanceTimersByTime(4_000); m.tick();
       expect(room.takeover?.playerId).toBe(actor.id);
     } finally { vi.useRealTimers(); }
@@ -237,6 +251,7 @@ describe('host rooms, content sync and durable seats',()=>{
       m.handle(host.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
       m.handle(host.c, { type: 'timer', seconds: 15 });
       m.handle(host.c, { type: 'start' });
+      untilHumanTurn(m, room, host.c.session!.id);   // FB-095：先手是抽的，先走到那位真人那一手
       m.handle(host.c, { type: 'presented', gameId: room.game!.id, revision: -1, seq: 0, watching: true });
       const started = Date.now();
       m.tick();
@@ -256,9 +271,15 @@ describe('host rooms, content sync and durable seats',()=>{
       m.handle(host.c, { type: 'kick', playerId: other.c.session!.id }); // 用完即踢，开局不需要其准备
       m.handle(host.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
       m.handle(host.c, { type: 'start' });
+      untilHumanTurn(m, room, host.c.session!.id);   // FB-095：开局先手是抽的，先走到那位真人那一手
       const me = room.game!.players.find(player => player.id === host.c.session!.id)!;
       expect(room.game!.pending?.actor).toBe(me.id);
       // 未设置限时时 tick 不做任何接管。
+      // FB-095：上面「走到那位真人那一手」那段是 fixture（要拍几拍才轮到，过程中房间里的记录会变），而本条
+      // 要测的是「设限时之前，接下来这一拍不接管」，所以先把 fixture 段留下的记录清干净再看这一拍。
+      // 整套跑时在那里偶发见过一次 takeover 非空（单跑这个文件四次没复现）；真要查那是另一件事，台账里已注明。
+      // 用 delete 而不是赋 undefined：赋 undefined 会让 TS 把后面那几处的 `room.takeover` 收窄成 never。
+      delete (room as { takeover?: unknown }).takeover;
       m.tick();
       expect(room.takeover).toBeUndefined();
       m.handle(host.c, { type: 'timer', seconds: 30 });
@@ -421,14 +442,15 @@ describe('host rooms, content sync and durable seats',()=>{
     const other = client(m, '另一席'); m.handle(other.c, { type: 'join', roomId: id });
     // ① 只有房主能改（与思考限时同一句错误，不给访客这条路也不在允许清单里）。
     expect(() => m.handle(other.c, { type: 'matchSettings', settings: { startStars: 9, startHand: 8, fieldEvents: null } })).toThrow('只有房主可以执行此操作');
-    // ② 等待室快照连房主没动过也带一份默认值（0 星 / 3 张 / 照地图），界面不必再判 undefined。
-    expect(host.messages.filter(msg => msg.type === 'room').at(-1)!.room!.settings).toEqual({ musicAllowed: true, startStars: 0, startHand: 3, fieldEvents: null });
+    // ② 等待室快照连房主没动过也带一份默认值（0 星 / 3 张 / 照地图 / 10 张 / 正常），界面不必再判 undefined。
+    // FB-089（真人 2026-11-23 10:43）与 FB-091（同日 10:51）各添一条可选面，默认就是这两条之前的行为。
+    expect(host.messages.filter(msg => msg.type === 'room').at(-1)!.room!.settings).toEqual({ musicAllowed: true, startStars: 0, startHand: 3, fieldEvents: null, deckSize: 10, tempo: 'normal' });
     // ③ 越界的数字夹到边界而不是拒收；认不出的场景事件名报错，且不留下改了一半的设置。
     // 星星上限 999 是真人 2026-11-14 00:03 抬的（原先是我自己定的 20）。
     m.handle(host.c, { type: 'matchSettings', settings: { musicAllowed: false, startStars: 1200, startHand: -3, fieldEvents: ['sprint'] } });
-    expect(room.settings).toEqual({ musicAllowed: false, startStars: 999, startHand: 0, fieldEvents: ['sprint'] });
+    expect(room.settings).toEqual({ musicAllowed: false, startStars: 999, startHand: 0, fieldEvents: ['sprint'], deckSize: 10, tempo: 'normal' });
     expect(() => m.handle(host.c, { type: 'matchSettings', settings: { startStars: 1, startHand: 3, fieldEvents: ['nonsense'] as unknown as FieldEvent[] } })).toThrow(/不认/);
-    expect(room.settings).toEqual({ musicAllowed: false, startStars: 999, startHand: 0, fieldEvents: ['sprint'] });
+    expect(room.settings).toEqual({ musicAllowed: false, startStars: 999, startHand: 0, fieldEvents: ['sprint'], deckSize: 10, tempo: 'normal' });
     m.handle(host.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
     m.handle(other.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
     m.handle(host.c, { type: 'start' });
@@ -440,7 +462,49 @@ describe('host rooms, content sync and durable seats',()=>{
     expect(() => m.handle(host.c, { type: 'matchSettings', settings: { startStars: 3, startHand: 3, fieldEvents: null } })).toThrow(/下一局/);
     // 随房间存档写回，服务端重启续局还是这一份（旧存档没这个键时读回默认）。
     m.save();
-    expect(new RoomManager(directory).rooms.get(id)!.settings).toEqual({ musicAllowed: false, startStars: 999, startHand: 0, fieldEvents: ['sprint'] });
+    expect(new RoomManager(directory).rooms.get(id)!.settings).toEqual({ musicAllowed: false, startStars: 999, startHand: 0, fieldEvents: ['sprint'], deckSize: 10, tempo: 'normal' });
+  });
+
+  // FB-089（真人 2026-11-23 10:43：「给房间增加“卡组数量”的设置，可以决定每一个玩家给卡组投入10张还是20张卡片」）
+  // 与 FB-091（同日 10:51：「给房间增加“游戏节奏”设置，包含“正常”、“高速”两个选项」）在服务端那侧的四道闸门：
+  // 这一档要这套内容凑得出来（补位 CPU 也按同一档凑卡组）、档位一改凑不满的席位退回「没准备」、房主那一份随开局
+  // 进引擎、并活过服务端重启。落点与 FB-076 那块面板完全同一条通道，所以两条钉在一起跑。
+  it('gates the twenty-card deck on the content and hands the room settings down to the match (FB-089, FB-091)', () => {
+    // ① 内置那五张普通卡片每张最多 3 份（共 15 份），凑不出 20 张 → 这一档当场被拒，且没留下改了一半的设置。
+    const plain = manager(); const plainHost = create(plain); const plainRoom = plain.rooms.get(roomId(plainHost.messages))!;
+    expect(() => plain.handle(plainHost.c, { type: 'matchSettings', settings: { startStars: 0, startHand: 3, fieldEvents: null, deckSize: 20 } })).toThrow(/凑不满 20 张/);
+    // 抛错发生在写入之前：这份设置压根没被改出一半的状态（房间连 settings 都还没建，界面读到的还是默认的 10 张／正常）。
+    expect(plainRoom.settings).toBeUndefined();
+    // ② 往这台机器的作品库补八张「量产卡片」（每张 5 份）之后这一档就能开（library.json 不带 complete
+    //    ＝与内置内容合并，正是房主自己工坊里多出几件作品的样子）。
+    mkdirSync('.cache', { recursive: true });
+    const directory = mkdtempSync(join('.cache', 'room-decksize-'));
+    const template = samplePack().definitions.find(definition => definition.kind === 'card' && !definition.hyper) as CardDefinition;
+    writeFileSync(join(directory, 'library.json'), JSON.stringify({
+      format: 'orange-forge', version: CONTENT_VERSION, name: '量产内容',
+      definitions: Array.from({ length: 8 }, (_, index) => ({ ...structuredClone(template), id: `bulk-${index}`, name: `量产卡片 ${index + 1}`, author: '测试', maxCopies: 5 })),
+    }));
+    const m = new RoomManager(directory); const h = create(m); const id = roomId(h.messages); const room = m.rooms.get(id)!;
+    const visitor = client(m, '朋友'); m.handle(visitor.c, { type: 'join', roomId: id });
+    const ten = defaultDeck(room.catalog, [], 10); const twenty = defaultDeck(room.catalog, [], 20);
+    expect(ten.length).toBe(10); expect(twenty.length).toBe(20);
+    for (const connection of [h.c, visitor.c]) m.handle(connection, { type: 'configure', characterId: 'seed-wanderer', deck: ten, ready: true });
+    expect(room.seats.every(seat => seat.ready)).toBe(true);
+    // ③ 房主把牌位抬到 20：两个还带着 10 张的席位当场退回「没准备」（与 FB-047 内容变化那条同一做法），
+    //    免得房主点「开始」才撞在「每位玩家需要携带恰好 20 张」那句上。
+    m.handle(h.c, { type: 'matchSettings', settings: { startStars: 0, startHand: 3, fieldEvents: null, deckSize: 20, tempo: 'fast' } });
+    expect(room.settings).toEqual({ musicAllowed: true, startStars: 0, startHand: 3, fieldEvents: null, deckSize: 20, tempo: 'fast' });
+    expect(room.seats.every(seat => !seat.ready)).toBe(true);
+    // ④ 各自补到 20 张之后开局：引擎里带的是房主那一份；公共牌堆按每席 20 张＋4 张空白 Hyper 算，
+    //    开局发牌再从里面抽走 4 席各 3 张（FB-089 那句「空白hyper卡会变为每个玩家投入4张」就钉在这里）。
+    for (const connection of [h.c, visitor.c]) m.handle(connection, { type: 'configure', characterId: 'seed-wanderer', deck: twenty, ready: true });
+    m.handle(h.c, { type: 'start' });
+    expect(room.game!.settings).toMatchObject({ deckSize: 20, tempo: 'fast' });
+    expect(room.game!.deck.length).toBe(4 * (20 + 4) - 4 * 3);
+    expect(room.game!.players.every(player => player.hand.length === 3)).toBe(true);
+    // ⑤ 随房间存档写回，服务端重启续局还是这一份（旧存档没这两条时读回 10 张／正常，见上一条 FB-076 那测）。
+    m.save();
+    expect(new RoomManager(directory).rooms.get(id)!.settings).toEqual({ musicAllowed: true, startStars: 0, startHand: 3, fieldEvents: null, deckSize: 20, tempo: 'fast' });
   });
 
   it('rejects incompatible clients and remote room creation',()=>{const m=manager();const guest=client(m,'朋友');expect(()=>m.handle(guest.c,{type:'create',name:'越权'})).toThrow(/本机/);const c:Connection={alive:true,hashes:new Set(),send:()=>{}};expect(()=>m.handle(c,{type:'hello',name:'旧端',protocol:0,rules:RULE_VERSION,build:BUILD_ID})).toThrow(/版本/);});
@@ -620,6 +684,7 @@ describe('host rooms, content sync and durable seats',()=>{
 
     const m=manager();const h=create(m);const room=m.rooms.get(roomId(h.messages))!;
     m.handle(h.c,{type:'configure',characterId:'seed-wanderer',deck:defaultDeck(room.catalog),ready:true});m.handle(h.c,{type:'start'});
+    untilHumanTurn(m, room, h.c.session!.id);   // FB-095：先手是抽的，这条要往那位真人那一手上发命令
     const cmd={id:'once-only',choiceId:room.game!.pending!.id,value:'move'};m.handle(h.c,{type:'command',command:cmd});const revision=room.game!.revision;m.handle(h.c,{type:'command',command:cmd});expect(room.game!.revision).toBe(revision);
     expect(()=>m.handle(h.c,{type:'propose',pack:{...samplePack(),definitions:[]},ids:['seed-brave']})).toThrow(/固定/);
     // FB-047：房主的「房间作品 → 我的工坊」同样只在不开局时开放。

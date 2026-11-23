@@ -88,10 +88,13 @@ describe('modern mechanics and creative content',()=>{
       { uid: 'gift-one', definitionId: 'gift' }, { uid: 'gift-two', definitionId: 'gift' },
       { uid: 'private', definitionId: 'seed-rest' },
     ];
-    expect(getPlayerView(s, 'u0').players[1]).toMatchObject({ hand: [], handCount: 3, gifts: [{ definitionId: 'gift', count: 2 }] });
+    // FB-095 之后视图里那份名单按出手次序排（真人 11-23 15:2x 的追加口径：「按照局内出手次序为准」），
+    // 这条测的是隐藏信息，按下标取行不再可靠，改成按席位 ID 找那一行。
+    const otherRow = (view: ReturnType<typeof getPlayerView>) => view.players.find(p => p.id === 'u1')!;
+    expect(otherRow(getPlayerView(s, 'u0'))).toMatchObject({ hand: [], handCount: 3, gifts: [{ definitionId: 'gift', count: 2 }] });
     s.activeFieldEvents = ['confusion'];
-    expect(getPlayerView(s, 'u0').players[1]).toMatchObject({ hand: [], gifts: [{ definitionId: 'gift', count: 2 }] });
-    const ownView = getPlayerView(s, 'u1').players[1];
+    expect(otherRow(getPlayerView(s, 'u0'))).toMatchObject({ hand: [], gifts: [{ definitionId: 'gift', count: 2 }] });
+    const ownView = getPlayerView(s, 'u1').players.find(p => p.id === 'u1')!;
     expect(ownView.gifts).toEqual([{ definitionId: 'gift', count: 2 }]);
     expect(ownView.hand.map(card => card.definitionId)).toEqual(['__hidden', '__hidden', '__hidden']);
   });

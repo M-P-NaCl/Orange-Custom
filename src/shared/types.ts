@@ -281,6 +281,13 @@ export type Task = { type: string; player?: string; target?: string; amount?: nu
 export interface GameState {
   capturePresentation?: boolean;
   music?: import('./music').Music | null;
+  /**
+   * FB-095（真人 2026-11-23 14:01：「现在游戏开始时玩家顺序与房间中的顺序一致，应当进行打乱」）：本局的
+   * **出手次序**（席位 ID 表，长度等于席位数），开局那一刻抽一次，随存档与房间快照一起走。
+   * 下面那个 `turn` 照旧是 `players` 的下标（服务端、界面、存档读它的地方一字未改），只是走位按这份表排；
+   * 旧存档读不到这个字段就退回按席位顺序，也就是打乱之前的行为。不是作品数据、不进 `.ojpack`，四个版本号都不动。
+   */
+  turnOrder?: string[];
   id: string; rules: string; catalog: Catalog; mapId: string; rng: number; chapter: number; turn: number; players: Player[];
   deck: CardInstance[]; discard: CardInstance[]; traps: Trap[]; banners: Trap[]; npcs: Npc[]; disabled: string[]; memory: Record<string, Record<string, Value>>;
   reserves?: ReserveInstance[];

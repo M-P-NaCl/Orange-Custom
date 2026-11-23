@@ -1,4 +1,4 @@
-import { contentIdPattern, RESERVED_CONTENT_IDS } from './content';
+import { contentIdPattern, RESERVED_CONTENT_IDS, spawnSeatProblems } from './content';
 import type { MapDefinition, Panel } from './types';
 
 /**
@@ -130,13 +130,14 @@ function seatList(map: MapDefinition, profile: string, length = Number(profile))
   return Array.from({ length }, (_, seat) => list[seat] ?? '');
 }
 
-/** 这一档现在填了几席（人数档没建过就是 0）。 */
+/** 这一档现在填了几席（人数档没建过就是 0）。FB-097 之后这类「差几席」的算法只有一份，在 `content.spawnSeatProblems` 里。 */
 export function spawnSeatCount(map: MapDefinition, profile: string) {
-  return (map.spawns[profile] ?? []).filter(Boolean).length;
+  return seatList(map, profile).length - spawnSeatProblems(map, profile).empty.length;
 }
-/** 这一档还差几席（差着就别想保存）。 */
+/** 这一档还差几席（差着就别想保存）。空席、指向已删格子的席位、重复占位的席位都算没配齐。 */
 export function spawnSeatsMissing(map: MapDefinition, profile: string) {
-  return Number(profile) - spawnSeatCount(map, profile);
+  const problem = spawnSeatProblems(map, profile);
+  return problem.empty.length + problem.stale.length + problem.duplicated.length;
 }
 /** 某个格子在这一档里占着第几席（从 0 起算；没占返回 -1）。 */
 export function spawnSeatOf(map: MapDefinition, profile: string, panelId: string) {

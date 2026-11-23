@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Hand, Link2, MousePointer2, Plus, SquareDashed } from 'lucide-react';
 import { ContentDetails, inspectPanel, type Inspection } from '../components/ContentDetails';
-import { mapTopologyIssues, panelTypes } from '../shared/content';
+import { mapTopologyIssues, panelTypes, spawnProblemMessages, spawnProblems } from '../shared/content';
 import { MAX_MAP_PANELS, MAX_PANEL_EXITS, MIN_MAP_PANELS, clearSpawnProfile, panelIdProblem, removePanels, renamePanelId, setSpawnSeat, spawnSeats } from '../shared/mapEditing';
 import { PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
 import { MAP_COORDINATE_LIMITS, mapBoardLayout, withinMapBounds } from '../shared/mapLayout';
@@ -68,6 +68,13 @@ export function MapEditor({ map, onChange, settings, profile, onProfile }: Props
   const bounds = map.placementBounds ?? MAP_COORDINATE_LIMITS;
   const titlePosition = mapBoardLayout(map).title;
   const enabled = Object.hasOwn(map.spawns, profile);
+  // FB-097（玩家 2026-11-23：「制作地图过程中无法保存并弹出 definitions.0.spawns.5.0: Invalid」）：
+  // 那一档人数的出生点没配齐本来就拦（缺了那一档，那个人数开不了局），拦得对，问题是玩家当时只看得到一串字段路径。
+  // 现在在出生点这一栏当场说清楚：这一档差哪几席、以及**别的档**也还差着（玩家盯着自己正在编辑的那一档，
+  // 根本不知道另一档的空洞会让整个作品存不下去——那正是那位玩家撞到的情形）。
+  const spawnIssues = spawnProblems(map);
+  const currentSpawnIssue = spawnIssues.find(problem => problem.profile === profile);
+  const otherSpawnProfiles = [...new Set(spawnIssues.filter(problem => problem.profile !== profile).map(problem => problem.profile))];
   const idDraft = panel && rename?.id === panel.id ? rename.text : undefined;
   const idProblem = panel && idDraft !== undefined
     ? panelIdProblem(idDraft, map.panels.filter(item => item.id !== panel.id).map(item => item.id)) : null;
@@ -247,7 +254,14 @@ export function MapEditor({ map, onChange, settings, profile, onProfile }: Props
     setNotice(t('workshop.map.bounds_applied'));
   }
 
-  const problems = tool === 'check' ? [
+  // FB-097 追加（dev 2026-11-23 18:24）：这一列现在每条带两句可选的 `fix`（怎么修），
+  // 前两类（格子太少、路线数不对）本来就没有第二种修法，所以标成可选并在这里把类型写全。
+  // FB-097 追加（dev 2026-11-23 23:34：「虽然分开了，但是相同的操作提示显示了复数次。需要合并相同的提示」）：
+  // 「检查地图」这一页按**人数档**各列一句错误，可它们的修法往往是同一句话（删一张格子＝每一档都差那一席，
+  // 五档就是五句一样的「去哪儿补」）。修法按文案合并：同一个句子只写在第一条下面，后面几条只留错误那句。
+  const shownFixes = new Set<string>();
+  const fixOnce = (fix?: string) => (fix && !shownFixes.has(fix) ? (shownFixes.add(fix), fix) : undefined);
+  const problems: { message: string; fix?: string; action?: () => void }[] = tool === 'check' ? [
     ...(map.panels.length < MIN_MAP_PANELS ? [{ message: t('workshop.map.remove_floor', { min: tp(MIN_MAP_PANELS) }), action: () => changeTool('place') }] : []),
     ...map.panels.filter(item => !item.exits.length || item.exits.length > MAX_PANEL_EXITS).map(item => ({
       message: item.exits.length ? t('workshop.map.route_limit', { id: item.id, count: tp(MAX_PANEL_EXITS) }) : t('workshop.map.no_exits', { id: item.id }),
@@ -255,6 +269,8 @@ export function MapEditor({ map, onChange, settings, profile, onProfile }: Props
     })),
     ...[...mapTopologyIssues(map)].map(issue => ({
       message: issue.message,
+      // FB-097 追加（dev 2026-11-23 18:24）：错误下面另起一行写怎么修，这一行不带跳转（要点的是上面那句）。
+      fix: fixOnce(issue.fix),
       action: issue.panelId ? () => locate(issue.panelId!, 'route') : issue.profile ? () => {
         changeTool('spawn');
         onProfile(profiles.includes(issue.profile!) ? issue.profile! : '4');
@@ -443,6 +459,14 @@ export function MapEditor({ map, onChange, settings, profile, onProfile }: Props
             {profiles.map(count => <option key={count} value={count}>{t('workshop.jsxp.27', { p0: count })} · {map.spawns[count]?.filter(Boolean).length ?? 0}/{count}</option>)}
           </select></label>
           <p className="subtle">{t('workshop.map.seat_hint', { n: tp(seat + 1) })}</p>
+          {/* FB-097：这一档坏在哪几席，直接把保存时那句人话摆在眼前（同一份 `spawnProblemMessages`，两处不会说两套话）。
+              dev 2026-11-23 18:24 追加：错误与修法分两条——上面那条赭色写「差哪一席」，下面那条另起一条写「去哪儿补」，
+              挤成一条的时候它在窄栏里换三四行，作者读完开头就找不到后半句了。*/}
+          {currentSpawnIssue && spawnProblemMessages(map, currentSpawnIssue).map(issue => <div key={issue.seat}>
+            <p className="map-edit-notice warn" role="alert">{issue.message}</p>
+            {issue.fix && <p className="map-edit-notice hint" role="status">{issue.fix}</p>}
+          </div>)}
+          {otherSpawnProfiles.length > 0 && <p className="map-edit-notice warn" role="status">{t('workshop.map.spawn_other_profiles', { list: otherSpawnProfiles.join(t('validate.list_separator')) })}</p>}
           <div className="map-spawn-rows">{seats.map((id, index) => <div key={index} className="map-spawn-row">
             <button className="button secondary" aria-pressed={seat === index} onClick={() => setSeat(index)}>
               <span className="seat-avatar" style={{ background: SEAT_COLORS[index] }}>{index + 1}</span>{t('workshop.map.spawn_row', { n: tp(index + 1) })}
@@ -457,9 +481,14 @@ export function MapEditor({ map, onChange, settings, profile, onProfile }: Props
         {tool === 'check' && <>
           <h3>{t('workshop.map.check')}</h3>
           {!problems.length && <p>{t('workshop.map.check_passed')}</p>}
-          {problems.map((issue, index) => issue.action
-            ? <button key={index} className="button secondary map-issue" onClick={issue.action}>{issue.message}</button>
-            : <p key={index}>{issue.message}</p>)}
+          {/* FB-097 追加（dev 2026-11-23 18:24）：上面那颗按钮是「错在哪＋点它跳过去」，下面另起一行写怎么修。
+              原来这两件挤在按钮那一行里，一行换三四行，跳过去要办的第一件事反倒被埋在了后半句。*/}
+          {problems.map((issue, index) => <Fragment key={index}>
+            {issue.action
+              ? <button className="button secondary map-issue" onClick={issue.action}>{issue.message}</button>
+              : <p>{issue.message}</p>}
+            {issue.fix && <p className="map-issue-fix">{issue.fix}</p>}
+          </Fragment>)}
         </>}
       </aside>
     </div>

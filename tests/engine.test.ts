@@ -6,6 +6,8 @@ import { damageHp, context, drawCards, discardCard, refreshDeck, expire, expireR
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
 import { ref, objectProperty } from '../src/engine/graphObjects';
 import { BLANK_HYPER_ID, blankHyperBadge } from '../src/shared/blankHyper';
+// FB-095 追加（真人 2026-11-23 18:22）：演出快照那份名单的顺序要与下发名单同源，下面那条用例钉的就是这件事。
+import { capturePresentation } from '../src/shared/presentationState';
 import { cardTypeLabel } from '../src/shared/labels';
 import { RULE_VERSION, type CardDefinition, type GameState, type Hook, type PassiveEffect, type PlayerSetup, type Statement } from '../src/shared/types';
 import type { ObjectReference } from '../src/shared/graph/types';
@@ -454,6 +456,9 @@ describe('normal rules and deterministic games', () => {
     s.catalog.characters['seed-wanderer'].scripts = (['chapterStart', 'chapterEnd'] as const).map(event => ({
       event, turnScope: 'self', body: [{ op: 'remember', name: event, value: { op: 'context', key: 'chapter' } }],
     }));
+    // FB-095 之后「本章最后一位」是按**出手次序**算的，不再是席位表的最后一格。这条测的是章节边界，
+    // 所以先把次序钉回席位顺序（打乱之后边界跟着走，由下面那条 FB-095 用例专门钉）。
+    s.turnOrder = s.players.map(p => p.id);
     s.turn = 3;
     s.pending = undefined;
     s.tasks = [{ type: 'nextTurn' }];
@@ -461,6 +466,84 @@ describe('normal rules and deterministic games', () => {
     expect(s.memory['seed-wanderer:u3']).toEqual({ chapterEnd: 1 });
     expect(s.memory['seed-wanderer:u0']).toEqual({ chapterStart: 2 });
     expect(s.turn).toBe(0);
+  });
+  it('shuffles who moves first at game start without touching the seat list or the dealt hands (FB-095)', () => {
+    // 真人 2026-11-23 14:01：「现在游戏开始时玩家顺序与房间中的顺序一致，应当进行打乱」。
+    // 钉四件事：席位表本身不动（席位号、席位色、存档里各席的位置都不受影响）、出手次序是一份完整的席位排列、
+    // `turn` 仍是席位表下标且指向这份次序的第一位、同一颗种子下发给每席的牌一张没变（抽排在发牌之后、
+    // 用的又是独立种子流，所以后面的掷骰与抽卡序列也逐点不变）。
+    const firsts = new Set<string>();
+    for (let seed = 1; seed <= 24; seed++) {
+      const s = game(4, true, seed);
+      expect(s.players.map(p => p.id), '席位表不该被打乱').toEqual(['u0', 'u1', 'u2', 'u3']);
+      expect(s.turnOrder, '出手次序必须正好覆盖四席').toEqual(expect.arrayContaining(['u0', 'u1', 'u2', 'u3']));
+      expect(new Set(s.turnOrder).size).toBe(4);
+      expect(s.players[s.turn].id, '先手就是这份次序的第一位').toBe(s.turnOrder![0]);
+      firsts.add(s.players[s.turn].id);
+      const pinned = game(4, true, seed);
+      pinned.turnOrder = pinned.players.map(p => p.id);
+      expect(s.players.map(p => p.hand.map(c => c.definitionId)), '发牌不能因为打乱而变').toEqual(
+        pinned.players.map(p => p.hand.map(c => c.definitionId)));
+    }
+    expect(firsts.size, '24 局里不该总是同一席先手').toBeGreaterThan(1);
+  });
+  it('ends the chapter at the last entry of the shuffled order and resumes at its first (FB-095)', () => {
+    let s = game(4);
+    s.turnOrder = ['u2', 'u0', 'u3', 'u1'];
+    s.turn = s.players.findIndex(p => p.id === 'u3');
+    s.pending = undefined;
+    s.tasks = [{ type: 'nextTurn' }];
+    s = advance(s);
+    expect(s.players[s.turn].id).toBe('u1');
+    s.turn = s.players.findIndex(p => p.id === 'u1');
+    s.pending = undefined;
+    s.tasks = [{ type: 'nextTurn' }];
+    s = advance(s);
+    expect(s.chapter, '走完这份次序的最后一位就该换章').toBe(2);
+    expect(s.players[s.turn].id, '新一章从次序的第一位重新开始').toBe('u2');
+  });
+  it('lists players in move order while every seat number stays on its own row (FB-095 追加口径)', () => {
+    // 真人 2026-11-23 15:2x 对「名单要不要跟着出手次序排」给的口径：「按照局内出手次序为准」。
+    // 排的是下发的这份视图名单（对局侧栏、玩家明细、观战与沙盒读的都是它），席位号与席位色仍跟着 `p.seat`。
+    const s = game(4, true, 42);
+    s.turnOrder = ['u2', 'u0', 'u3', 'u1'];
+    const view = getPlayerView(s, 'u0');
+    expect(view.players.map(p => p.id), '从上往下就是谁先动、随后是谁').toEqual(['u2', 'u0', 'u3', 'u1']);
+    expect(view.players.map(p => p.seat), '只是换了行，每行还是自己那一席').toEqual([2, 0, 3, 1]);
+    // 名单一重排，下发那份 `turn` 就得跟着变成**这份名单里的位次**：客户端两处读的都是
+    // `game.players[game.turn]`（棋盘取当前行动者、界面取「我」与当前席位），不跟着改就会指到错的人
+    // （presentation.spec.ts:940 那条演出用例实测抓到过：该显示 CPU 2 的那一手显示成了 CPU 4）。
+    s.turn = s.players.findIndex(p => p.id === 'u3');
+    const turned = getPlayerView(s, 'u0');
+    expect(turned.players[turned.turn].id, '视图里的 turn 指向的必须是当前行动者').toBe('u3');
+    expect(turned.players[turned.turn].seat).toBe(3);
+    // 旧存档读不到这份次序 → 照席位顺序，与从前一字不差；那份表长度跟席位数对不上也照样退回，不猜。
+    delete s.turnOrder;
+    expect(getPlayerView(s, 'u0').players.map(p => p.id)).toEqual(['u0', 'u1', 'u2', 'u3']);
+    s.turnOrder = ['u1', 'u0'];
+    expect(getPlayerView(s, 'u0').players.map(p => p.id)).toEqual(['u0', 'u1', 'u2', 'u3']);
+  });
+  it('captures presentation snapshots with that same roster order (FB-095 追加)', () => {
+    // 真人 2026-11-23 18:22：「开局后第一个玩家完成回合后，玩家列表部分会更改显示顺序，应当一开始就是实际的顺序」。
+    // 根因不在实时视图（上面那条早就钉过它按出手次序排），在**演出快照**：演出队列跑完之前界面一份一份读的
+    // 是事件带的快照（`playbackSteps` 拿 `presentationFields` 覆盖 `players` 与 `turn`），而快照当时排的是
+    // 席位顺序——两份顺序不同源，列表就在演出追上实时那一刻整体跳一次。开局那一串发牌与首个回合的演出最长，
+    // 所以看上去正好是「第一位玩家走完这一手之后才换顺序」。
+    const s = game(4, true, 42);
+    s.turnOrder = ['u2', 'u0', 'u3', 'u1'];
+    s.turn = s.players.findIndex(p => p.id === 'u0');
+    const view = getPlayerView(s, 'u0');
+    const snap = capturePresentation(s);
+    expect(snap.players.map(p => p.id), '快照那份名单必须与下发名单同一个顺序').toEqual(view.players.map(p => p.id));
+    expect(snap.players.map(p => p.seat), '快照里每行还是自己那一席').toEqual([2, 0, 3, 1]);
+    // 快照里的 `turn` 同样得是**那份名单里的位次**：客户端两处读的都是 `game.players[game.turn]`
+    // （棋盘取当前行动者、界面取当前席位），排了名单不换 turn 就会指到错的人，不换名单换 turn 也一样错。
+    expect(snap.players[snap.turn].id).toBe('u0');
+    expect(snap.turn, '与实时视图同一个位次，演出与实时之间不会错位').toBe(view.turn);
+    // 旧存档读不到那份次序：两边都退回席位顺序，与打乱之前一字不差。
+    delete s.turnOrder;
+    expect(capturePresentation(s).players.map(p => p.id)).toEqual(['u0', 'u1', 'u2', 'u3']);
+    expect(getPlayerView(s, 'u0').players.map(p => p.id)).toEqual(['u0', 'u1', 'u2', 'u3']);
   });
   it('retains the battle opponent through battle end and returns empty text outside combat', () => {
     let s = game(4);
@@ -701,7 +784,8 @@ describe('normal rules and deterministic games', () => {
   });
   it('out-of-battle damage does not transfer stars or grant wins', () => { const s=game(4);s.players[1].stars=11;damageHp(s,'u1',20,'u0',[]);expect(s.players[1].stars).toBe(11);expect(s.players[0].wins).toBe(0); });
   it('recovery succeeds at target one and skips movement', () => {
-    let s=game();s.players[0].ko=true;s.players[0].hp=0;s.players[0].recovery=1;s.pending=undefined;s.tasks=[{type:'recover'}];s=advance(s);s=choose(s,'roll');
+    // FB-095 之后先手是抽的，这条测的是复活那一手（下一手该轮到 2 号位），所以把出手次序钉回席位顺序。
+    let s=game();s.turnOrder=s.players.map(p=>p.id);s.players[0].ko=true;s.players[0].hp=0;s.players[0].recovery=1;s.pending=undefined;s.tasks=[{type:'recover'}];s=advance(s);s=choose(s,'roll');
     expect(s.players[0].ko).toBe(false);expect(s.players[0].hp).toBe(5);expect(s.turn).toBe(1);
   });
   it('hides deck order, seed, opponent hands, battle choices and private options', () => {
@@ -1104,5 +1188,21 @@ describe('FB-070：CPU 的行动不再一味固定', () => {
     warp.pending = { id: 'q-warp', actor: 'u0', kind: 'warpNode', label: '虫洞', options: [{ value: 'here', label: '不传送' }, { value: 'far', label: '传送' }] };
     const warpPicks = picksOver(warp, 120);
     expect(Object.keys(warpPicks).sort()).toEqual(['far', 'here']);
+  });
+  it('answers an effect 玩家选择 at random instead of always the first player (FB-070 复开)', () => {
+    // 真人 2026-11-23 14:03 把这条退回处理中：「实际测试中仍然是针对第一个玩家的情况」。
+    // 「打谁」那一步早在 c261980 就改了（探针 .cache/fb070-probe.ts 60 局：能挑战的人 97.5% 的时候只有一位，
+    // 打出去之后 1 号位被挑的比例还最低），一直吃第一项的是**效果里那颗「玩家选择」**——它挂 kind:'effect'，
+    // cpuCommand 从来没写它的策略。探针 .cache/fb070-probe2.ts：40 局 421 次这种选择，100% 挑第一项，
+    // 而第一项 421/421 次正是 1 号位（作者接「全部玩家」那种列表就是按席位排的）。
+    const s = game(4, true, 42);
+    s.pending = {
+      id: 'q-effect', actor: 'u0', kind: 'effect', label: '选一位玩家',
+      options: ['u0', 'u1', 'u2', 'u3'].map(value => ({ value, label: `玩家 ${value}` })),
+    };
+    const counts = picksOver(s);
+    expect(Object.keys(counts).sort(), '四位都得被挑到过，不再是只有 1 号位').toEqual(['u0', 'u1', 'u2', 'u3']);
+    // 同一份 pending 问两次答案一致：随机走的是引擎的种子流，续局、逐帧复现与观战补播不受影响。
+    expect(cpuCommand(structuredClone(s))).toEqual(cpuCommand(structuredClone(s)));
   });
 });

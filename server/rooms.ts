@@ -14,7 +14,7 @@ import { defaultDeck, definitions, samplePack, toCatalog } from '../src/shared/s
 import { advance, applyCommand, cpuCommand, createGame, getPlayerView, validateDeck } from '../src/engine/game';
 import { log, normalizeSavedResources, reconcileMaxHp, removeDisabled, stat } from '../src/engine/helpers';
 // FB-076（真人 2026-11-13 22:13）：等待室那块「对局设置」的收口与回显都走这一份（越界夹边界、认不出退回默认）。
-import { normalizeMatchSettings, roomMatchSettings, type MatchSettings } from '../src/shared/matchSettings';
+import { matchDeckSize, normalizeMatchSettings, roomMatchSettings, type MatchSettings } from '../src/shared/matchSettings';
 
 interface Session { token: string; id: string; name: string; roomId?: string; admin: boolean; guest?: boolean; recentCommands: string[]; recentChats: number[] }
 /** FB-029：每个房间只保留最近这么多条局内聊天（服务端与随包存档都是这个上限）。 */
@@ -380,7 +380,15 @@ export class RoomManager {
       const next = normalizeMatchSettings(message.settings);
       // 场地事件只认这份枚举里的项；越界数字在上面 normalize 时已经夹到边界，不在这里再判死。
       for (const event of next.fieldEvents ?? []) if (!fieldEvents.includes(event)) throw new Error(t('server.room.field_event_unknown'));
+      // FB-089（真人 2026-11-23 10:43）：20 张那一档得这套内容**凑得出来**——补位 CPU 也按同一档凑卡组，
+      // 凑不满的话开局会在 `validateDeck` 当场炸，房主只看到一句「每位玩家需要携带恰好 20 张」，
+      // 那太难懂，所以在房主改这一档的这一刻就按房间目录现算一次，明说差在哪。
+      if (next.deckSize === 20 && defaultDeck(room.catalog, room.unavailableCards ?? [], 20).length < 20) throw new Error(t('server.room.deck_size_unfillable', { p0: 20 }));
+      // 牌位一改，凑不满新档位的席位当场退回「没准备」（与 FB-047 内容变化时 `checkRoomCards` 那一条同一个做法）：
+      // 不然席位会带着 10 / 20 的卡组挂着「已准备」，房主点开始才撞在硬校验上。
+      const deckSizeChanged = matchDeckSize(room.settings) !== next.deckSize;
       room.settings = next;
+      if (deckSizeChanged) for (const seat of room.seats) if (seat.deck.length !== next.deckSize) seat.ready = false;
       this.broadcast(room); this.save(); return;
     }
     if (message.type === 'chat') {
@@ -407,7 +415,8 @@ export class RoomManager {
     if (room.game && !room.game.ended) throw new Error(t('server.room.content_frozen'));
     if (message.type === 'configure') {
       if (!Object.hasOwn(room.catalog.characters, message.characterId) || room.catalog.characters[message.characterId].role !== 'player') throw new Error(t('server.room.character_unavailable'));
-      validateDeck(room.catalog, message.deck, message.ready, room.unavailableCards);
+      // FB-089：要凑满几张由房主的「卡组数量」决定（默认 10，与这条之前的行为一致）。
+      validateDeck(room.catalog, message.deck, message.ready, room.unavailableCards, matchDeckSize(room.settings));
       const seat = room.seats.find(p => p.id === session.id)!; seat.characterId = message.characterId; seat.deck = message.deck; seat.ready = message.ready;
     }
     if (message.type === 'map') { this.requireHost(session, room); if (!Object.hasOwn(room.catalog.maps,message.mapId)) throw new Error(t('server.room.map_not_found')); room.mapId = message.mapId; room.seats.forEach(s => s.ready = false); }

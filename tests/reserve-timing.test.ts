@@ -96,6 +96,9 @@ describe('reserve duration timing', () => {
 
   it('consumes a one-turn effect at the current turn end through the task loop', () => {
     let s = game();
+    // FB-095 之后先手与走位是抽的；这条测的是「一回合」那份储备在该回合结束时消耗，
+    // 所以把出手次序钉回席位顺序（2 号位后面该轮到 3 号位）。
+    s.turnOrder = s.players.map(p => p.id);
     s.turn = 2;
     grantReserve(s, definition(s, 'eachTurn'), 'u0', 1, 1);
     grantReserve(s, definition(s, 'chapter'), 'u0', 1, 1);

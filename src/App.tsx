@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { t } from './shared/text';
-import { BookOpen, ChevronLeft, ChevronRight, Gamepad2, Hammer, Home, Moon, Settings as SettingsIcon, Sun, X } from 'lucide-react';
+import { BookOpen, ChevronLeft, ChevronRight, Gamepad2, Hammer, Home, Moon, Settings as SettingsIcon, Sun, Wand2, X } from 'lucide-react';
 import type { ContentPack, Definition } from './shared/types';
 import { APP_VERSION, BUILD_ID, PROTOCOL_VERSION, RULE_VERSION } from './shared/types';
 import { definitions, samplePack, toCatalog } from './shared/sample';
@@ -12,6 +12,8 @@ import { Play } from './components/Play';
 import { Settings } from './components/Settings';
 import { PhotonSettings } from './components/PhotonConnect';
 import { HomeShowcase } from './components/HomeShowcase';
+// FB-088（真人 2026-11-23 10:41）：卡组预设管理器的两处入口之一（另一处在内容工坊页头）。
+import { DeckPresetManager } from './components/DeckPresets';
 import { ContentDetails, inspectDefinition } from './components/ContentDetails';
 import { Workshop } from './workshop/Workshop';
 import type { SubgraphTemplate } from './shared/graph/subgraphTemplates';
@@ -19,7 +21,11 @@ import type { SubgraphTemplate } from './shared/graph/subgraphTemplates';
 type Page = 'home' | 'play' | 'workshop' | 'help' | 'settings';
 export function App() {
   const [page, setPage] = useState<Page>(() => sessionStorage.getItem(CREATE_AFTER_RELOAD) ? 'play' : 'home'); const [library, setLibrary] = useState<ContentPack>(samplePack());
-  const [config, setConfig] = useState<LocalConfig>(); const [toast, setToast] = useState(''); const [editing, setEditing] = useState<Definition>();
+  const [config, setConfig] = useState<LocalConfig>(); const [editing, setEditing] = useState<Definition>();
+  // FB-097 追加（dev 2026-11-23 18:24：「弹出的提示过于冗长。推荐错误提示里仅弹错误信息，另外弹一条提示显示修复操作」）：
+  // 提示条从「一条长句」改成「错误一行＋修法一行」。原来那句把「差哪一席」与「去哪儿补」用分号挤在一起，
+  // 在窄屏的 max-width 里换三四行，作者读完前半句就把后半句丢了。`fix` 是可选的第二行，别的提示不带它就还是一行。
+  const [toast, setToast] = useState<{ message: string; fix?: string }>();
   const [inspection, setInspection] = useState<string>();
   // FB-037：主页随机作品的「查看明细」弹窗（与工坊、对局里的明细弹窗同一套组件）。
   const [showcase, setShowcase] = useState<Definition>();
@@ -31,11 +37,14 @@ export function App() {
   // 与「动画效果」「音乐开关」那种记到 localStorage 的口味不是一类（那两条是当面选的另一档）。
   // 窄屏 ≤900px 本来就是图标栏，那颗按钮在那儿不出现（见 styles.css 的 .sidebar-collapse）。
   const [navCollapsed, setNavCollapsed] = useState(false);
+  // FB-088（真人 2026-11-23 10:41）：「入口在工坊与首页都提供一个」——概览页这块也挂同一份管理器，
+  // 攒预设不必先进工坊。预设存在这台浏览器的站点数据里，不进作品库、不进房间内容。
+  const [deckPresetsOpen, setDeckPresetsOpen] = useState(false);
   const { theme, preference, setPreference, toggle: toggleTheme } = useTheme();
-  const notify = useCallback((message: string) => setToast(message), []);
+  const notify = useCallback((message: string, fix?: string) => setToast({ message, fix }), []);
   const room = useRoom(config, notify);
   useEffect(() => { let active = true; Promise.all([fetch('/api/config').then(r => r.json()), fetch('/api/library').then(r => r.json())]).then(([cfg, pack]) => { if (active) { setConfig(cfg); setLibrary(validatePack(pack, true)); } }).catch(() => notify(t('room.ui.value_0.4'))); return () => { active = false; }; }, [notify]);
-  useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 6500); return () => clearTimeout(timer); }, [toast]);
+  useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(undefined), 6500); return () => clearTimeout(timer); }, [toast]);
   async function savePack(pack: ContentPack) {
     await updateLibrary('POST', validatePack(pack));
   }
@@ -82,7 +91,10 @@ export function App() {
         <div className="inline-actions">
           <button className="button primary" onClick={() => setPage('play')}>{t('room.ui.jsx.69')}</button>
           <button className="button secondary" onClick={() => { setEditing(undefined); setPage('workshop'); }}>{t('room.ui.jsx.70')}</button>
+          {/* FB-088（真人 2026-11-23 10:41）：卡组预设的两处入口之一（另一处在内容工坊页头）。 */}
+          <button className="button secondary" aria-pressed={deckPresetsOpen} onClick={() => setDeckPresetsOpen(value => !value)}><Wand2 size={16} />{t('workshop.deck_presets')}</button>
         </div>
+        {deckPresetsOpen && <DeckPresetManager catalog={catalog} notify={notify} close={() => setDeckPresetsOpen(false)} />}
         <HomeShowcase works={definitions(catalog)} onEdit={work => { setEditing(work); setInspection(undefined); setPage('workshop'); }} onInspect={work => setShowcase(work)} />
       </section>}
       {page === 'play' && <Play network={room} config={config} library={library} savePack={savePack} notify={notify} onInspectFault={(id,blockId)=>{const source=definitions(room.room?.catalog??catalog).find(d=>d.id===id);if(source){setEditing(source);setInspection(blockId);setPage('workshop');}}} />}
@@ -91,7 +103,7 @@ export function App() {
       {page === 'settings' && <><Settings theme={theme} preference={preference} setPreference={setPreference} /><div className="page-inner"><PhotonSettings config={config} notify={notify} /></div></>}
     </main>
     {showcase && <ContentDetails item={inspectDefinition(showcase)} catalog={catalog} close={() => setShowcase(undefined)} />}
-    {toast && <div className="toast" role="status"><span>{toast}</span><button onClick={() => setToast('')} aria-label={t('room.ui.s309')}><X size={16} /></button></div>}
+    {toast && <div className="toast" role="status"><span className="toast-copy"><span>{toast.message}</span>{toast.fix && <span className="toast-fix">{toast.fix}</span>}</span><button onClick={() => setToast(undefined)} aria-label={t('room.ui.s309')}><X size={16} /></button></div>}
   </div>;
 }
 

@@ -3,6 +3,9 @@ import { DEFAULT_CARD_USES, DEFAULT_HAND_KEEP } from './types';
 import { addNumbers, asNumber, storeNumber } from './effectValues';
 // FB-073（真人 2026-11-13 21:55）：演出快照里也按同一个保留 ID 遮手牌（与 engine/game.ts 的 getPlayerView 同源）。
 import { HIDDEN_CARD_DEFINITION_ID } from './hiddenCard';
+// FB-095 追加（真人 2026-11-23 18:22：「开局后第一个玩家完成回合后，玩家列表部分会更改显示顺序」）：
+// 名单按出手次序排、`turn` 是那份名单里的位次——这一对口径必须与实时视图同源，见下面 capturePresentation 里那段。
+import { orderedRoster, turnOrderOf } from './turnOrder';
 export const presentationFields = ['music', 'chapter', 'turn', 'players', 'npcs', 'battle', 'bossActive', 'bossDefeated', 'bossScheduled', 'movement', 'movementSteps', 'panelOverrides', 'chapterOverrides', 'activeFieldEvents', 'bombs', 'pickups', 'banners', 'reserves', 'winner', 'ended', 'deckCount', 'discardCount'] as const;
 export type PresentationSnapshot = Pick<PlayerView, typeof presentationFields[number]>;
 const statusTotal = (statuses: Status[], key: string, disabled: string[]) => statuses.filter(status => status.stat === key && !disabled.includes(status.sourceId)).reduce((total, status) => total + status.amount, 0);
@@ -29,10 +32,17 @@ export function snapshotCombat(character: CharacterDefinition | undefined, statu
  */
 export function capturePresentation(s: GameState, combatOf?: (id: string) => UnitCombat): PresentationSnapshot {
   const fields = Object.fromEntries(presentationFields.map(key => [key, key in s ? s[key as keyof GameState] : undefined]));
-  return structuredClone({ ...fields, music: s.music === undefined ? s.catalog.maps[s.mapId]?.music ?? null : s.music, deckCount: s.deck.length, discardCount: s.discard.length,
+  // FB-095 追加（真人 2026-11-23 18:22）：这份快照排的是**席位顺序**，而下发给界面的那份名单（`getPlayerView`）
+  // 按出手次序排，两边不是一套。演出没跑完时界面读的就是这份快照（`playbackSteps` 逐步覆盖 `players` 与 `turn`），
+  // 于是出现「开局后等第一位玩家走完这一手，玩家列表才换成实际次序」——列表在演出队列跑完那一刻才跳。
+  // 现在两边同源：名单按 `turnOrder` 排，`turn` 跟着换成那份名单里的位次（客户端两处读的都是
+  // `game.players[game.turn]`，这一对必须一起换，单换一边就会指到错的人）。旧存档读不到那份次序就照席位顺序，
+  // 与实时视图同一个退路，逐帧复现与补播都不受影响（这里排的只是下发的展示，不碰引擎状态）。
+  const { ordered, turn } = orderedRoster(s.players, turnOrderOf(s), s.players[s.turn]?.id);
+  return structuredClone({ ...fields, turn, music: s.music === undefined ? s.catalog.maps[s.mapId]?.music ?? null : s.music, deckCount: s.deck.length, discardCount: s.discard.length,
     reserves: s.reserves?.map(({ memory: _, ...reserve }) => reserve),
     npcs: s.npcs.map(npc => ({ ...npc, combat: combatOf?.(npc.id) ?? snapshotCombat(s.catalog.characters[npc.characterId], npc.statuses, s.disabled) })),
-    players: s.players.map(p => {
+    players: ordered.map(p => {
       const gifts = new Map<string, number>();
       for (const card of p.hand) if (s.catalog.cards[card.definitionId]?.cardType === 'gift') gifts.set(card.definitionId, (gifts.get(card.definitionId) ?? 0) + 1);
       // 快照里的战斗属性优先取引擎实时结算；手牌上限与可用卡片次数仍按角色属性加状态与常驻近似。

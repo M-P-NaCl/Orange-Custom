@@ -262,9 +262,14 @@ export function MapCanvas(props: Props) {
       {tool === 'settings' && <g className="map-title-preview" pointerEvents="none">
         <BoardTitle name={title.name} position={title.position} chapter={1}
           /* FB-075（真人 2026-11-13 22:10）：作者在「地图设置」里挪标题位置时，就能在这块预览里看到
-             这张地图带了哪些场地事件（编辑态没有对局，全按未生效画）。 */
-          events={(events ?? []).map(event => ({ label: FIELD_LABELS[event], active: false }))} />
-        <text className="map-center-sub" textAnchor="middle" x={title.position.x} y={title.position.y + 43}>{t('workshop.map.title_deck_preview')}</text>
+             这张地图带了哪些场地事件（编辑态没有对局，全按未生效画）。
+             FB-100（dev 2026-11-23 18:33：「场景事件超过4个时地图上只会显示4个」）：原来这一行「牌堆 XX 张」是这边
+             在**固定** y（标题下方 43）另画的一条，与清单第二行（y=35）撞在一起——五个以上的事件里，第二行看着就是
+             花的一团，于是「只装得下四个」。现在这条文案交给 BoardTitle 一起排：有清单时它自己把那行挪到清单之下
+             （两行清单挪到 58），这边不再画第二处，两处也不会再各算一遍位置。 */
+          events={(events ?? []).map(event => ({ label: FIELD_LABELS[event], active: false }))}
+          deckText={t('workshop.map.title_deck_preview')}
+          eventsFullLabel={(events ?? []).map(event => FIELD_LABELS[event]).join(t('validate.list_separator'))} />
       </g>}
       {panels.map(panel => {
         const point = positions.get(panel.id)!;

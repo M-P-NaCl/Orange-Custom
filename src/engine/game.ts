@@ -1,4 +1,7 @@
 import { projectPresentation } from '../shared/presentationState';
+// FB-095 追加（真人 2026-11-23 18:22）：出手次序的读法与「名单按次序排 + turn 换成位次」这一对口径收在
+// shared/turnOrder.ts 一处，实时视图与演出快照两边共用，不再各写一遍（各写一遍就会演完才换顺序）。
+import { orderedRoster, turnOrderOf } from '../shared/turnOrder';
 import { t } from '../shared/text';
 import { RULE_VERSION, type Activation, type EffectContext, type EffectNumber, type Catalog, type GameState, type Hook, type Player, type PlayerCommand, type PlayerSetup, type PlayerView, type Task } from '../shared/types';
 import { addNumbers, asNumber, displayValue, storeNumber } from '../shared/effectValues';
@@ -12,7 +15,7 @@ import { BLANK_HYPER_ID, blankHyperDefinition } from '../shared/blankHyper';
 import { HIDDEN_CARD_DEFINITION_ID } from '../shared/hiddenCard';
 // FB-076（真人 2026-11-13 22:13）：开局星星数量、开局手牌数量与场地事件覆盖都来自这份「对局设置」，
 // 默认值就是这条之前的行为（0 星 / 3 张 / 照地图作品的 events），单人沙盒与测试不传即照默认。
-import { DEFAULT_MATCH_SETTINGS, type MatchSettings } from '../shared/matchSettings';
+import { DEFAULT_MATCH_SETTINGS, blankHyperCount, matchDeckSize, tempoBossLevel, tempoDrawCount, tempoNextLevel, tempoStarGain, type MatchSettings } from '../shared/matchSettings';
 import { executeEffect } from './effects';
 import { chapterEvents } from './fields';
 import { bounded, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeStars, combatDisplay, context, damageHp, discardCard, drawCards, expire, expireReserves, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
@@ -32,8 +35,10 @@ function signedAttribute(value: EffectNumber) {
 function combatDamage(attack: number, response: number, defending: boolean) {
   return defending ? Math.max(1, addNumbers(attack, -response)) : response > attack ? 0 : attack;
 }
-export function validateDeck(catalog: Catalog, deck: string[], complete = true, unavailable: readonly string[] = []) {
-  if (deck.length > 10 || (complete && deck.length !== 10)) throw new Error(t('engine.error_deck_size'));
+export function validateDeck(catalog: Catalog, deck: string[], complete = true, unavailable: readonly string[] = [], size = 10) {
+  // FB-089（真人 2026-11-23 10:43）：这一档由房主的「卡组数量」决定（10 或 20），默认仍是 10，
+  // 所以单人沙盒、旧房间与既有测试的口径一字未变。
+  if (deck.length > size || (complete && deck.length !== size)) throw new Error(t('engine.error_deck_size', { p0: size }));
   const counts = new Map<string, number>();
   for (const id of deck) {
     if (unavailable.includes(id)) throw new Error(t('roomx.5267', { p0: catalog.cards[id].name }));
@@ -70,14 +75,16 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
   if (new Set(seats.map(p => p.id)).size !== seats.length) throw new Error(t('engine.error_player_id_duplicated'));
   const starter = Object.values(catalog.characters).find(c => c.role === 'player')!;
   const roster = cpuCharacterRoster(catalog, seats.map(p => p.characterId), Math.max(0, 4 - seats.length), seed);
+  // FB-089：补位 CPU 也按房主这一档凑卡组（20 张那一档凑不满是这套内容本身份数不够，下面硬校验会当场点名）。
+  const deckSize = matchDeckSize(settings);
   let filled = 0;
   while (seats.length < 4) {
-    seats.push({ id: `cpu-${seats.length + 1}`, name: `CPU ${seats.length + 1}`, characterId: roster[filled] ?? starter.id, deck: defaultDeck(catalog, unavailable), cpu: true });
+    seats.push({ id: `cpu-${seats.length + 1}`, name: `CPU ${seats.length + 1}`, characterId: roster[filled] ?? starter.id, deck: defaultDeck(catalog, unavailable, deckSize), cpu: true });
     filled++;
   }
   const map = catalog.maps[mapId];
   if (!map || !map.spawns[seats.length]) throw new Error(t('enginegraph.11110', { p0: seats.length }));
-  for (const setup of seats) { validateDeck(catalog, setup.deck, true, unavailable); if (catalog.characters[setup.characterId]?.role !== 'player') throw new Error(t('engine.error_player_role_missing')); }
+  for (const setup of seats) { validateDeck(catalog, setup.deck, true, unavailable, deckSize); if (catalog.characters[setup.characterId]?.role !== 'player') throw new Error(t('engine.error_player_role_missing')); }
   const s: GameState = {
     music: map.music ?? null, capturePresentation, id: gameId, rules: RULE_VERSION, catalog: structuredClone(catalog), mapId, rng: seed >>> 0, chapter: 1, turn: 0,
     players: [], deck: [], discard: [], traps: [], banners: [], npcs: [], disabled: unavailable.flatMap(id => [id, ...inlineReservesOf(catalog.cards[id] ?? catalog.characters[id]).map(reserve => reserve.id)]), memory: {}, events: [], nextId: 1, revision: 0,
@@ -95,7 +102,8 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
     // 那一栏在那两种作品上改名叫「起始持有星星」。
     s.players.push({ id: setup.id, name: setup.name, characterId: c.id, seat, cpu: !!setup.cpu, disconnected: false, hp: c.hp, stars: settings.startStars, wins: 0, level: 1, norma: 'stars', position: home, home, hand: [], statuses: [], ko: false, recovery: c.rec, cardsPlayed: 0, turns: 0 });
     for (const id of setup.deck) s.deck.push({ uid: uid(s, 'c'), definitionId: id });
-    for (let i = 0; i < 2; i++) s.deck.push({ uid: uid(s, 'h'), definitionId: BLANK_HYPER_ID, blank: true });
+    // FB-089：每席往公共牌堆塞几张空白 Hyper 由 `blankHyperCount` 一处算（10 张＝2 张，20 张＝4 张）。
+    for (let i = 0; i < blankHyperCount(deckSize); i++) s.deck.push({ uid: uid(s, 'h'), definitionId: BLANK_HYPER_ID, blank: true });
   });
   for (const wildId of map.wildIds) { const c = catalog.characters[wildId]; s.npcs.push({ id: `npc-${wildId}`, characterId: wildId, hp: c.hp, stars: c.stars ?? 0, statuses: [], boss: false, defeats: 0 }); }
   const boss = catalog.characters[map.bossId]; s.npcs.push({ id: 'npc-boss', characterId: boss.id, hp: boss.hp, stars: boss.stars ?? 0, statuses: [], boss: true, defeats: 0 });
@@ -103,9 +111,34 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
   // FB-076：开局发几张也进「对局设置」（默认仍是 3 张）。发 0 张就不调用 drawCards，
   // 免得日志里冒出一条「获得 0 张卡片」。
   const hooks: HookEvent[] = []; for (const p of s.players) if (settings.startHand > 0) drawCards(s, p.id, settings.startHand, 'draw', hooks);
+  // FB-095（真人 2026-11-23 14:01：「现在游戏开始时玩家顺序与房间中的顺序一致，应当进行打乱」）：
+  // 两个讲究：① 抽排在发牌**之后**，同一颗种子下发给每席的牌一张不变，变的只是谁先动手；
+  // ② 走一份**独立**的种子流（不占 `s.rng`），所以之后每一次掷骰、抽卡、分叉与虫洞那些随机数逐点不变，
+  //    续局、逐帧复现与观战补播都不受影响（FB-070 给补位角色随机用的就是同一份独立流的办法）。
+  // 席位编号与席位色照旧跟着 `p.seat`（界面那两处读的是它），所以这不是「换座位」，只是出手次序随机。
+  // 开局这一刻抽一份**出手次序**存进 `s.turnOrder`（席位 ID 表，长度永远等于席位数）。
+  // 为什么不干脆把 `s.players` 打乱：那份数组是「席位表」，界面与一圈判定按它的下标读席位
+  // （`players[s.turn]`、按 `p.seat` 上的席位色与编号、存档里各席的位置），动它会牵到一堆无关的东西；
+  // 出手次序本来就该是单独一件事。`s.turn` 仍是 `players` 的下标（所有读它的地方一字未改），只是它现在按 `turnOrder` 走。
+  // 旧存档读不到这个字段 → 照席位顺序，行为与从前一字不差（四个版本号都不动）。
+  s.turnOrder = shuffle({ rng: (seed ^ 0x9e3779b9) >>> 0 }, s.players.map(player => player.id));
+  s.turn = turnSeatAt(s, 0);
   log(s, t('engine.plain_21'));
   s.tasks = [...hooks.map(h => eventTask(h.hook, h.context)), { type: 'chapterStart' }, { type: 'turnStart' }];
   return advance(s);
+}
+// FB-095（真人 2026-11-23 14:01）：那份出手次序本身的读法（旧存档读不到、或长度跟席位数对不上就退回
+// 席位顺序）现在住在 `shared/turnOrder.ts`——下发名单与演出快照必须按同一条排（FB-095 追加口径）。
+// 下面两个小函数是**引擎侧**的换算：它们算的是席位表下标，不是界面那份名单里的位次。
+/** 出手次序里第 position 位对应 `players` 的哪一席。ID 对不上就当第一席，绝不返回 -1（那样整局会卡死）。 */
+function turnSeatAt(s: GameState, position: number) {
+  const at = s.players.findIndex(player => player.id === turnOrderOf(s)[position]);
+  return at < 0 ? 0 : at;
+}
+/** 现在这一手排在出手次序的第几位；老局里 ID 合不上就退回 `s.turn` 本身（行为同从前）。 */
+function turnPositionOf(s: GameState) {
+  const at = turnOrderOf(s).indexOf(s.players[s.turn]?.id ?? '');
+  return at < 0 ? s.turn : at;
 }
 function prepend(s: GameState, ...tasks: Task[]) { s.tasks.unshift(...tasks); }
 function hookTask(hook: Hook, id: string, target?: string, amount: EffectNumber = 0): Task { return { type: 'hook', hook, player: id, target, hookAmount: amount }; }
@@ -331,7 +364,7 @@ export function advance(initial: GameState): GameState {
         s.traps = s.traps.filter(t => t.panel !== current.position);
         const hooks:HookEvent[]=[];
         for(const pickup of s.pickups.filter(p=>p.panel===current.position)) {
-          if(pickup.kind==='stars')changeStars(current, s.chapter, s, t('engine.plain_26'));
+          if(pickup.kind==='stars')changeStars(current, tempoStarGain(s.settings, s.chapter), s, t('engine.plain_26'));
           else {
             const hypers = Object.values(s.catalog.cards).filter(c => c.hyper && !s.disabled.includes(c.id));
             const cardId = pickup.cardId ?? hypers[integer(s, 0, hypers.length - 1)]?.id;
@@ -368,10 +401,13 @@ export function advance(initial: GameState): GameState {
         if (type === 'bonus' || type === 'drop') {
           const r = roll(s, current.id, 'none', hooks, miracle ? 2 : 1, current.id, type);
           const value = r.result * current.level;
-          log(s, t(type === 'bonus' ? 'engine.log.stars_gain' : 'engine.log.stars_loss', { name: current.name, value }), 'roll', { presentation: { type: 'roll', actor: current.id, purpose: type === 'bonus' ? t('engine.plain_27') : t('engine.plain_28'), raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
-          changeStars(current, type === 'bonus' ? value : -value, s, panelOrigin);
+          // FB-091：奖励格是「获得星星」，高速那一档翻倍；掉星格（drop／moveDrop）不动——他这条只翻倍数星的方式。
+          const delta = type === 'bonus' ? tempoStarGain(s.settings, value) : -value;
+          log(s, t(type === 'bonus' ? 'engine.log.stars_gain' : 'engine.log.stars_loss', { name: current.name, value: Math.abs(delta) }), 'roll', { presentation: { type: 'roll', actor: current.id, purpose: type === 'bonus' ? t('engine.plain_27') : t('engine.plain_28'), raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
+          changeStars(current, delta, s, panelOrigin);
         }
-        if (type === 'draw') { drawCards(s, current.id, miracle ? 2 : 1, 'draw', hooks, current.id, panelOrigin); log(s, t('engine.log.drew_cards', { name: current.name }), 'card'); }
+        // FB-091：抽卡格的张数也按高速翻倍（与「奇迹」／双倍格那两道加倍叠乘，与场地事件的慈善同一条口径）。
+        if (type === 'draw') { drawCards(s, current.id, tempoDrawCount(s.settings, miracle ? 2 : 1), 'draw', hooks, current.id, panelOrigin); log(s, t('engine.log.drew_cards', { name: current.name }), 'card'); }
         if (type === 'heal') healHp(s, current.id, miracle ? 2 : 1, panelOrigin);
         if (type === 'damage') damageHp(s, current.id, miracle ? 2 : 1, current.id, hooks, false, panelOrigin);
         if (type === 'home') {
@@ -379,8 +415,10 @@ export function advance(initial: GameState): GameState {
           const goal = current.norma === 'stars' ? STAR_GOALS[current.level - 1] : WIN_GOALS[current.level - 1];
           if ((current.norma === 'stars' ? asNumber(current.stars) : current.wins) >= goal) {
             if (current.level === 5) { s.winner = current.id; s.ended = true; log(s, t('engine.log.winner', { name: current.name }), 'norma', { presentation: { type: 'victory', actor: current.id } }); break; }
-            current.level++; s.music = s.catalog.characters[current.characterId]?.music ?? s.catalog.maps[s.mapId]?.music ?? null; log(s, t('engine.log.norma_up', { name: current.name, level: current.level }), 'norma', { presentation: { type: 'norma', actor: current.id, level: current.level } });
-            if (current.level >= 4 && !s.bossActive && !s.bossDefeated) s.bossScheduled = true;
+            // FB-091：高速那一档跳过 2 级与 4 级（1 级达成直上 3 级、3 级达成直上 5 级，见 tempoNextLevel）；
+            // Boss 因此在「有玩家达到 5 级」时才排进下一章（正常仍是 4 级，与这条之前的行为一致）。
+            current.level = tempoNextLevel(s.settings, current.level); s.music = s.catalog.characters[current.characterId]?.music ?? s.catalog.maps[s.mapId]?.music ?? null; log(s, t('engine.log.norma_up', { name: current.name, level: current.level }), 'norma', { presentation: { type: 'norma', actor: current.id, level: current.level } });
+            if (current.level >= tempoBossLevel(s.settings) && !s.bossActive && !s.bossDefeated) s.bossScheduled = true;
             prepend(s, eventTask('onNorma', context(s, current.id, current.id, 0, { eventLevel: current.level, eventMethod: current.norma })), { type: 'chooseNorma', player: current.id });
           } else log(s, t('engine.log.norma_failed', { name: current.name }));
         }
@@ -394,7 +432,7 @@ export function advance(initial: GameState): GameState {
             const r = roll(s, current.id, 'none', hooks, 1, current.id, type);
             const n = r.result * current.level;
             log(s, t('engine.log.move_panel_roll', { name: current.name, raw: r.raw }), 'roll', { presentation: { type: 'roll', actor: current.id, purpose: type === 'moveBonus' ? t('engine.log.purpose_bonus') : t('engine.log.purpose_loss'), raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
-            changeStars(current, type === 'moveBonus' ? n : -n, s);
+            changeStars(current, type === 'moveBonus' ? tempoStarGain(s.settings, n) : -n, s);
           }
           s.tasks=s.tasks.filter(t=>t.type!=='endTurn'); prepend(s, { type: 'rollMove' });
         }
@@ -457,11 +495,15 @@ export function advance(initial: GameState): GameState {
       }
       case 'nextTurn': {
         expire(s, 'turn', current.id);
-        if (s.turn === s.players.length - 1) prepend(s, hookTask('chapterEnd', current.id), { type: 'nextChapter' });
-        else { s.turn++; prepend(s, { type: 'turnStart' }); }
+        // FB-095：一章走完的判据是「轮到出手次序里的最后一位」。`s.turn` 照旧是席位表 `players` 的下标
+        // （服务端、界面与存档读它的地方一字未改），只是走位按 `turnOrder` 排。
+        const order = turnOrderOf(s);
+        const position = turnPositionOf(s);
+        if (position >= order.length - 1) prepend(s, hookTask('chapterEnd', current.id), { type: 'nextChapter' });
+        else { s.turn = turnSeatAt(s, position + 1); prepend(s, { type: 'turnStart' }); }
         break;
       }
-      case 'nextChapter': expire(s, 'chapter'); s.turn = 0; s.chapter++; prepend(s, { type: 'chapterStart' }, { type: 'turnStart' }); break;
+      case 'nextChapter': expire(s, 'chapter'); s.turn = turnSeatAt(s, 0); s.chapter++; prepend(s, { type: 'chapterStart' }, { type: 'turnStart' }); break;
     }
   }
   return s;
@@ -534,12 +576,24 @@ export function getPlayerView(s: GameState, viewer: string): PlayerView {
   // 卡片选择弹窗、明细、日志都按 `catalog.cards[definitionId]` 渲染，注入之后卡组里那两张不再显示成 `h36` 这种实例 ID。
   // 只写在这份按席位下发的视图目录里：对局状态、存档、房间内容、作品库都不带这件「作品」，版本号一律不动。
   publicState.catalog.cards[BLANK_HYPER_ID] = blankHyperDefinition(s.catalog, players.find(p => p.id === viewer)?.characterId);
+  // FB-095 追加口径（真人 2026-11-23 15:2x：名单「按照局内出手次序为准」）：视图里这份名单按**本局的出手次序**排，
+  // 不再是席位表顺序——对局里从上往下读就是「谁先动、随后是谁」。席位号与席位色照旧跟着 `p.seat`（界面那两处读的就是它），
+  // 所以变的只是行的排列，谁还是几号位没变；等待室那份名单是另一份数据（`room.seats`），照座位排、不受影响。
+  // 排法与 `turn` 换位次这一对口径收在 `shared/turnOrder.ts` 的 `orderedRoster`，演出快照用的是同一个。
+  const { ordered, turn: viewTurn } = orderedRoster(players, turnOrderOf(s), s.players[s.turn]?.id);
   return {
-    ...publicState, music: s.music === undefined ? s.catalog.maps[s.mapId]?.music ?? null : s.music, events: publicState.events.map(event => event.snapshot ? { ...event, snapshot: projectPresentation(event.snapshot, viewer) } : event), you: viewer, deckCount: deck.length, discardCount: discard.length,
+    ...publicState, music: s.music === undefined ? s.catalog.maps[s.mapId]?.music ?? null : s.music,
+    // FB-095 追加口径（名单按出手次序排）之后必须跟着改的一件事：视图里这份 `turn` 改成**那份名单里的位次**，
+    // 不再是席位表下标——客户端两处读的都是 `game.players[game.turn]`（Board.tsx:48 取当前行动者、
+    // Play.tsx:318 取「我」与当前席位），名单一重排，那个下标就会指到错的人（presentation.spec.ts:940 那条
+    // 「未来的 CPU 包不能抢先把状态推走」当场抓到：演出该显示 CPU 2，显示成了 CPU 4）。这一对换算由上面
+    // `orderedRoster` 一起给出，演出快照（`shared/presentationState.ts`）走的是同一条，两边不会一个排一个不排。
+    // 对局状态与存档里的 `turn` 语义一字未改，这里改的只是下发给浏览器的那份视图，协议里它还是同一个字段。
+    turn: viewTurn, events: publicState.events.map(event => event.snapshot ? { ...event, snapshot: projectPresentation(event.snapshot, viewer) } : event), you: viewer, deckCount: deck.length, discardCount: discard.length,
     reserves: reserves?.map(({ memory: _private, ...effect }) => effect),
     // 战斗窗口与玩家状态显示的 ATK/DEF/EVD/REC/生命上限按实时结算下发，客户端不重复规则。
     npcs: npcs.map(npc => ({ ...npc, combat: combatDisplay(s, npc.id) })),
-    players: players.map(p => {
+    players: ordered.map(p => {
       const gifts = new Map<string, number>();
       for (const card of p.hand) {
         if (s.catalog.cards[card.definitionId]?.cardType === 'gift') gifts.set(card.definitionId, (gifts.get(card.definitionId) ?? 0) + 1);
@@ -679,5 +733,18 @@ export function cpuCommand(s: GameState): PlayerCommand | undefined {
     };
     return cost(b.value) - cost(a.value);
   })[0].value;
+  if (choice.kind === 'effect') {
+    // FB-070 复开（真人 2026-11-23 14:03：「实际测试中仍然是针对第一个玩家的情况」）。根因不在「打谁」那一步——那一步
+    // 早在 c261980 改成了按血量加权随机；探针 .cache/fb070-probe.ts 跑 60 局：能挑战的对象 97.5% 的时候只有
+    // 一个人（`arriveAfterWarp` 只列同一格上的人），打过一遍之后 1 号位被挑到的比例还最低（18.3%，其余三位
+    // 25–30%），所以那条修没坏，也本来就没什么可选。真正一直吃第一项的是**效果里那颗「玩家选择」**：
+    // 它挂的是 `kind:'effect'` 的 pending，而 cpuCommand 从来没写它的策略 → 一路 `choice.options[0]`。
+    // 探针 .cache/fb070-probe2.ts 40 局：这种选择 421 次，**100% 挑第一项**，而第一项 421/421 次就是 1 号位那位
+    // （作者接「全部玩家」那种列表时就是按席位排的）——真人看到的「总是针对第一个玩家」正是这里。
+    // 改法：均匀随机（走引擎自己的种子流，续局、逐帧复现、观战补播都不受影响）。为什么不判好坏：这份选项是
+    // 作者自己接的，可能是「选一个对手造成伤害」也可能是「选一个人回复」，CPU 没有立场替作者假定那个效果是正是负；
+    // 要加倾向（优先不选自己／优先最弱的对手）说一声，那是一行判据的事。
+    value = pickUniform(s, choice.options)?.value ?? value;
+  }
   return { id: `cpu-${choice.id}`, choiceId: choice.id, value };
 }

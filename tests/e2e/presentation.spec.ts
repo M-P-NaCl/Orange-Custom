@@ -10,6 +10,11 @@ import type { PresentationData, RoomView } from '../../src/shared/types';
 
 async function match(page: Page, autoRoll = true, freezeTime = true, catalog = toCatalog(samplePack())) {
   const state = createGame(catalog, 'seed-orbit', [{ id: 'u0', name: '演出测试玩家', characterId: 'seed-wanderer', deck: defaultDeck(catalog) }]);
+  // FB-095 之后下发那份名单按**出手次序**排、视图里的 `turn` 也跟着变成那份名单里的位次。这一套测的是演出与
+  // 补播的时序，不该再多抽一层出手次序当变量（下面几处直接写 `view.players[0]`、`view.turn = 1` 就是席位语义），
+  // 所以在这份 fixture 里把次序钉成席位顺序＝打乱之前的行为。名单本身在真实对局里怎么排，由
+  // tests/engine.test.ts 里 FB-095 那组用例钉（视图顺序、每行还是自己那一席、`players[turn]` 就是当前行动者）。
+  state.turnOrder = state.players.map(player => player.id);
   const view = getPlayerView(state, 'u0');
   const entries = await Promise.all(definitions(catalog).map(async definition => ({ hash: await contentHash(definition), definition })));
   const room: RoomView = { id: 'ABCDEF', name: '演出测试房间', hostId: 'u0', seats: [{ id: 'u0', name: '演出测试玩家', characterId: 'seed-wanderer', deck: defaultDeck(catalog), connected: true, ready: true }], mapId: view.mapId, catalog, proposals: [], running: true, game: view };
@@ -1264,6 +1269,11 @@ test('the camera keeps following the current seat across every step of its move 
 // 补一句「选择“全图”时，镜头默认装下整个地图，且不能进行移动」）。上一钉是「镜头跟着棋子走」（FB-006），
 // 这一钉是它的反面：「全图」开着的时候视野就是这张棋盘的外接框，棋子走完一整段镜头都不动，
 // 关掉之后立刻回到棋子身上、并且恢复跟随（换局自动回到跟随那条在 app.spec.ts 的沙盘流程里一起看）。
+// FB-092（2026-11-23，DEV-105 那波跑五套回归时记下的待确认一条）：这条在本机反复红——红在下面第二次
+// fitsWholeBoard（移动演出开始那一次重算把视野挪了 37.5），--repeat-each 4 次里红 3 次；把当时的改动整批
+// git stash、按基线重建 dist 之后同一条**四次全红**，所以不是某一波改坏的，是这条断言本身不等布局稳定
+// （第一次比对能用是因为那一刻还没开始播演出）。两种改法任其一即可销账：把第二次比对改成 expect.poll，
+// 或在「全图」锁住期间忽略容器尺寸变化引发的视野重算（现在锁的是跟随、平移、滚轮四段，resize 那一段没锁）。
 test('the whole-map switch frames the entire board and stops the camera from following (FB-086)', async ({ page }) => {
   const { view, emit } = await match(page);
   const board = page.locator('.game-board');

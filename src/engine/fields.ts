@@ -3,6 +3,9 @@ import { t } from '../shared/text';
 import { FIELD_LABELS } from '../shared/labels';
 import { integer, shuffle } from '../shared/random';
 import { changeStars, bounded, context, damageHp, drawCards, healHp, moveUnit, log, uid, type HookEvent } from './helpers';
+// FB-091（真人 2026-11-23 10:51）：房间「游戏节奏＝高速」时，战斗与卡片／角色效果**以外**的星星与抽卡翻倍。
+//   那条「章节开始收入」与慈善的抽牌都属于「其它方式」，所以两处都过一遍 tempo 那两条函数（正常节奏原样交回）。
+import { tempoDrawCount, tempoStarGain } from '../shared/matchSettings';
 
 export const FIELD_PERIOD: Record<FieldEvent, number> = { airRaid: 5, amplify: 6, backtrack: 8, battlefield: 6, bomber: 2, charity: 5, confusion: 7, freeze: 5, goo: 5, homeRoulette: 9, mineLayer: 3, miracle: 5, mystery: 5, randomWarp: 5, regeneration: 5, sprint: 6, treasure: 1, spores: 3 };
 const ORDER: FieldEvent[] = ['airRaid','regeneration','amplify','backtrack','battlefield','bomber','charity','confusion','freeze','goo','homeRoulette','mineLayer','miracle','randomWarp','sprint','treasure','spores'];
@@ -19,7 +22,8 @@ export function chapterEvents(s: GameState): HookEvent[] {
   s.activeFieldEvents = [...new Set(active)];
   // FB-004：场地事件造成的资源变动在弹窗里标注来源。
   const fieldOrigin = (id: FieldEvent) => t('engineconv.1050', { p0: FIELD_LABELS[id] });
-  for (const p of s.players) changeStars(p, p.level + Math.floor(s.chapter / 5), s, t('engine.plain_36'));
+  // FB-091：章节开始这份收入属于「战斗与卡片／角色效果以外」，高速那一档翻倍（正常节奏一字不变）。
+  for (const p of s.players) changeStars(p, tempoStarGain(s.settings, p.level + Math.floor(s.chapter / 5)), s, t('engine.plain_36'));
   const homes = new Set(s.players.map(p => p.home));
   for (const event of ORDER.filter(e => active.includes(e))) {
     // FB-053（真人 2026-11-12 15:41 返工第一条）：弹窗排在该项效果结算之前——客户端按事件顺序播演出，
@@ -32,7 +36,8 @@ export function chapterEvents(s: GameState): HookEvent[] {
       });
     if (event === 'airRaid') for (const p of s.players) damageHp(s, p.id, 1, p.id, hooks, false, fieldOrigin(event));
     if (event === 'regeneration') for (const p of s.players) healHp(s, p.id, 1, fieldOrigin(event));
-    if (event === 'charity') for (const p of s.players) drawCards(s, p.id, 1, 'draw', hooks, p.id, fieldOrigin(event));
+    // FB-091：慈善的抽牌同样是「卡片／角色效果以外」的途径，高速那一档一次两张。
+    if (event === 'charity') for (const p of s.players) drawCards(s, p.id, tempoDrawCount(s.settings, 1), 'draw', hooks, p.id, fieldOrigin(event));
     if (event === 'randomWarp') for (const p of s.players) if (!p.ko) moveUnit(s, p, map.panels[integer(s, 0, map.panels.length - 1)].id, 'warp');
     if (event === 'battlefield') for (const panel of map.panels) if (['bonus','drop'].includes(s.panelOverrides[panel.id] ?? panel.type)) s.chapterOverrides[panel.id] = 'encounter';
     if (event === 'amplify') for (const p of s.players) p.statuses.push({ id: uid(s), sourceId: map.id, sourcePlayer: p.id, stat: ['atk','def','evd'][integer(s,0,2)], amount: 1, remaining: 2, unit: 'chapter' });

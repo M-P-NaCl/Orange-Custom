@@ -631,6 +631,9 @@ export const workshopTexts = {
   'workshop.map.spawn_pick': '在图上点选出生点',
   'workshop.map.spawn_none': '（未指定）',
   'workshop.map.spawn_row': '第 {n} 席',
+  // FB-097（玩家 2026-11-23 那条「无法保存、弹的是 definitions.0.spawns.5.0: Invalid」）：
+  // 玩家盯着自己正在编辑的这一档，看不出另一档的空洞也会拦下保存，所以这一栏下面直接点明哪几档还缺。
+  'workshop.map.spawn_other_profiles': '另外 {list} 人局的出生点也没配齐，同样会拦住保存——切到那一档补齐，或在「检查地图」那一页点它跳过去。',
   'workshop.jsxp': '本次导出的作品：{p0} ＋ {p1} 个引用',
   'workshop.jsxp.2': '对局沙盒 · {p0}',
   'workshop.jsxp.3': '{p0} 席',
@@ -668,6 +671,49 @@ export const workshopTexts = {
   // ② 标签那行说明里写的是 JSX 实体 `&nbsp;`（编译成 U+00A0），字典里直接把那个字符写成转义，
   //    渲染结果一字不差；句末那个空格原本就贴在后面的 <code> 前，照抄不 trim。
   'workshop.jsx.196': '标签供效果节点判断（读取对象属性 → 包含）与作品库筛选使用，规则上没有额外含义；最多 16 个、每个 24 字。\u00A0可用 ',
+  // FB-088（真人 2026-11-23 10:41）：「增加“卡组预设”功能……使玩家可以预先准备10张由自己制作的卡片准备的卡组，
+  // 进入房间时可以一键设置好本局的卡组。入口在工坊与首页都提供一个。」这块面板就是那两处入口共用的管理器。
+  'workshop.deck_presets': '卡组预设',
+  'workshop.deck_presets_hint': '攒一份 10 张自己作品的卡组，进房间时一键填好本局构筑',
+  'workshop.deck_presets_intro': '预设只存在这台浏览器的站点数据里（它不是作品，不进作品库、不进 .ojpack、也不随房间同步），换一台电脑得重新攒。一份固定 10 张：房间「卡组数量」是 10 张时挑一份，20 张时挑两份拼起来。',
+  'workshop.deck_presets_new': '新建预设',
+  'workshop.deck_presets_full': '最多存 {p0} 份预设，先删掉一份不用的',
+  'workshop.deck_presets_of': '{p0} / {p1} 张',
+  'workshop.deck_presets_edit': '编辑',
+  'workshop.deck_presets_edit_title': '编辑卡组预设',
+  'workshop.deck_presets_back': '返回预设列表',
+  'workshop.deck_presets_duplicate': '复制',
+  'workshop.deck_presets_copy_suffix': ' · 副本',
+  'workshop.deck_presets_delete': '删除',
+  'workshop.deck_presets_delete_confirm': '删除预设「{p0}」？',
+  'workshop.deck_presets_name': '预设名称',
+  'workshop.deck_presets_default_name': '我的卡组 {p0}',
+  'workshop.deck_presets_save': '保存预设',
+  'workshop.deck_presets_saved': '已保存预设「{p0}」',
+  'workshop.deck_presets_cancel': '取消',
+  'workshop.deck_presets_close': '关闭卡组预设',
+  'workshop.deck_presets_empty': '还没有卡组预设。点「新建预设」，从这台电脑的作品里挑 10 张。',
+  'workshop.deck_presets_cards': '预设卡片',
+  'workshop.deck_presets_cards_empty': '（还没挑）',
+  'workshop.deck_presets_stale': ' 这几张已经不在本机作品库里，套用时会自动跳过',
+  'workshop.deck_presets_no_cards': '这台电脑的作品里，「卡组携带上限」大于 0 的一张也没有，先去做几张能编入卡组的卡片',
+  'workshop.deck_presets_save_failed': '这台浏览器存不下预设（可能是无痕模式）；这一局还能套，但刷新就没了',
+  // FB-096（dev 2026-11-23 14:02）：对局沙盒里能编辑卡组与弃牌堆。堆顶的说法照引擎的读法写，
+  // 免得作者照着界面摆完顺序、一进对局发现「获取卡组顶」读的不是他以为的那一张。
+  'workshop.sandbox.pile_add': '把上面选中的那张卡放进这两堆',
+  'workshop.sandbox.pile_deck_top': '放进卡组顶',
+  'workshop.sandbox.pile_deck_bottom': '放进卡组底',
+  'workshop.sandbox.pile_discard_top': '放进弃牌堆顶',
+  'workshop.sandbox.pile_discard_bottom': '放进弃牌堆底',
+  'workshop.sandbox.pile_deck': '卡组',
+  'workshop.sandbox.pile_discard': '弃牌堆',
+  'workshop.sandbox.pile_count': '共 {n} 张',
+  'workshop.sandbox.pile_deck_hint': '排在最上面的就是卡组顶：抽牌从这一头拿，「获取卡组顶」也读它。',
+  'workshop.sandbox.pile_discard_hint': '排在最上面的就是弃牌堆顶，也就是最后弃掉的那张；「获取弃牌堆顶」读的是它。',
+  'workshop.sandbox.pile_empty': '这一堆现在是空的。',
+  'workshop.sandbox.pile_up': '上移',
+  'workshop.sandbox.pile_down': '下移',
+  'workshop.sandbox.pile_to_hand': '移到手牌',
 } as const;
 
 

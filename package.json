@@ -14,6 +14,11 @@
     "check": "tsc --noEmit && node scripts/check-text.mjs && npm run check:nodes",
     "check:nodes": "tsx scripts/node-inventory.ts --check",
     "check:text": "node scripts/check-text.mjs",
+    "verify": "node scripts/verify.mjs",
+    "verify:print": "node scripts/verify.mjs --print",
+    "verify:quick": "node scripts/verify.mjs --quick",
+    "verify:full": "node scripts/verify.mjs --full",
+    "audit:e2e": "node tools/verify-audit.mjs",
     "package:win": "npm run build && node scripts/package-win.mjs"
   },
   "dependencies": {

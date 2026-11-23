@@ -406,6 +406,12 @@ html[data-theme="dark"] .map-batch-bar{border-color:#3f3f3f}
 html[data-theme="dark"] .map-batch-bar strong,html[data-theme="dark"] .map-picked-count{color:#df8b58}
 html[data-theme="dark"] .map-edit-notice.ok{background:#2f2f2f;color:#a3b89a}
 html[data-theme="dark"] .map-edit-notice.warn{background:#3a2c26;color:#e0a48c}
+/* FB-097 追加（dev 2026-11-23 18:24）：「怎么修」那一条提示的深色面（浅色一档见 styles.css 的 .map-edit-notice.hint）。 */
+/* FB-100 追加（dev 2026-11-23 18:33）：右边那块「场地事件」清单里，此刻正在生效的那几项现在也分一档
+   （浅色一档见 styles.css 的 .field-events>span.is-active）。深色这档压在原有那块面板底色之上，字色与
+   同一列里那些绿色档位（席位色、准备完成那档）同族，不新造颜色。 */
+html[data-theme="dark"] .field-events>span.is-active{border-color:#4d6b50;background:#26332a;color:#a3c8a4}
+html[data-theme="dark"] .map-edit-notice.hint{background:#2c2f2c;color:#a9b3a1}
 html[data-theme="dark"] .map-spawn-gap{color:#e0a48c}
 html[data-theme="dark"] .map-spawn-foot .good{color:#9fbf9a}
 html[data-theme="dark"] .map-panel-inspector{border-color:#3f3f3f}
@@ -413,3 +419,12 @@ html[data-theme="dark"] .map-panel-inspector{border-color:#3f3f3f}
    垫深与描边一档照 FB-052 空白 Hyper 卡那条（上面 .hand-card.is-blank-hyper 的同两个值）。
    FB-072 那 18 类格子配色这边没有覆盖——两套主题共用同一份，与 ×2、旗帜「不分主题」同口径。 */
 html[data-theme="dark"] .hand-card.is-hidden-card{background:#282828;box-shadow:inset 0 0 0 1px #4a4a4a}
+/* FB-088（真人 2026-11-23 10:41）：卡组预设在纯深灰下的对应面——虚线框与垫深一档同 .map-panel-inspector，
+   那一行灰字与卡片清单同 .deck-row small 那一档（#959595），标题行同 FB-095 折叠 summary 那档（#bdbdbd）。 */
+html[data-theme="dark"] .deck-preset-pick{background:#232323;border-color:#3f3f3f}
+html[data-theme="dark"] .deck-preset-heading>span{color:#bdbdbd}
+html[data-theme="dark"] .deck-preset-row{border-bottom-color:#373737}
+html[data-theme="dark"] .deck-preset-row-copy small{color:#959595}
+/* 「作品未上传」那句提醒（真人 2026-11-23 12:23）：深色下用与工坊锁徽、覆盖导入那两处同一档赭色，
+   浅色那一条在 #8a4b3f（与 .map-edit-notice.warn 同档），都不涂红——那不是错误，是要房主补上传的一件事。 */
+html[data-theme="dark"] .deck-preset-warn{color:#c9a273}

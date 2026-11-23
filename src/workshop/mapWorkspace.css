@@ -54,6 +54,9 @@
 .map-delete-preview { overflow-wrap: anywhere; border-top: 1px solid var(--border); padding-top: 9px; }
 .map-delete-preview .button { margin: 4px 4px 0 0; }
 .map-issue { display: block; width: 100%; margin: 5px 0; text-align: left; white-space: normal; }
+/* FB-097 追加（dev 2026-11-23 18:24：「弹出的提示过于冗长，错误提示里仅弹错误信息，另外弹一条提示显示修复操作」）：
+   「检查地图」那一页每条问题下面另起一行写怎么修；深浅两档都跟着主题的 muted 走，不涂色、不抢上面那句的注意力。 */
+.map-issue-fix { display: block; margin: 0 0 8px; font-size: 10px; line-height: 1.8; color: var(--muted); }
 [data-theme="dark"] .map-workspace .map-stage { background: #222e27; }
 html[data-theme="dark"] .workshop-editor .map-workspace .button.secondary[aria-pressed="true"] { border-color: #7d9d83; background: #334d3a; color: #e0f0df; }
 [data-theme="dark"] .map-grid-dot { fill: #526656; }

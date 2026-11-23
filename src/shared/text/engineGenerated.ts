@@ -133,7 +133,8 @@ export const engineGeneratedTexts = {
   'engine.error_effect_source_missing': '效果来源不存在',
   'engine.error_stars_insufficient': '星星不足',
   'engine.error_card_not_in_hand_now': '卡片不在手中',
-  'engine.error_deck_size': '每位玩家需要携带恰好 10 张普通卡片',
+  // FB-089（真人 2026-11-23 10:43）：那个 10 改由房间「卡组数量」填（10 或 20），默认那一档一字不变。
+  'engine.error_deck_size': '每位玩家需要携带恰好 {p0} 张普通卡片',
   'engine.error_deck_invalid_card': '卡组中存在无效卡片或 Hyper 卡',
   'engine.error_seats_count': '需要 1–8 名真人或指定 CPU',
   'engine.error_player_id_duplicated': '玩家 ID 不能重复',

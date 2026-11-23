@@ -32,6 +32,9 @@ export const serverTexts = {
   // FB-076（真人 2026-11-13 22:13）：那块「对局设置」只在等待室能改，开局之后与内容提案一起锁死。
   'server.room.settings_after_start': '本局已经开始，对局设置请在下一局修改',
   'server.room.field_event_unknown': '场景事件里有这张游戏不认的项目',
+  // FB-089（真人 2026-11-23 10:43）：房主要把「卡组数量」改成 20 张，可这套内容里的普通卡片凑不出 20 张
+  // （补位 CPU 也要按同一档凑卡组）。当场说清差在哪，别等按「开始」才撞在「每位玩家需要携带恰好 20 张」那句上。
+  'server.room.deck_size_unfillable': '这套内容里的普通卡片凑不满 {p0} 张（每张卡片都有携带上限），换这一档之前先补充作品',
   'server.room.chat_too_fast': '发送太快，请等几秒再发',
   'server.room.command_before_start': '对局尚未开始，或正在等待房主恢复',
   'server.room.character_unavailable': '请选择可用的玩家角色',

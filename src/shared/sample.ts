@@ -88,9 +88,14 @@ export function starterMap(): MapDefinition {
   const map: MapDefinition = { ...base, id: 'starter', kind: 'map', name: '小环地图', description: '8 格小环，4–8 席的出生点都已填好；照着它加格、连线、改类型就行。', panels, spawns, wildIds: ['seed-wild'], bossId: 'seed-boss', events: ['regeneration', 'charity'] };
   return compiled(map);
 }
-export function defaultDeck(catalog: Catalog, unavailable: readonly string[] = []): string[] {
+/**
+ * 一副「够开局」的默认卡组，给 CPU 补位、工坊沙盒与测试用。
+ * FB-089（真人 2026-11-23 10:43）：张数由房间「卡组数量」决定，默认仍是 10 张；
+ * 这套内容本身凑不满时交回实际张数（少于 size），由 `validateDeck` 当场点名，不静默少给。
+ */
+export function defaultDeck(catalog: Catalog, unavailable: readonly string[] = [], size = 10): string[] {
   const cards = Object.values(catalog.cards).filter(c => !c.hyper && c.maxCopies > 0 && !unavailable.includes(c.id));
   const result: string[] = [];
-  for (let copy = 0; copy < 10; copy++) for (const c of cards) if (copy < c.maxCopies && result.length < 10) result.push(c.id);
+  for (let copy = 0; copy < size; copy++) for (const c of cards) if (copy < c.maxCopies && result.length < size) result.push(c.id);
   return result;
 }

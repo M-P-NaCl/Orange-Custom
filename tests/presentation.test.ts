@@ -333,6 +333,28 @@ describe('public presentation facts', () => {
     expect(playbackSteps(hurt, getPlayerView(s, 'u0')).some(step => step.events.at(-1)?.presentation?.type === 'ko')).toBe(true);
   });
 
+  it('plays every step of the queue with the roster already in move order (FB-095 追加)', () => {
+    // 真人 2026-11-23 18:22：「目前游戏开局后，第一个玩家完成回合后，玩家列表部分会更改显示顺序，应当一开始就是实际的顺序」。
+    // 这里钉的是**演出每一步**那一份名单：界面在演出队列跑完之前一份一份读的就是它们（`playbackSteps` 用事件带的
+    // 快照覆盖 `players` 与 `turn`），所以快照排席位顺序、实时视图排出手次序的话，列表会在最后一步整体跳一次——
+    // 开局那一串发牌与首个回合的演出最长，看着就正好是「第一位玩家走完这一手之后才换顺序」。
+    const catalog = toCatalog(samplePack());
+    const seats = ['u0', 'u1', 'u2', 'u3'].map(id => ({ id, name: `玩家${id}`, characterId: 'seed-wanderer', deck: defaultDeck(catalog), cpu: true }));
+    const s = createGame(catalog, 'seed-orbit', seats, 42, 'local', true);
+    s.turnOrder = ['u2', 'u0', 'u3', 'u1'];
+    s.turn = s.players.findIndex(p => p.id === 'u1');
+    log(s, '演出中的一步', 'info');                     // 这条日志带着一份演出快照（上面把 capturePresentation 开着）
+    const before = getPlayerView({ ...s, events: s.events.slice(0, -1) }, 'u0');
+    const next = getPlayerView(s, 'u0');
+    const steps = playbackSteps(before, next);
+    const order = next.players.map(p => p.id);
+    expect(order, '实时视图那份名单按出手次序排').toEqual(['u2', 'u0', 'u3', 'u1']);
+    for (const [index, step] of steps.entries()) {
+      expect(step.players.map(p => p.id), `演出第 ${index + 1} 步的名单顺序不该与实时视图不同`).toEqual(order);
+      expect(step.players[step.turn]?.id, `演出第 ${index + 1} 步的 turn 指的必须还是当前行动者`).toBe('u1');
+    }
+  });
+
   it('replays status and logs at their own event and removes private hands from every snapshot', () => {
     const s = scene(); s.capturePresentation = true;
     const before = getPlayerView(s, 'u0');

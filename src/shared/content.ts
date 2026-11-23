@@ -15,7 +15,7 @@ import { inlineReservesOf, isOwnInlineReserve, supportsInlineReserves } from './
 // FB-058：「属性固定」可钉的属性清单只在 statFixes.ts 写一次，zod 校验与节点属性页共用它。
 import { FIXABLE_STATS } from './statFixes';
 import type { EffectGraphDocument } from './graph/types';
-import { t } from './text';
+import { t, tp } from './text';
 import { MAP_COORDINATE_LIMITS, withinMapBounds } from './mapLayout';
 
 // FB-021：投骰场合在存档与协议里就是这七个中文名（字段值，不是句子），所以词条本身就是数据源。
@@ -256,8 +256,14 @@ export function validatePack(input: unknown, allowStoredCardScripts = false): Co
   const cleaned = Array.isArray(packInput?.definitions) ? { ...packInput, definitions: packInput.definitions.map(prepare) } : input;
   const result = (allowStoredCardScripts ? storedPackSchema : packSchema).safeParse(cleaned);
   if (!result.success) {
-    const issues = result.error.issues.slice(0, 3);
-    const message = issues.map(issue => `${issue.path.join('.')}：${issue.message}`).join('；');
+    // FB-097（玩家 2026-11-23）：出生点那一格是空串时，zod 抢在语义校验之前抛「definitions.0.spawns.5.0：Invalid」
+    // 这种字段路径，玩家看不出是「5 人局那一档还差几席出生点没点」。这一类路径换成人话（见 spawnFriendlyMessages），
+    // 剩下的照旧报路径——那种是给开发者定位用的。
+    const spawnIssues = result.error.issues.filter(issue => isSpawnSeatPath(issue.path));
+    const otherIssues = result.error.issues.filter(issue => !isSpawnSeatPath(issue.path));
+    const friendly = spawnFriendlyMessages(cleaned, spawnIssues);
+    const issues = otherIssues.slice(0, 3);
+    const message = [...friendly.messages, ...issues.map(issue => `${issue.path.join('.')}：${issue.message}`)].join('；');
     for (const issue of issues) {
       if (issue.path[0] !== 'definitions') continue;
       const ownerLength = issue.path[2] === 'inlineReserves' ? 4 : 2;
@@ -267,6 +273,8 @@ export function validatePack(input: unknown, allowStoredCardScripts = false): Co
       const definitionId = valueAtPath(owner, ['id']);
       if (typeof definitionId === 'string') throw new EffectLocationError(message, { definitionId, path, blockId: blockIdAtPath(owner, path) });
     }
+    // FB-097 追加（dev 18:24）：出生点那几类的修法不塞进这一句，跟着错误另给一条（界面分两条提示显示）。
+    if (friendly.fixes.length) throw new ValidationNoticeError(message, friendly.fixes.join(''));
     throw new Error(message);
   }
   const pack = result.data as ContentPack;
@@ -297,8 +305,93 @@ export function droppedPlayerStartStars(input: unknown): string[] {
       return definition.name || definition.id;
     });
 }
+/**
+ * FB-097（玩家 2026-11-23：「制作地图过程中无法保存并弹出 definitions.0.spawns.5.0: Invalid」）：
+ * 某一档出生点现在坏在哪**三类**。分开算是因为三者的修法完全不同，混成一句「无效」玩家无从下手：
+ * - `empty` 这一席还没点过。地图编辑器里没填的席位存的就是空串（删掉当出生点的那一格也会把它清回空串，
+ *   见 `mapEditing.removePanels`），而空串过不了 `contentIdPattern` → zod 抢在语义校验之前抛出一串字段路径，
+ *   那正是这位玩家看到的画面（逻辑是对的：那一档人数的局确实开不了）。
+ * - `stale` 这一席指着一张已经不在图里的格子（导入的旧作品、或改过格子 ID 之后）。
+ * - `duplicated` 同一格在这一档里占了不止一席。
+ * `panelIds` 让调用方复用已经算好的格子集合（`mapTopologyIssues` 那边本来就有这一份）。
+ */
+export function spawnSeatProblems(map: import('./types').MapDefinition, profile: string, panelIds?: ReadonlySet<string>) {
+  const panels = Array.isArray(map.panels) ? map.panels : [];
+  const known = panelIds ?? new Set(panels.map(panel => panel.id));
+  const raw = map.spawns && typeof map.spawns === 'object' ? map.spawns[profile] as ArrayLike<string> | undefined : undefined;
+  const list = Array.from({ length: Math.max(0, Number(profile) || 0) }, (_, seat) => (Array.isArray(raw) || typeof raw === 'string' ? raw[seat] : undefined) ?? '');
+  const empty: number[] = []; const stale: number[] = []; const duplicated: number[] = [];
+  list.forEach((id, seat) => {
+    if (typeof id !== 'string' || !id) empty.push(seat);
+    else if (!known.has(id)) stale.push(seat);
+    else if (list.indexOf(id) !== seat) duplicated.push(seat);
+  });
+  return { profile, empty, stale, duplicated };
+}
+/**
+ * 某一档坏在哪几类，每一类各两句。`message` 只说**错在哪**、`fix` 只说**怎么修**（dev 2026-11-23 18:24：
+ * 「弹出的提示过于冗长，推荐错误提示里仅弹错误信息，另外弹一条提示显示修复操作」）——保存拦下时弹的是前者，
+ * 后者跟着一起给（见 `ValidationNoticeError`）。「检查地图」那一页与「出生点」那一栏读的都是这两句，不会说两套话。
+ */
+export function spawnProblemMessages(map: import('./types').MapDefinition, problem: { profile: string; empty: number[]; stale: number[]; duplicated: number[] }) {
+  const seatText = (seats: number[]) => seats.map(seat => tp(seat + 1)).join(t('validate.list_separator'));
+  const name = map.name || map.id;
+  const out: { message: string; fix: string; seat: number }[] = [];
+  if (problem.empty.length) out.push({ message: t('validate.map_spawn_missing', { name, count: tp(problem.profile), n: tp(problem.empty.length), seats: seatText(problem.empty) }), fix: t('validate.map_spawn_missing_fix'), seat: problem.empty[0] });
+  if (problem.stale.length) out.push({ message: t('validate.map_spawn_stale', { name, count: tp(problem.profile), seats: seatText(problem.stale) }), fix: t('validate.map_spawn_stale_fix'), seat: problem.stale[0] });
+  if (problem.duplicated.length) out.push({ message: t('validate.map_spawn_duplicated', { name, count: tp(problem.profile), seats: seatText(problem.duplicated) }), fix: t('validate.map_spawn_duplicated_fix'), seat: problem.duplicated[0] });
+  return out;
+}
+/** 每一档各坏在哪，只列有问题的档（保存与「检查地图」都不是只看当前选中的那一档）。 */
+export function spawnProblems(map: import('./types').MapDefinition) {
+  const panels = Array.isArray(map.panels) ? map.panels : [];
+  const known = new Set(panels.map(panel => panel.id));
+  const profiles = map.spawns && typeof map.spawns === 'object' ? Object.keys(map.spawns) : [];
+  return profiles.sort().map(profile => spawnSeatProblems(map, profile, known)).filter(problem => problem.empty.length || problem.stale.length || problem.duplicated.length);
+}
+/** 出生点那一格的 ID 是不是空串（zod 的 `contentIdPattern` 不收空串，所以这类失败一定来自编辑器里没点满／被删空的席位）。 */
+const isSpawnSeatPath = (path: readonly (string | number)[]) => path.length === 5 && path[0] === 'definitions' && path[2] === 'spawns' && typeof path[4] === 'number';
+/**
+ * FB-097 追加（dev 2026-11-23 23:34：「虽然分开了，但是相同的操作提示显示了复数次。需要合并相同的提示」）：
+ * 同一句话只留一遍，顺序按第一次出现的那一份。出生点的修法句子是按**类别**给的（句子里不带人数档），
+ * 而删掉一张正当出生点的格子会把那一席在**每一档**里都清成空串——不合并的话保存那条提示的第二行
+ * 会把同一句「去哪儿补」连着念五遍（错误那几句各自标着不同档位，仍然都要列）。
+ */
+const uniqueTexts = (items: string[]) => [...new Set(items.filter(Boolean))];
+/**
+ * FB-097 追加（dev 2026-11-23 18:24：「弹出的提示过于冗长。推荐错误提示里仅弹错误信息，另外弹一条提示显示修复操作」）：
+ * 拦下保存时抛的这种错带两句——`message` 是**错在哪**（那条短提示），`fix` 是**怎么修**（另起一条提示）。
+ * 原来这两件挤在一条里，窄栏里换三四行，玩家只记得住开头那半句。别的校验失败照旧只有一句 `message`，
+ * 界面读不到 `fix` 就还是原来那样，不用一处一处判类型。
+ */
+export class ValidationNoticeError extends Error {
+  constructor(message: string, public fix: string) { super(message); this.name = 'ValidationNoticeError'; }
+}
+/**
+ * FB-097：把 zod 那串 `definitions.0.spawns.5.0：Invalid` 换成玩家看得懂的那句（同一件作品合并成一句）。
+ * 只有「形状不对的是出生点那一格」时才换——别的字段照旧报路径，那种路径是给开发者定位用的。
+ * 交回的是两句：`messages` 说错在哪（进保存那句），`fixes` 说怎么修（进另一条提示）。
+ */
+function spawnFriendlyMessages(cleaned: unknown, issues: { path: readonly (string | number)[] }[]) {
+  const packDefinitions = (cleaned as { definitions?: unknown[] } | undefined)?.definitions;
+  if (!Array.isArray(packDefinitions)) return { messages: [] as string[], fixes: [] as string[] };
+  const messages: string[] = []; const fixes: string[] = [];
+  for (const index of [...new Set(issues.map(issue => Number(issue.path[1])))].sort((a, b) => a - b)) {
+    const definition = packDefinitions[index] as import('./types').MapDefinition | undefined;
+    if (!definition || typeof definition !== 'object' || (definition as { kind?: string }).kind !== 'map') continue;
+    const found = spawnProblems(definition).flatMap(problem => spawnProblemMessages(definition, problem));
+    // 万一这三类都没命中（比如那一档的行数跟人数不符，zod 是别的约束拦的），退回原来那句笼统的，不至于没话说。
+    if (!found.length) {
+      messages.push(t('validate.map_spawn_invalid', { count: tp(issues.find(issue => Number(issue.path[1]) === index)?.path[2] ?? '') }));
+      continue;
+    }
+    messages.push(uniqueTexts(found.map(issue => issue.message)).join(t('validate.list_separator')));
+    fixes.push(uniqueTexts(found.map(issue => issue.fix)).join(''));
+  }
+  return { messages: uniqueTexts(messages), fixes: uniqueTexts(fixes) };
+}
 export function* mapTopologyIssues(map: import('./types').MapDefinition): Generator<{
-  message: string; panelId?: string; profile?: string; seat?: number;
+  message: string; fix?: string; panelId?: string; profile?: string; seat?: number;
 }> {
   const bounds = map.placementBounds;
   if (bounds && (bounds.left >= bounds.right || bounds.top >= bounds.bottom)) {
@@ -315,11 +408,17 @@ export function* mapTopologyIssues(map: import('./types').MapDefinition): Genera
   }
   if (!Object.keys(map.spawns).length) yield { message: t('validate.map_needs_spawn'), profile: '4' };
   for (const [count, spawns] of Object.entries(map.spawns)) {
-    if (!['4', '5', '6', '7', '8'].includes(count) || Number(count) !== spawns.length || new Set(spawns).size !== spawns.length || spawns.some(id => !graph.has(id))) {
-      const seat = spawns.findIndex((id, index) => !graph.has(id) || spawns.indexOf(id) !== index);
-      yield { message: t('validate.map_spawn_invalid', { count }), profile: count, seat: seat < 0 ? 0 : seat };
+    // 档位本身不对（人数不认识、或那一档的行数跟人数不符）：这种多半是手工改过 json 或很旧的包，只能笼统报一句。
+    if (!['4', '5', '6', '7', '8'].includes(count) || Number(count) !== spawns.length) {
+      yield { message: t('validate.map_spawn_invalid', { count }), profile: count, seat: 0 };
       continue;
     }
+    // FB-097：坏的位置分三类各说一句（原来一律「{count} 人出生点无效」，玩家对着那串 zod 路径猜不出差哪一席）。
+    // 18:24 那条追加之后每类带两句：`message` 错在哪（保存拦下时弹的就是它）、`fix` 怎么修（界面另起一条提示）。
+    const problem = spawnSeatProblems(map, count, new Set(graph.keys()));
+    for (const issue of spawnProblemMessages(map, problem)) yield { message: issue.message, fix: issue.fix, profile: count, seat: issue.seat };
+    // 坏着的档不跑连通性检查：那一席连格子都没有，BFS 只会再报一句更莫名其妙的「无法到达」。
+    if (problem.empty.length || problem.stale.length || problem.duplicated.length) continue;
     for (const [seat, start] of spawns.entries()) {
       const reached = new Set([start]);
       const queue = [start];
@@ -333,7 +432,11 @@ export function* mapTopologyIssues(map: import('./types').MapDefinition): Genera
 
 export function validateMap(map: import('./types').MapDefinition) {
   const issue = mapTopologyIssues(map).next();
-  if (!issue.done) throw new Error(issue.value.message);
+  if (issue.done) return;
+  // FB-097 追加（dev 2026-11-23 18:24）：被删的格子、同格占两席这两类过得了 zod（那格 ID 本来就是合法 ID 串），
+  // 拦下来走的是这一条路，所以这里也要把「错在哪」与「怎么修」分两条交出去，与 validatePack 那一侧同一种错。
+  const { message, fix } = issue.value;
+  throw fix ? new ValidationNoticeError(message, fix) : new Error(message);
 }
 export function validateReferences(catalog: Catalog, unavailable: readonly string[] = []): void {
   validateSharedSubgraphs(definitions(catalog), catalog);

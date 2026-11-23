@@ -9,6 +9,7 @@ import { mapBoardLayout } from '../shared/mapLayout';
 import { movementStepMs } from './presentationQueue';
 import { t } from '../shared/text';
 import { bannersOnPanel } from '../shared/bannerStatus';
+import { matchSettingsFieldEvents } from '../shared/matchSettings';
 
 // FB-072（真人 2026-11-13 21:28 提「优化地图显示」）：格子的填充色与图标原先是这里两行写死的表，
 // 三对「带移动」的格子与对应的非移动版本连色连图标都一样。整份搬进 `shared/panelVisuals.ts`
@@ -202,6 +203,15 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
     const base = game?.chapterOverrides[p.id] ?? game?.panelOverrides[p.id] ?? p.type;
     return game?.bossActive && base === 'encounter' ? 'boss' : base;
   }
+  // FB-100 第二轮（dev 2026-11-23 23:33：「显示的事件并非房间设置启用的事件，而是地图原本的事件
+  // （之前选用的地图正好是 4 个事件而已）。需要显示的是实际房间设置采用的事件」）。
+  // 根因不在排版：房主在等待室覆盖过的那份清单只在**开局那一刻**写进引擎自己那份克隆目录
+  // （`engine/game.ts` 里 `s.catalog.maps[mapId].events = settings.fieldEvents`），而联机时浏览器上那份
+  // `catalog` 是按内容哈希从**房间作品**重建成形的（`src/client/useRoom.ts`：`game.catalog` 换成那份重建结果），
+  // 那份克隆根本不下发，所以这块圆盘读回来的是地图自带的项——项数也就正好是地图那几项。
+  // 这里不再依赖目录里那份副本，直接按等待室那一份判据现算（`shared/matchSettings.ts` 的
+  // `matchSettingsFieldEvents`）：房主覆盖过就用那份，没覆盖（null）才照地图。没有第二套规矩。
+  const listedEvents = matchSettingsFieldEvents(game?.settings, map.events);
   return <>{game && <div className="board-camera" aria-label={t('room.ui.s217')}>
     <button className="button secondary" disabled={overview} title={overview ? t('room.ui.overview_zoom_off') : undefined} onClick={() => camera.scale(1.4)}>{t('room.ui.jsx')}</button>
     <button className="button secondary" disabled={overview} title={overview ? t('room.ui.overview_zoom_off') : undefined} onClick={() => camera.scale(1 / 1.4)}>{t('room.ui.jsx.2')}</button>
@@ -224,8 +234,13 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
     {map.panels.flatMap(p => p.exits.map(exit => { const to = map.panels.find(n => n.id === exit); return to ? <line key={`${p.id}-${exit}`} x1={p.x} y1={p.y} x2={to.x} y2={to.y} stroke="#cbcdbf" strokeWidth="2" markerEnd={`url(#arrow-${small ? 'small' : 'big'})`} /> : null; }))}
     {!onMove && <BoardTitle name={map.name} position={layout.title} chapter={game?.chapter} deckCount={game?.deckCount}
       /* FB-075（真人 2026-11-13 22:10）：圆盘下面写明这张地图带了哪些场地事件，正在生效的那几个标出来。
-         工坊画布、概览页与地图预览没有对局状态，那边一律按「未生效」画。 */
-      events={map.events.map(event => ({ label: FIELD_LABELS[event], active: !!game?.activeFieldEvents.includes(event) }))} />}
+         工坊画布、概览页与地图预览没有对局状态，那边一律按「未生效」画。
+         FB-100（dev 2026-11-23 18:33：「…并提供更多方式确认目前的所有场景事件」）：清单最多两行八项，
+         再多在这里收成「等 N 项」，同时把**全量**名单挂进原生 `<title>`——鼠标停在圆盘那几行上就能看全，
+         不必因为收起来就查不到。右边那块「场地事件」清单本来就把这一局带的每一项都列着（Play.tsx），
+         两边读的都是上面那份 `listedEvents`（房主覆盖过就用那份，没覆盖才照地图）。 */
+      events={listedEvents.map(event => ({ label: FIELD_LABELS[event], active: !!game?.activeFieldEvents.includes(event) }))}
+      eventsFullLabel={listedEvents.map(event => `${FIELD_LABELS[event]}${game?.activeFieldEvents.includes(event) ? t('room.ui.field_event_active_now') : ''}`).join(t('validate.list_separator'))} />}
     {map.panels.map(p => {
       const panel = type(p); const home = game?.players.find(player => player.home === p.id);
       const highlight = selectablePanels.includes(p.id);
