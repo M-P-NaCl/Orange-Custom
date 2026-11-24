@@ -1,0 +1,454 @@
+import { test, expect } from './fixtures';
+
+
+
+
+
+test('a card-scope record still resolves while the card is being played in the sandbox (FB-020)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  // 「使用卡片时」读写卡片记录：出牌会先把卡片移出手牌，修复前这里会报「卡片实例已失效」并禁用这张卡。
+  const write = { id: 'fb20-write', type: 'setVariable', position: { x: 420, y: 80 }, config: { variableId: 'fb20-var' }, values: { value: 1 } };
+  const marker = { id: 'fb20-marker', type: 'action:setMarker', position: { x: 740, y: 80 }, config: {}, values: { value: '已记录' } };
+  const graph = {
+    id: 'fb20-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay',
+    nodes: [{ id: 'fb20-entry', type: 'entry', position: { x: 80, y: 80 }, config: {}, values: {} }, write, marker],
+    edges: [
+      { id: 'fb20-e1', source: 'fb20-entry', sourcePort: 'next', target: write.id, targetPort: 'in', kind: 'exec' },
+      { id: 'fb20-e2', source: write.id, sourcePort: 'next', target: marker.id, targetPort: 'in', kind: 'exec' },
+    ],
+    inputs: [], outputs: [],
+  };
+  const card = { kind: 'card', id: 'fb20-card', name: '出牌记录测试', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
+    effectGraph: { version: 2, graphs: [graph], variables: [{ id: 'fb20-var', name: '出牌次数', type: { kind: 'number' }, scope: 'card', default: 0 }], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  // 图检查通过＝卡片记录变量在「使用卡片时」的图里被正确编译（不只是运行期兜底）。
+  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await page.locator('.hand-card', { hasText: card.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  const log = page.getByLabel('对局日志，最新记录在前');
+  await expect(log).toContainText('使用了');
+  await expect(log).not.toContainText('卡片实例已失效');
+  await expect(log).not.toContainText('已禁用');
+});
+
+test('the sandbox card popup shows each card source zone (FB-025, FB-027)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  // 两个「玩家选择」串在一张卡上：先挑自己手牌（获取属性 → 手牌），再挑卡组顶（获取卡组顶）。
+  // 前者选项是卡片对象引用，后者是牌堆顶的实例引用——都不该要求从手牌栏挑，并且要写明来源区域。
+  const properties = { id: 'fb25-props', type: 'properties', position: { x: 380, y: 300 }, config: {}, values: {} };
+  const deckTop = { id: 'fb25-decktop', type: 'kit:deckTop', position: { x: 380, y: 460 }, config: {}, values: { count: 3 } };
+  const handChoice = { id: 'fb25-chooser', type: 'choose', position: { x: 720, y: 80 }, config: { label: '先挑一张手牌' }, values: {} };
+  const deckChoice = { id: 'fb25-chooser2', type: 'choose', position: { x: 1040, y: 80 }, config: { label: '再挑一张卡组的牌' }, values: {} };
+  const graph = {
+    id: 'fb25-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay',
+    nodes: [{ id: 'fb25-entry', type: 'entry', position: { x: 60, y: 80 }, config: {}, values: {} }, properties, deckTop, handChoice, deckChoice],
+    edges: [
+      { id: 'fb25-e1', source: 'fb25-entry', sourcePort: 'next', target: handChoice.id, targetPort: 'in', kind: 'exec' },
+      { id: 'fb25-e2', source: 'fb25-entry', sourcePort: 'self', target: properties.id, targetPort: 'object', kind: 'data' },
+      { id: 'fb25-e3', source: properties.id, sourcePort: 'hand', target: handChoice.id, targetPort: 'options', kind: 'data' },
+      { id: 'fb25-e4', source: handChoice.id, sourcePort: 'next', target: deckChoice.id, targetPort: 'in', kind: 'exec' },
+      { id: 'fb25-e5', source: deckTop.id, sourcePort: 'value', target: deckChoice.id, targetPort: 'options', kind: 'data' },
+    ],
+    inputs: [], outputs: [],
+  };
+  const card = { kind: 'card', id: 'fb25-card', name: '手牌挑选测试', author: '', revision: 1, description: '使用时先从手牌里挑一张，再从卡组顶挑一张。', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
+    effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await page.locator('.hand-card', { hasText: card.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  // 第一个弹窗：选项是手牌里的卡片，来源写「手牌」。
+  const picker = page.locator('.card-choice');
+  await expect(picker).toBeVisible();
+  await expect(picker).toHaveAccessibleName('先挑一张手牌');
+  await expect(picker.locator('.hand-card')).not.toHaveCount(0);
+  await expect(picker.locator('.card-choice-source').first()).toHaveText('来源 · 手牌');
+  // 真人追加（不入库）：窗口里的说明改成这张卡自己的说明，不再是通用操作提示。
+  await expect(picker.locator('.card-choice-hint')).toHaveText(card.description);
+  await expect(picker.getByRole('button', { name: '确认选择' })).toBeDisabled();
+  await picker.locator('.hand-card').first().click();
+  await expect(picker.getByRole('button', { name: '确认选择' })).toBeEnabled();
+  await picker.getByRole('button', { name: '确认选择' }).click();
+  // 第二个弹窗：选项来自卡组顶，来源写「卡组」（真人举的例子）。
+  await expect(picker).toBeVisible();
+  await expect(picker).toHaveAccessibleName('再挑一张卡组的牌');
+  await expect(picker.locator('.hand-card')).toHaveCount(3);
+  await expect(picker.locator('.card-choice-source')).toHaveText(['来源 · 卡组', '来源 · 卡组', '来源 · 卡组']);
+  await picker.locator('.hand-card').first().click();
+  await picker.getByRole('button', { name: '确认选择' }).click();
+  await expect(page.locator('.card-choice')).toHaveCount(0);
+  const log = page.getByLabel('对局日志，最新记录在前');
+  await expect(log).toContainText('使用了');
+  await expect(log).not.toContainText('已禁用');
+});
+
+test('the deck confirmation shows blank Hyper cards as their own special card (FB-052)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  // 「获取卡组顶 64 张」→「玩家选择」：整个公共牌堆都进弹窗，里面必然有牌堆里那两张空白 Hyper 卡。
+  // 它们原来既没有卡面、也只写着一串实例 ID（真人报的是「h36」），现在要走内置「空白 Hyper 卡」那份合成定义。
+  const deckTop = { id: 'fb52-decktop', type: 'kit:deckTop', position: { x: 380, y: 300 }, config: {}, values: { count: 64 } };
+  const chooser = { id: 'fb52-chooser', type: 'choose', position: { x: 720, y: 300 }, config: { label: '挑一张卡组的牌' }, values: {} };
+  const graph = {
+    id: 'fb52-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay',
+    nodes: [{ id: 'fb52-entry', type: 'entry', position: { x: 60, y: 300 }, config: {}, values: {} }, deckTop, chooser],
+    edges: [
+      { id: 'fb52-e1', source: 'fb52-entry', sourcePort: 'next', target: chooser.id, targetPort: 'in', kind: 'exec' },
+      { id: 'fb52-e2', source: deckTop.id, sourcePort: 'value', target: chooser.id, targetPort: 'options', kind: 'data' },
+    ],
+    inputs: [], outputs: [],
+  };
+  const card = { kind: 'card', id: 'fb52-card', name: '空白挑选测试', author: '', revision: 1, description: '把整个卡组摊开让你挑一张。', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
+    effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await page.locator('.hand-card', { hasText: card.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+
+  const picker = page.locator('.card-choice');
+  await expect(picker).toBeVisible();
+  // 空白 Hyper 那张走卡片弹窗（有卡面），名字带「空白 · 」前缀，跟角色的成品 Hyper 卡分得开。
+  const blank = picker.locator('.hand-card.is-blank-hyper');
+  await expect(blank.first()).toBeVisible();
+  await expect(blank.first().locator('h3')).toHaveText('空白 · 目标恢复');
+  await expect(blank.first().locator('.blank-hyper-badge')).toHaveText('空白');
+  await expect(blank.first().locator('.small-label')).toContainText('空白 Hyper · 增益');
+  // 没有任何一项退化成实例 ID（这就是真人报的那条）。
+  await expect(picker.locator('.hand-card h3', { hasText: /^h\d+$/ })).toHaveCount(0);
+  // 长按空白卡面照样能开明细，里面写明它会变成什么。
+  await blank.first().click({ button: 'right' });
+  const details = page.locator('.content-details');
+  await expect(details).toContainText('空白 Hyper 卡：抽到或用效果加入手牌时会变成「目标恢复」');
+  await details.getByRole('button', { name: '关闭明细' }).click();
+  // 选它、提交：弹窗收起来，这一选在引擎那边落得下去（进手换真 Hyper 的结算由单测钉，见 tests/engine.test.ts）。
+  await blank.first().click();
+  await picker.getByRole('button', { name: '确认选择' }).click();
+  await expect(page.locator('.card-choice')).toHaveCount(0);
+  await expect(page.getByLabel('对局日志，最新记录在前')).toContainText('使用了');
+  await expect(page.getByLabel('对局日志，最新记录在前')).not.toContainText('已禁用');
+});
+
+// DEV-67：新增的「获取弃牌堆顶 X 张」要在对局里真能用。这张卡先弃掉自己一张手牌，再把弃牌堆顶那张
+// 摊给玩家挑——弹窗里那一项要有卡面、来源写「弃牌堆」，而不是退化成一串实例 ID（与 FB-027 同一条判定）。
+test('the discard pile query lists the newest discarded card with its own zone (DEV-67)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const drop = { id: 'fb67-discard', type: 'action:discard', position: { x: 380, y: 80 }, config: {}, values: { count: 1 } };
+  const pileTop = { id: 'fb67-pile', type: 'kit:discardTop', position: { x: 380, y: 460 }, config: {}, values: { count: 1 } };
+  const chooser = { id: 'fb67-chooser', type: 'choose', position: { x: 720, y: 80 }, config: { label: '挑一张刚弃掉的牌' }, values: {} };
+  const graph = {
+    id: 'fb67-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay',
+    nodes: [{ id: 'fb67-entry', type: 'entry', position: { x: 60, y: 80 }, config: {}, values: {} }, drop, pileTop, chooser],
+    edges: [
+      { id: 'fb67-e1', source: 'fb67-entry', sourcePort: 'next', target: drop.id, targetPort: 'in', kind: 'exec' },
+      { id: 'fb67-e2', source: 'fb67-entry', sourcePort: 'self', target: drop.id, targetPort: 'target', kind: 'data' },
+      { id: 'fb67-e3', source: drop.id, sourcePort: 'next', target: chooser.id, targetPort: 'in', kind: 'exec' },
+      { id: 'fb67-e4', source: pileTop.id, sourcePort: 'value', target: chooser.id, targetPort: 'options', kind: 'data' },
+    ],
+    inputs: [], outputs: [],
+  };
+  const card = { kind: 'card', id: 'fb67-card', name: '弃牌堆挑选测试', author: '', revision: 1, description: '使用时弃掉一张手牌，再把刚弃掉的那张摊开给你认。', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
+    effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await page.locator('.hand-card', { hasText: card.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+
+  const picker = page.locator('.card-choice');
+  await expect(picker).toBeVisible();
+  await expect(picker).toHaveAccessibleName('挑一张刚弃掉的牌');
+  // 弃牌堆顶只有刚弃掉那一张：有卡面、来源写弃牌堆，不是一串实例 ID。
+  await expect(picker.locator('.hand-card')).toHaveCount(1);
+  await expect(picker.locator('.card-choice-source')).toHaveText(['来源 · 弃牌堆']);
+  await expect(picker.locator('.hand-card h3', { hasText: /^h\d+$/ })).toHaveCount(0);
+  // 长按这张弃牌堆里的卡照样开明细（走的是同一份卡片定义通道）。
+  await picker.locator('.hand-card').first().click({ button: 'right' });
+  const details = page.locator('.content-details');
+  await expect(details).toBeVisible();
+  await details.getByRole('button', { name: '关闭明细' }).click();
+  await picker.locator('.hand-card').first().click();
+  await picker.getByRole('button', { name: '确认选择' }).click();
+  await expect(page.locator('.card-choice')).toHaveCount(0);
+  const log = page.getByLabel('对局日志，最新记录在前');
+  await expect(log).toContainText('使用了');
+  await expect(log).not.toContainText('已禁用');
+});
+
+test('the sandbox can arrange the deck and discard pile so deck-top effects are testable (FB-096)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  // 作者要测的就是「从卡组顶挑一张」这类节点。以前沙盒只能摆玩家那几项，牌堆顺序只能靠真实抽放撞；
+  // 这条把 FB-096 新加的两堆编辑器走一遍，并且验到最后：摆到卡组顶的那一张，真的就是弹窗里排第一的那一张。
+  const entry = { id: 'fb96-entry', type: 'entry', position: { x: 60, y: 80 }, config: {}, values: {} };
+  const deckTop = { id: 'fb96-decktop', type: 'kit:deckTop', position: { x: 380, y: 220 }, config: {}, values: { count: 3 } };
+  const chooser = { id: 'fb96-chooser', type: 'choose', position: { x: 720, y: 80 }, config: { label: '挑一张卡组的牌' }, values: {} };
+  const graph = {
+    id: 'fb96-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay',
+    nodes: [entry, deckTop, chooser],
+    edges: [
+      { id: 'fb96-e1', source: 'fb96-entry', sourcePort: 'next', target: chooser.id, targetPort: 'in', kind: 'exec' },
+      { id: 'fb96-e2', source: deckTop.id, sourcePort: 'value', target: chooser.id, targetPort: 'options', kind: 'data' },
+    ],
+    inputs: [], outputs: [],
+  };
+  const card = {
+    kind: 'card', id: 'fb96-pile-card', name: '卡组顶编排测试', author: '', revision: 1,
+    description: '使用时从卡组顶挑一张。', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
+    effectGraph: { version: 2, graphs: [graph], variables: [], records: [] },
+  };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+
+  // Match the heading, not the cards: the deck can contain a card named “弃牌堆挑选测试”.
+  // Matching all descendant text could select the deck again when opening the discard pile.
+  const deckColumn = page.locator('.sandbox-pile').filter({ has: page.locator('summary', { hasText: /^卡组/ }) });
+  const discardColumn = page.locator('.sandbox-pile').filter({ has: page.locator('summary', { hasText: /^弃牌堆/ }) });
+  const handList = page.locator('.sandbox-hand-list').first();
+  const picker = page.getByLabel('添加手牌');
+  // FB-096 追加（dev 2026-11-23 18:27：「功能正常，但太占页面位置，将两者均改为可折叠展开的样式」）：
+  // 两堆默认收起——标题那一行还写着「共 N 张」，堆里那几行与「谁是堆顶」那两句小字都得展开才看得见。
+  await expect(deckColumn.locator('summary'), '收起时标题那一行仍要数得清有多少张').toContainText('共');
+  await expect(discardColumn.locator('summary')).toContainText('共');
+  await expect(deckColumn.getByText('排在最上面的就是卡组顶'), '没展开就不该占着页面位置').toBeHidden();
+  await expect(discardColumn.getByText('排在最上面的就是弃牌堆顶')).toBeHidden();
+  await deckColumn.locator('summary').click();
+  await expect(deckColumn.getByText('排在最上面的就是卡组顶'), '点标题那一行就展开').toBeVisible();
+  await discardColumn.locator('summary').click();
+  await expect(discardColumn.getByText('排在最上面的就是弃牌堆顶')).toBeVisible();
+  // 实拍两张（都由这条用例现截）：收起那一档要看得到「这一栏现在多省地方」，展开那一档要看得到堆里的行。
+  await deckColumn.locator('summary').click();
+  await expect(deckColumn.getByText('排在最上面的就是卡组顶')).toBeHidden();
+  await discardColumn.locator('summary').click();
+  await expect(discardColumn.getByText('排在最上面的就是弃牌堆顶')).toBeHidden();
+  await page.locator('.sandbox-setup').screenshot({ path: '.cache/screenshots/fb096/piles-collapsed.png' });
+  await deckColumn.locator('summary').click();
+  await expect(deckColumn.getByText('排在最上面的就是卡组顶')).toBeVisible();
+  await discardColumn.locator('summary').click();
+  await expect(discardColumn.getByText('排在最上面的就是弃牌堆顶')).toBeVisible();
+  await page.locator('.sandbox-setup').screenshot({ path: '.cache/screenshots/fb096/piles-expanded.png' });
+  // 挑一张不是本作的那张卡当道具，名字从下拉里读出来，后面每一步都拿它对答案。
+  await picker.selectOption({ index: 1 });
+  // `option:selected` 不是合法 CSS 选择器（Playwright 会原样丢给 querySelectorAll），所以直接读 selectedOptions。
+  const prop = (await picker.evaluate(element => (element as HTMLSelectElement).selectedOptions[0]?.textContent ?? '')).trim();
+  expect(prop.length, '道具卡的名字要读得出来').toBeTruthy();
+  expect(prop).not.toBe(card.name);
+
+  // ① 放进卡组顶：那一列第一行就是它，计数也跟着涨。
+  const deckCount = deckColumn.locator('summary small');
+  const before = await deckColumn.locator('li').count();
+  await page.getByRole('button', { name: '放进卡组顶' }).click();
+  await expect(deckColumn.locator('li').first()).toContainText(prop);
+  await expect(deckColumn.locator('li')).toHaveCount(before + 1);
+  await expect(deckCount).toHaveText(`共 ${before + 1} 张`);
+  // ② 放进弃牌堆顶：弃牌堆那一列最上面那张就是最后弃掉的那张（引擎的 discardTop 从尾部取）。
+  await page.getByRole('button', { name: '放进弃牌堆顶' }).click();
+  await expect(discardColumn.locator('li').first()).toContainText(prop);
+  // ③ 弃牌堆里移除：这一列回到空。
+  await discardColumn.locator('li').first().getByRole('button', { name: '移除' }).click();
+  await expect(discardColumn.locator('li')).toHaveCount(0);
+  await expect(discardColumn.getByText('这一堆现在是空的。')).toBeVisible();
+  // ④ 卡组顶移给「编辑玩家」那一席的手牌（那一栏默认就是第一位）：手牌出现它，卡组少一张且顶换成了下一张。
+  await deckColumn.locator('li').first().getByRole('button', { name: '移到手牌' }).click();
+  await expect(handList).toContainText(prop);
+  await expect(deckColumn.locator('li')).toHaveCount(before);
+  await expect(deckColumn.locator('li').first()).not.toContainText(prop);
+  // ⑤ 再摆一次顶，然后「应用局面」进对局：使用时那个「挑一张卡组的牌」弹窗排第一的就是它。
+  //    这一趟先把卡组那一列收回去——放进去的那一张在收起着的堆里等于没反馈，所以放进去要自己展开。
+  await deckColumn.locator('summary').click();
+  await expect(deckColumn.locator('li').first()).toBeHidden();
+  await page.getByRole('button', { name: '放进卡组顶' }).click();
+  await expect(deckColumn.getByText('排在最上面的就是卡组顶'), '放进去的那一堆要自己展开').toBeVisible();
+  await expect(deckColumn.locator('li').first()).toContainText(prop);
+  await page.getByRole('button', { name: '应用局面' }).click();
+  await page.locator('.hand-card', { hasText: card.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  const picker2 = page.locator('.card-choice');
+  await expect(picker2).toBeVisible();
+  await expect(picker2.locator('.hand-card').first()).toContainText(prop);
+  await expect(picker2.locator('.card-choice-source').first()).toHaveText('来源 · 卡组');
+});
+
+
+test('the sandbox error log entry jumps back to the failing node in the editor (FB-026)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  // 「玩家选择」的选项列表为空 → 使用这张卡时引擎报「没有可选择的目标」，错误落在玩家选择节点上。
+  const chooser = { id: 'fb26-chooser', type: 'choose', position: { x: 420, y: 80 }, config: { label: '选一张' }, values: { options: [] } };
+  const graph = { id: 'fb26-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay', nodes: [{ id: 'fb26-entry', type: 'entry', position: { x: 80, y: 80 }, config: {}, values: {} }, chooser], edges: [{ id: 'fb26-edge', source: 'fb26-entry', sourcePort: 'next', target: chooser.id, targetPort: 'in', kind: 'exec' }], inputs: [], outputs: [] };
+  const card = { kind: 'card', id: 'fb26-card', name: '沙盒定位测试', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  // 待机出卡：打出这张卡触发效果错误（牌堆里也可能摸到同名卡，取第一张）。
+  await page.locator('.hand-card', { hasText: card.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  const log = page.getByLabel('对局日志，最新记录在前');
+  await expect(log).toContainText('没有可选择的目标');
+  await page.getByRole('button', { name: '查看出错节点' }).click();
+  // 返回编辑：自动切到效果节点页并选中出错的「玩家选择」节点。
+  await expect(page.getByLabel('能力节点编辑器')).toBeVisible();
+  const traced = page.locator('.effect-node.traced');
+  await expect(traced).toHaveCount(1);
+  await expect(traced).toContainText('玩家选择');
+  await expect(page.getByRole('status')).toContainText('fb26-chooser');
+});
+
+test('a draft can be inspected and played in an adjustable sandbox', { tag: '@smoke' }, async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByLabel('作品名称').fill('沙盒恢复测试');
+  const preview = page.getByRole('complementary', { name: '对局卡面预览' });
+  await expect(preview.locator('.hand-card')).toContainText('沙盒恢复测试');
+  await page.getByLabel('使用费用（星星）').fill('7');
+  await page.getByLabel('作者说明').fill('预览实时更新');
+  await expect(preview.locator('.hand-card')).toContainText('✦ 7');
+  await expect(preview.locator('.hand-card')).toContainText('预览实时更新');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await page.getByLabel('HP', { exact: true }).fill('2');
+  await page.getByRole('button', { name: '应用局面', exact: true }).click();
+
+  const matchingCards = page.locator('.hand-card').filter({ hasText: '沙盒恢复测试' });
+  const card = matchingCards.first();
+  const copies = await matchingCards.count();
+  await card.hover();
+  await page.mouse.down();
+  const details = page.getByRole('dialog');
+  await expect(details).toBeVisible();
+  await page.mouse.up();
+  // FB-068（真人 11-13 02:47）：这段文本默认折叠了，先确认它收着、再点开读（这条顺带钉住「默认不摊开」）。
+  await expect(details.locator('.generated-effect')).toHaveCount(0);
+  await details.getByRole('button', { name: '展开效果文本' }).click();
+  await expect(details).toContainText('治疗（目标单位：效果拥有者；数值：1）');
+  await details.getByRole('button', { name: '查看效果节点' }).click();
+  await expect(details.locator('.react-flow').first()).toBeVisible();
+  await details.getByRole('button', { name: '关闭明细' }).click();
+  await expect(card).toBeVisible();
+  await expect(page.locator('.player-stats').first()).toContainText('2/5');
+  await card.click();
+  await expect(card).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.player-stats').first()).toContainText('2/5');
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  await expect(page.locator('.player-stats').first()).toContainText('3/5');
+  await expect(matchingCards).toHaveCount(copies - 1);
+  const log = page.getByLabel('对局日志，最新记录在前');
+  await expect(log).toContainText('恢复了 1 HP');
+  const used = log.getByRole('button', { name: '沙盒恢复测试', exact: true });
+  await expect(used.locator('..')).toContainText('使用了');
+  await used.click();
+  // 从日志条目点开的是另一件作品的明细，文本段照样默认折叠（FB-068），先展开再读。
+  await details.getByRole('button', { name: '展开效果文本' }).click();
+  await expect(details).toContainText('治疗（目标单位：效果拥有者；数值：1）');
+  await details.getByRole('button', { name: '关闭明细' }).click();
+
+  const board = page.locator('.game-board');
+  const focused = await board.getAttribute('viewBox');
+  await page.getByRole('button', { name: '放大', exact: true }).click();
+  await expect(board).not.toHaveAttribute('viewBox', focused!);
+  // FB-086（真人 2026-11-20 15:03：「选择“全图”时，镜头默认装下整个地图，且不能进行移动」）：
+  // 「全图」不再是一次性取景，而是一颗会把镜头钉住的开关——点下去装下整张地图，此后拖不动、
+  // 滚轮缩放也不动（放大/缩小那两颗当场变灰），直到再点一次或点「当前玩家」。
+  const overview = page.getByRole('button', { name: '全图', exact: true });
+  await overview.click();
+  await expect(overview).toHaveAttribute('aria-pressed', 'true');
+  const full = await board.getAttribute('viewBox');
+  await expect(page.getByRole('button', { name: '放大', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '缩小', exact: true })).toBeDisabled();
+  const rect = (await board.boundingBox())!;
+  await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(rect.x + rect.width / 2 + 50, rect.y + rect.height / 2 + 20, { steps: 5 });
+  await page.mouse.up();
+  await expect(board).toHaveAttribute('viewBox', full!);
+  await page.mouse.wheel(0, -240);
+  await expect(board).toHaveAttribute('viewBox', full!);
+  await expect(details).toHaveCount(0);
+  // 退出这颗开关：缩放那两颗恢复可用，退出之后仍能自己取景（回到当前玩家那一段由
+  // tests/e2e/presentation.spec.ts 的 FB-086 那条按镜头落点钉死）。
+  await overview.click();
+  await expect(overview).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('button', { name: '放大', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: '放大', exact: true }).click();
+  await expect(board).not.toHaveAttribute('viewBox', full!);
+  await page.locator('.board-panel').first().click({ button: 'right' });
+  await expect(details).toContainText('地图级事件');
+  await details.getByRole('button', { name: '关闭明细' }).click();
+  await page.locator('.player-status').first().click({ button: 'right' });
+  await expect(details).toContainText('HP 5');
+});
+
+test('unsaved character and map drafts open in the shared sandbox', async ({ page }) => {
+  await page.goto('/');
+  const workshop = page.getByRole('button', { name: '内容工坊', exact: true });
+  await workshop.click();
+  await page.getByRole('button', { name: '新角色', exact: true }).click();
+  await page.getByLabel('作品名称').fill('自制战斗对手');
+  await expect(page.getByRole('spinbutton', { name: '手牌上限', exact: true })).toHaveValue('3');
+  await page.getByLabel('角色用途').selectOption('wild');
+  const attack = page.getByRole('spinbutton', { name: '攻击', exact: true });
+  const positiveAttack = page.getByRole('checkbox', { name: '攻击∞' });
+  const negativeAttack = page.getByRole('checkbox', { name: '攻击−∞' });
+  await positiveAttack.check();
+  await expect(attack).toBeDisabled();
+  await negativeAttack.check();
+  await expect(positiveAttack).not.toBeChecked();
+  await negativeAttack.uncheck();
+  await expect(attack).toBeEnabled();
+  await positiveAttack.check();
+  await page.getByRole('checkbox', { name: '闪避−∞' }).check();
+  await expect(page.getByRole('complementary', { name: '角色卡面预览' })).toContainText('自制战斗对手');
+  await expect(page.getByRole('complementary', { name: '角色卡面预览' })).toContainText('ATK ∞');
+  await expect(page.getByRole('complementary', { name: '角色卡面预览' })).toContainText('EVD −∞');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await expect(page.locator('.battle-window')).toContainText('自制战斗对手');
+  await page.locator('.battle-window').getByRole('button', { name: '自制战斗对手' }).click();
+  await expect(page.getByRole('dialog').locator('.character-card')).toContainText('自制战斗对手');
+  await page.getByRole('button', { name: '关闭明细' }).click();
+  await page.locator('.sandbox-header').getByRole('button', { name: '返回编辑', exact: true }).click();
+  await expect(page.getByLabel('作品名称')).toHaveValue('自制战斗对手');
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await page.getByRole('button', { name: '新地图', exact: true }).click();
+  await page.getByRole('button', { name: '地图设置', exact: true }).click();
+  await page.getByLabel('作品名称').fill('自制沙盒棋盘');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await expect(page.locator('.game-board')).toHaveAttribute('aria-label', '自制沙盒棋盘棋盘');
+  await page.getByLabel('席位数').selectOption('8');
+  await page.getByRole('button', { name: '应用局面', exact: true }).click();
+  await expect(page.locator('.player-status')).toHaveCount(8);
+});

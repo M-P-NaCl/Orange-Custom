@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 import { PHOTON_DEFAULT_APP_ID } from '../../src/shared/photon';
 
 test('Photon settings persist locally and the disabled service leaves LAN available', async ({ page, request }) => {

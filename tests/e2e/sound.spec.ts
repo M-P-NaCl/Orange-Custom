@@ -1,4 +1,4 @@
-import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
+import { test, expect, type Page, type WebSocketRoute } from './fixtures';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { createGame, getPlayerView } from '../../src/engine/game';
 import { contentHash } from '../../src/shared/content';

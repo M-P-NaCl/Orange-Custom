@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 import { createGraph, createNode, type EffectGraphDocument } from '../../src/shared/graph/types';
 import { CONTENT_VERSION, type CardDefinition, type ContentPack } from '../../src/shared/types';
 
@@ -41,7 +41,9 @@ test('preset insertion keeps configuration through undo, redo, menus and saving;
   await expect(concat).toHaveCount(0);
   await page.getByRole('button', { name: '重做', exact: true }).click();
   await expect(concat.getByLabel('运算', { exact: true })).toHaveValue('concat');
-  await page.getByRole('button', { name: '自动布局', exact: true }).click();
+  const layout = page.getByRole('button', { name: '自动布局', exact: true });
+  await layout.click();
+  await expect(layout).toBeEnabled();
   await page.getByRole('button', { name: '适应画布', exact: true }).click();
 
   // A data drag offers only presets compatible with the output type.
@@ -51,9 +53,35 @@ test('preset insertion keeps configuration through undo, redo, menus and saving;
     const box = (await source.boundingBox())!;
     return box.x > canvas.x && box.x + box.width < canvas.x + canvas.width;
   }).toBe(true);
-  const box = (await source.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
-  await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height - 60, { steps: 8 }); await page.mouse.up();
+  // Layout queues fit-view after measuring nodes. A single in-bounds frame can
+  // precede that animation. Require a settled viewport before starting the gesture.
+  await source.evaluate(async element => {
+    await new Promise<void>((done, reject) => {
+      let previous = '', stableSince = performance.now();
+      const deadline = stableSince + 5000;
+      const frame = () => {
+        const rect = element.getBoundingClientRect();
+        const key = [rect.x, rect.y, rect.width, rect.height].map(n => Math.round(n * 10)).join(',');
+        const now = performance.now();
+        if (key !== previous) { previous = key; stableSince = now; }
+        if (now - stableSince >= 300) { done(); return; }
+        if (now > deadline) { reject(new Error('Graph port did not settle after fit-view')); return; }
+        requestAnimationFrame(frame);
+      };
+      frame();
+    });
+  });
+  // A fixed bottom-center coordinate can be covered by the pannable minimap.
+  // Pick a point that really belongs to the pane, excluding nodes and overlays.
+  const drop = await page.locator('.react-flow__pane').evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    // Keep away from edges, where React Flow automatically pans during a drag.
+    for (let y = rect.top + 80; y < Math.min(rect.bottom, innerHeight) - 80; y += 32)
+      for (let x = rect.left + 80; x < Math.min(rect.right, innerWidth) - 80; x += 32)
+        if (window.document.elementFromPoint(x, y) === element) return { x: x - rect.left, y: y - rect.top };
+    throw new Error('No uncovered canvas point for the data-wire drop');
+  });
+  await source.dragTo(page.locator('.react-flow__pane'), { targetPosition: drop });
   const menu = page.locator('.graph-add-menu');
   await expect(menu).toBeVisible();
   await menu.locator('input').fill('列表长度');

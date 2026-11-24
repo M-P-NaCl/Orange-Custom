@@ -1,0 +1,340 @@
+import { test, expect } from './fixtures';
+import { mkdirSync } from 'node:fs';
+
+
+import { samplePack, toCatalog } from '../../src/shared/sample';
+
+import { mapBoardLayout } from '../../src/shared/mapLayout';
+
+import { match } from './presentation.helpers';
+
+
+test('mobile cues stay on board, skip a CPU burst and honor reduced motion across reconnects', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { emit, emitBatch, close, view } = await match(page);
+  view.players[0].name = '这是一位名称特别长的桌游玩家测试自动换行';
+  mkdirSync('.cache/screenshots', { recursive: true });
+  emit({ type: 'battle', actor: 'u0', target: 'cpu-2' });
+  await expect(page.locator('.presentation-battle')).toBeVisible();
+  const box = (await page.locator('.presentation-cue').boundingBox())!;
+  const board = (await page.locator('.board-stage').boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(board.x);
+  expect(box.x + box.width).toBeLessThanOrEqual(board.x + board.width);
+  expect(box.y + box.height).toBeLessThanOrEqual(board.y + board.height);
+  await page.screenshot({ path: '.cache/screenshots/presentation-phone.png', fullPage: true, animations: 'disabled' });
+  emitBatch(Array.from({ length: 30 }, () => ({ type: 'resource' as const, actor: 'u0', resource: 'stars' as const, delta: 1 })));
+  await page.getByRole('button', { name: '动画效果：无' }).click();
+  await page.clock.runFor(1250);
+  await expect(page.locator('.presentation-resource')).toBeVisible();
+  await page.clock.runFor(1250);
+  await expect(page.locator('.presentation-resource')).toHaveCount(0);
+  await page.getByRole('button', { name: '动画效果：无' }).click();
+  emit({ type: 'roll', actor: 'u0', purpose: '前进', raw: 6, total: 6, dice: 1 });
+  await page.clock.runFor(1);
+  await expect(page.locator('.cue-die')).toHaveCSS('animation-name', 'none');
+  await page.clock.runFor(1250);
+  await expect(page.getByRole('button', { name: '掷骰前进', exact: true })).toBeEnabled();
+  close();
+  await expect(page.locator('.status-pill').filter({ hasText: '重连中 · CPU 已接管' })).toBeVisible();
+  emit({ type: 'norma', actor: 'u0', level: 3 });
+  await page.clock.runFor(2100);
+  await expect(page.getByText('实时同步', { exact: true })).toBeVisible();
+  await expect(page.locator('.presentation-cue')).toHaveCount(0);
+  await page.reload();
+  await page.getByRole('button', { name: '加入房间', exact: true }).click();
+  await expect(page.getByRole('button', { name: '动画效果：无' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.presentation-cue')).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.getByRole('button', { name: '动画效果：无' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '动画效果：无' })).toHaveAttribute('aria-pressed', 'true');
+  view.ended = true; view.winner = 'u0';
+  emit({ type: 'victory', actor: 'u0' });
+  await expect(page.locator('.presentation-victory')).toBeVisible();
+  await page.clock.runFor(1250);
+  const result = (await page.locator('.victory-result').boundingBox())!;
+  const stage = (await page.locator('.board-stage').boundingBox())!;
+  expect(result.y).toBeGreaterThanOrEqual(stage.y);
+  expect(result.y + result.height).toBeLessThanOrEqual(stage.y + stage.height);
+  await expect(page.getByRole('button', { name: '返回房间', exact: true })).toBeVisible();
+});
+
+
+test('map details animate in and retain panel and backdrop through close and Escape', async ({ page }) => {
+  await match(page);
+  await page.locator('.board-panel').first().click({ button: 'right', force: true });
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveCSS('animation-name', 'details-enter');
+  const openingOpacity = await dialog.evaluate(element => {
+    const animation = element.getAnimations()[0];
+    animation.pause(); animation.currentTime = 200;
+    return Number(getComputedStyle(element).opacity);
+  });
+  expect(openingOpacity).toBeGreaterThan(0);
+  expect(openingOpacity).toBeLessThan(1);
+  await expect.poll(() => dialog.evaluate(element => getComputedStyle(element, '::backdrop').animationName)).toBe('details-backdrop-enter');
+  await page.getByRole('button', { name: '关闭明细' }).click();
+  await expect(dialog).toHaveClass(/is-closing/);
+  await expect(dialog).toHaveCSS('animation-name', 'details-leave');
+  await page.clock.runFor(200);
+  await expect(dialog).toHaveCount(1);
+  await page.clock.runFor(200);
+  await expect(dialog).toHaveCount(0);
+  await page.locator('.board-panel').first().click({ button: 'right', force: true });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveClass(/is-closing/);
+  await page.clock.runFor(400);
+  await expect(dialog).toHaveCount(0);
+});
+
+
+// 作品名「注音」：只有完整卡面显示——手牌「展开」档那张有，「紧凑」档那张缩略卡面没有，
+// 卡片选择弹窗里的卡面也没有；作品明细的标题上方是另一处显示位置（口径在 src/shared/types.ts）。
+test('the name reading rides the full card face and the details title only', async ({ page }) => {
+  const ruby = '朗读ふりがな';
+  const catalog = toCatalog(samplePack());
+  catalog.cards['seed-pocket'].nameRuby = ruby;
+  const { view, update } = await match(page, true, true, catalog);
+  view.players[0].hand = [{ uid: 'ui-ruby-card', definitionId: 'seed-pocket' }];
+  view.players[0].handCount = 1;
+  view.pending = { id: 'ui-ruby-standby', actor: 'u0', kind: 'standby', label: '选择卡片', options: [{ value: 'ui-ruby-card', label: '卡片' }] };
+  update();
+  const card = page.locator('.board-stage .hand-card');
+  await expect(card).toHaveCount(1);
+  await expect(card.locator('.name-ruby')).toHaveCount(0);
+  await page.getByRole('button', { name: '展开', exact: true }).click();
+  await expect(card.locator('h3 > .name-ruby')).toHaveText(ruby);
+  await card.click({ button: 'right' });
+  const details = page.locator('.content-details');
+  await expect(details.locator('h2 .name-ruby')).toHaveText(ruby);
+  await details.getByRole('button', { name: '关闭明细' }).click();
+  await page.clock.runFor(400);
+  await expect(details).toHaveCount(0);
+  // 手牌仍停在「展开」档，但那份弹窗里的卡面是缩略的那份，注音不跟着过去。
+  view.pending = { id: 'ui-ruby-picker', actor: 'u0', kind: 'effect', label: '挑一张牌', options: [{ value: 'ui-ruby-card', label: '卡片', card: true, cardId: 'seed-pocket', cardZone: 'ownHand' }] }; update();
+  const picker = page.locator('.card-choice');
+  await expect(picker.locator('.hand-card')).toHaveCount(1);
+  await expect(picker.locator('.name-ruby')).toHaveCount(0);
+});
+
+
+// FB-019 的标签从此多一处显示位置：贴在卡面卡图的正下方（真人 2026-11-19 01:46）。
+// 与注音、风味文本同一档：手牌「展开」档那张完整卡面有，「紧凑」档那份缩略卡面没有，
+// 卡片选择弹窗里那份也没有；超过四颗的收成一颗「+N」（口径写在 components/CardTags.tsx）。
+test('the full card face lists its tags in the strip under the artwork', async ({ page }) => {
+  const catalog = toCatalog(samplePack());
+  catalog.cards['seed-pocket'].tags = ['近战', '范围', '突袭', '守护', '连击', '远击'];
+  const { view, update } = await match(page, true, true, catalog);
+  view.players[0].hand = [{ uid: 'ui-tag-card', definitionId: 'seed-pocket' }];
+  view.players[0].handCount = 1;
+  view.pending = { id: 'ui-tag-standby', actor: 'u0', kind: 'standby', label: '选择卡片', options: [{ value: 'ui-tag-card', label: '卡片' }] };
+  update();
+  const card = page.locator('.board-stage .hand-card');
+  await expect(card).toHaveCount(1);
+  // 缩略那份（默认「紧凑」档）不排标签，卡图那条也仍只是插图。
+  await expect(card.locator('.card-face-tags')).toHaveCount(0);
+  await page.getByRole('button', { name: '展开', exact: true }).click();
+  const chips = card.locator('.card-face-tags em');
+  await expect(chips).toHaveText(['#近战', '#范围', '#突袭', '#守护', '+2']);
+  await expect(chips.last()).toHaveAttribute('title', '还有 2 个标签：#连击 #远击');
+  // 位置：标签落在卡图那一竖条的下端——在同一列里、排在插图之下，宽度不会把那条撑开。
+  const media = card.locator('.hand-card-media');
+  const art = await media.locator('.card-art').boundingBox();
+  const strip = await media.locator('.card-face-tags').boundingBox();
+  const info = await card.locator('h3').boundingBox();
+  expect(art && strip && info).toBeTruthy();
+  expect(strip!.y).toBeGreaterThan(art!.y + art!.height - 1);
+  expect(strip!.x).toBeGreaterThanOrEqual(art!.x - 1);
+  expect(strip!.width).toBeLessThanOrEqual(art!.width + 1);
+  mkdirSync('.cache/screenshots', { recursive: true });
+  await page.locator('.board-stage .hand-section').screenshot({ path: '.cache/screenshots/dev74-hand-expanded.png' });
+  // 手牌仍停在「展开」档，但弹窗里那份是缩略卡面，标签不跟着过去。
+  view.pending = { id: 'ui-tag-picker', actor: 'u0', kind: 'effect', label: '挑一张牌', options: [{ value: 'ui-tag-card', label: '卡片', card: true, cardId: 'seed-pocket', cardZone: 'ownHand' }] }; update();
+  const picker = page.locator('.card-choice');
+  await expect(picker.locator('.hand-card')).toHaveCount(1);
+  await expect(picker.locator('.card-face-tags')).toHaveCount(0);
+});
+
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
+  test(`board HUD stays inside the map without overlapping at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const { view, update } = await match(page);
+    view.players[0].hand = Array.from({ length: 8 }, (_, i) => ({ uid: `card-${i}`, definitionId: 'seed-pocket' }));
+    view.players[0].handCount = 8;
+    view.pending = { id: 'ui-long-options', actor: 'u0', kind: 'effect', label: '这是一个需要完整显示的自定义选择说明',
+      options: Array.from({ length: 12 }, (_, i) => ({ value: `option-${i}`, label: `选项 ${i} · 很长的选项描述需要自动换行，不能挤出地图界面` })) };
+    update();
+    await expect(page.locator('.hand-card')).toHaveCount(8);
+    const checkLayout = async () => {
+      const bounds = await page.locator('.board-stage').evaluate(stage => {
+        const rect = (element: Element) => { const r = element.getBoundingClientRect(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom }; };
+        return { stage: rect(stage), items: [...stage.querySelectorAll('.action-panel, .hand-section, .board-camera, .presentation-cue')].map(rect),
+          hand: rect(stage.querySelector('.hand-section')!), action: rect(stage.querySelector('.action-panel')!),
+          scrollWidth: document.documentElement.scrollWidth };
+      });
+      expect(bounds.scrollWidth).toBe(viewport.width);
+      for (const item of bounds.items) {
+        expect(item.x).toBeGreaterThanOrEqual(bounds.stage.x);
+        expect(item.right).toBeLessThanOrEqual(bounds.stage.right + 1);
+        expect(item.y).toBeGreaterThanOrEqual(bounds.stage.y);
+        expect(item.bottom).toBeLessThanOrEqual(bounds.stage.bottom + 1);
+      }
+      expect(bounds.action.bottom).toBeLessThanOrEqual(bounds.hand.y);
+    };
+    await checkLayout();
+    await page.getByRole('button', { name: '展开', exact: true }).click();
+    await checkLayout();
+    view.battle = { attacker: 'u0', defender: 'cpu-2', choices: {}, revealed: false, strike: 0, attackRoll: 6 };
+    view.pending = { id: 'ui-defense-layout', actor: 'u0', kind: 'defense', label: '选择防御或闪避', options: [{ value: 'def', label: '防御 · 至少受 1 伤害' }, { value: 'evd', label: '闪避 · 必须大于攻击值' }] };
+    update();
+    await expect(page.locator('.battle-actions')).toBeVisible();
+    await checkLayout();
+    mkdirSync('.cache/screenshots', { recursive: true });
+    await page.screenshot({ path: `.cache/screenshots/board-hud-${viewport.width}.png`, fullPage: true, animations: 'disabled' });
+    const map = page.locator('.game-board');
+    const before = await map.getAttribute('viewBox');
+    await page.locator('.board-camera').getByRole('button', { name: '放大', exact: true }).click();
+    await expect(map).not.toHaveAttribute('viewBox', before!);
+  });
+}
+
+
+test('battle phases share a dice slot and point from the current attacker to the target (FB-084)', async ({ page }) => {
+  const { emitBatch } = await match(page);
+  const pair = { attacker: 'u0', defender: 'cpu-2' };
+  const strikes = [
+    { type: 'attack', actor: 'u0', target: 'cpu-2', arrow: 'right' },
+    { type: 'evade', actor: 'cpu-2', target: 'u0', arrow: 'right' },
+    { type: 'attack', actor: 'cpu-2', target: 'u0', arrow: 'left' },
+    { type: 'evade', actor: 'u0', target: 'cpu-2', arrow: 'left' },
+  ] as const;
+  emitBatch([
+    { type: 'battle', actor: 'u0', target: 'cpu-2', battle: pair },
+    ...strikes.map(({ type, actor, target }, index) => ({ type, actor, target, raw: index + 1, total: index + 1, battle: pair })),
+    { type: 'battleEnd', actor: 'u0', target: 'cpu-2', battle: pair },
+  ]);
+  await expect(page.locator('.presentation-battle')).toBeVisible();
+  await page.locator('.battle-window').evaluate(element => {
+    element.setAttribute('data-original-window', 'yes');
+    const check = () => {
+      if (element.querySelectorAll('.fixed-dice').length > 1 || element.querySelectorAll('.cue-result').length > 1) element.setAttribute('data-stacked-dice', 'yes');
+    };
+    new MutationObserver(check).observe(element, { childList: true, subtree: true });
+  });
+  await page.clock.runFor(1400);
+  for (const [index, { arrow }] of strikes.entries()) {
+    await expect(page.getByRole('button', { name: '投掷中…', exact: true })).toBeVisible();
+    await expect(page.locator('.battle-window')).toHaveAttribute('data-original-window', 'yes');
+    await expect(page.locator('.battle-window [data-side="left"]')).toHaveAttribute('data-unit', 'u0');
+    await expect(page.locator('.battle-window [data-side="right"]')).toHaveAttribute('data-unit', 'cpu-2');
+    await expect(page.locator('.fixed-dice')).toHaveCount(1);
+    await page.clock.runFor(250);
+    await expect(page.locator('.cue-result')).toHaveCount(0);
+    await page.clock.runFor(250);
+    await expect(page.locator('.cue-result')).toHaveCount(1);
+    await expect(page.locator('.cue-result')).toContainText(`骰点 ${index + 1}`);
+    await expect(page.locator(`.battle-window .cue-impact.lucide-arrow-${arrow}`)).toBeVisible();
+    await expect(page.locator('.cue-slash')).toHaveCount(0);
+    await expect(page.locator('[data-stacked-dice]')).toHaveCount(0);
+    await page.clock.runFor(1350);
+  }
+  await expect(page.locator('.presentation-battleEnd')).toBeVisible();
+  await page.clock.runFor(1600);
+  await expect(page.locator('.battle-window')).toHaveCount(0);
+});
+
+
+test('the camera keeps following the current seat across every step of its move (FB-006)', async ({ page }) => {
+  const { view, emit } = await match(page);
+  const board = page.locator('.game-board');
+  const orbit = toCatalog(samplePack()).maps['seed-orbit'];
+  const panelOf = (id: string) => orbit.panels.find(panel => panel.id === id)!;
+  const center = async () => {
+    const box = (await board.getAttribute('viewBox'))!.split(/\s+/).map(Number);
+    return { x: box[0] + box[2] / 2, y: box[1] + box[3] / 2 };
+  };
+  const homeId = view.players[0].position;
+  const home = panelOf(homeId);
+  const start = await center();
+  expect(Math.abs(start.x - home.x)).toBeLessThan(6);
+  // 快照里直接把落脚点写成终点（演出期间的分步位置由前端补间），避免演出结束后棋子回落原位。
+  view.players[0].position = 'p3';
+  emit({ type: 'move', actor: 'u0', path: [homeId, 'p1', 'p2', 'p3'], method: 'walk' });
+  await page.clock.runFor(120); // 第一跳的落点定时已生效
+  await page.clock.runFor(300); // 镜头跟随动画再推进一段（动画按虚拟时间步进）
+  const first = await center();
+  expect(Math.hypot(first.x - start.x, first.y - start.y)).toBeGreaterThan(2);
+  await page.clock.runFor(1700); // 走完三步落点与最后一段跟随动画
+  const done = await center();
+  const p3 = panelOf('p3');
+  expect(Math.abs(done.x - p3.x)).toBeLessThan(6);
+  expect(Math.abs(done.y - p3.y)).toBeLessThan(6);
+});
+
+
+// FB-086（真人 2026-11-20 15:03 提「对局中地图开启“全图”选项时，镜头不再跟随玩家」，
+// 补一句「选择“全图”时，镜头默认装下整个地图，且不能进行移动」）。上一钉是「镜头跟着棋子走」（FB-006），
+// 这一钉是它的反面：「全图」开着的时候视野就是这张棋盘的外接框，棋子走完一整段镜头都不动，
+// 关掉之后立刻回到棋子身上、并且恢复跟随（换局自动回到跟随那条在 app.spec.ts 的沙盘流程里一起看）。
+// FB-092（2026-11-23，DEV-105 那波跑五套回归时记下的待确认一条）：这条在本机反复红——红在下面第二次
+// fitsWholeBoard（移动演出开始那一次重算把视野挪了 37.5），--repeat-each 4 次里红 3 次；把当时的改动整批
+// git stash、按基线重建 dist 之后同一条**四次全红**，所以不是某一波改坏的，是这条断言本身不等布局稳定
+// （第一次比对能用是因为那一刻还没开始播演出）。两种改法任其一即可销账：把第二次比对改成 expect.poll，
+// 或在「全图」锁住期间忽略容器尺寸变化引发的视野重算（现在锁的是跟随、平移、滚轮四段，resize 那一段没锁）。
+test('the whole-map switch frames the entire board and stops the camera from following (FB-086)', async ({ page }) => {
+  const { view, emit } = await match(page);
+  const board = page.locator('.game-board');
+  const map = toCatalog(samplePack()).maps['seed-orbit'];
+  const panelOf = (id: string) => map.panels.find(panel => panel.id === id)!;
+  const layout = mapBoardLayout(map);
+  const box = async () => (await board.getAttribute('viewBox'))!.split(/\s+/).map(Number);
+  const centerOf = async () => {
+    const [x, y, w, h] = await box();
+    return { x: x + w / 2, y: y + h / 2 };
+  };
+  // 镜头落点用 web-first 的轮询判：React 的 effect 在绘制之后才跑，点完按钮当场读 viewBox 会读到旧的。
+  const centeredOn = async (point: { x: number; y: number }) => {
+    const c = await centerOf();
+    return Math.abs(c.x - point.x) < 6 && Math.abs(c.y - point.y) < 6;
+  };
+  // 「装得下整张地图」＝视野宽高就是棋盘外接框（zoom 回到 1，一格都不裁）。
+  const whole = [layout.left, layout.top, layout.right - layout.left, layout.bottom - layout.top];
+  const fitsWholeBoard = async () => {
+    const view_box = await box();
+    view_box.forEach((value, index) => expect(value, `viewBox 第 ${index} 项`).toBeCloseTo(whole[index], 1));
+  };
+  const overview = page.getByRole('button', { name: '全图', exact: true });
+  await overview.click();
+  await expect(overview).toHaveAttribute('aria-pressed', 'true');
+  await fitsWholeBoard();
+  // 锁住的样子也得看得见：这颗是选中态，放大/缩小那两颗点不动（不是坏了）。
+  await expect(page.getByRole('button', { name: '放大', exact: true })).toBeDisabled();
+  // 棋子照样走完整段（上面那条 FB-006 用的同一次移动），镜头一寸不让。
+  const homeId = view.players[0].position;
+  view.players[0].position = 'p3';
+  emit({ type: 'move', actor: 'u0', path: [homeId, 'p1', 'p2', 'p3'], method: 'walk' });
+  // 先确认这段演出真的在播（走过格子的那条轨迹画出来了），不然「镜头没动」等于什么都没核。
+  for (let step = 0; step < 10 && !(await page.locator('.movement-trail').count()); step++) await page.clock.runFor(300);
+  await expect(page.locator('.movement-trail')).toHaveCount(1);
+  const midway = await centerOf();
+  for (let step = 0; step < 10; step++) await page.clock.runFor(300);
+  const ended = await centerOf();
+  expect(Math.hypot(midway.x - ended.x, midway.y - ended.y)).toBeLessThan(1);
+  await fitsWholeBoard();
+  // 退出这颗开关：镜头回到棋子身上（视野比整盘小一圈），并且下一次移动重新开始跟随。
+  const p3 = panelOf('p3');
+  await overview.click();
+  await expect(overview).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => centeredOn(p3)).toBe(true);
+  expect((await box())[2]).toBeLessThan(whole[2]);
+  // 退出之后 FB-006 那条跟随照旧（这条改动没把它弄坏）：再走一段，镜头跟着挪到落脚的那一格。
+  await page.getByRole('button', { name: '放大', exact: true }).click();
+  view.players[0].position = 'p1';
+  emit({ type: 'move', actor: 'u0', path: ['p3', 'p2', 'p1'], method: 'walk' });
+  const p1 = panelOf('p1');
+  // 虚拟钟一小段一小段推：一次推太长会跑在 WebSocket 消息落地之前，那段演出根本没开始。
+  for (let step = 0; step < 12 && !(await centeredOn(p1)); step++) await page.clock.runFor(500);
+  await expect.poll(() => centeredOn(p1)).toBe(true);
+});

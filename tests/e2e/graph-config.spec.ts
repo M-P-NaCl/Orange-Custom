@@ -1,265 +1,12 @@
-import { test, expect, type Page } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
+import { test, expect } from './fixtures';
+
 import { createGraph, createNode, t, type EffectGraphDocument } from '../../src/shared/graph/types';
-import { nodeDefinitions } from '../../src/shared/graph/registry';
-import type { SubgraphTemplate } from '../../src/shared/graph/subgraphTemplates';
-import { decodeGraphFile } from '../../src/shared/graph/graphFiles';
-import { CONTENT_VERSION, type CardDefinition, type ContentPack, type ReserveDefinition } from '../../src/shared/types';
 
-async function connect(page: Page, from: string, output: string, to: string, input: string) {
-  const source = page.locator(`.react-flow__node[data-id="${from}"] .react-flow__handle.source[data-handleid="${output}"]`);
-  const target = page.locator(`.react-flow__node[data-id="${to}"] .react-flow__handle.target[data-handleid="${input}"]`);
-  const a = (await source.boundingBox())!, b = (await target.boundingBox())!;
-  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2); await page.mouse.down();
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 }); await page.mouse.up();
-}
 
-test('renames a saved subgraph template and inserts it with its original graph name', async ({ page, request }) => {
-  const graph = createGraph('event', '模板验收事件', 'turnStart');
-  const procedure = createGraph('procedure', '运行模板验收');
-  const reserve: ReserveDefinition = {
-    id: 'subgraph-template-ui', kind: 'reserve', name: '子图模板验收', description: '', author: '', revision: 1,
-    unit: 'turn', stacking: 'stack', scripts: [], effectGraph: { version: 2, graphs: [graph, procedure], variables: [], records: [] },
-  };
-  const { hostKey } = await (await request.get('/api/config')).json();
-  const headers = { 'X-Forge-Key': hostKey };
-  const saved = await request.post('/api/library', {
-    headers, data: { format: 'orange-forge', version: CONTENT_VERSION, name: reserve.name, definitions: [reserve] },
-  });
-  expect(saved.ok(), await saved.text()).toBe(true);
-  const readTemplates = async (): Promise<SubgraphTemplate[]> => (await request.get('/api/subgraph-templates')).json();
-  const readLibrary = async (): Promise<ContentPack> => (await request.get('/api/library')).json();
-  await page.goto('/');
-  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
-  await page.getByRole('heading', { name: reserve.name, exact: true }).click();
-  await page.getByRole('button', { name: /效果节点/ }).click();
-  await page.locator('.graph-navigation').getByRole('button', { name: /运行模板验收/ }).click();
-  await page.getByLabel('搜索节点和属性').fill('返回');
-  await expect(page.locator('.graph-navigation .node-library').getByRole('button', { name: '返回 / 完成', exact: true })).toHaveAttribute('title', '流程 › 入口与返回');
-  await page.getByLabel('搜索节点和属性').fill('');
-  await page.getByRole('button', { name: '导出/保存子图', exact: true }).click();
-  await page.getByRole('button', { name: '保存进工坊', exact: true }).click();
-  await expect.poll(async () => (await readTemplates()).some(item => item.name === '运行模板验收')).toBe(true);
-  expect((await readLibrary()).definitions.some(item => item.kind === 'subgraph')).toBe(false);
-  await page.goto('/');
-  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
-  const side = page.getByRole('complementary', { name: '子图模板' });
-  await side.getByRole('button', { name: '重命名', exact: true }).click();
-  const name = side.getByRole('textbox', { name: '模板显示名', exact: true });
-  await expect(name).toBeFocused();
-  await name.fill('取消的改名');
-  await name.press('Escape');
-  await expect(side.getByText('子图模板验收：运行模板验收', { exact: true })).toBeVisible();
-  await side.getByRole('button', { name: '重命名', exact: true }).click();
-  await name.fill('  快速运行  ');
-  await name.press('Enter');
-  await expect(side.getByText('子图模板验收：快速运行', { exact: true })).toBeVisible();
-  await page.reload();
-  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
-  await expect(side.getByText('子图模板验收：快速运行', { exact: true })).toBeVisible();
-  await page.getByRole('heading', { name: reserve.name, exact: true }).click();
-  await page.getByRole('button', { name: /效果节点/ }).click();
-  await page.getByRole('button', { name: /模板验收事件/ }).click();
-  await page.getByLabel('搜索节点和属性').fill('快速运行');
-  await page.getByRole('button', { name: /子图模板/ }).locator('..').getByRole('button', { name: '子图模板验收：快速运行', exact: true }).click();
-  await expect(page.locator('.graph-canvas')).toContainText('运行模板验收');
-  await page.getByRole('button', { name: '保存作品', exact: true }).click();
-  const getDocument = async () => (await readLibrary()).definitions.find(item => item.id === reserve.id)?.effectGraph;
-  await expect.poll(async () => (await getDocument())?.graphs.length).toBe(3);
-  const document = (await getDocument())!;
-  const call = document.graphs[0].nodes.find(node => node.type === 'call')!;
-  expect(call.config).toEqual({ graphId: document.graphs[2].id });
-  expect(document.graphs[2].name).toBe('运行模板验收');
-  const template = (await readTemplates()).find(item => item.name === '运行模板验收')!;
-  expect(template.displayName).toBe('快速运行');
-  const reset = await request.patch('/api/subgraph-templates', { headers, data: { id: template.id, displayName: ' ' } });
-  expect(reset.ok()).toBe(true);
-  expect((await readTemplates()).find(item => item.id === template.id)?.displayName).toBeUndefined();
-  expect((await request.delete('/api/subgraph-templates', { headers, data: { id: template.id } })).ok()).toBe(true);
-  expect(await getDocument()).toEqual(document);
-});
 
-test('extracts a portable template from a legacy file and previews replacement without merging', async ({ page, request }) => {
-  const root = (name: string) => {
-    const graph = createGraph('event', '模板事件', 'turnStart');
-    const log = createNode('action:log', { x: 360, y: 140 });
-    log.label = name;
-    log.values.text = name;
-    graph.nodes.push(log);
-    graph.edges.push({ id: `edge-${log.id}`, source: graph.nodes[0].id, sourcePort: 'next', target: log.id, targetPort: 'in', kind: 'exec' });
-    return graph;
-  };
-  const original = root('原有逻辑');
-  const incoming = root('文件逻辑');
-  const helper = createGraph('procedure', '可提取子图');
-  const reserve: ReserveDefinition = {
-    id: 'graph-snapshot-ui', kind: 'reserve', name: '图快照验收', description: '', author: '', revision: 1,
-    unit: 'turn', stacking: 'stack', scripts: [], effectGraph: { version: 2, graphs: [original], variables: [], records: [] },
-  };
-  const { hostKey } = await (await request.get('/api/config')).json();
-  const headers = { 'X-Forge-Key': hostKey };
-  const saved = await request.post('/api/library', { headers, data: { format: 'orange-forge', version: CONTENT_VERSION, name: reserve.name, definitions: [reserve] } });
-  expect(saved.ok(), await saved.text()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
-  await page.getByRole('heading', { name: reserve.name, exact: true }).click();
-  await page.getByRole('button', { name: /效果节点/ }).click();
+import { CONTENT_VERSION, type CardDefinition, type ReserveDefinition } from '../../src/shared/types';
 
-  const snapshotFile = {
-    name: 'legacy.ojgraph', mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify({ version: 2, graphs: [incoming, helper], variables: [], records: [] })),
-  };
-  const fileInput = page.locator('.graph-toolbar input[type=file]');
-  const dialog = page.getByRole('dialog', { name: '导入节点图快照' });
-  const canvas = page.locator('.graph-canvas');
-  await fileInput.setInputFiles(snapshotFile);
-  await expect(dialog).toContainText('可提取子图');
-  await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
-  await expect(canvas).toContainText('原有逻辑');
 
-  await fileInput.setInputFiles(snapshotFile);
-  await dialog.getByRole('checkbox', { name: /模板事件/ }).uncheck();
-  await dialog.getByRole('button', { name: '导入所选子图' }).click();
-  await expect(dialog).toHaveCount(0);
-  await expect(canvas).toContainText('原有逻辑');
-
-  await fileInput.setInputFiles(snapshotFile);
-  await dialog.getByRole('button', { name: '替换当前页' }).click();
-  await expect(canvas).toContainText('文件逻辑');
-  await expect(canvas).not.toContainText('原有逻辑');
-  await page.getByRole('button', { name: '撤销', exact: true }).click();
-  await expect(canvas).toContainText('原有逻辑');
-  await page.getByRole('button', { name: '重做', exact: true }).click();
-  const snapshotDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: '导出/保存子图' }).click();
-  await page.getByRole('button', { name: '全选', exact: true }).click();
-  await page.getByRole('button', { name: '导出整页快照' }).click();
-  const snapshot = decodeGraphFile(await readFile((await (await snapshotDownload).path())!, 'utf8'), '');
-  expect(snapshot.kind === 'snapshot' && snapshot.document.graphs[0].nodes.map(node => node.id)).toEqual(incoming.nodes.map(node => node.id));
-
-  await page.goto('/');
-  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
-  const templatePanel = page.getByRole('complementary', { name: '子图模板' });
-  await expect(templatePanel.getByText('legacy：可提取子图', { exact: true })).toBeVisible();
-  const panelBounds = (await templatePanel.boundingBox())!;
-  const workBounds = (await page.locator('.workshop-works').boundingBox())!;
-  expect(panelBounds.x).toBeGreaterThanOrEqual(workBounds.x + workBounds.width);
-  const templateDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: '导出子图模板' }).click();
-  const file = await templateDownload;
-  const exported = await readFile((await file.path())!);
-  expect(decodeGraphFile(exported.toString('utf8'), '').kind).toBe('subgraph');
-  await page.setViewportSize({ width: 390, height: 520 });
-  await page.getByLabel('导入子图模板', { exact: true }).setInputFiles({ name: file.suggestedFilename(), mimeType: 'application/json', buffer: exported });
-  const mobilePicker = page.getByRole('dialog', { name: '选择要导入的子图' });
-  await expect(mobilePicker.getByRole('checkbox', { name: /legacy：可提取子图/ })).toBeVisible();
-  const mobileFooter = (await mobilePicker.locator('footer').boundingBox())!;
-  expect(mobileFooter.x).toBeGreaterThanOrEqual(0);
-  expect(mobileFooter.x + mobileFooter.width).toBeLessThanOrEqual(390);
-  expect(mobileFooter.y + mobileFooter.height).toBeLessThanOrEqual(520);
-  await mobilePicker.screenshot({ path: '.cache/screenshots/graph-file-import-narrow.png', animations: 'disabled' });
-  await mobilePicker.getByRole('button', { name: '导入所选子图' }).click();
-  await expect.poll(async () => {
-    const templates: SubgraphTemplate[] = await (await request.get('/api/subgraph-templates')).json();
-    return templates.filter(template => template.name === '可提取子图').map(template => template.id).length;
-  }).toBe(2);
-});
-
-test('exports selected graph kinds in one file and imports only the checked entries', async ({ page, request }) => {
-  const event = createGraph('event', '归档事件图', 'turnStart');
-  const passive = createGraph('passive', '归档常驻图');
-  const helper = createGraph('procedure', '归档辅助图');
-  const call = createNode('call');
-  call.config.graphId = helper.id;
-  event.nodes.push(call);
-  event.edges.push({ id: 'archive-helper-call', source: event.nodes[0].id, sourcePort: 'next', target: call.id, targetPort: 'in', kind: 'exec' });
-  const reserve: ReserveDefinition = {
-    id: 'subgraph-bundle-ui', kind: 'reserve', name: '批量子图验收', description: '', author: '', revision: 1,
-    unit: 'turn', stacking: 'stack', scripts: [], effectGraph: { version: 2, graphs: [event, passive, helper], variables: [], records: [] },
-  };
-  const { hostKey } = await (await request.get('/api/config')).json();
-  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: reserve.name, definitions: [reserve] } });
-  expect(saved.ok(), await saved.text()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
-  await page.getByRole('heading', { name: reserve.name, exact: true }).click();
-  await page.getByRole('button', { name: /效果节点/ }).click();
-  await page.getByRole('button', { name: '导出/保存子图' }).click();
-  const picker = page.getByRole('dialog', { name: '导出/保存子图' });
-  await expect(picker.getByRole('checkbox', { name: /归档事件图/ })).toBeChecked();
-  const nameBounds = (await picker.getByText(event.name, { exact: true }).boundingBox())!;
-  const checkboxBounds = (await picker.getByRole('checkbox', { name: /归档事件图/ }).boundingBox())!;
-  const footerBounds = (await picker.locator('footer').boundingBox())!;
-  expect(nameBounds.x).toBeGreaterThan(checkboxBounds.x + checkboxBounds.width);
-  expect(footerBounds.y).toBeGreaterThan(nameBounds.y + nameBounds.height);
-  await picker.screenshot({ path: '.cache/screenshots/graph-file-export-desktop.png', animations: 'disabled' });
-  await picker.getByRole('checkbox', { name: /归档常驻图/ }).check();
-  await expect(picker.getByRole('checkbox', { name: /归档辅助图/ })).not.toBeChecked();
-  const download = page.waitForEvent('download');
-  await picker.getByRole('button', { name: '导出至文件', exact: true }).click();
-  const file = await download;
-  const buffer = await readFile((await file.path())!);
-  const bundle = decodeGraphFile(buffer.toString('utf8'), '');
-  expect(bundle.kind).toBe('subgraphs');
-  if (bundle.kind !== 'subgraphs') throw new Error('Expected a subgraph bundle');
-  expect(bundle.templates.map(template => template.name)).toEqual([event.name, passive.name]);
-  expect(bundle.templates.map(template => template.sourceName)).toEqual([reserve.name, reserve.name]);
-  expect(bundle.templates[0].document.graphs.map(graph => graph.id)).toEqual([event.id, helper.id]);
-
-  await page.locator('.graph-toolbar input[type=file]').setInputFiles({ name: file.suggestedFilename(), mimeType: 'application/json', buffer });
-  const importDialog = page.getByRole('dialog', { name: '选择要导入的子图' });
-  await importDialog.getByRole('checkbox', { name: /归档事件图/ }).uncheck();
-  await importDialog.getByRole('button', { name: '导入所选子图' }).click();
-  await expect.poll(async () => {
-    const templates: SubgraphTemplate[] = await (await request.get('/api/subgraph-templates')).json();
-    return templates.filter(item => item.name.startsWith('归档')).map(item => item.name);
-  }).toEqual([passive.name]);
-  const rootTemplates = page.locator('.graph-navigation details').filter({ hasText: '事件与常驻图模板' });
-  await rootTemplates.locator('summary').click();
-  page.once('dialog', confirm => confirm.accept());
-  await rootTemplates.getByRole('button', { name: `${reserve.name}：${passive.name}`, exact: true }).click();
-  await expect(page.locator('.graph-toolbar strong')).toHaveText(passive.name);
-  await page.getByRole('button', { name: '保存作品', exact: true }).click();
-  await expect.poll(async () => {
-    const library: ContentPack = await (await request.get('/api/library')).json();
-    return library.definitions.find(item => item.id === reserve.id)?.effectGraph?.graphs
-      .filter(graph => graph.kind === 'passive').map(graph => graph.id !== passive.id);
-  }).toEqual([true]);
-});
-
-test('blocks snapshot replacement that would break a call on an inline reserve page', async ({ page, request }) => {
-  const main = createGraph('event', '原卡片效果', 'onPlay');
-  const helper = createGraph('procedure', '供卡内储备调用');
-  const event = createGraph('event', '回合开始', 'turnStart');
-  const call = createNode('call');
-  call.config.graphId = helper.id;
-  event.nodes.push(call);
-  event.edges.push({ id: 'call-from-inline', source: event.nodes[0].id, sourcePort: 'next', target: call.id, targetPort: 'in', kind: 'exec' });
-  const doc = (...graphs: EffectGraphDocument['graphs']): EffectGraphDocument => ({ version: 2, graphs, records: [], variables: [] });
-  const card: CardDefinition = {
-    kind: 'card', cardType: 'boost', cost: 0, level: 1, maxCopies: 0, hyper: false,
-    id: 'snapshot-inline-ui', name: '卡内快照验收', description: '', author: '', revision: 1, scripts: [], effectGraph: doc(main, helper),
-    inlineReserves: [{ kind: 'reserve', id: 'snapshot-inline-reserve', name: '被影响的储备', description: '', author: '', revision: 1,
-      unit: 'turn', stacking: 'stack', scripts: [], effectGraph: doc(event, helper) }],
-  };
-  const { hostKey } = await (await request.get('/api/config')).json();
-  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: card.name, definitions: [card] } });
-  expect(saved.ok(), await saved.text()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
-  await page.getByRole('heading', { name: card.name, exact: true }).click();
-  await page.getByRole('button', { name: /效果节点/ }).click();
-  await page.locator('.graph-toolbar input[type=file]').setInputFiles({
-    name: 'snapshot.ojgraph', mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(doc(createGraph('event', '新卡片效果', 'onPlay')))),
-  });
-  const dialog = page.getByRole('dialog', { name: '导入节点图快照' });
-  await dialog.getByRole('button', { name: '替换当前页' }).click();
-  await expect(dialog.getByRole('alert')).toContainText('被影响的储备');
-  await page.keyboard.press('Escape');
-  await expect(page.locator('.graph-toolbar strong')).toHaveText('原卡片效果');
-});
 
 test('node configuration dropdowns share inspector updates, undo and dynamic ports', async ({ page, request }) => {
   const graph = createGraph('passive', '常驻效果');
@@ -313,6 +60,7 @@ test('node configuration dropdowns share inspector updates, undo and dynamic por
   expect(savedFaces.config.faces).toEqual(['3']);
   expect(savedFaces.config.purposes).toEqual(['移动']);
 });
+
 
 test('reserve selectors use standalone reserves and the current work draft', async ({ page, request }) => {
   const graph = createGraph('event', '储备选择验收', 'onPlay');
@@ -369,6 +117,7 @@ test('reserve selectors use standalone reserves and the current work draft', asy
   await pages.selectOption('');
   await expect(onNode.locator(`option[value="${own.id}"]`)).toHaveText('草稿内置储备');
 });
+
 
 test('inline content selectors and infinity controls persist, and deletion does not strand the inspector', async ({ page, request }) => {
   test.setTimeout(70_000); // FB-001：视野复位与删除兜底的最坏路径需要比默认 45 秒更宽的预算。
@@ -483,6 +232,7 @@ test('inline content selectors and infinity controls persist, and deletion does 
   await page.screenshot({ path: '.cache/screenshots/inline-inputs.png', fullPage: true });
 });
 
+
 test('folders organize existing and convenience nodes, search opens matches and the inspector explains both', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
@@ -539,6 +289,7 @@ test('folders organize existing and convenience nodes, search opens matches and 
   await page.screenshot({ path: '.cache/screenshots/node-folders-help.png', fullPage: true });
   expect(errors).toEqual([]);
 });
+
 
 // FB-056：两个「使用卡片」常驻节点。真人 2026-11-12 05:1x 拍的两条空条件口径（「不能」不填＝没这条限制、
 // 「只能」不填＝一张都不能用）必须写在属性页上，作者不用跑到对局里才发现自己填错；顺带钉住两个节点归在
@@ -607,6 +358,7 @@ test('the card-use passive nodes load in the passive graph, explain empty condit
   expect((await request.delete('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { ids: [card.id] } })).ok()).toBe(true);
 });
 
+
 // FB-058（真人 2026-11-12 18:16 提的新需求）：常驻生效节点「属性固定」。
 // 界面落点：只在「常驻生效」图提供、归入「常驻效果/属性」；属性下拉给那七项（骰子三项不在里面）；
 // 「固定不是加法、排在属性修正之后、多条以最晚结算为准」这句写在属性页里；config 与数值存得进去也读得回来。
@@ -666,6 +418,7 @@ test('the FB-058 stat-fix node loads in the passive graph, explains the pin and 
   expect(storedNode).toMatchObject({ config: { stat: 'handKeep' }, values: { amount: 2 } });
   expect(errors).toEqual([]);
 });
+
 
 // FB-066 / FB-067 / FB-061（真人 2026-11-12 22:49 – 11-13 01:23 连提的三条工坊侧改动）：
 // ① 新节点「限时属性调整」：属性下拉就是「属性固定」那七项，另有「计时单位」四档，幅度与持续时间走端口；
@@ -762,217 +515,6 @@ test('the FB-066 timed adjustment, the FB-067 concat operator and the FB-061 tri
   expect(errors).toEqual([]);
 });
 
-test('connects execution and object ports, undoes changes, saves and reloads the graph', async ({ page, request }) => {  const graph = createGraph('event', '使用此卡时', 'onPlay'), action = createNode('action:damage', { x: 540, y: 100 }); action.values.amount = 1; graph.nodes.push(action);
-  const document: EffectGraphDocument = { version: 2, graphs: [graph], variables: [], records: [] };
-  const card = { id: 'graph-wiring', kind: 'card', name: '连线验收', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, hyper: false, maxCopies: 1, scripts: [], effectGraph: document };
-  const { hostKey } = await (await request.get('/api/config')).json();
-  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
-  expect(save.ok(), await save.text()).toBe(true);
-  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: card.name, exact: true }).click();
-  await page.getByRole('button', { name: /效果节点/ }).click();
-  await expect(page.locator('.react-flow__node')).toHaveCount(2);
-  await connect(page, graph.nodes[0].id, 'next', action.id, 'in');
-  await expect(page.locator('.graph-diagnostics')).toContainText('缺少输入');
-  await connect(page, graph.nodes[0].id, 'self', action.id, 'target');
-  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
-  await expect(page.locator('.react-flow__edge')).toHaveCount(2);
-  await page.getByRole('button', { name: '撤销', exact: true }).click(); await expect(page.locator('.react-flow__edge')).toHaveCount(1);
-  await page.getByRole('button', { name: '重做', exact: true }).click(); await expect(page.locator('.react-flow__edge')).toHaveCount(2);
-  const actionElement = page.locator(`.react-flow__node[data-id="${action.id}"]`);
-  const header = (await actionElement.locator('header').boundingBox())!;
-  const beforeDrag = await actionElement.boundingBox();
-  const viewport = await page.locator('.react-flow__viewport').getAttribute('style');
-  await page.evaluate(() => {
-    const root = window.document.querySelector('.react-flow__viewport')!;
-    (window as unknown as { removedGraphNodes: number }).removedGraphNodes = 0;
-    new MutationObserver(records => { for (const record of records) for (const removed of record.removedNodes) if (removed instanceof Element && (removed.matches('.react-flow__node') || removed.querySelector('.react-flow__node'))) (window as unknown as { removedGraphNodes: number }).removedGraphNodes++; }).observe(root, { childList: true, subtree: true });
-  });
-  await page.mouse.move(header.x + header.width / 2, header.y + header.height / 2); await page.mouse.down();
-  for (let i = 1; i <= 12; i++) {
-    await page.mouse.move(header.x + header.width / 2 - i * 3, header.y + header.height / 2 + i * 3);
-    await expect(actionElement).toBeVisible();
-    expect(await page.locator('.react-flow__viewport').getAttribute('style')).toBe(viewport);
-  }
-  const lastDragX = (await actionElement.boundingBox())!.x;
-  await page.mouse.up();
-  expect(await page.evaluate(() => (window as unknown as { removedGraphNodes: number }).removedGraphNodes)).toBe(0);
-  expect(beforeDrag!.x - lastDragX).toBeGreaterThan(30);
-  expect((await actionElement.boundingBox())!.x).toBeCloseTo(lastDragX, 1);
-  await page.getByRole('button', { name: '撤销', exact: true }).click();
-  expect((await actionElement.boundingBox())!.x).toBeCloseTo(beforeDrag!.x, 0);
-  await page.getByRole('button', { name: '重做', exact: true }).click();
-  await page.getByRole('button', { name: '保存作品', exact: true }).click(); await expect(page.getByRole('status')).toContainText('作品已保存');
-  await page.getByRole('button', { name: '调试节点', exact: true }).click(); await expect(page.getByText('效果执行完成', { exact: true })).toBeVisible();
-  const library = await (await request.get('/api/library')).json(); expect(library.definitions.find((d: {id: string}) => d.id === card.id).effectGraph.graphs[0].edges).toHaveLength(2);
-});
-
-test('a single property node refreshes all ports and clears old outputs on type changes', async ({ page, request }) => {
-  const graph = createGraph('event', '属性验收', 'onPlay');
-  const properties = createNode('properties', { x: 390, y: 80 }), consumer = createNode('capture', { x: 740, y: 80 });
-  graph.nodes.push(properties, consumer);
-  graph.edges.push({ id: 'exec-properties-test', source: graph.nodes[0].id, sourcePort: 'next', target: consumer.id, targetPort: 'in', kind: 'exec' });
-  const card = { id: 'property-ports', kind: 'card', name: '自动属性端口', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, hyper: false, maxCopies: 1, scripts: [], effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
-  const { hostKey } = await (await request.get('/api/config')).json();
-  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } }); expect(save.ok(), await save.text()).toBe(true);
-  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: card.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
-  const propertyNode = page.locator(`.react-flow__node[data-id="${properties.id}"]`);
-  await expect(propertyNode.locator('.source')).toHaveCount(0);
-  await page.getByLabel('搜索节点和属性').fill('取出可选值');
-  await expect(page.getByRole('button', { name: '取出可选值（为空时报错）', exact: true })).toBeVisible();
-  await connect(page, graph.nodes[0].id, 'eventActor', properties.id, 'object');
-  const adapter = page.locator('.effect-node').filter({ hasText: '取出可选值（为空时报错）' });
-  await expect(adapter).toHaveCount(1);
-  await adapter.locator('header').click();
-  await expect(page.locator('.graph-inspector')).toContainText('不会自动跳过或提供默认值');
-  await page.getByRole('button', { name: '撤销', exact: true }).click();
-  await expect(adapter).toHaveCount(0); await expect(propertyNode.locator('.source')).toHaveCount(0);
-  await page.getByRole('button', { name: '重做', exact: true }).click();
-  await expect(adapter).toHaveCount(1);
-  await expect(propertyNode).toContainText('获取属性 · 单位'); await expect(propertyNode.locator('.source[data-handleid="hp"]')).toHaveCount(1);
-  await connect(page, properties.id, 'hp', consumer.id, 'value'); await expect(page.locator('.react-flow__edge')).toHaveCount(4);
-  await connect(page, graph.nodes[0].id, 'game', properties.id, 'object');
-  await expect(propertyNode).toContainText('获取属性 · 对局'); await expect(propertyNode.locator('.source[data-handleid="hp"]')).toHaveCount(0);
-  await expect(propertyNode.locator('.source[data-handleid="players"]')).toHaveCount(1); await expect(page.locator('.react-flow__edge')).toHaveCount(3);
-  await page.getByRole('button', { name: '撤销', exact: true }).click();
-  await expect(propertyNode).toContainText('获取属性 · 单位'); await expect(page.locator('.react-flow__edge')).toHaveCount(4);
-  await page.getByRole('button', { name: '保存作品', exact: true }).click(); await expect(page.getByRole('status')).toContainText('作品已保存');
-});
-
-test('connecting a number output to a finite input drops in the infinity-replacement converter', async ({ page, request }) => {
-  const graph = createGraph('event', '无穷转换', 'onPlay');
-  const source = createNode('variable', { x: 380, y: 320 }); source.config.variableId = 'atk';
-  const draw = createNode('action:draw', { x: 760, y: 80 }); draw.config = { mode: 'draw' }; draw.values = { target: { $ref: 'player', id: 'u0' } };
-  graph.nodes.push(source, draw);
-  graph.edges.push({ id: 'exec-finite-adapter', source: graph.nodes[0].id, sourcePort: 'next', target: draw.id, targetPort: 'in', kind: 'exec' });
-  const document = { version: 2, graphs: [graph], variables: [{ id: 'atk', name: '攻击数值', type: { kind: 'number' }, scope: 'local', default: 0 }], records: [] };
-  const card = { id: 'finite-adapter', kind: 'card', name: '数值转有限数连线', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, hyper: false, maxCopies: 1, scripts: [], effectGraph: document };
-  const { hostKey } = await (await request.get('/api/config')).json();
-  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } }); expect(save.ok(), await save.text()).toBe(true);
-  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: card.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
-  await connect(page, source.id, 'value', draw.id, 'count');
-  const adapter = page.locator('.effect-node').filter({ hasText: '数值转换为有限数' });
-  await expect(adapter).toHaveCount(1);
-  await expect(page.locator('.react-flow__edge')).toHaveCount(3);
-  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
-  await expect(adapter.locator('input[aria-label="输入值"]').nth(0)).toHaveValue('1000000');
-  await expect(adapter.locator('input[aria-label="输入值"]').nth(1)).toHaveValue('-1000000');
-  await adapter.locator('header').click();
-  await expect(page.locator('.graph-inspector')).toContainText('分别替换为指定的替代数值');
-  await page.getByRole('button', { name: '保存作品', exact: true }).click(); await expect(page.getByRole('status')).toContainText('作品已保存');
-});
-
-test('variable nodes retain their ports before configuration and after deletion', async ({ page, request }) => {
-  const graph = createGraph('event', '变量测试', 'onPlay');
-  const card = { id: 'variable-node-ui', kind: 'card', name: '变量节点显示', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, hyper: false, maxCopies: 1, scripts: [], effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
-  const { hostKey } = await (await request.get('/api/config')).json();
-  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } }); expect(save.ok(), await save.text()).toBe(true);
-  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: card.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
-  await page.getByLabel('搜索节点和属性').fill('变量');
-  await page.getByRole('button', { name: '读取变量', exact: true }).click();
-  const read = page.locator('.effect-node').filter({ has: page.locator('header', { hasText: '读取变量' }) });
-  await expect(read).toContainText('请选择变量'); await expect(read.locator('.source[data-handleid="value"]')).toHaveCount(1);
-  await expect(page.locator('.graph-inspector')).toContainText('尚无变量');
-  await expect(page.locator('.graph-inspector').getByLabel('变量', { exact: true })).toHaveJSProperty('tagName', 'SELECT');
-  await page.getByRole('button', { name: '写入变量', exact: true }).click();
-  const write = page.locator('.effect-node').filter({ has: page.locator('header', { hasText: /写入变量|写入 ·/ }) });
-  await expect(write.locator('.target')).toHaveCount(2); await expect(write.locator('.source')).toHaveCount(1);
-  await page.getByRole('button', { name: '自动布局', exact: true }).click(); await expect(page.getByRole('button', { name: '自动布局', exact: true })).toBeEnabled();
-  await page.locator('.graph-nav-tabs').getByRole('button', { name: '变量', exact: true }).click();
-  await page.getByRole('button', { name: '＋ 新建变量', exact: true }).click();
-  await page.locator('.graph-inspector').getByLabel('变量', { exact: true }).selectOption({ label: '新变量' });
-  await expect(write).toContainText('写入 · 新变量'); await expect(write).not.toContainText('请选择变量');
-  await page.getByLabel('变量名称').fill('计数'); await expect(write).toContainText('写入 · 计数');
-  await page.locator('.schema-field').getByRole('button', { name: '删除', exact: true }).click();
-  await expect(write).toContainText('所选变量已不存在'); await expect(write.locator('.target')).toHaveCount(2);
-  await page.getByRole('button', { name: '撤销', exact: true }).click(); await expect(write).toContainText('写入 · 计数');
-});
-
-test('large graphs remain navigable and are read-only on phones', async ({ page, request }) => {
-  const graph = createGraph('event', '大型图', 'onPlay');
-  const node = (type: string, index: number) => { const n = createNode(type, { x: (index % 12) * 330, y: Math.floor(index / 12) * 200 }); n.config = { ...nodeDefinitions.find(d => d.type === type)?.config }; graph.nodes.push(n); return n; };
-  const literal = node('literal', 1); literal.values.value = 1;
-  let count = 0;
-  const edge = (source: string, sourcePort: string, target: string, targetPort: string, kind: 'data' | 'exec' = 'data') => graph.edges.push({ id: `large-${count++}`, source, sourcePort, target, targetPort, kind });
-  const values = Array.from({ length: 98 }, (_, i) => { const n = node('binary', i + 2); edge(literal.id, 'value', n.id, 'left'); edge(literal.id, 'value', n.id, 'right'); return n; });
-  let previous = graph.nodes[0];
-  for (let i = 0; i < 100; i++) { const n = node(i < 96 ? 'capture' : 'action:damage', i + 100); edge(previous.id, 'next', n.id, 'in', 'exec'); edge(values[i % 98].id, 'value', n.id, i < 96 ? 'value' : 'amount'); if (i >= 96) edge(graph.nodes[0].id, 'self', n.id, 'target'); previous = n; }
-  const card = { id: 'graph-large', kind: 'card', name: '大型节点验收', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, hyper: false, maxCopies: 1, scripts: [], effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
-  const { hostKey } = await (await request.get('/api/config')).json();
-  const response = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } }); expect(response.ok(), await response.text()).toBe(true);
-  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: card.name, exact: true }).click();
-  const started = Date.now(); await page.getByRole('button', { name: /效果节点/ }).click(); await expect(page.locator('.graph-diagnostics')).toContainText('200 个节点 · 400 条连接'); expect(Date.now() - started).toBeLessThan(5000);
-  await page.getByRole('button', { name: '适应画布', exact: true }).click(); await page.locator('.react-flow__controls-zoomin').click();
-  await page.setViewportSize({ width: 390, height: 844 }); await expect(page.getByText('小屏幕只读查看')).toBeVisible(); await expect(page.getByRole('button', { name: '自动布局', exact: true })).toHaveCount(0);
-  await expect(page.locator('.graph-editor')).toHaveClass(/readonly/);
-});
-
-
-test('new cards start with editable native nodes instead of legacy compatibility blocks',async({page})=>{
-  await page.goto('/');await page.getByRole('button',{name:'内容工坊',exact:true}).click();await page.getByRole('button',{name:'新卡片',exact:true}).click();await page.getByRole('button',{name:/效果节点/}).click();
-  const editor=page.getByLabel('能力节点编辑器',{exact:true});await expect(editor.locator('.react-flow__node')).toHaveCount(2);
-  await expect(editor.locator('.react-flow__node[data-id="seed-rest-heal"]')).toContainText('治疗');
-  await expect(editor.locator('.react-flow__node').filter({hasText:'旧版兼容'})).toHaveCount(0);
-});
-test('uses a deck card through the workshop node and sandbox (FB-081)', async ({ page, request }) => {
-  const graph = createGraph('event', '使用此卡时', 'onPlay');
-  const add = (type: string, x: number, y: number, values = {}, config = {}) => {
-    const node = { ...createNode(type, { x, y }), values, config };
-    graph.nodes.push(node);
-    return node.id;
-  };
-  const connect = (source: string, sourcePort: string, target: string, targetPort: string, kind: 'exec' | 'data' = 'exec') => {
-    graph.edges.push({ id: `edge-${graph.edges.length}`, source, sourcePort, target, targetPort, kind });
-  };
-  const top = add('kit:deckTop', 300, 360, { count: 1 });
-  const first = add('collection', 610, 360, { index: 0 }, { operation: 'at' });
-  const use = add('action:useCard', 940, 100);
-  const entry = graph.nodes[0].id;
-  connect(entry, 'next', use, 'in');
-  connect(top, 'value', first, 'list', 'data');
-  connect(first, 'value', use, 'card', 'data');
-  connect(use, 'success', add('action:log', 1260, 80, { text: 'FB-081 成功分支' }), 'in');
-  connect(use, 'failure', add('action:log', 1260, 250, { text: 'FB-081 失败分支' }), 'in');
-  connect(use, 'next', add('action:log', 1260, 420, { text: 'FB-081 继续结算' }), 'in');
-  const card = { kind: 'card', id: 'fb081-deck-use', name: '卡组出卡测试', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
-    effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
-  const { hostKey } = await (await request.get('/api/config')).json();
-  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
-  expect(saved.ok(), await saved.text()).toBe(true);
-
-  await page.goto('/');
-  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
-  await page.getByRole('heading', { name: card.name, exact: true }).click();
-  await page.getByRole('button', { name: /效果节点/ }).click();
-  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
-  await page.getByLabel('搜索节点和属性').fill('使用卡片');
-  await expect(page.locator('.node-library').getByRole('button', { name: '使用卡片', exact: true })).toBeVisible();
-  const useNode = page.locator(`.react-flow__node[data-id="${use}"]`);
-  await expect(useNode).toContainText('使用成功');
-  await expect(useNode).toContainText('使用失败');
-  await expect(useNode).toContainText('然后');
-  await useNode.locator('header').click();
-  const inspector = page.locator('.graph-inspector');
-  for (const name of ['要求满足等级', '支付使用费用']) {
-    const checkbox = inspector.getByRole('checkbox', { name });
-    await expect(checkbox).toBeChecked();
-    await checkbox.uncheck();
-  }
-  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
-  await page.locator('.hand-card', { hasText: card.name }).first().click();
-  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
-  const log = page.getByLabel('对局日志，最新记录在前');
-  await expect(log).toContainText('FB-081 成功分支');
-  await expect(log).toContainText('FB-081 继续结算');
-  await expect(log).not.toContainText('FB-081 失败分支');
-  const autoRoll = page.getByRole('switch', { name: '自动掷骰', exact: true });
-  await expect(autoRoll).not.toBeChecked();
-  await page.getByRole('button', { name: '掷骰前进', exact: true }).click();
-  const manualRoll = page.getByRole('button', { name: '点击掷骰', exact: true });
-  await expect(manualRoll).toBeVisible();
-  await expect(page.locator('.cue-result')).toHaveCount(0);
-  await manualRoll.click();
-  await expect(page.locator('.cue-result')).toBeVisible();
-});
 
 // 动态费用（真人 2026-11-19 提的这条，复验时改了两处口：「改为始终可以勾选动态费用。在采用动态费用时自动添加一个
 // 已经设置好参数和输出的子图」「不再能够主动选择计算子图作为费用，而是将这个功能与这个初始准备好参数的子图绑定，

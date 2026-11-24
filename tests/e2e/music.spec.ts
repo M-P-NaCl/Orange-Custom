@@ -1,4 +1,4 @@
-import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
+import { test, expect, type Page, type WebSocketRoute } from './fixtures';
 import { createGame, getPlayerView } from '../../src/engine/game';
 import { defaultDeck, definitions, samplePack, toCatalog } from '../../src/shared/sample';
 import { contentHash } from '../../src/shared/content';

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 
 test('manual AI export and upload validate before applying and need no API service', async ({page,request}) => {
   let apiJobs=0;page.on('request',req=>{if(req.method()==='POST'&&new URL(req.url()).pathname==='/api/ai/jobs')apiJobs++;});

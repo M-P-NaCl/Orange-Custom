@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './fixtures';
 
 // 等待室里的按作品分享（FB-047）：房主建房后，参与者挑几件作品提交，房主逐件挑选加入本局房间或自己的工坊。
 // 这条要三个浏览器页、两次建卡、四次弹面板，和 app.spec.ts 里其它联机用例挤在同一个 worker 时会互相挤掉浏览器，所以单独放一个文件。
@@ -149,6 +149,6 @@ test('the lobby shares chosen works, and the host can put them into the room or 
     await expect(host.locator('.work-card').filter({ hasText: name }).locator('.work-lock-badge'), `${name} 应为只读`).toBeVisible();
   }
   await host.close();
-  await browser.close();
+  // Browser lifetime belongs to the worker fixture; only close pages owned by this test.
 });
 

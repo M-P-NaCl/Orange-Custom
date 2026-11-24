@@ -1,0 +1,160 @@
+import { test, expect } from './fixtures';
+
+
+
+
+
+
+test('the left menu collapses to an icon rail and hands the freed width to the page (FB-085)', async ({ page }) => {
+  // 真人 2026-11-20 14:58 提的这条要的是「屏幕其余元素的排版别被挤乱」，所以这里钉的不是按钮本身，
+  // 而是收起来之后的三件事：内容区把让出来的宽度全接住（不是留一条空档）、导航只剩图标但还能点、
+  // 底部那颗深色模式开关在图标条里仍然点得着。当面定的口径是不写本机存储，最后一并钉住。
+  await page.goto('/');
+  const shell = page.locator('.app-shell');
+  const collapse = page.getByRole('button', { name: '收起左侧菜单', exact: true });
+  const expand = page.getByRole('button', { name: '展开左侧菜单', exact: true });
+  const sidebarWidth = async () => (await page.locator('.sidebar').boundingBox())!.width;
+  const contentWidth = async () => (await page.locator('.main-content').boundingBox())!.width;
+  const home = page.getByRole('button', { name: '概览', exact: true });
+  const wide = await sidebarWidth();
+  const pageWide = await contentWidth();
+  expect(wide).toBeGreaterThan(200);
+  await collapse.click();
+  await expect(shell).toHaveClass(/nav-collapsed/);
+  // 收起来那一档与窄屏 ≤900px 的自动图标栏是同一套尺寸（styles.css 的 .app-shell.nav-collapsed .sidebar）。
+  expect(await sidebarWidth()).toBeLessThanOrEqual(80);
+  expect(await contentWidth()).toBeGreaterThan(pageWide);
+  // 图标条上仍能导航：文字藏了、图标还在、可访问名没丢（读屏与点选都不受影响）。
+  await expect(home.locator('span')).toBeHidden();
+  await expect(home.locator('svg')).toBeVisible();
+  await expect(page.locator('.sidebar-footer')).toBeVisible();
+  await expect(page.locator('.sidebar-footer .theme-toggle svg')).toBeVisible();
+  // 骑缝那颗钮没跑到屏幕外（它一半在侧栏内一半在外）。按类名取：可访问名跟着状态翻，别拿名字定位它自己。
+  const knob = (await page.locator('.sidebar-collapse').boundingBox())!;
+  expect(knob.x).toBeGreaterThan(0);
+  // 那颗钮只有一个，名字跟着状态翻（收起 ⇄ 展开），读屏不会同时报两条。
+  await expect(page.getByRole('button', { name: '收起左侧菜单', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await expect(page.getByRole('button', { name: '新角色', exact: true })).toBeVisible();
+  await home.click();
+  await expect(page.locator('h1')).toHaveText('Orange Custom');
+  // 再点一次展开，尺寸回到从前那一档。
+  await expand.click();
+  await expect(shell).not.toHaveClass(/nav-collapsed/);
+  expect(await sidebarWidth()).toBe(wide);
+  expect(await contentWidth()).toBe(pageWide);
+  // 不跨刷新记忆（与「动画效果」「音乐开关」那两条记 localStorage 的口味不同，是他当面选的）。
+  await collapse.click();
+  await expect(shell).toHaveClass(/nav-collapsed/);
+  await page.reload();
+  await expect(page.locator('.app-shell')).not.toHaveClass(/nav-collapsed/);
+  // 窄屏本来就是图标栏，那颗按钮不该再多占一处（≤900px 那条媒体查询把它藏了）。
+  await page.setViewportSize({ width: 820, height: 900 });
+  await expect(collapse).toBeHidden();
+  await expect(page.locator('.nav-item').first().locator('span')).toBeHidden();
+});
+
+
+test('the night mode switch restyles the shell and survives reloads (FB-010)', async ({ page }) => {
+  await page.goto('/');
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('data-theme', 'light');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  const lightShell = await page.locator('.workshop-page').evaluate(node => getComputedStyle(node).color);
+  await page.getByRole('button', { name: '黑夜模式', exact: true }).click();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('.workshop-page')).not.toHaveCSS('color', lightShell);
+  await page.reload();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await page.getByRole('button', { name: '浅色模式', exact: true }).click();
+  await expect(html).toHaveAttribute('data-theme', 'light');
+});
+
+
+test('a connected node input can be dragged to reroute or delete its wire (FB-039)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  const canvas = page.locator('.graph-canvas');
+  const center = async (target: { boundingBox: () => Promise<{ x: number; y: number; width: number; height: number } | null> }) => {
+    const rect = await target.boundingBox();
+    if (!rect) throw new Error('端点没有位置');
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  };
+  // FB-039 返工：那颗圆环按真人意见不再画出来，输入端口那一整片（判定半径 14）都是操作区。
+  // 这里按「离哪个端口最近」找出该拖哪一颗透明端点，并从端口偏右下的位置起手，
+  // 验证不一定要正中端口也能拖起来。
+  const anchorNear = async (handle: { boundingBox: () => Promise<{ x: number; y: number; width: number; height: number } | null> }) => {
+    const port = await center(handle);
+    const anchors = canvas.locator('.react-flow__edgeupdater-target');
+    // 端点是连线渲染完之后才挂上去的，先等到位再量距离；不等就会出现「一个都没找到」的偶发失败。
+    await expect(anchors).toHaveCount(2, { timeout: 15_000 });
+    let best: { x: number; y: number } | undefined;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (let i = 0, count = await anchors.count(); i < count; i++) {
+      const point = await center(anchors.nth(i));
+      const distance = Math.hypot(point.x - port.x, point.y - port.y);
+      if (distance < bestDistance) { bestDistance = distance; best = point; }
+    }
+    if (!best || bestDistance > 60) throw new Error(`离输入端口 ${Math.round(bestDistance)}px 内没有可拖的连线端点`);
+    return best;
+  };
+  const heal = canvas.locator('.react-flow__node').filter({ hasText: '治疗' }).first();
+  const execIn = heal.locator('.react-flow__handle[data-handleid="in"]');
+  // 新建卡片的默认图是「入口 → 治疗」：两条连线都在，执行入口是可拖的已连接状态。
+  await expect(canvas.locator('.react-flow__edge')).toHaveCount(2);
+  await expect(execIn).toHaveClass(/port-linked/);
+  // 1) 拖到画布空白处松手 → 这条执行连线被删掉
+  const pane = await canvas.boundingBox();
+  const start = await anchorNear(execIn);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(pane!.x + 30, pane!.y + 30, { steps: 14 });
+  await page.mouse.up();
+  await expect(canvas.locator('.react-flow__edge')).toHaveCount(1);
+  await expect(execIn).not.toHaveClass(/port-linked/);
+  // 2) 撤销把删掉的连线找回来
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  await expect(canvas.locator('.react-flow__edge')).toHaveCount(2);
+  await expect(execIn).toHaveClass(/port-linked/);
+  // 3) 同一次拖动里改接：把「治疗」的执行入口挪到「造成伤害」的执行入口
+  await page.getByLabel('搜索节点和属性').fill('造成伤害');
+  await page.locator('.node-library').getByRole('button', { name: '造成伤害', exact: true }).first().click();
+  const damage = canvas.locator('.react-flow__node').filter({ hasText: '造成伤害' }).first();
+  await expect(damage).toBeVisible();
+  // 新节点落在画布正中，可能压住旧节点，先自动布局把图整理开再拖端点。
+  await page.getByRole('button', { name: /自动布局|布局中/ }).click();
+  await expect(page.getByRole('button', { name: '自动布局' })).toHaveText('自动布局');
+  const from = await anchorNear(execIn);
+  const to = await center(damage.locator('.react-flow__handle[data-handleid="in"]'));
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 8 });
+  await page.mouse.move(to.x, to.y, { steps: 8 });
+  await page.mouse.up();
+  await expect(damage.locator('.react-flow__handle[data-handleid="in"]')).toHaveClass(/port-linked/);
+  await expect(execIn).not.toHaveClass(/port-linked/);
+  // 改接不是丢线：总数仍是两条（执行线换了落点，数据线没动）
+  await expect(canvas.locator('.react-flow__edge')).toHaveCount(2);
+});
+
+
+test('the settings page offers three colour-scheme choices and remembers the pick (FB-035)', async ({ page }) => {
+  await page.goto('/');
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('data-theme', 'light');   // 没选过就是跟随系统，测试环境是浅色
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await expect(page.getByRole('radiogroup', { name: '配色模式' })).toBeVisible();
+  await expect(page.getByRole('radio', { name: '跟随系统' })).toBeChecked();
+  await page.getByRole('radio', { name: '深色' }).click();
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('.settings-effective').first()).toContainText('深色');   // 外观那一组的状态行（作品密码组另有一行）
+  await page.reload();
+  await expect(html).toHaveAttribute('data-theme', 'dark');   // 手动档写进站点数据，刷新与重开都保持
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await page.getByRole('radio', { name: '跟随系统' }).click();
+  await expect(html).toHaveAttribute('data-theme', 'light');   // 交回系统 = 立刻跟着系统的浅色
+  await page.getByRole('button', { name: '黑夜模式', exact: true }).click();   // 侧栏一键切换＝写死手动档
+  await expect(html).toHaveAttribute('data-theme', 'dark');
+});

@@ -19,7 +19,9 @@
     "verify:quick": "node scripts/verify.mjs --quick",
     "verify:full": "node scripts/verify.mjs --full",
     "audit:e2e": "node tools/verify-audit.mjs",
-    "package:win": "npm run build && node scripts/package-win.mjs"
+    "package:win": "npm run build && node scripts/package-win.mjs",
+    "verify:area": "node scripts/verify.mjs --area",
+    "verify:selftest": "node --test scripts/verify/*.test.mjs"
   },
   "dependencies": {
     "@photonengine/realtime-core": "6.0.2",

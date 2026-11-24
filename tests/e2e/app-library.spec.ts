@@ -1,0 +1,779 @@
+import { test, expect } from './fixtures';
+import { mkdirSync } from 'node:fs';
+
+
+import { playPage } from './app.helpers';
+
+test('the workshop copies and deletes selected works together with their references intact', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const reserve = { kind: 'reserve', id: 'manage-reserve', name: '批量管理储备', author: '', revision: 1, stacking: 'stack', unit: 'turn', description: '', scripts: [] };
+  const literal = { op: 'literal', value: 1 };
+  const card = { kind: 'card', id: 'manage-card', name: '批量管理卡片', author: '', revision: 1, description: '[引用](reserve:manage-reserve)',
+    cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false,
+    scripts: [{ event: 'onPlay', body: [{ op: 'grantReserve', target: { op: 'context', key: 'self' }, duration: literal, layers: literal, reserveId: reserve.id }] }],
+  };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: '批量测试', definitions: [reserve, card] } });
+  expect(saved.ok()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '管理作品' }).click();
+  await page.getByPlaceholder('搜索作品').fill('批量管理');
+  await page.getByRole('button', { name: '选择当前结果' }).click();
+  await page.getByRole('button', { name: '复制所选' }).click();
+  await expect(page.getByRole('heading', { name: '批量管理卡片 · 副本', exact: true })).toBeVisible();
+  const library = await (await request.get('/api/library')).json();
+  const cardCopy = library.definitions.find((definition: { name: string }) => definition.name === '批量管理卡片 · 副本');
+  const reserveCopy = library.definitions.find((definition: { name: string }) => definition.name === '批量管理储备 · 副本');
+  expect(cardCopy.scripts[0].body[0].reserveId).toBe(reserveCopy.id);
+  expect(cardCopy.description).toContain(`(reserve:${reserveCopy.id})`);
+
+  await page.getByRole('heading', { name: reserve.name, exact: true }).click();
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: '删除所选' }).click();
+  await expect(page.getByRole('status')).toContainText('manage-reserve');
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: '删除所选' }).click();
+  await expect(page.getByRole('status')).toContainText('已删除 2 项作品');
+  await expect(page.getByRole('heading', { name: card.name, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: reserve.name, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '批量管理储备 · 副本', exact: true })).toBeVisible();
+});
+
+test('card details open reserve references in authored text, generated text and blocks', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const reserve = { kind: 'reserve', author: '', revision: 1, stacking: 'stack', unit: 'chapter', description: '', scripts: [] };
+  const external = { ...reserve, id: 'link-external', name: '外部储备测试' };
+  const internal = { ...reserve, id: 'link-internal', name: '卡内储备链接测试' };
+  const literal = { op: 'literal', value: 1 };
+  const card = { kind: 'card', id: 'link-card', name: '储备链接卡', author: '', revision: 1, description: '参阅[外部说明](reserve:link-external)。',
+    cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, inlineReserves: [internal],
+    scripts: [{ event: 'onPlay', body: [{ op: 'grantReserve', target: { op: 'context', key: 'self' }, duration: literal, layers: literal, reserveId: internal.id }] }],
+  };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: '链接测试', definitions: [external, card] } });
+  expect(saved.ok()).toBe(true);
+  await playPage(page);
+  await page.getByRole('button', { name: '创建房间', exact: true }).click();
+  await page.locator('.deck-row').filter({ hasText: card.name }).click({ button: 'right' });
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('link', { name: '外部说明', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: external.name })).toBeVisible();
+  await dialog.getByRole('button', { name: '返回上一项' }).click();
+  // FB-068（真人 11-13 02:47）：这段效果文本挪到「关联作品」之后、「查看效果节点」之前，且默认折叠——
+  // 先确认它收着（正文不在 DOM 里）、这段的小标题是明细里最后一个小标题（相关作品那两节都在它上面）、
+  // 「查看效果节点」那颗按钮在它下面还看得见（折叠时也在），再点开。
+  await expect(dialog.locator('.generated-effect')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: '查看效果节点' })).toBeVisible();
+  expect((await dialog.locator('h3').allInnerTexts()).at(-1)).toBe('节点生成的效果文本');
+  await page.screenshot({ path: '.cache/screenshots/第三十一波/light-01-作品明细默认折叠.png', fullPage: true });
+  await dialog.getByRole('button', { name: '展开效果文本' }).click();
+  await expect(dialog.getByRole('button', { name: '收起效果文本' })).toBeVisible();
+  await page.screenshot({ path: '.cache/screenshots/第三十一波/light-02-作品明细展开效果文本.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await dialog.getByRole('button', { name: '收起效果文本' }).click();
+  await page.screenshot({ path: '.cache/screenshots/第三十一波/dark-01-作品明细默认折叠.png', fullPage: true });
+  await dialog.getByRole('button', { name: '展开效果文本' }).click();
+  await page.screenshot({ path: '.cache/screenshots/第三十一波/dark-02-作品明细展开效果文本.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: null });
+  await dialog.locator('.generated-effect').getByRole('link', { name: internal.name }).click();
+  await expect(dialog.getByRole('heading', { name: internal.name })).toBeVisible();
+  // 跳到另一件作品之后回到折叠状态（与「查看效果节点」同一处理）。
+  await expect(dialog.locator('.generated-effect')).toHaveCount(0);
+  await dialog.getByRole('button', { name: '返回上一项' }).click();
+  await dialog.getByRole('region', { name: '相关储备效果' }).getByRole('link', { name: external.name }).click();
+  await expect(dialog.getByRole('heading', { name: external.name })).toBeVisible();
+  await dialog.getByRole('button', { name: '返回上一项' }).click();
+  await dialog.getByRole('button', { name: '查看效果节点' }).click();
+  await expect(dialog.getByLabel('只读能力节点图')).toBeVisible();
+  await dialog.getByRole('region', { name: '相关储备效果' }).getByRole('link', { name: internal.name }).click();
+  await expect(dialog.getByRole('heading', { name: internal.name })).toBeVisible();
+});
+
+test('card and character details cross-link hyper cards and referenced cards', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const base = { author: '', revision: 1, scripts: [] };
+  const target = { ...base, kind: 'card', id: 'xlink-target', name: '关联目标卡', description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false };
+  const hyper = { ...base, kind: 'card', id: 'xlink-hyper', name: '关联Hyper卡', description: '必带[目标卡](card:xlink-target)。', cardType: 'boost', cost: 0, level: 1, maxCopies: 0, hyper: true };
+  const owner = { ...base, kind: 'character', id: 'xlink-hero', name: '关联角色', description: '角色说明也要跳明细：[目标卡](card:xlink-target)。', role: 'player', hp: 5, handKeep: 3, atk: 0, def: 0, evd: 0, rec: 5, stars: 0, hyperId: 'xlink-hyper' };
+
+  const giver = { ...base, kind: 'card', id: 'xlink-giver', name: '关联发放卡', description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 3, hyper: false,
+    scripts: [{ event: 'onPlay', body: [{ op: 'giveCard', target: { op: 'context', key: 'self' }, cardId: 'xlink-target' }] }] };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: '互链测试', definitions: [target, hyper, giver, owner] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await playPage(page);
+  await page.getByRole('button', { name: '创建房间', exact: true }).click();
+  // Card effects referencing another card list it under related works.
+  await page.locator('.deck-row').filter({ hasText: /^关联发放卡/ }).click({ button: 'right' });
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: giver.name })).toBeVisible();
+  await dialog.getByRole('region', { name: '关联作品' }).getByRole('link', { name: target.name }).click();
+  await expect(dialog.getByRole('heading', { name: target.name })).toBeVisible();
+  // Hyper cards link back to their owners, and characters link to their hyper card.
+  await dialog.getByRole('button', { name: '返回上一项' }).click();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await page.getByLabel('你的角色').selectOption(owner.id);
+  await page.locator('.character-card-button').click();
+  await expect(dialog.getByRole('heading', { name: owner.name })).toBeVisible();
+  // The character details keep showing its author notes, now with working links of its own.
+  await expect(dialog.locator('.description-text')).toContainText('角色说明也要跳明细');
+  await dialog.getByRole('region', { name: '关联作品' }).getByRole('link', { name: hyper.name }).click();
+  await expect(dialog.getByRole('heading', { name: hyper.name })).toBeVisible();
+  await dialog.getByRole('region', { name: '关联作品' }).getByRole('link', { name: owner.name }).click();
+  await expect(dialog.getByRole('heading', { name: owner.name })).toBeVisible();
+  await dialog.getByRole('region', { name: '关联作品' }).getByRole('link', { name: hyper.name }).click();
+  // Authored card markup in the description renders as a link into the referenced card.
+  await dialog.locator('.description-text').getByRole('link', { name: '目标卡' }).click();
+  await expect(dialog.getByRole('heading', { name: target.name })).toBeVisible();
+});
+
+test('every kind of work links to every other kind from its details', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const base = { author: '', revision: 1, scripts: [] };
+  const target = { ...base, kind: 'card', id: 'allk-target', name: '全链目标卡', description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false };
+  const hyper = { ...base, kind: 'card', id: 'allk-hyper', name: '全链Hyper卡', description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 0, hyper: true };
+  const hero = { ...base, kind: 'character', id: 'allk-hero', name: '全链角色', role: 'player', hp: 5, handKeep: 3, atk: 0, def: 0, evd: 0, rec: 5, stars: 0, hyperId: 'allk-hyper',
+    description: '参阅[目标卡](card:allk-target)、[野怪](character:seed-wild)与[地图](map:seed-orbit)。' };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: '全类型互链', definitions: [target, hyper, hero] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await playPage(page);
+  await page.getByRole('button', { name: '创建房间', exact: true }).click();
+  await page.getByLabel('你的角色').selectOption(hero.id);
+  await page.locator('.character-card-button').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading', { name: hero.name })).toBeVisible();
+  // A character's notes reach a card, another character and a map, each with a link back.
+  await dialog.locator('.description-text').getByRole('link', { name: '目标卡' }).click();
+  await expect(dialog.getByRole('heading', { name: target.name })).toBeVisible();
+  await dialog.getByRole('button', { name: '返回上一项' }).click();
+  await dialog.locator('.description-text').getByRole('link', { name: '野怪' }).click();
+  await expect(dialog.getByRole('heading', { name: '野怪' })).toBeVisible();
+  await dialog.getByRole('button', { name: '返回上一项' }).click();
+  await dialog.locator('.description-text').getByRole('link', { name: '地图' }).click();
+  await expect(dialog.getByRole('heading', { name: '环形地图' })).toBeVisible();
+  // A map lists the works it pins by field alone: its wilds, Boss, mine and spore cards.
+  const related = dialog.getByRole('region', { name: '关联作品' });
+  await expect(related.getByRole('link', { name: '野怪' })).toBeVisible();
+  await expect(related.getByRole('link', { name: 'Boss' })).toBeVisible();
+  await related.getByRole('link', { name: 'Boss' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Boss' })).toBeVisible();
+});
+
+// FB-040 原作者保护：作品密码只在设置里，导出时写成校验值；导入时密码正确才可编辑，
+// 不知道密码可以只读导入（能删能用，但不能编辑 / 复制 / 导出），之后拿正确密码再导入即可解锁。
+test('an encrypted export can be re-imported editable with the password or read-only without it (FB-040)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await page.getByLabel('作品密码').fill('作者口令-42');
+  await page.getByRole('button', { name: '保存作品密码', exact: true }).click();
+  await expect(page.locator('.settings-passphrase-state')).toContainText('已设置');
+
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  const titled = `受保护作品-${Date.now()}`;
+  await page.getByLabel('作品名称', { exact: true }).fill(titled);
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+
+  // 把导出范围限定在这一件作品：搜索 → 勾「加密导出」→ 管理里选择当前结果 → 导出所选。
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await page.getByPlaceholder('搜索作品').fill(titled);
+  await page.getByRole('button', { name: '管理作品', exact: true }).click();
+  await page.getByRole('button', { name: /选择当前结果/ }).click();
+  // FB-040 返工：点导出后先弹窗问要不要加密，这里选「加密导出」。
+  await page.getByRole('button', { name: '导出所选', exact: true }).click();
+  const exportPanel = page.getByRole('dialog', { name: '导出方式' });
+  await expect(exportPanel).toBeVisible();
+  await expect(exportPanel.getByRole('button', { name: '加密导出', exact: true })).toBeEnabled();
+  const downloadPromise = page.waitForEvent('download');
+  await exportPanel.getByRole('button', { name: '加密导出', exact: true }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('作品导出（1 项）-加密.ojpack');
+  const stream = await download.createReadStream();
+  const packed = Buffer.concat(await new Promise<Buffer[]>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+    stream.on('end', () => resolve(chunks));
+    stream.on('error', reject);
+  }));
+
+  const packInput = page.locator('input[accept*=".ojpack"]');
+  // 导入这份包：密码错了会被拦下，不落库。
+  await page.getByRole('button', { name: '退出管理', exact: true }).click();
+  await packInput.setInputFiles({ name: download.suggestedFilename(), mimeType: 'application/zip', buffer: packed });
+  const panel = page.getByRole('dialog', { name: '内容包密码' });
+  await expect(panel).toBeVisible();
+  await panel.getByLabel('内容包密码').fill('不对的密码');
+  await panel.getByRole('button', { name: '解锁并导入', exact: true }).click();
+  await expect(panel.getByRole('alert')).toContainText('密码不正确');
+  // 不知道密码 → 只读导入：卡片带只读徽标，编辑页有说明、保存与复制都禁用。
+  await panel.getByRole('button', { name: '只读导入', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('已只读导入');
+  const card = page.locator('.work-card').filter({ hasText: titled });
+  await expect(card.locator('.work-lock-badge')).toHaveText('只读');
+  await card.click();
+  await expect(page.getByText('这是只读导入的作品')).toBeVisible();
+  await expect(page.getByRole('button', { name: '保存作品', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '复制', exact: true })).toBeDisabled();
+  // 再用正确密码导入同一份 → 解除只读。
+  await page.getByRole('button', { name: '返回作品库', exact: true }).first().click();
+  await packInput.setInputFiles({ name: download.suggestedFilename(), mimeType: 'application/zip', buffer: packed });
+  await panel.getByLabel('内容包密码').fill('作者口令-42');
+  await panel.getByRole('button', { name: '解锁并导入', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('密码正确，可编辑');
+  await expect(page.locator('.work-card').filter({ hasText: titled }).locator('.work-lock-badge')).toHaveCount(0);
+});
+
+
+test('the home page showcases one local work at random and opens it from there (FB-037)', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForLoadState('networkidle');   // 作品库是读进来的，读名字要等它稳定，否则随即会被换掉的随机作品干扰
+  const showcase = page.locator('.home-showcase');
+  await expect(showcase.getByRole('heading', { name: '随机作品' })).toBeVisible();
+  // 卡片 / 角色显示卡面，地图显示整体外观：两种展示形态必须恰好有一种。
+  await expect(showcase.locator('.home-showcase-art .card-art, .home-showcase-map .board-svg')).toHaveCount(1);
+  const name = await showcase.locator('h3').innerText();
+  await expect(showcase.locator('.home-showcase-copy p')).not.toBeEmpty();
+  await showcase.getByRole('button', { name: '查看明细' }).click();
+  await expect(page.getByRole('dialog')).toContainText(name);
+  await page.getByRole('button', { name: '关闭明细' }).click();
+  await showcase.getByRole('button', { name: '去工坊编辑' }).click();
+  // FB-093（2026-11-23 记的既有偶发红）：这块展示的是**随机**一件作品，选到卡片／角色时工坊直接就有「作品名称」
+  // 那一格；选到**地图**时名称在「地图设置」那个弹窗里（与上面那条新建地图的用例同一走法），
+  // 所以先按有没有那一格决定要不要开地图设置，别把随机性当 bug。
+  if (await page.getByLabel('作品名称').count() === 0) await page.getByRole('button', { name: '地图设置', exact: true }).click();
+  await expect(page.getByLabel('作品名称')).toHaveValue(name);
+});
+
+
+test('a work saves its flavor text and shows it in the live preview, showcase and details', async ({ page }) => {
+  const name = '风味文本测试卡';
+  const flavor = '夜风翻过了山。\n灯仍亮着。';
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByLabel('作品名称', { exact: true }).fill(name);
+  const field = page.getByRole('textbox', { name: '风味文本', exact: true });
+  const preview = page.locator('.live-card-preview .flavor-text');
+  await field.fill('   ');
+  await expect(preview).toHaveCount(0);
+  await field.fill(flavor);
+  await expect(preview).toBeVisible();
+  await expect(preview).toHaveCSS('font-style', 'italic');
+  await expect(preview).toHaveCSS('font-synthesis-style', 'auto');
+  expect(await preview.textContent()).toBe(flavor);
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+
+  await page.route('**/api/library', async route => {
+    const response = await route.fetch();
+    const pack = await response.json();
+    await route.fulfill({ response, json: { ...pack, definitions: pack.definitions.filter((work: { name: string }) => work.name === name) } });
+  });
+  await page.reload();
+  const showcase = page.getByRole('region', { name: '随机作品' });
+  await expect(showcase.getByRole('heading', { name })).toBeVisible();
+  await expect(showcase.locator('.flavor-text')).toHaveText(flavor);
+  await showcase.getByRole('button', { name: '查看明细' }).click();
+  await expect(page.getByRole('dialog').locator('.description-text + .flavor-text')).toHaveText(flavor);
+  await page.getByRole('button', { name: '关闭明细' }).click();
+  await showcase.getByRole('button', { name: '去工坊编辑' }).click();
+  await expect(field).toHaveValue(flavor);
+  await field.fill('');
+  await expect(preview).toHaveCount(0);
+});
+
+
+// 作品名「注音」：小字号排在作品名上方（日文中给汉字标读法那种样子），规则上没有任何含义。
+// 显示位置只有作品明细的标题上方、工坊实时卡面预览、对局手牌「展开」档、等待室角色卡与首页随机作品
+// （口径写在 src/shared/types.ts 的 ContentBase.nameRuby）。这条用例覆盖工坊这一侧的三处。
+test('a work carries a name reading shown above its name, not as part of the rules', async ({ page }) => {
+  const name = '注音测试卡';
+  const ruby = 'ふりがな · テスト';
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByLabel('作品名称', { exact: true }).fill(name);
+  const field = page.getByRole('textbox', { name: '作品名注音', exact: true });
+  const preview = page.locator('.live-card-preview .name-ruby');
+  // 只填空格＝没有注音（工坊把那一行写成 undefined，所以旧作品的规范哈希不会因此改变）。
+  await field.fill('   ');
+  await expect(preview).toHaveCount(0);
+  await field.fill(ruby);
+  await expect(preview).toHaveText(ruby);
+  await expect(preview).toHaveCSS('display', 'block');
+  // 注音那颗排在名字前面、字号比名字小（另起一行靠 display:block，所以在名字上方）。
+  const sizes = await page.locator('.live-card-preview .hand-card h3').evaluate(node => {
+    const reading = node.querySelector('.name-ruby');
+    return { name: parseFloat(getComputedStyle(node).fontSize), reading: reading ? parseFloat(getComputedStyle(reading).fontSize) : 0, first: node.firstElementChild === reading };
+  });
+  expect(sizes.first).toBe(true);
+  expect(sizes.reading).toBeGreaterThan(0);
+  expect(sizes.reading).toBeLessThan(sizes.name);
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+
+  await page.route('**/api/library', async route => {
+    const response = await route.fetch();
+    const pack = await response.json();
+    await route.fulfill({ response, json: { ...pack, definitions: pack.definitions.filter((work: { name: string }) => work.name === name) } });
+  });
+  await page.reload();
+  const showcase = page.getByRole('region', { name: '随机作品' });
+  await expect(showcase.locator('.name-ruby')).toHaveText(ruby);
+  await showcase.getByRole('button', { name: '查看明细' }).click();
+  await expect(page.getByRole('dialog').locator('h2 .name-ruby')).toHaveText(ruby);
+  await page.getByRole('button', { name: '关闭明细' }).click();
+  await showcase.getByRole('button', { name: '去工坊编辑' }).click();
+  await expect(field).toHaveValue(ruby);
+  await field.fill('');
+  await expect(preview).toHaveCount(0);
+});
+
+
+// 卡面上的标签（真人 2026-11-19 01:46：「位置放在卡图下方」）：工坊「作品属性」右侧那张实时卡面预览
+// 跟着标签编辑器当场变，首页「随机作品」那张排在卡图正下方；超过四颗收成一颗「+N」（口径在 components/CardTags.tsx）。
+test('a card face carries its own tags below the artwork', async ({ page }) => {
+  const name = '卡面标签测试卡';
+  const tags = ['近战', '范围', '突袭', '守护', '连击', '远击'];
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByLabel('作品名称', { exact: true }).fill(name);
+  const preview = page.locator('.live-card-preview .card-face-tags em');
+  // 没打标签时那一列根本不渲染（不是排一颗空的胶囊）。
+  await expect(page.locator('.live-card-preview .card-face-tags')).toHaveCount(0);
+  for (const tag of tags) {
+    await page.getByRole('button', { name: '添加标签', exact: true }).click();
+    await page.getByLabel('新标签名称').fill(tag);
+    await page.keyboard.press('Enter');
+  }
+  // 预览里只排前四颗，其余收成「+2」，停在上面看得见没排下的那两颗。
+  await expect(preview).toHaveText(['#近战', '#范围', '#突袭', '#守护', '+2']);
+  await expect(preview.last()).toHaveAttribute('title', '还有 2 个标签：#连击 #远击');
+  // 标签在预览里落在卡图那条的下端，与手牌那一处同一排布。
+  const previewBoxes = await page.locator('.live-card-preview .hand-card-media').evaluate(node => {
+    const art = node.querySelector('.card-art')!.getBoundingClientRect();
+    const strip = node.querySelector('.card-face-tags')!.getBoundingClientRect();
+    return { artBottom: art.bottom, stripTop: strip.top, stripWidth: strip.width, artWidth: art.width };
+  });
+  expect(previewBoxes.stripTop).toBeGreaterThanOrEqual(previewBoxes.artBottom - 1);
+  expect(previewBoxes.stripWidth).toBeLessThanOrEqual(previewBoxes.artWidth + 1);
+  // 实拍两份（浅色与纯深灰）：窄竖条里标签一颗一行、长了打省略号，第五颗起是「+2」。
+  mkdirSync('.cache/screenshots', { recursive: true });
+  await page.locator('.live-card-preview').screenshot({ path: '.cache/screenshots/dev74-workshop-preview-light.png' });
+  await page.getByRole('button', { name: '黑夜模式' }).click();
+  await page.locator('.live-card-preview').screenshot({ path: '.cache/screenshots/dev74-workshop-preview-dark.png' });
+  // 侧栏那颗按钮的文字随配色变（切到深色后读「浅色模式」），所以第二下点的是这个名字。
+  await page.getByRole('button', { name: '浅色模式' }).click();
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+
+  await page.route('**/api/library', async route => {
+    const response = await route.fetch();
+    const pack = await response.json();
+    await route.fulfill({ response, json: { ...pack, definitions: pack.definitions.filter((work: { name: string }) => work.name === name) } });
+  });
+  await page.reload();
+  const showcase = page.getByRole('region', { name: '随机作品' });
+  const shown = showcase.locator('.home-showcase-art .card-face-tags em');
+  await expect(shown).toHaveText(['#近战', '#范围', '#突袭', '#守护', '+2']);
+  const showcaseBoxes = await showcase.locator('.home-showcase-art').evaluate(node => {
+    const art = node.querySelector('.card-art')!.getBoundingClientRect();
+    const strip = node.querySelector('.card-face-tags')!.getBoundingClientRect();
+    return { artBottom: art.bottom, stripTop: strip.top };
+  });
+  expect(showcaseBoxes.stripTop).toBeGreaterThanOrEqual(showcaseBoxes.artBottom - 1);
+  // 实拍：首页那张卡图宽（300px 一列），标签在图下方横排换行，第四颗之后仍是「+2」。
+  await showcase.screenshot({ path: '.cache/screenshots/dev74-home-showcase.png' });
+  // 存进去的还是那六颗标签本身：卡面这一列只是显示，不改数据（回到工坊仍是六颗）。
+  await showcase.getByRole('button', { name: '去工坊编辑' }).click();
+  await expect(page.locator('.tag-editor-chip em')).toHaveText(tags.map(tag => `#${tag}`));
+  // 真人选的是「只有卡片显示」：角色同样有这个字段，但角色卡面不排这一列。
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await page.getByRole('button', { name: '新角色', exact: true }).click();
+  await page.getByLabel('作品名称', { exact: true }).fill('卡面标签角色对照');
+  await page.getByRole('button', { name: '添加标签', exact: true }).click();
+  await page.getByLabel('新标签名称').fill('近战');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.tag-editor-chip em')).toHaveText(['#近战']);
+  await expect(page.locator('.live-card-preview .character-card .card-face-tags')).toHaveCount(0);
+});
+
+
+test('work tags are added and removed one chip at a time (FB-038)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  const titled = `标签作品-${Date.now()}`;
+  await page.getByLabel('作品名称', { exact: true }).fill(titled);
+  // 一个个独立标签：点「＋ 添加标签」出输入框，回车落一个胶囊；叉号删一个。
+  await page.getByRole('button', { name: '添加标签', exact: true }).click();
+  await page.getByLabel('新标签名称').fill('近战');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: '添加标签', exact: true }).click();
+  await page.getByLabel('新标签名称').fill('范围');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.tag-editor-chip em')).toHaveText(['#近战', '#范围']);
+  // 重复添加同一个标签不会多出一个胶囊
+  await page.getByRole('button', { name: '添加标签', exact: true }).click();
+  await page.getByLabel('新标签名称').fill('近战');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.tag-editor-chip em')).toHaveText(['#近战', '#范围']);
+  await page.getByRole('button', { name: '删除标签 近战' }).click();
+  await expect(page.locator('.tag-editor-chip em')).toHaveText(['#范围']);
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+  // 数据仍是 tags: string[]：回到作品库后卡片上仍是胶囊，搜索也按标签命中。
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await page.getByPlaceholder('搜索作品').fill('范围');
+  await expect(page.locator('.work-card').filter({ hasText: titled }).locator('.tag-chips')).toContainText('#范围');
+});
+
+
+test('work management exports the selected works as one re-importable pack (FB-011)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '管理作品', exact: true }).click();
+  await page.getByRole('button', { name: /选择当前结果/ }).click();
+  await expect(page.getByText(/已选 \d+ 项/)).toBeVisible();
+  await page.getByRole('button', { name: '导出所选', exact: true }).click();
+  // FB-040 之后导出前会问一句，这里走「直接导出」这条老路。
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('dialog', { name: '导出方式' }).getByRole('button', { name: '直接导出', exact: true }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toMatch(/\.ojpack$/);
+  const stream = await download.createReadStream();
+  const chunks: Buffer[] = await new Promise((resolve, reject) => {
+    const data: Buffer[] = [];
+    stream.on('data', (chunk: Buffer) => data.push(chunk));
+    stream.on('end', () => resolve(data));
+    stream.on('error', reject);
+  });
+  const bytes = Buffer.concat(chunks);
+  // .ojpack 是 zip 容器：PK 头 + 非空文件。
+  expect(bytes.subarray(0, 2).toString('hex')).toBe('504b');
+  expect(bytes.length).toBeGreaterThan(100);
+});
+
+
+test('the work library sorts works by name, author and card fields (FB-044)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  // 作品库那几个类型标签页的可访问名带数量（「卡片 7」），而「新卡片」那颗创建按钮也含「卡片」二字，
+  // 所以这里按 `.workshop-filter .tabs` 里的位置来点，避免歧义。
+  const tab = (name: string) => page.locator(`.workshop-filter .tabs button`).filter({ hasText: name }).first();
+  await tab('卡片').click();
+  const cards = () => page.locator('.work-card h3');
+  const titles = async () => cards().allInnerTexts();
+  const plainTitles = await titles();
+  const sortedTitles = [...plainTitles].sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  expect(sortedTitles.length).toBeGreaterThan(1);
+
+  const panel = page.getByRole('dialog', { name: '排序与筛选' });
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click();
+  await expect(panel, '面板打开').toBeVisible();
+  // 卡片标签页：三种卡片排序可用；「星星」就是卡片的使用费用。
+  // 排序项的名字来自词条（engine.s96 等）：真人 90b3b18 把「最低使用等级」改成「使用等级」，这里跟着改。
+  await expect(panel.getByRole('radio', { name: '卡片类型（卡片）' }), '卡片类型可排').toBeEnabled();
+  await expect(panel.getByRole('radio', { name: '使用等级（卡片）' }), '等级可排').toBeEnabled();
+  await expect(panel.getByRole('radio', { name: '星星（卡片）' }), '星星可排').toBeEnabled();
+  await panel.getByRole('radio', { name: '名称' }).check();
+  await expect(panel.getByRole('checkbox', { name: '倒序' }), '选了依据后倒序可用').toBeEnabled();
+  await expect(cards().first(), '按名称排的第一张').toHaveText(sortedTitles[0]);
+  await panel.getByRole('radio', { name: '作者' }).check();
+  const authorTitles = await titles();
+  expect([...authorTitles].sort((a, b) => a.localeCompare(b, 'zh-CN'))).toEqual(sortedTitles);
+  // 星星（使用费用）排序：0 星的排在前，且不会把作品排丢。
+  await panel.getByRole('radio', { name: '星星（卡片）' }).check();
+  expect((await titles()).length).toBe(plainTitles.length);
+  await panel.getByRole('checkbox', { name: '倒序' }).check();
+  expect((await titles()).length).toBe(plainTitles.length);
+  // 回到「不排序」＝恢复导入顺序，这条是老行为，不能被排序改动影响。
+  await panel.getByRole('radio', { name: '不排序（保持现在的顺序）' }).check();
+  await expect.poll(async () => (await titles()).join('|')).toBe(plainTitles.join('|'));
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await expect(panel, '完成后面板关闭').toHaveCount(0);
+});
+
+
+// FB-044：作品库新增「排序 · 筛选」。界面落点在搜索框旁边那颗按钮，点开一个「排序与筛选」面板；
+// 卡片类型 / 等级 / 星星三组只在「卡片」标签页给出（等级与星星按上下限、含端点），
+// 作者与标签两组所有标签页都有（都能输入文字筛候选，标签那组另有「无标签」）。
+test('the work library filters works by card ranges, authors and tags (FB-044)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  const tab = (name: string) => page.locator(`.workshop-filter .tabs button`).filter({ hasText: name }).first();
+  await tab('卡片').click();
+  const cards = () => page.locator('.work-card h3');
+  const titles = async () => cards().allInnerTexts();
+  const plainTitles = await titles();
+  const panel = page.getByRole('dialog', { name: '排序与筛选' });
+  // 给一张内置卡片打一个只此一份的标签：既验标签筛选，也验「无标签」那一项。
+  const tag = `波次测试${Date.now()}`;
+  await page.getByPlaceholder('搜索作品').fill('攻击提升');
+  await page.locator('.work-card').first().click();
+  await page.getByRole('button', { name: '添加标签', exact: true }).click();
+  await page.getByLabel('新标签名称').fill(tag);
+  await page.getByLabel('新标签名称').press('Enter');
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await page.getByPlaceholder('搜索作品').fill('');
+
+  // 卡片属性筛选：按「陷阱」筛就只剩陷阱卡（同组是「或」；卡片名不是卡片类型，所以这里按落点数量与内容验）。
+  const fast = { timeout: 8_000 };
+  const trapCount = Number((await page.locator('.workshop-filter .tabs button').filter({ hasText: '卡片' }).first().innerText()).match(/\d+/)?.[0] ?? 0);
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click(fast);
+  await expect(panel.getByRole('heading', { name: '卡片类型' }), '卡片类型一组').toBeVisible(fast);
+  const trapBox = panel.getByRole('checkbox', { name: '陷阱', exact: true });
+  await trapBox.check(fast);
+  await expect(panel, '勾上一个条件后计数为 1').toContainText('已生效 1 项', fast);
+  await page.getByRole('button', { name: '完成', exact: true }).click(fast);
+  const trapTitles = await titles();
+  expect(trapTitles.length).toBeGreaterThan(0);
+  expect(trapTitles.length).toBeLessThan(trapCount);
+  expect(trapTitles).not.toContain('攻击提升');
+  await page.getByRole('button', { name: '管理作品', exact: true }).click(fast);
+  await expect(page.getByRole('button', { name: /选择当前结果|取消选择当前结果/ }), '批量管理那一排').toBeVisible(fast);
+  // 「选择当前结果」跟着新的筛选结果走（批量管理那一排本来就按 filtered 计数）。
+  await page.getByRole('button', { name: /选择当前结果/ }).click(fast);
+  await expect(page.locator('.work-management'), '已选数量跟着筛选结果').toContainText(`已选 ${trapTitles.length} 项`, fast);
+  await page.getByRole('button', { name: '退出管理', exact: true }).click(fast);
+
+  // 标签筛选 + 标签搜索框（先把「陷阱」那条撤掉，让计数好核对）。
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click(fast);
+  await trapBox.uncheck(fast);
+  await expect(trapBox, '陷阱这条已取消').not.toBeChecked(fast);
+  await panel.getByLabel('按标签文字筛标签').fill(tag);
+  const tagBox = panel.getByRole('checkbox', { name: `#${tag}` });
+  await expect(tagBox, '标签搜索框只留下这一个标签').toBeVisible(fast);
+  await tagBox.check(fast);
+  await page.getByRole('button', { name: '完成', exact: true }).click(fast);
+  // 标签组内是「或」：只剩这一张打了标签的卡（陷阱那组已经取消）。
+  await expect(cards(), '标签筛后只剩打了标签的那张').toHaveCount(1, fast);
+  await expect(page.locator('.work-card').filter({ hasText: '攻击提升' }), '就是刚存标签的那张').toHaveCount(1, fast);
+  // 与搜索框叠加（组间是「且」）：搜索框一填「不相关」，谁都不剩。
+  await page.getByPlaceholder('搜索作品').fill('不存在的作品名');
+  await expect(page.locator('.work-card'), '搜索框与标签筛选是「且」').toHaveCount(0, fast);
+  await page.getByPlaceholder('搜索作品').fill('攻击提升');
+  await expect(cards(), '搜索框填回那张卡').toHaveCount(1, fast);
+  await page.getByPlaceholder('搜索作品').fill('');
+
+  // 「无标签」那一项：把标签换成无标签，打了标签的那张就被筛掉。
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click(fast);
+  await tagBox.uncheck(fast);
+  await panel.getByRole('checkbox', { name: '无标签' }).check(fast);
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await expect(page.locator('.work-card').filter({ hasText: '攻击提升' })).toHaveCount(0);
+  expect((await titles()).length).toBeLessThan(plainTitles.length);
+
+  // 等级改成上下限（含）筛：内置卡片只有 1 / 2 级，取 2–9 就只剩 2 级那几张（攻击提升是 1 级、被筛掉）。
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click(fast);
+  await expect(panel.getByRole('heading', { name: '使用等级' }), '等级一组改成了上下限').toBeVisible(fast);
+  const levelMin = panel.getByRole('spinbutton', { name: '等级下限' });
+  const levelMax = panel.getByRole('spinbutton', { name: '等级上限' });
+  await expect(levelMin, '等级下限输入').toBeVisible(fast);
+  await expect(panel.getByRole('heading', { name: '星星（卡片使用费用）' }), '星星一组同样是上下限').toBeVisible(fast);
+  await expect(panel.getByRole('spinbutton', { name: '星星下限' })).toBeVisible(fast);
+  await levelMin.fill('2');
+  await levelMax.fill('9');
+  await expect(panel, '无标签 + 等级下限 + 等级上限').toContainText('已生效 3 项', fast);
+  await page.getByRole('button', { name: '完成', exact: true }).click(fast);
+  const levelTitles = await titles();
+  expect(levelTitles.length).toBeGreaterThan(0);
+  expect(levelTitles).not.toContain('攻击提升');
+  // 填反了（下限 > 上限）：面板写明这条没生效，整条区间也不计数（只剩「无标签」那一条）。
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click(fast);
+  await levelMax.fill('1');
+  await expect(panel).toContainText('下限比上限大', fast);
+  await expect(panel).toContainText('已生效 1 项', fast);
+  await levelMax.fill('');
+  await levelMin.fill('');
+  await page.getByRole('button', { name: '完成', exact: true }).click(fast);
+  // 回到只有「无标签」那一条：刚打标签的那张不在，别的还在（不比件数——前面的用例会往库里增删作品）。
+  await expect(page.locator('.work-card').filter({ hasText: '攻击提升' })).toHaveCount(0, fast);
+  expect((await titles()).length).toBeGreaterThan(0);
+
+  // 作者筛选：操作与标签一致。作者名不写死（内置作品的作者是「内置」，玩家新造的是「本地创作者」，
+  // 取决于此前哪些用例跑过），这里直接从作者列表里取第一个来验。
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click(fast);
+  await panel.getByRole('checkbox', { name: '无标签' }).uncheck(fast);
+  await expect(panel.getByRole('heading', { name: '作者' }), '作者一组').toBeVisible(fast);
+  await expect(panel, '撤掉无标签后没有生效条件').toContainText('已生效 0 项', fast);
+  const candidateCount = await panel.locator('.work-filter-authors .checkbox-label').count();
+  const firstAuthor = (await panel.locator('.work-filter-authors .checkbox-label').first().innerText()).trim();
+  await panel.getByLabel('按作者文字筛作者').fill(firstAuthor);
+  const authorBox = panel.getByRole('checkbox', { name: firstAuthor });
+  await expect(authorBox, '作者搜索框只留下这一个作者').toBeVisible(fast);
+  await expect(panel.locator('.work-filter-authors .checkbox-label'), '候选只剩这一位').toHaveCount(1, fast);
+  await authorBox.check(fast);
+  await expect(panel, '作者一条就算一条').toContainText('已生效 1 项', fast);
+  await page.getByRole('button', { name: '完成', exact: true }).click(fast);
+  // 作者这一组是不是真在筛？看「撤掉作者一条」前后列表的变化，而不是把作者名或件数写死
+  // （内置作品的作者都是「内置」，只勾这一位时列表可能一张不少）。
+  const withAuthor = await titles();
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click(fast);
+  await authorBox.uncheck(fast);
+  await expect(panel, '取消作者后没有生效条件').toContainText('已生效 0 项', fast);
+  await page.getByRole('button', { name: '完成', exact: true }).click(fast);
+  const dropped = (await titles()).filter(title => !withAuthor.includes(title));
+  if (candidateCount > 1) {
+    // 库里作者不止一位时，只勾一位作者必然筛走别的作者的作品。
+    expect(dropped.length, `作者有 ${candidateCount} 位，筛走的作品不该为 0`).toBeGreaterThan(0);
+  }
+  expect(new Set(withAuthor).size).toBe(withAuthor.length);
+
+  // 其它标签页：三组卡片属性排序禁用并写明原因，作者与标签筛选照常可用。
+  // （面板是模态的，标签页在它后面点不到：必须先关面板再切标签页。）
+  await tab('储备效果').click();
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click();
+  await expect(panel.getByRole('radio', { name: '卡片类型（卡片）' })).toBeDisabled();
+  await expect(panel.getByRole('radio', { name: '星星（卡片）' })).toBeDisabled();
+  await expect(panel).toContainText('这个标签页没有卡片属性可筛');
+  await expect(panel.getByRole('heading', { name: '作者' })).toBeVisible();
+  await panel.getByRole('radio', { name: '名称' }).check();
+  await page.getByRole('button', { name: '清除排序与筛选', exact: true }).click();
+  await expect(panel.getByRole('button', { name: '清除排序与筛选', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await tab('全部').click();
+  await expect(page.getByRole('button', { name: '管理作品', exact: true })).toBeVisible();
+  await expect(panel).toHaveCount(0);
+});
+
+
+// FB-042：导入内容包现在可以一次选多份，并先弹「选择要导入的作品」。
+test('importing several packs lets the player pick works, with references auto-checked and overwrites flagged (FB-042)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  const work = (title: string) => page.locator('.work-card').filter({ hasText: title });
+  const tab = (name: string) => page.locator('.workshop-filter .tabs button').filter({ hasText: name }).first();
+  const packJson = (name: string, definitions: unknown[]) => ({
+    name: `${name}.json`, mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ format: 'orange-forge', version: 2, name, definitions })),
+  });
+  const reserve = { id: 'fb042-res', kind: 'reserve', name: '联动储备', description: '被新卡片引用', author: '试玩者', revision: 1, stacking: 'cross', unit: 'turn', scripts: [] };
+  const fresh = { id: 'fb042-new', kind: 'card', name: '联动卡片', description: '要一起带上被引用的储备', author: '试玩者', revision: 1, cardType: 'boost', cost: 1, level: 1, maxCopies: 3, hyper: false,
+    scripts: [{ event: 'onPlay', id: 's1', body: [{ op: 'grantReserve', target: { op: 'context', key: 'self' }, reserveId: 'fb042-res', duration: { op: 'literal', value: 2 }, layers: { op: 'literal', value: 1 } }] }] };
+  const stale = { id: 'seed-brave', kind: 'card', name: '攻击提升', description: '同名同 ID 的老内容，导入会覆盖本机那一份', author: '试玩者', revision: 1, cardType: 'boost', cost: 2, level: 1, maxCopies: 3, hyper: false, scripts: [] };
+  const tagged = { id: 'fb042-tag', kind: 'reserve', name: '顺手储备', description: '来自第二份内容包', author: '试玩者', revision: 1, stacking: 'stack', unit: 'chapter', tags: ['批量导入'], scripts: [] };
+
+  await page.locator('input[accept*=".ojpack"]').setInputFiles([packJson('联动包', [stale, fresh, reserve]), packJson('顺手包', [tagged])]);
+  const panel = page.getByRole('dialog', { name: '选择要导入的作品' });
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText('4 项作品来自 2 个内容包');
+  await expect(panel.locator('.import-pick-row')).toHaveCount(4);
+  // 会覆盖现有作品的那一项：标出来、默认不勾。
+  const overwrite = panel.locator('.import-pick-row').filter({ hasText: '攻击提升' });
+  await expect(overwrite.locator('.import-pick-badge.is-overwrite')).toContainText('会覆盖现有作品');
+  await expect(overwrite.getByRole('checkbox')).not.toBeChecked();
+  // 被引用而没有替身的那份：随引用作品自动勾选（复选框锁住），并写明是谁引用了它。
+  const referenced = panel.locator('.import-pick-row').filter({ hasText: '联动储备' });
+  await expect(referenced.getByRole('checkbox')).toBeChecked();
+  await expect(referenced.getByRole('checkbox')).toBeDisabled();
+  await expect(referenced.locator('.import-pick-note')).toContainText('随引用作品自动勾选');
+  await expect(referenced.locator('.import-pick-note')).toContainText('联动卡片');
+  await expect(panel.getByRole('button', { name: /^导入所选（/ })).toHaveText('导入所选（3 项）');
+
+  // 搜索框与作品类型标签页：只影响列出来的那些行（勾选状态不变）。
+  const pickTab = (name: string) => panel.locator('.import-pick-tabs button').filter({ hasText: name }).first();
+  const importButton = panel.getByRole('button', { name: /^导入所选（/ });
+  const row = (title: string) => panel.locator('.import-pick-row').filter({ has: page.locator('strong', { hasText: title }) });
+  await panel.getByLabel('按名称、作者或 ID 搜索').fill('顺手');
+  await expect(panel.locator('.import-pick-row')).toHaveCount(1);
+  await panel.getByLabel('按名称、作者或 ID 搜索').fill('');
+  await pickTab('卡片').click();
+  await expect(panel.locator('.import-pick-row')).toHaveCount(2);
+  await expect(row('联动卡片').getByRole('checkbox')).toBeChecked();
+  await expect(row('攻击提升').getByRole('checkbox')).not.toBeChecked();
+  await expect(importButton).toHaveText('导入所选（3 项）');
+  await pickTab('储备效果').click();
+  await expect(panel.locator('.import-pick-row')).toHaveCount(2);
+  await pickTab('全部').click();
+  // 取消勾选引用方 → 被引用的那项跟着松开（面板说明里写的就是这件事）。
+  await row('联动卡片').getByRole('checkbox').uncheck();
+  await expect(row('联动储备').getByRole('checkbox')).not.toBeChecked();
+  await expect(row('联动储备').getByRole('checkbox')).toBeEnabled();
+  await expect(row('联动储备')).not.toContainText('随引用作品自动勾选');
+  await expect(importButton).toHaveText('导入所选（1 项）');
+  await row('联动卡片').getByRole('checkbox').check();
+  await expect(row('联动储备').getByRole('checkbox')).toBeDisabled();
+  await expect(panel.locator('.import-pick-summary')).toContainText('1 项因被引用自动勾选');
+  await expect(importButton).toHaveText('导入所选（3 项）');
+  // 一键勾选：把默认放弃的「会覆盖」那项也带上，摘要里要写明会覆盖几项。
+  await panel.getByRole('button', { name: '勾选当前结果', exact: true }).click();
+  await expect(importButton).toHaveText('导入所选（4 项）');
+  await expect(panel.locator('.import-pick-summary')).toContainText('其中 1 项会覆盖现有作品');
+  await row('攻击提升').getByRole('checkbox').uncheck();
+  await expect(importButton).toHaveText('导入所选（3 项）');
+  // 一键取消：当前结果全放开，被引用的那项也一起松开，这时确认按钮不可点。
+  await panel.getByRole('button', { name: '取消勾选当前结果', exact: true }).click();
+  await expect(importButton).toHaveText('导入所选（0 项）');
+  await expect(importButton).toBeDisabled();
+  await panel.getByRole('button', { name: '勾选当前结果', exact: true }).click();
+  await row('攻击提升').getByRole('checkbox').uncheck();
+
+  await importButton.click();
+  await expect(page.getByRole('status')).toContainText('已导入 3 项作品');
+  await expect(page.getByRole('status')).toContainText('另有 1 项未勾选、没有导入');
+  await expect(page.getByRole('dialog', { name: '选择要导入的作品' })).toHaveCount(0);
+
+  // 勾上的三项都进来了；被放弃的那份仍是本机原样（没有因为这次导入而 +1）。
+  await expect(work('联动卡片')).toHaveCount(1);
+  await expect(work('顺手储备')).toHaveCount(1);
+  await tab('储备效果').click();
+  await expect(work('联动储备')).toHaveCount(1);
+  await tab('卡片').click();
+  await page.getByPlaceholder('搜索作品').fill('攻击提升');
+  // FB-060 之后那一行的类型标签换成与主页「随机作品」同一条词条（「卡片 · 第 N 版」），
+  // 修订号不再包在内层 span 里，所以这里直接读整条小标签、抠出数字。
+  const revision = await work('攻击提升').locator('.small-label').innerText();
+  await tab('全部').click();
+  await page.getByPlaceholder('搜索作品').fill('');
+  expect(Number(revision.replace(/\D/g, ''))).toBeGreaterThanOrEqual(1);
+
+  // 只有一份内容包、里面只有一项作品时不拦（FB-040 那条单作品导入的老路）。
+  await page.locator('input[accept*=".ojpack"]').setInputFiles(packJson('单独一份', [{ ...tagged, id: 'fb042-solo', name: '单独一份', tags: [] }]));
+  await expect(page.getByRole('dialog', { name: '选择要导入的作品' })).toHaveCount(0);
+  await expect(page.getByRole('status')).toContainText('已导入「单独一份」的 1 项内容');
+  await expect(work('单独一份')).toHaveCount(1);
+});
+
+
+// FB-060（真人 2026-11-12 18:29）：工坊那一行只显示名字与作者，看不出这件作品是什么样子、写了什么。
+// 改成与主页「随机作品」同一批内容（小图 / 类型与修订号 / 名称 / 说明 / 作者），排版仍是一行行。
+test('the work library rows show the same content as the home showcase (FB-060)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  const row = page.locator('.work-card').filter({ hasText: '获得星星' }).first();
+  await expect(row, '内置卡片那一行在').toBeVisible();
+  // 小图：卡片 / 角色走卡面（有插画用插画、没有用占位图形），地图走棋盘整体外观（FB-010：棋盘不随主题变色）。
+  await expect(row.locator('.work-card-art .card-art'), '行里有小图').toBeVisible();
+  // 类型与修订号：与主页那条词条同一份（「卡片 · 第 N 版」）。
+  await expect(row.locator('.small-label')).toHaveText(/卡片 · 第 \d+ 版/);
+  // 名称与说明：与主页一样，正文里有作品说明（不再只有名字与作者）。
+  await expect(row.locator('h3')).toHaveText('获得星星');
+  await expect(row.locator('.work-card-desc')).toContainText('获得 5 颗星星');
+  // 行尾仍是作者与「编辑」入口。
+  await expect(row.locator('.work-card-footer')).toContainText('内置');
+  // 作品 ID 只进悬停提示，不进正文（正文塞 ID 会把「按可见文本筛选」那一类用法带歪）。
+  await expect(row).toHaveAttribute('title', /作品 ID：seed-pocket/);
+  await expect(row.locator('.work-card-info'), '正文里没有 ID').not.toContainText('seed-pocket');
+  // 没有说明的作品用主页那句「还没有写作者说明」兜底，不留空行。
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await expect(page.locator('.work-card-desc').filter({ hasText: '还没有写作者说明' }).first(), '没说明的作品也有兜底那句').toBeVisible();
+  // 排版按真人要求仍是「一行行」，但那一行内部必须是**图左文右**：
+  // 光断言 display:flex 兜不住方向（styles.css 里几个媒体查询都给 .work-card 定过 flex-direction:column，
+  // 实测 1440 宽下就成了竖排堆），所以这里既断言计算样式里的方向、也比一次 boundingBox。
+  await expect(row, '那一行是横排').toHaveCSS('flex-direction', 'row');
+  const artBox = await row.locator('.work-card-art').boundingBox();
+  const infoBox = await row.locator('.work-card-info').boundingBox();
+  expect(artBox, '小图有位置').not.toBeNull();
+  expect(infoBox, '文字块有位置').not.toBeNull();
+  expect(artBox!.x, '小图在文字块左边').toBeLessThan(infoBox!.x);
+  expect(Math.abs(artBox!.y - infoBox!.y), '小图与文字块大致同一水平带').toBeLessThan(40);
+  await page.screenshot({ path: '.cache/screenshots/第二十九波/light-03-作品库一行的内容.png' });
+});

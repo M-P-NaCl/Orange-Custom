@@ -47,14 +47,15 @@ npm.cmd run dev
 打开 `http://127.0.0.1:24566`。开发模式也包含完整本地数据服务与房主功能。
 
 ```powershell
-npm.cmd run check       # TypeScript 检查
-npm.cmd test            # 规则、沙箱、内容和房间测试
-npm.cmd run build      # 构建网页端与房主服务
-npm.cmd run test:e2e    # 构建后运行 Chrome/Edge 浏览器流程测试
+npm.cmd run verify:quick # 编写中：相关检查与单测，不构建、不起浏览器
+npm.cmd run verify       # 开发完成：按影响验证，复用可信结果
+npm.cmd run verify:area -- --areas=map,sandbox # 功能批次收尾
+npm.cmd run verify:full  # 发版前：强制构建与全量自动化验收
+npm.cmd run build       # 单独构建网页端与房主服务
 npm.cmd run package:win # Windows x64 独立运行包及 ZIP
 ```
 
-浏览器测试优先使用本机 Chrome，其次使用 Edge；都没有安装时，可通过 Playwright 安装 Chromium。每次测试使用 24666 / 24667 端口及单独的 `.cache/e2e-data-*` 目录。
+浏览器测试优先使用本机 Chrome，其次使用 Edge；都没有安装时，可通过 Playwright 安装 Chromium。日常默认两个 worker，每个 worker 使用独立服务、动态端口对和 `.cache/e2e-data-<UUID>-w<N>/`；发版默认一个 worker。不要在 verify 前后固定叠加 check/test/build/test:e2e；覆盖、缓存与耗时维护见 [测试维护](docs/TESTING.md)。发版还须真实 Photon 云联机双人房走查。
 
 环境变量：`FORGE_PORT`（本机网页端口，默认 24566）、`FORGE_ROOM_PORT`（联机端口，默认 24567）、`FORGE_DATA_DIR`（数据目录，默认 `data`）、`FORGE_CPU_MS`（CPU 决策间隔，默认 800 毫秒）、`FORGE_PHOTON_APP_ID`（Photon Realtime 默认应用标识，可由本机设置覆盖）。
 

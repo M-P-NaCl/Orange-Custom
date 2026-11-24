@@ -3,4 +3,4 @@
 - 接手时先读 [项目进度与交接](docs/DEVELOPMENT.md)，核对当前分支、提交和工作树，保留其他会话已有的改动。
 - 有实质进展时，按该文档的格式更新项目基线、相关待办和验证结果。规则、架构、创作用法分别维护在对应的专题文档。
 - 用隔离数据目录验证联机、存档和内容迁移。交接文档只记录可复现步骤和仓库路径。
-- 验收跑 `npm.cmd run verify`：`scripts/verify.mjs` 按当次改动挑该跑的层（区域表、实测耗时与开关写在 `docs/DEVELOPMENT.md` 的「验收流程：按当次改动分层」那一节）。别默认每轮都把五套浏览器整套跑一遍——那是 4 分 40 秒，而多数改动用不到其中几套。发版前跑 `npm.cmd run verify:full` 一轮，另加真实 Photon 云联机的双人房走查。
+- 编写中用 `npm.cmd run verify:quick`；每次功能或修复完成跑 `npm.cmd run verify`，按影响选择并复用可信结果，不再额外叠加 check/test/build/test:e2e。功能批次收尾用 `npm.cmd run verify:area -- --areas=<区域>`，发版前跑 `npm.cmd run verify:full`，另加真实 Photon 云联机双人房走查。区域、缓存、并行、覆盖登记与耗时预算见 [测试维护](docs/TESTING.md)；新增 spec 必须登记在 `scripts/verify/registry.mjs`，不能通过缩小覆盖来满足耗时预算。
