@@ -1,3 +1,4 @@
+import { useDeckCard } from './deck-use.fixture';
 import { test, expect } from './fixtures';
 
 import { createGraph, createNode, type EffectGraphDocument } from '../../src/shared/graph/types';
@@ -166,62 +167,6 @@ test('new cards start with editable native nodes instead of legacy compatibility
 });
 
 test('uses a deck card through the workshop node and sandbox (FB-081)', async ({ page, request }) => {
-  const graph = createGraph('event', '使用此卡时', 'onPlay');
-  const add = (type: string, x: number, y: number, values = {}, config = {}) => {
-    const node = { ...createNode(type, { x, y }), values, config };
-    graph.nodes.push(node);
-    return node.id;
-  };
-  const connect = (source: string, sourcePort: string, target: string, targetPort: string, kind: 'exec' | 'data' = 'exec') => {
-    graph.edges.push({ id: `edge-${graph.edges.length}`, source, sourcePort, target, targetPort, kind });
-  };
-  const top = add('kit:deckTop', 300, 360, { count: 1 });
-  const first = add('collection', 610, 360, { index: 0 }, { operation: 'at' });
-  const use = add('action:useCard', 940, 100);
-  const entry = graph.nodes[0].id;
-  connect(entry, 'next', use, 'in');
-  connect(top, 'value', first, 'list', 'data');
-  connect(first, 'value', use, 'card', 'data');
-  connect(use, 'success', add('action:log', 1260, 80, { text: 'FB-081 成功分支' }), 'in');
-  connect(use, 'failure', add('action:log', 1260, 250, { text: 'FB-081 失败分支' }), 'in');
-  connect(use, 'next', add('action:log', 1260, 420, { text: 'FB-081 继续结算' }), 'in');
-  const card = { kind: 'card', id: 'fb081-deck-use', name: '卡组出卡测试', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
-    effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
-  const { hostKey } = await (await request.get('/api/config')).json();
-  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
-  expect(saved.ok(), await saved.text()).toBe(true);
-
-  await page.goto('/');
-  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
-  await page.getByRole('heading', { name: card.name, exact: true }).click();
-  await page.getByRole('button', { name: /效果节点/ }).click();
-  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
-  await page.getByLabel('搜索节点和属性').fill('使用卡片');
-  await expect(page.locator('.node-library').getByRole('button', { name: '使用卡片', exact: true })).toBeVisible();
-  const useNode = page.locator(`.react-flow__node[data-id="${use}"]`);
-  await expect(useNode).toContainText('使用成功');
-  await expect(useNode).toContainText('使用失败');
-  await expect(useNode).toContainText('然后');
-  await useNode.locator('header').click();
-  const inspector = page.locator('.graph-inspector');
-  for (const name of ['要求满足等级', '支付使用费用']) {
-    const checkbox = inspector.getByRole('checkbox', { name });
-    await expect(checkbox).toBeChecked();
-    await checkbox.uncheck();
-  }
-  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
-  await page.locator('.hand-card', { hasText: card.name }).first().click();
-  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
-  const log = page.getByLabel('对局日志，最新记录在前');
-  await expect(log).toContainText('FB-081 成功分支');
-  await expect(log).toContainText('FB-081 继续结算');
-  await expect(log).not.toContainText('FB-081 失败分支');
-  const autoRoll = page.getByRole('switch', { name: '自动掷骰', exact: true });
-  await expect(autoRoll).not.toBeChecked();
-  await page.getByRole('button', { name: '掷骰前进', exact: true }).click();
-  const manualRoll = page.getByRole('button', { name: '点击掷骰', exact: true });
-  await expect(manualRoll).toBeVisible();
-  await expect(page.locator('.cue-result')).toHaveCount(0);
-  await manualRoll.click();
-  await expect(page.locator('.cue-result')).toBeVisible();
+  await useDeckCard(page, request);
+  await expect(page.getByRole('switch', { name: '自动掷骰', exact: true })).toBeChecked();
 });

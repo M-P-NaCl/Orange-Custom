@@ -3,10 +3,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { basename } from 'node:path';
 export default class TimingReporter implements Reporter {
-  private tests: { title: string; file: string; group: string; seconds: number; status: string; retry: number; worker: number }[] = [];
+  private tests: { title: string; file: string; group: string; profile: string; seconds: number; status: string; retry: number; worker: number }[] = [];
   private errors: string[] = [];
   onTestEnd(test: TestCase, result: TestResult) {
-    this.tests.push({ title: test.title, file: test.location.file, group: basename(test.location.file, '.spec.ts'), seconds: result.duration / 1000, status: result.status, retry: result.retry, worker: result.workerIndex });
+    this.tests.push({ title: test.title, file: test.location.file, group: basename(test.location.file, '.spec.ts'), profile: test.parent.project()?.name ?? '', seconds: result.duration / 1000, status: result.status, retry: result.retry, worker: result.workerIndex });
   }
   onError(error: TestError) { this.errors.push(error.message ?? String(error)); }
   onEnd(result: FullResult) {

@@ -3,15 +3,17 @@ import type { PlayerView } from '../shared/types';
 import { presentationFields } from '../shared/presentationState';
 import { playbackSteps, type PlaybackView } from './playbackSteps';
 import { useGamePresentation } from './useGamePresentation';
+import { functionalVerification } from '../client/functionalVerification';
 
 export function useSynchronizedPresentation(incoming: PlayerView, online: boolean, sandbox: boolean) {
+  const functional = functionalVerification();
   const [game, setGame] = useState<PlaybackView>(incoming);
   const [hidden, setHidden] = useState(document.hidden);
   const received = useRef(incoming);
   const pending = useRef<PlaybackView[]>([]);
   const [generation, setGeneration] = useState(0);
   const wasOnline = useRef(online);
-  const presentation = useGamePresentation(game, online, hidden, sandbox);
+  const presentation = useGamePresentation(functional ? incoming : game, online, hidden, sandbox, functional);
   useLayoutEffect(() => {
     const change = () => setHidden(document.hidden);
     document.addEventListener('visibilitychange', change);
@@ -23,6 +25,7 @@ export function useSynchronizedPresentation(incoming: PlayerView, online: boolea
   const hiddenRef = useRef(hidden);
   const hiddenAt = useRef<{ id: string; seq: number } | undefined>(undefined);
   useLayoutEffect(() => {
+    if (functional) return;
     const wasHidden = hiddenRef.current;
     hiddenRef.current = hidden;
     if (!wasHidden && hidden) {
@@ -44,6 +47,7 @@ export function useSynchronizedPresentation(incoming: PlayerView, online: boolea
     }
   }, [hidden, incoming, online]);
   useLayoutEffect(() => {
+    if (functional) { received.current = incoming; pending.current = []; return; }
     const previous = received.current;
     const reset = !online || !wasOnline.current || hidden || previous.id !== incoming.id
       || incoming.revision < previous.revision || (incoming.events.at(-1)?.seq ?? 0) < (previous.events.at(-1)?.seq ?? 0);
@@ -57,11 +61,13 @@ export function useSynchronizedPresentation(incoming: PlayerView, online: boolea
     }
   }, [incoming, online, hidden]);
   useLayoutEffect(() => {
+    if (functional) return;
     if (presentation.cue || presentation.observedSeq !== (game.events.at(-1)?.seq ?? 0)) return;
     const next = pending.current.shift();
     if (next) setGame(next);
   }, [game, incoming, presentation.cue, presentation.observedSeq, generation]);
   useLayoutEffect(() => {
+    if (functional) return;
     const resolution = game.presentationResolution;
     if (!resolution || presentation.cue?.seq !== resolution.seq || presentation.rolling || presentation.waitingForRoll) return;
     const state = resolution.state ? Object.fromEntries(presentationFields.map(key => [key, resolution.state![key]])) : {};
@@ -69,5 +75,6 @@ export function useSynchronizedPresentation(incoming: PlayerView, online: boolea
   }, [game, presentation.cue, presentation.rolling, presentation.waitingForRoll]);
   const logEvents = game.presentationResolution ? game.events.filter(event => !game.presentationResolution!.hiddenSeqs.includes(event.seq)) : game.events;
   const caughtUp = game === incoming && pending.current.length === 0;
+  if (functional) return { game: incoming as PlaybackView, logEvents: incoming.events, presentation, hidden, ready: online, caughtUp: true };
   return { game, logEvents, presentation, hidden, ready: caughtUp && !presentation.cue, caughtUp };
 }

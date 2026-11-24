@@ -104,7 +104,7 @@ async function body(req: IncomingMessage): Promise<unknown> {
 function json(res: ServerResponse, code: number, value: unknown) { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(JSON.stringify(value)); }
 let vite: import('vite').ViteDevServer | undefined;
 if (dev) { const { createServer: createViteServer } = await import('vite'); vite = await createViteServer({ server: { middlewareMode: true }, appType: 'spa' }); }
-const clientDir = resolve(root, 'dist/client');
+const clientDir = resolve(root, process.env.FORGE_CLIENT_DIR || 'dist/client');
 const mime: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json', '.ogg': 'audio/ogg', '.txt': 'text/plain; charset=utf-8' };
 function serveClient(req: IncomingMessage, res: ServerResponse, path: string) {
   const file = resolve(clientDir, `.${decodeURIComponent(path)}`);

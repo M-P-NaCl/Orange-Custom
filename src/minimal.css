@@ -62,8 +62,11 @@
    display:flex 的话方向仍会被它们带成竖排（实测 boundingBox 复现的，1440 宽下就是竖排）。 */
 .workshop-page .work-card { display: flex; flex-direction: row; align-items: stretch; gap: 14px; text-align: left; }
 .workshop-page .workshop-grid .work-card { flex-direction: row; }
-.workshop-page .work-card-art { flex: 0 0 100px; width: 100px; min-height: 78px; margin: 10px 0 10px 10px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; display: block; }
-.workshop-page .work-card-art > .card-art { min-height: 78px; height: 100%; }
+/* FB-103（真人 2026-11-24 10:45）：这一行的图框以前只写 min-height、高度靠 flex 的 stretch 跟着右边
+   那块文字走，实测 100x89（比例 1.124）；作品带插画时又被图片自己的正方形撑成 100x100 ——
+   同一条判据在带图与不带图的作品上给出两种框。现在写死 100x100，align-self 退出 stretch。 */
+.workshop-page .work-card-art { flex: 0 0 100px; width: 100px; height: 100px; min-height: 0; align-self: flex-start; margin: 10px 0 10px 10px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; display: block; }
+.workshop-page .work-card-art > .card-art { min-height: 0; height: 100%; }
 .workshop-page .work-card-art .board-svg { height: 100%; }
 .workshop-page .work-card:hover { background: #eef0f3; transform: none; box-shadow: none; }
 .workshop-page .work-card[aria-pressed="true"] { background: #e3e9f5; box-shadow: inset 3px 0 #52688d; }
@@ -210,10 +213,8 @@
 .hand-card > .hand-card-media, .character-card > .card-art {
   align-self: start;
 }
-.hand-card > .hand-card-media > .card-art, .character-card > .card-art {
-  aspect-ratio: 1;
-  min-height: 0;
-}
+/* FB-103：这两处的 1:1 与 min-height 由 src/styles.css 里 `.card-art` 那一条基础规则给（以前这里另写一份
+   aspect-ratio，手牌与等待室就方了、首页与战斗席位仍歪着——同一条判据两份作者，正是那条反馈说的「随场合变化」）。 */
 /* 卡面上的标签（真人 2026-11-19 01:46：「在卡面里显示卡片持有的标签，位置放在卡图下方」）。
    手牌「展开」档与工坊实时预览那两处，卡图是左边一条 44–72px 宽的竖条（`.hand-card-media`），
    所以标签在那里一颗一行、长了打省略号；首页「随机作品」那张卡图有 300px 宽，那一列改成横排换行。
@@ -250,7 +251,9 @@
   padding: 1px 7px;
   letter-spacing: .3px;
 }
-.card-art > img { object-fit: contain; }
+/* FB-103：作品图片的铺法（`object-fit`）也从 src/styles.css 里 `.card-art > img` 那一条给，
+   这里以前另写一份 contain、game-presentation.css 里还有两处各写各的（战斗席位那份是 cover，
+   等于把同一张方图切掉一截）——三份作者合成那条反馈里的「随场合变化」，现在收成一处。 */
 .hand-card.selected, .hand-card.selected:hover {
   border-color: #344c3b;
   outline: 2px solid #344c3b;

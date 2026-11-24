@@ -7,7 +7,9 @@
 .pawn-portrait { clip-path: circle(50%); }
 .battle-units, .battle-participant { display: inline-flex; align-items: center; gap: 6px; }
 .battle-units { flex-wrap: wrap; }
-.battle-participant img { width: 36px; height: 42px; object-fit: cover; border-radius: 5px; }
+/* FB-103：这块以前是 36x42（比例 0.857）配 cover，正好是那条反馈说的「根据不同场合发生变化」；
+   作品图片一律 1:1 之后这里也跟着收成 36x36（这份 markup 现在没在渲染，留着也得同一条判据）。 */
+.battle-participant img { width: 36px; height: 36px; object-fit: contain; border-radius: 5px; }
 @keyframes shield-impact { 35% { transform: scale(1.3); } }
 @media (pointer: coarse) { .board-camera .button { min-height: 44px; } }
 
@@ -45,8 +47,9 @@
 .cue-card-face { width: 164px; padding: 8px; background: #fff; border: 2px solid #e5c67c; border-radius: 14px; box-shadow: 0 6px 16px #927b4d20; animation: card-reveal 650ms ease-out 180ms both; }
 /* FB-004：星星 / HP 增减与抽牌弹窗的来源行（场地事件、卡片效果等）。 */
 .cue-resource-source { display: block; margin-top: 7px; padding: 3px 12px; border-radius: 20px; background: #eef0e4; color: #6f7d63; font-size: 12px; font-weight: 600; letter-spacing: .02em; }
-.cue-card-face .card-art { height: 140px; border-radius: 8px; }
-.cue-card-face .card-art img { width: 100%; height: 100%; object-fit: contain; }
+/* FB-103：这块卡面以前写死 140 高（实测 144x140＝1.029，把方图上下各切掉一点），现在跟基础规则一样
+   由宽度决定，1:1。铺法（object-fit）也从 src/styles.css 那条 `.card-art > img` 一处给，这里不再重写。 */
+.cue-card-face .card-art { width: 100%; height: auto; border-radius: 8px; }
 .cue-card-face > strong { display: block; padding: 10px 4px 6px; font-size: 16px; }
 .cue-card-cost { display: flex; align-items: center; justify-content: center; gap: 4px; margin: 6px auto 0; width: fit-content; max-width: 100%; padding: 2px 8px; border-radius: 12px; background: #efe6c8; color: #8a6a33; font-size: 11px; font-weight: 650; white-space: nowrap; }
 .cue-card-cost svg { flex-shrink: 0; }
@@ -126,7 +129,7 @@
   .presentation-cue { padding: 18px; gap: 10px; }
   .cue-versus { gap: 12px; }.cue-portrait { width: 58px; height: 58px; }
   .cue-participant { max-width: 90px; }.cue-participant > strong { font-size: 12px; }
-  .cue-card-face { width: 132px; }.cue-card-face .card-art { height: 104px; }
+  .cue-card-face { width: 132px; }.cue-card-face .card-art { height: auto; }
   .cue-die { width: 80px; min-height: 80px; }.cue-die svg { width: 60px; height: 60px; }
   .game-toolbar { flex-wrap: wrap; }.motion-toggle { font-size: 11px; }
 }
@@ -244,8 +247,10 @@
 .battle-window .cue-character { width: 100%; min-width: 0; display: grid; justify-items: stretch; gap: 6px; text-align: center; }
 /* 战斗席位：角色卡图加当前属性，数值随视图下发，不再是卡面的原始数值。 */
 .battle-character { display: grid; justify-items: stretch; gap: 5px; padding: 5px; border: 1px solid #e0e5d6; border-radius: 9px; background: #fffdf8; color: #49594a; }
-.battle-character > .card-art { height: 130px; width: 100%; min-height: 0; border-radius: 5px; }
-.battle-character > .card-art img { width: 100%; height: 100%; object-fit: cover; }
+/* FB-103：战斗席位这块以前是「写死 130 高 ＋ 100% 宽 ＋ cover」（实测 108x130＝0.831，
+   左右各切掉一整条；窄屏那一档是 85.5x70＝1.221）。现在跟着块宽收成 1:1，铺法沿用
+   src/styles.css 里 `.card-art > img` 那一份 contain，这里不再自己写一遍。 */
+.battle-character > .card-art { width: 100%; height: auto; min-height: 0; border-radius: 5px; }
 .battle-character > strong { font-size: 13px; overflow-wrap: anywhere; }
 .battle-character > .battle-live-hp { padding: 0 2px; }
 .battle-character-stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
@@ -258,7 +263,9 @@
 @media(max-width:680px) {
   .battle-window, .battle-window.awaiting-roll { width: calc(100% - 12px); max-width: calc(100% - 12px); grid-template-columns: minmax(62px,1fr) minmax(112px,1.4fr) minmax(62px,1fr); padding: 8px; gap: 4px; min-height: 190px; }
   .battle-character { padding: 3px; gap: 2px; }
-  .battle-character > .card-art { height: 70px; }
+  /* FB-103：这一档原来把那块收成 85.5x70（1.221）。改成 70x70 居中：高度沿用现在这一档的量，
+     宽度跟着收成方的，不再左右切掉一条。 */
+  .battle-character > .card-art { max-width: 70px; justify-self: center; }
   .battle-character > strong, .battle-card-seat { font-size: 10px; }
   .battle-character > .battle-live-hp { font-size: 11px; }
   .battle-character-stats { gap: 2px; }

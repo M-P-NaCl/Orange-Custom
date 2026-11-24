@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures';
 import { mkdirSync } from 'node:fs';
+import { artAreas, artAreaProblems, SQUARE_WEBP } from './art-fixtures';
 
 
 
@@ -84,6 +85,61 @@ test('card and character uploads fit their entire artwork into a square', async 
     await page.getByRole('button', { name: '返回作品库' }).click();
   }
 });
+
+// FB-103（真人 2026-11-24 10:45：「设计上作品图片是以正方形为前提的，但是实际游戏内显示作品图片的
+// 比例并不统一，会根据不同场合发生变化。应当一并规定为 1:1 的显示区域」）——上一条钉的是**上传那一侧**
+// （卡片／角色的图入库前自己补方），这一条钉**显示那一侧**：工坊实时预览、作品库每一行、首页「随机作品」
+// 三处连着量同一件作品。改之前实测三种样子：作品库那一行里没插画的作品是 98x87（跟着那一行的文字高度走）、
+// 首页那张是 300x220（列宽 300 配写死的 220 高），都是把正方形原图切掉一截或压扁。
+test('an artwork keeps the same square shape in every place it is shown (FB-103)', async ({ page }) => {
+  const name = '方图显示测试卡';
+  // 各屏的问题攒到一起断一次：一次就能看完「哪些场合各不相同」那张清单，不用一趟一趟撞。
+  const problems: string[] = [];
+  const check = async (where: string, atLeast = 1) => { problems.push(...artAreaProblems(await artAreas(page), where, atLeast)); };
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByLabel('作品名称', { exact: true }).fill(name);
+  await page.locator('input[type=file][accept^="image/"]').setInputFiles({ name: 'square.webp', mimeType: 'image/webp', buffer: Buffer.from(SQUARE_WEBP.split(',')[1], 'base64') });
+  await expect(page.getByRole('status')).toContainText('64 × 64 WebP');
+  // ① 工坊「作品属性」右侧那张实时卡面预览——作者第一眼看到的地方。
+  await expect(page.locator('.live-card-preview .card-art img'), '实时预览里那张图在').toBeVisible();
+  await check('工坊·实时卡面预览');
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+  // ② 作品库那一行：带插画与不带插画的作品都要 1:1（不带插画那几处原本被那一行的文字高度带歪），
+  //    地图那一行的棋盘预览在同一块图框里，一起算。
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await expect(page.locator('.work-card-art img').first(), '作品库里有带插画的那一行').toBeVisible();
+  const rows = await artAreas(page);
+  expect(rows.filter(item => item.area === 'work-card-art').length, '作品库至少要量到两行图框').toBeGreaterThanOrEqual(2);
+  problems.push(...artAreaProblems(rows, '工坊·作品库那一行'));
+  // ③ 角色那份实时预览——等待室那块与作品明细里嵌的是同一个 `.character-card` 组件，样式只有这一份，
+  //    所以在这儿量到就等于那两处也量到（那两处在 app-lobby／app-play 那条路上要多开一间房，不值）。
+  await page.getByRole('button', { name: '新角色', exact: true }).click();
+  await page.getByLabel('作品名称', { exact: true }).fill('方图显示测试角色');
+  await page.locator('input[type=file][accept^="image/"]').setInputFiles({ name: 'square.webp', mimeType: 'image/webp', buffer: Buffer.from(SQUARE_WEBP.split(',')[1], 'base64') });
+  await expect(page.getByRole('status')).toContainText('64 × 64 WebP');
+  await expect(page.locator('.live-card-preview .character-card .card-art img'), '角色那块预览里也在显示这张图').toBeVisible();
+  await check('工坊·实时预览（角色，与等待室同一份样式）');
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  // ④ 首页「随机作品」那张大图：把库过滤成只剩这一件，随机就固定抽到它。
+  await page.route('**/api/library', async route => {
+    const response = await route.fetch();
+    const pack = await response.json();
+    await route.fulfill({ response, json: { ...pack, definitions: pack.definitions.filter((work: { name: string }) => work.name === name) } });
+  });
+  await page.goto('/');
+  const showcase = page.getByRole('region', { name: '随机作品' });
+  await expect(showcase.getByRole('heading', { name })).toBeVisible();
+  await expect(showcase.locator('.card-art img'), '首页那张也在显示这张图').toBeVisible();
+  await check('首页·随机作品');
+  mkdirSync('.cache/screenshots/fb103', { recursive: true });
+  await showcase.screenshot({ path: '.cache/screenshots/fb103/workshop-list-and-showcase-square.png' });
+  expect(problems, '作品图片的显示区域要一律 1:1，实测不合格的清单：\n' + problems.join('\n')).toEqual([]);
+});
+
 
 test('saving highlights the invalid block on its inline reserve page', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();

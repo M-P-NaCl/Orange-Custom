@@ -50,6 +50,7 @@ npm.cmd run dev
 npm.cmd run verify:quick # 编写中：相关检查与单测，不构建、不起浏览器
 npm.cmd run verify       # 开发完成：按影响验证，复用可信结果
 npm.cmd run verify:area -- --areas=map,sandbox # 功能批次收尾
+npm.cmd run verify:presentation # 仅演出／动画专项（对应改动时使用）
 npm.cmd run verify:full  # 发版前：强制构建与全量自动化验收
 npm.cmd run build       # 单独构建网页端与房主服务
 npm.cmd run package:win # Windows x64 独立运行包及 ZIP

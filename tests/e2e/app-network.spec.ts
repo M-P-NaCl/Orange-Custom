@@ -262,7 +262,8 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
   const hostMove = host.getByRole('button', { name: '掷骰前进', exact: true });
   await hostMove.click();
   const rollDice = host.getByRole('button', { name: '点击掷骰', exact: true });
-  await rollDice.click();
+  // Functional verification uses automatic dice and no presentation dwell.
+  // Manual dice and visual release timing belong to the presentation project.
   // Landing can generate another manual roll before the CPU turn starts.
   // FB-094 收尾①（真人 2026-11-23 15:5x 选的方案）：这条 poll 原本只补点「点击掷骰」，于是房主一旦撞上
   // 「选择一张战斗卡，或跳过」那一步（实拍现场就是这样：日志写着「房主旅人 向 野怪 发起战斗」），回合就一直

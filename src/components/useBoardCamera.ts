@@ -21,10 +21,17 @@ export function useBoardCamera(
   const zoomMin = options.zoomMin ?? 1;
   // FB-086：这一条只关对局那侧的「全图」。地图编辑器（`freeLook`）没有这个开关，仍可自由取景。
   const locked = !!options.locked;
-  // 跟随那两段按 ref 读这份开关：解锁时那两个 effect 的依赖并没有变（落脚点是同一个），
-  // 不该被重新触发一遍——「立刻回到当前玩家」由下面那条 `turn` 的 effect 一次做完。
+  // 解锁后由 turn effect 立即回到当前玩家，不重新启动旧落脚点的缓动。
   const lockedRef = useRef(locked);
   lockedRef.current = locked;
+  const followTimer = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+  // FB-092：全图 reset 之后，已启动的跟随动画也必须取消，不能再覆盖整盘视野。
+  useEffect(() => {
+    if (locked && followTimer.current !== undefined) {
+      clearInterval(followTimer.current);
+      followTimer.current = undefined;
+    }
+  }, [locked]);
   // `turn` 是对局镜头（跟着回合玩家走）；FB-071 的地图编辑器没有回合玩家，靠 `freeLook` 只把
   // 滚轮缩放与拖动平移打开，跟随那两段照旧不生效。
   const live = !!turn;
@@ -52,12 +59,17 @@ export function useBoardCamera(
     const duration = Math.max(80, followMs);
     const started = Date.now();
     const timer = setInterval(() => {
+      if (lockedRef.current) { clearInterval(timer); return; }
       const ratio = Math.min(1, (Date.now() - started) / duration);
       const ease = 1 - (1 - ratio) ** 2;
       setCamera(previous => ({ ...previous, x: from.x + (point.x - from.x) * ease, y: from.y + (point.y - from.y) * ease }));
       if (ratio >= 1) clearInterval(timer);
     }, 25);
-    return () => clearInterval(timer);
+    followTimer.current = timer;
+    return () => {
+      clearInterval(timer);
+      if (followTimer.current === timer) followTimer.current = undefined;
+    };
   }, [followKey, followMs]);
 
   function scale(factor: number, anchor?: Point) {

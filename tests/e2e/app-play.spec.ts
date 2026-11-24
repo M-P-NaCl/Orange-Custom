@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 
 import { playPage, fillDeck } from './app.helpers';
 
-test('the player panel displays held gift cards', async ({ page }) => {
+test('the player panel displays held gift cards', { tag: '@smoke' }, async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '内容工坊', exact: true }).click();
   await page.getByRole('button', { name: '新卡片', exact: true }).click();
@@ -167,8 +167,8 @@ test('a planted banner rings its tile in the planter seat colour and lists itsel
   mkdirSync('.cache/screenshots/第三十七波', { recursive: true });
   for (let step = 0; step < 4; step++) await page.getByRole('button', { name: '放大', exact: true }).click();
   await tile.scrollIntoViewIfNeeded();
-  // 等那条演出残留（写来源作品名的那行浮字）先落下去，否则它正好压在右下那颗标记上，等于没核到。
-  await page.waitForTimeout(1600);
+  // Functional verification has no presentation dwell; wait for readiness, not animation time.
+  await expect(page.locator('.game-page')).toHaveAttribute('aria-busy', 'false');
   const tileBox = await tile.boundingBox();
   await page.mouse.move(2, 2); // 移开指针，别让原生 tooltip 压在格子上
   if (tileBox) {

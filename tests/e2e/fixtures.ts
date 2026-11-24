@@ -2,7 +2,7 @@ import { test as base, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, createWriteStream } from 'node:fs';
+import { mkdirSync, createWriteStream, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 export type { Page, WebSocketRoute } from '@playwright/test';
 export { expect };
@@ -16,14 +16,48 @@ export function roomURL() {
   if (!process.env.FORGE_E2E_ROOM_URL) throw new Error('E2E service fixture is not running');
   return process.env.FORGE_E2E_ROOM_URL;
 }
-async function reservePort() {
+async function reservePort(host = '127.0.0.1') {
   const reservation = createServer();
-  await new Promise<void>((done, reject) => { reservation.once('error', reject); reservation.listen(0, '127.0.0.1', done); });
+  await new Promise<void>((done, reject) => { reservation.once('error', reject); reservation.listen(0, host, done); });
   const port = (reservation.address() as { port: number }).port;
-  return { port, release: () => new Promise<void>((done, reject) => reservation.close(error => error ? reject(error) : done())) };
+  let released = false;
+  return { port, release: () => {
+    if (released) return Promise.resolve();
+    released = true;
+    return new Promise<void>((done, reject) => reservation.close(error => error ? reject(error) : done()));
+  } };
 }
-export const test = base.extend<{}, { service: Service }>({
-  service: [async ({}, use, workerInfo) => {
+export const test = base.extend<{}, { service: Service; nativePresentation: boolean }>({
+  nativePresentation: [false, { scope: 'worker', option: true }],
+  browser: [async ({ browser, nativePresentation }, use) => {
+    if (nativePresentation) { await use(browser); return; }
+    const original = browser.newContext;
+    browser.newContext = async options => {
+      const context = await original.call(browser, { ...options, reducedMotion: 'reduce' });
+      await context.addInitScript(() => {
+        (window as Window & { __FORGE_FUNCTIONAL_VERIFICATION__?: boolean }).__FORGE_FUNCTIONAL_VERIFICATION__ = true;
+        // Use supported player preferences, including for manually created contexts
+        // and pages. Presentation-specific projects never install this script.
+        try {
+          localStorage.setItem('forge-presentation-pace', 'none');
+          localStorage.setItem('forge-auto-roll', 'true');
+          localStorage.setItem('forge-sound-enabled', 'false');
+          localStorage.setItem('forge-music-enabled', 'false');
+        } catch { /* about:blank has no persistent origin */ }
+        document.addEventListener('DOMContentLoaded', () => {
+          const style = document.createElement('style');
+          style.dataset.functionalVerification = 'true';
+          style.textContent = '*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}';
+          document.head.appendChild(style);
+        }, { once: true });
+      });
+      return context;
+    };
+    try { await use(browser); } finally { browser.newContext = original; }
+  }, { scope: 'worker' }],
+  service: [async ({ nativePresentation }, use, workerInfo) => {
+    if (!existsSync('.cache/verify/client/index.html') || !existsSync('dist/server.mjs'))
+      throw new Error('Run npm.cmd run verify to build the isolated verification client before browser tests');
     const dataDir = resolve(`.cache/e2e-data-${randomUUID()}-w${workerInfo.workerIndex}`);
     mkdirSync(dataDir, { recursive: true });
     let running: ReturnType<typeof spawn> | undefined;
@@ -32,11 +66,13 @@ export const test = base.extend<{}, { service: Service }>({
       let service: Service | undefined;
       // Reserve both ports together. Retry the small close/listen race without touching other services.
       for (let attempt = 0; attempt < 5; attempt++) {
-        const local = await reservePort(), room = await reservePort();
-        await Promise.all([local.release(), room.release()]);
+        const local = await reservePort(), room = await reservePort('0.0.0.0');
+        await local.release();
         const child = spawn(process.execPath, ['dist/server.mjs'], {
           windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-          env: { ...process.env, FORGE_PORT: String(local.port), FORGE_ROOM_PORT: String(room.port), FORGE_DATA_DIR: dataDir, FORGE_CPU_MS: '40' },
+          // Keep real synchronization acknowledgements. With pace=none they arrive
+          // promptly; bypassing this gate lets CPU packets outrun functional views.
+          env: { ...process.env, FORGE_PORT: String(local.port), FORGE_ROOM_PORT: String(room.port), FORGE_DATA_DIR: dataDir, FORGE_CPU_MS: '40', FORGE_PRESENTATION_HOLD_MS: '12000', FORGE_CLIENT_DIR: resolve('.cache/verify/client') },
         });
         running = child;
         child.stdout!.pipe(log, { end: false }); child.stderr!.pipe(log, { end: false });
@@ -48,10 +84,19 @@ export const test = base.extend<{}, { service: Service }>({
           try {
             const response = await fetch(`${url}/api/config`, { signal: AbortSignal.timeout(500) });
             const config = await response.json();
-            if (response.ok && config.roomPort === room.port) { service = { local: url, room: `http://127.0.0.1:${room.port}`, dataDir }; break; }
+            if (response.ok && config.roomPort === room.port) {
+              // The product normally binds this listener lazily. Keep its lease
+              // until the service is ready, then bind immediately through the real
+              // authenticated endpoint, before browser sockets can steal the port.
+              await room.release();
+              const opened = await fetch(`${url}/api/host`, { method: 'POST', headers: { 'X-Forge-Key': config.hostKey }, signal: AbortSignal.timeout(3000) });
+              if (opened.ok) service = { local: url, room: `http://127.0.0.1:${room.port}`, dataDir };
+              break;
+            }
           } catch { /* Wait for this child to listen. */ }
           await new Promise(done => setTimeout(done, 50));
         }
+        await room.release();
         if (spawnError) { running = undefined; throw spawnError; }
         if (service) break;
         child.kill();

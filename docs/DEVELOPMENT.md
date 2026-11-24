@@ -1,6 +1,38 @@
 # 项目进度与交接
 
+**2026-11-24 · DEV-113「FB-092 全图切换取消已有镜头跟随」**。开工与收尾基线 `master / 80df773`，保留 DEV-111／DEV-112 全部既有工作树改动；本波未提交、未打包，版本、协议与存档不变。下方核查段为修复前的历史记录，当前 FB-092 已修、待真人验证，修复构建 **`7b8004e828466336`**。
+
+- **修复**：`src/components/useBoardCamera.ts` 用 ref 保存跟随定时器；全图锁定时主动清理，定时回调也检查实时锁定状态。不把 locked 加入跟随 effect 的依赖，避免解锁时从旧 cameraRef 重开缓动覆盖原本的立即居中；解锁仍由原 turn／locked effect 接管。
+- **回归**：`tests/e2e/presentation-layout.spec.ts` 保留 FB-086 的严格整盘边界断言，新增锁定后不发新快照、直接推进 25ms 的检查，防止 followKey 变化替产品清理定时器。新增 FB-092 用例先确认移动中的镜头实际变化，再开启全图，按 25／100／500／3000ms 推进验证整盘不偏移；解锁后立即居中在当前玩家，继续推进时钟仍保持正确。既有 FB-086 还验证解锁后下一段移动恢复跟随。用例在已登记的 layout spec 内，无新增 spec。
+- **验证**：`npm.cmd run verify:quick` 通过（13.6s；首轮新 ref 类型缺初值，已修正）；`npm.cmd run verify -- --keep-going` 通过（**170.2s**，调度自测 23 项、tsc、词条 3263／21 域、节点 110／40 目录、**497 项单测＋24 组 147 项浏览器**，浏览器 144.8s，双 worker、无重试），日志／报告 `.cache/fb092-verify.log`／`.cache/fb092-verify.json`。批次 `npm.cmd run verify:area -- --areas=presentation --keep-going` 通过（**68.6s，497 项单测＋5 组 45 项真实演出浏览器**，浏览器 43.5s），日志／报告 `.cache/fb092-area.log`／`.cache/fb092-area.json`。全部浏览器使用隔离数据目录；修复前同输入场景的失败证据仍为 `.cache/fb092-confirm-verify.log`，未放宽断言或添加重试。预算告警保留，不裁覆盖。未运行发版 full 或真实 Photon 云房走查，本波不是发版。
+- **待真人复验**：开局立即点全图、移动途中点全图，确认棋子继续移动而整盘视野不偏；再次点全图退出，确认立即回到当前玩家、之后正常跟随。台账标待验证，真人验收后 close。
+
+**2026-11-24 · FB-092 核查（已确认，未修复）**。基线 `master / 80df773`，保留 DEV-111／DEV-112 现有工作树，仅更新台账与交接。当前测试为 `tests/e2e/presentation-layout.spec.ts:342`。隔离数据定向命令 `npm.cmd run verify -- --e2e=presentation-layout --grep=whole-map --keep-going`：静态层、497 项单测与构建通过，目标用例第二次整盘比对复现 Y **-37.53895429362882**、期望 0；日志 `.cache/fb092-confirm-verify.log`。首次沙箱内因 Node realpath 的 EPERM 未完成，以上为沙箱外同命令实际结果。
+
+更正旧记录推断：`useBoardCamera.ts` 没有容器 resize 重算逻辑。跟随 effect 仅依赖 `[followKey, followMs]`，启动时检查 `lockedRef`，25ms 定时回调不检查锁定；点击全图虽 reset，却未取消已有跟随定时器，旧回调仍能覆盖镜头，移动改变 followKey 后才清理。首帧缓动量 `295*(1-(1-25/380)^2)=37.53895429362882` 与失败数值完全吻合。应按**全图切换未取消已有跟随动画的竞态**处理，不能认定纯测试等待问题；单加轮询无法纠正停留的偏移。建议锁定时清理既有跟随动画、防止定时回调在锁定期间写入，并覆盖移动中切全图及解锁恢复。台账已从待确认改为已确认，尚无修复标识，未改功能或测试、未提交、未打包。
+
 Orange Custom 是以玩家自制内容为核心的浏览器联机桌游。当前目标是让玩家在工坊制作内容、通过房间共享，并在对局中稳定运行。普通对战以 [本项目规则](RULES.md) 为验收依据，实时小游戏不在当前范围内。
+
+**2026-11-24 · DEV-112「普通验证剔除无关演出与动画」**。开工与收尾基线 `master / 80df773`；保留 DEV-111 的三份 CSS、两份 spec、新增图片夹具及创作／交接文档改动。未提交、未打包，版本与协议不变。长期维护规则见 [测试维护](TESTING.md)。
+
+- **等待来源**：`src/components/presentationQueue.ts` 的「无」档仍让非移动事件逐条停留 1000ms，`useSynchronizedPresentation.ts` 按演出快照逐步展示；只关 CSS 动画不能消除这些展示等待。
+- **普通模式**：verify 构建 `.cache/verify/client/` 专用客户端（Vite mode=verification），普通 `functional` 夹具显式开标记；同步 hook 直接显示权威 incoming，演出 hook 不排视觉事件，自动掷骰、关闭音频并禁用 CSS 动画／过渡／平滑滚动。默认 page、newContext、newPage 均适用。规则执行、存档、真实网络与正常确认回报保留，服务器演出保护仍为 12 秒。服务端新增 `FORGE_CLIENT_DIR`，默认仍用正式 dist/client；缓存分别核对服务端与专用客户端。
+- **专项模式**：七组演出／布局／音乐／音效使用 `native-presentation`，普通引擎、共享类型或配置扩大覆盖时不再因夹具导入而带上它们。对应演出代码才选专项；展示 CSS 的尺寸／颜色变化只选布局，动效声明、关键帧、减少动效条件及变量依赖的语义变化才扩至演出专项。`verify:presentation` 与 `verify:full` 保留真实计时。普通 smoke 改为固定五项功能，图编辑用例的手动掷骰断言拆入专项，准备固定无交互牌堆目标。
+- **隔离保护**：`src/client/functionalVerification.ts` 要求编译模式与浏览器标记同时成立，生产构建折叠为 false，玩家动画「无」口径不变。夹具另修正端口租约竞争：保留房间端口至服务就绪，再立即通过真实 host API 绑定；仅重试自有服务启动分配，不重试用例、不结束其它进程。
+
+**DEV-112 验证**。调度自测 **23 项**、tsc、词条 **3263／21 域**、节点 **110／40 目录**、单测 **497 项**通过。基础设施诊断覆盖全部 **84 项普通浏览器＋1 项拆出的真实手动掷骰**，85 项通过，**122.472s**（构建 11.647s、单测 10.987s、浏览器 95.657s）：`.cache/verify-motion-functional.log`、`.cache/verify-motion-functional.json`。另真实演出数据／动画帧／手动掷骰三组 **22 项通过，26.3s**：`.cache/verify-motion-native.log`、`.cache/verify-motion-native.json`。新增 profile 用例验证三个建页入口与出卡无演出节点，新增单测确认生产模式不能开启旁路。隔离 production 客户端构建通过（`.cache/verify/production-client/`），JS 测试标记 **0 次**、verification 客户端 **1 次**；未覆盖正式 dist/client。当前源码 Build **`df5cb76d8dd633e6`**。
+
+引擎范围采样 `npm.cmd run verify -- --keep-going --files=src/engine/game.ts`：**345 项单测＋24 项普通浏览器通过，54.965s**（构建 11.695s、单测 10.362s、浏览器 28.909s），无原生演出组：`.cache/verify-motion-engine.log`、`.cache/verify-motion-engine.json`。DEV-110 同路径原为 124.311s；本次同时减少无关覆盖与展示等待，覆盖集合不同，不作为同测试纯性能倍数。原网络长用例从旧记录 35.6s 降至约 5.7s；图配置约 20.7s 的编辑交互等待仍需另行定位。--files 诊断不推进自动基线。未重跑无关原生布局整组，FB-092 既有镜头失败未处理，不宣称全量通过；真实 Photon 与发版全量条件照旧。
+
+**2026-11-24 · DEV-111「FB-103 作品图片一律 1:1 的显示区域」**。基线 `master / 80df773`（DEV-110 那波已提交），开工时工作树干净；本波只动样式、测试与文档，**未提交、未打包**。dev 10:45 在反馈表新建 **FB-103**（优化｜一般）：「设计上作品图片是以正方形为前提的，但是实际游戏内显示作品图片的比例并不统一，会根据不同场合发生变化。应当一并规定为 1:1 的显示区域」。
+
+- **先取证**（探针 `.cache/fb103/probe.mjs`：起 `dist/` 那份构建、隔离数据目录、往内置的一张卡与一个角色各挂 64×64 的正方形插画，逐屏读每一块显示区域的尺寸）。有一条要记住：**HTML 元素读 computed 宽高（布局值），别读 `getBoundingClientRect()`**——演出那些弹窗带入场缩放，实测同一块 144x140 会被读成 113x111，第一版探针就栽在这里。改之前 12 处显示落点里四处不合格：工坊作品库那一行 **100x89**＝1.124（里面那块 98x87）、首页「随机作品」**300x220**＝1.364、出卡那块卡面 **144x140**＝1.029、战斗席位那块 **108x130**＝0.831（≤680px 那一档 85.5x70＝1.221）。另一半是**铺法有三个作者**：`styles.css` 写 cover、`minimal.css` 后加载所以 contain 赢、`game-presentation.css` 里出卡那份 contain 与战斗席位那份 cover 又各写一遍——战斗席位那处正是「把正方形原图左右各切掉一条」的来源。
+- **根因形状**：那一行的图框只写 `min-height:78px`，高度被那一行的 `align-items:stretch` 跟着右边文字块走，而带插画的作品又被图片自身比例撑成 100x100——**同一条判据在带图与不带图的作品上给出两种框**，这就是「随场合变化」最直接的样子；基础规则 `.card-art` 还带着一条 `min-height:66px`，会把 44／72 那种窄块拉成 44x66；1:1 只在 `minimal.css` 里给过手牌与等待室那一族。**一条判据四个作者**，与 DEV-109 记的「同一块版面两个作者」是同一族，查法也一样：把同一件作品在每一处各量一遍，而不是只读样式表。
+- **改法三条，只动样式**（四个版本号、存档、协议、`.ojpack`、词条 3263 条／21 域一字未动）：① 1:1 收成**一处**——`src/styles.css` 基础规则 `.card-art{aspect-ratio:1;min-height:0}`（去掉那条 66px 兜底），`minimal.css` 里那份只管两处的 `aspect-ratio` 删掉；② 写死高度的四处改成**宽度驱动**：首页 300x300（≤900 那一档 max-width:220）、出卡 144x144（≤680 跟着块宽）、战斗席位跟着那块宽（≤680 收成 70x70 居中）、作品库那一行写死 100x100 并用 `align-self:flex-start` 退出 stretch；③ 铺法收成一处 `contain`（`styles.css` 的 `.card-art>img`），删掉 `minimal.css` 重复那一份与 `game-presentation.css` 的两份。以后要给某一处换大小，改的是**宽度**或 max-width，别再写高度。
+- **两条新用例**：`tests/e2e/app-workshop.spec.ts`「an artwork keeps the same square shape in every place it is shown (FB-103)」量工坊实时预览（卡片与角色两份）、作品库每一行、首页「随机作品」；`tests/e2e/presentation-layout.spec.ts`「every artwork area inside a match and its cues is a 1:1 square, desktop and phone (FB-103)」量手牌两档（44／72 那两条竖条）、卡片选择弹窗、出卡卡面、战斗席位那两块、棋盘上那枚棋子头，最后一遍在 390 宽那一档重量。共用夹具与量法在新增的 `tests/e2e/art-fixtures.ts`（各屏的不合格项攒到一起断一次，红的时候一次看完那张清单，不用一趟一趟撞）。**改之前在 HEAD 那份 dist 上两条都红**，红的正是上面那张清单（`.cache/fb103/before-fix.log`、`before-fix-play.log`）；改完两条绿（`.cache/fb103/after-fix.log`）。
+- **FB-086 那条镜头走查仍红**（`viewBox 第 1 项` 差 37.5），**本波反证过与本波无关**：把三处样式改动 `git stash` 收起来、按 HEAD 重建 dist，同一条 `--repeat-each 4` 仍 **4 红**（比 FB-092 之前记的「4 次里 3 红」量级更稳）→ **FB-092 仍挂着**，别当它被本波顺手修好了。
+
+**DEV-111 最近一次验证**。`npm.cmd run verify -- --keep-going`（日志 `.cache/fb103/verify-final.log`，报告 `.cache/verify/latest.json`）：调度自测 20 项、tsc 0 错、词条核对 3263 条／21 域无死 key、节点清单仍 110 种／40 目录、单测 32 文件／496 项全绿、`npm.cmd run build` 通过，源码构建从 `3767050370361a3c` 变成 **`6a7d84f43d62a35f`**（本波的修复标识就是这个号）；浏览器 22 组 **144 项**里 **143 绿**（本波新增两条都在里面），唯一红＝FB-086／FB-092 那条既有镜头竞态；总墙钟 198.2 秒，其中 e2e 批次 173.2 秒，两个 worker、无重试。同一份探针改完再跑一遍：12 处落点**全部 1:1**（`.cache/fb103/measurements-after.json`），实拍两张 `.cache/fb103/home-after.png`（首页那块 300x300 整幅可见）与 `workshop-list-after.png`（作品库每一行 100x100，带图与不带图同一个框）。改动文件行尾逐个核对：三份 CSS、两份 spec 与新增的 `tests/e2e/art-fixtures.ts` 都是 CRLF 无 BOM 无混合；`git diff --check` 通过。没跑真实 Photon 云联机（本波只碰样式与用例，不碰联机判定与数据面）、未打包、未提交。文档改完又跑了一轮（`.cache/fb103/verify-docs.log`）：四层账面与上面一致（tsc 0 错、词条 3263 条／21 域、节点清单 110 种／40 目录、单测 32 文件／496 项、构建仍是 `6a7d84f43d62a35f`），浏览器 22 组仍 **144 项里 143 绿**、红的仍只有 FB-086 那一条；那一轮 room-share 那条 FB-047 是绿的（FB-101 记的偶发没复发），总墙钟 208.9 秒、e2e 批次 175.1 秒。
 
 **2026-11-24 · DEV-110「开发验证按影响选择、可信复用与隔离并行」**。基线 `master / e1f3b99`；接手时仅本页有上一轮静态排查的未提交改动，已保留。此次只改测试、仓库脚本与文档，`src/`、`server/`、四个版本号、存档和协议未改；未提交、未打包。使用说明与长期规则集中在 [测试维护](TESTING.md)，本页只记录基线与证据。
 
@@ -843,16 +875,22 @@ FB-047 的根因与口径、FB-041 的反证过程都逐字写在台账 `cli.mjs
 
 ## 验收流程：按当次改动分层（2026-11-24 更新）
 
-实现与命令详见 [测试维护](TESTING.md)。编写中使用 verify:quick；每次开发完成使用 verify；功能批次收尾使用 verify:area；发版使用 verify:full，再加真实 Photon 云联机双人房走查。不要额外叠加 check/test/build/test:e2e。
+实现与命令详见 [测试维护](TESTING.md)。编写中使用 verify:quick；每次开发完成使用 verify；功能批次收尾使用 verify:area；演出专项使用 verify:presentation；发版使用 verify:full，再加真实 Photon 云联机双人房走查。不要额外叠加 check/test/build/test:e2e。
 
 浏览器由原三份大文件拆成区域分组，音乐、音效、Photon 与节点目录全部登记；源码影响与导入依赖取并集，配固定五项冒烟。通过记录按完整输入指纹复用，只有全部成功且运行期间输入未变才推进基线。默认一次 Playwright 调用、两个隔离 worker；full 强制重建、全部测试、一个 worker。
+
+普通验证跳过无关视觉回放与动画计时；演出／音乐／音效仅按对应改动或显式专项选择，full 包含全部。尺寸与图片比例改动保留布局专项，不带无关动画帧。验证使用专用客户端，正式构建不含旁路开关，详见 DEV-112。
 
 局部修改目标 30–60 秒，跨模块目标 60–120 秒。超预算只提示诊断，不裁掉覆盖。报告、历史与缓存均在 .cache/verify/；REUSE 表示之前通过，不能宣称本轮执行。详细验收记录见本轮交接。
 
 ## 待办
 
+- **DEV-113（已完成，源码与自动化验收）**：FB-092 全图切换取消已有镜头跟随，构建 `7b8004e828466336`。完成验证 497 项单测／147 项浏览器全绿，演出区域收尾 497 项单测／45 项浏览器全绿，详见页首。FB-092 已待验证；下方旧批次里“FB-092 未处理／待确认”的描述是当时记录，当前以本条为准。真人确认开局／移动中锁全图与解锁恢复后 close，未提交、未打包。
+
 状态使用「待开始」「进行中」「受阻」「已完成」。同一任务沿用编号，完成时在交接记录中附验证依据。顺序按本次核验给出，可随用户反馈调整。\
 
+- **DEV-112（已完成，普通验证剔除无关演出）**：普通浏览器跳过演出回放与 CSS 动画等待；对应改动、显式 `verify:presentation` 或 full 才使用真实专项。23 项调度自测、497 项单测、84 项普通浏览器与定向 22 项原生演出通过；引擎范围采样 54.965s，生产产物不含测试开关。证据见页首与 docs/TESTING.md；既有 FB-092 未处理。
+- **DEV-111（已完成，源码与自动化验收）**：dev 10:45 新建的 **FB-103**「作品图片以正方形为前提，但游戏内显示比例随场合变化，应一并规定为 1:1」——先取证再动手，四处不合格实测出来：工坊作品库那一行 100x89（不带插画的作品被那一行的文字高度带歪，带插画反倒凑成 100x100）、首页「随机作品」300x220、出卡那块 144x140、战斗席位 108x130（≤680 那一档 85.5x70，且它自己把 `object-fit` 写成 cover，等于左右各切掉一条）。改法是把判据**收成一处**：`src/styles.css` 基础规则 `.card-art{aspect-ratio:1;min-height:0}`（去掉那条会把 44／72 窄块拉成 44x66 的 `min-height:66px`，也删掉 `minimal.css` 里只管手牌与等待室的第二份），四处写死高度改成宽度驱动，铺法统一 `contain`。两条新浏览器用例（`app-workshop`／`presentation-layout`）改之前红在那张清单上、改完绿；`tests/e2e/art-fixtures.ts` 是能复用的量法（HTML 元素读 computed 宽高，不读 boundingRect——演出弹窗的入场缩放会把 144x140 读成 113x111）。四个版本号、存档、协议、`.ojpack`、词条一字未动，修复标识 **`6a7d84f43d62a35f`**，已 `resolve` 到待验证。**仍挂着的**：FB-086 那条镜头走查仍红（把本波三处样式收起来重建后同一条 4 连跑仍 4 红 → 与本波无关，FB-092 仍待 dev 定要不要单独收）；等 dev 表态的四句都在台账 FB-103 的确认记录里（首页那张要不要跟着涨到 300 高、铺法 contain 还是 cover、战斗席位收成 108／70 这两档的尺寸、`styles.css` 里 `.floating-card`／`.sample-card`／`.preview-card`／`.character-summary`／`.work-card>.card-art` 这五处旧原型样式要不要顺手清掉——实测页面上已经没有对应 markup，本波没动）。
 - **DEV-110（已完成，基础设施与本机自动验收）**：测试调度、分组拆分、可信复用、隔离双 worker、耗时报告和维护规范落地；20 项调度自测、496 项单测、142 项浏览器用例全部通过，五类开发范围采样通过。最终统一验收 177.7s，无新增改动复用 0.7s。证据见页首记录与 `docs/TESTING.md`；真实 Photon 云双人走查仍为发版前条件。
 
 - **DEV-109（已完成，源码与自动化验收）**：dev 23:31–23:37 退回的两条一起 —— **FB-100** 中央圆盘那两行与对局右栏那块「场地事件」清单改成读**这一局实际采用**的那份（`matchSettingsFieldEvents(game.settings, map.events)`，与等待室那 18 格同一个判据），根因是联机时浏览器上那份 `catalog` 按内容哈希从房间作品重建、引擎那份写着覆盖的克隆不下发（单机与工坊预览都撞不到）；**FB-097** 出生点那句「怎么修」按文案合并（`content.uniqueTexts` 管保存那条提示的第二行、`MapEditor` 的 `fixOnce` 管「检查地图」那一页）—— 删一张格子会让每一档都差那一席，于是不合并就把同一句念五遍。两条都已 `resolve` 到待验证，修复标识统一 **`14dd8617ac9f9f38`**，两处都按「先把修复撤掉再跑」验过会红。同批 **FB-095／096／099／093** 已由 dev 真人复验 `close`（已完成，等随下一个预览包 `publish`）。本波另记 **FB-101**（待确认）：room-share 那条 FB-047 走查偶发红（读到「没有可加入的内容」），撤掉本波改动仍红 → 既有问题。另有一条本波自造的 PowerShell 5.1 编码事故与恢复过程写在页首那条里，里面给接手留了两条口径。同批按 dev 那一句整修了这份文档里 38 行同类损坏（361 处；25 行照 HEAD 原文换回、13 行逐处补，提交增删行数与图标符号都按 `git show`／源码现读核对），末态全文 0 处可疑 —— 见 **FB-102** 与页首「DEV-109 补」。
@@ -1138,6 +1176,13 @@ FB-047 的根因与口径、FB-041 的反证过程都逐字写在台账 `cli.mjs
 ```
 
 ## 交接记录
+
+### 2026-11-24 · DEV-111 FB-103 作品图片一律 1:1 的显示区域
+- 基线：`master / 80df773`（DEV-110 已提交），开工时工作树干净；本波改 `src/styles.css`、`src/minimal.css`、`src/components/game-presentation.css` 三份样式，加 `tests/e2e/app-workshop.spec.ts`、`tests/e2e/presentation-layout.spec.ts` 各一条用例与新增 `tests/e2e/art-fixtures.ts`，文档两处（本页与 `docs/CREATION.md`）。**未提交、未打包**。\
+- 进展：接手的三件事值得先看。① **这条反馈的真实形状不是「某处尺寸不对」，是一条判据有四个作者**——`styles.css` 基础规则带 `min-height:66px`、`minimal.css` 只给手牌与等待室写了 `aspect-ratio:1`、`game-presentation.css` 两处各写自己的 `object-fit`（战斗席位那份 cover 会切图）、工坊那一行的图框只写 `min-height` 又被 `align-items:stretch` 跟着文字高度走。所以查这类问题的最短路径是把**同一件作品**在每一处各量一遍（`.cache/fb103/probe.mjs` 就是这么一份探针），而不是读样式表猜；改完之后 1:1 与铺法各只有 `styles.css` 一处，要换尺寸改宽度、别写高度。② **量法本身有个坑**：演出那些弹窗带 `card-reveal`／`presentation-enter` 这类入场缩放，用例又把时钟冻在中间，`getBoundingClientRect()` 读回来的是缩放后的框（实测同一块 144x140 读成 113x111），所以 `tests/e2e/art-fixtures.ts` 里 HTML 元素一律读 computed 宽高（布局值），只有 SVG（棋盘那枚棋子头）才退回 boundingRect。③ 作品库那一行以前**带插画与不带插画的作品框高不同**（100x100 与 100x89）：图片自身的比例替样式把框撑方了，这种「靠内容凑出来的正确」以后还会骗人，清单里要两类都量到才算过（那条用例特意数了至少两行图框）。\
+- 验证：见页首「DEV-111 最近一次验证」。要点：`npm.cmd run verify -- --keep-going` 一轮（`.cache/fb103/verify-final.log`）——tsc 0 错、词条 3263 条／21 域、节点清单 110 种／40 目录、单测 32 文件／496 项、Build **`6a7d84f43d62a35f`**、浏览器 22 组 **144 项里 143 绿**；两条新用例按「先在改之前的 dist 上跑红、再在改完之后跑绿」走过，红的清单与绿的记录分别留在 `.cache/fb103/before-fix.log`、`before-fix-play.log`、`after-fix.log`，前后实测数字在 `.cache/fb103/measurements-before.json`／`measurements-after.json`，实拍 `home-after.png`、`workshop-list-after.png` 与用例现截的 `.cache/screenshots/fb103/` 两张。唯一红＝FB-086／FB-092 那条镜头竞态，**反证做过**：`git stash` 掉本波三处样式、按 HEAD 重建，同一条 `--repeat-each 4` 仍 4 红。文档改完又跑了一轮同一层（`.cache/fb103/verify-docs.log`，208.9 秒、e2e 批次 175.1 秒）：账面与上一轮一字不差（144 项里 143 绿、红的还是 FB-086），那一轮 room-share 那条 FB-047 绿，FB-101 的偶发没复发。改动文件行尾逐个核对（三份 CSS、两份 spec、新增的 helper 都是 CRLF 无 BOM 无混合），`git diff --check` 通过，两份文档过 `.cache/fb100-recover/doc-damage.mjs` 都是 0 行可疑／0 处。没跑真实 Photon 云联机、未打包。\
+- 台账：`cli.mjs list` 末态 **103 条／未处理完 10** —— 待确认 2（FB-092 镜头竞态、FB-101 room-share 那条偶发红）、待验证 8（**FB-103 本波**、FB-102、FB-100、FB-097、FB-098、FB-094、FB-070、FB-073）、已完成 11、已发布 82；`cli.mjs check` 无提醒。另给 FB-092 追了一条本波的量（见下面「验证」那条里的反证）。\
+- 下一步：dev 在源码版（构建 `6a7d84f43d62a35f`）按台账 FB-103 的复验段走一遍再 `close`：概览页那张、工坊作品库每一行（带插画与不带插画各看一次）、工坊实时预览两份、等待室角色块、对局手牌两档、卡片选择弹窗、出卡演出、战斗窗口两块（手机上也要看一眼）、棋盘那枚棋子，并确认同一张图在每一处都是**整幅**、没有被切掉的边。等表态的四句：首页要不要涨到 300 高、铺法要 contain 还是 cover、战斗席位收成 108／70 这两档尺寸合不合适、`styles.css` 里那五处没有对应 markup 的旧原型样式（`.floating-card`、`.sample-card`、`.preview-card`、`.character-summary`、`.work-card>.card-art` 含 1600／1150／900／680 四档媒体查询）要不要顺手清掉。仍挂着的还有 FB-092（本波又量了一次：4 连跑全红）、FB-101，以及 DEV-109 之后仍等 dev 复验的那几条（FB-100、FB-097、FB-098、FB-094、FB-070、FB-073、FB-102）。
 
 ### 2026-11-24 · DEV-109 反馈表 23:3x 那两条打回（圆盘与右栏读房间那份场地事件、出生点那句修法合并相同的）
 - 基线：`master / b55f5c3`，同一份未提交的工作树（DEV-104／DEV-105／DEV-105 补／DEV-106／DEV-107／DEV-108 那几条交接都在页首与本节，本波保留）。仍未提交、仍未打包。\

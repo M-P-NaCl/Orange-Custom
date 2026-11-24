@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { AREAS, GROUPS, fileOf, validateRegistry } from './registry.mjs';
-import { plan, dependencies, closure, fingerprint, changedSince, groupInputs } from './model.mjs';
+import { AREAS, GROUPS, SPECIALIZED, specializedFor, fileOf, validateRegistry } from './registry.mjs';
+import { plan, dependencies, closure, fingerprint, changedSince, groupInputs, motionSignature } from './model.mjs';
 import { parseArgs, statusPaths, git, loadState, saveState, artifactHash, nextState, validateBrowserReport } from './run.mjs';
 const specs = Object.keys(GROUPS).map(fileOf);
 const files = [...specs, 'src/workshop/GameSandbox.tsx', 'src/engine/game.ts', 'src/shared/types.ts', 'src/shared/text/common.ts', 'src/components/MusicPanel.tsx', 'src/shared/music.ts', 'src/shared/unrelated.ts', 'tests/music.test.ts', 'tests/engine.test.ts', 'tests/fixtures/data.json', 'docs/DEVELOPMENT.md'];
@@ -17,7 +17,7 @@ test('every spec is registered, unknown and removed registrations fail closed', 
 test('sandbox changes select the sandbox and five fixed smoke cases, not mobile or graph regressions', () => {
   const p = select(['src/workshop/GameSandbox.tsx']);
   assert.deepEqual(p.groups,['app-sandbox']);
-  assert.deepEqual(p.smoke,['app-workshop','app-network','presentation-data']);
+  assert.deepEqual(p.smoke,['app-workshop','app-network','app-play']);
   assert(!p.groups.includes('app-mobile')); assert(!p.groups.includes('graph-edit'));
 });
 test('related units and transitive import dependencies are included', () => {
@@ -30,10 +30,11 @@ test('engine changes retain rules tests and cross-layer smoke without all browse
   assert(p.units.includes('tests/engine.test.ts')); assert(p.groups.includes('app-network'));
   assert(!p.groups.includes('ai')); assert(!p.groups.includes('music'));
 });
-test('types, unknown source inputs and verification configuration expand coverage', () => {
-  assert.equal(select(['src/shared/types.ts']).groups.length,specs.length);
-  assert.equal(select(['unknown.config']).groups.length,specs.length);
-  assert.equal(select(['playwright.config.ts']).groups.length,specs.length);
+test('types, unknown inputs and verification configuration expand functional coverage without unrelated effects', () => {
+  const functionalCount=Object.keys(GROUPS).filter(g=>!SPECIALIZED.has(g)).length;
+  assert.equal(select(['src/shared/types.ts']).groups.length,functionalCount);
+  assert.equal(select(['unknown.config']).groups.length,functionalCount);
+  assert.equal(select(['playwright.config.ts']).groups.length,functionalCount);
 });
 test('docs avoid browsers and build; quick omits every browser group', () => {
   assert.deepEqual(select(['docs/DEVELOPMENT.md']).groups,[]);
@@ -56,9 +57,40 @@ test('dictionary-only edits use the text gate, related units and fixed smoke wit
   assert(groupInputs('app-library',files,new Map()).includes(path));
 });
 test('deletions and fixture data select all surviving tests', () => {
-  assert.equal(select(['src/deleted.ts']).groups.length,specs.length);
+  assert.equal(select(['src/deleted.ts']).groups.length,specs.length-SPECIALIZED.size);
   assert.equal(select(['src/deleted.ts']).units.length,2);
   assert.equal(select(['tests/fixtures/data.json']).units.length,2);
+});
+test('engine fixture imports do not schedule presentation or audio projects',()=>{
+  const graph=new Map([[fileOf('music'),new Set(['src/engine/game.ts'])],[fileOf('presentation-frames'),new Set(['src/engine/game.ts'])]]);
+  const p=select(['src/engine/game.ts'],{graph});
+  assert(![...p.groups,...p.smoke].some(g=>SPECIALIZED.has(g)));
+});
+test('effect contracts run for corresponding edits or explicit requests, with native projects intact',()=>{
+  const effects=select(['src/components/presentationQueue.ts']);
+  for(const group of SPECIALIZED)assert(effects.groups.includes(group));
+  assert.deepEqual(specializedFor('src/workshop/graph-editor.css'),[]);
+  assert(!specializedFor('src/styles.css').includes('presentation-frames'));
+  assert(specializedFor('src/components/game-stage.css',true).includes('presentation-frames'));
+  const manual=select([],{manual:['presentation']});
+  assert.equal(manual.groups.length,5);assert.deepEqual(manual.smoke,[]);
+  const area=select([],{areas:['presentation']});
+  assert.equal(area.groups.length,5);assert.deepEqual(area.smoke,[]);
+  assert.equal(select([],{full:true}).groups.length,specs.length);
+  assert(!select([],{forceGeneral:true}).groups.some(g=>SPECIALIZED.has(g)));
+});
+test('CSS layout edits do not schedule real animation checks; motion declarations and keyframes do',()=>{
+  const before='.cue{width:100px;animation:appear 1s;transition:opacity .2s}@keyframes appear{from{opacity:0}to{opacity:1}}';
+  assert.equal(motionSignature(before),motionSignature(before.replace('100px','200px')));
+  assert.notEqual(motionSignature(before),motionSignature(before.replace('appear 1s','appear 2s')));
+  assert.notEqual(motionSignature(before),motionSignature(before.replace('opacity:0','opacity:.5')));
+  const custom=':root{--t:1s;--color:red}.cue{animation:appear var(--t)}';
+  assert.notEqual(motionSignature(custom),motionSignature(custom.replace('--t:1s','--t:2s')));
+  assert.equal(motionSignature(custom),motionSignature(custom.replace('--color:red','--color:blue')));
+  assert.notEqual(motionSignature('@media(prefers-reduced-motion:reduce){.cue{display:none}}'),motionSignature('@media(prefers-reduced-motion:reduce){.cue{display:block}}'));
+  const path='src/components/game-presentation.css';
+  assert(!select([path]).groups.includes('presentation-frames'));
+  assert(select([path],{motionChanged:[path]}).groups.includes('presentation-frames'));
 });
 test('full cannot be narrowed; invalid suites/areas/CLI options are rejected', () => {
   assert.throws(()=>select([],{full:true,manual:['music']}));
@@ -102,6 +134,13 @@ test('output fingerprints detect missing, overwritten and extra build artifacts'
   for(const p of ['server.mjs','client/index.html','client/guest.html'])writeFileSync(`${dir}/${p}`,'original');
   const before=artifactHash(dir); writeFileSync(`${dir}/client/index.html`,'stale');
   assert.notEqual(artifactHash(dir),before); writeFileSync(`${dir}/client/new.js`,'new'); assert.notEqual(artifactHash(dir),before);
+  const verification=mkdtempSync('.cache/verify-selftest/client-');
+  writeFileSync(`${verification}/index.html`,'test build');writeFileSync(`${verification}/guest.html`,'test guest');
+  const separate=artifactHash(dir,verification);
+  writeFileSync(`${dir}/client/index.html`,'production rebuild');
+  assert.equal(artifactHash(dir,verification),separate);
+  writeFileSync(`${verification}/index.html`,'changed test build');
+  assert.notEqual(artifactHash(dir,verification),separate);
 });
 test('only complete automatic verification advances baseline; edits during a run discard all receipts',()=>{
   const state={snapshot:{a:'old'},receipts:{}}, before={a:'new'}, receipts={unit:{key:'passed'}};

@@ -5,7 +5,7 @@ import { presentationBattleSides, blocksChoice, enqueuePresentation, hasPresenta
 // 存储与倍数都在 client/presentationPace.ts 那一份里；没选过时按系统「减少动效」偏好落档（跟随系统）。
 import { loadPresentationPace, paceDwellScale, savePresentationPace, type PresentationPace } from '../client/presentationPace';
 
-export function useGamePresentation(game: PlayerView, online: boolean, hidden: boolean, sandbox: boolean) {
+export function useGamePresentation(game: PlayerView, online: boolean, hidden: boolean, sandbox: boolean, disabled = false) {
   const latest = game.events.at(-1)?.seq ?? 0;
   const cursor = useRef({ id: game.id, map: game.mapId, seq: latest, online, hidden, active: online && !hidden, revision: game.revision, events: game.events });
   const [observedSeq, setObservedSeq] = useState(latest);
@@ -21,7 +21,7 @@ export function useGamePresentation(game: PlayerView, online: boolean, hidden: b
   const [systemReduced, setSystemReduced] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
   // 没在这台浏览器上选过一次之前，跟着系统的「减少动效」偏好落档：系统要就落「无」，否则落「快」。
   const pace: PresentationPace = paceChoice ?? (systemReduced ? 'none' : 'fast');
-  const reduceMotion = pace === 'none';
+  const reduceMotion = disabled || pace === 'none';
   const dwellScale = paceDwellScale(pace);
   const setPace = useCallback((value: PresentationPace) => setPaceChoice(value), []);
   const cue = queue[0];
@@ -54,10 +54,10 @@ export function useGamePresentation(game: PlayerView, online: boolean, hidden: b
       || game.revision < previous.revision || !active || previous.active !== active;
     setObservedSeq(latest);
     cursor.current = { id: game.id, map: game.mapId, seq: latest, online, hidden, active, revision: game.revision, events: game.events };
-    if (reset) { setQueue([]); setBattleWindow(game.battle ? { id: `${game.id}:live`, attacker: game.battle.attacker, defender: game.battle.defender } : undefined); setMoveProgress(undefined); setRolledSeq(undefined); setRollStartedSeq(undefined); setExitingSeq(undefined); return; }
+    if (reset || disabled) { setQueue([]); setBattleWindow(game.battle ? { id: `${game.id}:live`, attacker: game.battle.attacker, defender: game.battle.defender } : undefined); setMoveProgress(undefined); setRolledSeq(undefined); setRollStartedSeq(undefined); setExitingSeq(undefined); return; }
     const fresh = game.events.filter(event => event.seq > previous.seq);
     if (fresh.length) setQueue(current => enqueuePresentation(current, fresh));
-  }, [game.id, game.mapId, game.revision, game.events, game.you, latest, online, hidden]);
+  }, [game.id, game.mapId, game.revision, game.events, game.you, latest, online, hidden, disabled]);
   useLayoutEffect(() => {
     const data = cue?.presentation;
     const pair = presentationBattleSides(game, cue);

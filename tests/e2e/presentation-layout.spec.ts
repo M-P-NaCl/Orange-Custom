@@ -7,6 +7,7 @@ import { samplePack, toCatalog } from '../../src/shared/sample';
 import { mapBoardLayout } from '../../src/shared/mapLayout';
 
 import { match } from './presentation.helpers';
+import { artAreas, artAreaProblems, SQUARE_WEBP } from './art-fixtures';
 
 
 test('mobile cues stay on board, skip a CPU burst and honor reduced motion across reconnects', async ({ page }) => {
@@ -201,6 +202,61 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
 }
 
 
+// FB-103（真人 2026-11-24 10:45：「实际游戏内显示作品图片的比例并不统一，会根据不同场合发生变化。
+// 应当一并规定为 1:1 的显示区域」）——对局与演出这一侧的每一个落点连着量：手牌两档（44／72 那两条竖条）、
+// 卡片选择弹窗那份缩略卡面、出卡演出那块卡面、战斗窗口那两块角色图、棋盘上那枚棋子头，
+// 最后一遍在 390 宽那一档重量（≤680px 那几条媒体查询单独给过写死的高度，最容易退回竖条）。
+// 改之前实测：出卡那块 144x140、战斗席位那块 100% 宽配写死的 130 高（窄屏同一块 70 高）——
+// 都是把正方形原图切一刀或压扁；手牌与弹窗那几处反而早就是 1:1，所以「随场合变化」是看得见的。
+test('every artwork area inside a match and its cues is a 1:1 square, desktop and phone (FB-103)', async ({ page }) => {
+  const catalog = toCatalog(samplePack());
+  catalog.cards['seed-pocket'].image = SQUARE_WEBP;
+  catalog.characters['seed-wanderer'].image = SQUARE_WEBP;
+  // 各屏的问题攒到一起断一次，一次看完这张清单。
+  const problems: string[] = [];
+  const check = async (where: string, atLeast = 1) => { problems.push(...artAreaProblems(await artAreas(page), where, atLeast)); };
+  const { view, emit, update } = await match(page, false, true, catalog);
+  view.players[0].hand = [{ uid: 'ui-art-card', definitionId: 'seed-pocket' }];
+  view.players[0].handCount = 1;
+  view.pending = { id: 'ui-art-standby', actor: 'u0', kind: 'standby', label: '选择卡片', options: [{ value: 'ui-art-card', label: '卡片' }] };
+  update();
+  await expect(page.locator('.board-stage .hand-card')).toHaveCount(1);
+  // ① 手牌「紧凑」档那条 44px 宽的竖条，同屏还有棋盘上那枚棋子头（只有带插画的角色才画得出这一处）。
+  const compact = await artAreas(page);
+  expect(compact.some(item => item.area === 'image.pawn-portrait'), '棋盘那枚棋子头要量得到').toBe(true);
+  problems.push(...artAreaProblems(compact, '对局·手牌紧凑档与棋盘', 2));
+  // ② 手牌「展开」档换成 72px 宽的竖条——同一条判据。
+  await page.getByRole('button', { name: '展开', exact: true }).click();
+  await check('对局·手牌展开档', 2);
+  // ③ 卡片选择弹窗里那份缩略卡面。
+  view.pending = { id: 'ui-art-picker', actor: 'u0', kind: 'effect', label: '挑一张牌', options: [{ value: 'ui-art-card', label: '卡片', card: true, cardId: 'seed-pocket', cardZone: 'ownHand' }] };
+  update();
+  await expect(page.locator('.card-choice .hand-card')).toHaveCount(1);
+  await check('对局·卡片选择弹窗', 2);
+  view.pending = undefined;
+  update();
+  // ④ 出卡演出那块卡面。
+  emit({ type: 'card', actor: 'u0', cardId: 'seed-pocket' });
+  await expect(page.locator('.cue-card-face')).toBeVisible();
+  await check('演出·出卡卡面', 2);
+  await page.clock.runFor(2_250);
+  // ⑤ 战斗窗口那两块角色图（改之前桌面 198x130、≤680px 那一档 190x70）。
+  const pair = { attacker: 'u0', defender: 'cpu-2' };
+  view.battle = { ...pair, choices: {}, revealed: true, strike: 0 };
+  emit({ type: 'defend', actor: 'u0', target: 'cpu-2', raw: 2, total: 2, battle: pair });
+  await expect(page.locator('.battle-window .battle-character')).toHaveCount(2);
+  await check('演出·战斗席位', 4);
+  // ⑦ 手机那一档重量一遍（≤680px 那几条媒体查询单独给过写死的高度，最容易退回竖条）。
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(400);
+  await expect(page.locator('.battle-window .battle-character')).toHaveCount(2);
+  await check('演出·战斗席位（390 宽）', 4);
+  mkdirSync('.cache/screenshots/fb103', { recursive: true });
+  await page.screenshot({ path: '.cache/screenshots/fb103/battle-window-phone-square.png' });
+  expect(problems, '作品图片的显示区域要一律 1:1，实测不合格的清单：\n' + problems.join('\n')).toEqual([]);
+});
+
+
 test('battle phases share a dice slot and point from the current attacker to the target (FB-084)', async ({ page }) => {
   const { emitBatch } = await match(page);
   const pair = { attacker: 'u0', defender: 'cpu-2' };
@@ -278,11 +334,8 @@ test('the camera keeps following the current seat across every step of its move 
 // 补一句「选择“全图”时，镜头默认装下整个地图，且不能进行移动」）。上一钉是「镜头跟着棋子走」（FB-006），
 // 这一钉是它的反面：「全图」开着的时候视野就是这张棋盘的外接框，棋子走完一整段镜头都不动，
 // 关掉之后立刻回到棋子身上、并且恢复跟随（换局自动回到跟随那条在 app.spec.ts 的沙盘流程里一起看）。
-// FB-092（2026-11-23，DEV-105 那波跑五套回归时记下的待确认一条）：这条在本机反复红——红在下面第二次
-// fitsWholeBoard（移动演出开始那一次重算把视野挪了 37.5），--repeat-each 4 次里红 3 次；把当时的改动整批
-// git stash、按基线重建 dist 之后同一条**四次全红**，所以不是某一波改坏的，是这条断言本身不等布局稳定
-// （第一次比对能用是因为那一刻还没开始播演出）。两种改法任其一即可销账：把第二次比对改成 expect.poll，
-// 或在「全图」锁住期间忽略容器尺寸变化引发的视野重算（现在锁的是跟随、平移、滚轮四段，resize 那一段没锁）。
+// FB-092：开局已启动的跟随定时器不能在全图 reset 后继续写入。保持严格整盘断言，
+// 推进首帧时钟但不发新快照，防止 followKey 变化替产品清理旧定时器、掩盖问题。
 test('the whole-map switch frames the entire board and stops the camera from following (FB-086)', async ({ page }) => {
   const { view, emit } = await match(page);
   const board = page.locator('.game-board');
@@ -308,6 +361,8 @@ test('the whole-map switch frames the entire board and stops the camera from fol
   const overview = page.getByRole('button', { name: '全图', exact: true });
   await overview.click();
   await expect(overview).toHaveAttribute('aria-pressed', 'true');
+  await fitsWholeBoard();
+  await page.clock.runFor(25);
   await fitsWholeBoard();
   // 锁住的样子也得看得见：这颗是选中态，放大/缩小那两颗点不动（不是坏了）。
   await expect(page.getByRole('button', { name: '放大', exact: true })).toBeDisabled();
@@ -337,4 +392,41 @@ test('the whole-map switch frames the entire board and stops the camera from fol
   // 虚拟钟一小段一小段推：一次推太长会跑在 WebSocket 消息落地之前，那段演出根本没开始。
   for (let step = 0; step < 12 && !(await centeredOn(p1)); step++) await page.clock.runFor(500);
   await expect.poll(() => centeredOn(p1)).toBe(true);
+});
+
+test('the whole-map switch cancels an in-flight camera animation and unlocks at the current player (FB-092)', async ({ page }) => {
+  const { view, emit } = await match(page);
+  const board = page.locator('.game-board');
+  const map = toCatalog(samplePack()).maps['seed-orbit'];
+  const layout = mapBoardLayout(map);
+  const whole = [layout.left, layout.top, layout.right - layout.left, layout.bottom - layout.top];
+  const box = async () => (await board.getAttribute('viewBox'))!.split(/\s+/).map(Number);
+  await page.clock.runFor(500); // 完成开局跟随，只考察后续移动中的切换。
+  const start = await box();
+  const home = view.players[0].position;
+  view.players[0].position = 'p3';
+  emit({ type: 'move', actor: 'u0', path: [home, 'p1', 'p2', 'p3'], method: 'walk' });
+  for (let step = 0; step < 20 && !(await page.locator('.movement-trail').count()); step++) await page.clock.runFor(25);
+  await expect(page.locator('.movement-trail')).toHaveCount(1);
+  // 先看到镜头实际发生变化，再切全图；以 25ms 步进停在尚未完成的缓动中。
+  for (let step = 0; step < 20 && (await box()).every((value, index) => value === start[index]); step++) await page.clock.runFor(25);
+  expect(await box()).not.toEqual(start);
+  const overview = page.getByRole('button', { name: '全图', exact: true });
+  await overview.click();
+  await expect(overview).toHaveAttribute('aria-pressed', 'true');
+  for (const elapsed of [0, 25, 100, 500, 3000]) {
+    await page.clock.runFor(elapsed);
+    (await box()).forEach((value, index) => expect(value, `锁定后 ${elapsed}ms，第 ${index} 项`).toBeCloseTo(whole[index], 1));
+  }
+  const end = map.panels.find(panel => panel.id === 'p3')!;
+  await overview.click();
+  await expect(overview).toHaveAttribute('aria-pressed', 'false');
+  const centered = async () => {
+    const [x, y, w, h] = await box();
+    return Math.hypot(x + w / 2 - end.x, y + h / 2 - end.y) < 6;
+  };
+  await expect.poll(centered).toBe(true);
+  await page.clock.runFor(500);
+  expect(await centered()).toBe(true);
+  expect((await box())[2]).toBeLessThan(whole[2]);
 });

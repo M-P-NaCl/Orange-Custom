@@ -3,8 +3,10 @@ export const GROUPS = {
   'app-library': ['library'], 'app-workshop': ['workshop'], 'app-map': ['map'],
   'app-sandbox': ['sandbox'], 'app-lobby': ['lobby'], 'app-network': ['network'],
   'app-mobile': ['network'], 'app-shell': ['play'], 'app-play': ['play'],
-  'presentation-data': ['presentation'], 'presentation-choice': ['play', 'presentation'],
-  'presentation-layout': ['play', 'presentation'], 'presentation-frames': ['presentation'],
+  'presentation-data': ['presentation'], 'presentation-choice': ['presentation'],
+  'presentation-layout': ['presentation'], 'presentation-frames': ['presentation'],
+  'presentation-graph': ['presentation'],
+  'functional-profile': ['play'],
   'graph-files': ['graph'], 'graph-edit': ['graph'], 'graph-config': ['graph'],
   'node-catalog': ['graph'], 'room-share': ['sharing'], photon: ['photon'],
   ai: ['ai'], music: ['music'], sound: ['sound'],
@@ -15,7 +17,25 @@ export const ALIASES = {
   presentation: Object.keys(GROUPS).filter(g => g.startsWith('presentation-')),
   graph: Object.keys(GROUPS).filter(g => g.startsWith('graph-')),
 };
-export const SMOKE = ['app-workshop', 'app-sandbox', 'app-network', 'presentation-data'];
+export const SMOKE = ['app-workshop', 'app-sandbox', 'app-network', 'app-play'];
+// These contracts require the real presentation pipeline. Importing an engine
+// fixture or touching shared types must not schedule them for ordinary changes.
+export const SPECIALIZED = new Set(['presentation-data', 'presentation-choice', 'presentation-layout', 'presentation-frames', 'presentation-graph', 'music', 'sound']);
+export const isPresentationCSS = path => /^src\/(styles|minimal|theme-dark)\.css$|^src\/components\/(game-presentation|game-stage)\.css$/.test(path);
+export function specializedFor(path, motionChanged = false) {
+  if (!/^(src|public)\//.test(path)) return [];
+  const selected = new Set();
+  if (/music|Music/.test(path)) selected.add('music');
+  if (/sound|Sound|\/sfx\//.test(path)) selected.add('sound');
+  if (/presentationQueue|useGamePresentation|useSynchronizedPresentation|playbackSteps|presentationState|presentationPace|GamePresentation|PresentationDice/.test(path) || (isPresentationCSS(path) && motionChanged)) {
+    for (const group of SPECIALIZED) selected.add(group);
+  } else {
+    if (/useBoardCamera/.test(path)) for (const group of ['presentation-layout', 'presentation-frames']) selected.add(group);
+    if (isPresentationCSS(path) || /\/components\/(Board|PanelGlyph|Card|HandCard|CharacterCard|ContentDetails|NameRuby|FlavorText|GameHand|GameActions|Play\.)|\/shared\/mapLayout/.test(path)) selected.add('presentation-layout');
+    if (/\/components\/(CardChoice|GameHand|GameActions|Play\.)/.test(path)) selected.add('presentation-choice');
+  }
+  return [...selected];
+}
 export const GLOBAL = /^(package(?:-lock)?\.json|(?:tsconfig|vite\.config|vitest\.config|playwright\.config)\.[^/]+|scripts\/verify(?:\.mjs|\/)|tests\/e2e\/(?:fixtures|reporter)\.ts$)/;
 export function areasFor(path) {
   if (path.startsWith('src/shared/text/')) return [];

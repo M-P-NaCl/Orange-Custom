@@ -10,7 +10,7 @@
     "start": "node dist/server.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test --project=functional",
     "check": "tsc --noEmit && node scripts/check-text.mjs && npm run check:nodes",
     "check:nodes": "tsx scripts/node-inventory.ts --check",
     "check:text": "node scripts/check-text.mjs",
@@ -21,7 +21,8 @@
     "audit:e2e": "node tools/verify-audit.mjs",
     "package:win": "npm run build && node scripts/package-win.mjs",
     "verify:area": "node scripts/verify.mjs --area",
-    "verify:selftest": "node --test scripts/verify/*.test.mjs"
+    "verify:selftest": "node --test scripts/verify/*.test.mjs",
+    "verify:presentation": "node scripts/verify.mjs --area --areas=presentation"
   },
   "dependencies": {
     "@photonengine/realtime-core": "6.0.2",
@@ -45,6 +46,7 @@
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vite": "^6.1.0",
-    "vitest": "^3.0.5"
+    "vitest": "^3.0.5",
+    "postcss": "8.5.32"
   }
 }

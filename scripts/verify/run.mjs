@@ -1,8 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, mkdirSync, writeFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { SCHEMA, hash, changedSince, dependencies, closure, plan, fingerprint, groupInputs } from './model.mjs';
-import { GLOBAL, fileOf } from './registry.mjs';
+import { SCHEMA, hash, changedSince, dependencies, closure, plan, fingerprint, groupInputs, motionSignature } from './model.mjs';
+import { GLOBAL, fileOf, isPresentationCSS } from './registry.mjs';
 
 const CACHE = '.cache/verify';
 const identity = () => `${resolve('.')}|${process.version}|${process.platform}|${process.arch}`;
@@ -53,8 +53,9 @@ export function atomicJSON(path, value) {
   writeFileSync(temp, JSON.stringify(value, null, 2) + '\n'); renameSync(temp, path);
 }
 export function saveState(body, path = `${CACHE}/state.json`) { atomicJSON(path, { ...body, checksum: hash(body) }); }
-export function artifactHash(dir = 'dist') {
-  if (!existsSync(`${dir}/server.mjs`) || !existsSync(`${dir}/client/index.html`) || !existsSync(`${dir}/client/guest.html`)) return '';
+export function artifactHash(dir = 'dist', clientDir) {
+  const client = clientDir ?? `${dir}/client`;
+  if (!existsSync(`${dir}/server.mjs`) || !existsSync(`${client}/index.html`) || !existsSync(`${client}/guest.html`)) return '';
   const entries = [];
   function visit(path) {
     for (const e of readdirSync(path, { withFileTypes: true }).sort((a,b) => a.name.localeCompare(b.name))) {
@@ -62,8 +63,13 @@ export function artifactHash(dir = 'dist') {
       if (e.isDirectory()) visit(p); else entries.push([p, hash(readFileSync(p))]);
     }
   }
-  visit(dir); return hash(entries);
+  if (clientDir) {
+    for (const p of [`${dir}/server.mjs`,`${dir}/server.mjs.map`,`${dir}/build-id.txt`]) if (existsSync(p)) entries.push([p,hash(readFileSync(p))]);
+    visit(client);
+  } else visit(dir);
+  return hash(entries);
 }
+const verificationArtifacts = () => artifactHash('dist', `${CACHE}/client`);
 export function parseArgs(args) {
   const allowed = new Set(['full', 'quick', 'print', 'no-cache', 'keep-going', 'no-build', 'area', 'areas', 'e2e', 'files', 'grep', 'workers', 'unit']);
   const out = {};
@@ -99,10 +105,20 @@ export async function main(args = process.argv.slice(2)) {
   const stored = loadState(), state = stored ?? { schema: SCHEMA, identity: identity(), snapshot: {}, receipts: {} };
   let useCache = !options['no-cache'] && !options.full && !options.areas && !options.files && !options.e2e && !options.grep;
   const fromGit = () => statusPaths(git(['status', '--porcelain=v1', '-z', '--untracked-files=all']));
-  let changed = options.files ? csv(options.files).map(p => p.replaceAll('\\','/')) : stored && !options['no-cache'] ? changedSince(state.snapshot, before) : fromGit();
+  const hasBaseline = stored && Object.keys(state.snapshot).length > 0;
+  let changed = options.files ? csv(options.files).map(p => p.replaceAll('\\','/')) : hasBaseline && !options['no-cache'] ? changedSince(state.snapshot, before) : fromGit();
   const graph = dependencies(files);
-  const firstClean = !stored && !changed.length && !options.quick && !options.areas && !options.e2e && !options.files && !options.grep;
-  const selection = plan({ files, changed: options.areas ? [] : changed, graph, full: !!options.full || firstClean, quick: !!options.quick, areas: csv(options.areas), manual: csv(options.e2e), grep: options.grep ?? '' });
+  const motionCSS = Object.fromEntries(files.filter(isPresentationCSS).map(path => [path, motionSignature(readFileSync(path, 'utf8'))]));
+  const motionChanged = changed.filter(isPresentationCSS).filter(path => {
+    let previous = hasBaseline ? state.motionCSS?.[path] : undefined;
+    if (!previous) {
+      try { previous = motionSignature(git(['show', `HEAD:${path}`]).join('\0')); }
+      catch { return true; } // New or unreadable baseline: keep visual checks conservative.
+    }
+    return previous !== motionCSS[path];
+  });
+  const firstClean = !hasBaseline && !changed.length && !options.quick && !options.areas && !options.e2e && !options.files && !options.grep;
+  const selection = plan({ files, changed: options.areas ? [] : changed, graph, full: !!options.full, forceGeneral: firstClean, quick: !!options.quick, areas: csv(options.areas), manual: csv(options.e2e), grep: options.grep ?? '', motionChanged });
   if (selection.all) useCache = false;
   if (options.unit === 'full') selection.units = files.filter(p => /^tests\/.*\.test\.ts$/.test(p));
   const configuration = files.filter(p => GLOBAL.test(p) || /^scripts\/build/.test(p));
@@ -120,13 +136,13 @@ export async function main(args = process.argv.slice(2)) {
   if (selection.units.length) add('unit', [...closure(selection.units, graph), ...files.filter(p => /^tests\/fixtures\/|^public\//.test(p))], [node(['node_modules/vitest/vitest.mjs','run', ...selection.units, '--reporter=default', '--reporter=json', `--outputFile=${CACHE}/unit.json`])], selection.units.join('|'));
   const selected = [...selection.groups, ...selection.smoke];
   const buildInputs = files.filter(p => /^(src|server|public)\/|\.html$/.test(p));
-  const buildKey = fingerprint([...buildInputs, ...configuration], before, 'dist');
-  const artifacts = artifactHash();
+  const buildKey = fingerprint([...buildInputs, ...configuration], before, 'verification');
+  const artifacts = verificationArtifacts();
   const freshBuild = !!artifacts && state.receipts.build?.key === buildKey && state.receipts.build?.artifacts === artifacts;
   if (selected.length) {
     if (options['no-build'] && !freshBuild) throw new Error('--no-build refused: dist has no matching verified input/output fingerprint');
     if (!options['no-build']) {
-      add('build', buildInputs, [node(['node_modules/vite/bin/vite.js','build']), node(['scripts/build-server.mjs'])], 'dist');
+      add('build', buildInputs, [node(['node_modules/vite/bin/vite.js','build','--mode','verification','--outDir',`${CACHE}/client`]), node(['scripts/build-server.mjs'])], 'verification');
       steps.at(-1).reused = !!(useCache && freshBuild);
     }
     for (const group of selected) {
@@ -134,7 +150,7 @@ export async function main(args = process.argv.slice(2)) {
       add(`e2e:${group}${smoke ? ':smoke' : ''}`, smoke ? [...code, ...buildInputs, ...files.filter(p => /^tests\/e2e\//.test(p))] : groupInputs(group, files, graph), [], JSON.stringify([options.workers ?? (options.full ? 1 : 2), options.grep ?? '', smoke, browserIdentity()]), !selection.manual);
     }
   }
-  const modeName = selection.manual || options.files ? 'diagnostic' : options.quick ? 'quick' : options.areas ? 'area' : selection.all ? 'full' : 'development';
+  const modeName = selection.manual || options.files ? 'diagnostic' : options.quick ? 'quick' : options.areas ? 'area' : selection.full ? 'full' : selection.all ? 'functional-full' : 'development';
   console.log(`Changed inputs: ${changed.length}; mode: ${modeName}`);
   for (const [path, reason] of selection.reasons) console.log(`  ${path}: ${reason}`);
   for (const step of steps) console.log(`  ${step.id}: ${step.reused ? 'REUSE (previously passed, not executed)' : 'RUN'}`);
@@ -161,13 +177,13 @@ export async function main(args = process.argv.slice(2)) {
         const projects = runnable.map(s => ({ group: s.id.split(':')[1], smoke: s.id.endsWith(':smoke') }));
         for (const s of runnable) delete receipts[s.id];
         if (existsSync(`${CACHE}/e2e.json`)) unlinkSync(`${CACHE}/e2e.json`);
-        const testedArtifacts = artifactHash();
+        const testedArtifacts = verificationArtifacts();
         status = await execute(node(['node_modules/@playwright/test/cli.js','test',`--workers=${options.workers ?? (options.full ? 1 : 2)}`, ...(options.grep ? ['--grep', options.grep] : [])]), { FORGE_VERIFY_SELECTION: JSON.stringify(projects), FORGE_VERIFY_REPORT: resolve(`${CACHE}/e2e.json`) });
         if (status === 0) {
           try { validateBrowserReport(JSON.parse(readFileSync(`${CACHE}/e2e.json`, 'utf8')), projects.map(p => p.group), selection.manual); }
           catch (error) { console.error(error.message); status = 1; }
         }
-        if (artifactHash() !== testedArtifacts) { console.error('dist changed during browser verification; results cannot be accepted'); delete receipts.build; status = 1; }
+        if (verificationArtifacts() !== testedArtifacts) { console.error('verification artifacts changed during browser verification; results cannot be accepted'); delete receipts.build; status = 1; }
         const seconds = (Date.now() - mark) / 1000;
         report.steps.push({ id: 'e2e', groups: projects, status, seconds });
         // A batch only earns receipts when every selected test passed.
@@ -176,7 +192,7 @@ export async function main(args = process.argv.slice(2)) {
         delete receipts[step.id];
         for (const cmd of step.commands) { status = await execute(cmd); if (status) break; }
         report.steps.push({ id: step.id, status, seconds: (Date.now() - mark) / 1000 });
-        if (status === 0) receipts[step.id] = { key: step.key, ...(step.id === 'build' ? { artifacts: artifactHash() } : {}) };
+        if (status === 0) receipts[step.id] = { key: step.key, ...(step.id === 'build' ? { artifacts: verificationArtifacts() } : {}) };
       }
       console.log(`◼ ${label}: ${status ? 'FAILED' : 'passed'} (${((Date.now()-mark)/1000).toFixed(1)}s)`);
       if (status) { failed = true; if (!options['keep-going']) break; }
@@ -188,7 +204,10 @@ export async function main(args = process.argv.slice(2)) {
     if (moved.length) { failed = true; report.inputChangedDuringRun = moved; console.error(`Inputs changed during verification; no receipts or baseline saved: ${moved.join(', ')}`); }
     report.complete = !failed;
     const updated = nextState(state, { before, after, receipts, complete: !failed, diagnostic: selection.manual || !!options.files, quick: !!options.quick, area: !!options.areas });
-    if (updated) saveState(updated);
+    if (updated) {
+      if (!failed && !options.quick && !options.areas && !selection.manual && !options.files) updated.motionCSS = motionCSS;
+      saveState(updated);
+    }
     if (failed) process.exitCode = 1;
   } finally {
     report.seconds = (Date.now() - started) / 1000;
