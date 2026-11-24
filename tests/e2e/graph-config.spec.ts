@@ -74,12 +74,17 @@ test('reserve selectors use standalone reserves and the current work draft', asy
   };
   const own = { ...standalone, id: 'scope-own-reserve', name: '本作品内置储备', effectGraph: doc(inlineGraph) };
   const foreign = { ...standalone, id: 'scope-foreign-reserve', name: '其它作品内置储备' };
+  // 真人 2026-11-25：同一件作品的内置储备共用「谁能授予」那一圈，所以这一份兄弟姐妹也要进同一件作品的候选。
+  const siblingGraph = createGraph('event', '同作品兄弟储备验收', 'turnStart');
+  const siblingNode = createNode('action:endReserve', { x: 340, y: 80 });
+  siblingGraph.nodes.push(siblingNode);
+  const sibling = { ...standalone, id: 'scope-sibling-reserve', name: '同作品另一份内置储备', effectGraph: doc(siblingGraph) };
   reserveNode.values.definition = { $ref: 'reserveDefinition', id: foreign.id };
   graph.nodes.push(reserveNode);
   inlineGraph.nodes.push(inlineNode);
   const card: CardDefinition = {
     kind: 'card', cardType: 'boost', id: 'scope-owner', name: '储备归属验收', description: '', author: '', revision: 1,
-    cost: 0, level: 1, maxCopies: 0, hyper: false, scripts: [], effectGraph: doc(graph), inlineReserves: [own],
+    cost: 0, level: 1, maxCopies: 0, hyper: false, scripts: [], effectGraph: doc(graph), inlineReserves: [own, sibling],
   };
   const otherCard = { ...card, id: 'scope-other-owner', name: '其它储备归属验收', effectGraph: undefined, inlineReserves: [foreign] };
   const { hostKey } = await (await request.get('/api/config')).json();
@@ -114,6 +119,13 @@ test('reserve selectors use standalone reserves and the current work draft', asy
   await expect(onInlineNode.locator(`option[value="${own.id}"]`)).toHaveText('草稿内置储备');
   await expect(onInlineNode.locator(`option[value="${standalone.id}"]`)).toBeEnabled();
   await expect(onInlineNode.locator(`option[value="${foreign.id}"]`)).toHaveCount(0);
+  // 真人 2026-11-25：在一份内置储备的页面上，同一件作品的另一份内置储备也在候选里（以前只有它自己）。
+  await expect(onInlineNode.locator(`option[value="${sibling.id}"]`)).toBeEnabled();
+  await pages.selectOption(sibling.id);
+  const onSiblingNode = page.locator(`.react-flow__node[data-id="${siblingNode.id}"]`).getByLabel('储备定义', { exact: true });
+  await expect(onSiblingNode.locator(`option[value="${own.id}"]`)).toBeEnabled();
+  await expect(onSiblingNode.locator(`option[value="${standalone.id}"]`)).toBeEnabled();
+  await expect(onSiblingNode.locator(`option[value="${foreign.id}"]`)).toHaveCount(0);
   await pages.selectOption('');
   await expect(onNode.locator(`option[value="${own.id}"]`)).toHaveText('草稿内置储备');
 });

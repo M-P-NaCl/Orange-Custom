@@ -1,12 +1,12 @@
 import { isMusicValue, containsMusic } from '../shared/music';
-import { COMMAND_VALUE_LIMIT, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type CardDefinition, type CardZone, type Definition, type EffectContext, type EffectNumber, type EventField, type Expr, type GameState, type Hook, type PassiveEffect, type PassiveStat, type Statement, type Value } from '../shared/types';
+import { COMMAND_VALUE_LIMIT, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type CardDefinition, type CardZone, type Definition, type EffectContext, type EffectNumber, type EventField, type Expr, type GameState, type Hook, type PassiveEffect, type PassiveStat, type ReserveDefinition, type Statement, type Value } from '../shared/types';
 import { cardUseRestriction, effectiveCardCost, emptyCardPassiveRules, type CardPassiveRules } from '../shared/cardUseRules';
 // FB-058：「属性固定」能钉哪些属性、固定值怎么夹，判定与措辞都在 shared/statFixes.ts（与 cardUseRules 同一个思路）。
 import { emptyStatFixes, type StatFixes } from '../shared/statFixes';
 import { t } from '../shared/text';
 import { integer, shuffle } from '../shared/random';
 import { consumeReserves, endReserves, findReserve, grantReserve } from './reserves';
-import { inlineReservesOf } from '../shared/inlineReserves';
+import { inlineReserveScope } from '../shared/inlineReserves';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, isRecordOnlyEvent, passiveRecipient } from '../shared/effectRoots';
 import { bounded, applyWorkMusic, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, logDiscard, moveUnit, log, player, reconcileMaxHp, refreshDeck, removeDisabled, roll, stat, presentationOrigin, perspectiveCharacterId, uid, unit, unitName, type HookEvent } from './helpers';
@@ -32,6 +32,13 @@ class ScriptFault extends Error { constructor(message: string, public sourceId: 
 function diceFacesMask(faces?: string[]): number { return (faces ?? []).reduce((bits, face) => { const value = Number(face); return value >= 1 && value <= 6 ? bits | (1 << (value - 1)) : bits; }, 0); }
 interface Job { source: Definition; hook: Hook; context: EffectContext }
 export function findDefinition(s: GameState, id: string): Definition | undefined { return s.catalog.cards[id] ?? s.catalog.characters[id] ?? s.catalog.maps[id] ?? findReserve(s.catalog, id); }
+/**
+ * 「授予储备」那一圈范围：正在执行的这件作品能授予哪些内置储备（判定在 shared/inlineReserves.ts，
+ * 静态校验 content.ts 读的是同一份口径）。独立储备效果不在这里判——那一项谁都能授予，调用方先查 `catalog.reserves`。
+ */
+function grantableReservesOf(s: GameState, sourceId: string): ReserveDefinition[] {
+  return inlineReserveScope(findDefinition(s, sourceId), [...Object.values(s.catalog.cards), ...Object.values(s.catalog.characters)]);
+}
 
 function effectChoices(s: GameState, values: Exclude<Value, Value[]>[], characterId?: string) {
   const groups = new Map<string, Set<string>>();
@@ -444,8 +451,10 @@ function effectRunner(
         }
         case 'grantReserve': {
           const target = unit(s, textId(ev(node.target)));
-          // FB-054：与卡片同一条口径——独立储备谁都能授予，卡内储备只有正在执行的这件作品（卡片或角色）自己授予得了。
-          const definition = s.catalog.reserves?.[node.reserveId] ?? inlineReservesOf(findDefinition(s, currentSource)).find(reserve => reserve.id === node.reserveId);
+          // FB-054：与卡片同一条口径——独立储备谁都能授予，内置储备归所属那件作品那一圈。
+          // 真人 2026-11-25：这一圈放开到整件作品，所以本体（那张卡片 / 那个角色）与它名下每一份
+          // 内置储备互相都能授予；换一件作品照样授予不了。
+          const definition = s.catalog.reserves?.[node.reserveId] ?? grantableReservesOf(s, currentSource).find(reserve => reserve.id === node.reserveId);
           if (!definition) throw new Error(t('engineconv.1041', { p0: node.reserveId }));
           const time = ev(node.duration);
           const duration = isInfinite(time) && time.infinity === 1 ? 'permanent' : bounded(numeric(time), 1, 9999);

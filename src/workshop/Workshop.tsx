@@ -42,6 +42,8 @@ import { walkEffectNodes } from '../shared/effectNodes';
 import { ReferenceBrowser } from './ReferenceBrowser';
 import { EffectLocationError, type EffectLocation } from '../shared/effectErrors';
 import { readGraphDraft, writeGraphDraft, listGraphDrafts } from '../client/graphDrafts';
+// 新建作品时「创作者」那一栏默认填谁：读「设置」里那一组作者名（没设置就用原来的默认名）。
+import { defaultAuthorName } from '../client/authorName';
 import { synchronizeCardLibrary } from '../shared/graph/library';
 import { inlineReservesOf, supportsInlineReserves } from '../shared/inlineReserves';
 import { legacyTemplateCatalog, migrateSubgraphWorks, subgraphTemplateNameLimit, templateDisplayName, type SubgraphTemplate } from '../shared/graph/subgraphTemplates';
@@ -60,7 +62,7 @@ interface Props { library: ContentPack; initial?: Definition; faultBlockId?: str
 const newId = (kind: string) => `${kind}-${crypto.randomUUID().slice(0, 12)}`;
 const kindLabels = { card: t('workshop.value_0.6'), character: t('workshop.value_1.5'), map: t('workshop.value_2.4'), reserve: t('workshop.value_3.4'), subgraph: t('subgraph.kind') };
 function newReserve(): ReserveDefinition {
-  return { id: newId('reserve'), kind: 'reserve', name: t('workshop.value_4.5'), description: '', author: t('workshop.value_5.5'), revision: 1, scripts: [], effectGraph: {version:2,graphs:[],variables:[],records:[]}, stacking: 'cross', unit: 'turn' };
+  return { id: newId('reserve'), kind: 'reserve', name: t('workshop.value_4.5'), description: '', author: defaultAuthorName(), revision: 1, scripts: [], effectGraph: {version:2,graphs:[],variables:[],records:[]}, stacking: 'cross', unit: 'turn' };
 }
 function copyDefinitions(items: Definition[]): Definition[] {
   // FB-047：这份口径提到 src/workshop/copyWorks.ts，房间分享里的「保留双方」也用它。
@@ -171,7 +173,9 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       // FB-071（真人 11-13 13:31）：新建地图不再复制那张 48 格环形图当起手（他原话「初始状态是一个庞大的环形地图」），
       // 换成 shared/sample.ts 里的 8 格小环（4–8 席出生点都已填好）；卡片 / 角色 / 储备仍从对应的内置那一件起步。
       const start = kind === 'map' ? starterMap() : samplePack().definitions.find(d => d.kind === kind)!;
-      edit({ ...structuredClone(start), id: newId(kind), name: t('workshopx.9285', { p0: kindLabels[kind] }), author: t('workshop.value_5.5'), revision: 1 });
+      // 「创作者」那一栏不再一律填内置那份的名字：读「设置」里「作者名」那一组（没设置时照旧填默认名）。
+      // 新建的四处入口都在这一条与上面的 newReserve()（卡片 / 角色 / 地图 / 储备效果、以及卡内储备）。
+      edit({ ...structuredClone(start), id: newId(kind), name: t('workshopx.9285', { p0: kindLabels[kind] }), author: defaultAuthorName(), revision: 1 });
     }
     setDirty(true);
   }

@@ -325,6 +325,46 @@ describe('modern mechanics and creative content',()=>{
     expect(denied.trace.error).toContain('hero-rage');
     expect(denied.state.reserves ?? []).toEqual([]);
   });
+  // 真人 2026-11-25：同一件作品携带的内置储备要互相能用——「谁能授予」的范围从「本体自己」放开到
+  // 「整件作品」（本体与它名下每一份内置储备），于是内置储备自己的图里也能授予兄弟姐妹那一份。
+  // 范围仍然只到这件作品：别的作品照旧授予不了，保存的静态校验与运行时同一口径。
+  it('lets an inline reserve grant a sibling reserve carried by the same work', () => {
+    const s = game();
+    const shield: ReserveDefinition = {
+      id: 'hero-shield', kind: 'reserve', author: '', revision: 1, name: '角色护盾', description: '', unit: 'chapter', stacking: 'cross',
+      passive: { def: 1 }, passiveTarget: { kind: 'self' }, scripts: [],
+    };
+    const rage: ReserveDefinition = {
+      id: 'hero-rage', kind: 'reserve', author: '', revision: 1, name: '角色狂暴', description: '', unit: 'chapter', stacking: 'cross',
+      passive: { atk: 2 }, passiveTarget: { kind: 'self' },
+      // 这份内置储备在自己的图上授予同一件作品的另一份内置储备。
+      scripts: [{ event: 'turnStart', turnScope: 'self', body: [
+        { op: 'grantReserve', target: self, reserveId: 'hero-shield', duration: literal(1), layers: literal(1) },
+      ] }],
+    };
+    const hero = s.catalog.characters['seed-wanderer'];
+    hero.effectGraph = undefined;
+    hero.inlineReserves = [rage, shield];
+    hero.scripts = [{ event: 'chapterStart', turnScope: 'self', body: [
+      { op: 'grantReserve', target: self, reserveId: 'hero-rage', duration: literal(3), layers: literal(1) },
+    ] }];
+    // 保存那一道静态校验：改之前这里抛「引用了不存在的储备效果 hero-shield」，作品根本存不下来。
+    validatePack({ ...samplePack(), definitions: definitions(s.catalog) });
+    validateReferences(s.catalog);
+    const granted = executeEffect(s, { sourceId: 'seed-wanderer', hook: 'chapterStart', context: context(s, 'u0') }).state;
+    expect(granted.reserves?.map(effect => [effect.definitionId, effect.owner])).toEqual([['hero-rage', 'u0']]);
+    // 内置储备自己也是一个执行源：改之前在这里抛「不存在或不可引用」。
+    const responded = executeEffect(granted, { sourceId: '__hook', hook: 'turnStart', context: context(granted, 'u0') });
+    expect(responded.trace.error ?? '').not.toContain('hero-shield');
+    expect(responded.state.reserves?.map(effect => effect.definitionId)).toEqual(['hero-rage', 'hero-shield']);
+    // 别的作品想授予同一份内置储备：仍然报「不存在或不可引用」，状态不动。
+    const before = responded.state.reserves?.length ?? 0;
+    const denied = executeEffect(responded.state, withScript(responded.state, [
+      { op: 'grantReserve', target: self, reserveId: 'hero-shield', duration: literal(1), layers: literal(1) },
+    ]));
+    expect(denied.trace.error).toContain('hero-shield');
+    expect(denied.state.reserves?.length).toBe(before);
+  });
   it('commits a deterministic effect die and sends the same result to its listeners', () => {
     const s = game();
     const act = withScript(s, [

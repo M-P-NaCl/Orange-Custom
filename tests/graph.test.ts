@@ -20,14 +20,14 @@ import { defaultDeck, samplePack, toCatalog, literal, self } from '../src/shared
 // FB-066：「限时属性调整」改的是游戏状态，不该进常驻图——判定就在 effectRoots 的常驻白名单那一条。
 // DEV-75：同一份 effectRoots 里的 acceptsEffectHook（谁能订阅哪条入口）与 isRecordOnlyEvent（哪条入口按只读记录跑）。
 import { acceptsEffectHook, acceptsPassiveNode, isRecordOnlyEvent } from '../src/shared/effectRoots';
-import { decodePack, encodePack, mergePack, upgradePackGraphs, validatePack } from '../src/shared/content';
+import { decodePack, encodePack, mergePack, upgradePackGraphs, validatePack, validateReferences } from '../src/shared/content';
 import { createSubgraphWork, detachSharedSubgraph, replaceLocalSubgraph } from '../src/shared/graph/subgraphEditing';
 import { sharedSubgraphDependencies, subgraphReference, withSharedSubgraphs } from '../src/shared/graph/sharedSubgraphs';
 import { insertSubgraphTemplate, makeSubgraphTemplate, templateDisplayName } from '../src/shared/graph/subgraphTemplates';
 import { upgradeLegacyStats } from '../src/shared/legacyStats';
 import { lookupObject, objectProperty, ref } from '../src/engine/graphObjects';
 import { BLANK_HYPER_ID } from '../src/shared/blankHyper';
-import { CONTENT_VERSION, type CardDefinition, type CharacterDefinition, type Definition, type Statement, type Value } from '../src/shared/types';
+import { CONTENT_VERSION, type CardDefinition, type CharacterDefinition, type Definition, type ReserveDefinition, type Statement, type Value } from '../src/shared/types';
 
 function setup() {
   const catalog = toCatalog(samplePack());
@@ -739,6 +739,36 @@ describe('typed graph compiler and runtime', () => {
     s.state.catalog.characters[synced.id] = synced;
     expect(objectProperty(s.state, ref('character', synced.id), 'inlineReserves', context(s.state, 'u0'), false))
       .toEqual([ref('reserveDefinition', 'inside-hero')]);
+  });
+  // 真人 2026-11-25：作者实际走的是这条路——在**一份内置储备自己的节点图**里接「授予储备」，储备定义
+  // 选同作品的另一份（工坊那块下拉本来就按整件作品列候选）。这一条钉住节点图那条通道：编译无错、
+  // 开局那道引用校验放行、运行时真把兄弟姐妹那份挂上单位。改之前红在最后那一关（「不存在或不可引用」）——
+  // 节点图里的储备引用保存在 `values.definition`（$ref），静态那道只按整张目录查它存不存在（见 content.ts
+  // 那条 `reserveDefinition` 判据，本波没动），所以这条路从来只有运行时拦得住；旧脚本通道那条拦得住的
+  // 钉在 tests/advanced-rules.test.ts。
+  it('grants a sibling inline reserve through another inline reserve’s own node graph', () => {
+    const s = setup();
+    const hero = structuredClone(Object.values(s.state.catalog.characters).find(c => c.role === 'player')!) as CharacterDefinition;
+    const shield: ReserveDefinition = { id: 'sibling-shield', kind: 'reserve', name: '同作品另一份', author: '', description: '', revision: 1, unit: 'turn', stacking: 'stack', scripts: [] };
+    const rage: ReserveDefinition = { id: 'sibling-rage', kind: 'reserve', name: '这份内置储备', author: '', description: '', revision: 1, unit: 'turn', stacking: 'stack', scripts: [] };
+    const page = createGraph('event', '回合开始后', 'turnStart');
+    const grant = createNode('action:grantReserve');
+    grant.config = { ...nodeDefinitions.find(n => n.type === 'action:grantReserve')?.config };
+    grant.values = { definition: { $ref: 'reserveDefinition', id: shield.id }, duration: 2, layers: 1 };
+    page.nodes.push(grant);
+    page.edges.push({ id: 'e-self', source: page.nodes[0].id, sourcePort: 'self', target: grant.id, targetPort: 'target', kind: 'data' }, { id: 'e-exec', source: page.nodes[0].id, sourcePort: 'next', target: grant.id, targetPort: 'in', kind: 'exec' });
+    const document: EffectGraphDocument = { version: 2, graphs: [page], records: [], variables: [] };
+    expect(compileEffectGraph(document, rage).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    const compiled = requireCompiledGraph(document, rage);
+    const withGraph: ReserveDefinition = { ...rage, effectGraph: document, scripts: compiled.scripts };
+    hero.effectGraph = undefined;
+    hero.inlineReserves = [withGraph, shield];
+    s.state.catalog.characters[hero.id] = hero;
+    // 开局那道静态校验（`validateReferences` 只按整件作品遍历，所以这一圈必须按本体算才认得兄弟姐妹）。
+    expect(() => validateReferences(s.state.catalog)).not.toThrow();
+    const granted = executeEffect(s.state, { sourceId: withGraph.id, hook: 'turnStart', context: context(s.state, 'u0') }, [], true);
+    expect(granted.trace.error).toBeUndefined();
+    expect(granted.state.reserves?.map(effect => [effect.definitionId, effect.owner, effect.remaining, effect.layers])).toEqual([['sibling-shield', 'u0', 2, 1]]);
   });
   it('requires return values on every possible procedure path', () => {
     const s = setup(), fn = createGraph('procedure', '可能遗漏'); fn.outputs = [{ id: 'value', label: '值', type: t.number }];

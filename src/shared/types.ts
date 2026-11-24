@@ -177,7 +177,7 @@ export interface CharacterDefinition extends ContentBase {
   kind: 'character'; role: 'player' | 'wild' | 'boss'; hp: number; handKeep: number; cardUses: number; atk: EffectNumber; def: EffectNumber; evd: EffectNumber; rec: EffectNumber; hyperId?: string; stars?: number;
   /**
    * FB-054：角色也能拥有卡内储备，字段名、16 项上限与「ID 全局唯一」判定与卡片一字不差。
-   * 只有该角色自己的效果图能授予它（别的作品只能查询 / 消耗 / 结束），随角色本体存储与导出，
+   * 只有该角色那一圈能授予它——本体与它名下每一份内置储备共用这一圈，互相都能授予（别的作品只能查询 / 消耗 / 结束），随角色本体存储与导出，
    * 不在作品库单独成项。旧角色作品缺省即没有，四个版本号一律不动。
    */
   inlineReserves?: ReserveDefinition[];

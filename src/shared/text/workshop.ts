@@ -55,7 +55,7 @@ export const workshopTexts = {
   // FB-054：角色的卡内储备编辑器复用卡片那块控件，「节点页面」第一项按作品种类换个说法。
   'workshop.text_18.2': '角色效果',
   // FB-054：角色没有「使用卡片时」这个入口，就地写清这份储备由谁、在哪个时机授予。
-  'workshop.inline_reserve_hint_character': '角色的卡内储备只有这个角色自己能授予：在该角色的事件图（例如「章节开始后」）里接「授予储备」，时长填 +∞ 即整局都在。',
+  'workshop.inline_reserve_hint_character': '角色的卡内储备只有这个角色那一圈能授予：在该角色的事件图（例如「章节开始后」）里接「授予储备」，它名下任何一份卡内储备的效果图里也能授予同角色的另一份，时长填 +∞ 即整局都在。',
   'workshop.text_19': '储备效果名称',
   'workshop.text_21': '交叉型',
   'workshop.text_22': '堆叠型',
@@ -466,7 +466,7 @@ export const workshopTexts = {
   'workshop.jsx.110': '复制 ID',
   'workshop.jsx.111': '复制卡文链接',
   'workshop.jsx.112': '没有匹配的作品。',
-  'workshop.jsx.113': '其他卡片与角色的卡内储备效果可查询、消耗或结束，只有所属作品（那张卡片或那个角色）自己可以授予。',
+  'workshop.jsx.113': '其他作品的卡内储备效果可查询、消耗或结束；能授予的只有所属作品那一圈——那张卡片或那个角色本体，加上它名下其他卡内储备（互相也能授予）。',
   'workshop.jsx.114': '排序与筛选',
   'workshop.jsx.115': '排序',
   'workshop.jsx.116': '不排序（保持现在的顺序）',
@@ -714,6 +714,16 @@ export const workshopTexts = {
   'workshop.sandbox.pile_up': '上移',
   'workshop.sandbox.pile_down': '下移',
   'workshop.sandbox.pile_to_hand': '移到手牌',
+  // 设置页新增「作者名」一组（dev 2026-11-24）：新建作品时那一栏不用再一遍遍打同一个名字。
+  // 只填这一份，工坊那两处新建（卡片 / 角色 / 地图 / 储备效果、卡内储备）都读它。
+  'workshop.author_name.title': '作者名',
+  'workshop.author_name.hint': '工坊里新建作品时，「创作者」那一栏默认填谁。填一次之后，新建的卡片 / 角色 / 地图 / 储备效果都带着这个名字，不用每一遍自己打。',
+  'workshop.author_name.placeholder': '你的作者名（最多 80 字）',
+  'workshop.author_name.save': '保存作者名',
+  'workshop.author_name.clear': '清除作者名',
+  'workshop.author_name.effective': '新建作品时填入：',
+  'workshop.author_name.unset_hint': '（这里没有设置，用的是默认的那个名字）',
+  'workshop.author_name.note': '作者名只存在这台浏览器里，不上传服务端、也不写进存档。改这里只影响新建的作品：已经做好的作品不会因此改名，作品上那一格随时还能单独改。',
 } as const;
 
 

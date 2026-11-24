@@ -11,7 +11,7 @@ import { graphDocumentSchema, requireCompiledGraph } from './graph/compiler';
 import { validateSharedSubgraphs } from './graph/sharedSubgraphs';
 import { migrateLegacyEffects } from './graph/migration';
 import { upgradeLegacyStats } from './legacyStats';
-import { inlineReservesOf, isOwnInlineReserve, supportsInlineReserves } from './inlineReserves';
+import { inlineReservesOf, supportsInlineReserves } from './inlineReserves';
 // FB-058：「属性固定」可钉的属性清单只在 statFixes.ts 写一次，zod 校验与节点属性页共用它。
 import { FIXABLE_STATS } from './statFixes';
 import type { EffectGraphDocument } from './graph/types';
@@ -455,10 +455,15 @@ export function validateReferences(catalog: Catalog, unavailable: readonly strin
   }
 }
 function validateScriptReferences(catalog: Catalog, definition: Definition) {
+  // 「谁能授予一件作品的内置储备」这一圈：真人 2026-11-25 从「只有本体自己」放开到**整件作品**——
+  // 本体（那张卡片 / 那个角色）与它名下每一份内置储备互相都能授予，换一件作品照样不行。
+  // 运行时 engine/effects.ts 的 grantableReservesOf 走的是同一个口径，判定都在 shared/inlineReserves.ts，
+  // 两边一起改才不会一边存得下来、另一边跑起来报「不存在或不可引用」。
+  const grantable = new Set(inlineReservesOf(definition).map(reserve => reserve.id));
   const visit = (nodes: Statement[], owner: Definition, parentPath: EffectPath) => walkEffectNodes(nodes, (node, relativePath) => {
     const path: EffectPath = [...parentPath, ...relativePath];
     const fail = (message: string) => { throw new EffectLocationError(message, { definitionId: owner.id, blockId: node.id, path }); };
-    if (node.op === 'grantReserve' && !catalog.reserves?.[node.reserveId] && !isOwnInlineReserve(owner, node.reserveId)) fail(t('validate.reference_reserve_missing', { owner: owner.name, reserveId: node.reserveId }));
+    if (node.op === 'grantReserve' && !catalog.reserves?.[node.reserveId] && !grantable.has(node.reserveId)) fail(t('validate.reference_reserve_missing', { owner: owner.name, reserveId: node.reserveId }));
     if ((node.op === 'endReserve' || node.op === 'reserveLayers' || node.op === 'consumeReserve') && !findReserve(catalog, node.reserveId)) fail(t('validate.reference_reserve_missing', { owner: owner.name, reserveId: node.reserveId }));
     if (node.op === 'giveCard' && !catalog.cards[node.cardId]) fail(t('validate.reference_card_missing', { owner: owner.name, cardId: node.cardId }));
   });

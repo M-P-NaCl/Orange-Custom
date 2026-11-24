@@ -2,12 +2,14 @@ import { MusicSwitch } from './MusicPanel';
 import { useState } from 'react';
 import type { ThemeName, ThemePreference } from '../client/theme';
 import { savePassphrase, storedPassphrase } from '../client/passphrase';
+import { AUTHOR_NAME_LIMIT, authorNameFallback, saveAuthorName, storedAuthorName } from '../client/authorName';
 import { t } from '../shared/text';
 
 /**
  * FB-035：设置页（早先随「AI 直连设置」一起撤掉的侧栏设置页在这里恢复）。
- * 目前两组：「外观」（跟随系统 / 浅色 / 深色）与「作品密码」（FB-040 加密导出用的口令）。
- * 两组都只影响这台浏览器（站点数据），与房间、作品数据无关，所以不写进服务端，
+ * 目前三组：「外观」（跟随系统 / 浅色 / 深色）、「作品密码」（FB-040 加密导出用的口令）
+ * 与「作者名」（新建作品时「创作者」那一栏默认填谁）。
+ * 三组都只影响这台浏览器（站点数据），与房间、作品数据无关，所以不写进服务端，
  * 也不影响存档与协议版本。
  */
 export function Settings({ theme, preference, setPreference }: {
@@ -17,11 +19,19 @@ export function Settings({ theme, preference, setPreference }: {
 }) {
   const [passphrase, setPassphrase] = useState(() => storedPassphrase());
   const [hasPassphrase, setHasPassphrase] = useState(() => !!storedPassphrase());
+  const [authorDraft, setAuthorDraft] = useState(() => storedAuthorName());
+  const [authorSaved, setAuthorSaved] = useState(() => storedAuthorName());
   function commitPassphrase() {
     const value = passphrase.trim();
     savePassphrase(value);
     setPassphrase(value);
     setHasPassphrase(!!value);
+  }
+  // 这一格存下来的值是去掉两头空白、裁到上限之后的那一个：状态行显示的与新建作品真要填的从此同一个。
+  function commitAuthorName(value: string) {
+    const saved = saveAuthorName(value);
+    setAuthorDraft(saved);
+    setAuthorSaved(saved);
   }
   return <div className="page-inner settings-page">
     <h1>{t('room.ui.value_8.4')}</h1><section className="panel settings-section"><MusicSwitch /><p className="subtle">{t('music.help')}</p></section>
@@ -47,6 +57,17 @@ export function Settings({ theme, preference, setPreference }: {
       </div>
       <p className="settings-effective settings-passphrase-state">{t('room.ui.jsx.61')}<strong>{hasPassphrase ? t('room.ui.s212') : t('room.ui.s213')}</strong>{!hasPassphrase && <span>{t('room.ui.jsx.62')}</span>}</p>
       <p className="subtle">{t('room.ui.jsx.63')}</p>
+    </section>
+    <section className="panel settings-section">
+      <h2>{t('workshop.author_name.title')}</h2>
+      <p className="subtle">{t('workshop.author_name.hint')}</p>
+      <label>{t('workshop.author_name.title')}<input aria-label={t('workshop.author_name.title')} maxLength={AUTHOR_NAME_LIMIT} value={authorDraft} placeholder={t('workshop.author_name.placeholder')} onChange={event => setAuthorDraft(event.target.value)} /></label>
+      <div className="inline-actions">
+        <button className="button primary" onClick={() => commitAuthorName(authorDraft)}>{t('workshop.author_name.save')}</button>
+        <button className="button secondary" onClick={() => commitAuthorName('')}>{t('workshop.author_name.clear')}</button>
+      </div>
+      <p className="settings-effective settings-author-state">{t('workshop.author_name.effective')}<strong>{authorSaved || authorNameFallback()}</strong>{!authorSaved && <span>{t('workshop.author_name.unset_hint')}</span>}</p>
+      <p className="subtle">{t('workshop.author_name.note')}</p>
     </section>
   </div>;
 }

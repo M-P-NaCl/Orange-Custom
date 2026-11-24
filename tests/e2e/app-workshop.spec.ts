@@ -343,7 +343,8 @@ test('the workshop lets a character carry its own inline reserves (FB-054)', asy
   await page.getByRole('button', { name: /效果节点/ }).click();
   // FB-054：这块编辑器原本只在卡片下渲染。角色这边控件一份不加，只多一行「谁来授予」的说明。
   await expect(page.getByRole('button', { name: '新建卡内储备效果', exact: true })).toBeVisible();
-  await expect(page.getByText(/角色的卡内储备只有这个角色自己能授予/)).toBeVisible();
+  // 2026-11-25：那一圈从「只有本体」放开到整件作品，说明文字跟着改口（这一行仍钉住它显示在角色的那块面板上）。
+  await expect(page.getByText(/角色的卡内储备只有这个角色那一圈能授予/)).toBeVisible();
   await page.getByRole('button', { name: '新建卡内储备效果', exact: true }).click();
   await page.getByLabel('储备效果名称').fill('随角色储备测试');
   await page.getByLabel('计时单位').selectOption('chapter');
@@ -418,4 +419,54 @@ test('home, node editor, simulation, draft recovery and persistent save work off
   mkdirSync('.cache/screenshots', { recursive: true }); await page.screenshot({ path: '.cache/screenshots/node-workshop.png', fullPage: true });
   await page.getByRole('button', { name: '保存作品', exact: true }).click(); await expect(page.getByRole('status')).toContainText('作品已保存');
   expect(errors).toEqual([]); expect(external).toEqual([]);
+});
+
+// 「设置」里新增的那一组「作者名」（dev 2026-11-24）：设置过之后，工坊每一处新建作品的「创作者」
+// 都默认填它，而不是那个固定的默认名；清除之后回到默认名。卡内储备走的是同一份 newReserve()，
+// 判据与这里那条循环相同，所以不再单独点一遍。
+test('an author name set in the settings page fills the creator field of every new work', async ({ page }) => {
+  const author = `设置里的作者-${Date.now()}`;
+  const creatorField = page.getByLabel('创作者', { exact: true });
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  const authorField = page.getByLabel('作者名', { exact: true });
+  await expect(authorField).toBeVisible();
+  // 没设置过：输入框是空的，那一行状态说明现在填的是默认名。
+  await expect(authorField).toHaveValue('');
+  await expect(page.locator('.settings-author-state')).toContainText('本地创作者');
+  await authorField.fill(author);
+  await page.getByRole('button', { name: '保存作者名', exact: true }).click();
+  await expect(page.locator('.settings-author-state')).toContainText(author);
+  mkdirSync('.cache/screenshots', { recursive: true });
+  await page.screenshot({ path: '.cache/screenshots/settings-author-name-page.png', fullPage: true });
+  await page.reload();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await expect(page.getByLabel('作者名', { exact: true })).toHaveValue(author);   // 站点数据，刷新与重开都在
+
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  for (const button of ['新卡片', '新角色', '新储备效果', '新地图']) {
+    await page.getByRole('button', { name: button, exact: true }).click();
+    // 地图那份基本信息藏在「地图设置」那一页里（那一栏不是新建之后第一眼就看到的地方）。
+    if (button === '新地图') await page.getByRole('button', { name: '地图设置', exact: true }).click();
+    await expect(creatorField, `${button} 的「创作者」那一栏`).toHaveValue(author);
+    // 这份草稿不保存：确认框里选「仍要返回」，回作品库点下一颗新建。
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+    await expect(page.getByRole('button', { name: button, exact: true })).toBeVisible();
+  }
+  mkdirSync('.cache/screenshots', { recursive: true });
+  await page.screenshot({ path: '.cache/screenshots/settings-author-name-library.png', fullPage: true });
+
+  // 清除之后回到那个默认名，新建的作品也跟着回去。
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await page.getByRole('button', { name: '清除作者名', exact: true }).click();
+  await expect(page.getByLabel('作者名', { exact: true })).toHaveValue('');
+  await expect(page.locator('.settings-author-state')).toContainText('本地创作者');
+  await page.reload();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await expect(page.getByLabel('作者名', { exact: true })).toHaveValue('');   // 清除是真的抹掉了这条记录
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await expect(creatorField).toHaveValue('本地创作者');
+  await page.screenshot({ path: '.cache/screenshots/settings-author-name-reset.png', fullPage: true });
 });
