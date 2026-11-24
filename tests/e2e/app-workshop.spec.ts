@@ -141,6 +141,72 @@ test('an artwork keeps the same square shape in every place it is shown (FB-103)
 });
 
 
+// FB-103 复验追加（真人 2026-11-24 13:53：「给首页随机展示的部分在地图以外的作品的图片上也加上圆角。
+// 另外，适当缩小这些作品的图片在这里展示的大小」）。改之前实测：卡片／角色那块卡图 300x300、四角 border-radius 0px
+// （1440／1024／390 三档都是硬直角），而同一个坑位换成展示地图时用的是 `.home-showcase-map` 那颗 8px 圆角——
+// 同一个位置两种边角。现在两处对齐成同一颗 8px，并把那块从 300 收到 220（与地图预览那一块同宽同高，
+// 抽到卡片还是抽到地图占位一样大，文字那一列从 704 拿回 784）。这一条按几何钉，不看类名在不在。
+test('the home showcase frames non-map artwork with the same rounded corners in a smaller frame (FB-103)', async ({ page }) => {
+  let keepKind = 'card';
+  // 这一屏只留一件作品，免得「随机」把要量的那一块换成另一种形态（与上面那条同一手法：拦 /api/library 改响应）。
+  await page.route('**/api/library', async route => {
+    const response = await route.fetch();
+    const pack = await response.json();
+    const works = pack.definitions.filter((work: { kind: string; image?: string }) => work.kind === keepKind).slice(0, 1);
+    if (keepKind === 'card') works[0].image = SQUARE_WEBP; // 64×64 正方形插画，等价于工坊保存那一刻的成品。
+    await route.fulfill({ response, json: { ...pack, definitions: works } });
+  });
+  const readFrame = (selector: string) => page.locator(selector).evaluate(node => {
+    const box = node.getBoundingClientRect();
+    const style = getComputedStyle(node);
+    const image = node.querySelector('img');
+    return {
+      width: Number(box.width.toFixed(1)), height: Number(box.height.toFixed(1)),
+      radius: [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius, style.borderBottomLeftRadius],
+      overflow: style.overflow,
+      fit: image ? getComputedStyle(image).objectFit : '',
+      natural: image ? `${(image as HTMLImageElement).naturalWidth}x${(image as HTMLImageElement).naturalHeight}` : '',
+    };
+  });
+  const showcase = page.getByRole('region', { name: '随机作品' });
+  await page.goto('/');
+  await expect(showcase.locator('.home-showcase-art .card-art > img')).toBeVisible();
+  await expect.poll(() => showcase.locator('.home-showcase-art .card-art > img').evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(64);
+  const art = await readFrame('.home-showcase-art .card-art');
+  // ① 四角真的圆了（`.card-art` 自带 overflow:hidden，所以那颗圆角会把插画四角裁掉，不是只把底色变圆）。
+  expect(art.radius).toEqual(['8px', '8px', '8px', '8px']);
+  expect(art.overflow).toBe('hidden');
+  // ② 那块收小到 220 见方（改之前这里量到的是 300x300），并且仍是一比一：64×64 的原图整幅可见、没被切。
+  expect(art.width).toBeLessThanOrEqual(220.5);
+  expect(art.width).toBeGreaterThanOrEqual(200);
+  expect(Math.abs(art.width - art.height)).toBeLessThan(0.6);
+  expect(art.natural).toBe('64x64');
+  expect(art.fit).toBe('contain');
+  mkdirSync('.cache/screenshots/fb103', { recursive: true });
+  await showcase.screenshot({ path: '.cache/screenshots/fb103/home-art-rounded-1440.png' });
+  // ③ 手机那一档同样有圆角、同样 1:1，并且整页不横向溢出（窄屏那一列本来就是 1fr，靠 max-width 兜住）。
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(300);
+  const phone = await readFrame('.home-showcase-art .card-art');
+  expect(phone.radius).toEqual(['8px', '8px', '8px', '8px']);
+  expect(Math.abs(phone.width - phone.height)).toBeLessThan(0.6);
+  expect(phone.width).toBeLessThanOrEqual(220.5);
+  const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(scrollWidth).toBe(390);
+  await showcase.screenshot({ path: '.cache/screenshots/fb103/home-art-rounded-phone.png' });
+  // ④ 同一个坑位换成地图：那颗圆角与卡片这一处同一颗、那一块也是 220 见方（这次追加就是为了抹平这个差别）。
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  keepKind = 'map';
+  await page.reload();
+  await expect(showcase.locator('.home-showcase-map .board-svg')).toBeVisible();
+  const map = await readFrame('.home-showcase-map');
+  expect(map.radius).toEqual(['8px', '8px', '8px', '8px']);
+  expect(map.width).toBeCloseTo(art.width, 0);
+  expect(Math.abs(map.width - map.height)).toBeLessThan(1);
+  await showcase.screenshot({ path: '.cache/screenshots/fb103/home-map-rounded-1440.png' });
+});
+
+
 test('saving highlights the invalid block on its inline reserve page', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
   const reserve = { kind: 'reserve', author: '', revision: 1, stacking: 'stack', unit: 'turn', description: '', scripts: [] };

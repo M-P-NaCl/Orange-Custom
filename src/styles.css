@@ -69,15 +69,22 @@
 .tag-editor-add:hover:not(:disabled){border-style:solid;background:#eef2e6}
 .tag-editor-add:disabled{opacity:.5;cursor:default}
 .tag-editor-input{width:190px;padding:5px 10px;font-size:11px;font-weight:400}
-/* FB-037 主页随机作品：卡片 / 角色显示卡面，地图显示整体外观（棋盘配色不参与主题）。 */
-.home-showcase{margin-top:26px;max-width:1080px}.home-showcase-body{display:grid;grid-template-columns:300px minmax(0,1fr);gap:26px;align-items:center;margin-top:6px}
-.home-showcase-art .card-art{width:100%;max-width:300px}
+/* FB-037 主页随机作品：卡片 / 角色显示卡面，地图显示整体外观（棋盘配色不参与主题）。
+   FB-103 复验追加（真人 2026-11-24 13:53：「在地图以外的作品的图片上也加上圆角。另外，适当缩小这些作品的图片在这里展示的大小」）：
+   ① 那一块卡图原来是 0 圆角（实测 1440／1024／390 三档 border-radius 全是 0px，四角是硬直角），
+      而同一块位置换到展示地图时用的是 `.home-showcase-map` 那颗 8px 圆角——同一个坑里两种边角，
+      所以这里对齐成同一颗 8px（`.card-art` 本身有 overflow:hidden，圆角会把插画四角真的裁掉，不只是背景变圆）。
+   ② 大小从 300 收到 220：300 那块比同一屏的地图预览（写死的 220 高）还大出一截，文字那一列被挤得只剩窄窄一条；
+      220 正好与地图那一块同宽同高，两种展示形态占的位置一样大，读起来不再因为抽到的是卡片还是地图而跳。
+      窄屏（≤900px）那一档原本另写一份 220，现在与基础一致，删掉那份重复作者（FB-103 收成一处作者的同一条口径）。 */
+.home-showcase{margin-top:26px;max-width:1080px}.home-showcase-body{display:grid;grid-template-columns:220px minmax(0,1fr);gap:26px;align-items:center;margin-top:6px}
+.home-showcase-art .card-art{width:100%;max-width:220px;border-radius:8px}
 .home-showcase-map{height:220px;border:1px solid #e0e5d6;border-radius:8px;background:#eef2e6;overflow:hidden}.home-showcase-map .board-svg{height:220px}
 .home-showcase-copy .small-label{display:block;font-size:9px;letter-spacing:1.2px;color:#91a07c;margin-bottom:6px}
 .home-showcase-copy h3{margin:0 0 8px;font-size:19px;letter-spacing:-.2px}
 .home-showcase-copy p{margin:0 0 10px;font-size:12px;line-height:1.9;color:#6c7763;max-width:620px}
 .home-showcase-meta{display:flex;gap:14px;font-size:10px;color:#8b9681;margin-bottom:14px}
-@media(max-width:900px){.home-showcase-body{grid-template-columns:1fr;gap:18px}.home-showcase-art .card-art{max-width:220px}.home-showcase-map,.home-showcase-map .board-svg{height:180px}}
+@media(max-width:900px){.home-showcase-body{grid-template-columns:1fr;gap:18px}.home-showcase-map,.home-showcase-map .board-svg{height:180px}}
 
 /* FB-040 原作者保护：导出勾选、解锁面板、只读徽标，以及只读作品在编辑页里的禁用手感。 */
 /* FB-040 返工：导出前改为弹窗询问，勾选项撤掉，这里只留弹窗里那句「还没设置密码」的提示行。 */
