@@ -615,6 +615,9 @@ test('region configuration, private card preview, mobile adjustment and actual r
     const closeStyle=await previewClose.evaluate(el=>{const s=getComputedStyle(el);return {border:parseFloat(s.borderTopWidth),background:s.backgroundColor,height:el.getBoundingClientRect().height};});expect(closeStyle.border).toBeGreaterThanOrEqual(1);expect(closeStyle.background).not.toBe('rgba(0, 0, 0, 0)');expect(closeStyle.height).toBeGreaterThanOrEqual(44);
     await preview.getByLabel('原点 X', { exact: true }).last().fill('500');
     await expect(preview.locator('.region-overlay path').first()).toHaveAttribute('transform', /translate\(500 /);
+    // 真人 2026-11-25：预览窗口与手动调整期间不要让被选中的特效延迟出现——叠层必须挂 region-still
+    // （CSS 里那两条一次性入场在这层被关掉），否则拖手柄时新命中的格子会排在指针后面。
+    await expect(preview.locator('.region-overlay')).toHaveClass(/region-still/);
     const viewBoxBeforeDrag=await preview.locator('.board-svg').getAttribute('viewBox');
     const shapeBox=await preview.locator('.region-overlay path').first().boundingBox();expect(shapeBox).not.toBeNull();
     await page.mouse.move(shapeBox!.x+shapeBox!.width/2,shapeBox!.y+shapeBox!.height/2);await page.mouse.down();await page.mouse.move(shapeBox!.x+shapeBox!.width/2+30,shapeBox!.y+shapeBox!.height/2+10,{steps:4});await page.mouse.up();await expect(preview.getByLabel('原点 X',{exact:true}).last()).not.toHaveValue('500');await expect(preview.locator('.board-svg')).toHaveAttribute('viewBox',viewBoxBeforeDrag!);expect(Math.abs(Number(await preview.getByLabel('原点 Y',{exact:true}).last().inputValue())-380)).toBeLessThan(40);

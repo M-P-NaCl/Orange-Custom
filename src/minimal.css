@@ -428,3 +428,48 @@ dialog.region-modal{width:100vw;height:100dvh;max-width:none;max-height:none;mar
 .region-footer{position:sticky;bottom:-18px;background:var(--paper,#fff);border-top:1px solid var(--border,#ccc);padding:10px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;z-index:2}.region-footer p{margin:0}.region-footer .button.primary{margin-left:auto}.region-selection-panel .map-camera{position:static;display:flex;gap:8px;align-items:center}.region-modal .region-tools{margin-bottom:10px}
 
 .region-dialog-header{position:sticky;top:-18px;z-index:4;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:-18px -18px 14px;padding:14px 18px;background:var(--paper,#fff);border-bottom:1px solid var(--border,#ccc)}.region-dialog-header h3{margin:0}.region-dialog-header .region-dialog-close{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex-shrink:0;min-width:88px;min-height:44px;margin:0;padding:8px 14px;border:1px solid var(--border,#ccd1d8);border-radius:7px;background:var(--sage,#eef0f3);color:var(--ink,#222);font-weight:600;cursor:pointer}.region-dialog-header .region-dialog-close:hover{background:var(--border,#e2e5e9)}.region-dialog-close:focus-visible{outline:2px solid #52688d;outline-offset:3px}
+
+/* 效果范围叠加层：面（渐变）→ 线（柔光＋底线＋实线边界）→ 命中格／命中单位，分三层上色。
+   颜色只有一个来源 `--region-tint`：浅色默认在下面这条，深色档在 theme-dark.css，有发动者的场合由
+   `RegionOverlay` 内联挂上他的座位色（内联变量压过两条规则，没挂就回落默认蓝）。原先三层 hex 写死在
+   JSX 属性上，深色主题覆盖不到，改一处要改四份。
+   柔光是同一条 path 再描一遍 14px 低透明度描边，不用 feGaussianBlur——棋盘镜头会改写 viewBox，
+   模糊滤镜每帧重算还会发虚。边界是「浅底 3.4px ＋ 同色实线 2px」两条叠：真人 2026-11-25 两轮意见
+   先把三条跑动的虚线收成一条（「会动的虚线太张扬」），再干脆改成实线（「不必使用虚线」），
+   所以现在整套范围没有循环动画，只剩入场那一下淡入与命中格的错峰浮现；关掉动画也一模一样读得到。
+   描边一律 non-scaling-stroke（在组件上），所以这里的线宽就是棋盘放大缩小后看到的线宽。 */
+.region-overlay{--region-tint:#468ade;--region-bed:#fff;--region-halo:#fff}
+.region-overlay .region-wash{stroke:none}
+.region-overlay .region-wash-core{stop-color:var(--region-tint);stop-opacity:.05}
+.region-overlay .region-wash-mid{stop-color:var(--region-tint);stop-opacity:.14}
+.region-overlay .region-wash-edge{stop-color:var(--region-tint);stop-opacity:.26}
+.region-overlay .region-glow{fill:none;stroke:var(--region-tint);stroke-opacity:.12;stroke-width:14;stroke-linejoin:round}
+.region-overlay .region-bed{fill:none;stroke:var(--region-bed);stroke-opacity:.8;stroke-width:3.4;stroke-linejoin:round}
+.region-overlay .region-edge{fill:none;stroke:var(--region-tint);stroke-opacity:.8;stroke-width:2;stroke-linejoin:round}
+.region-overlay .region-guide{fill:none;stroke:var(--region-tint);stroke-opacity:.45;stroke-width:1.5}
+.region-overlay .region-guide-head{fill:var(--region-tint);fill-opacity:.5}
+.region-overlay .region-tile-bed{fill:none;stroke:var(--region-halo);stroke-opacity:.85;stroke-width:6}
+.region-overlay .region-tile{fill:none;stroke:var(--region-tint);stroke-opacity:.9;stroke-width:2.2}
+.region-overlay .region-pawn-bed{fill:none;stroke-opacity:.85;stroke-width:4}
+.region-overlay .region-pawn{fill:none;stroke:var(--region-tint);stroke-opacity:.75;stroke-width:1.8}
+.region-overlay .region-origin-bed{fill:var(--region-bed)}
+.region-overlay .region-origin{fill:none;stroke:var(--region-tint);stroke-width:2}
+.region-overlay .region-origin-dot{fill:var(--region-tint)}
+.region-overlay .region-stem{fill:none;stroke:var(--region-tint);stroke-opacity:.45;stroke-width:1.5}
+.region-overlay .region-handle{fill:var(--region-bed);stroke:var(--region-tint);stroke-width:2.5}
+.region-overlay .region-handle-glyph{fill:none;stroke:var(--region-tint);stroke-width:1.6}
+.region-overlay .region-handle-arrow{fill:var(--region-tint);stroke:none}
+/* 入场：形状层从锚点长出来。origin 由组件写成地图坐标，`transform-box:view-box` 下它按元素自己的
+   用户空间解算，所以镜头改 viewBox、放大缩小都不影响（四种 viewBox × 两种尺寸实测漂移 0）；
+   默认 origin 是视口中心，漏写就会把整块区域甩走。命中格与命中单位的淡入延迟由组件按离锚点距离排，
+   于是扩散方向就是参照点。这两条是范围层仅有的动画——真人 2026-11-25 把跑动的虚线收成实线之后，
+   整套范围不再有循环动画（`.motion-reduced` 下连入场也没有，画法一模一样读得到）。 */
+.region-enter{transform-box:view-box;animation:region-enter .42s cubic-bezier(.2,.9,.3,1) backwards}
+.region-hits>g,.region-units>g{transform-box:fill-box;transform-origin:center;animation:region-tile-in .34s cubic-bezier(.2,.9,.3,1.3) backwards}
+/* 预览窗口与手动调整期间不演出（真人 2026-11-25：「在区域预览窗口中以及手动调整区域期间不必让被选中的
+   特效延迟出现。实际效果处理时的展示不用改」）。拖手柄时命中格随格子进出不断新建，那 140–520ms 的错峰
+   延迟会让刚命中的格子排在指针后面，看着像卡住；组件在这两张窗口挂 `region-still` 并干脆不写 delay。
+   画法本身一模一样，只有这两条一次性入场被关掉，所以预览看到的与实机效果期间是同一套东西。 */
+.region-overlay.region-still .region-enter,.region-overlay.region-still .region-hits>g,.region-overlay.region-still .region-units>g{animation:none}
+@keyframes region-enter{from{opacity:0;transform:scale(.86)}}
+@keyframes region-tile-in{from{opacity:0;transform:scale(.45)}}

@@ -442,3 +442,11 @@ html[data-theme="dark"] .deck-preset-row-copy small{color:#959595}
 /* 「作品未上传」那句提醒（真人 2026-11-23 12:23）：深色下用与工坊锁徽、覆盖导入那两处同一档赭色，
    浅色那一条在 #8a4b3f（与 .map-edit-notice.warn 同档），都不涂红——那不是错误，是要房主补上传的一件事。 */
 html[data-theme="dark"] .deck-preset-warn{color:#c9a273}
+
+/* 效果范围叠加层的深色档：画法与浅色同一套，只换三档色。深色棋盘底约 #272727，浅色那组 #468ade
+   打到 18% 之后与点阵纹理混在一起、边界几乎看不见（调查专题 `.cache/region-style-lab` 实拍对照）。
+   蚂蚁线下面的打底线与命中格晕在深色下必须改深底——沿用白晕会在深底上糊出一圈白雾。
+   有发动者的场合组件内联挂座位色，压过这条的 --region-tint；打底线与晕仍走这里的深底。 */
+html[data-theme="dark"] .region-overlay{--region-tint:#6fb0ff;--region-bed:#0f1720;--region-halo:#0f1720}
+html[data-theme="dark"] .region-overlay .region-bed{stroke-opacity:.7}
+html[data-theme="dark"] .region-overlay .region-tile-bed{stroke-opacity:.75}

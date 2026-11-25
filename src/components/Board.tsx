@@ -33,8 +33,12 @@ interface Props { overlay?: import('react').ReactNode; selectablePanels?: string
   onPanelToggle?: (id: string) => void;
   /** FB-071：出生点按席位画徽标（下标＝席位，值＝格子 ID，空串表示这一席还没点）。 */
   spawnSeats?: readonly string[];
+  /** 真人 2026-11-25 追加（「希望在展示区域期间，将镜头切换至全图」）：对局里正在展示效果范围
+   *  （区域演出或常驻的 `areaDisplay`）时为真。棋盘就把 FB-086 那颗「全图」开关自动拨上去、
+   *  范围一撤再拨回来——不另造第二套镜头模式，锁定、装下整盘、退出即回到回合玩家都是现成的那条。 */
+  autoOverview?: boolean;
 }
-export function Board({ overlay, selectablePanels = [], choiceTag, cue, positions, map, game, live, small, selected, onSelect, onMove, showIds, onInspect, cameraTools, marquee, multiSelected = [], onMarqueeSelect, onPanelToggle, spawnSeats }: Props) {
+export function Board({ overlay, selectablePanels = [], choiceTag, cue, positions, map, game, live, small, selected, onSelect, onMove, showIds, onInspect, cameraTools, marquee, multiSelected = [], onMarqueeSelect, onPanelToggle, spawnSeats, autoOverview }: Props) {
   const [drag, setDrag] = useState<string>();
   // FB-071：编辑器里的橡皮筋框选（棋盘坐标，画在 svg 里所以跟着镜头一起缩放）与「按住空格平移」的按键状态。
   const [marqueeBox, setMarqueeBox] = useState<{ x0: number; y0: number; x1: number; y1: number; additive: boolean }>();
@@ -101,6 +105,12 @@ export function Board({ overlay, selectablePanels = [], choiceTag, cue, position
   const turn = active && !cameraTools ? `${map.id}:${game?.chapter}:${active.id}` : undefined;
   // FB-086：对局「全图」模式的开关（口径与为什么这么做写在下面镜头那一段）。
   const [overview, setOverview] = useState(false);
+  // 真人 2026-11-25 追加（「希望在展示区域期间，将镜头切换至全图」）：范围在展示时自动看整盘。
+  // 玩家在这期间自己按「全图」把它关掉，就尊重他——`autoDismissed` 只在这一次展示里有效，
+  // 下一个范围（或范围撤掉）又回到默认，不会一次点击就永久关掉这个行为。
+  const [autoDismissed, setAutoDismissed] = useState(false);
+  useEffect(() => { setAutoDismissed(false); }, [autoOverview]);
+  const wholeBoard = !cameraTools && (overview || (!!autoOverview && !autoDismissed));
   const matchId = game?.id;
   // 换一局（含重开、换地图）回到默认跟随：这一局的镜头口味不该带到下一局。
   useEffect(() => { setOverview(false); }, [matchId]);
@@ -122,7 +132,10 @@ export function Board({ overlay, selectablePanels = [], choiceTag, cue, position
     map.panels.find(panel => panel.id === (active && positionOf(active))),
     active ? `${turn}:${positionOf(active)}` : undefined,
     movement ? movementStepMs(movement) : undefined,
-    { origin: { x: layout.left, y: layout.top }, locked: overview, ...(cameraTools ? { freeLook: true, zoomMin: 0.6 } : {}) });
+    { origin: { x: layout.left, y: layout.top }, locked: wholeBoard, ...(cameraTools ? { freeLook: true, zoomMin: 0.6 } : {}) });
+  // 进入「看整盘」（玩家按的或范围展示带的）那一刻就把视野复位到整盘——与那颗按钮同一动作；
+  // 撤掉时不在这儿管，镜头自己那段 `locked` 变化会立刻回到回合玩家身上（FB-086 定的口径）。
+  useEffect(() => { if (wholeBoard) camera.reset(); }, [wholeBoard]);
   const { svg } = camera;
   // FB-071（真人 11-13 13:31）：编辑器取景的包围盒＝所有格子的中心点各外扩 60（34×34 的格子连同编号文字都装得下）。
   // 「适应整盘」就是把它框进画布：8 格小图因此能放大看，48 格大图也不会切掉边。
@@ -213,10 +226,10 @@ export function Board({ overlay, selectablePanels = [], choiceTag, cue, position
   // `matchSettingsFieldEvents`）：房主覆盖过就用那份，没覆盖（null）才照地图。没有第二套规矩。
   const listedEvents = matchSettingsFieldEvents(game?.settings, map.events);
   return <>{game && !cameraTools && <div className="board-camera" aria-label={t('room.ui.s217')}>
-    <button className="button secondary" disabled={overview} title={overview ? t('room.ui.overview_zoom_off') : undefined} onClick={() => camera.scale(1.4)}>{t('room.ui.jsx')}</button>
-    <button className="button secondary" disabled={overview} title={overview ? t('room.ui.overview_zoom_off') : undefined} onClick={() => camera.scale(1 / 1.4)}>{t('room.ui.jsx.2')}</button>
-    <button className="button secondary" aria-pressed={overview} title={overview ? t('room.ui.overview_off') : t('room.ui.overview_on')} onClick={() => { const next = !overview; setOverview(next); if (next) camera.reset(); }}>{t('room.ui.jsx.3')}</button>
-    <button className="button secondary" onClick={() => { setOverview(false); camera.recenter(); }}>{t('room.ui.jsx.4')}</button>
+    <button className="button secondary" disabled={wholeBoard} title={wholeBoard ? t('room.ui.overview_zoom_off') : undefined} onClick={() => camera.scale(1.4)}>{t('room.ui.jsx')}</button>
+    <button className="button secondary" disabled={wholeBoard} title={wholeBoard ? t('room.ui.overview_zoom_off') : undefined} onClick={() => camera.scale(1 / 1.4)}>{t('room.ui.jsx.2')}</button>
+    <button className="button secondary" aria-pressed={wholeBoard} title={wholeBoard ? t('room.ui.overview_off') : t('room.ui.overview_on')} onClick={() => { const next = !wholeBoard; setOverview(next); if (next) camera.reset(); else setAutoDismissed(true); }}>{t('room.ui.jsx.3')}</button>
+    <button className="button secondary" onClick={() => { setOverview(false); setAutoDismissed(true); camera.recenter(); }}>{t('room.ui.jsx.4')}</button>
   </div>}{cameraTools && <div className="board-camera map-camera" aria-label={t('workshop.map.camera_group')}>
     <button className="button secondary" onClick={() => camera.scale(1.4)}>{t('workshop.map.zoom_in')}</button>
     <button className="button secondary" onClick={() => camera.scale(1 / 1.4)}>{t('workshop.map.zoom_out')}</button>

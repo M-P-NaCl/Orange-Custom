@@ -220,9 +220,15 @@ describe('board camera and app chrome', () => {
     expect(hook).toContain('if (!active || locked || !node) return;');
     expect(hook).toContain('if (!active || locked || event.button !== 0) return;');
     const board = readFileSync(new URL('../src/components/Board.tsx', import.meta.url), 'utf8');
-    expect(board).toContain('locked: overview');
-    expect(board).toContain('aria-pressed={overview}');
-    expect(board).toContain('disabled={overview}');
+    // 这三条闸门仍挂在同一颗开关上，只是那一层现在叫 `wholeBoard`：玩家自己按的「全图」与范围展示
+    // 自动带上的那一侧（真人 2026-11-25「希望在展示区域期间，将镜头切换至全图」）合成一个值，
+    // 镜头那边始终只有一份 `locked`，没有第二套模式。
+    expect(board).toContain('const wholeBoard = !cameraTools && (overview || (!!autoOverview && !autoDismissed));');
+    expect(board).toContain('locked: wholeBoard');
+    expect(board).toContain('aria-pressed={wholeBoard}');
+    expect(board).toContain('disabled={wholeBoard}');
+    // 进「看整盘」那一刻复位取景＝与那颗按钮同一个动作；退出不在这里管，交给镜头那段 `locked` 变化。
+    expect(board).toContain('useEffect(() => { if (wholeBoard) camera.reset(); }, [wholeBoard]);');
     const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
     // 宽屏手动收起那一档与窄屏 ≤900px 的自动图标栏必须是同一套尺寸（78px / 同一套内边距），
     // 两处分开写迟早漂；窄屏那颗按钮不出现也钉在这里。

@@ -40,5 +40,5 @@ function PreviewItem({ item, game, self, close, navigation }: {
     }).$ref}:${(values[p.id] as {
         id: string;
     }).id}` : ''} onChange={e => { const [kind, ...rest] = e.target.value.split(':'); setValues({ ...values, [p.id]: { $ref: kind as 'panel' | 'player', id: rest.join(':') } }); }}>{game.players.map(p => <option key={p.id} value={`player:${p.id}`}>{p.name}</option>)}{map.panels.map(p => <option key={p.id} value={`panel:${p.id}`}>{p.label ?? p.id}</option>)}</select> : <input type="number" value={typeof values[p.id] === 'number' ? values[p.id] as number : 0} onChange={e => setValues({ ...values, [p.id]: Number(e.target.value) })}/>}</label>)}</div></details>{error && <p role="alert">{error}</p>}</>;
-    return region ? <RegionSelection initial={region} game={game} close={close} preview>{controls}</RegionSelection> : <RegionDialog title={t('region.preview')} close={close}><div className="region-config-panel"><RegionDialogHeader title={t('region.preview')} close={close}/>{controls}</div></RegionDialog>;
+    return region ? <RegionSelection initial={region} game={game} close={close} preview owner={self}>{controls}</RegionSelection> : <RegionDialog title={t('region.preview')} close={close}><div className="region-config-panel"><RegionDialogHeader title={t('region.preview')} close={close}/>{controls}</div></RegionDialog>;
 }

@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures';
+import { test, expect, type Page } from './fixtures';
 import { mkdirSync } from 'node:fs';
 
 
@@ -11,6 +11,18 @@ import { DEFAULT_REGION, type Region } from '../../src/shared/regions';
 import { chapterEvents } from '../../src/engine/fields';
 import { createGame } from '../../src/engine/game';
 import { samplePack, toCatalog, defaultDeck } from '../../src/shared/sample';
+import { mapBoardLayout } from '../../src/shared/mapLayout';
+
+/** 范围叠加层实拍之前等入场动画播完。这套走查跑在 Playwright 的假时钟上，`clock.runFor` 只推虚拟时间，
+ *  而 CSS 动画走真实渲染时间——不等这一步就会拍到淡入中途（实测过：同一处连拍六张，第三张起才稳定）。
+ *  等的是 `animationend` 这个渲染事件，它不吃定时器，所以假时钟下照样触发；演出节奏「无」与
+ *  reduced-motion 那两档下动画是 `none`、opacity 本来就是 1，当场返回。 */
+async function regionSettled(page: Page) {
+  await page.locator('.region-overlay .region-enter').evaluate(el => new Promise<void>(resolve => {
+    el.addEventListener('animationend', () => resolve(), { once: true });
+    if (getComputedStyle(el).opacity === '1') resolve();
+  }));
+}
 
 test('a bomber explosion displays its actual circular radius throughout damage',async({page})=>{
   const catalog=toCatalog(samplePack());
@@ -21,13 +33,46 @@ test('a bomber explosion displays its actual circular radius throughout damage',
   const events=state.events.slice(start).filter(e=>e.presentation?.type==='area'||e.presentation?.type==='resource'&&e.presentation.resource==='hp');
   const {emitBatch}=await match(page);
   emitBatch(events.map(e=>e.presentation!),events.map(e=>e.snapshot!));
-  await expect(page.locator('.region-overlay path')).toHaveAttribute('d',/A 100 100/);
-  await expect(page.locator('.region-overlay > circle')).toHaveCount(6); // five hit panels and the origin
+  await expect(page.locator('.region-overlay .region-wash')).toHaveAttribute('d',/A 100 100/);
+  // 叠加层分三层画（面／线／命中格），命中格从圆圈改成与格子同形的圆角框，所以判据改点数与类名，
+  // 不再数 `.region-overlay > circle`（那是旧结构里「5 个命中圈 + 锚点」的写法）。
+  await expect(page.locator('.region-overlay .region-tile')).toHaveCount(5); // five hit panels
+  // 实战那一侧仍然按离锚点的距离错峰浮现（真人 2026-11-25：预览与手动调整不必延迟，实际效果处理时不改），
+  // 所以命中格上必须还带着组件算出来的 animation-delay。
+  await expect(page.locator('.region-overlay .region-hits > g').first()).toHaveAttribute('style', /animation-delay/);
+  await expect(page.locator('.region-overlay .region-origin')).toHaveCount(1); // and the origin
   for(let step=0;step<16&&!await page.locator('.presentation-resource').count();step++)await page.clock.runFor(250);
   await expect(page.locator('.presentation-resource')).toBeVisible();
   await expect(page.locator('.region-overlay')).toHaveCount(1);
+  await regionSettled(page);
+  // 实拍留档：爆炸圈没有主人（actor 空串）所以走默认蓝，这一张同时钉住「命中格圆角框 + 命中单位座位色环」两层都在。
+  await page.screenshot({path:'.cache/screenshots/regions/bomb-blast.png'});
   await page.clock.runFor(4500);
   await expect(page.locator('.region-overlay')).toHaveCount(0);
+});
+
+test('a displayed effect range frames the whole board and hands the camera back when it clears', async ({ page }) => {
+  // 真人 2026-11-25 追加：「希望在展示区域期间，将镜头切换至全图」。这里钉三件事：
+  // 展示前是跟随档（视野比整盘小）、展示期间镜头钉在整盘且那颗「全图」是按下态（同一条开关，
+  // 不是第二套镜头）、撤掉之后自动回到跟随。玩家在这期间自己按掉的话由 Board 的 autoDismissed 记住，
+  // 那一路由下面第二条断言顺带覆盖（按一次「全图」就交回跟随）。
+  const { emit } = await match(page);
+  const map = toCatalog(samplePack()).maps['seed-orbit'];
+  const layout = mapBoardLayout(map);
+  const whole = [layout.left, layout.top, layout.right - layout.left, layout.bottom - layout.top];
+  const box = async () => ((await page.locator('.game-board').getAttribute('viewBox'))!).split(/\s+/).map(Number);
+  const sameAs = (view: number[]) => view.every((value, index) => Math.abs(value - whole[index]) < 1);
+  const before = await box();
+  expect(before[2]).toBeLessThan(whole[2]);
+  emit({ type: 'area', actor: 'u0', region: { ...DEFAULT_REGION, references: 0, movable: true, x: 450, y: 380, angle: 0, size: 180, aperture: 120, width: 48 } });
+  await expect(page.locator('.region-overlay')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: '全图', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => sameAs(await box())).toBe(true);
+  // 撤掉范围：镜头交回跟随，视野重新比整盘小一圈（FB-086 那条退出全图的既有口径）。
+  await page.clock.runFor(4500);
+  await expect(page.locator('.region-overlay')).toHaveCount(0);
+  await expect.poll(async () => (await box())[2] < whole[2]).toBe(true);
+  await expect(page.getByRole('button', { name: '全图', exact: true })).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('confirmed geometric region stays on the board during its actual presentation and clears afterwards',async({page})=>{
@@ -35,7 +80,12 @@ test('confirmed geometric region stays on the board during its actual presentati
   const region:Region={...DEFAULT_REGION,references:0,movable:true,x:450,y:380,angle:0,size:180,aperture:120,width:48};
   emit({type:'area',actor:'u0',region});
   await expect(page.locator('.region-overlay')).toHaveCount(1);
-  await expect(page.locator('.region-overlay path')).toHaveAttribute('transform','translate(450 380) rotate(0)');
+  await expect(page.locator('.region-overlay .region-wash')).toHaveAttribute('transform','translate(450 380) rotate(0)');
+  // 实际效果处理时那一侧照旧入场、照旧按距离错峰（真人 2026-11-25 点名不改），所以这层不能挂 region-still。
+  await expect(page.locator('.region-overlay')).not.toHaveClass(/region-still/);
+  // 实拍留档：这条有发动者 u0（座位 0），整层走他的座位色，120° 夹角另补一条朝向轴。
+  await regionSettled(page);
+  await page.screenshot({path:'.cache/screenshots/regions/region-sector.png'});
   await page.clock.runFor(4500);
   await expect(page.locator('.region-overlay')).toHaveCount(0);
   expect(view.areaDisplay).toBeUndefined();
