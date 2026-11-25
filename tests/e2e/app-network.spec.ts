@@ -1,3 +1,5 @@
+import { match } from './presentation.helpers';
+import { DEFAULT_REGION, type Region } from '../../src/shared/regions';
 import { roomURL } from './fixtures';
 import { test, expect } from './fixtures';
 import { readFileSync } from 'node:fs';
@@ -308,4 +310,36 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
   await hostContext.close();
   await expect(viewer.locator('.offline-banner')).toContainText('房主旅人');
   await viewerContext.close();
+});
+
+test('only the actor can adjust; confirmed region appears to observers and clears after the effect', async ({ page, browser }) => {
+    const actor = await match(page, true, false);
+    const guest = await browser.newPage();
+    const observer = await match(guest, true, false);
+    observer.view.you = 'spectator';
+    const region: Region = { ...DEFAULT_REGION, references: 0, movable: true, x: 450, y: 380, angle: 0, size: 180, aperture: 120, width: 48 };
+    actor.view.pending = { id: 'area-evaluation', actor: 'u0', kind: 'area', label: '选定区域', area: region, options: [{ value: '[450,380,0]', label: '确认区域' }] };
+    observer.view.pending = { ...actor.view.pending, area: undefined, options: [] };
+    actor.update();
+    observer.update();
+    await expect(page.getByRole('dialog', { name: '选定区域', exact: true })).toBeVisible();
+    await expect(guest.getByRole('dialog', { name: '选定区域', exact: true })).toHaveCount(0);
+    await expect(guest.locator('.region-overlay')).toHaveCount(0);
+    await page.getByRole('dialog', { name: '选定区域', exact: true }).getByRole('button', { name: '确认区域', exact: true }).click();
+    await expect.poll(() => actor.commands.at(-1)?.value).toBe('[450,380,0]');
+    delete actor.view.pending;
+    delete observer.view.pending;
+    actor.view.areaDisplay = region;
+    observer.view.areaDisplay = region;
+    actor.update();
+    observer.update();
+    await expect(guest.locator('.region-overlay')).toHaveCount(1);
+    await expect(page.locator('.region-overlay')).toHaveCount(1);
+    delete actor.view.areaDisplay;
+    delete observer.view.areaDisplay;
+    actor.update();
+    observer.update();
+    await expect(guest.locator('.region-overlay')).toHaveCount(0);
+    await expect(page.locator('.region-overlay')).toHaveCount(0);
+    await guest.close();
 });

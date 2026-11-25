@@ -1,4 +1,6 @@
 import { upgradePackGraphs } from '../src/shared/content';
+import { regionCard } from './fixtures/regions';
+import { regionAnswer } from '../src/shared/regions';
 import type { CardDefinition, ContentPack, FieldEvent } from '../src/shared/types';
 import oldSeeds from './fixtures/legacy-seeds.json';
 import { existsSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -20,6 +22,19 @@ function client(m:RoomManager,name:string,admin=false,token?:string,guest=false)
 function roomId(messages:ServerMessage[]){return messages.filter(m=>m.type==='room').at(-1)!.room.id;}
 function create(m:RoomManager){const h=client(m,'房主',true);m.handle(h.c,{type:'create',name:'一起创作'});return h;}
 describe('host rooms, content sync and durable seats',()=>{
+  it('persists geometric selection for another seat, projects it privately and accepts one confirmed transform after reconnect',()=>{
+    const m=manager(),host=create(m),room=m.rooms.get(roomId(host.messages))!,guest=client(m,'选区玩家');m.handle(guest.c,{type:'join',roomId:room.id});
+    for(const seat of [host,guest])m.handle(seat.c,{type:'configure',characterId:'seed-wanderer',deck:defaultDeck(room.catalog),ready:true});
+    m.handle(host.c,{type:'start'});const card=regionCard('square');const graph=card.effectGraph!.graphs[0],area=graph.nodes.find(n=>n.type==='selectArea')!;area.values.actor={$ref:'player',id:guest.c.session!.id};card.scripts=requireCompiledGraph(card.effectGraph!,card).scripts;
+    room.catalog.cards[card.id]=card;room.game!.catalog.cards[card.id]=card;room.game!.tasks=[];delete room.game!.pending;
+    room.game=executeEffect(room.game!,{sourceId:card.id,context:context(room.game!,host.c.session!.id),hook:'onPlay'}).state;m.save();
+    const restored=new RoomManager(m.directory),h=client(restored,'房主',true,host.c.session!.token),g=client(restored,'选区玩家',false,guest.c.session!.token),r=restored.rooms.get(room.id)!;
+    expect(r.game!.pending?.kind).toBe('area');expect(r.game!.pending?.actor).toBe(g.c.session!.id);
+    expect(h.messages.filter(m=>m.type==='room').at(-1)?.room.game?.pending?.area).toBeUndefined();expect(g.messages.filter(m=>m.type==='room').at(-1)?.room.game?.pending?.area).toBeDefined();
+    const command={id:'region-confirm-once',choiceId:r.game!.pending!.id,value:regionAnswer({...r.game!.pending!.area!,x:9999,y:9999})};
+    restored.handle(g.c,{type:'command',command});const revision=r.game!.revision;restored.handle(g.c,{type:'command',command});expect(r.game!.revision).toBe(revision);
+    expect(r.game!.events.filter(e=>e.presentation?.type==='area')).toHaveLength(1);expect(r.game!.areaDisplay).toBeUndefined();expect(r.game!.disabled).not.toContain(card.id);
+  });
   it('migrates former subgraph works to templates and keeps the frozen match readable', () => {
     const m = manager();
     const host = create(m);

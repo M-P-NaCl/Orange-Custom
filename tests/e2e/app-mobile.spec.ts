@@ -121,7 +121,13 @@ test('a phone opens a room invite, builds from room content, plays and rejoins',
     const action = await phoneAction.isVisible() ? phoneAction : hostAction;
     await action.evaluateAll(buttons => (buttons[0] as HTMLButtonElement | undefined)?.click());
   }
-  await phoneMove.tap();
+  const phoneRolls = phone.locator('.log-entry p').filter({ hasText: /^手机访客 掷出.*，向前移动$/ });
+  const rollsBeforeTap = await phoneRolls.count();
+  // The real touch can commit the command and replace this button before tap's
+  // actionability retry completes. Require a new authoritative roll instead of
+  // waiting on the obsolete button; a touch that never submits still fails.
+  await phoneMove.tap({ timeout: 3_000 }).catch(() => {});
+  await expect.poll(() => phoneRolls.count(), { timeout: 5_000 }).toBeGreaterThan(rollsBeforeTap);
   // FB-094 收尾① 的同一处做法搬到这台手机页：那句合并的移动日志是**演出推进到哪儿、日志就渲染到哪儿**的，
   // 而这一手里手机访客会踩到需要它自己点一下的东西（再掷一次、战斗里出不出卡、应战不应、手牌超上限要弃一张），
   // 它不点，游标就停在那儿，那句合并行永远不落笔——实测连抬到 40 秒都不够（现场一直是「手机访客 掷出 5，向前移动」

@@ -71,7 +71,7 @@ const groupedTypes: Record<NodeCategoryId, readonly string[]> = {
   'objects.property': ['properties', 'property'],
   'objects.type': ['cast'],
   'objects.unit': ['kit:unitKind', 'kit:opponent', 'kit:health', 'kit:compareUnits'],
-  'objects.position': ['kit:otherPlayers', 'kit:samePanel'],
+  'objects.position': ['kit:otherPlayers', 'kit:samePanel', 'selectArea'],
   'subgraphs.call': ['call'],
   'subgraphs.local': [],
   'subgraphs.template': [],

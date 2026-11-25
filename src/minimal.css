@@ -420,3 +420,9 @@ html:not([data-theme="dark"]) .app-shell:has(.game-page) .board-area { backgroun
 @keyframes details-backdrop-leave { from { opacity: 1; } to { opacity: 0; } }
 
 .card-editor-layout:not(:has(.live-card-preview)) { grid-template-columns: minmax(0, 1fr); }
+
+.region-modal{position:fixed;inset:0;z-index:1600;background:#1119;display:flex;align-items:center;justify-content:center;padding:12px}.region-config-panel,.region-selection-panel{background:var(--paper,#fff);color:var(--ink,#222);border:1px solid var(--border,#ccc);border-radius:12px;padding:18px;max-height:95vh;overflow:auto;width:min(1100px,100%)}.region-config-panel{width:min(650px,100%)}.region-selection-panel .board-svg{height:48vh;min-height:240px}.region-tools{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.region-tools label{display:flex;flex-direction:column;gap:4px;max-width:230px}.region-tools input{width:110px}.region-vertex{display:flex;align-items:end;gap:8px}.region-vertex input{width:100px}.region-shape-preview{display:block;width:220px;height:180px;margin:12px auto}.region-modal button{margin:6px}.region-modal small{color:#956300}.region-overlay{cursor:move}.region-preview-button{margin:8px}.region-config-panel>label{display:block;margin:10px 0}
+
+dialog.region-modal{width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;border:0;box-sizing:border-box}dialog.region-modal::backdrop{background:transparent}
+
+.region-footer{position:sticky;bottom:-18px;background:var(--paper,#fff);border-top:1px solid var(--border,#ccc);padding:10px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;z-index:2}.region-footer p{margin:0}.region-footer .button.primary{margin-left:auto}.region-selection-panel .map-camera{position:static;display:flex;gap:8px;align-items:center}.region-modal .region-tools{margin-bottom:10px}

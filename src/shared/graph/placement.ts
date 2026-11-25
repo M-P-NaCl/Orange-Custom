@@ -5,7 +5,7 @@ import type { EffectGraph, GraphNode, NodeDefinition } from './types';
 import { convenienceNodes } from './convenience';
 
 const recordActions = new Set(['action:setMarker', 'action:log', 'action:notice']);
-const recordBlocked = new Set(['random', 'rollDie', 'choose', 'choosePublic',
+const recordBlocked = new Set(['random', 'rollDie', 'choose', 'choosePublic', 'selectArea',
   ...convenienceNodes.filter(node => !node.passive).map(node => node.type)]);
 
 /** Used by record-only shared-call validation and the insertion library. */
@@ -24,7 +24,7 @@ export function nodePlacementProblems(node: GraphNode, spec: NodeDefinition, gra
     if (node.type.startsWith('action:') && !recordActions.has(node.type)) problems.push(tx('engine.plain_64'));
     // Retain the existing direct-graph diagnostics; insertion and shared-call checks also
     // exclude non-readonly convenience nodes without revalidating or rewriting old graphs.
-    if (['random', 'rollDie', 'choose', 'choosePublic', 'kit:randomInt', 'kit:rollDie'].includes(node.type)) problems.push(tx('engine.plain_65'));
+    if (['random', 'rollDie', 'choose', 'choosePublic', 'selectArea', 'kit:randomInt', 'kit:rollDie'].includes(node.type)) problems.push(tx('engine.plain_65'));
   }
   return problems;
 }

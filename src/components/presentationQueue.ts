@@ -11,7 +11,7 @@ const priority = (event: GameEvent) => {
     : ['battle', 'attack', 'defend', 'evade', 'ko', 'move', 'roll'].includes(type ?? '') ? 2 : type === 'resource' || type === 'draw' || type === 'reserve' || type === 'notice' || type === 'fieldEvent' || type === 'publicList' ? 0 : 1;
 };
 // 掷骰与结算级弹窗不会因为队列裁剪被丢掉，保证每个骰子弹窗都能出现。
-const unprioritized = (event: GameEvent) => hasPresentationRoll(event) || ['norma', 'boss', 'battleEnd', 'victory'].includes(event.presentation?.type ?? '');
+const unprioritized = (event: GameEvent) => hasPresentationRoll(event) || ['area', 'norma', 'boss', 'battleEnd', 'victory'].includes(event.presentation?.type ?? '');
 
 // Keep the playing cue stable; compact only the waiting portion in chronological order.
 export function enqueuePresentation(queue: GameEvent[], incoming: GameEvent[]) {

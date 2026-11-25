@@ -1,3 +1,4 @@
+import { regionTexts } from './regions';
 /**
  * FB-046：中文词条的合流点（第 1 波）。
  * 一个域一个文件，这里合并成一份扁平字典；key 撞车直接抛错——静默覆盖会让某条文案凭空消失，
@@ -25,7 +26,7 @@ import { musicTexts } from './music';
 import { soundTexts } from './sound';
 import { photonTexts } from './photon';
 
-const domains = [aiTexts, commonTexts, effectTexts, engineTexts, engineGeneratedTexts, engineGraphTexts, engineConvenienceTexts, engineInputTexts, graphTexts, graphNodeTexts, nodeDocsTexts, lobbyTexts, roomTexts, serverTexts, uiRoomTexts, validateTexts, workshopTexts, subgraphTexts];
+const domains = [regionTexts, aiTexts, commonTexts, effectTexts, engineTexts, engineGeneratedTexts, engineGraphTexts, engineConvenienceTexts, engineInputTexts, graphTexts, graphNodeTexts, nodeDocsTexts, lobbyTexts, roomTexts, serverTexts, uiRoomTexts, validateTexts, workshopTexts, subgraphTexts];
 
 function merge(): Record<string, string> {
   const out: Record<string, string> = {};

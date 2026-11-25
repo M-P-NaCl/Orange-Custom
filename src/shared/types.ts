@@ -2,7 +2,7 @@ import { t } from './text';
 // FB-076（真人 2026-11-13 22:13）：等待室那份「对局设置」的类型（开局星星、开局手牌、场地事件覆盖）。
 // 只有类型引用，运行时无环：matchSettings.ts 那边也只 import type 这份里的 FieldEvent。
 import type { MatchSettings } from './matchSettings';
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 export const CONTENT_VERSION = 5;
 export const RULE_VERSION = 'oj-normal-3.30.1-forge-1';
 export const APP_VERSION = '0.1.0';
@@ -250,6 +250,7 @@ export type PresentationData =
   | { type: 'reserve'; actor: string; reserveId: string; name: string; action: 'gain' | 'end' | 'consume' | 'expire'; amount?: number; detail?: string; source?: string }
   /** FB-032：「弹窗提示」节点的演出——作者指定的文字原样显示一次，不影响任何规则结算。
    *  判别联合的新变体：旧客户端读到不认识的类型只是不弹这个窗（与 discard 那次同口径），四个版本号一律不动。 */
+  | { type: 'area'; actor: string; region: import('./regions').Region }
   | { type: 'notice'; actor: string; text: string; source?: string }
   | { type: 'trapPlaced'; actor: string; text: string }
   /** FB-053：场地事件发动的弹窗。event 是 `FieldEvent` 代码，name 为发动时快照的中文名（作品改名也不影响旧记录）。 */
@@ -264,7 +265,7 @@ export interface GameEvent { snapshot?: import('./presentationState').Presentati
 export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: EffectNumber; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
 /** FB-027：卡片选项的来源区域代码（界面用 `CARD_ZONE_LABELS` 翻成「来源 · 卡组」这类标签）。 */
 export type CardZone = 'ownHand' | 'otherHand' | 'deck' | 'discard' | 'trap' | 'banner' | 'playing' | 'definition';
-export interface PendingChoice { id: string; actor: string; kind: 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect'; label: string; /** 真人追加（不入库）：触发这次选择的作品说明（卡片 / 储备效果等），没有写说明就没有这个字段，界面不显示。 */ description?: string; options: { value: string; label: string; primary?: boolean; /** FB-025：该选项是一张卡片，界面改用卡片专用弹窗（显示卡面、长按查明细），卡片不一定在选择者手牌里。 */ card?: boolean; /** FB-025：卡面对应的卡片定义 ID（界面据此渲染卡面；隐藏信息时不下发）。 */ cardId?: string; /** FB-027：这张卡片的来源区域（隐藏信息时不下发）。 */ cardZone?: CardZone }[]; /** FB-057：「公开列表」——这份选项除选择者（actor）外对全部席位可见，别人只能看不能提交。旧客户端读不到这个字段，观众仍看不到选项、选择者照旧能提交，行为回落成从前（四个版本号都不动）。 */ publicView?: boolean }
+export interface PendingChoice { id: string; actor: string; areaPositions?: Record<string,{position:string;ko:boolean}>; area?: import('./regions').Region; kind: 'area' | 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect'; label: string; /** 真人追加（不入库）：触发这次选择的作品说明（卡片 / 储备效果等），没有写说明就没有这个字段，界面不显示。 */ description?: string; options: { value: string; label: string; primary?: boolean; /** FB-025：该选项是一张卡片，界面改用卡片专用弹窗（显示卡面、长按查明细），卡片不一定在选择者手牌里。 */ card?: boolean; /** FB-025：卡面对应的卡片定义 ID（界面据此渲染卡面；隐藏信息时不下发）。 */ cardId?: string; /** FB-027：这张卡片的来源区域（隐藏信息时不下发）。 */ cardZone?: CardZone }[]; /** FB-057：「公开列表」——这份选项除选择者（actor）外对全部席位可见，别人只能看不能提交。旧客户端读不到这个字段，观众仍看不到选项、选择者照旧能提交，行为回落成从前（四个版本号都不动）。 */ publicView?: boolean }
 export const EVENT_FIELD_DEFAULTS = {
   eventActor: '', eventTarget: '', eventCard: '', eventCardUid: '',
   eventFromPanel: '', eventWinner: '', eventMethod: '', eventTrapOwner: '',
@@ -279,6 +280,7 @@ export interface Activation { sourceId: string; context: EffectContext; hook: Ho
 export interface EffectSession { activation: Activation; answers: string[] }
 export type Task = { type: string; player?: string; target?: string; amount?: number; hookAmount?: EffectNumber; hookContext?: EffectContext; panel?: string; hook?: Hook; sourceId?: string; cardUid?: string; triggeredTrap?: CardInstance };
 export interface GameState {
+  areaDisplay?: import('./regions').Region;
   capturePresentation?: boolean;
   music?: import('./music').Music | null;
   /**

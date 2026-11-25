@@ -1,3 +1,4 @@
+import { resolveRegion, regionHits, regionAnswer, transformedRegion, type Region } from '../shared/regions';
 import { isMusicValue, containsMusic } from '../shared/music';
 import { COMMAND_VALUE_LIMIT, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type CardDefinition, type CardZone, type Definition, type EffectContext, type EffectNumber, type EventField, type Expr, type GameState, type Hook, type PassiveEffect, type PassiveStat, type ReserveDefinition, type Statement, type Value } from '../shared/types';
 import { cardUseRestriction, effectiveCardCost, emptyCardPassiveRules, type CardPassiveRules } from '../shared/cardUseRules';
@@ -24,6 +25,8 @@ export interface TraceStep { blockId?: string; op: string; variables: Record<str
 export interface EffectTrace { steps: TraceStep[]; operations: number; error?: string; blockId?: string; sourceId?: string; graphDefinitionId?: string; waiting?: boolean }
 type ChoiceOption = NonNullable<GameState['pending']>['options'][number];
 class NeedChoice extends Error {
+  area?: Region;
+  areaPositions?: Record<string,{position:string;ko:boolean}>;
   sourceId?: string;
   constructor(public actor: string, public options: ChoiceOption[], public label: string, public publicView?: boolean) { super(label); }
 }
@@ -285,6 +288,28 @@ function effectRunner(
               // FB-020：这几条特例会在进入 run() 白名单前先改状态，触发上下文里直接拒绝。
               // FB-032：notice 与 log 一样只发布信息、不动游戏状态，所以在手记录图里也允许。
               if (ctx.triggerRecord && op !== 'setMarker' && op !== 'log' && op !== 'notice') throw new Error(t('engine.error_hand_trigger_record_only'));
+              if (op === 'selectArea') {
+                if (passive || ctx.triggerRecord) throw new Error(t('engine.error_operation_not_passive'));
+                const panels = s.catalog.maps[s.mapId].panels;
+                const baseRegion = resolveRegion(config, inputs, value => {
+                  if (!isReference(value) || !['player','unit','panel'].includes(value.$ref)) throw new Error(t('region.invalid'));
+                  const id = value.$ref === 'panel' ? value.id : s.players.find(p => p.id === value.id)?.position;
+                  const point = panels.find(p => p.id === id); if (!point) throw new Error(t('region.invalid')); return point;
+                });
+                const actor = inputs.actor === null ? ctx.self : isReference(inputs.actor) && ['player','unit'].includes(inputs.actor.$ref) ? inputs.actor.id : '';
+                if (!s.players.some(p => p.id === actor)) throw new Error(t('region.invalid'));
+                if (answerIndex >= 64) throw new Error(t('engine.error_choice_limit'));
+                const interactive = baseRegion.movable || baseRegion.rotatable && !(baseRegion.shape === 'sector' && baseRegion.aperture === 360);
+                const answer = interactive ? answers[answerIndex++] : undefined;
+                if (answer === undefined && interactive) {
+                  const choice = new NeedChoice(actor, [{value:regionAnswer(baseRegion),label:t('region.confirm')}], t('region.title')); choice.area = baseRegion; choice.areaPositions = Object.fromEntries(s.players.map(p=>[p.id,{position:p.position,ko:p.ko}])); throw choice;
+                }
+                const region = answer === undefined ? baseRegion : transformedRegion(baseRegion, answer);
+                s.areaDisplay = region;
+                log(s, t('region.ready'), 'info', {player:actor, sourceId:sourceId(), presentation:{type:'area',actor,region}});
+                const hits = regionHits(region, panels, s.players);
+                return [hits.units.map(id => ref('unit',id)), hits.panels.map(id => ref('panel',id))];
+              }
               if (op === 'useCard') return useCard(inputs.card, ctx.self, config);
               if (op === 'battle') {
                 if (!isReference(inputs.target) || !['unit', 'player', 'npc'].includes(inputs.target.$ref)) return false;
@@ -970,6 +995,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       const discard = s.tasks.find(task => task.type === 'trapDiscard' && task.cardUid === activation.cardUid);
       if (discard) discard.triggeredTrap = inFlight.get(activation.triggeredTrap.uid);
     }
+    delete s.areaDisplay;
     s.chainSteps = base.chainSteps + trace.operations;
     return { state: s, trace };
   } catch (error) {
@@ -978,11 +1004,12 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       waiting.effect = { activation, answers };
       // 真人追加（不入库）：卡片选择窗口的说明改用「触发这次选择的效果」自己的描述
       // （作品说明，卡片 / 储备效果等），没有写描述就不显示这段文字。
-      waiting.pending = { id: `effect-${base.revision}-${answers.length}`, actor: error.actor, kind: 'effect', label: error.label,
+      waiting.pending = { id: `effect-${base.revision}-${answers.length}`, actor: error.actor, kind: error.area ? 'area' : 'effect', ...(error.area ? {area:error.area,areaPositions:error.areaPositions} : {}), label: error.label,
         description: findDefinition(base, error.sourceId ?? activation.sourceId)?.description?.trim() || undefined, options: error.options, ...(error.publicView ? { publicView: true } : {}) };
+      waiting.areaDisplay = s.areaDisplay;
       trace.waiting = true; return { state: waiting, trace };
     }
-    const failed = structuredClone(base); delete failed.effect; delete failed.pending;
+    const failed = structuredClone(base); delete failed.effect; delete failed.pending; delete failed.areaDisplay;
     failed.chainSteps=0;
     const message = error instanceof Error ? error.message : String(error);
     const sourceId = error instanceof ScriptFault ? error.sourceId : currentSource;

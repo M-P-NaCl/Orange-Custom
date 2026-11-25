@@ -99,7 +99,8 @@ describe('AI effect authoring',()=>{
     // DEV-73 再加两颗「结束战斗」「结束回合」（action:endBattle / action:endTurn，只登记一次中止请求、不当场改流程），余量提到 58400，仍然只是兜底、不是目标值；
     // 动态费用（真人 11-19）往说明书第 9 节加了两行（那台费用计算机怎么喂参、读不到按 0，以及「获取属性 → 费用」读的是现算值），
     // 目录本身没多节点，正文长了 80 多字，余量提到 59400，仍然只是兜底、不是目标值）。
-    expect(prompt.length).toBeLessThan(59400);
+    // selectArea adds dynamic geometry ports and all six shape contracts to the authoring guide.
+    expect(prompt.length).toBeLessThan(62000);
     expect(prompt).toContain('optional<');expect(prompt).toContain('action:change');expect(prompt).not.toContain('undefined');
     // DEV-73：两颗中止节点得进目录（含「双方已经打出的战斗卡都会照常结算」这条口径），AI 才写得出「打完这张卡就把战斗收掉」。
     expect(prompt).toContain('action:endBattle');expect(prompt).toContain('action:endTurn');

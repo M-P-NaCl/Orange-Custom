@@ -1,0 +1,185 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_REGION, regionContains, regionConfig, regionPorts, regionHits, resolveRegion, regionAnswer, transformedRegion, type Region } from '../src/shared/regions';
+import { regionPreviews } from '../src/shared/regionPreview';
+import { defaultDeck, samplePack, toCatalog } from '../src/shared/sample';
+import { createGame, getPlayerView, applyCommand, cpuCommand } from '../src/engine/game';
+import { executeEffect } from '../src/engine/effects';
+import { context } from '../src/engine/helpers';
+import { requireCompiledGraph, compileEffectGraph } from '../src/shared/graph/compiler';
+import { createNode, assignable, t, typeLabel } from '../src/shared/graph/types';
+import { regionCard } from './fixtures/regions';
+import { decodePack, encodePack } from '../src/shared/content';
+import { CONTENT_VERSION } from '../src/shared/types';
+import { capturePresentation } from '../src/shared/presentationState';
+import { subgraphReference } from '../src/shared/graph/sharedSubgraphs';
+const base: Region = { ...DEFAULT_REGION, shape: 'sector', references: 0, movable: true, x: 0, y: 0, angle: 0, size: 100, aperture: 360, width: 20 };
+function setup() { const catalog = toCatalog(samplePack()); const s = createGame(catalog, 'seed-orbit', [{ id: 'u0', name: '玩家', characterId: 'seed-wanderer', deck: defaultDeck(catalog), cpu: false }], 42); s.tasks = []; delete s.pending; return s; }
+describe('geometric regions', () => {
+    it('reference ports accept unit/player or panel objects and reject unrelated values', () => {
+        const ports = regionPorts({ shape: 'segment', references: 2 });
+        for (const id of ['origin', 'end']) {
+            const type = ports.find(p => p.id === id)!.type;
+            expect(typeLabel(type)).toBe('单位 / 格子');
+            for (const kind of ['unit', 'player', 'panel'] as const) expect(assignable(t.object(kind), type)).toBe(true);
+            for (const invalid of [t.text, t.finite, t.any, t.object('card'), t.object('character')]) expect(assignable(invalid, type)).toBe(false);
+            expect(assignable(type, t.object('unit'))).toBe(false);
+        }
+        const card = regionCard('sector', 1), graph = card.effectGraph!.graphs[0], area = graph.nodes.find(n => n.type === 'selectArea')!;
+        graph.edges = graph.edges.filter(e => !(e.target === area.id && e.targetPort === 'origin'));
+        area.values.origin = 'p0';
+        expect(compileEffectGraph(card.effectGraph!, card).diagnostics.some(d => d.severity === 'error' && d.portId === 'origin')).toBe(true);
+    });
+    it('includes boundaries and uses geometric distance, rotation and finite bands', () => {
+        expect(regionContains(base, { x: 60, y: 80 })).toBe(true);
+        expect(regionContains(base, { x: 100.01, y: 0 })).toBe(false);
+        expect(regionContains({ ...base, aperture: 90 }, { x: 50, y: 50 })).toBe(true);
+        expect(regionContains({ ...base, aperture: 90 }, { x: -1, y: 0 })).toBe(false);
+        expect(regionContains({ ...base, aperture: 10, angle: 90 }, { x: 0, y: 90 })).toBe(true);
+        expect(regionContains({ ...base, shape: 'square', angle: 45 }, { x: 70, y: 0 })).toBe(true);
+        expect(regionContains({ ...base, shape: 'square', angle: 45 }, { x: 72, y: 0 })).toBe(false);
+        for (const shape of ['line', 'ray', 'segment'] as const) {
+            expect(regionContains({ ...base, shape }, { x: 50, y: 10 })).toBe(true);
+            expect(regionContains({ ...base, shape }, { x: 50, y: 10.1 })).toBe(false);
+            expect(regionContains({ ...base, shape }, { x: -1, y: 0 })).toBe(shape === 'line');
+            expect(regionContains({ ...base, shape }, { x: 101, y: 0 })).toBe(shape !== 'segment');
+        }
+    });
+    it('supports concavity and rejects self intersections and invalid references', () => {
+        const vertices = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 30 }, { x: 30, y: 30 }, { x: 30, y: 100 }, { x: 0, y: 100 }];
+        const r = { ...base, shape: 'polygon' as const, vertices };
+        regionConfig({ ...r });
+        expect(regionContains(r, { x: 30, y: 80 })).toBe(true);
+        expect(regionContains(r, { x: 80, y: 80 })).toBe(false);
+        expect(() => regionConfig({ ...r, vertices: [{ x: 0, y: 0 }, { x: 50, y: 50 }, { x: 0, y: 50 }, { x: 50, y: 0 }] })).toThrow();
+        expect(() => regionConfig({ ...r, vertices: Array.from({ length: 33 }, () => ({ x: 0, y: 0 })) })).toThrow();
+        expect(() => transformedRegion({ ...base, movable: false }, '[1,0,0]')).toThrow();
+        expect(() => transformedRegion(base, '[0,0,null]')).toThrow();
+    });
+    it('defaults coincident line references to zero degrees and allows a zero-length segment', () => {
+        for (const shape of ['line', 'ray', 'segment'] as const) {
+            const region = resolveRegion({ ...DEFAULT_REGION, shape, references: 2 }, { origin: 0, end: 0, width: 20 }, () => ({ x: 10, y: 20 }));
+            expect(region.angle).toBe(0);
+            expect(region.size).toBe(0);
+            expect(regionContains(region, { x: 10, y: 20 })).toBe(true);
+            expect(regionContains(region, { x: 10, y: 30 })).toBe(true);
+            expect(regionContains(region, { x: 10, y: 30.01 })).toBe(false);
+            expect(regionContains(region, { x: 110, y: 20 })).toBe(shape !== 'segment');
+            expect(regionContains(region, { x: 9, y: 20 })).toBe(shape === 'line');
+        }
+        expect(() => resolveRegion({ ...DEFAULT_REGION, references: 0 }, { x: 0, y: 0, angle: 0, size: 0, aperture: 360 }, () => ({ x: 0, y: 0 }))).toThrow();
+        expect(() => resolveRegion({ ...DEFAULT_REGION, shape: 'segment', references: 2 }, { origin: 0, end: 0, width: 0 }, () => ({ x: 0, y: 0 }))).toThrow();
+    });
+    it('returns stable center-based hits, including self, with explicit KO filtering', () => {
+        const panels = [{ id: 'b', x: 100, y: 0, type: 'neutral' as const, exits: [] }, { id: 'a', x: 0, y: 0, type: 'neutral' as const, exits: [] }], players = [{ id: 'me', position: 'a', ko: false }, { id: 'ko', position: 'b', ko: true }, { id: 'other', position: 'a', ko: false }];
+        expect(regionHits(base, panels, players)).toEqual({ panels: ['b', 'a'], units: ['me', 'other'] });
+        expect(regionHits({ ...base, includeKO: true }, panels, players).units).toEqual(['me', 'ko', 'other']);
+    });
+    it('uses two sector references for center and direction while keeping the independent radius', () => {
+        const config = { ...DEFAULT_REGION, shape: 'sector', references: 2, movable: true, rotatable: true };
+        expect(regionPorts(config).map(p => p.id)).toEqual(['actor', 'origin', 'end', 'size', 'aperture']);
+        const region = resolveRegion(config, { origin: 0, end: 1, size: 100, aperture: 90 }, value => value === 0 ? { x: 0, y: 0 } : { x: 0, y: 10000 });
+        expect(region.angle).toBe(90); expect(region.size).toBe(100);
+        expect(region.movable).toBe(false); expect(region.rotatable).toBe(false);
+        expect(regionContains(region, { x: 0, y: 100 })).toBe(true);
+        expect(regionContains(region, { x: 0, y: 101 })).toBe(false);
+        expect(regionContains(region, { x: 100, y: 0 })).toBe(false);
+        const coincident = resolveRegion(config, { origin: 0, end: 0, size: 100, aperture: 90 }, () => ({ x: 0, y: 0 }));
+        expect(coincident.angle).toBe(0); expect(coincident.size).toBe(100);
+        expect(regionContains(coincident, { x: 100, y: 0 })).toBe(true);
+        expect(regionContains(coincident, { x: 0, y: 100 })).toBe(false);
+        const card = regionCard('sector', 2), s = setup(); s.catalog.cards[card.id] = card;
+        const result = executeEffect(s, { sourceId: card.id, context: context(s, 'u0'), hook: 'onPlay' });
+        expect(result.trace.error).toBeUndefined();
+        expect(result.state.events.some(e => e.presentation?.type === 'area')).toBe(true);
+    });
+    it('compiles dynamic ports and roundtrips all shapes, while rejecting readonly placement', () => {
+        const cards = (['square', 'sector', 'line', 'ray', 'segment', 'polygon'] as const).map(shape => regionCard(shape, shape === 'segment' ? 2 : ['line', 'ray'].includes(shape) ? 1 : 0));
+        for (const c of cards)
+            expect(requireCompiledGraph(c.effectGraph!, c).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+        const pack = decodePack(encodePack({ format: 'orange-forge', version: CONTENT_VERSION, name: 'regions', definitions: cards }));
+        expect(pack.definitions).toHaveLength(6);
+        const c = regionCard();
+        c.effectGraph!.graphs[0].kind = 'function';
+        expect(compileEffectGraph(c.effectGraph!, c).diagnostics.some(d => d.severity === 'error')).toBe(true);
+        expect(regionPorts({ shape: 'segment', references: 2 }).map(p => p.id)).toEqual(['actor', 'origin', 'end', 'width']);
+    });
+    it('pauses for another player, validates transforms, replays once and supports CPU fallback', () => {
+        const s = setup(), card = regionCard();
+        s.catalog.cards[card.id] = card;
+        const graph = card.effectGraph!.graphs[0], area = graph.nodes.find(n => n.type === 'selectArea')!;
+        area.values.x = s.catalog.maps[s.mapId].panels.find(p => p.id === s.players[0].position)!.x;
+        area.values.y = s.catalog.maps[s.mapId].panels.find(p => p.id === s.players[0].position)!.y;
+        card.scripts = requireCompiledGraph(card.effectGraph!, card).scripts;
+        const activation = { sourceId: card.id, context: context(s, 'u0'), hook: 'onPlay' as const };
+        const waiting = executeEffect(s, activation).state;
+        expect(waiting.pending?.kind).toBe('area');
+        expect(getPlayerView(waiting, 'spectator').pending?.area).toBeUndefined();
+        expect(waiting.players[0].hp).toBe(s.players[0].hp);
+        const saved = JSON.parse(JSON.stringify(waiting));
+        const answer = regionAnswer(saved.pending.area);
+        const done = applyCommand(saved, 'u0', { id: 'region-answer', choiceId: saved.pending.id, value: answer });
+        expect(done.players[0].hp).toBe(Number(s.players[0].hp) - 1);
+        expect(done.areaDisplay).toBeUndefined();
+        expect(done.events.filter(e => e.presentation?.type === 'area')).toHaveLength(1);
+        saved.players[0].cpu = true;
+        expect(cpuCommand(saved)?.value).toBe(answer);
+        const locked = { ...waiting, pending: { ...waiting.pending!, area: { ...waiting.pending!.area!, movable: false } } };
+        expect(() => applyCommand(locked, 'u0', { id: 'bad', choiceId: locked.pending.id, value: '[999,999,0]' })).toThrow();
+    });
+    it('preview evaluates public pure inputs and marks execution outputs unknown without mutation', () => {
+        const s = setup(), card = regionCard('sector', 1), view = getPlayerView(s, 'u0'), before = JSON.stringify(view);
+        const area = card.effectGraph!.graphs[0].nodes.find(n => n.type === 'selectArea')!;
+        const first = regionPreviews(card, view, 'u0')[0];
+        expect(first.values.origin).toEqual({ $ref: 'unit', id: 'u0' });
+        expect(first.unknown).toEqual([]);
+        const random = createNode('random');
+        card.effectGraph!.graphs[0].nodes.push(random);
+        card.effectGraph!.graphs[0].edges.push({ id: 'random-size', source: random.id, sourcePort: 'value', target: area.id, targetPort: 'size', kind: 'data' });
+        expect(regionPreviews(card, view, 'u0')[0].unknown).toContain('size');
+        expect(JSON.stringify(view)).toBe(before);
+    });
+    it('keeps earlier confirmed circles public while another player chooses without consuming a fixed-circle answer', () => {
+        const s = setup(), card = regionCard('sector', 1), g = card.effectGraph!.graphs[0], first = g.nodes.find(n => n.type === 'selectArea')!;
+        first.values.aperture = 360;
+        const second = createNode('selectArea');
+        second.config = { ...DEFAULT_REGION, references: 0, movable: true };
+        second.values = { x: 99999, y: 99999, angle: 0, size: 5, aperture: 90, actor: { $ref: 'unit', id: s.players[1].id } };
+        g.nodes.push(second);
+        g.edges.find(e => e.kind === 'exec' && e.source === first.id)!.source = second.id;
+        g.edges.push({ id: 'second', source: first.id, sourcePort: 'next', target: second.id, targetPort: 'in', kind: 'exec' });
+        card.scripts = requireCompiledGraph(card.effectGraph!, card).scripts;
+        s.catalog.cards[card.id] = card;
+        const activation = { sourceId: card.id, context: context(s, 'u0'), hook: 'onPlay' as const }, waiting = executeEffect(s, activation).state;
+        expect(waiting.pending?.actor).toBe(s.players[1].id);
+        expect(waiting.effect?.answers).toEqual([]);
+        expect(waiting.areaDisplay?.aperture).toBe(360);
+        expect(getPlayerView(waiting, 'spectator').areaDisplay).toEqual(waiting.areaDisplay);
+        expect(getPlayerView(waiting, 'spectator').pending?.area).toBeUndefined();
+        const done = executeEffect(waiting, activation, [regionAnswer(waiting.pending!.area!)]);
+        expect(done.trace.error).toBeUndefined();
+        expect(done.state.events.filter(e => e.presentation?.type === 'area')).toHaveLength(2);
+        expect(done.state.areaDisplay).toBeUndefined();
+        s.capturePresentation = true;
+        const result = executeEffect(s, activation, [regionAnswer(waiting.pending!.area!)]).state;
+        expect(result.events.filter(e => e.presentation?.type === 'area').every(e => e.snapshot?.areaDisplay)).toBe(true);
+        expect(capturePresentation(result).areaDisplay).toBeUndefined();
+    });
+    it('previews regions in shared procedures', () => {
+        const s = setup(), card = regionCard('sector', 0), procedure = structuredClone(card.effectGraph!.graphs[0]);
+        procedure.kind = 'procedure';
+        delete procedure.hook;
+        const shared = { id: 'region-shared', kind: 'subgraph' as const, name: '共享选区', author: '', revision: 1, description: '', scripts: [], entryGraphId: procedure.id, effectGraph: { version: 2 as const, graphs: [procedure], variables: [], records: [] } };
+        s.catalog.subgraphs = { ...s.catalog.subgraphs, [shared.id]: shared };
+        const root = card.effectGraph!.graphs[0];
+        root.nodes = root.nodes.filter(n => n.type === 'entry');
+        root.edges = [];
+        const call = createNode('call');
+        call.config = subgraphReference(shared);
+        root.nodes.push(call);
+        root.edges.push({ id: 'shared-call', kind: 'exec', source: root.nodes[0].id, sourcePort: 'next', target: call.id, targetPort: 'in' });
+        const items = regionPreviews(card, getPlayerView(s, 'u0'), 'u0');
+        expect(items).toHaveLength(1);
+        expect(items[0].label).toContain(shared.name);
+        expect(items[0].unknown).toEqual([]);
+    });
+});

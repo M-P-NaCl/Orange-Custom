@@ -21,7 +21,7 @@ import { assignable, t, valueType, type EffectGraphDocument, type EffectGraph, t
 const identifier = z.string().min(1).max(100).refine(v => !['__proto__', 'constructor', 'prototype'].includes(v));
 const typeSchema: z.ZodType<TypeDescriptor> = z.lazy(() => z.union([
   z.object({ kind: z.enum(['any', 'number', 'finite', 'boolean', 'text', 'exec', 'music']) }),
-  z.object({ kind: z.literal('object'), object: z.enum(['unit', 'player', 'npc', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle']) }),
+  z.object({ kind: z.literal('object'), object: z.enum(['unit', 'player', 'npc', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle']), alternatives: z.array(z.enum(['unit', 'player', 'npc', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle'])).max(14).optional() }),
   z.object({ kind: z.enum(['list', 'optional']), item: typeSchema }), z.object({ kind: z.literal('record'), id: identifier }), z.object({ kind: z.literal('enum'), values: z.array(z.string().max(100)).max(64) }),
 ]));
 const graphPort = z.object({ id: identifier, label: z.string().max(100), type: typeSchema, default: z.unknown().optional() });
@@ -279,7 +279,7 @@ export function validValue(value: Value, type: TypeDescriptor, document: EffectG
   return assignable(valueType(value), type);
 }
 function transient(type: TypeDescriptor, document: EffectGraphDocument, seen = new Set<string>()): boolean {
-  if (type.kind === 'object') return type.object === 'event' || type.object === 'battle';
+  if (type.kind === 'object') return [type.object,...(type.alternatives??[])].some(kind=>kind === 'event' || kind === 'battle');
   if (type.kind === 'list' || type.kind === 'optional') return transient(type.item, document, seen);
   if (type.kind === 'record' && !seen.has(type.id)) { seen.add(type.id); return document.records.find(r => r.id === type.id)?.fields.some(f => transient(f.type, document, seen)) ?? false; }
   return false;

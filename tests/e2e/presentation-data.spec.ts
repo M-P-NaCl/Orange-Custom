@@ -7,6 +7,18 @@ import { presentationFields, type PresentationSnapshot } from '../../src/shared/
 
 
 import { match } from './presentation.helpers';
+import { DEFAULT_REGION, type Region } from '../../src/shared/regions';
+
+test('confirmed geometric region stays on the board during its actual presentation and clears afterwards',async({page})=>{
+  const {view,emit}=await match(page);
+  const region:Region={...DEFAULT_REGION,references:0,movable:true,x:450,y:380,angle:0,size:180,aperture:120,width:48};
+  emit({type:'area',actor:'u0',region});
+  await expect(page.locator('.region-overlay')).toHaveCount(1);
+  await expect(page.locator('.region-overlay path')).toHaveAttribute('transform','translate(450 380) rotate(0)');
+  await page.clock.runFor(4500);
+  await expect(page.locator('.region-overlay')).toHaveCount(0);
+  expect(view.areaDisplay).toBeUndefined();
+});
 
 
 test('match cues show real values, release choices, and retain the winning board', { tag: '@smoke' }, async ({ page }) => {

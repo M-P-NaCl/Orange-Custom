@@ -257,6 +257,10 @@ export function executeGraph(rootDocument: EffectGraphDocument, graphId: string,
           else if (node.type === 'random' || node.type === 'rollDie') {
             const expression = { op: node.type, ...Object.fromEntries(Object.entries(values).map(([key, value]) => [key, literal(isReference(value) ? value.id : value)])) } as Expr;
             outputs = { value: host.evaluate(expression, legacyVars) };
+          } else if (node.type === 'selectArea') {
+            const value = host.operation('selectArea', values, node.config, legacyVars, node.id);
+            if (!Array.isArray(value)) throw new Error(t('region.invalid'));
+            outputs = { units: value[0], panels: value[1] };
           } else if (node.type === 'choose') {
             const temp = Object.create(null) as Record<string, Value>;
             host.execute({ op: 'choose', name: '__answer', label: String(node.config.label ?? t('engine.s102')), options: literal(values.options), id: node.id }, temp); outputs = { value: temp.__answer };

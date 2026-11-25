@@ -20,7 +20,7 @@ import { PanelGlyph } from './PanelGlyph';
 // FB-080（真人 2026-11-14 00:44）：格子上那些卡片类标记的符号、颜色、右下角槽位与上限都在这一份里。
 import { DOUBLE_MARK_PILL, DOUBLE_MARK_POSITION, MARKER_BED_RADIUS, MARKER_FONT_SIZE, MARKER_GRID, tileMarkerSlots, tileMarkerSummary, tileMarkers } from '../shared/tileMarkers';
 // （图标与箭头的画法见 components/PanelGlyph.tsx）
-interface Props { selectablePanels?: string[]; /** FB-031：候选格上写的字样（分叉口「可走」、虫洞节点「可传送」）。 */ choiceTag?: string; positions?: Record<string, string>; cue?: GameEvent; map: MapDefinition; game?: PlayerView; /** FB-030：实时快照。棋盘上的路线叠加层只认它仍然挂起的那条选择，见下方 overlayPending。 */ live?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void;
+interface Props { overlay?: import('react').ReactNode; selectablePanels?: string[]; /** FB-031：候选格上写的字样（分叉口「可走」、虫洞节点「可传送」）。 */ choiceTag?: string; positions?: Record<string, string>; cue?: GameEvent; map: MapDefinition; game?: PlayerView; /** FB-030：实时快照。棋盘上的路线叠加层只认它仍然挂起的那条选择，见下方 overlayPending。 */ live?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void;
   /** FB-071（真人 11-13 13:31）：地图编辑器的自由镜头——打开滚轮缩放与拖动平移，并在画布上给「放大 / 缩小 / 适应整盘」三颗按钮。对局那边不传，镜头仍只跟回合玩家走。 */
   cameraTools?: boolean;
   /** FB-071（复验加要求，真人 11-13 15:05）：开着才在空白处拖框多选；关掉时拖空白＝平移画布。开关在地图编辑器工具条那两颗按钮上，默认是平移。Shift 点格子加选与这颗无关。 */
@@ -34,7 +34,7 @@ interface Props { selectablePanels?: string[]; /** FB-031：候选格上写的�
   /** FB-071：出生点按席位画徽标（下标＝席位，值＝格子 ID，空串表示这一席还没点）。 */
   spawnSeats?: readonly string[];
 }
-export function Board({ selectablePanels = [], choiceTag, cue, positions, map, game, live, small, selected, onSelect, onMove, showIds, onInspect, cameraTools, marquee, multiSelected = [], onMarqueeSelect, onPanelToggle, spawnSeats }: Props) {
+export function Board({ overlay, selectablePanels = [], choiceTag, cue, positions, map, game, live, small, selected, onSelect, onMove, showIds, onInspect, cameraTools, marquee, multiSelected = [], onMarqueeSelect, onPanelToggle, spawnSeats }: Props) {
   const [drag, setDrag] = useState<string>();
   // FB-071：编辑器里的橡皮筋框选（棋盘坐标，画在 svg 里所以跟着镜头一起缩放）与「按住空格平移」的按键状态。
   const [marqueeBox, setMarqueeBox] = useState<{ x0: number; y0: number; x1: number; y1: number; additive: boolean }>();
@@ -98,7 +98,7 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
       return a && b ? [[a, b] as const] : [];
     });
   })();
-  const turn = active ? `${map.id}:${game?.chapter}:${active.id}` : undefined;
+  const turn = active && !cameraTools ? `${map.id}:${game?.chapter}:${active.id}` : undefined;
   // FB-086：对局「全图」模式的开关（口径与为什么这么做写在下面镜头那一段）。
   const [overview, setOverview] = useState(false);
   const matchId = game?.id;
@@ -212,7 +212,7 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
   // 这里不再依赖目录里那份副本，直接按等待室那一份判据现算（`shared/matchSettings.ts` 的
   // `matchSettingsFieldEvents`）：房主覆盖过就用那份，没覆盖（null）才照地图。没有第二套规矩。
   const listedEvents = matchSettingsFieldEvents(game?.settings, map.events);
-  return <>{game && <div className="board-camera" aria-label={t('room.ui.s217')}>
+  return <>{game && !cameraTools && <div className="board-camera" aria-label={t('room.ui.s217')}>
     <button className="button secondary" disabled={overview} title={overview ? t('room.ui.overview_zoom_off') : undefined} onClick={() => camera.scale(1.4)}>{t('room.ui.jsx')}</button>
     <button className="button secondary" disabled={overview} title={overview ? t('room.ui.overview_zoom_off') : undefined} onClick={() => camera.scale(1 / 1.4)}>{t('room.ui.jsx.2')}</button>
     <button className="button secondary" aria-pressed={overview} title={overview ? t('room.ui.overview_off') : t('room.ui.overview_on')} onClick={() => { const next = !overview; setOverview(next); if (next) camera.reset(); }}>{t('room.ui.jsx.3')}</button>
@@ -376,5 +376,6 @@ export function Board({ selectablePanels = [], choiceTag, cue, positions, map, g
         {cue?.presentation?.type === 'resource' && cue.presentation.actor === player.id && <text key={cue.seq} className={`pawn-float ${cue.presentation.delta < 0 ? 'negative' : ''}`} textAnchor="middle" y="-30">{cue.presentation.delta > 0 ? '+' : ''}{cue.presentation.delta}{cue.presentation.resource === 'hp' ? ' HP' : ' ✦'}</text>}
       </g>;
     })}
+    {overlay}
   </svg></>;
 }

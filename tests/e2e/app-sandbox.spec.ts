@@ -1,3 +1,5 @@
+import { regionCard } from '../fixtures/regions';
+import { CONTENT_VERSION } from '../../src/shared/types';
 import { test, expect } from './fixtures';
 
 
@@ -576,4 +578,61 @@ test('the match page surfaces read the same colours as everywhere else (FB-107)'
   expect(darkMatch.sidebar, '深色主题下对局页侧栏与其他页不一致').toBe(darkHome.sidebar);
   const darkPanel = darkMatch.panel.match(/rgba?\((\d+)/);
   expect(Number(darkPanel?.[1] ?? 255), `深色主题下对局页面板亮度 ${darkMatch.panel} 被浅色带白了`).toBeLessThan(120);
+});
+
+test('region configuration, private card preview, mobile adjustment and actual resolution', async ({ page, request }) => {
+    const card = regionCard('sector', 0), { hostKey } = await (await request.get('/api/config')).json();
+    const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: '区域评估', definitions: [card] } });
+    expect(saved.ok(), await saved.text()).toBe(true);
+    await page.goto('/');
+    await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+    await page.getByRole('heading', { name: card.name, exact: true }).click();
+    await page.getByRole('button', { name: /效果节点/ }).click();
+    await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+    await page.locator('.react-flow__node').filter({ hasText: '选定区域' }).first().click();
+    await page.getByRole('button', { name: '设置区域形状', exact: true }).click();
+    const config = page.getByRole('dialog', { name: '设置区域形状' });
+    await config.getByLabel('区域形状', { exact: true }).selectOption('square');
+    await page.screenshot({path:'.cache/screenshots/regions/configuration.png'});
+    await config.getByRole('button', { name: '保存区域设置' }).click();
+    await expect(config).toHaveCount(0);
+    await page.getByRole('button',{name:'设置区域形状',exact:true}).click();
+    await config.getByLabel('区域形状',{exact:true}).selectOption('sector');await config.getByLabel('参照对象数量',{exact:true}).selectOption('2');await expect(config.getByLabel('允许现场旋转',{exact:true})).toBeDisabled();await config.getByRole('button',{name:'保存区域设置'}).click();
+    await expect(page.getByLabel('终点／方向参照：对象类型',{exact:true})).toBeVisible();
+    await page.getByRole('button',{name:'设置区域形状',exact:true}).click();await config.getByLabel('区域形状',{exact:true}).selectOption('square');await config.getByLabel('参照对象数量',{exact:true}).selectOption('1');
+    await config.getByRole('button',{name:'保存区域设置'}).click();
+    const reference=page.getByLabel('参照原点：对象类型',{exact:true});await expect(reference).toHaveValue('unit');await expect(page.getByText('请连接单位对象',{exact:false})).toBeVisible();
+    await reference.selectOption('panel');await page.getByLabel('参照原点',{exact:true}).fill('p0');await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+    await page.getByRole('button',{name:'设置区域形状',exact:true}).click();await config.getByLabel('参照对象数量',{exact:true}).selectOption('0');await config.getByLabel('允许现场移动',{exact:true}).check();await config.getByRole('button',{name:'保存区域设置'}).click();
+    await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+    await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+    await page.locator('.hand-card').filter({ hasText: card.name }).first().click();
+    await page.getByRole('button', { name: '预览区域', exact: true }).click();
+    const preview = page.getByRole('dialog', { name: '预览区域', exact: true });
+    await expect(preview).toContainText('仅本人可见');
+    await preview.getByLabel('原点 X', { exact: true }).last().fill('500');
+    await expect(preview.locator('.region-overlay path').first()).toHaveAttribute('transform', /translate\(500 /);
+    const viewBoxBeforeDrag=await preview.locator('.board-svg').getAttribute('viewBox');
+    const shapeBox=await preview.locator('.region-overlay path').first().boundingBox();expect(shapeBox).not.toBeNull();
+    await page.mouse.move(shapeBox!.x+shapeBox!.width/2,shapeBox!.y+shapeBox!.height/2);await page.mouse.down();await page.mouse.move(shapeBox!.x+shapeBox!.width/2+30,shapeBox!.y+shapeBox!.height/2+10,{steps:4});await page.mouse.up();await expect(preview.getByLabel('原点 X',{exact:true}).last()).not.toHaveValue('500');await expect(preview.locator('.board-svg')).toHaveAttribute('viewBox',viewBoxBeforeDrag!);expect(Math.abs(Number(await preview.getByLabel('原点 Y',{exact:true}).last().inputValue())-380)).toBeLessThan(40);
+    await page.screenshot({path:'.cache/screenshots/regions/preview.png'});
+    await page.evaluate(()=>{document.documentElement.dataset.theme='dark';});
+    await page.screenshot({path:'.cache/screenshots/regions/preview-dark.png'});
+    await page.evaluate(()=>{delete document.documentElement.dataset.theme;});
+    await preview.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(page.getByLabel('对局日志，最新记录在前')).not.toContainText('已确认区域');
+    await page.setViewportSize({ width: 430, height: 900 });
+    await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+    const selection = page.getByRole('dialog', { name: '选定区域', exact: true });
+    await expect(selection).toBeVisible();
+    await selection.getByLabel('原点 X', { exact: true }).fill('550');
+    await expect(selection.locator('.region-overlay path').first()).toHaveAttribute('transform', /translate\(550 /);
+    await selection.getByRole('button', { name: '重置', exact: true }).click();
+    await expect(selection.getByLabel('原点 X', { exact: true })).toHaveValue('450');
+    await expect(selection.getByRole('button',{name:'确认区域',exact:true})).toBeInViewport({ratio:1});
+    await page.screenshot({path:'.cache/screenshots/regions/selection-mobile.png'});
+    await selection.getByRole('button', { name: '确认区域', exact: true }).click();
+    await expect(selection).toHaveCount(0);
+    await expect(page.getByLabel('对局日志，最新记录在前')).toContainText('已确认区域');
+    await expect(page.getByLabel('对局日志，最新记录在前')).not.toContainText('已禁用');
 });

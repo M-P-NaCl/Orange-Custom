@@ -8,7 +8,7 @@ export interface RecordValue { $record: string; fields: Record<string, Value> }
 export type TypeDescriptor =
   | { kind: 'any' | 'number' | 'finite' | 'boolean' | 'text' | 'exec' | 'music' }
   | { kind: 'enum'; values: string[] }
-  | { kind: 'object'; object: ObjectKind }
+  | { kind: 'object'; object: ObjectKind; alternatives?: ObjectKind[] }
   | { kind: 'list' | 'optional'; item: TypeDescriptor }
   | { kind: 'record'; id: string };
 export interface GraphPort { id: string; label: string; type: TypeDescriptor; default?: Value }
@@ -50,7 +50,7 @@ export const t = {
   optional: (item: TypeDescriptor): TypeDescriptor => ({ kind: 'optional', item }),
 };
 export function typeLabel(type: TypeDescriptor): string {
-  if (type.kind === 'object') return objectLabels[type.object];
+  if (type.kind === 'object') return [type.object, ...(type.alternatives ?? [])].map(kind => objectLabels[kind]).join(' / ');
   if (type.kind === 'list') return tx('graph.type.list', { item: typeLabel(type.item) });
   if (type.kind === 'optional') return tx('graph.type.optional', { item: typeLabel(type.item) });
   if (type.kind === 'record') return tx('graph.type.record');
@@ -68,7 +68,8 @@ export function assignable(from: TypeDescriptor, to: TypeDescriptor): boolean {
   if (from.kind === 'finite' && to.kind === 'number') return true;
   if (from.kind === 'enum' && to.kind === 'text') return true;
   if (from.kind !== to.kind) return false;
-  if (from.kind === 'object' && to.kind === 'object') return creatureKinds.includes(from.object) && creatureKinds.includes(to.object) || from.object === to.object;
+  if (from.kind === 'object' && to.kind === 'object') return [from.object, ...(from.alternatives ?? [])].every(source =>
+    [to.object, ...(to.alternatives ?? [])].some(target => creatureKinds.includes(source) && creatureKinds.includes(target) || source === target));
   if (from.kind === 'record' && to.kind === 'record') return from.id === to.id;
   if (from.kind === 'list' && to.kind === 'list') return assignable(from.item, to.item);
   if (from.kind === 'enum' && to.kind === 'enum') return from.values.every(v => to.values.includes(v));

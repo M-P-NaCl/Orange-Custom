@@ -1,3 +1,4 @@
+import { transformedRegion } from '../shared/regions';
 import { projectPresentation } from '../shared/presentationState';
 // FB-095 追加（真人 2026-11-23 18:22）：出手次序的读法与「名单按次序排 + turn 换成位次」这一对口径收在
 // shared/turnOrder.ts 一处，实时视图与演出快照两边共用，不再各写一遍（各写一遍就会演完才换顺序）。
@@ -512,10 +513,12 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
   if (initial.ended) throw new Error(t('engine.error_game_ended'));
   const choice = initial.pending;
   if (!choice || choice.id !== command.choiceId || choice.actor !== actor) throw new Error(t('engine.error_action_not_yours'));
-  if (!choice.options.some(o => o.value === command.value)) throw new Error(t('engine.error_option_invalid'));
+  if (choice.kind === 'area' && choice.area) transformedRegion(choice.area, command.value);
+  else if (!choice.options.some(o => o.value === command.value)) throw new Error(t('engine.error_option_invalid'));
   let s = structuredClone({ ...initial, events: initial.events.map(({ snapshot: _, ...event }) => event) }); delete s.pending; s.revision++;
   const p = s.players.find(p => p.id === actor); const value = command.value;
   switch (choice.kind) {
+    case 'area':
     case 'effect': {
       if (!s.effect) throw new Error(t('engine.error_effect_state_lost'));
       s = executeEffect(s, s.effect.activation, [...s.effect.answers, value]).state; break;
@@ -569,7 +572,7 @@ export function getPlayerView(s: GameState, viewer: string): PlayerView {
   const { capturePresentation: _capture, rng: _rng, deck, discard, tasks: _tasks, effect: _effect, nextId: _nextId, memory: _memory, chainSteps: _chainSteps, movementOrigin: _movementOrigin, traps, players, npcs, battle, reserves, ...publicState } = structuredClone(s);
   // FB-057：「公开列表」这份等待中的选择标了 publicView，就不再对别人清空选项——所有人看见同一份列表，
   // 只有 actor 提交得动（`applyCommand` 那句 actor 校验就是关卡）。旧客户端读不到这个字段，行为照旧。
-  if (publicState.pending && publicState.pending.actor !== viewer && !publicState.pending.publicView) publicState.pending.options = [];
+  if (publicState.pending && publicState.pending.actor !== viewer && !publicState.pending.publicView) { publicState.pending.options = []; delete publicState.pending.area; delete publicState.pending.areaPositions; }
   const confused = s.activeFieldEvents.includes('confusion');
   if (confused && publicState.pending?.actor === viewer) publicState.pending.options = publicState.pending.options.map(o => players.find(p=>p.id===viewer)?.hand.some(c=>c.uid===o.value) ? { ...o, label: t('engine.plain_29'), card: undefined, cardId: undefined, cardZone: undefined } : o);
   // FB-052：给这个席位注入内置「空白 Hyper 卡」的定义，按查看者角色的 Hyper 卡合成。

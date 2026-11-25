@@ -1,3 +1,4 @@
+import { DEFAULT_REGION, regionPorts } from '../regions';
 import { enrichNodeDefinition } from './nodeHelp';
 import { tx } from '../text';
 import { nodeCategory } from './catalogMetadata';
@@ -142,6 +143,7 @@ define('action:adjustCardCost', tx('node.actions_adjust_card_cost'), 'action', [
 // 区别是它不参与累加：生效期间那一项属性直接就是这个数，结算排在属性修正之后（判定与措辞见 shared/statFixes.ts）。
 // 「属性」是节点属性里的下拉（七项，走 configuration.ts 的 stat 一组），骰子三项不在候选里。
 define('action:fixStat', tx('node.actions_fix_stat'), 'action', [port('target', tx('node.target_target'), unit), port('amount', tx('node.actions_amount'), t.finite, 1)], [], { stat: 'atk' }, true, tx('node.actions_fix_stat_help'));
+define('selectArea', tx('region.title'), 'action', regionPorts({...DEFAULT_REGION}), [port('units', tx('region.units'), t.list(unit)), port('panels', tx('region.panels'), t.list(t.object('panel')))], {...DEFAULT_REGION}, false, tx('region.help'));
 nodes.push(...convenienceNodes);
 nodes.forEach(enrichNodeDefinition);
 export const nodeDefinitions = nodes;
@@ -161,6 +163,7 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
   const original = nodes.find(n => n.type === node.type);
   if (!original) throw new Error(tx('enginegraph.11128', { p0: node.type }));
   const definition = structuredClone(original);
+  if (node.type === 'selectArea') definition.inputs = [execIn, ...regionPorts(node.config)];
   if (node.type === 'action:useCard') {
     for (const key of ['requireLevel', 'payCost']) {
       if (Object.hasOwn(node.config, key) && typeof node.config[key] !== 'boolean') throw new Error(tx('node.node_definition_.11'));
@@ -315,5 +318,5 @@ export function propertyInputType(node: GraphNode, graph: EffectGraph, document:
   try { return requiredType(source && edge ? outputType(source, edge.sourcePort, graph, document, new Set([...visited, node.id])) : Object.hasOwn(node.values, 'object') ? valueType(node.values.object) : t.any); } catch { return t.any; }
 }
 export function propertyPorts(type: TypeDescriptor, document: EffectGraphDocument): GraphPort[] {
-  return type.kind === 'object' ? objectProperties[type.object] ?? [] : type.kind === 'record' ? document.records.find(r => r.id === type.id)?.fields ?? [] : [];
+  return type.kind === 'object' ? (objectProperties[type.object] ?? []).filter(p => (type.alternatives ?? []).every(kind => objectProperties[kind]?.some(other => other.id === p.id && JSON.stringify(other.type) === JSON.stringify(p.type)))) : type.kind === 'record' ? document.records.find(r => r.id === type.id)?.fields ?? [] : [];
 }
