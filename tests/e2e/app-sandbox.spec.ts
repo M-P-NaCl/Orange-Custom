@@ -617,6 +617,72 @@ test('region configuration, private card preview, mobile adjustment and actual r
     await expect(config.getByLabel('排除基准玩家',{exact:true})).not.toBeChecked();
     await config.getByRole('button',{name:'关闭'}).click();
     await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+    // 真人 2026-11-26：自定义形状从「逐点填坐标」改成画布上直接增／删／拖顶点。这一段走的就是那条新路径：
+    // 拖顶点（吸附到 24 的网格）→ 点边上的圆点插入 → 撤销／重做 → 选中后按 Delete 删掉
+    // → 双击空白处追加 → 拖原点十字改偏移 → 保存重开还在（浅色与纯深灰各拍一张）。
+    await page.getByRole('button',{name:'设置区域形状',exact:true}).click();
+    await config.getByLabel('区域形状',{exact:true}).selectOption('polygon');
+    const canvas = config.locator('[data-shape-editor]');
+    await expect(canvas).toBeVisible();
+    await expect(canvas.locator('[data-vertex]')).toHaveCount(4);
+    const corner = canvas.locator('[data-vertex="0"]'), cornerBox = await corner.boundingBox();
+    expect(cornerBox, '顶点手柄不在屏幕上').not.toBeNull();
+    await page.mouse.move(cornerBox!.x+cornerBox!.width/2,cornerBox!.y+cornerBox!.height/2);
+    await page.mouse.down();
+    await page.mouse.move(cornerBox!.x+cornerBox!.width/2+40,cornerBox!.y+cornerBox!.height/2+40,{steps:4});
+    await page.mouse.up();
+    await expect(canvas.locator('[data-vertex]')).toHaveCount(4);
+    await expect(config.locator('p.region-shape-readout')).toContainText('选中第 1 个');
+    const draggedBox = await corner.boundingBox();
+    expect(Math.abs(draggedBox!.x-cornerBox!.x)).toBeGreaterThan(6);
+    // 默认吸附是开着的：落点必须正好在 24 的网格上（折叠的逐点输入区与画布双向同步，读的就是这一份）。
+    await config.getByText('逐点输入坐标（与画布同步）',{exact:true}).click();
+    const snapped = Number(await config.getByLabel('1 x',{exact:true}).inputValue());
+    expect(Math.abs(snapped % 24)).toBe(0);
+    await canvas.locator('[data-midpoint="0"]').click();
+    await expect(canvas.locator('[data-vertex]')).toHaveCount(5);
+    await config.getByRole('button',{name:'撤销',exact:true}).click();
+    await expect(canvas.locator('[data-vertex]')).toHaveCount(4);
+    await config.getByRole('button',{name:'重做',exact:true}).click();
+    await expect(canvas.locator('[data-vertex]')).toHaveCount(5);
+    // 点选那颗顶点（按点本身，不按整组的中心：组的中心会落到旁边的序号文字上）→ 读数写明选中了第几个，
+    // 再用方向键微调一步（吸附开着＝一步 24）、按 Delete 删掉。
+    await canvas.locator('[data-vertex="4"] .region-shape-node').click();
+    await expect(config.locator('p.region-shape-readout')).toContainText('选中第 5 个');
+    const nudged = Number(await config.getByLabel('5 x',{exact:true}).inputValue());
+    await page.keyboard.press('ArrowRight');
+    await expect(config.getByLabel('5 x',{exact:true})).toHaveValue(String(nudged + 24));
+    await page.keyboard.press('Delete');
+    await expect(canvas.locator('[data-vertex]')).toHaveCount(4);
+    // 画布聚焦时按 Delete／方向键只归编辑器：节点图那侧的删除挂在 window 级快捷键上，
+    // 早先一版没止住冒泡，一次 Delete 把整颗「选定区域」节点一起删了。
+    await expect(page.locator('.react-flow__node').filter({ hasText: '选定区域' })).toHaveCount(1);
+    // 双击空白处追加一个顶点（落点按当前吸附档位）。
+    const canvasBox = await canvas.boundingBox(); expect(canvasBox).not.toBeNull();
+    await page.mouse.dblclick(canvasBox!.x+canvasBox!.width*0.5, canvasBox!.y+canvasBox!.height*0.86);
+    await expect(canvas.locator('[data-vertex]')).toHaveCount(5);
+    // 拖原点十字＝改形状相对锚点的偏移：十字往左 24 单位，整份顶点坐标就往右 24 单位（形状在屏幕上不跳）。
+    const beforeOrigin = Number(await config.getByLabel('1 x',{exact:true}).inputValue());
+    const originBox = await canvas.locator('[data-origin]').boundingBox(); expect(originBox).not.toBeNull();
+    await page.mouse.move(originBox!.x+originBox!.width/2,originBox!.y+originBox!.height/2);
+    await page.mouse.down();
+    await page.mouse.move(originBox!.x+originBox!.width/2-40,originBox!.y+originBox!.height/2,{steps:4});
+    await page.mouse.up();
+    await expect(config.getByLabel('1 x',{exact:true})).toHaveValue(String(beforeOrigin+24));
+    await expect(canvas.locator('[data-vertex]')).toHaveCount(5);
+    await page.screenshot({path:'.cache/screenshots/regions/shape-editor.png'});
+    await page.evaluate(()=>{document.documentElement.dataset.theme='dark';});
+    await page.screenshot({path:'.cache/screenshots/regions/shape-editor-dark.png'});
+    await page.evaluate(()=>{delete document.documentElement.dataset.theme;});
+    const savedX = await config.getByLabel('1 x',{exact:true}).inputValue();
+    await config.getByRole('button',{name:'保存区域设置'}).click();
+    await expect(config).toHaveCount(0);
+    await page.getByRole('button',{name:'设置区域形状',exact:true}).click();
+    await expect(canvas.locator('[data-vertex]')).toHaveCount(5);
+    await config.getByText('逐点输入坐标（与画布同步）',{exact:true}).click();
+    await expect(config.getByLabel('1 x',{exact:true})).toHaveValue(savedX);
+    await config.getByRole('button',{name:'关闭'}).click();
+    await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
     await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
     await page.locator('.hand-card').filter({ hasText: card.name }).first().click();
     await page.getByRole('button', { name: '预览区域', exact: true }).click();

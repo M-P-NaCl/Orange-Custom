@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_REGION, regionContains, regionConfig, regionPorts, regionHits, resolveRegion, regionAnswer, transformedRegion, type Region } from '../src/shared/regions';
+import { DEFAULT_REGION, REGION_VERTEX_LIMITS, regionContains, regionConfig, regionPorts, regionHits, resolveRegion, regionAnswer, transformedRegion, type Region } from '../src/shared/regions';
+// 自定义形状的直接编辑器只改顶点清单，合法性判定仍在上面那份 `regionConfig` 里（真人 2026-11-26）。
+import { REGION_SNAP_STEP, canAddVertex, canRemoveVertex, edgeMidpoint, insertVertexAfter, longestEdge, moveVertexTo, nudgeDelta, nudgeVertex, removeVertexAt, setVertexField, shapeBounds, snapVertex, translateVertices } from '../src/shared/regionEditing';
 import { regionPreviews } from '../src/shared/regionPreview';
 import { defaultDeck, samplePack, toCatalog } from '../src/shared/sample';
 import { createGame, getPlayerView, applyCommand, cpuCommand } from '../src/engine/game';
@@ -54,6 +56,51 @@ describe('geometric regions', () => {
         expect(() => regionConfig({ ...r, vertices: Array.from({ length: 33 }, () => ({ x: 0, y: 0 })) })).toThrow();
         expect(() => transformedRegion({ ...base, movable: false }, '[1,0,0]')).toThrow();
         expect(() => transformedRegion(base, '[0,0,null]')).toThrow();
+    });
+    // 真人 2026-11-26：自定义形状改成画布上直接增／删／拖顶点。这一条钉的是「编辑那一路只算怎么改
+    // 顶点清单，合不合法仍然只有 `regionConfig` 一处判」——编辑器不得自己再写一遍校验，
+    // 也不能因为拖出一个自交形状就提前报错拦作者（保存那一道闸一字未动）。
+    it('shape editing helpers move vertices around without duplicating the validity check', () => {
+        // 吸附档位与工坊地图编辑器同一格距（`MapCanvas.tsx` 的 snapPoint 步长 24，另一条判据跨文件比）。
+        expect(REGION_SNAP_STEP).toBe(24);
+        expect(snapVertex({ x: 37, y: 10 }, true)).toEqual({ x: 48, y: 0 });
+        // 吸附关掉也落到整数：作品里存的是能稳定比较、也能被 AI 原样写回来的数。
+        expect(snapVertex({ x: 37.6, y: -10.4 }, false)).toEqual({ x: 38, y: -10 });
+        const square = [{ x: -60, y: -60 }, { x: 60, y: -60 }, { x: 60, y: 60 }, { x: -60, y: 60 }];
+        expect(shapeBounds(square)).toEqual({ left: -60, top: -60, right: 60, bottom: 60 });
+        expect(edgeMidpoint({ x: -60, y: -60 }, { x: 60, y: -60 })).toEqual({ x: 0, y: -60 });
+        // 边中点插入：新点必须留在该边正中（吸附开着也不许把它甩离轮廓，否则插入即变形），且照常过校验。
+        const pinned = insertVertexAfter(square, 0, undefined, true);
+        expect(pinned.length).toBe(5);
+        expect(pinned[1]).toEqual({ x: 0, y: -60 });
+        regionConfig({ ...DEFAULT_REGION, shape: 'polygon', references: 0, vertices: pinned });
+        // 自由放置（双击空白处）才按吸附档位落点。
+        expect(insertVertexAfter(square, 0, { x: 37, y: 61 }, true)[1]).toEqual({ x: 48, y: 72 });
+        // 「添加顶点」按钮没有指针位置可参考：落进最长那条边的中点，至少还在轮廓上。
+        expect(longestEdge([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 30 }, { x: 0, y: 30 }])).toBe(1);
+        // 上下限：满 32 个插不进去、只剩 3 个删不掉，界面据此禁用按钮。
+        const maxed = Array.from({ length: REGION_VERTEX_LIMITS.max }, (_, i) => ({ x: i, y: 0 }));
+        expect(canAddVertex(maxed)).toBe(false);
+        expect(insertVertexAfter(maxed, 0, { x: 5, y: 5 }).length).toBe(REGION_VERTEX_LIMITS.max);
+        const triangle = [{ x: 0, y: 0 }, { x: 24, y: 0 }, { x: 0, y: 24 }];
+        expect(canRemoveVertex(triangle)).toBe(false);
+        expect(removeVertexAt(triangle, 0).length).toBe(3);
+        expect(removeVertexAt(square, 1).length).toBe(3);
+        // 每一步都换新数组、不动传进去那份（React 按引用比较，就地改会让画布停在旧形状上）。
+        const moved = moveVertexTo(square, 1, { x: 100, y: -72 }, true);
+        expect(square[1]).toEqual({ x: 60, y: -60 });
+        expect(moved[1]).toEqual({ x: 96, y: -72 });
+        expect(moveVertexTo(square, 9, { x: 0, y: 0 }).length).toBe(4);
+        expect(nudgeVertex(square, 0, 1, 0, true)[0]).toEqual({ x: -36, y: -60 });
+        expect(nudgeVertex(square, 0, 1, 0, false)[0]).toEqual({ x: -59, y: -60 });
+        expect(nudgeDelta('ArrowUp')).toEqual({ x: 0, y: -1 });
+        expect(nudgeDelta('a')).toBeUndefined();
+        expect(setVertexField(square, 2, 'y', Number.NaN)[2]).toEqual({ x: 60, y: 60 });
+        expect(setVertexField(square, 2, 'x', 120.4)[2]).toEqual({ x: 120, y: 60 });
+        expect(translateVertices(square, { x: 30, y: 5 }, true)).toEqual([{ x: -36, y: -60 }, { x: 84, y: -60 }, { x: 84, y: 60 }, { x: -36, y: 60 }]);
+        // 拖出来的合法形状过校验，拖成自交的那一份仍旧只有 `regionConfig` 判死。
+        regionConfig({ ...DEFAULT_REGION, shape: 'polygon', references: 0, vertices: moved });
+        expect(() => regionConfig({ ...DEFAULT_REGION, shape: 'polygon', references: 0, vertices: moveVertexTo(square, 2, { x: -120, y: 60 }, false) })).toThrow();
     });
     it('defaults coincident line references to zero degrees and allows a zero-length segment', () => {
         for (const shape of ['line', 'ray', 'segment'] as const) {

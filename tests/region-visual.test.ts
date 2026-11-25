@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 // readFileSync 读源码文本判定的（那张图里看不见），所以显式挂上组件本身——改 `RegionOverlay.tsx`
 // 才会把它带进验证范围（改 CSS 那侧走 model.mjs 里 visual 名单那条路）。
 import { RegionOverlay } from '../src/components/RegionOverlay';
+// 同上：这个文件靠 readFileSync 读源码判定，那条 import 图看不见，所以显式挂上编辑器入口本身。
+import { ShapeEditor } from '../src/workshop/ShapeEditor';
 
 // 真人 2026-11-25：「目前游戏中对于效果范围的显示效果虽然符合需求但是太生硬了」。
 // 改前那三层（面 / 边界 / 命中格）把颜色、线宽、透明度全写死在 `RegionOverlay.tsx` 的 JSX 属性上，
@@ -20,6 +22,11 @@ const board = readFileSync(new URL('../src/components/Board.tsx', import.meta.ur
 const selection = readFileSync(new URL('../src/components/RegionSelection.tsx', import.meta.url), 'utf8');
 const config = readFileSync(new URL('../src/workshop/RegionConfig.tsx', import.meta.url), 'utf8');
 const play = readFileSync(new URL('../src/components/Play.tsx', import.meta.url), 'utf8');
+// 真人 2026-11-26：自定义形状改成画布上直接编辑，下面两条判据要读这几份。
+const editor = readFileSync(new URL('../src/workshop/ShapeEditor.tsx', import.meta.url), 'utf8');
+const editing = readFileSync(new URL('../src/shared/regionEditing.ts', import.meta.url), 'utf8');
+const regions = readFileSync(new URL('../src/shared/regions.ts', import.meta.url), 'utf8');
+const mapCanvas = readFileSync(new URL('../src/workshop/MapCanvas.tsx', import.meta.url), 'utf8');
 // 挂 `--region-tint` 的那层根节点在源码里的位置：渐变停靠点要用 var() 继承到变量，
 // `<defs>` 就必须落在它之后（下面两条判据共用这个下标）。
 const tintLayerAt = overlay.search(/className=\{instant \? 'region-overlay region-still' : 'region-overlay'\}/);
@@ -124,5 +131,46 @@ describe('效果范围叠加层的画法来源', () => {
     expect(Number(overlay.match(/PAWN_SPACING = (\d+)/)?.[1])).toBe(17);
     expect(board).toMatch(/const offset = \(occupants\.indexOf\(player\) - \(occupants\.length - 1\) \/ 2\) \* 17;/);
     expect(board).toMatch(/panel\.y - 26/);
+  });
+
+  // 真人 2026-11-26：「目前游戏中对于效果范围中的『自定义形状』，是通过手动输入节点坐标来进行形状编辑的
+  // ……手工调整时非常不直观且难以估测形状」。落点是只在编辑自定义形状时挂上的直接编辑器
+  // （`workshop/ShapeEditor.tsx`）。这里钉的是它没有把 DEV-125 收口好的那套画法重写一遍。
+  it('形状编辑器复用叠加层那一份画法，不复写颜色', () => {
+    expect(typeof ShapeEditor).toBe('function');
+    // 形状本体就是实机上那份 `<RegionOverlay instant/>`（instant＝边拖边看不走出场动画）。
+    expect(editor).toContain('<RegionOverlay instant region={shape} panels={[]}');
+    // 本体不传 change：这一层在没 change 时自己 pointerEvents:none，点到的全是下面那几类手柄。
+    expect(editor).not.toMatch(/<RegionOverlay[^>]*\bchange=/);
+    // 手柄一律走类名，颜色只有 CSS 一个来源；组件里出现 hex 就是又开了第二套配色。
+    expect(editor).not.toMatch(/fill="#/);
+    expect(editor).not.toMatch(/stroke="#/);
+    expect(editor).not.toMatch(/:\s*#[0-9a-f]{3,8}/i);
+    // 深浅两档都要有编辑器把手的规则——漏了深色那条，把手会在 #272727 的面板上糊成一片（DEV-125 同一个坑）。
+    for (const file of [minimal, dark])
+      expect(file).toMatch(/\.region-shape-(canvas|node|mid|origin-cross)/);
+    expect(dark).toMatch(/html\[data-theme="dark"\] \.region-shape-node\{/);
+    // 把手一律实线、不闪不动画：与真人 2026-11-25「不必使用虚线，用实线即可」那条决定同向。
+    const block = minimal.slice(minimal.indexOf('.region-shape-editor{'));
+    expect(block.length).toBeGreaterThan(0);
+    expect(block).not.toMatch(/stroke-dasharray|animation|transition/);
+  });
+
+  it('多边形已被画布编辑器接管，档位数字与地图编辑器、与校验同源', () => {
+    // 逐点填坐标改成折叠的并列视图（AI 编写与外部写坐标那条路不断），小预览只留给其他几种形状。
+    expect(config).toContain('<ShapeEditor vertices={draft.vertices}');
+    expect(config).toMatch(/draft\.shape !== 'polygon' && <svg viewBox="-180 -180 360 360" className="region-shape-preview"/);
+    // 吸附档位 24 必须与 `MapCanvas.tsx` 的 snapPoint 同一格距，两个画布的手感才是一回事。
+    const step = mapCanvas.match(/const step = snap \? (\d+) : 1;/)?.[1];
+    expect(step, 'MapCanvas.tsx 的吸附步长读不到，先同步这条判据').toBeDefined();
+    expect(editing).toMatch(new RegExp(`export const REGION_SNAP_STEP = ${step};`));
+    // 顶点上下限只有一份常量：`regionConfig` 与编辑器都读它，改档位不用挨个找。
+    expect(regions).toMatch(/c\.vertices\.length < REGION_VERTEX_LIMITS\.min \|\| c\.vertices\.length > REGION_VERTEX_LIMITS\.max/);
+    expect(editing).toMatch(/REGION_VERTEX_LIMITS\.max/);
+    expect(editing).toMatch(/REGION_VERTEX_LIMITS\.min/);
+    // 编辑那一路不许出现自己的非法判定：既不调 `regionConfig`、也不引用那句报错词条——
+    // 合法性只有「保存区域设置」那一道闸一处说了算（另两条见 tests/regions.test.ts）。
+    expect(editor).not.toMatch(/region\.invalid|regionConfig\(/);
+    expect(editing).not.toMatch(/region\.invalid|regionConfig\(|\bthrow\b/);
   });
 });

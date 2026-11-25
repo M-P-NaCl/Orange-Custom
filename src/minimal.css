@@ -473,3 +473,29 @@ dialog.region-modal{width:100vw;height:100dvh;max-width:none;max-height:none;mar
 .region-overlay.region-still .region-enter,.region-overlay.region-still .region-hits>g,.region-overlay.region-still .region-units>g{animation:none}
 @keyframes region-enter{from{opacity:0;transform:scale(.86)}}
 @keyframes region-tile-in{from{opacity:0;transform:scale(.45)}}
+
+/* 自定义形状的直接编辑器（真人 2026-11-26：逐点填坐标「手工调整时非常不直观且难以估测形状」）。
+   形状本体还是组件里那份 `<RegionOverlay instant/>`，颜色只有 `--region-tint` 一个来源，这里只写
+   **编辑把手**：网格点、两条轴、顶点／边中点／原点手柄。它们是界面控件不是范围演出，所以走全站那套
+   冷调（FB-107 口径的 #52688d 一族），并且一律实线、没有动画——与真人 2026-11-25「不必使用虚线，
+   用实线即可」那条决定同向。手柄半径与字号由组件按镜头比例除出来，所以这里不写尺寸，放大缩小把手不变大。 */
+.region-shape-editor{margin:12px 0}
+.region-shape-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.region-shape-tools label{display:inline-flex;align-items:center;gap:6px}
+.region-shape-canvas{display:block;width:100%;height:min(46vh,420px);min-height:260px;box-sizing:border-box;border:1px solid var(--border,#e2e5e9);border-radius:10px;background:var(--paper,#fff);touch-action:none;user-select:none;cursor:crosshair}
+.region-shape-canvas:focus-visible{outline:2px solid #52688d;outline-offset:2px}
+.region-shape-canvas .region-overlay{cursor:crosshair}
+.region-shape-grid-dot{fill:#cfd5de}
+.region-shape-axis{stroke:#c3cad4;stroke-width:1}
+.region-shape-hit{fill:transparent;stroke:none}
+.region-shape-node{fill:var(--paper,#fff);stroke:#52688d;stroke-width:2}
+.region-shape-vertex{cursor:grab}
+.region-shape-vertex.selected .region-shape-node{fill:#52688d}
+.region-shape-label{fill:#485465;font-weight:700;pointer-events:none}
+.region-shape-mid{fill:var(--paper,#fff);stroke:#52688d;stroke-width:1.6;cursor:copy}
+.region-shape-mid:hover{fill:#eef0f3}
+.region-shape-origin{cursor:move}
+.region-shape-origin-cross{fill:none;stroke:#52688d;stroke-width:1.6}
+.region-shape-readout{margin:6px 0;color:var(--muted,#626a75);font-size:13px}
+.region-vertex-details{margin:10px 0}
+.region-vertex-details summary{cursor:pointer;font-weight:600}

@@ -49,5 +49,18 @@ export const regionTexts: Record<string, string> = {
   'region.reference_unit_hint': "请连接单位对象，例如事件入口的“自己”、玩家列表或玩家选择的结果；使用该玩家所在格的中心。",
   'region.preview_params': "初始参数（仅试摆）",
   'region.origin_hint': "参照原点使用玩家或格子；两个参照锁定方向。",
-  'region.exclude_origin_hint': "排掉第一个参照（原点／圆心／线段起点）接的那位玩家，他不进命中单位列表；参照接的是格子、或这个形状本来没有参照时没有人可排，这条不产生差别。"
+  'region.exclude_origin_hint': "排掉第一个参照（原点／圆心／线段起点）接的那位玩家，他不进命中单位列表；参照接的是格子、或这个形状本来没有参照时没有人可排，这条不产生差别。",
+  // 真人 2026-11-26：自定义形状改成画布上直接编辑（逐点填坐标只留作折叠的并列视图）。
+  'region.shape_editor': "自定义形状画布",
+  'region.shape_hint': "拖动顶点改形状；按住边上的小圆点拖＝在那条边就地插入一个新顶点；双击空白处追加顶点；右键顶点删除。拖原点十字＝改形状相对锚点的偏移。选中顶点后可用方向键微调、按 Delete 删除，Ctrl+Z 撤销、Ctrl+Y 重做。空白处拖（或按住空格、鼠标中键）＝平移，滚轮缩放，按住 Shift 反相吸附档位。",
+  'region.shape_snap': "吸附到 24 单位网格",
+  'region.shape_zoom_in': "放大形状",
+  'region.shape_zoom_out': "缩小形状",
+  'region.shape_fit': "适应形状",
+  'region.undo': "撤销",
+  'region.redo': "重做",
+  'region.vertex_count': "顶点 {count} 个（上限 {max}，最少 {min}）",
+  'region.vertex_at': "；选中第 {index} 个：（{x}, {y}）",
+  'region.vertex_none': "；点选一个顶点后可用方向键微调",
+  'region.vertex_coordinates': "逐点输入坐标（与画布同步）"
 };

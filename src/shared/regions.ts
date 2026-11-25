@@ -31,6 +31,9 @@ export interface Region extends RegionConfig {
      *  不必在四个调用点各推一遍「谁是基准」。 */
     originPlayer?: string;
 }
+/** 多边形顶点数的档位。以前 3 与 32 两个数字散在校验、工坊界面按钮与走查三处，
+ *  现在校验与编辑器都读这一份（真人 2026-11-26：自定义形状改成直接编辑）。 */
+export const REGION_VERTEX_LIMITS = { min: 3, max: 32 } as const;
 export const DEFAULT_REGION: RegionConfig = { shape: 'sector', references: 1, movable: false, rotatable: true, includeKO: false, excludeOriginPlayer: false, vertices: [{ x: -60, y: -60 }, { x: 60, y: -60 }, { x: 60, y: 60 }, { x: -60, y: 60 }] };
 const fail = (): never => { throw new Error(tx('region.invalid')); };
 const finite = (v: unknown): number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1000000 ? v : fail();
@@ -43,7 +46,7 @@ export function regionConfig(raw: Record<string, unknown>): RegionConfig {
     for (const k of ['movable', 'rotatable', 'includeKO', 'excludeOriginPlayer'] as const)
         if (typeof c[k] !== 'boolean')
             fail();
-    if (!Array.isArray(c.vertices) || c.vertices.length < 3 || c.vertices.length > 32)
+    if (!Array.isArray(c.vertices) || c.vertices.length < REGION_VERTEX_LIMITS.min || c.vertices.length > REGION_VERTEX_LIMITS.max)
         fail();
     c.vertices.forEach(p => { finite(p.x); finite(p.y); });
     if (c.shape === 'polygon') {

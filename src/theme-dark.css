@@ -450,3 +450,17 @@ html[data-theme="dark"] .deck-preset-warn{color:#c9a273}
 html[data-theme="dark"] .region-overlay{--region-tint:#6fb0ff;--region-bed:#0f1720;--region-halo:#0f1720}
 html[data-theme="dark"] .region-overlay .region-bed{stroke-opacity:.7}
 html[data-theme="dark"] .region-overlay .region-tile-bed{stroke-opacity:.75}
+
+/* 自定义形状编辑器的深色档：画法与浅色同一套结构，只换把手与网格的三档色（浅底 #fff／蓝 #52688d
+   打到 #272727 的面板上会太刺眼，蓝也压一档成 #8fb3e0）。形状本体不在这里，它跟范围叠加层同一份
+   `--region-tint`（上面那三条）。 */
+html[data-theme="dark"] .region-shape-canvas{border-color:#3f3f3f}
+html[data-theme="dark"] .region-shape-canvas:focus-visible{outline-color:#8fb3e0}
+html[data-theme="dark"] .region-shape-grid-dot{fill:#3a424c}
+html[data-theme="dark"] .region-shape-axis{stroke:#414a55}
+html[data-theme="dark"] .region-shape-node{fill:#272727;stroke:#8fb3e0}
+html[data-theme="dark"] .region-shape-vertex.selected .region-shape-node{fill:#8fb3e0}
+html[data-theme="dark"] .region-shape-label{fill:#c7ced7}
+html[data-theme="dark"] .region-shape-mid{fill:#272727;stroke:#8fb3e0}
+html[data-theme="dark"] .region-shape-mid:hover{fill:#303030}
+html[data-theme="dark"] .region-shape-origin-cross{stroke:#8fb3e0}
