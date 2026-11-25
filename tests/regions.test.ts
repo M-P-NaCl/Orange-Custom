@@ -74,6 +74,45 @@ describe('geometric regions', () => {
         expect(regionHits(base, panels, players)).toEqual({ panels: ['b', 'a'], units: ['me', 'other'] });
         expect(regionHits({ ...base, includeKO: true }, panels, players).units).toEqual(['me', 'ko', 'other']);
     });
+    // 真人 2026-11-26 新加的一条：「再加入一个"排除基准玩家"的选项，默认关闭（也就是不排除）」，并补一句
+    // 「只排除第一个参照玩家（也就是代表射线原点/扇形圆心等的那个）」。三段各钉一遍：配置校验（默认值、
+    // 0 参照收成 false、非布尔报错）、区域解析（只有单位／玩家参照才记下基准玩家；开关没勾就干脆不写这个键，
+    // 老内容的区域对象形状一字不变）、命中判定（只排掉那一位，别人一个不少）。
+    it('excludes only the first reference player, and only when that option is on', () => {
+        const panels = [{ id: 'b', x: 100, y: 0, type: 'neutral' as const, exits: [] }, { id: 'a', x: 0, y: 0, type: 'neutral' as const, exits: [] }], players = [{ id: 'me', position: 'a', ko: false }, { id: 'ko', position: 'b', ko: true }, { id: 'other', position: 'a', ko: false }];
+        expect(DEFAULT_REGION.excludeOriginPlayer).toBe(false);
+        expect(regionConfig({ ...DEFAULT_REGION, references: 1 }).excludeOriginPlayer).toBe(false);   // 旧作品没这一条＝不排除
+        expect(regionConfig({ ...DEFAULT_REGION, references: 1, excludeOriginPlayer: true }).excludeOriginPlayer).toBe(true);
+        expect(regionConfig({ ...DEFAULT_REGION, shape: 'square', references: 0, excludeOriginPlayer: true }).excludeOriginPlayer).toBe(false); // 没有参照＝没人可排
+        expect(() => regionConfig({ ...DEFAULT_REGION, references: 1, excludeOriginPlayer: 'yes' })).toThrow();
+        const point = () => ({ x: 0, y: 0 });
+        const unit = resolveRegion({ ...DEFAULT_REGION, shape: 'square', references: 1, excludeOriginPlayer: true }, { origin: { $ref: 'unit', id: 'me' }, angle: 0, size: 100 }, point);
+        expect(unit.originPlayer).toBe('me');
+        expect(transformedRegion(unit, regionAnswer(unit)).originPlayer).toBe('me');   // 现场确认过之后仍然排得掉
+        const panel = resolveRegion({ ...DEFAULT_REGION, shape: 'square', references: 1, excludeOriginPlayer: true }, { origin: { $ref: 'panel', id: 'a' }, angle: 0, size: 100 }, point);
+        expect('originPlayer' in panel).toBe(false);                                    // 参照接格子：没有人可排，也不报错
+        const off = resolveRegion({ ...DEFAULT_REGION, shape: 'square', references: 1 }, { origin: { $ref: 'unit', id: 'me' }, angle: 0, size: 100 }, point);
+        expect('originPlayer' in off).toBe(false);                                      // 开关没勾＝区域对象一字不多
+        expect(regionHits({ ...base, originPlayer: 'me' }, panels, players).units).toEqual(['me', 'other']);          // 只有开关那条没勾：照旧都算
+        expect(regionHits({ ...base, excludeOriginPlayer: true }, panels, players).units).toEqual(['me', 'other']);  // 勾了但没记下基准（格子／0 参照）：也不排
+        expect(regionHits({ ...base, excludeOriginPlayer: true, originPlayer: 'me' }, panels, players).units).toEqual(['other']);
+        expect(regionHits({ ...base, excludeOriginPlayer: true, includeKO: true, originPlayer: 'me' }, panels, players).units).toEqual(['ko', 'other']);
+    });
+    // 引擎那一段也钉一遍：这张卡对每个命中单位造成 1 点，勾上之后基准玩家自己不再挨这一下，
+    // 其余席位一分没变——排掉的只有第一个参照那一位。
+    it('leaves the reference player out of the engine result when the option is on', () => {
+        const run = (exclude: boolean) => {
+            const s = setup(), card = regionCard('sector', 1);
+            s.catalog.cards[card.id] = card;
+            const area = card.effectGraph!.graphs[0].nodes.find(n => n.type === 'selectArea')!;
+            area.config = { ...area.config, excludeOriginPlayer: exclude, rotatable: false };   // 关掉现场旋转＝不当场要人确认，这一次直接结算
+            card.scripts = requireCompiledGraph(card.effectGraph!, card).scripts;
+            return executeEffect(s, { sourceId: card.id, context: context(s, 'u0'), hook: 'onPlay' }).state.players.map(p => Number(p.hp));
+        };
+        const off = run(false), on = run(true);
+        expect(off[0]).toBeLessThan(on[0]);      // 默认那趟基准玩家自己挨了一下，勾上之后没有
+        expect(on.slice(1)).toEqual(off.slice(1)); // 其余席位一分没变：排掉的只有第一个参照那一位
+    });
     it('uses two sector references for center and direction while keeping the independent radius', () => {
         const config = { ...DEFAULT_REGION, shape: 'sector', references: 2, movable: true, rotatable: true };
         expect(regionPorts(config).map(p => p.id)).toEqual(['actor', 'origin', 'end', 'size', 'aperture']);

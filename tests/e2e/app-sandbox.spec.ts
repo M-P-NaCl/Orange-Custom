@@ -603,7 +603,19 @@ test('region configuration, private card preview, mobile adjustment and actual r
     await config.getByRole('button',{name:'保存区域设置'}).click();
     const reference=page.getByLabel('参照原点：对象类型',{exact:true});await expect(reference).toHaveValue('unit');await expect(page.getByText('请连接单位对象',{exact:false})).toBeVisible();
     await reference.selectOption('panel');await page.getByLabel('参照原点',{exact:true}).fill('p0');await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
-    await page.getByRole('button',{name:'设置区域形状',exact:true}).click();await config.getByLabel('参照对象数量',{exact:true}).selectOption('0');await config.getByLabel('允许现场移动',{exact:true}).check();await config.getByRole('button',{name:'保存区域设置'}).click();
+    // 真人 2026-11-26 新加的「排除基准玩家」：默认不勾＝不排除；勾上要能存进作品、重开还在。
+    await page.getByRole('button',{name:'设置区域形状',exact:true}).click();
+    await expect(config.getByLabel('排除基准玩家',{exact:true})).not.toBeChecked();
+    await config.getByLabel('排除基准玩家',{exact:true}).check();
+    await config.getByRole('button',{name:'保存区域设置'}).click();
+    await page.getByRole('button',{name:'设置区域形状',exact:true}).click();
+    await expect(config.getByLabel('排除基准玩家',{exact:true})).toBeChecked();
+    await config.getByRole('button',{name:'关闭'}).click();
+    await page.getByRole('button',{name:'设置区域形状',exact:true}).click();await config.getByLabel('参照对象数量',{exact:true}).selectOption('0');await expect(config.getByLabel('排除基准玩家',{exact:true})).toBeDisabled();await config.getByLabel('允许现场移动',{exact:true}).check();await config.getByRole('button',{name:'保存区域设置'}).click();
+    // 0 参照没有基准可排：保存时这一条被收成 false（与那颗禁用勾同一个说法），所以存进作品的配置里它是关着的。
+    await page.getByRole('button',{name:'设置区域形状',exact:true}).click();
+    await expect(config.getByLabel('排除基准玩家',{exact:true})).not.toBeChecked();
+    await config.getByRole('button',{name:'关闭'}).click();
     await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
     await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
     await page.locator('.hand-card').filter({ hasText: card.name }).first().click();

@@ -1,6 +1,6 @@
 import { useId, useRef, type CSSProperties, type PointerEvent } from 'react';
 import { SEAT_COLORS } from '../shared/labels';
-import { regionContains, regionPath, type Region } from '../shared/regions';
+import { regionHits, regionPath, type Region } from '../shared/regions';
 import type { Panel, Player } from '../shared/types';
 // 范围叠加层的画法分三层：面（渐变）→ 线（柔光 + 浅底 + 同色实线边界）→ 命中格与命中单位。
 // 颜色一律从 `--region-tint` 推（挂在下面的 g 上，浅色默认在 minimal.css、深色档在 theme-dark.css，
@@ -54,9 +54,11 @@ export function RegionOverlay({ region, panels, players, change, pan = false, ow
         return; drag.current = { point: point(e), region, rotate }; e.currentTarget.setPointerCapture(e.pointerId); }
     const spots = new Map(panels.map(p => [p.id, p]));
     const roster = players ?? [];
-    // 与 `shared/regions.ts` 的 `regionHits` 同口径：命中看格子中心，KO 默认排除。
-    const units = roster.filter(p => (region.includeKO || !p.ko) && spots.has(p.position) && regionContains(region, spots.get(p.position)!));
-    const hits = panels.filter(p => regionContains(region, p));
+    // 命中判定只有 `shared/regions.ts` 那一份：命中格、命中单位、「包含 KO」与「排除基准玩家」全在里面，
+    // 界面不再自己写一遍条件——原先这里重复过一次，加一条筛选就得改两处。
+    const found = regionHits(region, panels, roster);
+    const units = found.units.map(id => roster.find(p => p.id === id)!).filter(Boolean);
+    const hits = found.panels.map(id => spots.get(id)!);
     const place = `translate(${region.x} ${region.y}) rotate(${region.angle})`;
     const path = regionPath(region);
     const seat = owner === undefined ? undefined : players?.find(p => p.id === owner)?.seat;

@@ -23,6 +23,7 @@ export const regionTexts: Record<string, string> = {
   'region.movable': "允许现场移动",
   'region.rotatable': "允许现场旋转",
   'region.include_ko': "包含 KO 玩家",
+  'region.exclude_origin_player': "排除基准玩家",
   'region.save': "保存区域设置",
   'region.close': "关闭",
   'region.confirm': "确认区域",
@@ -47,5 +48,6 @@ export const regionTexts: Record<string, string> = {
   'region.reference_panel': "格子",
   'region.reference_unit_hint': "请连接单位对象，例如事件入口的“自己”、玩家列表或玩家选择的结果；使用该玩家所在格的中心。",
   'region.preview_params': "初始参数（仅试摆）",
-  'region.origin_hint': "参照原点使用玩家或格子；两个参照锁定方向。"
+  'region.origin_hint': "参照原点使用玩家或格子；两个参照锁定方向。",
+  'region.exclude_origin_hint': "排掉第一个参照（原点／圆心／线段起点）接的那位玩家，他不进命中单位列表；参照接的是格子、或这个形状本来没有参照时没有人可排，这条不产生差别。"
 };

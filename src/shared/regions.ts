@@ -1,5 +1,5 @@
 import type { MapPoint, Panel, Player, Value } from './types';
-import { t, type GraphPort } from './graph/types';
+import { t, isReference, type GraphPort } from './graph/types';
 import { tx } from './text';
 export const REGION_SHAPES = ['square', 'sector', 'line', 'ray', 'segment', 'polygon'] as const;
 export type RegionShape = typeof REGION_SHAPES[number];
@@ -12,6 +12,10 @@ export interface RegionConfig {
     movable: boolean;
     rotatable: boolean;
     includeKO: boolean;
+    /** 排除基准玩家——第一个参照（射线原点／扇形圆心／线段起点那一个）接的就是那位玩家时，他不进命中单位清单。
+     *  默认关闭＝不排除（真人 2026-11-26 加这条时指定的默认值）。参照接的是格子、或形状根本没有参照
+     *  （references=0）时没有基准玩家可排，这一条在下面 `regionConfig` 里按 false 收，不当成错误拦下。 */
+    excludeOriginPlayer: boolean;
     vertices: MapPoint[];
 }
 export interface Region extends RegionConfig {
@@ -21,8 +25,13 @@ export interface Region extends RegionConfig {
     size: number;
     aperture: number;
     width: number;
+    /** 这次范围的基准玩家＝解析时第一个参照接的那位玩家（单位参照的 ID 就是玩家 ID）。
+     *  参照是格子、或没有参照、或上面那条开关关着时不带这一条。它只在解析出来的区域上，不是作者填的参数；
+     *  因为待选 `area`、演出 cue 里的 region 与常驻 `areaDisplay` 都是这一份对象，引擎与界面读到的自然一致，
+     *  不必在四个调用点各推一遍「谁是基准」。 */
+    originPlayer?: string;
 }
-export const DEFAULT_REGION: RegionConfig = { shape: 'sector', references: 1, movable: false, rotatable: true, includeKO: false, vertices: [{ x: -60, y: -60 }, { x: 60, y: -60 }, { x: 60, y: 60 }, { x: -60, y: 60 }] };
+export const DEFAULT_REGION: RegionConfig = { shape: 'sector', references: 1, movable: false, rotatable: true, includeKO: false, excludeOriginPlayer: false, vertices: [{ x: -60, y: -60 }, { x: 60, y: -60 }, { x: 60, y: 60 }, { x: -60, y: 60 }] };
 const fail = (): never => { throw new Error(tx('region.invalid')); };
 const finite = (v: unknown): number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1000000 ? v : fail();
 const cross = (a: MapPoint, b: MapPoint, c: MapPoint) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
@@ -31,7 +40,7 @@ export function regionConfig(raw: Record<string, unknown>): RegionConfig {
     const c = { ...DEFAULT_REGION, ...raw } as RegionConfig;
     if (!REGION_SHAPES.includes(c.shape) || !regionReferenceCounts(c.shape).includes(c.references))
         fail();
-    for (const k of ['movable', 'rotatable', 'includeKO'] as const)
+    for (const k of ['movable', 'rotatable', 'includeKO', 'excludeOriginPlayer'] as const)
         if (typeof c[k] !== 'boolean')
             fail();
     if (!Array.isArray(c.vertices) || c.vertices.length < 3 || c.vertices.length > 32)
@@ -59,7 +68,7 @@ export function regionConfig(raw: Record<string, unknown>): RegionConfig {
         if (Math.abs(area) < 1e-7)
             fail();
     }
-    return { ...c, movable: c.references === 0 && c.movable, rotatable: c.references < 2 && c.rotatable };
+    return { ...c, movable: c.references === 0 && c.movable, rotatable: c.references < 2 && c.rotatable, excludeOriginPlayer: c.references > 0 && c.excludeOriginPlayer };
 }
 export function regionPorts(raw: Record<string, unknown>): GraphPort[] {
     const c = regionConfig(raw), p = (id: string, type: GraphPort['type'], value?: Value): GraphPort => ({ id, label: regionLabel(id), type, ...(value !== undefined ? { default: value } : {}) });
@@ -91,7 +100,12 @@ export function resolveRegion(raw: Record<string, unknown>, inputs: Record<strin
     const aperture = c.shape === 'sector' ? finite(inputs.aperture) : 360, width = ['line', 'ray', 'segment'].includes(c.shape) ? finite(inputs.width) : 48;
     if (size < 0 || size === 0 && !['line', 'ray', 'segment'].includes(c.shape) || width <= 0 || aperture <= 0 || aperture > 360)
         fail();
-    return { ...c, ...a, angle, size, aperture, width };
+    // 「排除基准玩家」记的是第一个参照接的那位玩家（单位引用的 ID 就是玩家 ID）；参照是格子、或形状
+    // 没有参照时没有人可排，这一条就不写（真人 2026-11-26 拍的口径：没人可排＝等于不排，不报错拦作者）。
+    // 写在区域对象上而不是让各调用点自己推：待选 `choice.area`、演出 cue 里的 region 与常驻 `areaDisplay`
+    // 用的都是这一份，引擎与界面因此天然同一判据。开关没勾时干脆不写这个键，老内容的区域对象形状一字不变。
+    const origin = c.references && isReference(inputs.origin) && (inputs.origin.$ref === 'player' || inputs.origin.$ref === 'unit') ? String(inputs.origin.id) : undefined;
+    return { ...c, ...a, angle, size, aperture, width, ...(c.excludeOriginPlayer && origin !== undefined ? { originPlayer: origin } : {}) };
 }
 export function transformedRegion(base: Region, answer: string): Region {
     let values: unknown;
@@ -127,7 +141,7 @@ export function regionContains(r: Region, p: MapPoint): boolean {
     }
     return inside;
 }
-export function regionHits(r: Region, panels: readonly Panel[], players: readonly Pick<Player, 'id' | 'position' | 'ko'>[]) { const ids = panels.filter(p => regionContains(r, p)).map(p => p.id); const set = new Set(ids); return { panels: ids, units: players.filter(p => set.has(p.position) && (r.includeKO || !p.ko)).map(p => p.id) }; }
+export function regionHits(r: Region, panels: readonly Panel[], players: readonly Pick<Player, 'id' | 'position' | 'ko'>[]) { const ids = panels.filter(p => regionContains(r, p)).map(p => p.id); const set = new Set(ids); return { panels: ids, units: players.filter(p => set.has(p.position) && (r.includeKO || !p.ko) && !(r.excludeOriginPlayer && p.id === r.originPlayer)).map(p => p.id) }; }
 export function regionPath(r: Region): string {
     if (r.shape === 'square') {
         const h = r.size / 2;
@@ -144,5 +158,5 @@ export function regionPath(r: Region): string {
     const start = r.shape === 'line' ? -3000000 : 0, end = r.shape === 'segment' ? r.size : 3000000;
     return `M ${start} ${-r.width / 2} H ${end} V ${r.width / 2} H ${start} Z`;
 }
-const REGION_LABELS: Record<string, string> = { actor: 'region.actor', origin: 'region.origin', end: 'region.end', x: 'region.x', y: 'region.y', angle: 'region.angle', size: 'region.size', aperture: 'region.aperture', width: 'region.width', square: 'region.square', sector: 'region.sector', line: 'region.line', ray: 'region.ray', segment: 'region.segment', polygon: 'region.polygon', movable: 'region.movable', rotatable: 'region.rotatable', includeKO: 'region.include_ko' };
+const REGION_LABELS: Record<string, string> = { actor: 'region.actor', origin: 'region.origin', end: 'region.end', x: 'region.x', y: 'region.y', angle: 'region.angle', size: 'region.size', aperture: 'region.aperture', width: 'region.width', square: 'region.square', sector: 'region.sector', line: 'region.line', ray: 'region.ray', segment: 'region.segment', polygon: 'region.polygon', movable: 'region.movable', rotatable: 'region.rotatable', includeKO: 'region.include_ko', excludeOriginPlayer: 'region.exclude_origin_player' };
 export const regionLabel = (key: string) => tx(REGION_LABELS[key]);
