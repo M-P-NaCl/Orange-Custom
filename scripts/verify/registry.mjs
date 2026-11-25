@@ -58,6 +58,11 @@ export function areasFor(path) {
   if (/presentation|Presentation|playbackSteps|useBoardCamera/.test(path)) return ['presentation', 'play'];
   if (/^src\/client\/useRoom|^src\/guest/.test(path)) return ['network', 'sharing', 'play'];
   if (/^src\/components\//.test(path)) return ['play', 'lobby', 'sandbox'];
+  // FB-104 / FB-109（真人 2026-11-25 01:09 与 01:21）：这两份只是「文字／种类 → 色相」的界面表，
+  // 走 shared 那条兜底会把全部区域带上；实际落点在作品库、工坊、卡组与对局卡面这几处。
+  // 演出那一侧（出卡那块卡面）由同批改动的 game-presentation.css 经 specializedFor 选中 presentation-layout。
+  if (path === 'src/shared/tagPalette.ts') return ['library', 'workshop'];
+  if (path === 'src/shared/cardTypePalette.ts') return ['library', 'workshop', 'play', 'sandbox'];
   if (/^src\/shared\//.test(path)) return [...AREAS];
   if (/^src\/|^public\/|\.html$/.test(path)) return [...AREAS];
   return [];

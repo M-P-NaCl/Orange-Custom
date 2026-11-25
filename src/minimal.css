@@ -1,11 +1,16 @@
 /* Keep the existing board, hand and player styling during a match. */
+/* FB-107（真人 2026-11-25 01:17：「目前貌似只有在对局中（包括沙盒），页面整体的背景会比其他界面略微发黄。改为统一的颜色」）：
+   根因是这条 `.app-shell:not(:has(.game-page))` 顺带把 background 也只写给了非对局页——对局与工坊沙盒匹配不上，
+   那一屏就露出 src/styles.css 里 `:root` 的暖白 #f8f7f2，两边差一档冷暖，正是他说的那点黄（本机实测：
+   非对局页 .app-shell 读到 rgb(250,251,252)、对局页读到 rgb(248,247,242)）。
+   现在页面底色归 `.app-shell` 一条、两边同一个值；那套蓝灰变量仍只管非对局页，对局里的面板与按钮不动。 */
+.app-shell { background: #fafbfc; }
 .app-shell:not(:has(.game-page)) {
   --ink: #21252b;
   --muted: #626a75;
   --border: #e2e5e9;
   --paper: #fff;
   color: var(--ink);
-  background: #fafbfc;
 }
 
 .app-shell:not(:has(.game-page)) .sidebar {
@@ -24,6 +29,48 @@
 .app-shell:not(:has(.game-page)) .nav-item { color: #535d69; }
 .app-shell:not(:has(.game-page)) .nav-item:is(.active, :hover) { background: #eef0f3; color: #21252b; }
 .app-shell:not(:has(.game-page)) .nav-item.active::after { display: none; }
+/* FB-107 返工（真人 2026-11-25 10:47：「只有最后的背景变白了，整体绝大多数部分还是很黄」）。
+   第一版只把「页面外壳」那一层收成一条（`.app-shell` 两边都已经是 rgb(250,251,252)，实测过），
+   可对局页里眼睛看到的那一大片根本不是外壳：64×36 网格逐像素采样实测这一屏——44% 是 details.panel 的 #fffdf8、
+   15% 是侧栏 #f1f1e9、10% 是棋盘外圈 .board-stage 的 #f7f7ef、6% 是表单控件的 #fffefb（--paper），
+   再加 .turn-label／.board-camera 那两块 #f7f7efe8 与底部 .action-panel #fafbf5，合计约八成仍是暖档。
+   所以「统一颜色」要做到**对局页的表面层**：把上面那套全站冷调同样覆盖到 `:has(.game-page)`，
+   值仍只用同一批（#fff 面板 / #e2e5e9 描边 / #fafbfc 页底 / #eef0f3 悬停 / #21252b 与 #626a75 文字），
+   棋盘格、卡面、演出、状态徽标这些「实物」内容不参与（FB-010 口径不变），语义绿（选中态、成功色）也不参与。
+   黑夜模式不受这块影响：theme-dark.css 在最后加载，`.sidebar`／`.panel`／`.hand-card` 那些
+   `html[data-theme="dark"] …` 规则要么更靠后要么 specificity 更高，仍然按纯色深灰走。 */
+html:not([data-theme="dark"]) .app-shell:has(.game-page) {
+  --ink: #21252b;
+  --muted: #626a75;
+  --border: #e2e5e9;
+  --paper: #fff;
+  --sage: #eef0f3;
+  background: #fafbfc;
+}
+html:not([data-theme="dark"]) .app-shell:has(.game-page) .sidebar { background: #fff; }
+html:not([data-theme="dark"]) .app-shell:has(.game-page) .panel { background: #fff; border-color: var(--border); }
+/* 棋盘外圈那层点阵底也跟着换冷色（点距与铺法一字未改，只换两个色）。 */
+html:not([data-theme="dark"]) .app-shell:has(.game-page) .board-stage { background: radial-gradient(circle at 1px 1px, #dfe3e9 1px, transparent 1px) 0 0 / 22px 22px, #fafbfc; }
+html:not([data-theme="dark"]) .app-shell:has(.game-page) .board-stage > .turn-label,
+html:not([data-theme="dark"]) .app-shell:has(.game-page) .board-stage > .board-camera { background: #fafbfce8; }
+html:not([data-theme="dark"]) .app-shell:has(.game-page) .game-toolbar,
+html:not([data-theme="dark"]) .app-shell:has(.game-page) .action-panel { background: #f7f8fa; border-top-color: var(--border); }
+html:not([data-theme="dark"]) .app-shell:has(.game-page) :is(input, select, textarea):not([type=checkbox]) { color: var(--ink); background: #fff; border-color: var(--border); }
+html:not([data-theme="dark"]) .app-shell:has(.game-page) .button.secondary { color: #353d48; background: #fff; border-color: var(--border); }
+html:not([data-theme="dark"]) .app-shell:has(.game-page) .button.secondary:hover:not(:disabled) { background: #eef0f3; }
+html:not([data-theme="dark"]) .app-shell:has(.game-page) .log-entry { border-bottom-color: #eef0f3; }
+/* 同一条理由：侧栏那颗选中的入口与悬停底色在对局页里仍是 styles.css 的暖绿（实测 rgb(224,231,212) ／
+   rgb(215,226,203)），其他界面是 minimal.css 上面那两条冷档——两边同一控件两种颜色也算「不统一」。 */
+html:not([data-theme="dark"]) .app-shell:has(.game-page) .nav-item:hover { background: #eef0f3; }
+html:not([data-theme="dark"]) .app-shell:has(.game-page) .nav-item.active { background: #e7ece5; box-shadow: inset 3px 0 #52688d; }
+/* 真人 2026-11-25 11:29：「对局中的手卡部分的背景还是黄棕色，改为较淡的浅灰色」。
+   实测那一层是 #f4f5eaf5（蓝比红低 10 档），底下那条「地图图例」同色，再往外是 .board-area 的 #f0f3e8 画框——
+   三处一起换成同一批冷灰：手牌那一排 #f1f3f6（比面板的白淡一档，仍读得出是一块区域），
+   图例同一档，画框回到页底 #fafbfc；描边一律走 --border。
+   手牌**卡片自己**那一层不参与（FB-109 刚验收的六种种类色照旧），席位卡的选中绿也不参与（语义色）。 */
+html:not([data-theme="dark"]) .app-shell:has(.game-page) .board-stage .hand-section { background: #f1f3f6f5; border-top-color: var(--border); }
+html:not([data-theme="dark"]) .app-shell:has(.game-page) .board-stage .board-legend { background: #f1f3f6; }
+html:not([data-theme="dark"]) .app-shell:has(.game-page) .board-area { background: #fafbfc; border-color: var(--border); }
 .app-shell:not(:has(.game-page)) .button.primary { background: #242933; border-color: #242933; box-shadow: none; }
 .app-shell:not(:has(.game-page)) .button.primary:hover:not(:disabled) { background: #3a4351; border-color: #3a4351; }
 .app-shell:not(:has(.game-page)) .button.secondary { color: #353d48; background: #fff; border-color: var(--border); }
@@ -53,7 +100,12 @@
   .workshop-library-layout { grid-template: "templates" auto "works" auto / minmax(0, 1fr); gap: 16px; }
 }
 .workshop-page .workshop-grid { grid-template-columns: minmax(0, 1fr); gap: 0; border-top: 1px solid var(--border); }
-.workshop-page .work-card { padding: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: none; }
+/* FB-109（真人 2026-11-25 01:21：「在各种需要显示卡面的地方的背景处也增加颜色区分（但此处要保证可读性，颜色需要明显更浅）」）：
+   这一行以前 background:none，整行就是页面底色，六种卡片种类在这里读起来完全一样。
+   现在跟着 .card-art 那一格色相取最浅的一档（98% 明度），行与行之间仍靠下面那条分隔线；
+   悬停（#eef0f3）与批量管理勾选（#e3e9f5）那两条更靠后的规则照样盖过它，黑夜模式里仍按 FB-010 走纯色深灰
+   （theme-dark 那条 .workshop-page .work-card{background:none} 不动）。 */
+.workshop-page .work-card { padding: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: hsl(var(--card-h, 44) 45% 98%); }
 /* FB-060（真人 11-12 18:29）：作品库那一行显示更多作品信息，内容项与主页「随机作品」一致，
    但排版仍是现在的一行行——左边一颗小图（能看见就行），右边原来是那一份文字块。
    只动 .workshop-page 这一层，styles.css 里的四列大卡（.work-card > .card-art 那套高度）不受影响。

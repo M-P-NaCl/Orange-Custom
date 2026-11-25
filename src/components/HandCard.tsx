@@ -4,6 +4,9 @@ import { cardTypeLabel } from '../shared/labels';
 import { blankHyperBadge, isBlankHyperDefinition } from '../shared/blankHyper';
 import { isHiddenCard } from '../shared/hiddenCard';
 import { CardArt } from './CardArt';
+// FB-109（真人 2026-11-25 01:21）：整张卡面的背景按种类上色（比卡图那一块再浅一档），
+// 色相表在 shared/cardTypePalette.ts，深浅在 styles.css 的 `.hand-card` 那一条。
+import { cardHueStyle } from '../shared/cardTypePalette';
 import { CardTags } from './CardTags';
 import { FlavorText } from './FlavorText';
 import { NameRuby } from './NameRuby';
@@ -33,7 +36,7 @@ export function HandCard({ card, selected, marker, showFlavor = false, showRuby 
   // 那行「类型 · 等级 · 费用」写的是占位值（增益卡 · LV.1 · ✦0），读起来像这张卡真是 0 费用的 1 级增益卡——
   // 真人要的是别显示。整行去掉，卡面另按暗牌处理（虚线框、插图压灰，与 FB-052 那张空白 Hyper 卡一档做法）。
   const hidden = isHiddenCard(card);
-  return <button type="button" className={`hand-card ${className ?? ''} ${selected ? 'selected' : ''} ${marker ? 'has-marker' : ''} ${blankHyper ? 'is-blank-hyper' : ''} ${hidden ? 'is-hidden-card' : ''}`} {...props}>
+  return <button type="button" className={`hand-card ${className ?? ''} ${selected ? 'selected' : ''} ${marker ? 'has-marker' : ''} ${blankHyper ? 'is-blank-hyper' : ''} ${hidden ? 'is-hidden-card' : ''}`} style={cardHueStyle(card)} {...props}>
     {/* 卡图与贴在它正下方的那一列标签同属左边那一竖条（真人 2026-11-19 01:46 要的位置）；
         宽度仍由 `.hand-card-media` 上那几条规则给（44 / 72 / 75px），标签因此在窄条里截断。 */}
     <span className="hand-card-media">

@@ -103,3 +103,57 @@ export function artAreaProblems(areas: ArtArea[], where: string, atLeast = 1): s
   }
   return problems;
 }
+
+/* ==========================================================================
+   FB-104 / FB-109（真人 2026-11-25 01:09 与 01:21）两条都是颜色反馈，判据得能量：
+   「不同标签显示不同颜色」「不同种类卡片拉开差距」用色相角距离量，
+   「不要出现可视性太差的颜色」「背景处的颜色要明显更浅」用 WCAG 对比度与明度差量。
+   这四条小工具放这一份里，免得 app-library / app-workshop / app-sandbox 各写一遍。
+   ========================================================================== */
+
+/** 'rgb(233, 240, 220)' / 'rgba(1,2,3,.5)' / '#344439' → [r,g,b]。 */
+export function parseRgb(color: string): [number, number, number] {
+  const rgb = color.match(/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/);
+  if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  const hex = color.trim().match(/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (!hex) throw new Error(`读不懂这个颜色：${color}`);
+  const digits = hex[1].length === 3 ? [...hex[1]].map(char => char + char) : hex[1].match(/../g) ?? [];
+  return [parseInt(digits[0], 16), parseInt(digits[1], 16), parseInt(digits[2], 16)];
+}
+
+/** sRGB → 色相（0–360，灰＝NaN）、饱和度与明度（0–100）。 */
+export function rgbToHsl([r, g, b]: [number, number, number]): { hue: number; saturation: number; lightness: number } {
+  const scale = r / 255, green = g / 255, blue = b / 255;
+  const max = Math.max(scale, green, blue), min = Math.min(scale, green, blue), delta = max - min;
+  const lightness = (max + min) / 2;
+  if (!delta) return { hue: Number.NaN, saturation: 0, lightness: lightness * 100 };
+  const saturation = delta / (lightness > 0.5 ? 2 - max - min : max + min);
+  const segment = max === scale ? ((green - blue) / delta + (green < blue ? 6 : 0))
+    : max === green ? (blue - scale) / delta + 2 : (scale - green) / delta + 4;
+  return { hue: segment * 60, saturation: saturation * 100, lightness: lightness * 100 };
+}
+
+/** WCAG 2.1 相对亮度（对比度分母那一项）。 */
+export function relativeLuminance([r, g, b]: [number, number, number]): number {
+  const channel = (value: number) => { const s = value / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+/** 前景对背景的对比度（1–21）。正文至少要 4.5 才算「看得清」。 */
+export function contrastRatio(foreground: string, background: string): number {
+  const one = relativeLuminance(parseRgb(foreground)), two = relativeLuminance(parseRgb(background));
+  return (Math.max(one, two) + 0.05) / (Math.min(one, two) + 0.05);
+}
+
+/** 两个色相在色环上的最短夹角（0–180）。灰（读不出色相）返回 NaN。 */
+export function hueGap(left: number, right: number): number {
+  if (Number.isNaN(left) || Number.isNaN(right)) return Number.NaN;
+  const raw = Math.abs(left - right);
+  return Math.min(raw, 360 - raw);
+}
+
+/** 落在哪一段颜色里（真人 01:21 点名了绿／蓝／紫／粉／黄／红／橙七档，红那一档跨 0）。 */
+export function hueInBand(hue: number, from: number, to: number): boolean {
+  if (Number.isNaN(hue)) return false;
+  return from <= to ? hue >= from && hue <= to : hue >= from || hue <= to;
+}

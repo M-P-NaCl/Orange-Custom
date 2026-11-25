@@ -13,10 +13,13 @@ html[data-theme="dark"]{
   --border:#3f3f3f; --paper:#282828; --sage:#303030;
   color:#dadada; background:#1c1c1c;
 }
-/* minimal.css 在非对局页重定义了一整套蓝灰变量，这里成组覆盖。 */
+/* minimal.css 在非对局页重定义了一整套蓝灰变量，这里成组覆盖。
+   FB-107：页面底色跟着拆成两条——深色主题两边本来就都是 #1c1c1c（改前对局页露的是 html 那层，也是 #1c1c1c），
+   所以这一档没有视觉变化；拆开是为了「页面底色」从此只有一个作者，浅色改了不会漏深色这一半。 */
+html[data-theme="dark"] .app-shell{background:#1c1c1c}
 html[data-theme="dark"] .app-shell:not(:has(.game-page)){
   --ink:#dadada; --muted:#9b9b9b; --border:#3f3f3f; --paper:#272727;
-  color:var(--ink); background:#1c1c1c;
+  color:var(--ink);
 }
 
 /* 基础控件 */
@@ -240,6 +243,13 @@ html[data-theme="dark"] .test-result.error{background:#36281f;border-color:#4d3b
 html[data-theme="dark"] .test-panel code,html[data-theme="dark"] .test-panel pre{background:#2e2e2e;color:#a7b09e}
 html[data-theme="dark"] .inline-reserve-editor{border-bottom-color:#373737}
 html[data-theme="dark"] .ai-composer{background:#292929;border-color:#3f3f3f}
+/* FB-105 返工（真人 2026-11-25 10:47）：那一行可折叠标题就是开关，深色里跟 .ai-composer 同一档底色与描边，
+   标题、说明与箭头都留得清对比（不出现浅字压浅底）。 */
+html[data-theme="dark"] .ai-collapse-toggle{background:#292929;border-color:#3f3f3f}
+html[data-theme="dark"] .ai-collapse-toggle:hover{background:#303030;border-color:#4a4a4a}
+html[data-theme="dark"] .ai-collapse-title{color:#dcdcdc}
+html[data-theme="dark"] .ai-collapse-hint{color:#a9a9a9}
+html[data-theme="dark"] .ai-collapse-chevron{border-color:#a9a9a9}
 html[data-theme="dark"] .ai-composer :is(input:not([type=checkbox]),select,textarea){background:#272727;border-color:#454545;color:var(--ink)}
 html[data-theme="dark"] .ai-composer [role=alert]{color:#e2a18d}
 
@@ -351,6 +361,10 @@ html[data-theme="dark"] .work-filter-open.is-active{background:#2f322e;border-co
 html[data-theme="dark"] .work-filter-group,
 html[data-theme="dark"] .import-pick-list{background:#222;border-color:#3a3a3a}
 html[data-theme="dark"] .work-filter-group h3{color:#d0d0d0}
+/* FB-106：面板改成一行一个可折叠的模块，行首那颗箭头、悬停与小标题都要跟着换深色（改前没有这几档）。 */
+html[data-theme="dark"] .work-filter-group>summary:hover{background:#333333}
+html[data-theme="dark"] .work-filter-group>summary::before{color:#8f9b87}
+html[data-theme="dark"] .work-filter-block h4{color:#bdbdbd}
 html[data-theme="dark"] .work-filter-group small,
 html[data-theme="dark"] .work-filter-group p{color:#a8a8a8}
 html[data-theme="dark"] .work-filter-group>.checkbox-label{display:flex;flex-direction:row;align-items:center}

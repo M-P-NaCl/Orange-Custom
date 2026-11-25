@@ -3,6 +3,8 @@ import { mkdirSync } from 'node:fs';
 
 
 import { playPage } from './app.helpers';
+// FB-104（真人 2026-11-25 01:09）：标签胶囊的颜色判据（对比度、色相）走 tests/e2e/art-fixtures.ts 那一份助手。
+import { contrastRatio, parseRgb, rgbToHsl } from './art-fixtures';
 
 test('the workshop copies and deletes selected works together with their references intact', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
@@ -776,4 +778,149 @@ test('the work library rows show the same content as the home showcase (FB-060)'
   expect(artBox!.x, '小图在文字块左边').toBeLessThan(infoBox!.x);
   expect(Math.abs(artBox!.y - infoBox!.y), '小图与文字块大致同一水平带').toBeLessThan(40);
   await page.screenshot({ path: '.cache/screenshots/第二十九波/light-03-作品库一行的内容.png' });
+});
+// FB-104（真人 2026-11-25 01:09：「让不同的标签显示不同颜色……注意控制颜色范围，不要出现可视性太差的颜色」）。
+// 这里不写死「某标签 = 某色」，钉的是那条口径本身：同一个标签在每一处同一颗色、不同标签各一颗色、
+// 每一颗都是浅底深字（对比度 ≥ 4.5）。色相算法与散度在 tests/tag-palette.test.ts 钉。
+test('a tag keeps the same readable colour in the editor and in the work library (FB-104)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  // 三串固定的标签名（哈希出来的色相彼此拉开 80 度以上），不用时间戳：颜色是标签文字决定的，
+  // 用随机名字就变成「赌三串随机字不撞色」了。
+  const tags = ['范围伤害', '攻击提升', '礼物'];
+  // 从「新卡片」起步：内置那张「攻击提升」本来就带标签，颗数判据会偏。
+  const work = `标签颜色测试${Date.now()}`;
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByLabel('作品名称').fill(work);
+  for (const tag of tags) {
+    await page.getByRole('button', { name: '添加标签', exact: true }).click();
+    await page.getByLabel('新标签名称').fill(tag);
+    await page.getByLabel('新标签名称').press('Enter');
+  }
+  const chips = page.locator('.tag-editor-chip');
+  await expect(chips, '三颗标签都挂上了').toHaveCount(tags.length);
+  const editorColors = new Map<string, { background: string; color: string }>();
+  for (const tag of tags) {
+    const chip = chips.filter({ hasText: `#${tag}` });
+    const read = await chip.evaluate(node => ({ background: getComputedStyle(node).backgroundColor, color: getComputedStyle(node).color }));
+    editorColors.set(tag, read);
+    expect(contrastRatio(read.color, read.background), `编辑页「${tag}」这颗对比不足：${read.color} on ${read.background}`).toBeGreaterThanOrEqual(4.5);
+  }
+  expect(new Set([...editorColors.values()].map(item => item.background)).size, '三颗标签挤成同一颗色').toBe(tags.length);
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await page.getByPlaceholder('搜索作品').fill(work);
+  for (const tag of tags) {
+    const chip = page.locator('.work-card .tag-chips em').filter({ hasText: `#${tag}` });
+    await expect(chip, `作品库里应有「${tag}」这颗`).toHaveCount(1);
+    const background = await chip.evaluate(node => getComputedStyle(node).backgroundColor);
+    expect(background, `作品库里「${tag}」的颜色与编辑页那一份不一致`).toBe(editorColors.get(tag)!.background);
+  }
+});
+
+// FB-106（真人 2026-11-25 01:13：「作者筛选和标签筛选被挤到两列很窄的列中去，且有大量文本说明占地方。
+// 将目前的四个模块改为水平分布（每个占用一行，高度可变，不过标签和作者这种会动态增长的需要保持固定高度+滚动条
+// 的样式）且各自都能折叠展开（窗口需要支持滚动），且删除窗口内的文本说明」）。
+// 这四条逐条量：一行一块并铺满整行、两块会长高的列表固定高度＋滚动条、每块能折叠展开、面板自己能滚，
+// 再加「窗口内没有那几句通用说明」。悬停提示（title）不在窗口里占地方，不作删除对象。
+test('the sort and filter panel stacks one collapsible module per row and keeps long lists a fixed height (FB-106)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: '排序与筛选' });
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click();
+  await expect(panel).toBeVisible();
+  const rows = panel.locator('.work-filter-rows .work-filter-group');
+  // 排序 / 卡片属性 / 只读 / 作者 / 标签：一行一块（改前是三列网格，作者与标签挤在第三列的两条窄列里）。
+  await expect(rows, '面板里的模块数').toHaveCount(5);
+  const panelBox = (await panel.boundingBox())!;
+  let previousBottom = -1;
+  for (let index = 0; index < 5; index++) {
+    const row = rows.nth(index);
+    const box = (await row.boundingBox())!;
+    expect(box.width, `第 ${index + 1} 块应横向铺满这一行`).toBeGreaterThan(panelBox.width * 0.85);
+    expect(box.y, `第 ${index + 1} 块应排在上一块下面`).toBeGreaterThanOrEqual(previousBottom - 1);
+    previousBottom = box.y + box.height;
+    await expect(row.locator('> summary'), `第 ${index + 1} 块要有可点的折叠行首`).toHaveCount(1);
+  }
+  // 窗口内的文本说明删掉了：开头那句与「同组是或、组间是且」那句、排序那组的字段说明、等级与星星那两句。
+  await expect(panel).not.toContainText('同时生效，只改这里的显示顺序');
+  await expect(panel).not.toContainText('同组条件之间');
+  await expect(panel).not.toContainText('按卡片类型、等级、星星排序只在');
+  await expect(panel).not.toContainText('卡片上那枚星星就是使用费用');
+  // 会随内容增长的两块：固定高度＋滚动条，且两块同高（以前标签一多就把那一列顶高，两列高度互不相干）。
+  const heights: number[] = [];
+  for (const selector of ['.work-filter-authors .work-filter-choices', '.work-filter-tags .work-filter-choices']) {
+    const list = panel.locator(selector);
+    const box = (await list.boundingBox())!;
+    const style = await list.evaluate(node => ({ overflowY: getComputedStyle(node).overflowY, height: getComputedStyle(node).height }));
+    expect(box.height, `${selector} 高度不固定`).toBeGreaterThan(120);
+    expect(box.height, `${selector} 高度超出预期`).toBeLessThanOrEqual(170);
+    expect(style.overflowY, `${selector} 该有滚动条`).toBe('auto');
+    heights.push(box.height);
+  }
+  expect(heights[0], '作者与标签两块高度不一致').toBe(heights[1]);
+  // 在标签搜索框里打字（候选从多条变成 0 条）也不改变那块的高度。
+  await panel.getByLabel('按标签文字筛标签').fill('没有这种标签');
+  await expect(panel.locator('.work-filter-tags .work-filter-choices')).toContainText('没有匹配的标签');
+  expect((await panel.locator('.work-filter-tags .work-filter-choices').boundingBox())!.height, '标签候选变少时那块塌了').toBe(heights[1]);
+  await panel.getByLabel('按标签文字筛标签').fill('');
+  // 面板自己滚动（模块变多也不至于把「完成」那颗顶出窗口）。
+  const scroll = await panel.evaluate(node => ({ overflowY: getComputedStyle(node).overflowY, maxHeight: getComputedStyle(node).maxHeight }));
+  expect(scroll.overflowY, '面板不支持滚动').toBe('auto');
+  expect(scroll.maxHeight, '面板没有限高').not.toBe('none');
+  // 折叠展开：收起作者那一块 → 正文消失、那一行变矮；再点回来又复原，筛选本身照旧能用。
+  const authors = panel.locator('.work-filter-group.work-filter-authors');
+  const before = (await authors.boundingBox())!.height;
+  await authors.locator('> summary').click();
+  await expect(authors.locator('.work-filter-body'), '折叠后正文应收起').toBeHidden();
+  expect((await authors.boundingBox())!.height, '折叠后那一行没变矮').toBeLessThan(before);
+  await authors.locator('> summary').click();
+  await expect(panel.getByLabel('按作者文字筛作者'), '展开后又能填了').toBeVisible();
+  // 折叠状态不影响其它块：卡片属性那块仍点得动。
+  await panel.getByRole('checkbox', { name: '陷阱', exact: true }).check();
+  await expect(panel).toContainText('已生效 1 项');
+  await page.getByRole('button', { name: '清除排序与筛选', exact: true }).click();
+  await expect(panel.getByRole('button', { name: '清除排序与筛选', exact: true })).toBeDisabled();
+});
+
+// FB-108（真人 2026-11-25 01:19：「在工坊的筛选条件中新增“只读/非只读”」）。
+// 只读这件从 `/api/library` 直接灌（`locked` 是 FB-040 那一条已入库的字段），三档逐条验：
+// 只读 → 只剩带只读徽标的；非只读 → 徽标那颗被筛走、其余照旧；不限 → 全部回来。计数「已生效几项」跟着走。
+test('the work library can filter works by read-only state (FB-108)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const locked = { kind: 'card', id: 'fb108-locked', name: '只读筛选测试', author: '作者甲', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, locked: true, scripts: [] };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: locked.name, definitions: [locked] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: '排序与筛选' });
+  const rows = () => page.locator('.work-card');
+  const allTitles = await rows().allInnerTexts();
+  const readOnlyRows = () => page.locator('.work-card .work-lock-badge');
+
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click();
+  // 三档的可选名在面板里都唯一（排序那一组的单选是「不排序／名称／作者／…」）。
+  const readOnlyChoice = (label: string) => panel.getByRole('radio', { name: label, exact: true });
+  // ① 只读：只剩这件带徽标的作品。
+  await readOnlyChoice('只读').check();
+  await expect(panel).toContainText('已生效 1 项');
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await expect(rows().filter({ hasText: '只读筛选测试' })).toHaveCount(1);
+  await expect(rows(), '只读这一档筛出了别的作品').toHaveCount(1);
+  await expect(readOnlyRows()).toHaveCount(1);
+  // ② 非只读：徽标那颗被筛走，其余仍在（库里本来就没有别的只读作品时，这一档＝全表减去那一条）。
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click();
+  await readOnlyChoice('非只读（可编辑）').check();
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await expect(rows().filter({ hasText: '只读筛选测试' })).toHaveCount(0);
+  await expect(readOnlyRows(), '非只读这一档还留着只读作品').toHaveCount(0);
+  expect((await rows().allInnerTexts()).length).toBe(allTitles.length - 1);
+  // ③ 不限：全部回来，计数也归零。
+  await page.getByRole('button', { name: /排序 · 筛选/ }).click();
+  await readOnlyChoice('不限（只读与可编辑都要）').check();
+  await expect(panel).toContainText('已生效 0 项');
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await expect(rows(), '回到不限').toHaveCount(allTitles.length);
 });

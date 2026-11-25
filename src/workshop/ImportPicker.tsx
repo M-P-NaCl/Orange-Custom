@@ -7,6 +7,8 @@ import { CARD_LABELS, CONTENT_KIND_LABELS, contentWorkLabel } from '../shared/la
 import { cardCostText } from '../shared/cardCost';
 import { definitionReferenceIds, importReferenceClosure, pickPack } from '../client/importPlan';
 import { inlineReservesOf } from '../shared/inlineReserves';
+// FB-104（真人 2026-11-25 01:09）：导入清单里的标签胶囊与作品库、明细同一色相。
+import { tagChipStyle } from '../shared/tagPalette';
 
 // FB-042：批量导入的作品勾选面板。
 // 需求三条都在这里落地：① 可搜索、可按作品类型筛、一键勾选 / 取消当前结果；
@@ -136,7 +138,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
               {/* 动态费用（真人 2026-11-19）：导入清单这份同样是局外视图，接了费用计算子图的卡写「不定」。 */}
               {definition.kind === 'card' && t('workshopx.9301', { p0: CARD_LABELS[definition.cardType], p1: definition.hyper ? ' · Hyper' : '', p2: definition.level, p3: tp(cardCostText(definition)) })}
               {` · r${definition.revision} · ${definition.author}`}
-              {!!definition.tags?.length && <span className="tag-chips">{definition.tags.map(tag => <em key={tag}>#{tag}</em>)}</span>}
+              {!!definition.tags?.length && <span className="tag-chips">{definition.tags.map(tag => <em key={tag} style={tagChipStyle(tag)}>#{tag}</em>)}</span>}
             </small>
             <small className="import-pick-from">{t('workshop.jsxp.10', { p0: tp(item.pack), p1: tp(inlineReservesOf(definition).length ? t('workshopx.9264', { p0: inlineReservesOf(definition).length }) : '') })}</small>
             {forced && <small className="import-pick-note">{t('workshop.jsxp.11', { p0: tp(by.slice(0, 2).join('、')), p1: tp(by.length > 2 ? '…' : ''), p2: tp(item.revision !== undefined ? t('workshop.s161') : '') })}</small>}
@@ -167,7 +169,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
       {!visible.length && <li className="import-pick-empty">{t('room.ui.text_1.4')}</li>}
     </ul>
     <p className="subtle import-pick-summary" role="status">{summaryText({ selected: selected.size, overwrittenSelected, sameSelected, forced: auto.size, readonlySelected, conflicts: conflictSelected, target, keepingBoth: conflicts.filter(conflict => selected.has(conflict.id) && adopt[`keep:${conflict.id}`] === '1').length })}
-      {!!selectedTags.size && <span className="import-pick-tags">本次导入会带来这些标签：{[...selectedTags].sort((a, b) => a.localeCompare(b, 'zh-CN')).slice(0, 16).map(tag => <em className="tag-chips" key={tag}>#{tag}</em>)}</span>}
+      {!!selectedTags.size && <span className="import-pick-tags">本次导入会带来这些标签：{[...selectedTags].sort((a, b) => a.localeCompare(b, 'zh-CN')).slice(0, 16).map(tag => <em className="tag-chips" key={tag} style={tagChipStyle(tag)}>#{tag}</em>)}</span>}
     </p>
     <div className="inline-actions">
       <button type="button" className="button primary" disabled={!selected.size} onClick={submit}>{t('workshop.jsxp.14', { p0: tp(confirmLabel), p1: tp(selected.size) })}</button>

@@ -1,4 +1,7 @@
 import { t } from '../shared/text';
+// FB-104（真人 2026-11-25 01:09）：每颗胶囊的色相由标签文字决定，算法在 shared/tagPalette.ts，
+// 深浅配方只在 styles.css 的 `.tag-chips em` 那一条里给；这里只挂 `--tag-h`。
+import { tagChipStyle } from '../shared/tagPalette';
 
 /**
  * 卡面上排在**卡图正下方**的那一列标签（真人 2026-11-19 01:46：「在卡面里显示卡片持有的标签，位置放在卡图下方」）。
@@ -23,7 +26,7 @@ export function CardTags({ tags, className }: { tags?: string[]; className?: str
   // 胶囊样式沿用作品库列表与明细那一份（styles.css 里 FB-019 的 `.tag-chips`），只是排布按卡面这侧另写。
   // 不写 aria-hidden：这三处是给人看完整卡面的，读屏也该读到标签（没排下的那几颗在「+N」的提示里）。
   return <span className={`tag-chips card-face-tags ${className ?? ''}`.trim()}>
-    {shown.map(tag => <em key={tag}>#{tag}</em>)}
+    {shown.map(tag => <em key={tag} style={tagChipStyle(tag)}>#{tag}</em>)}
     {!!rest.length && <em className="card-face-tags-more" title={t('room.ui.card_face_tags_more', { count: rest.length, tags: rest.map(tag => `#${tag}`).join(' ') })}>+{rest.length}</em>}
   </span>;
 }

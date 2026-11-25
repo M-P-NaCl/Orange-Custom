@@ -44,7 +44,7 @@
 /* FB-014：修正后的最终值占大头，原始骰点只是小字注记。 */
 .cue-result-final { border-radius: 30px; background: #efe6c8; color: #6d5312; padding: 7px 18px; font-size: 24px; font-weight: 750; }
 .cue-result-raw { border-radius: 30px; background: #e9efdd; color: #66735c; padding: 5px 12px; font-size: 13px; }
-.cue-card-face { width: 164px; padding: 8px; background: #fff; border: 2px solid #e5c67c; border-radius: 14px; box-shadow: 0 6px 16px #927b4d20; animation: card-reveal 650ms ease-out 180ms both; }
+.cue-card-face { width: 164px; padding: 8px; background: hsl(var(--card-h, 44) 50% 98%); border: 2px solid #e5c67c; border-radius: 14px; box-shadow: 0 6px 16px #927b4d20; animation: card-reveal 650ms ease-out 180ms both; }
 /* FB-004：星星 / HP 增减与抽牌弹窗的来源行（场地事件、卡片效果等）。 */
 .cue-resource-source { display: block; margin-top: 7px; padding: 3px 12px; border-radius: 20px; background: #eef0e4; color: #6f7d63; font-size: 12px; font-weight: 600; letter-spacing: .02em; }
 /* FB-103：这块卡面以前写死 140 高（实测 144x140＝1.029，把方图上下各切掉一点），现在跟基础规则一样

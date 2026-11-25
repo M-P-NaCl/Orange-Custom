@@ -71,7 +71,11 @@ test('a referenced work in the AI panel can be long-pressed to open its details 
 
 // FB-059（真人 2026-11-12 18:21）：收起这份面板那颗按钮原来在标题行最右边，鼠标要跨整个面板才能点到，
 // 改成在标题左边。只调 DOM 顺序（那一行是两端对齐的 flex，左右由顺序决定），文案与行为都不变。
-test('the AI panel collapse button sits at the left of its heading (FB-059)', async ({page}) => {
+// FB-059（真人 2026-11-12 18:21：「收起那颗按钮在右上角，鼠标要跨过整块面板才点得到」）当年把它挪到标题左边；
+// FB-105 返工（真人 2026-11-25 10:47：「由「AI编写」按钮展开，然后需要在展开的部分中再点击另外一个按钮来进行收起，
+// 不符合直觉」）现在整块收成一行标题的折叠，那颗按钮不再是面板里的第二颗。这里钉住 FB-059 真正要保护的两件事：
+// **开关标记在标题左边**（不用跨过面板去找）与**收起不丢内容**（会话与已填的要求还在）。
+test('the AI panel toggles from one row with the switch left of its title (FB-059)', async ({page}) => {
   await page.goto('/');
   await page.getByRole('button',{name:'内容工坊',exact:true}).click();
   await page.getByRole('button',{name:'新卡片',exact:true}).click();
@@ -79,16 +83,77 @@ test('the AI panel collapse button sits at the left of its heading (FB-059)', as
   await page.getByRole('button',{name:'AI 编写',exact:true}).click();
   const panel=page.getByRole('region',{name:'AI 编写',exact:true});
   await expect(panel).toBeVisible();
-  const heading = panel.locator('.section-heading').first();
-  await expect(heading.locator('button'), '标题行只有这一颗按钮').toHaveCount(1);
-  // DOM 顺序即左右：按钮在标题之前＝落在左边。
-  const buttonBox = await heading.locator('button').boundingBox();
-  const headingBox = await heading.locator('h2').boundingBox();
-  expect(buttonBox, '按钮有位置').not.toBeNull();
-  expect(headingBox, '标题有位置').not.toBeNull();
-  expect(buttonBox!.x, '按钮在标题左边').toBeLessThan(headingBox!.x);
+  const head = page.locator('.ai-collapse-toggle');
+  const chevronBox = await head.locator('.ai-collapse-chevron').boundingBox();
+  const titleBox = await head.locator('.ai-collapse-title').boundingBox();
+  expect(chevronBox, '折叠行有开关标记').not.toBeNull();
+  expect(titleBox, '折叠行有标题').not.toBeNull();
+  expect(chevronBox!.x, '开关标记在标题左边').toBeLessThan(titleBox!.x);
+  // 展开着的面板里不再另放第二颗收起用的按钮。
+  await expect(panel.getByRole('button', { name: '关闭 AI 面板' }), '面板里还有第二颗收起用的按钮').toHaveCount(0);
+  // 先填一句要求，收起，再展开——内容还在（FB-059 那条「只收起、不丢会话」的行为没丢）。
+  // 填过字之后这颗输入框的可及名会带上输入的内容（label 里嵌着控件，名字按显示值算），
+  // 所以这里不按 exact 名字找，改用角色 + 模糊名（应用自己的可读性没动）。
+  const ask = panel.getByRole('textbox', { name: /效果描述或修改要求/ });
+  await ask.fill('保留我这段话');
+  await head.click();
+  await expect(page.getByRole('region', { name: 'AI 编写', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'AI 编写', exact: true }).click();
+  await expect(ask).toHaveValue('保留我这段话');
   await page.screenshot({ path: '.cache/screenshots/第二十九波/light-02-AI面板收起按钮在左上.png' });
-  // 位置改了还能用：点它就收起面板（会话内容不丢，这是原来的行为）。
-  await heading.locator('button').click();
-  await expect(page.getByRole('region',{name:'AI 编写',exact:true})).toHaveCount(0);
+});
+
+// FB-105（真人 2026-11-25 01:11：「目前AI编写部分非常占地方且预览和上下折叠会反复改变界面布局。
+// 将其放到制作界面最底下（节点图的更下方）」）。这里钉三件事：
+// ① 打开／关闭前后节点图那块的位置与高度**一字不变**（改前面板插在图上方，一展开就把整张图顶下去）；
+// ② 面板与那一行折叠标题都排在节点图下面；
+// ③ 返工（真人 2026-11-25 10:47）：**同一行标题就是开关**，点一下展开、再点一下收起；
+//    折叠着的时候那一行仍然在、标题要显眼（比正文大一号的粗体），不能缩成一句看不清的小字。
+test('the AI panel sits below the node graph and no longer moves it (FB-105)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  const editor = page.getByLabel('能力节点编辑器', { exact: true });
+  await expect(editor).toBeVisible();
+  const head = page.locator('.ai-collapse-toggle');
+  const region = page.getByRole('region', { name: 'AI 编写', exact: true });
+  // 量文档坐标（rect + scrollY），不量视口坐标：那一行现在在页面最底下，点它会顺带把页面滚一段，
+  // 视口坐标跟着变，那样量到的是滚动条而不是布局（第一版就这么红过一次：差 36px）。
+  const geometry = () => editor.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    return { top: box.top + window.scrollY, height: box.height };
+  });
+  // 折叠态：没有面板，但那一行标题在、写得清、还显眼（真人点名「折叠状态下让视觉上更显眼一些」）。
+  await expect(region).toHaveCount(0);
+  await expect(head).toBeVisible();
+  await expect(head).toHaveAttribute('aria-expanded', 'false');
+  const titleFont = await head.locator('.ai-collapse-title').evaluate(node => {
+    const style = getComputedStyle(node);
+    return { size: parseFloat(style.fontSize), weight: Number(style.fontWeight), text: node.textContent ?? '' };
+  });
+  expect(titleFont.text.trim(), '折叠行没写这是什么').toBe('AI 编写效果');
+  expect(titleFont.size, `折叠态标题字号 ${titleFont.size}px，不比正文显眼`).toBeGreaterThanOrEqual(15);
+  expect(titleFont.weight, `折叠态标题字重 ${titleFont.weight}，不够显眼`).toBeGreaterThanOrEqual(700);
+  const headBox = await head.boundingBox();
+  expect(headBox, '折叠行有尺寸').not.toBeNull();
+  expect(headBox!.width, '折叠行没有铺满那一排').toBeGreaterThan(600);
+  const before = await geometry();
+  expect(await head.evaluate(node => node.getBoundingClientRect().top + window.scrollY), '折叠行不在节点图下方').toBeGreaterThanOrEqual(before.top + before.height - 1);
+  await head.click();
+  await expect(region).toBeVisible();
+  await expect(head).toHaveAttribute('aria-expanded', 'true');
+  // 同一行就是收起的开关：可及名跟着变（读屏也听得懂现在这点是收起）。
+  await expect(head).toHaveAttribute('aria-label', '关闭 AI 面板');
+  const during = await geometry();
+  expect(Math.abs(during.top - before.top), `打开 AI 面板后节点图被挪了 ${during.top - before.top}px`).toBeLessThan(1);
+  expect(Math.abs(during.height - before.height), `打开 AI 面板后节点图高度变了 ${during.height - before.height}px`).toBeLessThan(1);
+  expect(await region.evaluate(node => node.getBoundingClientRect().top + window.scrollY), 'AI 面板不在节点图下方').toBeGreaterThanOrEqual(during.top + during.height - 1);
+  // 再点同一行就收起（不再需要在展开的部分里另找一颗按钮）。
+  await head.click();
+  await expect(region).toHaveCount(0);
+  await expect(head).toHaveAttribute('aria-expanded', 'false');
+  const after = await geometry();
+  expect(Math.abs(after.top - before.top), '收起 AI 面板后节点图没回到原位').toBeLessThan(1);
+  expect(Math.abs(after.height - before.height), '收起 AI 面板后节点图高度没复原').toBeLessThan(1);
 });

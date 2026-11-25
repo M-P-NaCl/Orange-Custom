@@ -452,3 +452,128 @@ test('unsaved character and map drafts open in the shared sandbox', async ({ pag
   await page.getByRole('button', { name: '应用局面', exact: true }).click();
   await expect(page.locator('.player-status')).toHaveCount(8);
 });
+// FB-107（真人 2026-11-25 01:17：「目前貌似只有在对局中（包括沙盒），页面整体的背景会比其他界面略微发黄。
+// 改为统一的颜色」；同日 10:47 返工：「只有最后的背景变白了，整体绝大多数部分还是很黄」）。
+// 第一版只把外壳那一层收成一条（`.app-shell` 两边都已经是 rgb(250,251,252)），可这一屏眼睛看到的根本不是外壳：
+// 64×36 网格逐像素采样实测对局页——`details.panel` 的 #fffdf8 占 44%、侧栏 #f1f1e9 占 15%、
+// 棋盘外圈 `.board-stage` 的 #f7f7ef 占 10%、表单控件的 #fffefb（--paper）占 6%，再加回合标签与行动栏，
+// 约八成仍是暖档。所以这条走查量两层：
+// ① 几处主要表面（外壳 / 侧栏 / 面板 / 表单控件）在**对局页与其他页必须是同一个值**；
+// ② 整屏按像素采样（跳过卡面、棋盘、演出这类「实物内容」，它们本来就该带颜色，见 FB-010／FB-109），
+//    算出「近白又偏暖」的表面占比——对局页必须低到与其他界面同一档（改前实测约 80%）。
+// 顺带钉住深色主题：这次只动浅色那一条，深色里对局页的表面照旧是纯色深灰，不能被浅色调子带白。
+test('the match page surfaces read the same colours as everywhere else (FB-107)', async ({ page }) => {
+  const isWarmNearWhite = (color: string) => {
+    const parts = color.match(/rgba?\((\d+), (\d+), (\d+)/);
+    if (!parts) return false;
+    const [, r, g, b] = parts.map(Number);
+    return r >= 235 && g >= 235 && b >= 220 && r >= b + 3;
+  };
+  const chrome = () => page.evaluate(() => {
+    const bg = (selector: string) => {
+      const node = document.querySelector(selector);
+      return node ? getComputedStyle(node).backgroundColor : '(这一屏没有这一处)';
+    };
+    return {
+      shell: bg('.app-shell'),
+      sidebar: bg('.sidebar'),
+      panel: bg('.panel'),
+      select: bg('select'),
+      stage: bg('.board-stage'),
+      turnLabel: bg('.turn-label'),
+    };
+  });
+  // 采样器：每格从最上层元素往上找到第一层不透明底色；落在实物内容上的样本丢掉，不进分母。
+  const sample = () => page.evaluate(() => {
+    const content = ':is(.card-art,.hand-card,.preview-card,.cue-card-face,.work-card-art,.board-svg,.token,.battle-character,.card-face,.map-import-preview,.token-art)';
+    const warmOf = (color: string) => {
+      const parts = color.match(/rgba?\((\d+), (\d+), (\d+)/);
+      if (!parts) return false;
+      const r = Number(parts[1]), g = Number(parts[2]), b = Number(parts[3]);
+      return r >= 235 && g >= 235 && b >= 220 && r >= b + 3;
+    };
+    const W = window.innerWidth, H = window.innerHeight, rows = 36, cols = 64;
+    const tally = new Map<string, number>();
+    let warm = 0, surfaces = 0;
+    for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) {
+      const start = document.elementFromPoint(Math.round(((col + 0.5) / cols) * W), Math.round(((row + 0.5) / rows) * H));
+      let color = '';
+      for (let node: Element | null = start; node; node = node.parentElement) {
+        if (node.matches(content)) { color = ''; break; }
+        const bg = getComputedStyle(node).backgroundColor;
+        if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') { color = bg; break; }
+      }
+      if (!color) continue;
+      surfaces += 1;
+      tally.set(color, (tally.get(color) ?? 0) + 1);
+      if (warmOf(color)) warm += 1;
+    }
+    const ranked = [...tally.entries()].sort((a, b) => b[1] - a[1]);
+    return { warmShare: surfaces ? warm / surfaces : 1, dominant: ranked[0]?.[0] ?? '' };
+  });
+
+  await page.goto('/');
+  const homeChrome = await chrome();
+  const homeSample = await sample();
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await expect(page.locator('.work-card').first()).toBeVisible();
+  const workChrome = await chrome();
+  const workSample = await sample();
+  expect(workChrome.shell, '工坊页外壳与概览页不一致').toBe(homeChrome.shell);
+  expect(workChrome.panel, '工坊页面板与概览页不一致').toBe(homeChrome.panel);
+
+  // 进对局（工坊沙盒）。
+  await page.getByPlaceholder('搜索作品').fill('攻击提升');
+  await page.getByRole('heading', { name: '攻击提升', exact: true }).first().click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await expect(page.locator('.game-page'), '没进对局沙盒').toBeVisible();
+  await page.waitForTimeout(400);
+  const matchChrome = await chrome();
+  const matchSample = await sample();
+  expect(matchChrome.shell, '对局页外壳与其他界面不一致').toBe(homeChrome.shell);
+  expect(matchChrome.sidebar, `对局页侧栏 ${matchChrome.sidebar} 与其他界面 ${homeChrome.sidebar} 不一致`).toBe(homeChrome.sidebar);
+  expect(matchChrome.panel, `对局页面板 ${matchChrome.panel} 与其他界面 ${homeChrome.panel} 不一致（改前这一处是 #fffdf8，占整屏四成多）`).toBe(homeChrome.panel);
+  // 表单控件这一处只在有的页面上存在（概览页没有下拉），所以钉「与本页面板同一档白」——
+  // 面板那条已经与其他界面比过，等于这一处也落在同一档。
+  expect(matchChrome.select, `对局页表单控件底色 ${matchChrome.select} 与本页面板 ${matchChrome.panel} 不是同一档`).toBe(matchChrome.panel);
+  expect(isWarmNearWhite(matchChrome.stage), `棋盘外圈底色 ${matchChrome.stage} 仍是偏暖的近白`).toBe(false);
+  expect(isWarmNearWhite(matchChrome.turnLabel), `回合标签底色 ${matchChrome.turnLabel} 仍是偏暖的近白`).toBe(false);
+  expect(isWarmNearWhite(matchSample.dominant), `对局页出现最多的那一格 ${matchSample.dominant} 是暖白`).toBe(false);
+  expect(matchSample.warmShare, `对局页偏暖的近白表面占 ${Math.round(matchSample.warmShare * 100)}%（其他界面 ${Math.round(workSample.warmShare * 100)}%，改前约 80%）`)
+    .toBeLessThanOrEqual(Math.max(workSample.warmShare, 0.05));
+
+  // 真人 2026-11-25 11:29：「对局中的手卡部分的背景还是黄棕色，改为较淡的浅灰色」。
+  // 这一排在首屏折叠线以下，上面那次采样根本没扫到它——先按元素判，再滚到底按像素重采一次。
+  const hand = await page.evaluate(() => {
+    const bg = (selector: string) => {
+      const node = document.querySelector(selector);
+      return node ? getComputedStyle(node).backgroundColor : '(这一屏没有这一处)';
+    };
+    return { strip: bg('.board-stage .hand-section'), legend: bg('.board-stage .board-legend'), frame: bg('.board-area'), card: bg('.hand-card') };
+  });
+  expect(isWarmNearWhite(hand.strip), `手牌那一排的底色 ${hand.strip} 仍是偏暖的黄棕（真人点名的就是这一处）`).toBe(false);
+  expect(isWarmNearWhite(hand.legend), `地图图例那一排的底色 ${hand.legend} 仍是偏暖的近白`).toBe(false);
+  expect(isWarmNearWhite(hand.frame), `棋盘画框底色 ${hand.frame} 仍是偏暖的近白`).toBe(false);
+  expect(hand.strip, '手牌那一排不该与面板同成一片白，要能看出是单独一档淡灰').not.toBe(matchChrome.panel);
+  // 手牌卡片自己那一层**不参与**统一（FB-109 刚验收的六种种类色），只在下面那次整屏采样里被丢掉。
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.waitForTimeout(250);
+  const bottomSample = await sample();
+  expect(bottomSample.warmShare, `滚到底之后（含手牌那一排）对局页偏暖近白占 ${Math.round(bottomSample.warmShare * 100)}%，其他界面 ${Math.round(workSample.warmShare * 100)}%`)
+    .toBeLessThanOrEqual(Math.max(workSample.warmShare, 0.05));
+  await page.evaluate(() => window.scrollTo(0, 0));
+  // 深色主题：对局页的表面不能被这次的浅色调子带白，仍与其他界面同样是深灰。
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await page.waitForTimeout(200);
+  const darkMatch = await chrome();
+  await page.goto('/');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await page.waitForTimeout(200);
+  const darkHome = await chrome();
+  expect(darkMatch.shell, '深色主题下对局页外壳与其他页不一致').toBe(darkHome.shell);
+  expect(darkMatch.panel, `深色主题下对局页面板 ${darkMatch.panel} 与其他页 ${darkHome.panel} 不一致`).toBe(darkHome.panel);
+  expect(darkMatch.sidebar, '深色主题下对局页侧栏与其他页不一致').toBe(darkHome.sidebar);
+  const darkPanel = darkMatch.panel.match(/rgba?\((\d+)/);
+  expect(Number(darkPanel?.[1] ?? 255), `深色主题下对局页面板亮度 ${darkMatch.panel} 被浅色带白了`).toBeLessThan(120);
+});

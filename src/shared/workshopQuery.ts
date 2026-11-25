@@ -13,6 +13,9 @@ import { t } from './text';
 //    填反了（下限 > 上限）当作还没填好：这一条不生效，面板里另给一句说明。
 // ③ 筛选同组之间是「或」（卡片类型、作者、标签各一组），不同组之间是「且」；
 //    作者一组的用法与标签一致（可输入文字筛候选），标签一组另有「无标签」。
+// ④ FB-108（真人 2026-11-25 01:19：「在工坊的筛选条件中新增“只读/非只读”」）：只读按作品上的 locked 标记判
+//    （FB-040 不知道密码只读导入、FB-047「加入我的工坊」都写它），一行三选一：不限 / 只读 / 非只读；
+//    与其他组之间同样是「且」。只读只参与筛选，不参与排序。
 
 /** 标签筛选里代表「没有打任何标签」的那一项；真实标签至少 1 字，不会与它撞上。 */
 export const NO_TAG = '\u0000';
@@ -21,10 +24,13 @@ export type WorkSortField = 'name' | 'author' | 'cardType' | 'level' | 'stars';
 export interface WorkSort { field: WorkSortField; reverse: boolean }
 /** 上下限（含）；留空的一端＝不限。min > max 视为写错，不参与筛选。 */
 export interface WorkRange { min?: number; max?: number }
-export interface WorkFilter { cardTypes: CardType[]; levels: WorkRange; stars: WorkRange; authors: string[]; tags: string[] }
+/** FB-108：只读那一行的三格取值（'any' = 这一条等于没填）。 */
+export type WorkReadOnly = 'any' | 'readOnly' | 'editable';
+export const WORK_READ_ONLY_CHOICES: WorkReadOnly[] = ['any', 'readOnly', 'editable'];
+export interface WorkFilter { cardTypes: CardType[]; levels: WorkRange; stars: WorkRange; authors: string[]; tags: string[]; readOnly: WorkReadOnly }
 export interface WorkFilterOptions { cardTypes: CardType[]; levels: number[]; stars: number[]; authors: string[]; tags: string[] }
 
-export const EMPTY_WORK_FILTER: WorkFilter = { cardTypes: [], levels: {}, stars: {}, authors: [], tags: [] };
+export const EMPTY_WORK_FILTER: WorkFilter = { cardTypes: [], levels: {}, stars: {}, authors: [], tags: [], readOnly: 'any' };
 export const WORK_SORT_LABELS: Record<WorkSortField, string> = { name: t('engine.s93'), author: t('engine.s94'), cardType: t('engine.s95'), level: t('engine.s96'), stars: t('engine.s97') };
 /** 只有「卡片」标签页能用的三项排序依据（别的作品没有这些字段）。 */
 export const CARD_ONLY_SORTS: WorkSortField[] = ['cardType', 'level', 'stars'];
@@ -38,7 +44,7 @@ export function workRangeInvalid(range: WorkRange) {
 }
 export function workFilterIsEmpty(filter: WorkFilter) {
   return !filter.cardTypes.length && !filter.authors.length && !filter.tags.length
-    && !workRangeActive(filter.levels) && !workRangeActive(filter.stars);
+    && !workRangeActive(filter.levels) && !workRangeActive(filter.stars) && !workReadOnlyActive(filter.readOnly);
 }
 
 /** 面板上那枚徽标要报「生效了几项」：上下限各算一条，作者 / 标签按选了几条算，排序算一条。 */
@@ -46,7 +52,12 @@ export function workFilterConditionCount(sort: WorkSort | null, filter: WorkFilt
   const bounds = (range: WorkRange) => workRangeInvalid(range) ? 0
     : (range.min !== undefined ? 1 : 0) + (range.max !== undefined ? 1 : 0);
   return (sort ? 1 : 0) + filter.cardTypes.length + filter.authors.length + filter.tags.length
-    + bounds(filter.levels) + bounds(filter.stars);
+    + bounds(filter.levels) + bounds(filter.stars) + (workReadOnlyActive(filter.readOnly) ? 1 : 0);
+}
+
+/** FB-108：只读那一行有没有真的在筛（'any' 与没填一样，都不生效、也不计数）。 */
+export function workReadOnlyActive(readOnly: WorkReadOnly | undefined) {
+  return readOnly === 'readOnly' || readOnly === 'editable';
 }
 
 /** 作品卡面上那枚星星就是使用费用，所以「按星星排序」与「按星星筛选」都取 card.cost。 */
@@ -86,6 +97,8 @@ export function matchesWorkFilter(definition: Definition, filter: WorkFilter) {
     const tags = definition.tags ?? [];
     if (!filter.tags.some(tag => tag === NO_TAG ? tags.length === 0 : tags.includes(tag))) return false;
   }
+  // FB-108：只读按 locked 判（undefined = 可编辑）；「不限」这一格等于没填，不参与判定。
+  if (workReadOnlyActive(filter.readOnly) && !!definition.locked !== (filter.readOnly === 'readOnly')) return false;
   return true;
 }
 

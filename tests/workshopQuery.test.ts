@@ -87,6 +87,28 @@ describe('workshop sorting and filtering (FB-044)', () => {
     expect(works.filter(item => matchesWorkFilter(item, merge({ tags: ['范围'], levels: { min: 3, max: 3 } }))).length).toBe(0);
   });
 
+  // FB-108（真人 2026-11-25 01:19：「在工坊的筛选条件中新增“只读/非只读”」）：只读按作品上的 locked 标记判，
+  // 一行三选一，与其他组之间同样是「且」；「不限」这一格等于没填，不生效也不计数。
+  it('filters by read-only state (FB-108)', () => {
+    const locked = { ...card('c-locked', '只读卡', '阿戊', 'boost', 1, 0), locked: true } as CardDefinition;
+    const lockedTagged = { ...card('c-locked-tag', '只读带标签卡', '阿戊', 'trap', 2, 5, ['范围']), locked: true } as CardDefinition;
+    const pool = [...works, locked, lockedTagged];
+    // 只读：只剩两件带 locked 的；非只读：把它们都筛走，其余照旧（没写 locked = 可编辑）。
+    expect(pool.filter(item => matchesWorkFilter(item, merge({ readOnly: 'readOnly' }))).map(item => item.id)).toEqual(['c-locked', 'c-locked-tag']);
+    expect(pool.filter(item => matchesWorkFilter(item, merge({ readOnly: 'editable' }))).map(item => item.id)).toEqual(works.map(item => item.id));
+    // 「不限」与没填一样：一条都不筛走，也不进「已生效几项」。
+    expect(pool.filter(item => matchesWorkFilter(item, merge({ readOnly: 'any' }))).length).toBe(pool.length);
+    expect(pool.filter(item => matchesWorkFilter(item, EMPTY_WORK_FILTER)).length).toBe(pool.length);
+    expect(workFilterConditionCount(null, EMPTY_WORK_FILTER)).toBe(0);
+    expect(workFilterConditionCount(null, merge({ readOnly: 'any' }))).toBe(0);
+    expect(workFilterConditionCount(null, merge({ readOnly: 'readOnly' }))).toBe(1);
+    // 组间是「且」：只读 + 标签；卡片属性那三组一启用仍会把非卡片作品筛掉，只读这条不改变这一点。
+    expect(pool.filter(item => matchesWorkFilter(item, merge({ readOnly: 'readOnly', tags: ['范围'] }))).map(item => item.id)).toEqual(['c-locked-tag']);
+    expect(pool.filter(item => matchesWorkFilter(item, merge({ readOnly: 'editable', authors: ['阿戊'] }))).length).toBe(0);
+    // 只读这条单独用不会把角色筛掉（它不是卡片属性条件）。
+    expect(pool.filter(item => matchesWorkFilter(item, merge({ readOnly: 'editable' }))).map(item => item.id)).toContain('h-1');
+  });
+
   it('collects filter options from the current scope instead of hardcoding them', () => {
     const options = collectWorkFilterOptions(works);
     expect(options.cardTypes).toEqual(['boost', 'battle', 'trap']);

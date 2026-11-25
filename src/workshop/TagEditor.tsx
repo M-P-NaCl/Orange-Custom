@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { t } from '../shared/text';
+// FB-104：这颗能删的标签胶囊与列表、明细那几处同一个色相（按标签文字哈希）。
+import { tagChipStyle } from '../shared/tagPalette';
 
 const MAX_TAGS = 16;
 const MAX_LENGTH = 24;
@@ -30,7 +32,7 @@ export function TagEditor({ label = t('workshop.s224'), tags, onChange }: {
   return <div className="tag-editor">
     <span className="tag-editor-title">{label}<small>{tags.length} / {MAX_TAGS}</small></span>
     <div className="tag-editor-chips">
-      {tags.map((tag, index) => <span className="tag-editor-chip" key={`${tag}:${index}`}>
+      {tags.map((tag, index) => <span className="tag-editor-chip" key={`${tag}:${index}`} style={tagChipStyle(tag)}>
         <em>#{tag}</em>
         <button type="button" aria-label={t('workshopx.9295', { p0: tag })} title={t('workshopx.9295', { p0: tag })} onClick={() => onChange(tags.filter((_, position) => position !== index))}><X size={12} /></button>
       </span>)}

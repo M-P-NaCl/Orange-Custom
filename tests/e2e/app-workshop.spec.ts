@@ -1,6 +1,7 @@
 import { test, expect } from './fixtures';
 import { mkdirSync } from 'node:fs';
-import { artAreas, artAreaProblems, SQUARE_WEBP } from './art-fixtures';
+// FB-109（真人 2026-11-25 01:21）：这一份里的颜色量法（读数 → 色相／对比度）与 FB-103 那两条共用同一个助手文件。
+import { artAreas, artAreaProblems, contrastRatio, hueGap, hueInBand, parseRgb, rgbToHsl, SQUARE_WEBP } from './art-fixtures';
 
 
 
@@ -469,4 +470,51 @@ test('an author name set in the settings page fills the creator field of every n
   await page.getByRole('button', { name: '新卡片', exact: true }).click();
   await expect(creatorField).toHaveValue('本地创作者');
   await page.screenshot({ path: '.cache/screenshots/settings-author-name-reset.png', fullPage: true });
+});
+// FB-109（真人 2026-11-25 01:21：「加大不同种类卡片之间颜色的视觉差距（增益-绿、事件-蓝、陷阱-紫、
+// 礼物-粉、战斗-黄、旗帜-红、hyper-与具体类型无关一律橙色），并在各种需要显示卡面的地方的背景处也增加颜色区分
+// （但此处要保证可读性，颜色需要明显更浅）」）。这里不靠肉眼比对，量三件事：
+// ① 六种种类的卡图底色落在各自点名的那一档色相里，且两两夹角 ≥ 18 度（改前六档实测彼此只差十几度）；
+// ② 卡面四周那一层与卡图同色相但明显更浅，而且仍浅到能让深字（--ink #344439）达到 WCAG 4.5 的对比度；
+// ③ Hyper 与种类无关一律橙，六种种类换过去都不变。
+test('the six card kinds and hyper cards read as different colours, with a paler face around the artwork (FB-109)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  const preview = page.locator('.live-card-preview');
+  await expect(preview, '基本信息那一页右侧应有实时卡面').toBeVisible();
+  const kindSelect = page.getByLabel('卡片类型');
+  const read = async () => ({
+    art: await preview.locator('.card-art').evaluate(node => getComputedStyle(node).backgroundColor),
+    face: await preview.locator('.hand-card').evaluate(node => getComputedStyle(node).backgroundColor),
+  });
+  // 真人点名的七档，红那一档跨 0（HSL 色相 0 与 360 同色）。
+  const BANDS: Record<string, [number, number]> = { boost: [90, 170], battle: [45, 70], trap: [250, 300], event: [190, 250], gift: [300, 345], banner: [345, 15] };
+  const seen: Record<string, { hue: number; art: string; face: string }> = {};
+  for (const kind of Object.keys(BANDS)) {
+    await kindSelect.selectOption(kind);
+    const colors = await read();
+    const art = rgbToHsl(parseRgb(colors.art));
+    expect(hueInBand(art.hue, BANDS[kind][0], BANDS[kind][1]), `${kind} 的卡图底色不在点名的那一档：${colors.art}`).toBe(true);
+    const face = rgbToHsl(parseRgb(colors.face));
+    expect(face.lightness, `${kind} 的卡面四周不比卡图那一块浅`).toBeGreaterThan(art.lightness + 4);
+    expect(contrastRatio('#344439', colors.face), `${kind} 的卡面四周与正文对比不足：${colors.face}`).toBeGreaterThanOrEqual(4.5);
+    seen[kind] = { hue: art.hue, art: colors.art, face: colors.face };
+  }
+  const kinds = Object.keys(seen);
+  for (let left = 0; left < kinds.length; left++) {
+    for (let right = left + 1; right < kinds.length; right++) {
+      expect(hueGap(seen[kinds[left]].hue, seen[kinds[right]].hue), `${kinds[left]} 与 ${kinds[right]} 还是挤在一起`).toBeGreaterThanOrEqual(18);
+    }
+  }
+  // Hyper：与具体类型无关一律橙（15–45 那一档），六种都切一遍看它压过种类色。
+  const hyper = page.getByLabel('角色 Hyper 卡（从公共牌堆中的空白 Hyper 卡转换）');
+  for (const kind of kinds) {
+    await kindSelect.selectOption(kind);
+    await hyper.check();
+    const colors = await read();
+    expect(hueInBand(rgbToHsl(parseRgb(colors.art)).hue, 15, 45), `Hyper 版的「${kind}」不是橙：${colors.art}`).toBe(true);
+    expect(colors.art, `Hyper 版的「${kind}」与该种类本身同色，说明没压过种类`).not.toBe(seen[kind].art);
+    await hyper.uncheck();
+  }
 });

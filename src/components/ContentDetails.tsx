@@ -12,6 +12,8 @@ import type { PlacedBannerWork } from '../shared/bannerStatus';
 import type { TileMarkerDetailGroup } from '../shared/tileMarkers';
 import { authoredContentLinks, collectDefinitionReferences, emptyContentReferences, isContentLinkPart, type ContentLinkKind, type ContentLinkPart } from '../shared/contentLinks';
 import { graphEffectText } from '../shared/graph/text';
+// FB-104（真人 2026-11-25 01:09）：明细里那串标签胶囊与作品库、卡面、导入清单同一个色相。
+import { tagChipStyle } from '../shared/tagPalette';
 import { supportsInlineReserves } from '../shared/inlineReserves';
 // 动态费用（真人 2026-11-19）：明细里没有对局状态，费用读不到现算值就写「不定」（口径集中在 shared/cardCost.ts）。
 import { cardCostText } from '../shared/cardCost';
@@ -164,7 +166,7 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
     {view && <button className="button secondary" onClick={() => { setHistory(previous => previous.slice(0, -1)); setShowBlocks(false); setShowGenerated(false); }}>{t('room.ui.jsx.7')}</button>}
     {current.facts && <p>{current.facts}</p>}
     {/* FB-019：明细里展示作品标签（仅信息展示，规则无额外含义）。 */}
-    {!!(currentDefinition && 'tags' in currentDefinition && (currentDefinition.tags as string[] | undefined)?.length) && <p className="tag-chips">{(currentDefinition.tags as string[]).map(tag => <em key={tag}>#{tag}</em>)}</p>}
+    {!!(currentDefinition && 'tags' in currentDefinition && (currentDefinition.tags as string[] | undefined)?.length) && <p className="tag-chips">{(currentDefinition.tags as string[]).map(tag => <em key={tag} style={tagChipStyle(tag)}>#{tag}</em>)}</p>}
     {current.character && <CharacterCard character={current.character} withDescription={false} />}
     {/* FB-080 收尾（真人 2026-11-14 02:14：「在格子明细（长按）里显示目前格子所包含的标记的信息。显示有必要的
         信息量即可」，当面问过三条都选了推荐项）：把棋盘上那些标记在明细里逐条写清楚——类型 + 数量 +
