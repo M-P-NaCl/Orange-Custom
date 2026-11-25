@@ -3,7 +3,8 @@ import { asNumber } from '../src/shared/effectValues';
 import { createGame, applyCommand, advance, getPlayerView, recoveryTarget } from '../src/engine/game';
 import { executeEffect } from '../src/engine/effects';
 import { damageHp, context, expire, removeDisabled, stat } from '../src/engine/helpers';
-import { chapterEvents } from '../src/engine/fields';
+import { chapterEvents, BOMB_BLAST_RADIUS } from '../src/engine/fields';
+import { regionContains } from '../src/shared/regions';
 import { blocksChoice, enqueuePresentation } from '../src/components/presentationQueue';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
 import { FIELD_LABELS } from '../src/shared/labels';
@@ -18,6 +19,45 @@ function game(){const c=toCatalog(samplePack());return createGame(c,'seed-orbit'
 function choose(s:GameState,value:string){return applyCommand(s,s.pending!.actor,{id:'test',choiceId:s.pending!.id,value});}
 function withScript(s:GameState,body:Statement[]){s.catalog.cards['custom']={...s.catalog.cards['seed-pocket'],id:'custom',scripts:[{event:'onPlay',body}]};return{sourceId:'custom',hook:'onPlay' as const,context:context(s,'u0')};}
 describe('modern mechanics and creative content',()=>{
+  it('bomb radius covers exactly five orbit panels at every origin, including wraparound', () => {
+    const s=game(),map=s.catalog.maps[s.mapId]; map.events=[]; s.chapter=3;
+    expect(BOMB_BLAST_RADIUS).toBe(100);
+    for(let i=0;i<48;i++) {
+      const positions=[i,(i+2)%48,(i+46)%48,(i+3)%48];
+      s.players.forEach((p,j)=>{p.position=`p${positions[j]}`;p.hp=5;p.ko=false;});
+      s.bombs=[{panel:`p${i}`,chapter:3}]; chapterEvents(s);
+      expect(s.players.map(p=>p.hp)).toEqual([3,3,3,5]);
+      const event=s.events.filter(e=>e.presentation?.type==='area').at(-1)!;
+      if(event.presentation?.type!=='area')throw new Error('Missing explosion region');
+      const region=event.presentation.region;
+      const hit=map.panels.filter(p=>regionContains(region,p)).map(p=>p.id).sort();
+      expect(hit).toEqual([-2,-1,0,1,2].map(offset=>`p${(i+offset+48)%48}`).sort());
+      expect(s.bombs).toEqual([]);
+    }
+  });
+  it('bombs use circular center distances including the boundary and expose the blast before damage', () => {
+    const s=game(),map=s.catalog.maps[s.mapId];map.events=[];s.chapter=3;s.capturePresentation=true;
+    const points=[{x:500,y:500},{x:560,y:580},{x:500,y:601},{x:570,y:570}];
+    s.players.forEach((p,i)=>{Object.assign(map.panels[i],points[i]);p.position=map.panels[i].id;p.hp=5;});
+    s.bombs=[{panel:'p0',chapter:3}];const hooks=chapterEvents(s);
+    expect(s.players.map(p=>p.hp)).toEqual([3,3,5,3]);
+    expect(hooks.filter(h=>h.hook==='onDamage')).toHaveLength(3);
+    const blast=s.events.findIndex(e=>e.presentation?.type==='area');
+    const damage=s.events.filter(e=>e.presentation?.type==='resource'&&e.presentation.resource==='hp');
+    expect(damage).toHaveLength(3);
+    for(const event of damage){expect(s.events.indexOf(event)).toBeGreaterThan(blast);expect(event.snapshot?.areaDisplay).toMatchObject({shape:'sector',size:100,aperture:360,x:500,y:500});expect(event.presentation).toMatchObject({delta:-2,source:'场地事件「炸弹」'});}
+    expect(s.areaDisplay).toBeUndefined();
+  });
+  it('bombs chain within the same circle and each bomb explodes once', () => {
+    const s=game(),map=s.catalog.maps[s.mapId];map.events=[];s.chapter=3;
+    [{x:500,y:500},{x:560,y:580},{x:620,y:660},{x:1000,y:1000}].forEach((p,i)=>Object.assign(map.panels[i],p));
+    s.players.forEach((p,i)=>{p.position=i===0?'p2':'p3';p.hp=5;});
+    s.bombs=[{panel:'p0',chapter:3},{panel:'p1',chapter:99},{panel:'p2',chapter:99},{panel:'p3',chapter:99}];
+    chapterEvents(s);
+    expect(s.bombs).toEqual([{panel:'p3',chapter:99}]);
+    expect(s.events.filter(e=>e.presentation?.type==='area')).toHaveLength(3);
+    expect(s.players.map(p=>p.hp)).toEqual([1,5,5,5]);
+  });
   it('reports the played or triggered card to listeners on a different card', () => {
     const s = game();
     const eventContext = (key: Extract<Expr, { op: 'context' }>['key']): Expr => ({ op: 'context', key });

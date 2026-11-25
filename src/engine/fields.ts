@@ -6,6 +6,10 @@ import { changeStars, bounded, context, damageHp, drawCards, healHp, moveUnit, l
 // FB-091（真人 2026-11-23 10:51）：房间「游戏节奏＝高速」时，战斗与卡片／角色效果**以外**的星星与抽卡翻倍。
 //   那条「章节开始收入」与慈善的抽牌都属于「其它方式」，所以两处都过一遍 tempo 那两条函数（正常节奏原样交回）。
 import { tempoDrawCount, tempoStarGain } from '../shared/matchSettings';
+import { resolveRegion, regionContains } from '../shared/regions';
+
+// Covers the center and two neighboring panels on each side of seed-orbit.
+export const BOMB_BLAST_RADIUS = 100;
 
 export const FIELD_PERIOD: Record<FieldEvent, number> = { airRaid: 5, amplify: 6, backtrack: 8, battlefield: 6, bomber: 2, charity: 5, confusion: 7, freeze: 5, goo: 5, homeRoulette: 9, mineLayer: 3, miracle: 5, mystery: 5, randomWarp: 5, regeneration: 5, sprint: 6, treasure: 1, spores: 3 };
 const ORDER: FieldEvent[] = ['airRaid','regeneration','amplify','backtrack','battlefield','bomber','charity','confusion','freeze','goo','homeRoulette','mineLayer','miracle','randomWarp','sprint','treasure','spores'];
@@ -62,14 +66,19 @@ export function chapterEvents(s: GameState): HookEvent[] {
   }
   const explosions = s.bombs.filter(b=>b.chapter<=s.chapter);
   const exploded=new Set<typeof s.bombs[number]>();
+  const previousArea = s.areaDisplay;
   while(explosions.length) {
     const bomb=explosions.shift()!;if(exploded.has(bomb))continue;exploded.add(bomb);
     const origin=map.panels.find(p=>p.id===bomb.panel)!;
-    const inCross=(id:string)=>{const target=map.panels.find(p=>p.id===id)!;return (Math.abs(target.x-origin.x)<20&&Math.abs(target.y-origin.y)<=144)||(Math.abs(target.y-origin.y)<20&&Math.abs(target.x-origin.x)<=144);};
-    for(const p of s.players)if(inCross(p.position))damageHp(s,p.id,2,p.id,hooks,false,t('engine.plain_37'));
-    for(const other of s.bombs)if(!exploded.has(other)&&inCross(other.panel))explosions.push(other);
-    log(s,t('engineconv.1051', { p0: bomb.panel }), 'battle');
+    const blast = resolveRegion({ shape: 'sector', references: 0, movable: false, rotatable: false },
+      { x: origin.x, y: origin.y, angle: 0, size: BOMB_BLAST_RADIUS, aperture: 360 }, () => origin);
+    const affected = new Set(map.panels.filter(panel => regionContains(blast, panel)).map(panel => panel.id));
+    s.areaDisplay = blast;
+    log(s,t('engineconv.1051', { p0: bomb.panel }), 'battle', { presentation: { type: 'area', actor: '', region: blast } });
+    for(const p of s.players)if(affected.has(p.position))damageHp(s,p.id,2,p.id,hooks,false,t('engine.plain_37'));
+    for(const other of s.bombs)if(!exploded.has(other)&&affected.has(other.panel))explosions.push(other);
   }
   s.bombs=s.bombs.filter(b=>!exploded.has(b));
+  if (previousArea) s.areaDisplay = previousArea; else delete s.areaDisplay;
   return hooks;
 }

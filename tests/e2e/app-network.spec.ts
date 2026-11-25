@@ -325,8 +325,17 @@ test('only the actor can adjust; confirmed region appears to observers and clear
     await expect(page.getByRole('dialog', { name: '选定区域', exact: true })).toBeVisible();
     await expect(guest.getByRole('dialog', { name: '选定区域', exact: true })).toHaveCount(0);
     await expect(guest.locator('.region-overlay')).toHaveCount(0);
-    await page.getByRole('dialog', { name: '选定区域', exact: true }).getByRole('button', { name: '确认区域', exact: true }).click();
-    await expect.poll(() => actor.commands.at(-1)?.value).toBe('[450,380,0]');
+    // 现场调好的位置不能被一次不相干的房间推送抹掉：这里用另一席位来了一句聊天当那次推送
+    // （`update()` 走的是服务端 broadcast 同一条路，客户端每收一次就重新解析出一份新对象）。
+    const regionDialog = page.getByRole('dialog', { name: '选定区域', exact: true });
+    const originX = regionDialog.getByLabel('原点 X');
+    await originX.fill('520');
+    actor.room.chat = [{ id: 'chatter', from: 'u1', name: '对面旅人', text: '我先想想', at: Date.now() }];
+    actor.update();
+    await expect(page.locator('.chat-entry p')).toHaveText('我先想想');
+    await expect(originX).toHaveValue('520');
+    await regionDialog.getByRole('button', { name: '确认区域', exact: true }).click();
+    await expect.poll(() => actor.commands.at(-1)?.value).toBe('[520,380,0]');
     delete actor.view.pending;
     delete observer.view.pending;
     actor.view.areaDisplay = region;

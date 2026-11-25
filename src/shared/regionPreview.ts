@@ -112,15 +112,21 @@ export function regionPreviews(work: Definition, view: PlayerView, self: string)
                 if (seen.has(id))
                     continue;
                 seen.add(id);
-                const values: Record<string, Value> = {}, unknown: string[] = [];
-                for (const p of regionPorts(n.config)) {
-                    const v = input(n, p.id);
-                    if (v === undefined)
-                        unknown.push(p.id);
-                    else
-                        values[p.id] = v;
+                // 试摆只是给人看的，描述不出来的那一个跳过就行：这一份预览是在对局页面里当渲染算的，
+                // 让它抛出去会把整页带走。正常内容不会走到这里（保存、导入与提交房间都要先过编译），
+                // 但作品目录、节点表或存档来自别的版本时，这里的输入未必还成立。
+                try {
+                    const values: Record<string, Value> = {}, unknown: string[] = [];
+                    for (const p of regionPorts(n.config)) {
+                        const v = input(n, p.id);
+                        if (v === undefined)
+                            unknown.push(p.id);
+                        else
+                            values[p.id] = v;
+                    }
+                    out.push({ id, label: [owner.name, g.name, n.label ?? nodeDefinition(n, g, doc).label].join(' · '), node: n, values, unknown });
                 }
-                out.push({ id, label: [owner.name, g.name, n.label ?? nodeDefinition(n, g, doc).label].join(' · '), node: n, values, unknown });
+                catch { /* 这一个区域摆不出来，其余照旧 */ }
             }
             else if (n.type === 'call') {
                 try {

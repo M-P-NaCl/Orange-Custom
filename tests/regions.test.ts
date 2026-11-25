@@ -182,4 +182,25 @@ describe('geometric regions', () => {
         expect(items[0].label).toContain(shared.name);
         expect(items[0].unknown).toEqual([]);
     });
+    it('drops an undescribable region node from the private preview instead of throwing', () => {
+        const view = getPlayerView(setup(), 'u0');
+        // ① 整件作品只有这一个选区节点、而它的配置描述不出来：预览是空的，不是把对局页带走
+        // （那颗「预览区域」按钮按 items.length 决定画不画，抛出去会让整页白掉）。
+        const alone = regionCard('square', 0), aloneArea = alone.effectGraph!.graphs[0].nodes.find(n => n.type === 'selectArea')!;
+        aloneArea.config = { shape: 'square', references: 2, movable: false, rotatable: false, includeKO: false, vertices: DEFAULT_REGION.vertices };
+        expect(() => regionPreviews(alone, view, 'u0')).not.toThrow();
+        expect(regionPreviews(alone, view, 'u0')).toEqual([]);
+        // 静态那道闸照样拦着这份配置：兜底只用于这一处渲染，不是把不合法的选区放过去。
+        expect(compileEffectGraph(alone.effectGraph!, alone).diagnostics.some(d => d.severity === 'error')).toBe(true);
+        // ② 同一张图里另一个选区是好的，它照常进预览清单。
+        const card = regionCard('square', 0), graph = card.effectGraph!.graphs[0], good = graph.nodes.find(n => n.type === 'selectArea')!;
+        const broken = createNode('selectArea');
+        broken.config = { shape: 'polygon', references: 0, movable: true, rotatable: true, includeKO: false, vertices: [{ x: 0, y: 0 }, { x: 40, y: 40 }] };
+        broken.values = { x: 10, y: 10, angle: 0 };
+        graph.nodes.push(broken);
+        const continuation = graph.edges.find(e => e.kind === 'exec' && e.source === good.id)!;
+        continuation.source = broken.id;
+        graph.edges.push({ id: 'broken-after-good', kind: 'exec', source: good.id, sourcePort: 'next', target: broken.id, targetPort: 'in' });
+        expect(regionPreviews(card, view, 'u0').map(i => i.node.id)).toEqual([good.id]);
+    });
 });

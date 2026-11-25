@@ -15,7 +15,11 @@ export function RegionSelection({ initial, game, confirm, close, preview = false
     preview?: boolean;
 }) {
     const [region, setRegion] = useState(initial), [pan, setPan] = useState(false);
-    useEffect(() => setRegion(initial), [initial]);
+    // 只有基准区域真的变了才回到基准。按对象身份重置会在每一次房间推送时抹掉操作者现场调到一半的位置：
+    // 联机端每收一份快照都重新解析出新对象（`choice.area` 换一份），于是对面发一句聊天、观众进门或席位
+    // 掉线重连，都会把已经拖好的区域弹回原点。序列化成一份可比的内容，内容没变就不重置。
+    const base = JSON.stringify(initial);
+    useEffect(() => setRegion(initial), [base]);
     const map = game.catalog.maps[game.mapId], hits = regionHits(region, map.panels, game.players);
     return <RegionDialog title={t(preview ? 'region.preview' : 'region.title')} close={close}><div className="region-selection-panel">
  <h3>{t(preview ? 'region.preview' : 'region.title')}</h3><p>{t(preview ? 'region.preview_hint' : 'region.help')}</p>

@@ -8,6 +8,27 @@ import { presentationFields, type PresentationSnapshot } from '../../src/shared/
 
 import { match } from './presentation.helpers';
 import { DEFAULT_REGION, type Region } from '../../src/shared/regions';
+import { chapterEvents } from '../../src/engine/fields';
+import { createGame } from '../../src/engine/game';
+import { samplePack, toCatalog, defaultDeck } from '../../src/shared/sample';
+
+test('a bomber explosion displays its actual circular radius throughout damage',async({page})=>{
+  const catalog=toCatalog(samplePack());
+  const state=createGame(catalog,'seed-orbit',[{id:'u0',name:'演出测试玩家',characterId:'seed-wanderer',deck:defaultDeck(catalog)}],42,'local',true);
+  state.catalog.maps[state.mapId].events=[];state.chapter=3;
+  state.players.forEach((p,i)=>{p.position=i===0?'p0':'p24';p.hp=5;});
+  state.bombs=[{panel:'p0',chapter:3}];const start=state.events.length;chapterEvents(state);
+  const events=state.events.slice(start).filter(e=>e.presentation?.type==='area'||e.presentation?.type==='resource'&&e.presentation.resource==='hp');
+  const {emitBatch}=await match(page);
+  emitBatch(events.map(e=>e.presentation!),events.map(e=>e.snapshot!));
+  await expect(page.locator('.region-overlay path')).toHaveAttribute('d',/A 100 100/);
+  await expect(page.locator('.region-overlay > circle')).toHaveCount(6); // five hit panels and the origin
+  for(let step=0;step<16&&!await page.locator('.presentation-resource').count();step++)await page.clock.runFor(250);
+  await expect(page.locator('.presentation-resource')).toBeVisible();
+  await expect(page.locator('.region-overlay')).toHaveCount(1);
+  await page.clock.runFor(4500);
+  await expect(page.locator('.region-overlay')).toHaveCount(0);
+});
 
 test('confirmed geometric region stays on the board during its actual presentation and clears afterwards',async({page})=>{
   const {view,emit}=await match(page);
