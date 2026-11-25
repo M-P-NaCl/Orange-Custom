@@ -610,6 +610,9 @@ test('region configuration, private card preview, mobile adjustment and actual r
     await page.getByRole('button', { name: '预览区域', exact: true }).click();
     const preview = page.getByRole('dialog', { name: '预览区域', exact: true });
     await expect(preview).toContainText('仅本人可见');
+    const previewClose=preview.getByRole('button',{name:'关闭',exact:true});
+    await expect(previewClose).toHaveClass(/region-dialog-close/);await expect(previewClose).toHaveCount(1);await expect(preview.locator('.region-footer button')).toHaveCount(0);
+    const closeStyle=await previewClose.evaluate(el=>{const s=getComputedStyle(el);return {border:parseFloat(s.borderTopWidth),background:s.backgroundColor,height:el.getBoundingClientRect().height};});expect(closeStyle.border).toBeGreaterThanOrEqual(1);expect(closeStyle.background).not.toBe('rgba(0, 0, 0, 0)');expect(closeStyle.height).toBeGreaterThanOrEqual(44);
     await preview.getByLabel('原点 X', { exact: true }).last().fill('500');
     await expect(preview.locator('.region-overlay path').first()).toHaveAttribute('transform', /translate\(500 /);
     const viewBoxBeforeDrag=await preview.locator('.board-svg').getAttribute('viewBox');
@@ -619,7 +622,13 @@ test('region configuration, private card preview, mobile adjustment and actual r
     await page.evaluate(()=>{document.documentElement.dataset.theme='dark';});
     await page.screenshot({path:'.cache/screenshots/regions/preview-dark.png'});
     await page.evaluate(()=>{delete document.documentElement.dataset.theme;});
-    await preview.getByRole('button', { name: '关闭', exact: true }).click();
+    await page.setViewportSize({width:430,height:900});
+    await preview.getByText('初始参数（仅试摆）',{exact:true}).click();
+    const previewPanel=preview.locator('.region-selection-panel');await previewPanel.evaluate(el=>{el.scrollTop=el.scrollHeight;});
+    await expect(previewClose).toBeInViewport({ratio:1});
+    const closeBox=await previewClose.boundingBox(),panelBox=await previewPanel.boundingBox();expect(closeBox!.x).toBeGreaterThan(panelBox!.x+panelBox!.width/2);expect(closeBox!.y+closeBox!.height).toBeLessThan(panelBox!.y+90);
+    await page.screenshot({path:'.cache/screenshots/regions/preview-close-mobile.png'});
+    await previewClose.click();
     await expect(page.getByLabel('对局日志，最新记录在前')).not.toContainText('已确认区域');
     await page.setViewportSize({ width: 430, height: 900 });
     await page.getByRole('button', { name: '使用卡片', exact: true }).click();

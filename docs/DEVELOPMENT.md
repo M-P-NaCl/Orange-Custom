@@ -1,5 +1,11 @@
 # 项目进度与交接
 
+## 2026-11-25 · DEV-123 范围预览关闭按钮移至标题栏
+
+- 基线：`master / ca7918e`，开工工作树干净。本批未提交、未打包；版本与数据格式不变。
+- 改动：范围预览改为标题栏右上角的“× 关闭”按钮，带背景、边框和 44px 点击高度；标题栏随内容滚动保持可见。底部原文字关闭入口删除，空预览和参数错误界面共用同一关闭入口。
+- 验证：既有沙盒走查补充关闭按钮唯一性、背景／边框、右上角位置，以及手机展开参数并滚动后仍可见、可关闭的断言。区域验收（sandbox,play）全绿 56.7 秒：37 文件 533 项单测、4 分组 20 项浏览器走查；默认 verify 全绿 99.6 秒，复用区域结果并补跑 14 分组 87 项，合计 107 项浏览器走查通过。日志与报告位于 .cache/region-preview-close/area.log、area.json、verify.log、verify.json；生产前端已刷新，构建 93ba2833f979c0b3。已实看浅色、深色和手机滚动截图，git diff --check 通过；截图 `.cache/screenshots/regions/preview.png`、`preview-dark.png`、`preview-close-mobile.png`。
+
 ## 2026-11-25 · DEV-122 炸弹改为固定半径圆形爆炸
 
 - 基线：`master / fa2d4f2`；开工保留 DEV-121 已有的五个未提交文件（交接、RegionSelection、regionPreview、app-network、regions 单测），未覆盖这些修复。本批未提交、未打包，版本号保持原值。
