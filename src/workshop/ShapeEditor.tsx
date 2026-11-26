@@ -379,7 +379,7 @@ export function ShapeEditor({ vertices, change }: { vertices: MapPoint[]; change
         {vertices.map((point, index) => <div className="region-vertex" key={index}>
           {(['x', 'y'] as VertexField[]).map(field => <label key={field}>{`${index + 1} ${field}`}
             <input type="number" value={point[field]} onChange={event => change(setVertexField(vertices, index, field, Number(event.target.value)))}/></label>)}
-          <button disabled={!canRemoveVertex(vertices)} onClick={() => { apply(removeVertexAt(vertices, index)); setSelected(undefined); }}>{tx('region.remove_vertex')}</button>
+          <button type="button" className="button secondary" disabled={!canRemoveVertex(vertices)} onClick={() => { apply(removeVertexAt(vertices, index)); setSelected(undefined); }}>{tx('region.remove_vertex')}</button>
         </div>)}
       </details>
     </div>;

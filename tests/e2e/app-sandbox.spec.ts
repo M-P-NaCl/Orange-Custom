@@ -593,6 +593,32 @@ test('region configuration, private card preview, mobile adjustment and actual r
     await page.getByRole('button', { name: '设置区域形状', exact: true }).click();
     const config = page.getByRole('dialog', { name: '设置区域形状' });
     await config.getByLabel('区域形状', { exact: true }).selectOption('square');
+    // 真人 2026-11-26：「目前区域形状窗口下方的保存和关闭只是能点的文本，应该改成正式的按钮」。这两颗以前是裸
+    // `<button>`（弹窗里只有 `.region-modal button{margin}` 一条规则，全站那条 button 复位把它压成文本样子），
+    // 现在走全站那档按钮类、并搬进「预览区域／选定区域」同一张 sticky 底部条 `.region-footer`。
+    // 判据一次 evaluate 读完（两颗按钮各问一遍计算样式、再把面板滚上滚下，在这页大 DOM 上都是白送的时间）：
+    // 有描边、底色不透明、够高、就在这块面板的可见范围内、各一颗、关闭在前保存在后、按钮类别分档正确。
+    const footerLook = await config.locator('.region-config-panel').evaluate(el => {
+        const panel = el.getBoundingClientRect();
+        return Array.from(el.querySelectorAll('.region-footer button')).map(button => {
+            const style = getComputedStyle(button), rect = button.getBoundingClientRect();
+            return {
+                name: button.textContent?.trim() ?? '', className: button.className,
+                border: parseFloat(style.borderTopWidth), background: style.backgroundColor, height: rect.height,
+                inside: rect.bottom <= panel.bottom + 1 && rect.top >= panel.top - 1 && rect.width > 0,
+            };
+        });
+    });
+    expect(footerLook.map(entry => entry.name)).toEqual(['关闭', '保存区域设置']);
+    for (const entry of footerLook) {
+      expect(entry.border, `${entry.name} 没有描边，还是文本样子`).toBeGreaterThanOrEqual(1);
+      expect(entry.background, `${entry.name} 底色透明`).not.toBe('rgba(0, 0, 0, 0)');
+      expect(entry.height, `${entry.name} 矮得不像按钮`).toBeGreaterThanOrEqual(34);
+      expect(entry.inside, `${entry.name} 不在面板可见范围里`).toBe(true);
+    }
+    expect(footerLook[0]!.className, '关闭少了 secondary').toContain('button secondary');
+    expect(footerLook[1]!.className, '保存少了 primary').toContain('button primary');
+    await page.screenshot({path:'.cache/screenshots/regions/configuration-buttons.png'});
     await page.screenshot({path:'.cache/screenshots/regions/configuration.png'});
     await config.getByRole('button', { name: '保存区域设置' }).click();
     await expect(config).toHaveCount(0);

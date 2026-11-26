@@ -26,12 +26,17 @@ export function RegionConfig({ config, save }: {
      `<RegionOverlay instant` 这条写法保留着，预览与实机仍是同一份东西（tests/region-visual.test.ts 钉这一条）。 */}
  {draft.shape !== 'polygon' && <svg viewBox="-180 -180 360 360" className="region-shape-preview"><RegionOverlay instant region={{ ...draft, x: 0, y: 0, angle: 0, size: 120, width: 48, aperture: 270 }} panels={[]}/><path d="M -8 0 H 8 M 0 -8 V 8" stroke="currentColor"/></svg>}
  {draft.shape === 'polygon' && <ShapeEditor vertices={draft.vertices} change={next => setDraft(old => ({ ...old, vertices: next }))}/>}
- <p>{tx('region.change_warning')}</p>{error && <p role="alert">{error}</p>}<button onClick={() => { try {
+ <p>{tx('region.change_warning')}</p>{error && <p role="alert">{error}</p>}
+ {/* 真人 2026-11-26：「目前区域形状窗口下方的保存和关闭只是能点的文本，应该改成正式的按钮」。这两颗以前是裸
+     `<button>`，全站那条 button 复位把它们压成了文本样子（弹窗里只有 `.region-modal button{margin}` 一条）。
+     现在走「预览区域／选定区域」那两张窗口同一份底部条与同一档按钮类：关闭＝次要、保存＝主要且靠右
+     （`.region-footer .button.primary{margin-left:auto}`），面板滚动时它跟着（`.region-footer` 是 sticky）。 */}
+ <div className="region-footer"><button type="button" className="button secondary" onClick={() => setOpen(false)}>{tx('region.close')}</button><button type="button" className="button primary" onClick={() => { try {
             save({ ...regionConfig({ ...draft }) });
             setOpen(false);
         }
         catch (e) {
             setError(String((e as Error).message));
-        } }}>{tx('region.save')}</button><button onClick={() => setOpen(false)}>{tx('region.close')}</button>
+        } }}>{tx('region.save')}</button></div>
  </div></RegionDialog>}</>;
 }

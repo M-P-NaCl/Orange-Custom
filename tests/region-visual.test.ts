@@ -173,4 +173,15 @@ describe('效果范围叠加层的画法来源', () => {
     expect(editor).not.toMatch(/region\.invalid|regionConfig\(/);
     expect(editing).not.toMatch(/region\.invalid|regionConfig\(|\bthrow\b/);
   });
+
+  it('窗口下面那两颗是正式按钮，不是「能点的文本」', () => {
+    // 真人 2026-11-26：「目前区域形状窗口下方的保存和关闭只是能点的文本，应该改成正式的按钮」。
+    // 原因不是少写 button 标签（本来就是 `<button>`），而是少按钮类：全站那条 button 复位把裸 `<button>`
+    // 压成文本样子，弹窗那边只补了 `.region-modal button{margin}` 一条。现在走兄弟窗口同一张底部条
+    // `.region-footer` 与同一档类（关闭＝secondary、保存＝primary 且靠右，见 `.region-footer .button.primary`）。
+    expect(config).toContain('<div className="region-footer"><button type="button" className="button secondary"');
+    expect(config).toContain('className="button primary" onClick={() => { try {');
+    // 形状编辑器折叠区里那一行「删除顶点」以前也是裸的，一起收掉（画布上面那一排本来就有类）。
+    expect(editor).toContain('<button type="button" className="button secondary" disabled={!canRemoveVertex(vertices)}');
+  });
 });
