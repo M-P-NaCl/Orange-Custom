@@ -58,6 +58,18 @@ html:not([data-theme="dark"]) .app-shell:has(.game-page) .action-panel { backgro
 html:not([data-theme="dark"]) .app-shell:has(.game-page) :is(input, select, textarea):not([type=checkbox]) { color: var(--ink); background: #fff; border-color: var(--border); }
 html:not([data-theme="dark"]) .app-shell:has(.game-page) .button.secondary { color: #353d48; background: #fff; border-color: var(--border); }
 html:not([data-theme="dark"]) .app-shell:has(.game-page) .button.secondary:hover:not(:disabled) { background: #eef0f3; }
+/* FB-115（真人 2026-11-28 02:44：「现在调整动画速度的三个按钮虽然功能正常，但始终都是白色，看不出现在开的是什么设置」）。
+   根因是上面那两条：`.app-shell:has(.game-page)` 那组选择器的权重是 (0,5,1)，把 styles.css 里
+   「游戏节奏」三档（`.game-page .pace-toggle .button[aria-pressed="true"]`，权重 (0,4,0)）、
+   棋盘镜头那颗「全图」与手牌那三档选中态（game-stage.css `.hand-actions [aria-pressed="true"]`，权重 (0,2,0)）
+   全盖掉了——本机 1440 读 computed：选中那颗「快」是 rgb(255,255,255) ／边框 rgb(226,229,233)，
+   与没选中的两颗一字不差，只剩字重 650 对 550（实测 .cache/fb115/probe-before.json）。
+   修法不是给这一处开洞：对局页里**所有**按下的 `.button.secondary` 统一走那条语义绿
+   （与 styles.css 那两条同一个值 #75927b/#e1ecdd/#23492d），权重 (0,6,1) 压得过上面那两条冷档。
+   冷调口径不变：没按下的仍是 #fff 配 --border；按下是「选中」这一条语义色，FB-107 早就写明不参与冷暖。
+   黑夜模式一字未动（theme-dark.css 那三条 [aria-pressed="true"] 仍按纯色深灰／深绿走）。 */
+html:not([data-theme="dark"]) .app-shell:has(.game-page) .button.secondary[aria-pressed="true"] { color: #23492d; background: #e1ecdd; border-color: #75927b; font-weight: 650; }
+html:not([data-theme="dark"]) .app-shell:has(.game-page) .button.secondary[aria-pressed="true"]:hover:not(:disabled) { background: #d7e5d2; }
 html:not([data-theme="dark"]) .app-shell:has(.game-page) .log-entry { border-bottom-color: #eef0f3; }
 /* 同一条理由：侧栏那颗选中的入口与悬停底色在对局页里仍是 styles.css 的暖绿（实测 rgb(224,231,212) ／
    rgb(215,226,203)），其他界面是 minimal.css 上面那两条冷档——两边同一控件两种颜色也算「不统一」。 */
@@ -85,6 +97,24 @@ html:not([data-theme="dark"]) .app-shell:has(.game-page) .board-area { backgroun
 .connect-layout { display: block; max-width: 460px; margin-top: 18px; }
 .workshop-create-strip { padding: 0; background: none; border: 0; }
 .workshop-library-layout { display: grid; grid-template: "works templates" auto / minmax(0, 1fr) minmax(220px, 280px); gap: 24px; align-items: start; }
+/* FB-117（真人 2026-11-28 02:49：「目前有些地方的按键或其它元素等会随着整个页面移动而滚动，保留固定在页面上/下方可能会更易于使用。例如说，工坊界面里上面的新建、管理、搜索筛选排序等等。具体范围需要进一步明确」）。
+   本机的量：作品库那一屏文档高 1613、视口 917，`.page-heading` 30／`.workshop-create-strip` 232／`.workshop-filter` 299 三条
+   全是 `position:static`（实测链：.workshop-page → main.main-content → .app-shell → body 一路 overflow:visible、没有滚动容器），
+   所以整页滚到列表底部时这 88px 的控件（新建那一排 39 + 标签／搜索／排序那一排 49）全滚出窗口，要改个搜索词或换个标签得先滚回顶上。
+   口径（这一波只做 dev 点名的这一屏，别处先记下不做）：把「新建四颗 + 类型标签／搜索／管理作品／排序·筛选 + 打开管理之后那排批量操作」
+   整块吸在窗口顶上（Workshop.tsx 里新增的 `.workshop-library-bar`），往下翻列表时一直够得着；
+   窗口顶上那条「内容工坊 + 导入内容包／导出工坊／卡组预设」标题行仍跟着页面走——
+   那三是低频动作，而且标题行也吸住的话顶上要再吃掉 54px（1440 宽实测那排 54，加上这一整块 97 就是 151），留给列表的地方太少。
+   「管理作品」本来在标题行那一排，dev 同日 03:31 追加「需要将工坊中“管理作品”按钮放到“排序/筛选”旁边」，已搬进上面那一整块的筛选行
+   （与「排序 · 筛选」同组紧挨，见 styles.css 里 `.workshop-filter` 那两条注释）。
+   ≤680px（手机档）不吸：那一屏新建四颗会换行、标签／搜索／排序那一排实测 133px 高（整块 230px），
+   吸住就没地方看作品了，仍按原位随页滚动（390 宽实测滚到 500 时那块 top 读到 -197，随页面走）。
+   底色跟着页面那一档（#fafbfc／黑夜 #1c1c1c，见 theme-dark.css 那一条），否则列表会从缝里透出来；
+   那条分隔线也从 `.workshop-filter` 的 border-bottom 挪到这块自己身上，避免吸住之后并排两条线。 */
+.workshop-page .workshop-library-bar { position: sticky; top: 0; z-index: 4; background: #fafbfc; box-shadow: 0 1px 0 var(--border); margin-bottom: 24px; }
+.workshop-page .workshop-library-bar .workshop-create-strip { margin: 8px 0 10px; }
+.workshop-page .workshop-library-bar .workshop-filter { margin: 0 0 8px; border-bottom: 0; }
+@media (max-width: 680px) { .workshop-page .workshop-library-bar { position: static; } }
 .workshop-works { grid-area: works; min-width: 0; }
 .workshop-templates { grid-area: templates; min-width: 0; padding: 18px; }
 .workshop-templates h2 { margin: 0 0 12px; font-size: 15px; }

@@ -24,6 +24,8 @@ export const graphNodeTexts = {
   'graph.option.value_type_finite': '有限数值',
   'graph.option.value_type_boolean': '布尔',
   'graph.option.value_type_text': '文本',
+  // 真人 2026-11-28：「创建列表」属性页上那句口径；下拉里的「任意值」复用 graph.type.any，与端口上显示的类型名同一份措辞。
+  'graph.hint.list_item_type': '「任意值」＝不限类型，列表类型按第 1 项填的值判断（旧作品就是这个）。选定具体类型后，每个项目都要填上或接一条同类型的数据线；用到这颗节点时缺一项就会点名。选作品定义时项目直接下拉选作品。',
 
   // 列表查询方式
   'graph.option.operation_length': '长度',
@@ -88,6 +90,8 @@ export const graphNodeTexts = {
   'graph.field_label.property': '属性',
   'graph.field_label.key': '上下文',
   'graph.field_label.value_type': '常量类型',
+  // 真人 2026-11-28：「创建列表」那颗与「常量类型」同款的下拉。
+  'graph.field_label.item_type': '项目类型',
   'graph.field_label.operator': '运算',
   // FB-066（真人 11-13 01:19）：「限时属性调整」节点上的两处字段名（属性沿用「要固定的那一项」同类的写全法，单位三档）。
   'graph.field_label.stat_timed_adjust': '要限时调整的属性',

@@ -87,6 +87,27 @@ export function valueType(value: Value): TypeDescriptor {
   return typeof value === 'number' ? t.finite : typeof value === 'boolean' ? t.boolean : t.text;
 }
 export function isReference(value: Value): value is ObjectReference { return !!value && typeof value === 'object' && !Array.isArray(value) && '$ref' in value; }
+/**
+ * 常量类型（真人 2026-11-28：「常量」节点以前只能出数值／布尔／文本，所以一件作品定义没法当常量往下传；
+ * 「创建列表」也因此在手动填写时只能填数字）。节点配置里存的是下面这些 id 字符串，端口类型一律由
+ * `constantType` 现算——这张表是那颗节点的属性下拉、注册表的取值校验、编译与运行时兜底的唯一来源。
+ * 「任意」不在这里：它只对创建列表有意义（＝不限制、按填进去的值判断类型），常量选了它就几乎连不出去。
+ */
+export const constantValueTypes = ['number', 'finite', 'boolean', 'text', 'cardDefinition', 'character', 'map', 'reserveDefinition'] as const;
+/** 能当常量持有、并且能在节点里直接「选择作品」的那四种定义。 */
+export const constantObjectKinds = ['cardDefinition', 'character', 'map', 'reserveDefinition'] as const;
+export function constantType(value: unknown): TypeDescriptor {
+  const id = String(value);
+  if (id === 'number') return t.number;
+  if (id === 'finite') return t.finite;
+  if (id === 'boolean') return t.boolean;
+  if (id === 'text') return t.text;
+  return (constantObjectKinds as readonly string[]).includes(id) ? t.object(id as ObjectKind) : t.any;
+}
+/** 没填值时的兜底：文本空串、布尔 false、对象引用留空（null），数值仍是 0（沿用旧版读法）。 */
+export function constantDefault(type: TypeDescriptor): Value {
+  return type.kind === 'text' ? '' : type.kind === 'boolean' ? false : type.kind === 'object' ? null : 0;
+}
 export function graphId(prefix = 'n'): string { return `${prefix}-${crypto.randomUUID()}`; }
 export function createNode(type: string, position = { x: 100, y: 100 }): GraphNode { return { id: graphId(), type, position, config: {}, values: {} }; }
 export function createGraph(kind: EffectGraph['kind'], name: string, hook?: Hook): EffectGraph {

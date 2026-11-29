@@ -349,6 +349,20 @@ export function advance(initial: GameState): GameState {
         if (opponents.length) choose(s, current.id, 'challenge', t('engine.prompt.challenge'), [{ value: 'pass', label: t('engine.label.continue_move') }, ...opponents.map(p => ({ value: p.id, label: t('engine.label.challenge_target', { name: p.name, hp: displayValue(p.hp) }) }))]);
         break;
       }
+      case 'challengeRound': {
+        // FB-118（真人 2026-11-28 04:05：「当移动至存在多个玩家的格子时，目前只能挑战其中一个玩家，应当可以对同格的每一个玩家都选择一次挑战」）。
+        // 改前实测：四位同人挤在一格，落地那一位第一轮确实被列出「继续移动／挑战 u1／u2／u3」，可一跟 u1 打完，
+        // 队列里只剩停格效果与回合结束（pending 直接变成下一环节的 standby），同格那两位从头到尾没被再问过。
+        // 这一条是那一轮挑战的**续问**：`startBattle` 把战斗流程压在它前面，所以轮到它时上一场已经收场；
+        // 只要发起人还站着、还在同一格，就把名单里剩下的人再列一次。名单是落地那一刻定下的，每人只被问一次，
+        // 中途倒下或离开这一格的从名单里划掉；选「继续移动」或名单空了就照常往下走停格与回合结束。
+        const starter = s.players.find(pl => pl.id === id);
+        const rest = starter ? (task.pool ?? []).filter(foe => { const o = s.players.find(pl => pl.id === foe); return !!o && !o.ko && asNumber(o.hp) > 0 && o.position === starter.position; }) : [];
+        if (starter && !starter.ko && asNumber(starter.hp) > 0 && rest.length) {
+          choose(s, starter.id, 'challenge', t('engine.prompt.challenge'), [{ value: 'pass', label: t('engine.label.continue_move') }, ...rest.map(foe => { const o = player(s, foe); return { value: foe, label: t('engine.label.challenge_target', { name: o.name, hp: displayValue(o.hp) }) }; })]);
+        }
+        break;
+      }
       case 'homeCheck': {
         if (current.ko) { prepend(s, { type: 'endTurn' }); break; }
         if (s.movement > 0 && current.position === current.home) {
@@ -449,6 +463,14 @@ export function advance(initial: GameState): GameState {
       }
       case 'battleCard': {
         if (!s.battle) break;
+        // FB-119（真人 2026-11-28 04:06：「当战斗在使用卡片前（例如说，战斗开始时的效果）就有一方倒下时，战斗应该在使用卡片前结束。现在存活的一方还能使用卡片」）。
+        // 这一条以前只判「来选卡的这一方自己倒没倒」，于是「战斗开始时」那条监听把对手打倒之后，活着的一方照样被弹出秘密选卡窗口，
+        // 还能扣星往一个已经倒地的人身上打一张（实测 u1 已 ko、u0 仍收到「选择一张战斗卡，或跳过」）。
+        // 现在两方任一方不再站着就直接收场，判据与下面 `attack` 那条完全一致（读 `unit().hp`，玩家与野怪／Boss 同一把尺）；
+        // 排在这后面的 battleCard／revealCards／attack 因为 `s.battle` 已删各自跳过（这套「战斗没了就自己让路」的写法是 DEV-73 那批定下的）。
+        // 这一倒地是效果造成的、不是战斗击杀，所以星星与胜利数都不转移（RULES.md 那条口径没动，helpers.ts 里的 combat 门控一字未改）；
+        // 战斗类储备到期与「战斗结束时」监听仍由 finishBattle 照排，也照常给一条战斗结束的演出。
+        if (asNumber(unit(s, s.battle.attacker).hp) <= 0 || asNumber(unit(s, s.battle.defender).hp) <= 0) { finishBattle(s); break; }
         const p = s.players.find(p => p.id === id);
         if (!p || p.ko) { s.battle.choices[id] = null; break; }
         choose(s, id, 'battleCard', t('engine.prompt.battle_card'), [{ value: 'skip', label: t('engine.label.no_battle_card') }, ...usableCards(s, id, true).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name }))]); break;
@@ -545,7 +567,10 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
     }
     case 'path': if (p) { moveUnit(s, p, value); s.movement--; s.movementSteps++; } break;
     case 'warpNode': if(p)moveUnit(s, p, value, 'warp');break;
-    case 'challenge': if (value !== 'pass') { if (!p || !['ice','slide'].includes(panelType(s,p.position))) {s.tasks = s.tasks.filter(t => t.type !== 'homeCheck'); prepend(s, { type: 'land' }, { type: 'endTurn' });} startBattle(s, actor, value); } break;
+    // FB-118（真人 2026-11-28 04:05）：这一格还没交手过的人照原样带进 `challengeRound`，排在停格效果与回合结束之前、
+    // 这场战斗的流程之后（`startBattle` 会把战斗那几条压到更前），于是一场打完会自动再问一轮。
+    // 名单直接取自这次弹出的选项（去掉「继续移动」与刚挑中的那位），不再另存一份状态，也就不怕中途有人倒下或离场。
+    case 'challenge': if (value !== 'pass') { if (!p || !['ice','slide'].includes(panelType(s,p.position))) {s.tasks = s.tasks.filter(t => t.type !== 'homeCheck'); prepend(s, { type: 'land' }, { type: 'endTurn' });} const untouched = choice.options.map(option => option.value).filter(option => option !== 'pass' && option !== value); if (untouched.length) prepend(s, { type: 'challengeRound', player: actor, pool: untouched }); startBattle(s, actor, value); } break;
     case 'home': if (value === 'stop') s.movement = 0; break;
     case 'norma': if (p) p.norma = value as 'stars' | 'wins'; break;
     case 'discard': if (p) {

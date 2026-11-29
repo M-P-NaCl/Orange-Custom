@@ -2,7 +2,7 @@ import legacySeeds from './fixtures/legacy-seeds.json';
 import type { ContentPack } from '../src/shared/types';
 import { describe, expect, it } from 'vitest';
 import { assignable, createGraph, createNode, t, type EffectGraphDocument, type EffectGraph, type GraphNode } from '../src/shared/graph/types';
-import { nodeDefinition, nodeDefinitions, objectProperties, propertyInputType } from '../src/shared/graph/registry';
+import { nodeDefinition, nodeDefinitions, objectProperties, outputType, propertyInputType } from '../src/shared/graph/registry';
 import { nodeConfigFields } from '../src/shared/graph/configuration';
 import { STAT_LABELS } from '../src/shared/labels';
 import { compileEffectGraph, requireCompiledGraph, validValue } from '../src/shared/graph/compiler';
@@ -447,6 +447,71 @@ describe('typed graph compiler and runtime', () => {
     expect(compileEffectGraph(s.document, s.definition).diagnostics.some(d => d.severity === 'error' && d.message.includes('计时单位只能选'))).toBe(true);
     // 这颗节点改的是游戏状态，所以不进常驻图（effectRoots 的常驻白名单没列它）。
     expect(acceptsPassiveNode({ op: 'adjustStatTimed', target: { op: 'literal', value: 'u0' }, stat: 'atk', amount: { op: 'literal', value: 1 }, duration: { op: 'literal', value: 1 }, unit: 'turn' })).toBe(false);
+  });
+  // 真人 2026-11-28：「常量」的属性里多了四种作品定义，「创建列表」也多了一颗同款的项目类型下拉（另加一项保持现状的「任意值」）。
+  it('carries a work definition through the constant node and names an unpicked one at compile time', () => {
+    const s = setup();
+    const constant = s.node('literal', { valueType: 'cardDefinition' }, { value: ref('cardDefinition', 'seed-pocket') });
+    const give = s.node('action:giveCard', {}, { target: ref('player', 'u0') });
+    s.edge(constant, 'value', give, 'definition');
+    s.edge(s.graph.nodes[0], 'next', give, 'in', 'exec');
+    expect(nodeDefinition(constant, s.graph, s.document).outputs[0].type).toEqual(t.object('cardDefinition'));
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    const result = s.run();
+    expect(result.trace.error).toBeUndefined();
+    expect(result.state.players[0].hand.at(-1)).toMatchObject({ definitionId: 'seed-pocket', generated: true });
+    // 选了作品类型却没挑作品＝这条通道是空的：数值那档没填能按 0 兜底，作品没挑要在编辑期点名，而不是等对局里「输入不能为空」。
+    delete constant.values.value;
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.some(d => d.severity === 'error' && d.message.includes('还没挑一件作品'))).toBe(true);
+    constant.values.value = 'seed-pocket';
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.some(d => d.severity === 'error' && d.message.includes('常量与声明类型不一致'))).toBe(true);
+    // 两颗节点的下拉共用 types.ts 那一张表：列表那一侧只多一项「任意」＝旧版行为，常量没有这一档。
+    expect(nodeConfigFields(constant, s.graph, s.document).options.valueType.map(([id]) => id))
+      .toEqual(['number', 'finite', 'boolean', 'text', 'cardDefinition', 'character', 'map', 'reserveDefinition']);
+    expect(nodeConfigFields(s.node('list', {}), s.graph, s.document).options.itemType.map(([id]) => id))
+      .toEqual(['any', ...nodeConfigFields(constant, s.graph, s.document).options.valueType.map(([id]) => id)]);
+    expect(nodeConfigFields(s.node('list', {}), s.graph, s.document).labels.itemType).toBe('项目类型');
+  });
+  it('types 创建列表 items from the node property while 任意值 keeps inferring from what was filled', () => {
+    const s = setup();
+    // 旧作品里根本没有 itemType 这一项：读出来就是「任意值」，端口仍是任意、列表类型照旧按第 1 项填的值推。
+    const legacy = s.node('list', {}, { item0: 3 }); delete legacy.config.itemType;
+    expect(nodeDefinition(legacy, s.graph, s.document).inputs.map(p => [p.type, p.default])).toEqual([[t.any, 0]]);
+    expect(outputType(legacy, 'value', s.graph, s.document)).toEqual(t.list(t.finite));
+    const text = s.node('list', { count: 2, itemType: 'text' }, { item0: '甲', item1: '乙' });
+    expect(nodeDefinition(text, s.graph, s.document).inputs.map(p => [p.type.kind, p.default])).toEqual([['text', ''], ['text', '']]);
+    expect(outputType(text, 'value', s.graph, s.document)).toEqual(t.list(t.text));
+    const definitions = s.node('list', { count: 2, itemType: 'cardDefinition' });
+    const spec = nodeDefinition(definitions, s.graph, s.document);
+    expect(spec.inputs.map(p => [p.type, Object.hasOwn(p, 'default')])).toEqual([[t.object('cardDefinition'), false], [t.object('cardDefinition'), false]]);
+    expect(spec.outputs[0].type).toEqual(t.list(t.object('cardDefinition')));
+    // 三颗列表都没挂进流程时不拦作者（没用到就不点名），与旧版那条「未连接到入口的素材不参与执行」一致。
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    const hold = s.node('capture'), loop = s.node('forEach'), give = s.node('action:giveCard', {}, { target: ref('player', 'u0') });
+    s.edge(text, 'value', hold, 'value');
+    s.edge(s.graph.nodes[0], 'next', hold, 'in', 'exec');
+    s.edge(hold, 'next', loop, 'in', 'exec');
+    s.edge(definitions, 'value', loop, 'list');
+    s.edge(loop, 'body', give, 'in', 'exec');
+    s.edge(loop, 'item', give, 'definition');
+    const missing = compileEffectGraph(s.document, s.definition).diagnostics.filter(d => d.severity === 'error').map(d => d.message);
+    expect(missing).toEqual(expect.arrayContaining(['缺少输入：第 1 项', '缺少输入：第 2 项']));
+    definitions.values.item0 = ref('cardDefinition', 'seed-pocket');
+    definitions.values.item1 = ref('cardDefinition', 'seed-pocket');
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.filter(d => d.severity === 'error')).toEqual([]);
+    const before = s.state.players[0].hand.length;
+    const result = s.run();
+    expect(result.trace.error).toBeUndefined();
+    expect(result.state.players[0].hand.length).toBe(before + 2);
+    // 填错类型当场点名（这就是「手动输入只能填数字」那一档现在能改成文本／作品的另一半保障）。
+    definitions.values.item1 = 7;
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.some(d => d.severity === 'error' && d.message.includes('输入类型错误：第 2 项'))).toBe(true);
+    definitions.values.item1 = ref('cardDefinition', 'seed-pocket');
+    text.values.item0 = 3;
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.some(d => d.severity === 'error' && d.message.includes('输入类型错误：第 1 项'))).toBe(true);
+    // 项目类型也参与连线判定：把它换成 number，那条接进「给予卡片」作品端口的数据线就报不兼容。
+    definitions.config.itemType = 'number'; definitions.values.item0 = 1; definitions.values.item1 = 2;
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.some(d => d.severity === 'error' && d.message.includes('端口类型不兼容'))).toBe(true);
   });
   it('treats unit, player and npc as one interchangeable creature type', () => {
     const s = setup();

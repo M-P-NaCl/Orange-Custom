@@ -196,6 +196,8 @@ html[data-theme="dark"] .cue-participant.is-acting .cue-character > strong{color
 html[data-theme="dark"] .battle-attack-value{color:#d9c48a}
 
 /* 工坊 */
+/* FB-117：作品库顶上那一整块吸住时要用不透明底色，否则列表从缝里透出来（浅色那一条在 minimal.css）。 */
+html[data-theme="dark"] .workshop-page .workshop-library-bar{background:#1c1c1c}
 html[data-theme="dark"] .workshop-create-strip{background:#292929;border-color:#404040}
 html[data-theme="dark"] .workshop-create-strip .button{background:#2e2e2e}
 html[data-theme="dark"] .work-card{background:#282828;border-color:#3f3f3f}
@@ -304,7 +306,10 @@ html[data-theme="dark"] ::placeholder{color:#797979;opacity:1}
 
 /* 节点图小地图与控件条：React Flow 的默认底色是白色。 */
 html[data-theme="dark"] .react-flow{--xy-minimap-background-color-default:#232323;--xy-minimap-mask-background-color-default:rgba(9 11 10 / 62%);--xy-minimap-mask-stroke-color-default:#878787;--xy-minimap-node-background-color-default:#434343;--xy-minimap-node-stroke-color-default:#565656}
-html[data-theme="dark"] .react-flow__minimap{background:#232323;border:1px solid #3f3f3f;border-radius:8px}
+/* FB-116：那一圈描边走 box-shadow 不走 border——`*{box-sizing:border-box}` 下 1px 边框会把
+   内容框缩掉 2px，而 MiniMap 里那张 svg 是按组件给的宽高整张画的，多出来的 2px 就是「白框
+   与实际显示范围不对应」那两像素；svg 与盒子整张对齐，深底上那颗视口框才真的对得上。 */
+html[data-theme="dark"] .react-flow__minimap{background:#232323;box-shadow:0 0 0 1px #3f3f3f;border-radius:8px;overflow:hidden}
 html[data-theme="dark"] .react-flow__controls{box-shadow:0 2px 8px #00000066}
 html[data-theme="dark"] .react-flow__controls-button{background:#2c2c2c;border-bottom:1px solid #3f3f3f;color:#bfbfbf;fill:#bfbfbf}
 html[data-theme="dark"] .react-flow__controls-button:hover{background:#363636}

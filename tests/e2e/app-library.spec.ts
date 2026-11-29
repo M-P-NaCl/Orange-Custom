@@ -924,3 +924,74 @@ test('the work library can filter works by read-only state (FB-108)', async ({ p
   await page.getByRole('button', { name: '完成', exact: true }).click();
   await expect(rows(), '回到不限').toHaveCount(allTitles.length);
 });
+
+// FB-117（真人 2026-11-28 02:49：「目前有些地方的按键或其它元素等会随着整个页面移动而滚动，保留固定在页面上/下方
+// 可能会更易于使用。例如说，工坊界面里上面的新建、管理、搜索筛选排序等等。具体范围需要进一步明确」）。
+// 改前实测（1440 宽、内置十件作品那一屏）：文档高 1613、窗口 917，`.workshop-create-strip`（顶 232、高 39）与
+// `.workshop-filter`（顶 299、高 49）两条都是 `position:static`，从 .workshop-page 到 body 一路 overflow:visible、
+// 没有滚动容器（取证 .cache/fb115/probe-before.json）——滚到列表底部（scrollY 696）时那 88px 控件全滚出窗口顶，
+// 想换个搜索词或切个标签得先滚回顶上。这一波只做 dev 点名的这一屏，钉四件事：
+// ① 滚下去之后那一整块（新建四颗＋类型标签／搜索／「管理作品」／排序·筛选，以及打开管理之后那一排批量操作）
+//    仍贴在窗口顶上（top 贴 0）且里面每一颗都点得到；
+// ② 它必须是不透明的一整块：在它的下边缘取一点，命中的得是这一块里的元素，不能是从底下透上来的作品行；
+// ③ 整块高度不能超过窗口的三分之一，否则「吸住」等于把列表挤没了；窗口顶上那条「内容工坊＋导入内容包／导出工坊／
+//    卡组预设」标题行仍随页面滚（低频动作，吸住要多占 48px），这条也顺手钉住别被后面的人改成吸顶；
+// ④ 手机档（≤680）不吸：那一屏新建四颗会换行、标签那一排实测 133px 高（整块 230px），吸住就没地方看作品了。
+// ⑤ 追加修正（真人 2026-11-28 03:31：「需要将工坊中“管理作品”按钮放到“排序/筛选”旁边」）：那颗开关从页头那一排
+//    搬进筛选行，钉它与「排序 · 筛选」同一条水平线、紧挨在其左边（不是各排一头）、仍在吸顶这一块里且滚到底点得到，
+//    同时钉页头那一排不再放它（只剩导入内容包／导出工坊／卡组预设那三颗）。
+test('the workshop keeps its create, search and sort rows pinned while the list scrolls (FB-117)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  const bar = page.locator('.workshop-library-bar');
+  await expect(bar.locator('.workshop-create-strip'), '新建那一排不在吸顶的这一块里').toBeVisible();
+  await expect(bar.locator('.workshop-filter'), '标签／搜索／排序·筛选那一排不在吸顶的这一块里').toBeVisible();
+  const tall = await page.evaluate(() => ({ document: document.documentElement.scrollHeight, window: innerHeight }));
+  expect(tall.document, `这一屏文档只有 ${tall.document}px，比窗口 ${tall.window}px 还矮，量不出滚动`).toBeGreaterThan(tall.window + 200);
+  // 标题行不在这一块里：dev 说的是「上面的新建、管理、搜索筛选排序」那一排控件，标题行仍随页面走（见上面第 ③ 条口径）。
+  await expect(bar.locator('.page-heading'), '页头标题行被一起吸住了').toHaveCount(0);
+
+  // ⑤ 「管理作品」这一颗现在落在筛选行里，与「排序 · 筛选」并排紧挨（改前它在页头那一排，离得远、还会随整页滚走）。
+  const manage = bar.locator('.workshop-filter').getByRole('button', { name: '管理作品', exact: true });
+  const sort = bar.locator('.workshop-filter').getByRole('button', { name: /排序 · 筛选/ });
+  await expect(manage, '「管理作品」没落在「排序 · 筛选」那一行里').toHaveCount(1);
+  const manageBox = (await manage.boundingBox())!, sortBox = (await sort.boundingBox())!;
+  expect(Math.abs((manageBox.y + manageBox.height / 2) - (sortBox.y + sortBox.height / 2)), `「管理作品」与「排序 · 筛选」不在同一条水平线上（${Math.round(manageBox.y)} 对 ${Math.round(sortBox.y)}）`).toBeLessThan(4);
+  const gap = sortBox.x - (manageBox.x + manageBox.width);
+  expect(gap, `「管理作品」没紧挨在「排序 · 筛选」左边（中间空 ${Math.round(gap)}px）`).toBeGreaterThanOrEqual(0);
+  expect(gap, `「管理作品」与「排序 · 筛选」之间空 ${Math.round(gap)}px，不算「旁边」`).toBeLessThan(30);
+  await expect(page.locator('.page-heading').getByRole('button', { name: '管理作品', exact: true }), '页头那一排还留着一颗「管理作品」').toHaveCount(0);
+
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await expect(bar).toHaveCSS('position', 'sticky');
+  const pinned = (await bar.boundingBox())!;
+  expect(pinned.y, `滚到列表底部之后那一整块跑到 y=${Math.round(pinned.y)}，没有贴在窗口顶上`).toBeLessThanOrEqual(1);
+  expect(pinned.height, `那一整块高 ${Math.round(pinned.height)}px，超过窗口三分之一，列表没地方看了（窗口 ${tall.window}px）`)
+    .toBeLessThan(tall.window / 3);
+  // ① 里面的控件在滚到底之后仍然点得到（真人要的正是这个）。
+  for (const name of ['新卡片', '新角色', '新地图', '新储备效果']) await expect(bar.getByRole('button', { name, exact: true })).toBeInViewport();
+  await expect(bar.getByRole('button', { name: /排序 · 筛选/ })).toBeInViewport();
+  await expect(bar.getByRole('button', { name: '管理作品', exact: true }), '滚到底之后「管理作品」点不到').toBeInViewport();
+  await expect(bar.getByPlaceholder('搜索作品')).toBeInViewport();
+  // ② 不透明、且列表不会从缝里透上来。
+  const paint = await bar.evaluate(node => ({ background: getComputedStyle(node).backgroundColor, shadow: getComputedStyle(node).boxShadow }));
+  expect(paint.background, '吸顶那一块是透明的，列表会从它底下透出来').not.toBe('rgba(0, 0, 0, 0)');
+  expect(paint.shadow, '吸顶那一块下沿没有分隔线，吸住时看不出列表被压在下面').not.toBe('none');
+  const through = await bar.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.bottom - 2);
+    return { hit: hit ? `${hit.tagName.toLowerCase()}.${String(hit.className).slice(0, 40)}` : '(空)', inside: !!(hit && node.contains(hit)) };
+  });
+  expect(through.inside, `那一整块的下边缘上命中的是 ${through.hit}，列表从吸顶块底下透上来了`).toBe(true);
+  // 打开「管理作品」之后那一排批量操作也落在这一块里（勾选到一半还能就地删除），那颗开关本身也还在原位。
+  await manage.click();
+  await expect(bar.locator('.work-management')).toBeVisible();
+  await expect(bar.locator('.work-management').getByRole('button', { name: /删除/ })).toBeInViewport();
+  await expect(bar.locator('.workshop-filter').getByRole('button', { name: '退出管理', exact: true }), '切成管理之后那颗开关跑掉了').toBeInViewport();
+  await page.getByRole('button', { name: '退出管理', exact: true }).click();
+
+  // ④ 手机档不吸顶（那一屏那块太高，吸住就没地方看作品）。
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(bar).toHaveCSS('position', 'static');
+  await expect(bar.getByRole('button', { name: '新卡片', exact: true })).toBeVisible();
+});

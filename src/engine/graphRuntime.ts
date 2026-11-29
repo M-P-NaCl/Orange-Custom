@@ -2,7 +2,7 @@ import { runConvenience, type ConvenienceHost } from './graphConvenience';
 import { t } from '../shared/text';
 import type { Definition, EffectContext, Expr, GameState, Statement, Value } from '../shared/types';
 import type { EffectGraph, EffectGraphDocument, GraphNode, ObjectKind } from '../shared/graph/types';
-import { isReference } from '../shared/graph/types';
+import { constantDefault, constantType, isReference } from '../shared/graph/types';
 import { nodeDefinition } from '../shared/graph/registry';
 import { validValue } from '../shared/graph/compiler';
 import { resolveSubgraph, sharedSubgraphId, subgraphSignature } from '../shared/graph/sharedSubgraphs';
@@ -158,7 +158,7 @@ export function executeGraph(rootDocument: EffectGraphDocument, graphId: string,
       for (const port of spec.inputs) if (!validValue(inputs[port.id], port.type, document)) throw new Error(t('enginegraph.11134', { p0: port.label }));
       let value: Value = null, outputs: Record<string, Value> | undefined;
       switch (node.type) {
-        case 'literal': value = node.values.value ?? (node.config.valueType === 'text' ? '' : node.config.valueType === 'boolean' ? false : 0); break;
+        case 'literal': value = node.values.value ?? constantDefault(constantType(node.config.valueType)); break;
         case 'context': {
           const key = String(node.config.key ?? 'self');
           value = key === 'self' ? lookupObject(host.state, 'unit', host.context.self, host.context) : key === 'game' ? ref('game', host.state.id) : key === 'event' ? ref('event', '__event') : key === 'reserve' ? lookupObject(host.state, 'reserve', host.context.reserveInstanceId ?? '', host.context) : key === 'cardInstance' ? host.context.cardInstanceId ?? '' : lookupObject(host.state, 'battle', '__battle', host.context); break;

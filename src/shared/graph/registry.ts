@@ -7,7 +7,7 @@ import { referenceSignature, sharedSubgraphId } from './sharedSubgraphs';
 import { HOOK_LABELS, PANEL_LABELS, STAT_LABELS, EVENT_FIELD_LABELS } from '../labels';
 import { contexts, effectEventParameters, effectContextLabel } from '../effectContext';
 import type { EffectGraph, EffectGraphDocument, GraphNode, GraphPort, NodeDefinition, ObjectKind, TypeDescriptor } from './types';
-import { t, objectLabels, valueType, requiredType } from './types';
+import { t, objectLabels, valueType, requiredType, constantType, constantValueTypes, constantDefault } from './types';
 import { displayValue } from '../effectValues';
 import type { Value } from '../types';
 
@@ -80,7 +80,7 @@ define('setVariable', tx('node.define_set_variable'), 'action', [port('value', t
 define('record', tx('node.define_record'), 'pure', [], [result()], { recordId: '' });
 define('field', tx('node.define_field'), 'pure', [port('record', tx('node.define_.10'), t.any)], [result()], { recordId: '', field: '' });
 define('updateField', tx('node.define_update_field'), 'pure', [port('record', tx('node.define_.10'), t.any), port('value', tx('node.define_value.3'), t.any)], [result()], { recordId: '', field: '' });
-define('list', tx('node.define_list.2'), 'pure', [port('item0', tx('node.define_item0'), t.any, 0)], [result(t.list(t.any))], { count: 1 });
+define('list', tx('node.define_list.2'), 'pure', [port('item0', tx('node.define_item0'), t.any, 0)], [result(t.list(t.any))], { count: 1, itemType: 'any' });
 define('collection', tx('node.define_collection'), 'pure', [port('list', tx('node.define_list'), t.list(t.any))], [result()], { operation: 'length', functionId: '' });
 define('call', tx('node.define_call'), 'pure', [], [], { graphId: '' });
 define('reroute', tx('node.define_reroute'), 'pure', [port('value', tx('node.define_value.4'), t.any)], [result()]);
@@ -172,7 +172,9 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
   const choices: Record<string, [string, readonly string[]]> = {
     // FB-067：算法表里多一项 'concat'（文本拼接），其余取值与今天一致。
     binary: ['operator', ['+', '-', '*', '/', '%', '==', '!=', '<', '<=', '>', '>=', 'and', 'or', 'contains', 'concat']],
-    literal: ['valueType', ['finite', 'number', 'boolean', 'text']],
+    literal: ['valueType', constantValueTypes],
+    // 真人 2026-11-28：创建列表的项目类型也走那张常量类型表，只是多一项「任意」＝不限制（旧作品没有这一项，读出来就是它）。
+    list: ['itemType', ['any', ...constantValueTypes]],
     context: ['key', ['self', 'game', 'event', 'reserve', 'battle']],
     collection: ['operation', ['length', 'at', 'contains', 'unique', 'filter', 'map', 'find', 'count', 'sum', 'sort']],
     'action:draw': ['mode', ['draw', 'take']], 'action:consumeReserve': ['mode', ['layers', 'duration']],
@@ -186,7 +188,7 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
   if (node.type === 'properties') { const type = propertyInputType(node, graph, document); definition.outputs = propertyPorts(type, document); definition.label = type.kind === 'object' ? tx('enginegraph.11152', { p0: objectLabels[type.object] }) : type.kind === 'record' ? tx('enginegraph.11152', { p0: document.records.find(r => r.id === type.id)?.name ?? tx('engine.s90') }) : tx('node.define_properties'); }
   if (node.type === 'entry') definition.outputs = [next, ...graph.inputs, ...(['event', 'passive'].includes(graph.kind) ? [port('self', tx('node.node_definition_self'), unit), port('game', tx('node.node_definition_game'), t.object('game'))] : []), ...(graph.kind === 'event' && graph.hook ? [port('event', tx('node.node_definition_event'), t.object('event')), ...effectEventParameters(graph.hook).map(([key]) => port(key, effectContextLabel(key, graph.hook), objectProperties.event.find(p => p.id === key)?.type ?? t.any))] : [])];
   if (node.type === 'return') definition.inputs = [execIn, ...graph.outputs];
-  if (node.type === 'literal') definition.outputs = [result(({ number: t.number, finite: t.finite, boolean: t.boolean, text: t.text } as Record<string, TypeDescriptor>)[String(node.config.valueType)] ?? t.any)];
+  if (node.type === 'literal') definition.outputs = [result(constantType(node.config.valueType))];
   if (node.type === 'context') {
     const key = String(node.config.key ?? 'self');
     definition.label = ({ self: tx('node.node_definition_self'), game: tx('node.node_definition_game'), event: tx('node.node_definition_event'), reserve: tx('node.node_definition_reserve'), battle: tx('node.object_properties_battle'), cardInstance: tx('node.node_definition_card_instance') } as Record<string, string>)[key] ?? contexts[key as keyof typeof contexts] ?? key;
@@ -233,7 +235,15 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
       definition.outputs = [result(node.type === 'field' ? field.type : type)];
     }
   }
-  if (node.type === 'list') definition.inputs = Array.from({ length: Math.max(0, Math.min(256, Number(node.config.count ?? 1))) }, (_, i) => port(`item${i}`, tx('enginegraph.11113', { p0: i + 1 }), t.any, 0));
+  if (node.type === 'list') {
+    // 项目类型写在节点属性里（真人 2026-11-28：以前每个项目都是「任意值」，所以手动填写只能填出数字，
+    // 也没法拼一串作品定义）。选了具体类型就给每个项目同样的端口类型与默认值；
+    // 定义类的项目没有默认值＝没填，编译期点名「缺少输入」，不当成 0。
+    const itemType = constantType(node.config.itemType);
+    definition.inputs = Array.from({ length: Math.max(0, Math.min(256, Number(node.config.count ?? 1))) }, (_, i) => port(`item${i}`, tx('enginegraph.11113', { p0: i + 1 }), itemType, itemType.kind === 'object' ? undefined : constantDefault(itemType)));
+    // 「任意」的输出仍按第 1 项实际填的值现推（见 outputType），所以旧作品的列表照常连得出去。
+    if (itemType.kind !== 'any') definition.outputs = [result(t.list(itemType))];
+  }
   if (node.type === 'collection') {
     const operation = String(node.config.operation ?? 'length');
     if (['at', 'contains'].includes(operation)) definition.inputs.push(port(operation === 'at' ? 'index' : 'value', operation === 'at' ? tx('node.define_index') : tx('node.node_definition_.9'), operation === 'at' ? t.finite : t.any, 0));
@@ -301,7 +311,7 @@ export function outputType(node: GraphNode, output: string, graph: EffectGraph, 
   if (node.type === 'properties') { const type = propertyInputType(node, graph, document, visited); return propertyPorts(type, document).find(p => p.id === output)?.type ?? t.any; }
   if (['capture', 'reroute'].includes(node.type)) return inputType('value');
   if (node.type === 'unwrap' || node.type === 'coalesce') { const type = inputType('value'); return type.kind === 'optional' ? type.item : type; }
-  if (node.type === 'list') return t.list(inputType('item0'));
+  if (node.type === 'list') { const itemType = constantType(node.config.itemType); return t.list(itemType.kind === 'any' ? inputType('item0') : itemType); }
   if (node.type === 'forEach' && output === 'item' || ['choose', 'choosePublic'].includes(node.type) && output === 'value') { const type = inputType(['choose', 'choosePublic'].includes(node.type) ? 'options' : 'list'); return type.kind === 'list' ? type.item : t.any; }
   if (node.type === 'collection') {
     const type = inputType('list'), item = type.kind === 'list' ? type.item : t.any;

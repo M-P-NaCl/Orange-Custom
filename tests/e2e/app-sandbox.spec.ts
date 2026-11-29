@@ -580,6 +580,80 @@ test('the match page surfaces read the same colours as everywhere else (FB-107)'
   expect(Number(darkPanel?.[1] ?? 255), `深色主题下对局页面板亮度 ${darkMatch.panel} 被浅色带白了`).toBeLessThan(120);
 });
 
+// FB-115（真人 2026-11-28 02:44：「现在调整动画速度的三个按钮虽然功能正常，但始终都是白色，看不出现在开的是什么设置」）。
+// 根因不在那三颗按钮：FB-107 那组对局页冷调覆盖 `html:not([data-theme="dark"]) .app-shell:has(.game-page) .button.secondary`
+// 权重 (0,5,1)，把 styles.css 里「游戏节奏」三档与那颗「全图」（各 (0,4,0)）、game-stage.css 里手牌那三档（(0,2,0)）
+// 三条选中态一起压成白——改前本机 1440 读 computed：按下那颗「快」是 rgb(255,255,255) 配边框 rgb(226,229,233)，
+// 与没按下的两颗一字不差，只剩字重 650 对 550（取证 .cache/fb115/probe-before.json）。
+// 判据按他那句「看不出现在开着什么」来钉，三组一起（同一个根因、同一个改法）：
+// ① 按下那颗的底色与描边都必须与没按下的不同，且不再是 FB-107 那档纯白；
+// ② 没按下的仍是对局页那档白（冷调口径不能被这次带歪，那是 FB-107／FB-119 验过的）；
+// ③ 按下那颗自己的文字对它那颗底色对比度 ≥4.5（FB-104 那条下限，不能只换个显眼色）；
+// ④ 换一档之后那颗变色必须跟着 aria-pressed 走（不是固定某一颗天生是绿的）。
+// 深色主题再走一遍：新加那条带 html:not([data-theme="dark"])，深色里仍靠 theme-dark 那三条分辨。
+test('the pace, hand and camera toggles show which option is switched on (FB-115)', async ({ page }) => {
+  const white = 'rgb(255, 255, 255)';
+  const readGroup = (scope: string) => page.evaluate((selector: string) => [...document.querySelectorAll(selector)].map(node => {
+    const style = getComputedStyle(node);
+    return {
+      name: (node.getAttribute('aria-label') ?? node.textContent ?? '').trim(),
+      pressed: node.getAttribute('aria-pressed'),
+      background: style.backgroundColor,
+      colour: style.color,
+      border: style.borderColor,
+    };
+  }), scope);
+  const contrast = (colour: string, background: string) => {
+    const channel = (value: number) => { const s = value / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+    const parse = (text: string) => (text.match(/rgba?\((\d+), (\d+), (\d+)/) ?? []).slice(1, 4).map(Number);
+    const [r1, g1, b1] = parse(colour), [r2, g2, b2] = parse(background);
+    const light = (r: number, g: number, b: number) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+    const l1 = light(r1, g1, b1), l2 = light(r2, g2, b2);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+  // 一组里恰好一颗按下；按下那颗与没按下的（或与对局页那档白底）比得出差别，且自己读得清。
+  const judge = async (label: string, scope: string, unpressed: string) => {
+    const buttons = (await readGroup(scope)).filter(button => button.pressed !== null);
+    const picked = buttons.filter(button => button.pressed === 'true'), others = buttons.filter(button => button.pressed !== 'true');
+    expect(picked.length, `${label}：应当恰好有一颗是按下态`).toBe(1);
+    const on = picked[0], reference = others[0]?.background ?? unpressed;
+    expect(on.background, `${label}：按下那颗「${on.name}」底色 ${on.background} 与没按下的一样，看不出现在开着什么`).not.toBe(reference);
+    expect(on.border, `${label}：按下那颗「${on.name}」的描边与没按下的一样`).not.toBe(others[0]?.border ?? 'rgb(226, 229, 233)');
+    expect(contrast(on.colour, on.background), `${label}：按下那颗「${on.name}」的文字 ${on.colour} 对自己底色 ${on.background} 对比度不足`).toBeGreaterThanOrEqual(4.5);
+    for (const button of others) expect(button.background, `${label}：没按下的「${button.name}」被一起染色了`).toBe(unpressed);
+    return on;
+  };
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByPlaceholder('搜索作品').fill('攻击提升');
+  await page.getByRole('heading', { name: '攻击提升', exact: true }).first().click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await expect(page.locator('.game-page'), '没进对局沙盒').toBeVisible();
+  await page.waitForTimeout(400);
+
+  const paceBefore = await judge('动画速度三档', '.pace-toggle button[aria-pressed]', white);
+  await judge('手牌那三档', '.hand-actions button[aria-pressed]', white);
+  // 棋盘那颗「全图」按下去之前没有按下态可比，先按亮它再判一次。
+  await page.getByRole('button', { name: '全图', exact: true }).click();
+  await expect(page.getByRole('button', { name: '全图', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await judge('棋盘镜头那颗「全图」', '.board-camera button[aria-pressed]', white);
+
+  // ④ 换一档：变色的那颗要跟着 aria-pressed 走。
+  const nextPace = ['动画效果：快', '动画效果：慢', '动画效果：无'].find(name => name !== paceBefore.name)!;
+  await page.getByRole('button', { name: nextPace, exact: true }).click();
+  const paceAfter = await judge('动画速度三档（换档后）', '.pace-toggle button[aria-pressed]', white);
+  expect(paceAfter.name, `切到「${nextPace}」之后，变色的那颗仍是「${paceAfter.name}」`).toBe(nextPace);
+
+  // 深色主题：那条覆盖只写浅色，深色里仍靠 theme-dark.css 那三条分辨。
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await page.waitForTimeout(250);
+  const dark = (await readGroup('.pace-toggle button[aria-pressed]'));
+  const darkOn = dark.find(button => button.pressed === 'true')!, darkOff = dark.find(button => button.pressed !== 'true')!;
+  expect(darkOn.background, '深色主题下按下那颗与没按下的是同一个色').not.toBe(darkOff.background);
+  expect(contrast(darkOn.colour, darkOn.background), `深色主题下按下那颗的文字对比度不足（${darkOn.colour} / ${darkOn.background}）`).toBeGreaterThanOrEqual(4.5);
+});
+
 test('region configuration, private card preview, mobile adjustment and actual resolution', async ({ page, request }) => {
     const card = regionCard('sector', 0), { hostKey } = await (await request.get('/api/config')).json();
     const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: '区域评估', definitions: [card] } });

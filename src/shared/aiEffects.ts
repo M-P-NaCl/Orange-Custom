@@ -165,7 +165,7 @@ node = {"id","type","config":{},"values":{}}
 - 目录里 options 为空、但节点需要 config 时（variableId、recordId、graphId、functionId 这类引用素材的键），取值不是选项列表而是当前快照里对应素材的 id：变量 id、结构 id、子图 id。没接线的 property / object 等键按第 7 节和「对象属性」确定。
 - values：没有接线的输入端口常量。键 = 端口 id，值 = 该端口类型允许的常量（见第 6 节）。目录里已带默认值的端口可以省略 values；需要别的值时，要么写进 values，要么接数据线。
 - 同一端口既有连线又有 values 时以连线为准，接了线就不要再写同名 values。
-- 特例：literal 的常量写在 values.value，并用 config.valueType 选 "finite"｜"number"｜"boolean"｜"text"；return 的各输出写在 values.<输出端口id>；record 构造的字段写在 values.<字段id>；list 的项目写在 values.item0、values.item1…（数量与 config.count 一致）。
+- 特例：literal 的常量写在 values.value，并用 config.valueType 选 "finite"｜"number"｜"boolean"｜"text"｜"cardDefinition"｜"character"｜"map"｜"reserveDefinition"：后四种是作品定义，values.value 要写第 6 节那种 {"$ref":…} 对象引用（id 取自可引用清单），只选类型不填值会报编译错误。return 的各输出写在 values.<输出端口id>；record 构造的字段写在 values.<字段id>；list 的项目写在 values.item0、values.item1…（数量与 config.count 一致）。
 - position（画布坐标）可以省略，游戏会自动布局；viewport、label、comment、group、collapsed 都不要输出。
 - 类型以 legacy: 开头的旧版兼容节点只能原样保留：不能新建，也不能改动它的 config 和 values。
 
@@ -218,7 +218,7 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 - record：输入 = 该结构的全部字段 id，输出 = 该结构。field：输入 record，输出 = 所选字段的类型。updateField：输入 record 与新值，输出替换后的结构副本。
 - variable：没有数据输入，输出类型 = 所选变量的 type。setVariable：接执行线，输入 value 类型 = 所选变量的 type。
 - call：function 子图是纯数据节点（没有 in / next），procedure 子图是操作节点（有 in / next）；输入 = 被调子图的 inputs，输出 = 被调子图的 outputs。
-- list：输入为 item0 … item(N-1)，N = config.count。
+- list：输入为 item0 … item(N-1)，N = config.count；config.itemType 决定这些输入的类型和输出元素类型，取 "any"（不限，列表类型按第 1 项填的值判断）或与 literal 相同的 finite / number / boolean / text / cardDefinition / character / map / reserveDefinition。itemType 不是 any 时每一项都必须写在 values 里或接一条同类型的数据线（作品定义那四种没有默认值，缺一项就报编译错误）。
 - collection：config.operation 为 "at" 时另有 index 输入，为 "contains" 时另有 value 输入；为 "filter" / "map" / "find" / "count" / "sort" / "sum" 时 config.functionId 必须指向「恰好一个输入、恰好一个输出」的计算子图，其中 filter / find / count 要求布尔输出，sum 要求数值输出。
 - kit:quantify、kit:partition：config.functionId 必须是一个输入、一个布尔输出的计算子图。
 - kit:filterProperty、kit:sortProperty、kit:extremeProperty、kit:aggregateProperty、kit:uniqueProperty、kit:compareUnits：config.object 与 config.property 决定 list 输入的类型和 compare 的类型；排序与大小比较只能选数值或文本属性，汇总与极值只能选数值属性。

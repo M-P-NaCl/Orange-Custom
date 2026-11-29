@@ -170,3 +170,113 @@ test('uses a deck card through the workshop node and sandbox (FB-081)', async ({
   await useDeckCard(page, request);
   await expect(page.getByRole('switch', { name: '自动掷骰', exact: true })).toBeChecked();
 });
+
+// FB-116（真人 2026-11-28 02:46：「现在节点图右下角有一块儿神秘区域，一个背景上面有一个白框，拖动其可以移动画布。
+// 根据经验判断其可能本该是缩略图，但是上面的白块儿与实际的显示范围并不对应，并且也没有显示出任何元素来，
+// 只是单纯的一个纯色块儿」）。他猜对了：那是 React Flow 的 MiniMap，坏在叠在一起的两处——
+// ① 一颗方块都不画：缩略图只认**用户节点**上的尺寸（@xyflow/system 的 getNodeDimensions 读的是
+//    userNode.measured / userNode.width），而 GraphEditor 这里的节点每次渲染都从作品文档重建、从没把画布
+//    测出来的尺寸写回去。改前实测画布上有 2 颗节点、`.react-flow__minimap-node` 数量＝0
+//    （取证 .cache/fb115/probe-before.json）。只读那一屏更甚：改前连 onNodesChange 都没挂。
+//    钉「缩略图里的方块数＝画布上的节点数」，并且在桌面档与手机只读档各量一次。
+// ② 那颗白框与实际显示范围对不上：改前 CSS 把盒子收成 130x85，可 MiniMap 只按**组件上的宽高**画那张 svg
+//    （不给就按默认 200x150），于是 svg 整张比盒子大出一截、又没裁掉，而视口那颗框是按 200x150 算的——
+//    落在 130x85 的盒子里怎么都不对（改前实测换算回来是 123x140，比盒子还高 55px）。
+//    钉那张 svg 的 width/height 与盒子实测尺寸一字不差，且视口框换算回盒子像素后整块落在盒子里。
+// ③ 它得真的像一张缩略图：方块不能是白的、也不能与那块底色同色，不同种类的节点给的色要不同（入口与执行两种）。
+// ④ 拖它仍能平移画布（那是 FB-116 里当时唯一还能用的部分，别被这次改动弄坏）。
+test('the node graph minimap draws every node and keeps the viewport box in step (FB-116)', async ({ page, request }) => {
+  const graph = createGraph('event', '缩略图验收', 'onPlay');
+  const action = createNode('action:damage', { x: 640, y: 120 }); action.values.amount = 1;
+  const literal = createNode('literal', { x: 640, y: 400 }); literal.config.valueType = 'finite'; literal.values.value = 2;
+  graph.nodes.push(action, literal);
+  graph.edges.push(
+    { id: 'mm-exec', source: graph.nodes[0].id, sourcePort: 'next', target: action.id, targetPort: 'in', kind: 'exec' },
+    { id: 'mm-self', source: graph.nodes[0].id, sourcePort: 'self', target: action.id, targetPort: 'target', kind: 'data' },
+    { id: 'mm-data', source: literal.id, sourcePort: 'value', target: action.id, targetPort: 'amount', kind: 'data' },
+  );
+  const card = { id: 'graph-minimap', kind: 'card', name: '缩略图验收', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, hyper: false, maxCopies: 1, scripts: [], effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await expect(page.locator('.react-flow__node')).toHaveCount(3);
+  const map = page.locator('.react-flow__minimap');
+  await expect(map, '节点图右下角没有那块缩略图').toBeVisible();
+  const probe = () => page.evaluate(() => {
+    const minimap = document.querySelector('.react-flow__minimap')!;
+    const svg = minimap.querySelector('svg')!;
+    const mask = minimap.querySelector('.react-flow__minimap-mask')!;
+    const blocks = [...minimap.querySelectorAll('.react-flow__minimap-node')] as SVGRectElement[];
+    const box = minimap.getBoundingClientRect();
+    const viewBox = (svg.getAttribute('viewBox') ?? '').split(' ').map(Number);
+    const scale = { x: viewBox[2] / Number(svg.getAttribute('width')), y: viewBox[3] / Number(svg.getAttribute('height')) };
+    // 掩罩那颗「洞」就是当前视口：path 里第二个矩形（第一个是整块掩罩）。
+    const rects = [...mask.getAttribute('d')!.matchAll(/M([-\d.]+),([-\d.]+)h([-\d.]+)v([-\d.]+)/g)].map(m => ({ x: Number(m[1]), y: Number(m[2]), width: Number(m[3]), height: Number(m[4]) }));
+    const view = rects[1];
+    return {
+      canvasNodes: document.querySelectorAll('.react-flow__node').length,
+      blocks: blocks.length,
+      blockSizes: blocks.map(node => ({ width: Math.round(Number(node.getAttribute('width'))), height: Math.round(Number(node.getAttribute('height'))) })),
+      blockFills: [...new Set(blocks.map(node => getComputedStyle(node).fill))],
+      background: getComputedStyle(minimap).backgroundColor,
+      maskFill: getComputedStyle(mask).fill,
+      box: { width: Math.round(box.width), height: Math.round(box.height) },
+      svg: { width: Number(svg.getAttribute('width')), height: Number(svg.getAttribute('height')) },
+      viewport: view ? {
+        x: Math.round((view.x - viewBox[0]) / scale.x), y: Math.round((view.y - viewBox[1]) / scale.y),
+        width: Math.round(view.width / scale.x), height: Math.round(view.height / scale.y),
+      } : null,
+    };
+  });
+  const desktop = await probe();
+  // ① 画布上有几颗节点，缩略图里就得有几颗方块，且每颗都有实际大小。
+  expect(desktop.canvasNodes, '这条前提没成立：画布上应有三颗节点').toBe(3);
+  expect(desktop.blocks, `画布上三颗节点，缩略图里只有 ${desktop.blocks} 颗方块（改前是 0：节点尺寸从没写回）`).toBe(3);
+  for (const size of desktop.blockSizes) {
+    expect(size.width, '缩略图里有方块没有宽度').toBeGreaterThan(0);
+    expect(size.height, '缩略图里有方块没有高度').toBeGreaterThan(0);
+  }
+  // ② svg 与盒子同一张，视口那颗框整块落在盒子里。
+  expect(desktop.svg.width, `缩略图那张 svg 宽 ${desktop.svg.width} 与盒子 ${desktop.box.width} 不一致（多出来那一截就是「神秘区域」）`).toBe(desktop.box.width);
+  expect(desktop.svg.height, `缩略图那张 svg 高 ${desktop.svg.height} 与盒子 ${desktop.box.height} 不一致（改前 150 对 85）`).toBe(desktop.box.height);
+  expect(desktop.viewport, '缩略图里读不到视口那颗框').not.toBeNull();
+  const view = desktop.viewport!;
+  expect(view.width, '视口框宽度为零').toBeGreaterThan(0);
+  expect(view.height, '视口框高度为零').toBeGreaterThan(0);
+  expect(view.x >= -1 && view.y >= -1, `视口框跑到盒子左上角之外 ${JSON.stringify(view)}（盒子 ${JSON.stringify(desktop.box)}）`).toBe(true);
+  expect(view.x + view.width <= desktop.box.width + 1 && view.y + view.height <= desktop.box.height + 1, `视口框 ${JSON.stringify(view)} 超出盒子 ${JSON.stringify(desktop.box)}，也就是与实际显示范围不对应`).toBe(true);
+  // ③ 方块看得见：不是白、不与那块底色同色，且入口与执行两种节点颜色不同。
+  expect(desktop.blockFills.length, `缩略图里所有方块同一颗色（${desktop.blockFills.join(', ')}），读不出节点种类`).toBeGreaterThanOrEqual(2);
+  for (const fill of desktop.blockFills) {
+    expect(fill, '缩略图里的方块是白的').not.toBe('rgb(255, 255, 255)');
+    expect(fill, `缩略图里的方块与那块底色同色（${desktop.background}），等于没画`).not.toBe(desktop.background);
+  }
+  // 掩罩不能还是默认那层盖在白底上的近白（改前 rgba(240,240,240,.6)）：那一层把方块与盒子糊成一片。
+  const maskChannels = (desktop.maskFill.match(/[\d.]+/g) ?? []).map(Number);
+  expect(maskChannels[0] < 200, `缩略图掩罩仍是近白一层 ${desktop.maskFill}`).toBe(true);
+  // ④ 拖着它能平移画布。
+  const before = await page.locator('.react-flow__viewport').getAttribute('style');
+  await map.scrollIntoViewIfNeeded();
+  const spot = (await map.boundingBox())!;
+  await page.mouse.move(spot.x + spot.width * 0.5, spot.y + spot.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(spot.x + spot.width * 0.2, spot.y + spot.height * 0.8, { steps: 8 });
+  await page.mouse.up();
+  await expect(() => expect(page.locator('.react-flow__viewport')).not.toHaveAttribute('style', before!)).toPass({ timeout: 5_000 });
+  const afterPan = await probe();
+  expect(afterPan.blocks, '画布平移之后缩略图里的方块数与节点数不再是同一个数').toBe(afterPan.canvasNodes);
+  expect(afterPan.svg.width, '画布平移后 svg 与盒子又不同宽了').toBe(afterPan.box.width);
+  expect(afterPan.svg.height, '画布平移后 svg 与盒子又不同高了').toBe(afterPan.box.height);
+
+  // 手机档那块是只读查看（既有口径），那条路改前连 onNodesChange 都没挂，更要单独量一次。
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByText('小屏幕只读查看')).toBeVisible();
+  await expect(page.locator('.graph-editor')).toHaveClass(/readonly/);
+  await expect(page.locator('.react-flow__node')).toHaveCount(3);
+  const readonlyProbe = await probe();
+  expect(readonlyProbe.blocks, `手机只读那一屏缩略图里只有 ${readonlyProbe.blocks} 颗方块（改前那边从不记录测量尺寸）`).toBe(3);
+  expect(readonlyProbe.svg.width, `手机只读那一屏 svg 宽 ${readonlyProbe.svg.width} 与盒子 ${readonlyProbe.box.width} 不一致`).toBe(readonlyProbe.box.width);
+  expect(readonlyProbe.svg.height, `手机只读那一屏 svg 高 ${readonlyProbe.svg.height} 与盒子 ${readonlyProbe.box.height} 不一致`).toBe(readonlyProbe.box.height);
+});

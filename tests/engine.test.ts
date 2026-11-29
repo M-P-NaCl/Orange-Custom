@@ -22,6 +22,17 @@ function card(s: GameState, body: Statement[], scripts?: CardDefinition['scripts
   return { sourceId: 'test-effect', hook: 'onPlay' as Hook, context: context(s, s.players[0].id) };
 }
 function choose(s: GameState, value: string) { return applyCommand(s, s.pending!.actor, { id: `test-${s.revision}`, choiceId: s.pending!.id, value }); }
+/** FB-118 那条要用：把一场战斗按「双方都不用卡片、防御一律硬抗」跑到收场。
+ *  中途冒出别的选择（例如这一场打完又问要不要挑战同格下一位）就交回调用处判断，不替它做决定。 */
+function fightToFinish(s: GameState, limit = 24) {
+  for (let step = 0; step < limit && s.battle; step++) {
+    if (!s.pending) { s = advance(s); continue; }
+    if (s.pending.kind === 'battleCard') { s = choose(s, 'skip'); continue; }
+    if (s.pending.kind === 'defense') { s = choose(s, 'def'); continue; }
+    break;
+  }
+  return s;
+}
 
 describe('normal rules and deterministic games', () => {
   it('lets CPU choose empty text and keeps text and number choices distinct', () => {
@@ -675,6 +686,55 @@ describe('normal rules and deterministic games', () => {
     expect(s.discard.some(card => card.uid === 'k-trap')).toBe(false);
     // 陷阱的效果等踩中时才结算，战斗窗口里打出这一张只是「放下一张陷阱」。
     expect(s.memory['ready-trap:u0']).toBeUndefined();
+  });
+  it('lets a player stop on a shared tile challenge each opponent there once (FB-118)', () => {
+    // FB-118（真人 2026-11-28 04:05：「当移动至存在多个玩家的格子时，目前只能挑战其中一个玩家，应当可以对同格的每一个玩家都选择一次挑战」）。
+    // 改前实测（取证 `.cache/fb118/repro.mjs`）：四位同人挤在一格，落地那一位第一轮确实被列出「继续移动／挑战 u1／u2／u3」，
+    // 可一跟 u1 打完，队列里只剩停格效果与回合结束——同格那两位从头到尾没被再问过。
+    let s = game(4);
+    const tile = s.catalog.maps[s.mapId].panels.find(panel => panel.type === 'neutral')!.id;
+    for (const p of s.players) { p.position = tile; p.hp = 999; }
+    s.turn = 0; s.pending = undefined; s.tasks = [{ type: 'arriveAfterWarp' }];
+    s = advance(s);
+    const foes = ['u1', 'u2', 'u3'];
+    for (const [index, target] of foes.entries()) {
+      expect(s.pending?.kind, `与 ${foes.slice(0, index).join('、') || ' nobody'} 交手之后，该再问一次要不要挑战`).toBe('challenge');
+      expect(s.pending?.actor, '每一轮都还是问落地那一位').toBe('u0');
+      expect(s.pending?.options.map(option => option.value), `第 ${index + 1} 轮只该列出还没交手过的那几位（应剩 ${foes.slice(index).join('、')}）`)
+        .toEqual(['pass', ...foes.slice(index)]);
+      s = choose(s, target);
+      expect(s.battle?.defender, `这一场该是与 ${target} 交手`).toBe(target);
+      s = fightToFinish(s);
+      expect(s.battle, `与 ${target} 那场该收场了`).toBeFalsy();
+    }
+    expect(s.pending?.kind, '三位都挑战过就不该再问第四次').not.toBe('challenge');
+  });
+  it('ends a battle before the card pick when a battle-start effect already downs one side (FB-119)', () => {
+    // FB-119（真人 2026-11-28 04:06：「当战斗在使用卡片前（例如说，战斗开始时的效果）就有一方倒下时，战斗应该在使用卡片前结束。现在存活的一方还能使用卡片」）。
+    // 改前实测（取证 `.cache/fb119/repro.mjs`）：开场那条监听把 u1 打倒之后，`battleCard` 只判「选卡这一方自己是否倒地」，
+    // 于是活着的 u0 照样被弹出秘密选卡窗口，还能扣星打一张打给一个已经倒地的人。
+    let s = game(2);
+    s.catalog.characters['seed-reaper'] = {
+      ...s.catalog.characters['seed-wanderer'], id: 'seed-reaper', name: '开场处刑',
+      // 「战斗开始时」这条监听里，对手读的是 `eventTarget`（用错字段会被引擎当场禁用整张脚本）。
+      scripts: [{ event: 'beforeBattle', body: [{ op: 'damage', target: { op: 'context', key: 'eventTarget' }, amount: literal(999) } as Statement] }],
+    };
+    s.players[0].characterId = 'seed-reaper';
+    s.players[0].hp = 999; s.players[1].hp = 999;
+    const starsBefore = asNumber(s.players[0].stars), foeStarsBefore = asNumber(s.players[1].stars);
+    s.battle = { attacker: 'u0', defender: 'u1', choices: {}, revealed: false, strike: 0 };
+    s.pending = undefined;
+    s.tasks = [{ type: 'hook', hook: 'beforeBattle', player: 'u0', target: 'u1' }, { type: 'battleCard', player: 'u0' }, { type: 'battleCard', player: 'u1' }, { type: 'revealCards' }, { type: 'attack' }];
+    s = advance(s);
+    expect(s.players[1].ko, '战斗开始时的效果该先把 u1 打倒').toBe(true);
+    expect(s.battle, '一方在选卡之前就倒了，战斗应当场结束').toBeFalsy();
+    expect(s.pending?.kind, '活着那一方不该再被问要不要用卡片').not.toBe('battleCard');
+    expect(s.events.some(event => event.text.includes('战斗结束')), '要有那条战斗结束的收尾').toBe(true);
+    // 这一倒地是「战斗开始时的效果」造成的，不是战斗击杀：星星与胜利数都不转移（RULES.md 原有口径，别被这条改动带偏）。
+    // 开局本来就发一颗星（上面 `game()` 建的局），所以这里比的是「与开场那一刻一样」，不是零。
+    expect(s.players[0].wins, '效果导致的倒地不算战斗胜利').toBe(0);
+    expect(asNumber(s.players[0].stars), '效果导致的倒地不抢星').toBe(starsBefore);
+    expect(asNumber(s.players[1].stars), '被打倒那一方的星星也没被抢走').toBe(foeStarsBefore);
   });
   it('limits healing but preserves extra HP from direct increases', () => {
     let s = game();

@@ -9,7 +9,7 @@ import { compileEffectGraph, outputType } from '../shared/graph/compiler';
 import { migrateLegacyEffects } from '../shared/graph/migration';
 import { nodeDefinition, nodeDefinitions, graphTitle } from '../shared/graph/registry';
 import { extractSubgraph, pasteNodes, reconcilePropertyConnections, connectGraphPorts } from '../shared/graph/editing';
-import { assignable, createGraph, createNode, graphId, requiredType, t, typeLabel, type EffectGraphDocument, type EffectGraph, type GraphNode } from '../shared/graph/types';
+import { assignable, createGraph, createNode, graphId, requiredType, t, constantDefault, constantType, typeLabel, type EffectGraphDocument, type EffectGraph, type GraphNode } from '../shared/graph/types';
 import { acceptsEffectHook, effectRoots } from '../shared/effectRoots';
 import { HOOK_LABELS } from '../shared/labels';
 import type { Catalog, Definition, Hook, ReserveDefinition, Value } from '../shared/types';
@@ -55,6 +55,17 @@ function compileDraft(document: EffectGraphDocument, definition: Definition, cat
   return result;
 }
 type NodeData = { catalog?: Catalog; ownInlineReserves: readonly ReserveDefinition[]; node: GraphNode; graph: EffectGraph; document: EffectGraphDocument; highlight?: boolean; invalid?: boolean; readonly?: boolean; onConfig?: (id: string, key: string, value: unknown) => void; onValue?: (id: string, port: string, value: Value) => void; [key: string]: unknown };
+// FB-116：缩略图里每颗方块跟着画布上那条描边走——同一套语义（入口紫、执行与控制暖褐、纯数据青绿、
+// 注释是那张黄便签），深浅由画布那几条 border-color 抄过来，白底与黑夜那档 #232323 深底上都读得出。
+// 描述不出来的那种节点（编译点名过的坏配置）不抛错，退回中性青绿那一档：缩略图坏了不该把画布带走。
+const MINIMAP_KIND_COLOURS: Record<string, string> = { entry: '#9a819f', action: '#c49a6b', control: '#c49a6b', pure: '#82a99c' };
+function minimapNodeColor(node: FlowNode) {
+  const data = node.data as NodeData | undefined;
+  if (!data?.node) return '#8ba892';
+  if (data.node.type === 'comment') return '#d9c46c';
+  try { return MINIMAP_KIND_COLOURS[nodePresentation(data.node, data.graph, data.document).spec.mode] ?? '#8ba892'; }
+  catch { return '#8ba892'; }
+}
 const EffectNode = memo(function EffectNode({ data, selected }: NodeProps<FlowNode<NodeData>>) {
   const { spec, issue } = nodePresentation(data.node, data.graph, data.document);
   const node = data.node;
@@ -76,7 +87,10 @@ const EffectNode = memo(function EffectNode({ data, selected }: NodeProps<FlowNo
       <span>{p.label}{p.type.kind !== 'exec' && <small className="port-type">{typeLabel(p.type)}</small>}</span>{!data.readonly && data.catalog && isContentType(p.type) && !data.graph.edges.some(e => e.target === node.id && e.targetPort === p.id) && <ObjectConstant type={p.type} catalog={data.catalog} ownInlineReserves={data.ownInlineReserves} label={p.label} value={Object.hasOwn(node.values, p.id) ? node.values[p.id] : p.default ?? null} change={value => data.onValue?.(node.id, p.id, value)} />}{p.type.kind !== 'exec' && !data.graph.edges.some(e => e.target === node.id && e.targetPort === p.id) && !data.readonly && node.type !== 'properties' && ['finite', 'number', 'text', 'boolean', 'any', 'enum'].includes(p.type.kind) && <InlineValue value={node.values[p.id] ?? p.default ?? (p.type.kind === 'text' ? '' : p.type.kind === 'boolean' ? false : 0)} type={p.type} change={value => data.onValue?.(node.id, p.id, value)} />}
     </div>; })}</div><div>{spec.outputs.map(p => <div className={`node-port output ${p.type.kind}`} key={p.id} title={typeLabel(p.type)}><span>{p.label}{p.type.kind !== 'exec' && <small className="port-type">{typeLabel(p.type)}</small>}</span><Handle id={p.id} type="source" position={Position.Right} className={p.type.kind === 'exec' ? 'exec-handle' : ''} /></div>)}</div></div>
     {node.type === 'properties' && !spec.outputs.length && <small className="node-comment">{tx('workshop.text_0.2')}</small>}
-    {node.type === 'literal' && !data.readonly && <InlineValue type={spec.outputs[0]?.type ?? t.any} value={node.values.value ?? 0} change={value => data.onValue?.(node.id, 'value', value)} />}
+    {node.type === 'literal' && !data.readonly && (() => { const type = spec.outputs[0]?.type ?? t.any; return isContentType(type) && data.catalog
+      // 真人 2026-11-28：常量也能钉一件作品了——选了作品类型就在这颗节点里下拉选作品，与其他作品定义端口同一份控件。
+      ? <ObjectConstant type={type} catalog={data.catalog} ownInlineReserves={data.ownInlineReserves} label={tx('node.exec_in_value')} value={node.values.value ?? null} change={value => data.onValue?.(node.id, 'value', value)} />
+      : <InlineValue type={type} value={node.values.value ?? constantDefault(type)} change={value => data.onValue?.(node.id, 'value', value)} />; })()}
   </div>;
 });
 const nodeTypes = { effect: EffectNode };
@@ -101,6 +115,12 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(functio
   }
   const [document, setDocument] = useState<EffectGraphDocument>(migration.current.document);
   const [dragPositions, setDragPositions] = useState<Record<string, { x: number; y: number }>>({});
+  // FB-116（真人 2026-11-28 02:46：节点图右下角那块「缩略图」只有一个色块加一个对不上位置的白框，看不出任何元素）。
+  // 缩略图里每个方块都要读**用户节点**上的 `measured`（@xyflow/system 的 getNodeDimensions 只认
+  // userNode.measured / userNode.width），而这里的节点对象每次渲染都从作品文档重建、从没把测量结果写回去——
+  // 于是缩略图一个方块都不画（本机实测 `.react-flow__minimap-node` 数量＝0，见反馈表 FB-116）。
+  // 这里把画布自己测出来的尺寸收在一张本地表里挂回节点上：作品文档、导出格式与四个版本号一字不动。
+  const [measuredSizes, setMeasuredSizes] = useState<Record<string, { width: number; height: number }>>({});
   const pendingPositions = useRef<Record<string, { x: number; y: number }>>({});
   const [activeId, setActiveId] = useState(definition.kind === 'subgraph' ? definition.entryGraphId : document.graphs[0]?.id ?? '');
   const [selection, setSelection] = useState<string[]>([]), [search, setSearch] = useState(''), [highlight, setHighlight] = useState<string>();
@@ -224,6 +244,22 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(functio
     } catch (error) { setMessage(error instanceof Error ? error.message : tx('workshop.value_2.2')); } finally { setLayoutBusy(false); }
   }
   function onNodesChange(changes: NodeChange[]) {
+    // FB-116：先把画布测出来的尺寸记下（只读那一侧也要记，缩略图靠它才有方块可画），
+    // 再走原来的编辑逻辑——测量结果只活在组件里，不进作品文档。
+    const sized = changes.filter(change => change.type === 'dimensions');
+    if (sized.length) setMeasuredSizes(previous => {
+      let next: Record<string, { width: number; height: number }> | undefined;
+      for (const change of sized) {
+        const size = change.type === 'dimensions' ? change.dimensions : undefined;
+        if (!size || typeof size.width !== 'number' || typeof size.height !== 'number') continue;
+        const known = previous[change.id];
+        if (known?.width === size.width && known?.height === size.height) continue;
+        next ??= { ...previous };
+        next[change.id] = { width: size.width, height: size.height };
+      }
+      return next ?? previous;
+    });
+    if (readOnly) return;
     const positions = changes.filter(c => c.type === 'position'), removed = changes.filter(c => c.type === 'remove');
     if (positions.length) {
       for (const change of positions) if (change.type === 'position' && change.position) pendingPositions.current[change.id] = change.position;
@@ -244,10 +280,12 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(functio
     const ids = new Set(changes.filter(c => c.type === 'remove').map(c => c.id)); if (ids.size) mutate((_, g) => { if (g) g.edges = g.edges.filter(e => !ids.has(e.id)); });
     if (changes.some(c => c.type === 'select')) setSelectedEdges(previous => { const selected = new Set(previous); for (const c of changes) if (c.type === 'select') { if (c.selected) selected.add(c.id); else selected.delete(c.id); } return [...selected]; });
   }
-  const setConfig = useCallback((id: string, key: string, value: unknown) => mutate((_, g) => { const node = g!.nodes.find(n => n.id === id)!; if (key === 'regionConfiguration') { node.config = value as Record<string,unknown>; const ports = new Set(nodeDefinition(node,g!,document).inputs.map(p=>p.id)); g!.edges = g!.edges.filter(e=>e.target!==node.id || ports.has(e.targetPort)); for(const key of Object.keys(node.values))if(!ports.has(key))delete node.values[key]; return; } if (['ranges', 'cases'].includes(key) && Array.isArray(value) && (!Array.isArray(node.config[key]) || (node.config[key] as unknown[]).length !== value.length)) g!.edges = g!.edges.filter(e => e.source !== node.id || !e.sourcePort.startsWith('case')); node.config[key] = value; if (key === 'operation' && !usesSubgraphCallback(node)) { delete node.config.subgraphId; delete node.config.subgraphSignature; } if (node.type === 'kit:filterProperty' && ['object', 'property'].includes(key)) delete node.values.compare; if (key === 'valueType') node.values.value = value === 'text' ? '' : value === 'boolean' ? false : 0; }), [mutate]);
+  // 真人 2026-11-28：常量类型、创建列表的项目类型一改，旁边那道输入控件就跟着换（文本换成作品不可能还留着 0），
+  // 所以换类型时把旧值清掉：标量回到该类型自己的默认值，作品类删掉这一项让下拉回到「选择作品…」，没挑时编译当场点名。
+  const setConfig = useCallback((id: string, key: string, value: unknown) => mutate((_, g) => { const node = g!.nodes.find(n => n.id === id)!; if (key === 'regionConfiguration') { node.config = value as Record<string,unknown>; const ports = new Set(nodeDefinition(node,g!,document).inputs.map(p=>p.id)); g!.edges = g!.edges.filter(e=>e.target!==node.id || ports.has(e.targetPort)); for(const key of Object.keys(node.values))if(!ports.has(key))delete node.values[key]; return; } if (['ranges', 'cases'].includes(key) && Array.isArray(value) && (!Array.isArray(node.config[key]) || (node.config[key] as unknown[]).length !== value.length)) g!.edges = g!.edges.filter(e => e.source !== node.id || !e.sourcePort.startsWith('case')); node.config[key] = value; if (key === 'operation' && !usesSubgraphCallback(node)) { delete node.config.subgraphId; delete node.config.subgraphSignature; } if (node.type === 'kit:filterProperty' && ['object', 'property'].includes(key)) delete node.values.compare; if (key === 'valueType') { const type = constantType(value); if (type.kind === 'object') delete node.values.value; else node.values.value = constantDefault(type); } if (key === 'itemType') for (const id of Object.keys(node.values)) if (/^item\d+$/.test(id)) delete node.values[id]; }), [mutate]);
   const setValue = useCallback((id: string, port: string, value: Value) => mutate((_, g) => { const node = g?.nodes.find(n => n.id === id); if (node) node.values[port] = value; }), [mutate]);
   const hidden = new Set(graph?.nodes.filter(n => n.group && graph.nodes.find(g => g.id === n.group)?.collapsed && !expandedGroups.has(n.group)).map(n => n.id));
-  const baseNodes = useMemo(() => (graph?.nodes ?? []).filter(n => !hidden.has(n.id)).map(node => ({ id: node.id, type: 'effect', position: node.position, selected: selection.includes(node.id), data: { catalog, ownInlineReserves, node, graph: graph!, document, readonly: readOnly, onValue: setValue, onConfig: setConfig, highlight: node.id === highlight, invalid: compiled.diagnostics.some(d => d.nodeId === node.id && d.severity === 'error') } })), [graph, document, catalog, ownInlineReserves, readOnly, setValue, setConfig, selection, highlight, compiled, expandedGroups]);
+  const baseNodes = useMemo(() => (graph?.nodes ?? []).filter(n => !hidden.has(n.id)).map(node => ({ id: node.id, type: 'effect', position: node.position, selected: selection.includes(node.id), ...(measuredSizes[node.id] ? { measured: measuredSizes[node.id] } : {}), data: { catalog, ownInlineReserves, node, graph: graph!, document, readonly: readOnly, onValue: setValue, onConfig: setConfig, highlight: node.id === highlight, invalid: compiled.diagnostics.some(d => d.nodeId === node.id && d.severity === 'error') } })), [graph, document, catalog, ownInlineReserves, readOnly, setValue, setConfig, selection, highlight, compiled, expandedGroups, measuredSizes]);
   const visibleNodes = baseNodes.map(node => dragPositions[node.id] ? { ...node, position: dragPositions[node.id], dragging: true } : node);
   // FB-001：React Flow 12 偶发漏掉节点尺寸/端口测量，节点会被留在 visibility:hidden 的未初始化态——
   // 看不见也点不中，保存或切换图之后更容易撞上。挂载与内容变化后补一轮 updateNodeInternals 自愈
@@ -359,7 +397,7 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(functio
       {!readOnly && <><div className="graph-nav-tabs">{(['nodes', 'variables', 'records', 'signature'] as const).map(p => <button key={p} className={panel === p ? 'active' : ''} onClick={() => setPanel(p)}>{{ nodes: tx('workshop.s202'), variables: tx('workshop.s203'), records: tx('workshop.s204'), signature: tx('workshop.s205') }[p]}</button>)}</div>{panel === 'nodes' ? <><input aria-label={tx('workshop.arialabel.25')} placeholder={tx('workshop.placeholder.7')} value={search} onChange={e => setSearch(e.target.value)} /><NodeLibrary items={filteredNodes} search={search} add={add} /></> : <SchemaPanel panel={panel} document={document} graph={graph} mutate={mutate} add={add} publicEntryId={definition.kind === 'subgraph' ? definition.entryGraphId : undefined} reserve={definition.kind === 'reserve'} card={definition.kind === 'card'} costGraphId={definition.kind === 'card' ? definition.costGraphId : undefined} />}</>}
       {!readOnly && rootTemplates.length > 0 && <details><summary>{tx('subgraph.root_templates')}</summary>{rootTemplates.map(template => <button key={template.id} onClick={() => applyRootTemplate(template)}>{templateDisplayName(template)}</button>)}</details>}
     </nav>
-    <div className="graph-canvas"><ReactFlow nodes={visibleNodes} edges={visibleEdges} nodeTypes={nodeTypes} onMoveEnd={(_, viewport) => mutate((_, g) => { if (g) g.viewport = viewport; }, false, false)} onNodesChange={readOnly ? undefined : onNodesChange} onEdgesChange={readOnly ? undefined : onEdgesChange} onConnect={connection => connect(connection)} onReconnect={(edge, connection) => { reconnecting.current = undefined; connect(connection, edge.id); }}
+    <div className="graph-canvas"><ReactFlow nodes={visibleNodes} edges={visibleEdges} nodeTypes={nodeTypes} onMoveEnd={(_, viewport) => mutate((_, g) => { if (g) g.viewport = viewport; }, false, false)} onNodesChange={onNodesChange} onEdgesChange={readOnly ? undefined : onEdgesChange} onConnect={connection => connect(connection)} onReconnect={(edge, connection) => { reconnecting.current = undefined; connect(connection, edge.id); }}
  onReconnectStart={(event, edge, handleType) => { reconnecting.current = { id: edge.id, end: handleType, x: event.clientX, y: event.clientY }; }}
  onReconnectEnd={(event, edge, handleType, state) => {
    // FB-039：从已连接的输入端拖开、又落在没有端口的空白处，就把这条连线删掉（真人反馈的「取消不掉」）。
@@ -376,7 +414,7 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(functio
    mutate((_, g) => { if (g) g.edges = g.edges.filter(item => item.id !== dragged.id); });
    setSelectedEdges(previous => previous.filter(id => id !== dragged.id));
  }} onNodeDragStart={() => { history.current.past.push(structuredClone(current.current)); history.current.future = []; }} onEdgeDoubleClick={(event, edge) => { if (!readOnly) { setSearch(''); setMenu({ x: event.clientX, y: event.clientY, source: edge.source, port: edge.sourceHandle ?? undefined, edgeId: edge.id }); } }} onNodeDoubleClick={(_, node) => { if (onReference && (readOnly || sharedSubgraphId(node.data.node))) { const target = referenceTarget(node.data.node); if (target) { onReference(target.kind, target.id); return; } }
- if (readOnly && node.data.node.type === 'comment') { setExpandedGroups(previous => { const next = new Set(previous); if (next.has(node.id)) next.delete(node.id); else next.add(node.id); return next; }); return; } if (node.data.node.type === 'call') setActiveId(String(node.data.node.config.graphId)); else if (node.data.node.type === 'comment') mutate((_, g) => { const n = g?.nodes.find(n => n.id === node.id); if (n) n.collapsed = !n.collapsed; }, false); }} onConnectEnd={(event, state) => { if (readOnly || state.isValid || !state.fromNode || state.fromHandle?.type !== 'source') return; const point = 'changedTouches' in event ? event.changedTouches[0] : event; setSearch(''); setPanel('nodes'); setMenu({ x: point.clientX, y: point.clientY, source: state.fromNode.id, port: state.fromHandle?.id ?? undefined }); }} onPaneContextMenu={event => { if (readOnly) return; event.preventDefault(); setSearch(''); setMenu({ x: event.clientX, y: event.clientY }); }} nodesDraggable={!readOnly} nodesConnectable={!readOnly} edgesReconnectable={!readOnly} deleteKeyCode={readOnly ? null : ['Backspace', 'Delete']} minZoom={.15} maxZoom={2} fitView><Background gap={24} color="#d7dfd5" /><Controls showInteractive={false} /><MiniMap pannable zoomable /></ReactFlow>{!graph && <div className="graph-empty">{tx('workshop.text_1.2')}</div>}{menu && <div className="graph-add-menu" style={{ left: Math.min(menu.x, window.innerWidth - 300), top: Math.min(menu.y, window.innerHeight - 380) }}><div><strong>{menu.source ? tx('workshop.s206') : tx('workshop.s207')}</strong><button onClick={() => setMenu(undefined)}>{tx('workshop.jsx.58')}</button></div><input autoFocus aria-label={tx('workshop.arialabel.26')} value={search} onChange={e => setSearch(e.target.value)} placeholder={tx('workshop.placeholder.8')} /><NodeLibrary items={filteredNodes} search={search} add={add} /></div>}</div>
+ if (readOnly && node.data.node.type === 'comment') { setExpandedGroups(previous => { const next = new Set(previous); if (next.has(node.id)) next.delete(node.id); else next.add(node.id); return next; }); return; } if (node.data.node.type === 'call') setActiveId(String(node.data.node.config.graphId)); else if (node.data.node.type === 'comment') mutate((_, g) => { const n = g?.nodes.find(n => n.id === node.id); if (n) n.collapsed = !n.collapsed; }, false); }} onConnectEnd={(event, state) => { if (readOnly || state.isValid || !state.fromNode || state.fromHandle?.type !== 'source') return; const point = 'changedTouches' in event ? event.changedTouches[0] : event; setSearch(''); setPanel('nodes'); setMenu({ x: point.clientX, y: point.clientY, source: state.fromNode.id, port: state.fromHandle?.id ?? undefined }); }} onPaneContextMenu={event => { if (readOnly) return; event.preventDefault(); setSearch(''); setMenu({ x: event.clientX, y: event.clientY }); }} nodesDraggable={!readOnly} nodesConnectable={!readOnly} edgesReconnectable={!readOnly} deleteKeyCode={readOnly ? null : ['Backspace', 'Delete']} minZoom={.15} maxZoom={2} fitView><Background gap={24} color="#d7dfd5" /><Controls showInteractive={false} /><MiniMap pannable zoomable style={{ width: compact ? 116 : 172, height: compact ? 80 : 116 }} nodeColor={minimapNodeColor} maskStrokeWidth={1.4} /></ReactFlow>{!graph && <div className="graph-empty">{tx('workshop.text_1.2')}</div>}{menu && <div className="graph-add-menu" style={{ left: Math.min(menu.x, window.innerWidth - 300), top: Math.min(menu.y, window.innerHeight - 380) }}><div><strong>{menu.source ? tx('workshop.s206') : tx('workshop.s207')}</strong><button onClick={() => setMenu(undefined)}>{tx('workshop.jsx.58')}</button></div><input autoFocus aria-label={tx('workshop.arialabel.26')} value={search} onChange={e => setSearch(e.target.value)} placeholder={tx('workshop.placeholder.8')} /><NodeLibrary items={filteredNodes} search={search} add={add} /></div>}</div>
     {!readOnly && <aside ref={inspectorRef} className="graph-inspector"><h3>{tx('workshop.jsx.59')}</h3>{selected ? <><label>{tx('workshopx.9306')}<input value={selected.label ?? ''} placeholder={tx('workshop.placeholder.9')} onChange={e => mutate((_, g) => { g!.nodes.find(n => n.id === selected.id)!.label = e.target.value; }, false)} /></label><label>{tx('workshop.s196')}<textarea value={selected.comment ?? ''} onChange={e => mutate((_, g) => { g!.nodes.find(n => n.id === selected.id)!.comment = e.target.value; }, false)} /></label><NodeConfig node={selected} graph={graph!} document={document} catalog={catalog} ownInlineReserves={ownInlineReserves} change={(key, value) => setConfig(selected.id, key, value)} changeValue={(key, value) => setValue(selected.id, key, value)} />{selected.type === 'comment' && <button onClick={() => mutate((_, g) => { const node = g!.nodes.find(n => n.id === selected.id)!; node.collapsed = !node.collapsed; }, false)}>{selected.collapsed ? tx('workshop.s208') : tx('workshop.s209')}</button>}{editableCallback && callbackTemplates.length > 0 && <label>{tx('subgraph.template_callback')}<select value="" onChange={event => {
       const template = callbackTemplates.find(item => item.id === event.target.value);
       if (!template) return;

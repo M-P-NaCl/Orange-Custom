@@ -62,6 +62,94 @@ test('node configuration dropdowns share inspector updates, undo and dynamic por
 });
 
 
+// 真人 2026-11-28（两条一起）：「常量」的属性里多了四种作品定义——以前它只能出数值／布尔／文本，
+// 所以一件作品定义没法当常量往下传；「创建列表」也加一颗同款的项目类型下拉，另加一项保持现状的「任意值」
+// （不选它就只能填数字）。这条走查钉：两处下拉的候选、选了之后端口上显示的类型、作品下拉、
+// 换类型时旧值清掉、缺项在编译期点名、属性页里那句口径，以及存进去读得回来。
+test('the constant node picks a work definition while 创建列表 declares its item type', async ({ page, request }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  const graph = createGraph('event', '使用此卡时', 'onPlay');
+  const constant = createNode('literal', { x: 420, y: 60 }); constant.config.valueType = 'cardDefinition'; constant.values.value = { $ref: 'cardDefinition', id: 'typed-const-picked' };
+  const give = createNode('action:giveCard', { x: 760, y: 60 }); give.values.target = { $ref: 'player', id: 'u0' };
+  const hold = createNode('capture', { x: 420, y: 300 });
+  const list = createNode('list', { x: 420, y: 520 }); list.config.count = 2;
+  graph.nodes.push(constant, give, hold, list);
+  graph.edges.push(
+    { id: 'tc-run', source: graph.nodes[0].id, sourcePort: 'next', target: hold.id, targetPort: 'in', kind: 'exec' },
+    { id: 'tc-give', source: hold.id, sourcePort: 'next', target: give.id, targetPort: 'in', kind: 'exec' },
+    { id: 'tc-const', source: constant.id, sourcePort: 'value', target: give.id, targetPort: 'definition', kind: 'data' },
+    { id: 'tc-list', source: list.id, sourcePort: 'value', target: hold.id, targetPort: 'value', kind: 'data' },
+  );
+  const picked = { kind: 'card', id: 'typed-const-picked', name: '可挑的作品', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [] };
+  const owner = { ...picked, id: 'typed-const-owner', name: '常量与列表类型验收', effectGraph: { version: 2, graphs: [graph], records: [], variables: [] } };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: owner.name, definitions: [picked, owner] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: owner.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  const constantNode = page.locator(`.react-flow__node[data-id="${constant.id}"]`);
+  const listNode = page.locator(`.react-flow__node[data-id="${list.id}"]`);
+  const inspector = page.locator('.graph-inspector'), diagnostics = page.locator('.graph-diagnostics');
+
+  // ① 常量：选作品类型以后，节点里直接下拉挑作品（与卡片定义端口那份控件同一份），存进来的引用读得回来。
+  const constantType = constantNode.getByLabel('常量类型', { exact: true });
+  await expect(constantType.locator('option')).toHaveText(['请选择', '数值（支持 ∞）', '有限数值', '布尔', '文本', '卡片定义', '角色定义', '地图', '储备定义']);
+  const constantPicker = constantNode.getByLabel('结果', { exact: true });
+  await expect(constantPicker).toHaveValue(picked.id);
+  await expect(constantPicker.locator(`option[value="${picked.id}"]`)).toHaveText(picked.name);
+  await constantNode.locator('header').click();
+  await expect(inspector.getByLabel('结果', { exact: true })).toHaveValue(picked.id);
+  // ② 换类型＝换那道控件，旧值清掉（文本里留着一条作品引用没有意义）。
+  await inspector.getByLabel('常量类型', { exact: true }).selectOption('text');
+  await expect(constantNode.getByLabel('结果', { exact: true })).toHaveCount(0);
+  await expect(constantNode.getByLabel('输入值', { exact: true })).toHaveValue('');
+  await expect(diagnostics).toContainText('端口类型不兼容');
+  // ③ 换回作品类型却没挑作品：编辑期当场点名，不用等到跑一局才知道那条通道是空的。
+  await inspector.getByLabel('常量类型', { exact: true }).selectOption('cardDefinition');
+  await expect(constantNode.getByLabel('结果', { exact: true })).toHaveValue('');
+  await expect(diagnostics).toContainText('还没挑一件作品');
+  await constantNode.getByLabel('结果', { exact: true }).selectOption(picked.id);
+  await expect(diagnostics).not.toContainText('还没挑一件作品');
+
+  // ④ 创建列表：候选就是那张常量类型表多一项「任意值」（＝旧版行为），端口上显示的类型跟着变。
+  const itemType = listNode.getByLabel('项目类型', { exact: true });
+  await expect(itemType.locator('option')).toHaveText(['请选择', '任意值', '数值（支持 ∞）', '有限数值', '布尔', '文本', '卡片定义', '角色定义', '地图', '储备定义']);
+  await expect(itemType).toHaveValue('any');
+  await expect(listNode.locator('.node-port .port-type')).toHaveText(['任意值', '任意值', '列表<任意值>']);
+  await itemType.selectOption('text');
+  await expect(listNode.locator('.node-port .port-type')).toHaveText(['文本', '文本', '列表<文本>']);
+  await listNode.getByLabel('输入值', { exact: true }).first().fill('甲');
+  await expect(listNode.getByLabel('输入值', { exact: true }).first()).toHaveValue('甲');
+  await itemType.selectOption('cardDefinition');
+  await expect(listNode.locator('.node-port .port-type')).toHaveText(['卡片定义', '卡片定义', '列表<卡片定义>']);
+  await expect(listNode.locator('.content-value')).toHaveCount(2);
+  await expect(listNode.getByLabel('第 1 项', { exact: true }).locator(`option[value="${picked.id}"]`)).toHaveText(picked.name);
+  // 作品类的项目没有默认值：用到这颗节点时缺哪项就点名哪项。
+  await expect(diagnostics).toContainText('缺少输入：第 1 项');
+  await expect(diagnostics).toContainText('缺少输入：第 2 项');
+  await listNode.locator('header').click();
+  await expect(inspector.getByText('「任意值」＝不限类型', { exact: false })).toBeVisible();
+  await listNode.getByLabel('第 1 项', { exact: true }).selectOption(picked.id);
+  await listNode.getByLabel('第 2 项', { exact: true }).selectOption(owner.id);
+  await expect(diagnostics).not.toContainText('缺少输入');
+
+  await page.screenshot({ path: '.cache/screenshots/constant-item-types/light-01-常量选作品与列表项目类型.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: '.cache/screenshots/constant-item-types/dark-01-常量选作品与列表项目类型.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: null });
+
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  const stored = (await (await request.get('/api/library')).json()).definitions.find((d: { id: string }) => d.id === owner.id).effectGraph.graphs[0].nodes;
+  const nodeOf = (id: string) => stored.find((n: { id: string }) => n.id === id);
+  expect(nodeOf(constant.id)).toMatchObject({ config: { valueType: 'cardDefinition' }, values: { value: { $ref: 'cardDefinition', id: picked.id } } });
+  expect(nodeOf(list.id)).toMatchObject({
+    config: { count: 2, itemType: 'cardDefinition' },
+    values: { item0: { $ref: 'cardDefinition', id: picked.id }, item1: { $ref: 'cardDefinition', id: owner.id } },
+  });
+  expect(errors).toEqual([]);
+});
+
+
 test('reserve selectors use standalone reserves and the current work draft', async ({ page, request }) => {
   const graph = createGraph('event', '储备选择验收', 'onPlay');
   const inlineGraph = createGraph('event', '卡内储备验收', 'turnStart');

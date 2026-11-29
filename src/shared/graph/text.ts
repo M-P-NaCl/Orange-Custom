@@ -1,4 +1,5 @@
 import type { EffectGraphDocument, EffectGraph, GraphNode } from './types';
+import type { Value } from '../types';
 import { t } from '../text';
 import { nodeDefinition, nodeDefinitions } from './registry';
 import { contentLinkMarkup, definitionReferenceKind } from '../contentLinks';
@@ -18,6 +19,15 @@ function fallbackNodeDefinition(node: GraphNode, graph: EffectGraph, document: E
   catch { return nodeDefinitions.find(definition => definition.type === node.type); }
 }
 
+/** 钉住一件作品的常量写成详情链接；这条以前只在端口上出现过，真人 2026-11-28 起「常量」节点自己也能选作品定义。 */
+function constantMarkup(value: Value): string {
+  if (value && typeof value === 'object' && '$ref' in value && typeof value.id === 'string') {
+    const kind = definitionReferenceKind(value.$ref);
+    if (kind) return contentLinkMarkup(kind, value.id, value.id);
+  }
+  return displayValue(value);
+}
+
 export function graphEffectText(document: EffectGraphDocument, graphId: string): string {
   const graph = document.graphs.find(g => g.id === graphId); if (!graph) return t('engine.plain_74');
   const nodes = new Map(graph.nodes.map(n => [n.id, n]));
@@ -28,7 +38,7 @@ export function graphEffectText(document: EffectGraphDocument, graphId: string):
     if (edge) {
       const source = nodes.get(edge.source); if (!source) return t('engine.plain_75');
       const spec = fallbackNodeDefinition(source, graph!, document);
-      if (source.type === 'literal') return displayValue(source.values.value ?? 0);
+      if (source.type === 'literal') return constantMarkup(source.values.value ?? 0);
       // FB-055：变量没选（或所选变量已删）——与节点图上的提示同一意思，写在这一行里而不是抛错。
       if ((source.type === 'variable' || source.type === 'setVariable') && !document.variables.some(v => v.id === source.config.variableId)) return t('effect.text.variable_unselected');
       if (source.type === 'properties') return t('enginegraph.11150', { p0: value(source, 'object', depth + 1), p1: spec?.outputs.find(p => p.id === edge.sourcePort)?.label ?? edge.sourcePort });
@@ -45,11 +55,7 @@ export function graphEffectText(document: EffectGraphDocument, graphId: string):
     const input = fallbackNodeDefinition(node, graph!, document)?.inputs.find(p => p.id === port);
     const constant = Object.hasOwn(node.values, port) ? node.values[port] : input?.default;
     // A constant that pins a stored work becomes a details link for that kind of work.
-    if (constant && typeof constant === 'object' && '$ref' in constant && typeof constant.id === 'string') {
-      const kind = definitionReferenceKind(constant.$ref);
-      if (kind) return contentLinkMarkup(kind, constant.id, constant.id);
-    }
-    return constant === undefined ? t('engine.plain_77') : displayValue(constant);
+    return constant === undefined ? t('engine.plain_77') : constantMarkup(constant);
   }
   const lines: string[] = [], visited = new Set<string>();
   function walk(start: string | undefined, depth: number) {

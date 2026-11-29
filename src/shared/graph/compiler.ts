@@ -159,7 +159,13 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
         const spec = nodeDefinition(node, graph, document);
         if (inactive) continue;
         if (node.type === 'properties') { const type = propertyInputType(node, graph, document); if (!['object', 'record'].includes(type.kind)) issue(tx('engine.plain_52'), graph.id, node.id, 'object'); }
-        if (node.type === 'literal' && Object.hasOwn(node.values, 'value') && !validValue(node.values.value, spec.outputs[0].type, document)) issue(tx('engine.plain_53'), graph.id, node.id, 'value');
+        if (node.type === 'literal') {
+          const declared = spec.outputs[0].type;
+          if (Object.hasOwn(node.values, 'value') && !validValue(node.values.value, declared, document)) issue(tx('engine.plain_53'), graph.id, node.id, 'value');
+          // 真人 2026-11-28：常量选了作品类型（卡片／角色／地图／储备定义）却还没挑作品——数值那档没填可以按 0 兜底，
+          // 作品没挑等于这条通道是空的，编辑期就点名，别让作者跑到对局里才看见「输入不能为空」。
+          else if (declared.kind === 'object' && node.values.value === undefined) issue(tx('engine.error_constant_work_missing'), graph.id, node.id, 'value');
+        }
         for (const problem of nodePlacementProblems(node, spec, graph, definition)) issue(problem, graph.id, node.id);
         for (const input of spec.inputs.filter(p => p.type.kind !== 'exec')) {
           if (graph.edges.some(e => e.target === node.id && e.targetPort === input.id && e.kind === 'data')) continue;
