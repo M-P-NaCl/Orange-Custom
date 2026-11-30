@@ -158,3 +158,45 @@ test('the settings page offers three colour-scheme choices and remembers the pic
   await page.getByRole('button', { name: '黑夜模式', exact: true }).click();   // 侧栏一键切换＝写死手动档
   await expect(html).toHaveAttribute('data-theme', 'dark');
 });
+
+test('every explanation marker rides the same line as the title it follows (FB-123)', async ({ page }) => {
+  // 真人 2026-11-30 复验：「目前有的问号在同一行有的问号会换行，应该统一成前者」。
+  // 会换行的只有一个形状：列向 flex 的 <label>（字段名一行、控件一行）里把问号当兄弟节点插进去，问号就掉到下一行。
+  // 这条量的是几何——凡前面有正文的落点，问号都必须贴在那行正文的右端，不许换行。
+  const offLine = () => [...document.querySelectorAll('.help-tip')].flatMap((node) => {
+    const tip = node.getBoundingClientRect();
+    const text = [...(node.parentElement?.childNodes ?? [])].find(n => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
+    if (!text) return [];                       // 前面没有正文的落点（折叠行、工具行）不比
+    const range = document.createRange();
+    range.selectNode(text);
+    const line = range.getBoundingClientRect();
+    const sameLine = tip.left >= line.right - 4 && tip.top < line.top + 40 && tip.bottom > line.top - 8;
+    return sameLine ? [] : [{ 正文: text.textContent?.trim().slice(0, 12), 文字行: Math.round(line.top), 文字右端: Math.round(line.right), 问号行: Math.round(tip.top), 问号左端: Math.round(tip.left) }];
+  });
+  const inlineOn = async (where: string) => expect(await page.evaluate(offLine), `${where}：有问号被拆到了下一行`).toEqual([]);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await page.waitForSelector('.settings-page');
+  await inlineOn('设置页');
+
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.waitForSelector('.workshop-create-strip');
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.waitForSelector('.property-form');
+  // 「作品名注音」「使用费用（星星）」两颗就是原来会换行的那两处（列向 flex 的 label）
+  await expect(page.locator('.property-form .help-tip')).not.toHaveCount(0);
+  await inlineOn('工坊「作品属性」');
+
+  // 新作品的草稿算「尚未保存」，退出编辑会先问一句（既知行为），这里直接确认退出
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await page.waitForSelector('.workshop-create-strip');
+  await page.getByRole('button', { name: '新储备效果', exact: true }).click();
+  await page.waitForSelector('.display-effect-editor');
+  await page.getByLabel('展示形态').selectOption('badge');
+  await page.getByLabel('自定义文本').check();
+  // 三颗都在场才算数：区块标题、附加动作、展示文本
+  await expect(page.locator('.display-effect-editor .help-tip')).toHaveCount(3);
+  await inlineOn('工坊「持有期间的展示」');
+});

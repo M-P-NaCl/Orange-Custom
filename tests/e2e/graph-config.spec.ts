@@ -128,7 +128,7 @@ test('the constant node picks a work definition while 创建列表 declares its 
   await expect(diagnostics).toContainText('缺少输入：第 1 项');
   await expect(diagnostics).toContainText('缺少输入：第 2 项');
   await listNode.locator('header').click();
-  await expect(inspector.getByText('「任意值」＝不限类型', { exact: false })).toBeVisible();
+  await expect(inspector.locator('.help-tip[title*="「任意值」＝不限类型"]')).toHaveCount(1);
   await listNode.getByLabel('第 1 项', { exact: true }).selectOption(picked.id);
   await listNode.getByLabel('第 2 项', { exact: true }).selectOption(owner.id);
   await expect(diagnostics).not.toContainText('缺少输入');
@@ -426,12 +426,12 @@ test('the card-use passive nodes load in the passive graph, explain empty condit
   const mode = inspector.getByLabel('怎么限制', { exact: true });
   await expect(mode.locator('option', { hasText: '不能' })).toHaveCount(1);
   await expect(mode.locator('option', { hasText: '只能' })).toHaveCount(1);
-  await expect(inspector.getByText('一个条件都没填＝不生效', { exact: false })).toBeVisible();
+  await expect(inspector.locator('.help-tip[title*="一个条件都没填＝不生效"]'), 'FB-123：这句空条件口径收进问号').toHaveCount(1);
   await mode.selectOption('canOnly');
-  await expect(inspector.getByText('＝这个席位一张卡都不能用', { exact: false })).toBeVisible();
+  await expect(inspector.locator('.help-tip[title*="＝这个席位一张卡都不能用"]')).toHaveCount(1);
   // 填上任意一个条件（这里用费用下限），提示就该收掉；卡片类型下拉给的就是筛选那套取值。
   await inspector.getByLabel('费用下限（-1 为不限）').fill('5');
-  await expect(inspector.getByText('一个条件都没填')).toHaveCount(0);
+  await expect(inspector.locator('.help-tip[title*="一个条件都没填"]')).toHaveCount(0);
   await expect(inspector.getByLabel('卡片类型', { exact: true }).locator('option', { hasText: '增益' })).toHaveCount(1);
   await page.locator(`.react-flow__node[data-id="${cost.id}"] header`).click();
   const costMode = inspector.getByLabel('怎么改费用', { exact: true });
@@ -440,8 +440,9 @@ test('the card-use passive nodes load in the passive graph, explain empty condit
   await expect(costMode).toHaveValue('add');
   // FB-056 复验返工（真人 11-12 15:29 打回：写「乘 0.33333」结果费用直接变 0）：属性页要写明怎么合并，
   // 小数倍率也写得进去、存得住，不会被编辑层或存储层中途取整成 0（引擎那侧的用例钉住它按原值参与）。
-  await expect(inspector.getByText('只在最后向下取整一次', { exact: false })).toBeVisible();
-  await expect(inspector.getByText('倍率写小数会按你写的原值参与', { exact: false })).toBeVisible();
+  // FB-123（真人 2026-11-30）：这句口径现在写在属性页那颗问号的 title 里（悬停才显示），下面两条跟着改钉 title。
+  await expect(inspector.locator('.help-tip[title*="只在最后向下取整一次"]')).toHaveCount(1);
+  await expect(inspector.locator('.help-tip[title*="倍率写小数会按你写的原值参与"]')).toHaveCount(1);
   await costMode.selectOption('multiply');
   await inspector.locator('.inspector-input', { hasText: '修正' }).locator('input').fill('0.33333');
   await page.screenshot({ path: '.cache/screenshots/第二十五波/light-01-使用卡片常驻节点与空条件提示.png', fullPage: true });
@@ -501,8 +502,8 @@ test('the FB-058 stat-fix node loads in the passive graph, explains the pin and 
   await node.locator('header').click();
   const inspectorStat = inspector.getByLabel('要固定的属性', { exact: true });
   await expect(inspectorStat).toBeVisible();
-  await expect(inspector.getByText('固定」不是加法', { exact: false })).toBeVisible();
-  await expect(inspector.getByText('以最晚结算到的那一条为准', { exact: false })).toBeVisible();
+  await expect(inspector.locator('.help-tip[title*="固定」不是加法"]')).toHaveCount(1);
+  await expect(inspector.locator('.help-tip[title*="以最晚结算到的那一条为准"]')).toHaveCount(1);
   await inspectorStat.selectOption('handKeep');
   await expect(nodeStat).toHaveValue('handKeep');
   await inspector.locator('.inspector-input', { hasText: '修正' }).locator('input').fill('2');
@@ -662,14 +663,14 @@ test('the dynamic-cost switch binds one prepared subgraph, hides it when off and
   // 斜体这条显示口径（真人 2026-11-20）：开着动态费用时卡面那一枚星数排斜体，与写死的费用区分开。
   await expect(face.locator('.cost-dynamic')).toHaveCount(1);
   await expect(face.locator('.cost-dynamic')).toHaveCSS('font-style', 'italic');
-  await expect(page.getByText('第一次勾上会自动生成一张', { exact: false })).toBeVisible();
+  await expect(page.locator('.help-tip[title*="第一次勾上会自动生成一张"]')).toHaveCount(1);
 
   // 那张专属图认得出来：图列表里有它、「图设置」写明它的身份与删除限制、参数端口都备好了（不用补）。
   await page.getByRole('button', { name: /效果节点/ }).click();
   await navGraph(/费用算法/).click();
   await page.getByRole('button', { name: '图设置', exact: true }).click();
   await expect(page.getByText('这张图是这张卡的费用计算子图')).toBeVisible();
-  await expect(page.getByText('这张图不能删除，也不能换成别的图', { exact: false })).toBeVisible();
+  await expect(page.locator('.help-tip[title*="这张图不能删除，也不能换成别的图"]')).toHaveCount(1);
   await expect(page.getByRole('button', { name: '删除此图', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: '补回费用参数', exact: true })).toHaveCount(0);
   for (const label of ['使用者', '这张卡', '卡面费用', '对局']) await expect(page.locator(`input[value="${label}"]`)).toHaveCount(1);
@@ -678,7 +679,7 @@ test('the dynamic-cost switch binds one prepared subgraph, hides it when off and
   await page.getByRole('button', { name: '作品属性', exact: true }).click();
   await dynamic.uncheck();
   await expect(face).toContainText('✦ 3');
-  await expect(page.getByText('这张作品已经有一张「费用计算」子图', { exact: false })).toBeVisible();
+  await expect(page.locator('.help-tip[title*="这张作品已经有一张「费用计算」子图"]')).toHaveCount(1);
   await page.getByRole('button', { name: /效果节点/ }).click();
   await expect(navGraph(/费用算法/)).toHaveCount(0);
   // 再勾上：用的还是**同一张**，图列表里它又出现，作品里也不会多出一张新的。
@@ -709,7 +710,7 @@ test('the dynamic-cost switch binds one prepared subgraph, hides it when off and
   await expect(face).toContainText('✦ 4');
   // 没开动态费用时不该有斜体标记（这条区分只跟着开关走）。
   await expect(face.locator('.cost-dynamic')).toHaveCount(0);
-  await expect(page.getByText('不勾就用这格「费用」的固定数', { exact: false })).toBeVisible();
+  await expect(page.locator('.help-tip[title*="不勾就用这格「费用」的固定数"]')).toHaveCount(1);
   await dynamic.check();
   await expect(face).toContainText('不定');
   await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);

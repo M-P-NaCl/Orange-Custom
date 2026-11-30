@@ -24,7 +24,7 @@ export function RegionSelection({ initial, game, confirm, close, preview = false
     useEffect(() => setRegion(initial), [base]);
     const map = game.catalog.maps[game.mapId], hits = regionHits(region, map.panels, game.players);
     return <RegionDialog title={t(preview ? 'region.preview' : 'region.title')} close={close}><div className="region-selection-panel">
- <RegionDialogHeader title={t(preview ? 'region.preview' : 'region.title')} close={close} /><p>{t(preview ? 'region.preview_hint' : 'region.help')}</p>
+ <RegionDialogHeader title={t(preview ? 'region.preview' : 'region.title')} hint={t(preview ? 'region.preview_hint' : 'region.help')} close={close} />
  {children}<div className="region-tools">{(['x', 'y', 'angle'] as const).map(key => <label key={key}>{regionLabel(key)}<input type="number" value={region[key]} disabled={key === 'angle' ? !region.rotatable || region.shape === 'sector' && region.aperture === 360 : !region.movable} onChange={e => { const n = Number(e.target.value); if (Number.isFinite(n) && Math.abs(n) <= 1000000)
         setRegion({ ...region, [key]: n }); }}/></label>)}<button aria-pressed={pan} onClick={() => setPan(!pan)}>{t('region.pan')}</button><button onClick={() => setRegion(initial)}>{t('region.reset')}</button></div>
  <Board map={map} game={game} cameraTools overlay={<RegionOverlay instant region={region} panels={map.panels} players={game.players} owner={owner} change={setRegion} pan={pan}/>}/>

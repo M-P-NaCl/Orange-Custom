@@ -5,6 +5,7 @@ import { CARD_LABELS } from '../shared/labels';
 // FB-109（真人 2026-11-25 01:21）：这一竖条的颜色与卡面同一份色相表（Hyper 一律橙）。
 import { cardHueStyle } from '../shared/cardTypePalette';
 import { t, tp } from '../shared/text';
+import { HelpTip } from './HelpTip';
 // FB-088（真人 2026-11-23 10:41）：卡组预设的数据层（存储、上限、超额修剪）在 shared/deckPresets.ts，
 // 这里只管「攒一份预设」这件事的界面：一份固定 10 张、从这台电脑的作品库（含只读导入的那些）里挑，
 // 卡片能不能进、最多几份全部按作品上那一格「卡组携带上限」现算——与等待室构筑同一条判据（FB-090）。
@@ -64,8 +65,7 @@ export function DeckPresetManager({ catalog, notify, close }: { catalog: Catalog
   }
 
   return <section className="panel deck-preset-list" aria-label={t('workshop.deck_presets')}>
-    <div className="section-heading"><h2><Wand2 size={17} />{t('workshop.deck_presets')}</h2><button type="button" className="icon-button" onClick={close} aria-label={t('workshop.deck_presets_close')}><X size={16} /></button></div>
-    <p className="subtle">{t('workshop.deck_presets_intro')}</p>
+    <div className="section-heading"><h2><Wand2 size={17} />{t('workshop.deck_presets')}<HelpTip text={t('workshop.deck_presets_intro')} /></h2><button type="button" className="icon-button" onClick={close} aria-label={t('workshop.deck_presets_close')}><X size={16} /></button></div>
     <div className="deck-preset-rows">{presets.map(preset => <div className="deck-preset-row" key={preset.id}>
       <div className="deck-preset-row-copy"><strong>{preset.name}</strong><small>{t('workshop.deck_presets_of', { p0: tp(preset.cards.length), p1: tp(DECK_PRESET_CARDS) })}</small><small className="deck-preset-cards-line">{preset.cards.map(id => catalog.cards[id]?.name ?? id).join('、') || t('workshop.deck_presets_cards_empty')}</small></div>
       <button type="button" className="button secondary" onClick={() => setDraft({ ...preset, cards: [...preset.cards] })}>{t('workshop.deck_presets_edit')}</button>

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { t } from '../shared/text';
+import { HelpTip } from '../components/HelpTip';
 // FB-104：这颗能删的标签胶囊与列表、明细那几处同一个色相（按标签文字哈希）。
 import { tagChipStyle } from '../shared/tagPalette';
 
@@ -15,8 +16,10 @@ const MAX_LENGTH = 24;
  * Esc 取消本次输入。数据仍是 `Definition.tags: string[]`，内容版本与 .ojpack 格式不变，
  * 作品库搜索与效果节点「包含」判断的口径也不变。
  */
-export function TagEditor({ label = t('workshop.s224'), tags, onChange }: {
+export function TagEditor({ label = t('workshop.s224'), hint, tags, onChange }: {
   label?: string;
+  // FB-123（真人 2026-11-30）：这一栏的说明收进标题后的问号（原生 title 悬停才显示），下方不再摊一段小字。
+  hint?: string;
   tags: string[];
   onChange: (tags: string[]) => void;
 }) {
@@ -30,7 +33,7 @@ export function TagEditor({ label = t('workshop.s224'), tags, onChange }: {
     onChange([...tags, value]);
   }
   return <div className="tag-editor">
-    <span className="tag-editor-title">{label}<small>{tags.length} / {MAX_TAGS}</small></span>
+    <span className="tag-editor-title">{label}<small>{tags.length} / {MAX_TAGS}</small><HelpTip text={hint} /></span>
     <div className="tag-editor-chips">
       {tags.map((tag, index) => <span className="tag-editor-chip" key={`${tag}:${index}`} style={tagChipStyle(tag)}>
         <em>#{tag}</em>

@@ -8,6 +8,7 @@ import {
 } from '../shared/regionEditing';
 import type { MapPoint } from '../shared/types';
 import { tp, tx } from '../shared/text';
+import { HelpTip } from '../components/HelpTip';
 
 /*
  * 自定义形状（多边形）的直接编辑器，只在「设置区域形状」里选中「自定义多边形」时挂上
@@ -305,8 +306,8 @@ export function ShapeEditor({ vertices, change }: { vertices: MapPoint[]; change
     const slide = originShift ?? { x: 0, y: 0 };
 
     return <div className="region-shape-editor">
-      <p className="subtle">{tx('region.shape_hint')}</p>
       <div className="region-shape-tools">
+        <HelpTip text={tx('region.shape_hint')} />
         <button className="button secondary" disabled={!steps.past} onClick={undo}>{tx('region.undo')}</button>
         <button className="button secondary" disabled={!steps.future} onClick={redo}>{tx('region.redo')}</button>
         <label><input type="checkbox" checked={snap} onChange={event => setSnap(event.target.checked)}/>{tx('region.shape_snap')}</label>

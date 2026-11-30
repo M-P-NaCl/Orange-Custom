@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { RegionOverlay } from '../components/RegionOverlay';
 import { DEFAULT_REGION, REGION_SHAPES, regionReferenceCounts, regionConfig, type RegionConfig as Config } from '../shared/regions';
 import { tx } from '../shared/text';
+import { HelpTip } from '../components/HelpTip';
 export function RegionConfig({ config, save }: {
     config: Record<string, unknown>;
     save: (config: Record<string, unknown>) => void;
@@ -12,7 +13,7 @@ export function RegionConfig({ config, save }: {
     const [open, setOpen] = useState(false), [draft, setDraft] = useState<Config>({ ...DEFAULT_REGION, ...config } as Config), [error, setError] = useState('');
     const set = (key: string, value: unknown) => setDraft(old => ({ ...old, [key]: value }));
     return <><button type="button" onClick={() => { setDraft({ ...DEFAULT_REGION, ...config } as Config); setError(''); setOpen(true); }}>{tx('region.configure')}</button>{open && <RegionDialog title={tx('region.configure')} close={()=>setOpen(false)}><div className="region-config-panel">
- <h3>{tx('region.configure')}</h3><p>{tx('region.origin_hint')}</p>
+ <h3>{tx('region.configure')}<HelpTip text={tx('region.origin_hint')} /></h3>
  <label>{tx('region.shape')}<select aria-label={tx('region.shape')} value={draft.shape} onChange={e => { const shape = e.target.value as Config['shape']; setDraft({ ...draft, shape, references: Math.max(regionReferenceCounts(shape)[0], Math.min(regionReferenceCounts(shape).at(-1)!, draft.references)) }); }}>{REGION_SHAPES.map(shape => <option key={shape} value={shape}>{regionLabel(shape)}</option>)}</select></label>
  <label>{tx('region.references')}<select aria-label={tx('region.references')} value={draft.references} onChange={e => set('references', Number(e.target.value))}>{regionReferenceCounts(draft.shape).map(n => <option key={n}>{n}</option>)}</select></label>
  {(['movable', 'rotatable', 'includeKO'] as const).map(key => <label key={key}><input type="checkbox" checked={draft[key]} disabled={key === 'movable' && draft.references > 0 || key === 'rotatable' && draft.references === 2} onChange={e => set(key, e.target.checked)}/>{regionLabel(key)}</label>)}

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { useRoom, LocalConfig } from '../client/useRoom';
 import { PHOTON_REGIONS, parsePhotonCode, type PhotonConfig, type PhotonState } from '../shared/photon';
 import { t } from '../shared/text';
+import { HelpTip } from './HelpTip';
 import './photon.css';
 
 export async function photonControl(config: LocalConfig, value: unknown): Promise<PhotonState> {
@@ -32,7 +33,7 @@ export function PhotonSettings({ config, notify }: { config?: LocalConfig; notif
     catch (error) { notify(String(error)); } finally { setBusy(false); }
   }
   if (!draft) return null;
-  return <section className="panel settings-section"><h2>{t('photon.mode')}</h2><p className="subtle">{t('photon.settings_hint')}</p>
+  return <section className="panel settings-section"><h2>{t('photon.mode')}<HelpTip text={t('photon.settings_hint')} /></h2>
     <label className="checkbox-label"><input type="checkbox" checked={draft.enabled} onChange={e => setDraft({ ...draft, enabled: e.target.checked })} />{t('photon.enable')}</label>
     <label>{t('photon.app_id')}<input type="password" autoComplete="off" spellCheck={false} value={draft.appId} maxLength={36} onChange={e => setDraft({ ...draft, appId: e.target.value.trim() })} /></label>
     <label>{t('photon.region')}<select value={draft.region} onChange={e => setDraft({ ...draft, region: e.target.value })}>{PHOTON_REGIONS.map(region => <option key={region} value={region}>{region.toUpperCase()}</option>)}</select></label>

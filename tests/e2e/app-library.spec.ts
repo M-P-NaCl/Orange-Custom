@@ -663,7 +663,8 @@ test('importing several packs lets the player pick works, with references auto-c
   await page.locator('input[accept*=".ojpack"]').setInputFiles([packJson('联动包', [stale, fresh, reserve]), packJson('顺手包', [tagged])]);
   const panel = page.getByRole('dialog', { name: '选择要导入的作品' });
   await expect(panel).toBeVisible();
-  await expect(panel).toContainText('4 项作品来自 2 个内容包');
+  // FB-123（真人 2026-11-30）：「几项来自几个包」那句清单说明收在弹窗标题后的问号里，只在悬停时显示。
+  await expect(panel.locator('.section-heading .help-tip')).toHaveAttribute('title', /4 项作品来自 2 个内容包/);
   await expect(panel.locator('.import-pick-row')).toHaveCount(4);
   // 会覆盖现有作品的那一项：标出来、默认不勾。
   const overwrite = panel.locator('.import-pick-row').filter({ hasText: '攻击提升' });

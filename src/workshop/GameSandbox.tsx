@@ -8,6 +8,7 @@ import { defaultDeck, definitions } from '../shared/sample';
 import { PANEL_LABELS } from '../shared/labels';
 import type { CardInstance, Catalog, Definition, GameState, Player, Task } from '../shared/types';
 import { t, tp } from '../shared/text';
+import { HelpTip } from '../components/HelpTip';
 
 export function initialScene(catalog: Catalog, draft: Definition, mapId: string, seats: number): GameState {
   const setupCatalog = structuredClone(catalog);
@@ -241,8 +242,7 @@ export function GameSandbox({ draft, initial, close, onFault }: { draft: Definit
         {(['deck', 'discard'] as const).map(zone => {
           const shown = pileShown(zone);
           return <details className="sandbox-pile" key={zone} open={openPiles[zone]} onToggle={event => setOpenPiles(current => ({ ...current, [zone]: (event.currentTarget as HTMLDetailsElement).open }))}>
-            <summary>{t(zone === 'deck' ? 'workshop.sandbox.pile_deck' : 'workshop.sandbox.pile_discard')}<small>{t('workshop.sandbox.pile_count', { n: shown.length })}</small></summary>
-            <p className="sandbox-pile-hint">{t(zone === 'deck' ? 'workshop.sandbox.pile_deck_hint' : 'workshop.sandbox.pile_discard_hint')}</p>
+            <summary>{t(zone === 'deck' ? 'workshop.sandbox.pile_deck' : 'workshop.sandbox.pile_discard')}<small>{t('workshop.sandbox.pile_count', { n: shown.length })}</small><HelpTip text={t(zone === 'deck' ? 'workshop.sandbox.pile_deck_hint' : 'workshop.sandbox.pile_discard_hint')} /></summary>
             {!shown.length && <p className="sandbox-pile-empty">{t('workshop.sandbox.pile_empty')}</p>}
             <ul className="sandbox-hand-list">{shown.map((item, position) => <li key={item.uid}>
               {catalog.cards[item.definitionId]?.name ?? item.definitionId}{' '}

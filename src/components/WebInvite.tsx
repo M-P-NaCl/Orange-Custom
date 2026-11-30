@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Copy } from 'lucide-react';
 import { t } from '../shared/text';
+import { HelpTip } from './HelpTip';
 
 export function WebInvite({ roomId, port, notify }: { roomId: string; port: number; notify: (message: string) => void }) {
   const [address, setAddress] = useState(() => localStorage.getItem('forge-invite-address') ?? '');
@@ -14,8 +15,7 @@ export function WebInvite({ roomId, port, notify }: { roomId: string; port: numb
     }
   } catch { /* Wait for a complete address. */ }
   return <section className="panel web-invite">
-    <div className="section-heading"><h2>{t('room.ui.jsx.64')}</h2></div>
-    <p className="subtle">{t('room.ui.jsx.65')}<code>http://192.168.1.8:{port}</code>{t('room.ui.jsx.76')}</p>
+    <div className="section-heading"><h2>{t('room.ui.jsx.64')}<HelpTip text={t('room.ui.jsx.65') + `http://192.168.1.8:${port}` + t('room.ui.jsx.76')} /></h2></div>
     <label>{t('room.ui.jsx.66')}<input type="url" placeholder={`http://192.168.1.8:${port}`} value={address} onChange={event => {
       setAddress(event.target.value);
       localStorage.setItem('forge-invite-address', event.target.value);

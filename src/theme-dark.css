@@ -237,7 +237,6 @@ html[data-theme="dark"] .active-tool{background:#353535;color:#bec7b7;border-col
 html[data-theme="dark"] .map-editor-canvas{background:#272727}
 html[data-theme="dark"] .exits-list>span{background:#2f2f2f;color:#a3a3a3}
 html[data-theme="dark"] .effects-layout{background:#272727;border-color:#3f3f3f}
-html[data-theme="dark"] .effects-tip{background:#2a2a2a;border-bottom-color:#373737;color:#979797}
 html[data-theme="dark"] .compile-error{background:#3a2b21;border-color:#59402e;color:#e5b392}
 html[data-theme="dark"] .test-panel{background:#292929;border-left-color:#3f3f3f}
 html[data-theme="dark"] .test-result{background:#303030;border-color:#454545;color:#acb7a6}
@@ -250,7 +249,6 @@ html[data-theme="dark"] .ai-composer{background:#292929;border-color:#3f3f3f}
 html[data-theme="dark"] .ai-collapse-toggle{background:#292929;border-color:#3f3f3f}
 html[data-theme="dark"] .ai-collapse-toggle:hover{background:#303030;border-color:#4a4a4a}
 html[data-theme="dark"] .ai-collapse-title{color:#dcdcdc}
-html[data-theme="dark"] .ai-collapse-hint{color:#a9a9a9}
 html[data-theme="dark"] .ai-collapse-chevron{border-color:#a9a9a9}
 html[data-theme="dark"] .ai-composer :is(input:not([type=checkbox]),select,textarea){background:#272727;border-color:#454545;color:var(--ink)}
 html[data-theme="dark"] .ai-composer [role=alert]{color:#e2a18d}
@@ -288,7 +286,6 @@ html[data-theme="dark"] .good{color:#acbaa6}
 
 /* FB-035：设置页的黑夜配色（表面与表单同口径，选中档用主题橙描边）。 */
 html[data-theme="dark"] .settings-page .lead{color:#a9a9a9}
-html[data-theme="dark"] .settings-section .subtle{color:#979797}
 html[data-theme="dark"] .settings-choice{background:#272727;border-color:#3f3f3f;color:#dadada}
 html[data-theme="dark"] .settings-choice:hover{border-color:#4b4b4b}
 html[data-theme="dark"] .settings-choice.active{background:#313131;border-color:#c2734b}
@@ -472,3 +469,6 @@ html[data-theme="dark"] .region-shape-label{fill:#c7ced7}
 html[data-theme="dark"] .region-shape-mid{fill:#272727;stroke:#8fb3e0}
 html[data-theme="dark"] .region-shape-mid:hover{fill:#303030}
 html[data-theme="dark"] .region-shape-origin-cross{stroke:#8fb3e0}
+/* FB-123：标题后那颗说明问号的黑夜档（与浅色同一套「垫底＋深／浅字」的读法，只是底色换深）。 */
+html[data-theme="dark"] .help-tip{background:#33382e;color:#adb898}
+html[data-theme="dark"] .help-tip:hover,html[data-theme="dark"] .help-tip:focus-visible{background:#3f4637;color:#ccd4b8}

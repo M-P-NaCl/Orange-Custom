@@ -240,25 +240,27 @@ test('the sandbox can arrange the deck and discard pile so deck-top effects are 
   const handList = page.locator('.sandbox-hand-list').first();
   const picker = page.getByLabel('添加手牌');
   // FB-096 追加（dev 2026-11-23 18:27：「功能正常，但太占页面位置，将两者均改为可折叠展开的样式」）：
-  // 两堆默认收起——标题那一行还写着「共 N 张」，堆里那几行与「谁是堆顶」那两句小字都得展开才看得见。
+  // 两堆默认收起——标题那一行还写着「共 N 张」，堆里那几行得展开才看得见；
+  // FB-123（真人 2026-11-30）：那两句「谁是堆顶」的小字收进了折叠行后面那颗问号，收起着也悬停得到，
+  // 所以展开／收起这两态改用堆里的清单本身当证据。
   await expect(deckColumn.locator('summary'), '收起时标题那一行仍要数得清有多少张').toContainText('共');
   await expect(discardColumn.locator('summary')).toContainText('共');
-  await expect(deckColumn.getByText('排在最上面的就是卡组顶'), '没展开就不该占着页面位置').toBeHidden();
-  await expect(discardColumn.getByText('排在最上面的就是弃牌堆顶')).toBeHidden();
+  await expect(deckColumn.locator('summary .help-tip[title*="排在最上面的就是卡组顶"]'), 'FB-123：那两句「谁是堆顶」搬到了折叠行后的问号里，收起着也在场').toHaveCount(1);
+  await expect(discardColumn.locator('summary .help-tip[title*="排在最上面的就是弃牌堆顶"]')).toHaveCount(1);
   await deckColumn.locator('summary').click();
-  await expect(deckColumn.getByText('排在最上面的就是卡组顶'), '点标题那一行就展开').toBeVisible();
+  await expect(deckColumn).toHaveAttribute('open', '');
   await discardColumn.locator('summary').click();
-  await expect(discardColumn.getByText('排在最上面的就是弃牌堆顶')).toBeVisible();
+  await expect(discardColumn).toHaveAttribute('open', '');
   // 实拍两张（都由这条用例现截）：收起那一档要看得到「这一栏现在多省地方」，展开那一档要看得到堆里的行。
   await deckColumn.locator('summary').click();
-  await expect(deckColumn.getByText('排在最上面的就是卡组顶')).toBeHidden();
+  await expect(deckColumn).not.toHaveAttribute('open', '');
   await discardColumn.locator('summary').click();
-  await expect(discardColumn.getByText('排在最上面的就是弃牌堆顶')).toBeHidden();
+  await expect(discardColumn).not.toHaveAttribute('open', '');
   await page.locator('.sandbox-setup').screenshot({ path: '.cache/screenshots/fb096/piles-collapsed.png' });
   await deckColumn.locator('summary').click();
-  await expect(deckColumn.getByText('排在最上面的就是卡组顶')).toBeVisible();
+  await expect(deckColumn).toHaveAttribute('open', '');
   await discardColumn.locator('summary').click();
-  await expect(discardColumn.getByText('排在最上面的就是弃牌堆顶')).toBeVisible();
+  await expect(discardColumn).toHaveAttribute('open', '');
   await page.locator('.sandbox-setup').screenshot({ path: '.cache/screenshots/fb096/piles-expanded.png' });
   // 挑一张不是本作的那张卡当道具，名字从下拉里读出来，后面每一步都拿它对答案。
   await picker.selectOption({ index: 1 });
@@ -291,7 +293,7 @@ test('the sandbox can arrange the deck and discard pile so deck-top effects are 
   await deckColumn.locator('summary').click();
   await expect(deckColumn.locator('li').first()).toBeHidden();
   await page.getByRole('button', { name: '放进卡组顶' }).click();
-  await expect(deckColumn.getByText('排在最上面的就是卡组顶'), '放进去的那一堆要自己展开').toBeVisible();
+  await expect(deckColumn.locator('li').first(), '放进去的那一堆要自己展开').toBeVisible();
   await expect(deckColumn.locator('li').first()).toContainText(prop);
   await page.getByRole('button', { name: '应用局面' }).click();
   await page.locator('.hand-card', { hasText: card.name }).first().click();
@@ -701,7 +703,7 @@ test('region configuration, private card preview, mobile adjustment and actual r
     await expect(page.getByLabel('终点／方向参照：对象类型',{exact:true})).toBeVisible();
     await page.getByRole('button',{name:'设置区域形状',exact:true}).click();await config.getByLabel('区域形状',{exact:true}).selectOption('square');await config.getByLabel('参照对象数量',{exact:true}).selectOption('1');
     await config.getByRole('button',{name:'保存区域设置'}).click();
-    const reference=page.getByLabel('参照原点：对象类型',{exact:true});await expect(reference).toHaveValue('unit');await expect(page.getByText('请连接单位对象',{exact:false})).toBeVisible();
+    const reference=page.getByLabel('参照原点：对象类型',{exact:true});await expect(reference).toHaveValue('unit');await expect(page.locator('.help-tip[title*="请连接单位对象"]')).toHaveCount(1);
     await reference.selectOption('panel');await page.getByLabel('参照原点',{exact:true}).fill('p0');await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
     // 真人 2026-11-26 新加的「排除基准玩家」：默认不勾＝不排除；勾上要能存进作品、重开还在。
     await page.getByRole('button',{name:'设置区域形状',exact:true}).click();
@@ -787,7 +789,7 @@ test('region configuration, private card preview, mobile adjustment and actual r
     await page.locator('.hand-card').filter({ hasText: card.name }).first().click();
     await page.getByRole('button', { name: '预览区域', exact: true }).click();
     const preview = page.getByRole('dialog', { name: '预览区域', exact: true });
-    await expect(preview).toContainText('仅本人可见');
+    await expect(preview.locator('.region-dialog-header .help-tip'), 'FB-123：这句试摆说明收在弹窗标题后的问号里').toHaveAttribute('title', /仅本人可见/);
     const previewClose=preview.getByRole('button',{name:'关闭',exact:true});
     await expect(previewClose).toHaveClass(/region-dialog-close/);await expect(previewClose).toHaveCount(1);await expect(preview.locator('.region-footer button')).toHaveCount(0);
     const closeStyle=await previewClose.evaluate(el=>{const s=getComputedStyle(el);return {border:parseFloat(s.borderTopWidth),background:s.backgroundColor,height:el.getBoundingClientRect().height};});expect(closeStyle.border).toBeGreaterThanOrEqual(1);expect(closeStyle.background).not.toBe('rgba(0, 0, 0, 0)');expect(closeStyle.height).toBeGreaterThanOrEqual(44);

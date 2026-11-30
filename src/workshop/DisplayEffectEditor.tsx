@@ -1,4 +1,5 @@
 import { t, tp } from '../shared/text';
+import { HelpLabel, HelpTip } from '../components/HelpTip';
 import { DISPLAY_MOTION_LABELS, DISPLAY_STYLE_LABELS } from '../shared/labels';
 import { displayCarrierOf, displayCodePoints } from '../shared/displayEffects';
 import type { WorkDisplay, WorkDisplayCarrier, WorkDisplayMotion } from '../shared/types';
@@ -49,7 +50,7 @@ export function DisplayEffectEditor({ display, owner, imageOwner, readonly, chan
   // 旧值 `float` 在这一处归一成「角标＋上下漂浮」，所以下拉永远不会出现一个已经不属于载体的选项。
   const layers = display ? displayCarrierOf(display) : undefined;
   return <section className="display-effect-editor">
-    <div className="section-heading"><h3>{t('workshop.display.section')}</h3></div>
+    <div className="section-heading"><h3>{t('workshop.display.section')}<HelpTip text={t('workshop.display.hint')} /></h3></div>
     <label>{t('workshop.display.style')}
       <select value={layers?.carrier ?? ''} disabled={readonly} onChange={event => {
         const next = event.target.value as WorkDisplayCarrier | '';
@@ -60,7 +61,7 @@ export function DisplayEffectEditor({ display, owner, imageOwner, readonly, chan
       <option value="">{t('workshop.display.style_off')}</option>
       {(Object.entries(DISPLAY_STYLE_LABELS) as [WorkDisplayCarrier, string][]).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
     </select></label>
-    {display && <label>{t('workshop.display.motion')}
+    {display && <label><HelpLabel label={t('workshop.display.motion')} tip={t('workshop.display.motion_hint')} />
       <select value={layers?.motion ?? ''} disabled={readonly} onChange={event => {
         const next = event.target.value as WorkDisplayMotion | '';
         // 「静止」就是不写这个字段（旧作品没有它也是静止），所以不把 'still' 这种值塞进数据里。
@@ -70,7 +71,7 @@ export function DisplayEffectEditor({ display, owner, imageOwner, readonly, chan
       {(Object.entries(DISPLAY_MOTION_LABELS) as [WorkDisplayMotion, string][]).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
     </select></label>}
     {display && <div className="display-source-choice" role="radiogroup" aria-label={t('workshop.display.source')}>
-      <span className="display-source-caption">{t('workshop.display.source')}</span>
+      <span className="display-source-caption">{t('workshop.display.source')}<HelpTip text={display?.source === 'image' && imageOwner ? (imageOwner.hasImage ? t('workshop.display.inline_image_hint', { p0: imageOwner.name }) : t('workshop.display.inline_image_missing', { p0: imageOwner.name })) : undefined} /></span>
       <label className="radio-label"><input type="radio" name={`display-source-${owner}`} checked={display.source === 'image'} disabled={readonly}
         onChange={() => change({ ...display, source: 'image', text: undefined })} />{imageOwner ? t('workshop.display.source_image_inline') : t('workshop.display.source_image')}</label>
       <label className="radio-label"><input type="radio" name={`display-source-${owner}`} checked={display.source === 'text'} disabled={readonly}
@@ -78,17 +79,11 @@ export function DisplayEffectEditor({ display, owner, imageOwner, readonly, chan
     </div>}
     {/* 卡内储备那一页专门的一句（真人 16:2x）：这一层没有「导入图片」的入口，图像档套的是主作品那张图；
         主作品自己也没图时才退到「储备效果名第一个字」那条退让——把话说在前面，作者不会以为漏配了图。 */}
-    {display?.source === 'image' && imageOwner && <small className="subtle">{imageOwner.hasImage
-      ? t('workshop.display.inline_image_hint', { p0: imageOwner.name })
-      : t('workshop.display.inline_image_missing', { p0: imageOwner.name })}</small>}
     {display?.source === 'text' && <>
-      <label>{t('workshop.display.text')}<input value={display.text ?? ''} maxLength={DISPLAY_TEXT_INPUT_LIMIT} disabled={readonly}
+      <label><HelpLabel label={t('workshop.display.text')} tip={t('workshop.display.text_hint', { p0: tp(points.length), p1: tp(DISPLAY_TEXT_LIMIT) })} /><input value={display.text ?? ''} maxLength={DISPLAY_TEXT_INPUT_LIMIT} disabled={readonly}
         placeholder={t('workshop.display.text_placeholder')} onChange={event => change({ ...display, text: event.target.value || undefined })} /></label>
-      <small className="subtle">{t('workshop.display.text_hint', { p0: tp(points.length), p1: tp(DISPLAY_TEXT_LIMIT) })}</small>
     </>}
     {display && display.source === 'text' && !display.text && <small className="subtle">{t('workshop.display.text_empty')}</small>}
-    <small className="subtle">{t('workshop.display.motion_hint')}</small>
-    <small className="subtle">{t('workshop.display.hint')}</small>
     <button type="button" className="text-button display-effect-reset" disabled={readonly || !display} onClick={() => change(undefined)}>{t('workshop.display.reset')}</button>
   </section>;
 }

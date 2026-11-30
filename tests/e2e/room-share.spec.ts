@@ -66,7 +66,8 @@ test('the lobby shares chosen works, and the host can put them into the room or 
   await proposalCard.getByRole('button', { name: '挑选加入工坊…', exact: true }).click();
   const workshopPicker = host.getByRole('dialog', { name: '把这份提案的作品加入我的工坊' });
   await expect(workshopPicker).toBeVisible();
-  await expect(workshopPicker).toContainText('加入工坊的作品一律只读');
+  // FB-123：那句「加入工坊一律只读」现在写在弹窗标题后那颗问号的 title 里（正文只剩每行的状态徽标）。
+  await expect(workshopPicker.locator('.section-heading .help-tip')).toHaveAttribute('title', /加入工坊的作品一律只读/);
   await workshopPicker.getByPlaceholder('搜索名称、作者或 ID').fill(sharedTitle);
   await workshopPicker.getByRole('checkbox', { name: `导入 ${sharedTitle}` }).check();
   await host.getByRole('button', { name: /^加入我的工坊（\d+ 项）$/ }).click();

@@ -3,6 +3,7 @@ import type { CardDefinition, Catalog, CharacterDefinition, Definition, MapDefin
 import { CONTENT_KIND_LABELS, contentWorkLabel } from '../shared/labels';
 import { contentLinkMarkup } from '../shared/contentLinks';
 import { t } from '../shared/text';
+import { HelpTip } from '../components/HelpTip';
 
 /** Every kind of work can be cited by id and linked from the 作者说明 of any other work. */
 export function ReferenceBrowser({ catalog, draft, notify }: { catalog: Catalog; draft: Definition; notify: (message: string) => void }) {
@@ -40,7 +41,7 @@ export function ReferenceBrowser({ catalog, draft, notify }: { catalog: Catalog;
   }
 
   return <details className="reserve-references" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>{t('workshop.jsx.108')}</summary>
+    <summary>{t('workshop.jsx.108')}<HelpTip text={t('workshop.jsx.113')} /></summary>
     {open && <>
     <label>{t('workshop.jsx.109')}<input type="search" placeholder={t('workshop.s235')} value={search} onChange={event => setSearch(event.target.value)} /></label>
     {matches.length ? <ul className="reference-results" aria-label={t('workshop.s236')}>
@@ -53,7 +54,7 @@ export function ReferenceBrowser({ catalog, draft, notify }: { catalog: Catalog;
         <button type="button" className="text-button" onClick={() => void copy(contentLinkMarkup(item.kind, item.name, item.id), t('workshop.value_13'), null)}>{t('workshop.jsx.111')}</button>
       </li>)}
     </ul> : <p>{t('workshop.jsx.112')}</p>}
-    <small>{t('workshop.jsx.113')}</small>
+
     </>}
   </details>;
 }

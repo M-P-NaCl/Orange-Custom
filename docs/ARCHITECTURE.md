@@ -46,6 +46,17 @@ FB-120（真人 2026-11-30）给「这位玩家身上挂着某份储备效果／
 
 兼容与存量副本：`ContentBase.display` 是**可选字段**，照 `nameRuby`／`flavorText`／`battleUsable` 那条先例——四个内部版本号、`CONTENT_VERSION`、存档格式、协议消息与 `.ojpack` 一律未动，旧版（preview.17 及更早）读到带着这条的新作品会被 zod 静默剥掉＝只是那颗徽标不显示，不会像新配置那样判死。内置示例带着两件配好的样本，但**内置作品一旦被存进本机库就归作者、从此不再自动变化**：`server/rooms.ts` 先用 `toCatalog(samplePack())` 打底，随后 `library.json` 里存下来的副本覆盖打底。这条既有口径真人 2026-11-30 13:2x 钉死了——「内置作品除非底层系统修改否则不再变化（但可以新增种类）」：允许的是内容侧**新增种类**（示例里那张「全员获得星星」这次从 event 改成 gift 就属于这类），而不是把内置新加的字段推给存量副本。本波一度加过一条一次性对齐（`shared/builtinDisplay.ts`：只把「作者从没存过」且只差这一条展示配置的存量副本换成基线，加载后跑一次，写回前留 `.pre-builtin-display.bak`），当日按这条口径**撤销**，本机库也从那份备份还原了回去。
 
+## 标题后的说明问号（DEV-140，FB-123）
+
+真人 2026-11-30：「**目前游戏内存在大量的小字长段说明文本。虽然说明是有必要的，但是会很影响视觉效果。需要将说明文本收在对应主标题后的问号图标中，只在鼠标悬停时显示**」。三条口径：收**全站面板／表单标题下的小字说明**；悬停走**原生 `title`**（不做自制气泡）；**不看长短一律收**——判定只看「这句是静态说明还是当场要读的状态」。
+
+- **唯一画法是 `src/components/HelpTip.tsx`**：`HelpTip` 就是 lucide `CircleHelp` 一颗问号（画法在 `styles.css` 的 `.help-tip`，黑夜一档在 `theme-dark.css`，折叠标题那一档在 `components/ai.css`），悬停正文来自 `title`；`helpText()` 把同一落点的几条词条按 `\n` 拼成一份（原生 title 认换行，所以「作品密码」「作者名」「地图图例」那三处是两颗问号各装两行）。**只画不判**：句子仍是 `shared/text/` 里那些词条，本波词条总数一字未改、四个内部版本号与存档协议 `.ojpack` 都没动，问号只是换个位置显示同一句。
+- **可访问名是一条硬约定**：`HelpTip` 只带 `title`＋`tabIndex`，**不带 `aria-label`、不带 `role`**。原因是多数落点在 `<label>` 里面，多写一份可访问名会把那颗控件自己的名字改掉（读屏与 Playwright 的 `getByLabel` 一起被带偏；实测 `getByLabel('附加动作')`、`getByLabel('作品图像', {exact:true})`、`getByLabel('区域形状', {exact:true})` 都照旧命中）。代价也写死在注释里：读屏不会主动念那段说明，**触摸端（手机访客页）完全看不见原生 title**。
+- **字段级说明走各组件已有的 `hint` 通道**：`workshop/Workshop.tsx` 的 `NumberField`（角色属性那三项＋卡片「使用费用」那格）、`workshop/TagEditor.tsx`、`components/RegionDialog.tsx` 的 `RegionDialogHeader` 各多一个可选 `hint`，渲染成标题／字段名后面那颗问号；等待室「本局卡组张数／本局节奏」原本把 49／83 字挂在 `select` 的 `title` 上，现在归到同一条通道，落点从此只有一个样子。
+- **不收的两类**：本身就是说明区的界面（「效果节点」右侧的节点说明面板、节点图「使用指南」正文、帮助页、地图编辑器的操作短句）整块保持原样；状态与报错回显（「当前生效…」「还差几项」「已被占用」「空列表」、禁按钮原因、手牌与操作坞的即时提示）留在正文，因为那些是当场要读的。判据在 `tests/help-tips.test.ts`：那 55 条句子在 `src/**/*.tsx` 里的每一处出现都必须落在 `<HelpTip text=`／`helpText(`／`hint={`／`title=` 上下文之内，且退役的正文类名（`.effects-tip`、`.settings-section .subtle`、`.match-settings-events-hint`、`.ai-collapse-hint`、`.sandbox-pile-hint`、`.inline-reserve-hint`）在组件与 CSS 里都不许留成死代码。
+- **问号与它的标题必须同一行**（真人 2026-11-30 复验：「目前有的问号在同一行有的问号会换行，应该统一成前者」）。会拆行的只有一种形状：全局那条 `label{display:flex;flex-direction:column;gap:8px}`（`styles.css` 压缩表的第 2 行）把「裸文本＋兄弟节点问号」当成两条 flex 项。所以**字段名后面的问号一律写成 `<HelpLabel label={字段名} tip={说明} />`**（它内部就是一颗 `.help-label` 行内块，控件仍在下一行，版式与可访问名都不变），不要直接往 `<label>` 里塞一颗 `<HelpTip />`。`<h1>`～`<h3>` 后面、`<summary>` 折叠行、行向 flex 的 `.checkbox-label`，以及问号已经在 `<span>` 里的那几处（等待室那两项、`.deck-preset-heading`）本来就在同一行，别再换别的形状。判据是几何的：`tests/e2e/app-shell.spec.ts` 那条要求问号左端 ≥ 那行正文右端 −4px 且垂直差 <40px。
+- 一条实测教训：**折叠行里的小字不能当展开／收起的判据**——`workshop/GameSandbox.tsx` 那两堆的「谁是堆顶」搬进 `<summary>` 之后永远在场，`tests/e2e/app-sandbox.spec.ts` 的 FB-096 那条改钉 `<details>` 的 `open` 属性；顺带发现**空堆时 `.sandbox-hand-list` 是零高度，Playwright 判成 hidden**，那张空表本身不能当展开的证据。
+
 ## 音乐状态与播放器（DEV-90）
 
 地图／角色增加可选 `music: {source,url}`，六来源的纯 URL 校验与资源身份规范化位于 `src/shared/music.ts`。运行期使用带 `$music` 标记的专门值与 `{kind:'music'}` 端口类型；图编译、变量／容器／子图、内容包与存档值校验共用该类型。音乐的空值为 null，不增加音乐常量创建 UI，不转为文本／数值。新增 `playMusic` 动作与角色／地图的音乐属性；AI 交换和节点清单同步。

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { t, tp } from '../shared/text';
+import { HelpTip, helpText } from '../components/HelpTip';
 import { Search, X } from 'lucide-react';
 import type { ContentKind, Definition } from '../shared/types';
 import { CARD_LABELS, CONTENT_KIND_LABELS, contentWorkLabel } from '../shared/labels';
@@ -104,9 +105,10 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
     confirm(pack.definitions, { total: pack.definitions.length, overwritten: overwrittenSelected, readonly: readonlySelected });
   }
 
+  // FB-123：这一段说明（本次清单几项、从哪儿来、覆盖口径）不再摊在窗口里，收进标题后的问号。
+  const pickerTip = helpText(intro ?? t('workshopx.9313', { p0: candidates.length, p1: packs.length, p2: packs.length === 1 ? t('workshopx.9314', { p0: packs[0] }) : packs.length > 4 ? t('workshopx.9315', { p0: packs.slice(0, 4).join('、') }) : t('workshopx.9314', { p0: packs.slice(0, 4).join('、') }) }), note === undefined && t('room.ui.text_1.5'));
   return <div className="import-lock-scrim"><div className="import-lock-panel import-pick-panel" role="dialog" aria-modal="true" aria-label={title}>
-    <div className="section-heading"><h2>{title}</h2><button className="icon-button" onClick={close} aria-label={closeLabel}><X size={16} /></button></div>
-    <p>{intro ?? t('workshopx.9313', { p0: candidates.length, p1: packs.length, p2: packs.length === 1 ? t('workshopx.9314', { p0: packs[0] }) : packs.length > 4 ? t('workshopx.9315', { p0: packs.slice(0, 4).join('、') }) : t('workshopx.9314', { p0: packs.slice(0, 4).join('、') }) })}</p>
+    <div className="section-heading"><h2>{title}<HelpTip text={pickerTip} /></h2><button className="icon-button" onClick={close} aria-label={closeLabel}><X size={16} /></button></div>
     <div className="import-pick-toolbar">
       <label className="search-box"><Search size={16} /><input placeholder={t('workshop.s157')} aria-label={t('workshop.s158')} value={query} onChange={event => setQuery(event.target.value)} /></label>
       <div className="tabs import-pick-tabs">{(['all', 'card', 'character', 'map', 'reserve'] as const).map(key => <button type="button" key={key} className={kind === key ? 'active' : ''} onClick={() => setKind(key)}>{key === 'all' ? t('workshop.value_4.4') : CONTENT_KIND_LABELS[key]}<span>{candidates.filter(item => key === 'all' || item.definition.kind === key).length}</span></button>)}</div>
@@ -175,7 +177,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
       <button type="button" className="button primary" disabled={!selected.size} onClick={submit}>{t('workshop.jsxp.14', { p0: tp(confirmLabel), p1: tp(selected.size) })}</button>
       <button type="button" className="button secondary" onClick={close}>{t('workshop.jsx.103')}</button>
     </div>
-    {note !== undefined ? <p className="subtle">{note}</p> : <p className="subtle">{t('room.ui.text_1.5')}</p>}
+    {note !== undefined && <p className="subtle">{note}</p>}
   </div></div>;
 }
 

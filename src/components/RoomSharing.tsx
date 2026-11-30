@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { t, tp } from '../shared/text';
+import { HelpTip } from './HelpTip';
 import { Download, Upload } from 'lucide-react';
 import type { Catalog, ClientMessage, ContentPack, Definition, RoomView } from '../shared/types';
 import { CONTENT_VERSION } from '../shared/types';
@@ -117,10 +118,7 @@ export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, li
         .concat(group.versions.filter(version => version.source === 'room').map(version => ({ key: 'room', label: t('room.ui.value_1.3'), detail: `${contentWorkLabel(version.definition)} · r${version.definition.revision}`, definition: version.definition, hash: version.hash }))),
     }));
 
-  return <section className="panel room-share"><div className="section-heading"><h2>{isHost ? t('room.ui.value_2.3') : t('room.ui.value_3.3')}</h2></div>
-    <p className="subtle">{isHost
-      ? t('room.ui.value_4.3')
-      : t('room.ui.value_5.3')}</p>
+  return <section className="panel room-share"><div className="section-heading"><h2>{isHost ? t('room.ui.value_2.3') : t('room.ui.value_3.3')}<HelpTip text={isHost ? t('room.ui.value_4.3') : t('room.ui.value_5.3')} /></h2></div>
     {/* 房主没有「一键甩整库」的提交，但可以像别人一样挑几件提交（用于建房之后新作的作品）；
         自己的提案只给「加入本局房间」——那批本来就在这台电脑的库里，再抄进工坊会白白变成只读。 */}
     <div className="inline-actions">
@@ -232,8 +230,7 @@ export function RoomWorksSection({ roomCatalog, library, running, send, notify }
       notify(t('roomx.5252', { p0: usable.length }));
     } catch (error) { notify(error instanceof Error ? error.message : String(error)); }
   }
-  return <section className="panel room-share"><div className="section-heading"><h2>{t('room.ui.text_0.4')}</h2></div>
-    <p className="subtle">{t('room.ui.text_1.3')}</p>
+  return <section className="panel room-share"><div className="section-heading"><h2>{t('room.ui.text_0.4')}<HelpTip text={t('room.ui.text_1.3')} /></h2></div>
     <div className="inline-actions">
       <button type="button" className="button secondary" disabled={running} onClick={() => setPicking(true)}><Upload size={15} />{t('room.ui.jsx.51')}</button>
       <button type="button" className="button secondary" onClick={() => void downloadRoomWorks()}><Download size={15} />{t('room.ui.jsx.52')}</button>

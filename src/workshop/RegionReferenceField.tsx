@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Value } from '../shared/types';
 import { isReference } from '../shared/graph/types';
 import { tx } from '../shared/text';
+import { HelpTip } from '../components/HelpTip';
 
 export function RegionReferenceField({ label, value, change }: { label: string; value: Value; change: (value: Value) => void }) {
   const [kind, setKind] = useState(isReference(value) && value.$ref === 'panel' ? 'panel' : 'unit');
@@ -14,6 +15,6 @@ export function RegionReferenceField({ label, value, change }: { label: string; 
       <option value="panel">{tx('region.reference_panel')}</option>
     </select>
     {kind === 'panel' ? <input aria-label={label} placeholder={tx('region.anchor')} value={isReference(value) ? value.id : ''} onChange={event => change({ $ref: 'panel', id: event.target.value })} />
-      : <p className="subtle">{tx('region.reference_unit_hint')}</p>}
+      : <HelpTip text={tx('region.reference_unit_hint')} />}
   </div>;
 }

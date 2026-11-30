@@ -229,8 +229,11 @@ test('map tiles share their move-variant twins by colour, only those three carry
   await expect(legend).toContainText('✦» 奖励移动');
   await expect(legend).toContainText('◎» 传送移动');
   await expect(legend).toContainText('−» 损失移动');
-  await expect(legend).toContainText('图标带 » ＝这格还会让你再移动一段');
-  await expect(legend).toContainText('家园格在对局里填的是那位玩家的席位色');
+  // FB-123（真人 2026-11-30）：图例那两句说明收在「地图图例」折叠行后面那颗问号的 title 里（悬停才显示），
+    // 所以这两条钉的是 title；正文只剩 18 类格子加旗帜那一句。
+    const legendTip = legend.locator('summary .help-tip');
+    await expect(legendTip).toHaveAttribute('title', /图标带 » ＝这格还会让你再移动一段/);
+  await expect(legendTip).toHaveAttribute('title', /家园格在对局里填的是那位玩家的席位色/);
   // 图例那一行的色块＝这类格子在棋盘上的填充色（奖励移动与奖励同色，#f5d34e = rgb(245,211,78)），
   // 外框＝那一圈衬环色。
   const swatch = legend.locator('.board-legend-tile').filter({ hasText: '奖励移动' }).locator('i');

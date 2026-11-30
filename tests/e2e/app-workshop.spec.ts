@@ -345,7 +345,8 @@ test('the workshop lets a character carry its own inline reserves (FB-054)', asy
   // FB-054：这块编辑器原本只在卡片下渲染。角色这边控件一份不加，只多一行「谁来授予」的说明。
   await expect(page.getByRole('button', { name: '新建卡内储备效果', exact: true })).toBeVisible();
   // 2026-11-25：那一圈从「只有本体」放开到整件作品，说明文字跟着改口（这一行仍钉住它显示在角色的那块面板上）。
-  await expect(page.getByText(/角色的卡内储备只有这个角色那一圈能授予/)).toBeVisible();
+  // FB-123（真人 2026-11-30）：那句「谁来授予」收在「卡内储备」那一行标题后的问号里，钉 title。
+  await expect(page.locator('.inline-reserve-editor .help-tip')).toHaveAttribute('title', /角色的卡内储备只有这个角色那一圈能授予/);
   await page.getByRole('button', { name: '新建卡内储备效果', exact: true }).click();
   await page.getByLabel('储备效果名称').fill('随角色储备测试');
   await page.getByLabel('计时单位').selectOption('chapter');
@@ -382,10 +383,10 @@ test('keeps the opening-stars attribute off player characters but on wild and bo
   await expect(attributes.locator('label').first()).toBeVisible();
   await page.getByLabel('角色用途').selectOption({ label: '野怪' });
   await expect(attributes.getByText('起始持有星星', { exact: true })).toBeVisible();
-  // 名字旁那句去处说明挂在 label 的 title 上（NumberField 的 hint 就是这个通道），
+  // 名字旁那句去处说明挂在字段名后那颗问号的 title 上（FB-123：NumberField 的 hint 走这条通道），
   // 免得作者找不到真人席位那几颗星在哪设。
   const starField = attributes.locator('label').filter({ hasText: '起始持有星星' });
-  await expect(starField).toHaveAttribute('title', /等待室「对局设置」里设/);
+  await expect(starField.locator('.help-tip')).toHaveAttribute('title', /等待室「对局设置」里设/);
   await page.screenshot({ path: '.cache/screenshots/第三十五波/light-02-工坊角色属性-野怪.png', fullPage: true });
   await page.getByLabel('角色用途').selectOption({ label: '玩家角色' });
   await expect(attributes.getByText('起始持有星星', { exact: true })).toHaveCount(0);
@@ -543,8 +544,8 @@ test('the workshop configures the resident display badge for reserves and GIFT c
   // 卡内储备这一层从头到尾没有「导入图片」的入口，所以这一页上那一档改叫「主作品的图像」，并当场写清套的是
   // 哪一张（对局里棋子旁那颗与侧栏那枚小徽走的是同一份按视角合成，见 `shared/displayEffects.ts` 的 `withDisplayOwnerImage`）。
   await expect(inlineSection.getByLabel('主作品的图像')).toHaveCount(1);
-  await expect(inlineSection.locator('small').filter({ hasText: '徽标种类闸门卡' }).first(), '这一页要当场说清那张图来自主作品')
-    .toContainText(/卡内储备这一层没有单独的图|还没上传图/);
+  await expect(inlineSection.locator('.display-source-caption .help-tip'), '这一页要说清那张图来自主作品（收在「内容来源」后的问号里）')
+    .toHaveAttribute('title', /卡内储备这一层没有单独的图|还没上传图/);
   await expect(inlineSection.getByLabel('自定义文本')).toBeVisible();
   await inlineSection.getByLabel('自定义文本').check();
   await inlineSection.getByLabel('展示文本').fill('随卡徽标');
@@ -572,6 +573,7 @@ test('the workshop configures the resident display badge for reserves and GIFT c
   // 对照：独立储备自己那一层是允许带图的，措辞仍是「作品图像」，也不该冒出上面那句「套主作品」的说明。
   await expect(section.getByLabel('作品图像')).toHaveCount(1);
   await expect(section.locator('small').filter({ hasText: '卡内储备这一层没有单独的图' })).toHaveCount(0);
+  await expect(section.locator('.help-tip[title*="卡内储备这一层没有单独的图"]')).toHaveCount(0);
   await expect(section.getByLabel('附加动作').locator('option')).toHaveText(['静止（默认）', '上下漂浮', '左右摇摆', '呼吸缩放', '明暗闪烁', '高频颤动', '擦除高光', '自身旋转']);
   await expect(section.getByLabel('附加动作')).toHaveValue('');
   await section.getByLabel('附加动作').selectOption('blink');
@@ -582,7 +584,7 @@ test('the workshop configures the resident display badge for reserves and GIFT c
   await expect(page.getByText('这行还没填，所以暂时按上面的作品图像显示')).toBeVisible();
   await section.getByLabel('展示文本').fill('🔥蓄力中');
   // 字数按码点算：一个 emoji 算一个字，不是两个。
-  await expect(page.getByText('已写 4 / 最多 24 个字')).toBeVisible();
+  await expect(page.locator('.help-tip[title*="已写 4 / 最多 24 个字"]'), 'FB-123：字数与「不裁字」那句收在「展示文本」后的问号里').toHaveCount(1);
   await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/library') && response.request().method() === 'POST' && response.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
   await expect(page.getByRole('status')).toContainText('作品已保存');
   library = await (await request.get('/api/library')).json();

@@ -369,7 +369,7 @@ html:not([data-theme="dark"]) .app-shell:has(.game-page) .board-area { backgroun
    收起时这一行仍带着「共 N 张」，不展开也数得清这两堆现在多少张。 */
 .sandbox-pile summary { display: flex; align-items: baseline; gap: 8px; margin: 0 0 4px; font-weight: 600; cursor: pointer; }
 .sandbox-pile summary small { font-weight: 400; color: var(--muted); }
-.sandbox-pile-hint, .sandbox-pile-empty { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+.sandbox-pile-empty { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
 .card-editor-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) max-content;
@@ -395,7 +395,6 @@ html:not([data-theme="dark"]) .app-shell:has(.game-page) .board-area { backgroun
 .inline-reserve-editor { padding: 12px 16px; border-bottom: 1px solid var(--line, #e1e5db); }
 .inline-reserve-editor .form-columns { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 /* FB-054：角色那条「谁来授予」的说明独占一行，跟着面板走，不与按钮挤在一起。 */
-.inline-reserve-hint { display: block; margin-block: 0 10px; line-height: 1.55; }
 .reserve-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .reserve-block-link { cursor: pointer; }
 .reserve-block-link:focus-visible { outline: 2px solid #d28d42; }
