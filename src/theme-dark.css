@@ -413,6 +413,9 @@ html[data-theme="dark"] .import-pick-both{color:#c8c8c8}
    FB-051 真人 2026-11-12 16:41 返工「直接显示为黑色即可（与深色模式无关）」。 */
 html[data-theme="dark"] .status-effect{border-left-color:#5f6f52}
 html[data-theme="dark"] .status-effect:hover{background:#3a3a3a}
+/* FB-120（DEV-136）：玩家面板条目左边那枚小徽在纯深灰下的一档（底与描边跟着面板走，字色转浅）。
+   棋盘上那几颗不补色：白底垫底＋深描边那套画法在深浅两档都读得出，与 `.tile-marker-*` 同一条口径。 */
+html[data-theme="dark"] .status-effect-chip{border-color:#6b7563;background:#262626;color:#c9c9c9}
 html[data-theme="dark"] .error-boundary p{color:#9f9a90}
 html[data-theme="dark"] .error-boundary-detail{background:#2b2b2b;border-color:#3b3b3b;color:#c8c8c8}
 /* FB-071：地图编辑器那批新控件在纯深灰一套里的读感（画布、取景条、框选、多选、出生点与提示条）。 */

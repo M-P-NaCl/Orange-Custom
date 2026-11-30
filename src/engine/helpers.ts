@@ -218,6 +218,25 @@ export function cardAcquireHookEvents(s: GameState, hookContext: EffectContext):
   return [{ hook: 'onAcquire', context: hookContext }, { hook: 'onTake', context: hookContext }];
 }
 /**
+ * DEV-133（真人 2026-11-30：「给储备效果的响应事件中增加『获得此效果时』的事件……同一个储备效果增加层数也算
+ * 『获得』，会触发此事件，但需要用一个事件参数进行区分」）：每一次「授予储备」登记的获得事件。
+ * 结构照上面的 `cardAcquireHookEvents`：事件参数只带「授予者」与「是否为层数叠加」（持有者一定是这份实例
+ * 自己的 `self`，所以不另发一个参数），「只有这一份实例才算被获得、别份与别的作品都不连带」那条筛在
+ * `effects.ts` 的 listeners（比 `reserveInstanceId`），订阅面收在 `shared/effectRoots.ts` 的 acceptsEffectHook
+ * （只认储备效果：独立储备与卡内储备都算）。
+ * 走的是 `hooks` 那条事件队列，所以这一条排在当前这次效果跑完之后，不会插进授予动作中间。
+ */
+export function reserveGainHookEvent(s: GameState, ctx: EffectContext, gained: { id: string; stacked: boolean }): HookEvent {
+  const owner = s.reserves?.find(effect => effect.id === gained.id)?.owner ?? '';
+  return {
+    hook: 'onReserveGain',
+    context: {
+      ...context(s, ctx.self, owner, 0, { eventActor: ctx.self, eventStacked: gained.stacked ? 1 : 0 }),
+      reserveInstanceId: gained.id,
+    },
+  };
+}
+/**
  * FB-052：读公共牌堆里那张空白 Hyper 卡时，按「哪个角色的 Hyper 卡」现取数值。
  * 执行效果的是玩家就按他自己的角色；是野怪 / Boss（没有自己的 Hyper 卡）就落到本局第一个玩家角色兜底，
  * 保证同一局里读数稳定。界面侧同一条口径由 `getPlayerView` 按查看者角色合成。

@@ -19,6 +19,28 @@ import { PANEL_COLORS, PANEL_STROKES, panelStroke } from '../shared/panelVisuals
 import { PanelGlyph } from './PanelGlyph';
 // FB-080（真人 2026-11-14 00:44）：格子上那些卡片类标记的符号、颜色、右下角槽位与上限都在这一份里。
 import { DOUBLE_MARK_PILL, DOUBLE_MARK_POSITION, MARKER_BED_RADIUS, MARKER_FONT_SIZE, MARKER_GRID, tileMarkerSlots, tileMarkerSummary, tileMarkers } from '../shared/tileMarkers';
+// FB-120（真人 2026-11-30，DEV-136）：作品「持有期间的展示」——谁身上挂着哪份储备、手上哪张 GIFT，
+// 在棋子旁边常驻那一两行小徽。判定一律不参与，颗数／合并／排布／字号全部在 `shared/displayEffects.ts`
+// （与 FB-080 那套格子标记同一类分工），这边只负责画。卡内储备那份定义不在 `catalog.reserves` 里，
+// 所以反查走 `engine/reserves.ts` 的 `findReserve`（对局那边 `Play.tsx` 早就用这一份）。
+import { DISPLAY_BED_RADIUS, DISPLAY_COUNT_FONT, DISPLAY_WIPE_RATIO, seatDisplayMarkers, withDisplayOwnerImage } from '../shared/displayEffects';
+import type { DisplayMarker } from '../shared/displayEffects';
+
+/**
+ * FB-120 第二轮（真人 2026-11-30 14:0x）：环绕与飘落那两档的**粒子就是图标本身**——
+ * 「不是说在图标旁边添加粒子…而是把图标本身作为粒子特效使用」。所以这一颗小脸上仍然是三选一：
+ * 有作品图就用作品图；作者写了那行短文本就用那行字（字号已由 `shared/displayEffects.ts` 缩到粒子档，
+ * 仍然全画不裁）；两样都没有就用作品名第一个字。位置与尺寸全部由那边算好，这里只画。
+ */
+function particleFace(marker: DisplayMarker, particle: DisplayMarker['particles'][number]) {
+  if (marker.image) {
+    return <image className="pawn-display-particle-image" href={marker.image} x={-particle.size / 2} y={-particle.size / 2} width={particle.size} height={particle.size} preserveAspectRatio="xMidYMid slice" />;
+  }
+  const face = marker.text ?? marker.glyph ?? '';
+  const fontSize = particle.font || particle.size * 0.8;
+  return <text className="pawn-display-particle-glyph" textAnchor="middle" y={fontSize * 0.36} fontSize={fontSize}>{face}</text>;
+}
+import { findReserve } from '../engine/reserves';
 // （图标与箭头的画法见 components/PanelGlyph.tsx）
 interface Props { overlay?: import('react').ReactNode; selectablePanels?: string[]; /** FB-031：候选格上写的字样（分叉口「可走」、虫洞节点「可传送」）。 */ choiceTag?: string; positions?: Record<string, string>; cue?: GameEvent; map: MapDefinition; game?: PlayerView; /** FB-030：实时快照。棋盘上的路线叠加层只认它仍然挂起的那条选择，见下方 overlayPending。 */ live?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void;
   /** FB-071（真人 11-13 13:31）：地图编辑器的自由镜头——打开滚轮缩放与拖动平移，并在画布上给「放大 / 缩小 / 适应整盘」三颗按钮。对局那边不传，镜头仍只跟回合玩家走。 */
@@ -242,7 +264,9 @@ export function Board({ overlay, selectablePanels = [], choiceTag, cue, position
     onPointerCancel={canvasUp}
     onClickCapture={event => { if (marqueeDragged.current) { marqueeDragged.current = false; event.stopPropagation(); event.preventDefault(); return; } if ((game || marqueeBox || cameraTools) && camera.dragged.current && event.detail) event.stopPropagation(); }}
     aria-label={t('roomx.5259', { p0: map.name })}>
-    <defs><marker id={`arrow-${small ? 'small' : 'big'}`} viewBox="0 0 10 10" refX="29" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M 0 1 L 8 5 L 0 9" fill="none" stroke="#b7b8aa" strokeWidth="1.5" /></marker><marker id={`arrow-choice-${small ? 'small' : 'big'}`} viewBox="0 0 10 10" refX="25" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 8 5 L 0 9" fill="none" stroke="#c2734b" strokeWidth="2" /></marker><pattern id="board-dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#dedfd4" /></pattern></defs>
+    <defs><marker id={`arrow-${small ? 'small' : 'big'}`} viewBox="0 0 10 10" refX="29" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M 0 1 L 8 5 L 0 9" fill="none" stroke="#b7b8aa" strokeWidth="1.5" /></marker><marker id={`arrow-choice-${small ? 'small' : 'big'}`} viewBox="0 0 10 10" refX="25" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 8 5 L 0 9" fill="none" stroke="#c2734b" strokeWidth="2" /></marker><pattern id="board-dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#dedfd4" /></pattern>
+        {/* 「擦除高光」动作那条扫光的带子用的渐变：中间亮、两头透明，斜着扫过本体（仍是代码内素材，不引文件）。 */}
+        <linearGradient id="pawn-display-shine" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffffff" stopOpacity="0" /><stop offset="0.45" stopColor="#ffffff" stopOpacity=".72" /><stop offset="1" stopColor="#ffffff" stopOpacity="0" /></linearGradient></defs>
     <rect x={layout.left} y={layout.top} width={maxX} height={maxY} fill="url(#board-dots)" opacity=".6" />
     {map.panels.flatMap(p => p.exits.map(exit => { const to = map.panels.find(n => n.id === exit); return to ? <line key={`${p.id}-${exit}`} x1={p.x} y1={p.y} x2={to.x} y2={to.y} stroke="#cbcdbf" strokeWidth="2" markerEnd={`url(#arrow-${small ? 'small' : 'big'})`} /> : null; }))}
     {!onMove && <BoardTitle name={map.name} position={layout.title} chapter={game?.chapter} deckCount={game?.deckCount}
@@ -378,6 +402,15 @@ export function Board({ overlay, selectablePanels = [], choiceTag, cue, position
       const occupants = game.players.filter(unit => positionOf(unit) === position);
       const offset = (occupants.indexOf(player) - (occupants.length - 1) / 2) * 17;
       const image = game.catalog.characters[player.characterId]?.image;
+      // FB-120：这位玩家「持有中」的储备与 GIFT 该在棋子旁画哪几颗常驻徽标（作品没配展示就一颗都不画）。
+      const displays = seatDisplayMarkers({
+        reserves: game.reserves?.filter(effect => effect.owner === player.id),
+        gifts: player.gifts,
+        // 卡内储备自己没有图 → 按视角套主作品那张图（真人 2026-11-30 16:2x；只合成不改数据）。
+        lookup: withDisplayOwnerImage(id => findReserve(game.catalog, id) ?? game.catalog.cards[id], game.catalog),
+        // 席位号只用来把两人同格时的两圈环绕错开（`DISPLAY_SEAT_ANGLE_OFFSET`），不参与任何判定。
+        seat: player.seat,
+      });
       return <g key={player.id} data-player={player.id} data-position={position} data-motion={movement?.actor === player.id ? movement.method : undefined} data-warp-phase={movement?.method === 'warp' && movement.actor === player.id ? position === movement.path[0] ? 'out' : 'in' : undefined} className={`board-pawn ${player.id === active?.id ? 'active-pawn' : ''} ${cue?.presentation?.actor === player.id ? `pawn-cue-${cue.presentation.type}` : ''} ${cue?.presentation?.type === 'resource' && cue.presentation.actor === player.id ? cue.presentation.delta < 0 ? 'pawn-loss' : 'pawn-gain' : ''}`} style={{ '--pawn-step': `${movement ? movementStepMs(movement) : 420}ms`, transform: `translate(${panel.x + offset}px, ${panel.y - 26}px)`, opacity: player.ko ? .45 : 1 } as React.CSSProperties}>
         <circle className="pawn-halo" r="18" fill="none" stroke={SEAT_COLORS[player.seat]} strokeWidth="2" />
         <circle key={position} className="pawn-landing" cy="18" r="18" fill="none" stroke={SEAT_COLORS[player.seat]} strokeWidth="2" />
@@ -386,6 +419,64 @@ export function Board({ overlay, selectablePanels = [], choiceTag, cue, position
         {image ? <image className="pawn-portrait" href={image} x="-10" y="-10" width="20" height="20" preserveAspectRatio="xMidYMid slice" />
           : <text textAnchor="middle" y="4" fill="#fff" fontSize="10" fontWeight="700">{player.seat + 1}</text>}
         </g>
+        {/* FB-120（真人 2026-11-30，DEV-136）：持有期间的常驻展示。几颗、怎么合并、每颗多宽、字号与排位
+            都在 `shared/displayEffects.ts` 里算（那边只出数据与几何，连颜色都不写），这边只管画：
+            本体＝白底垫底＋作品图或作者那行文本（照 FB-080 那套「白圆垫底＋图标带深描边」的画法），
+            光环那一档在本体外再套一圈席位色描边，星点那一档在外围点三颗小点，数量并在本体右侧让出的那一截。
+            四档都是**动画停掉也读得清**的画法；按真人那句「该功能不影响游戏节奏」，那三条循环动画在 CSS 里
+            点名豁免了全局减动效那道闸（不是漏挂）。
+            整组画在 `pawn-float` 那行浮动数字**之前**，所以演出里飘起的「+3 / -2 HP」永远压得住徽标。 */}
+        {displays.map(marker => <g key={`pawn-display-${player.id}-${marker.definitionId}`} data-display-style={marker.carrier} data-display-motion={marker.action ?? 'none'} data-display-loop={marker.loop ? 'loop' : 'still'} data-display-source={marker.text ? 'text' : 'image'} data-display-definition={marker.definitionId} data-display-count={marker.count} className={`pawn-display pawn-display-${marker.carrier}`} transform={`translate(${marker.x},${marker.y})`}>
+          {/* 环绕（`orbit`）：三颗**图标粒子**沿棋子正圆外沿等分、整圈极缓自转，**这一档中央不放本体**——
+              真人 14:0x 澄清「把图标本身作为粒子特效使用（在角色图标旁边当作光环一样）」。
+              那一圈不可见的 `pawn-display-orbit-guide` 只为把这一组的包围盒撑成以棋子中心对称的正圆：
+              三颗等分点的包围盒中心并不在圆心（y 偏 1/4 半径），CSS 的 `transform-box: fill-box` 会绕着
+              包围盒中心转，就会抖；补一个同心圆之后 `transform-origin: center` 才是棋子中心。 */}
+          {marker.carrier === 'orbit' && <g className="pawn-display-orbit">
+            {/* 动作套在**里面那一层**：外层整圈自转、内层按作者选的动作摆／闪／缩放，两层各有各的 transform，
+                才不会互相顶掉（同一个元素上两条 animation 只会留下一条）。那一圈不可见的 guide 也放在内层，
+                内层的包围盒才是以棋子中心对称的正圆。 */}
+            <g className={marker.action ? `pawn-display-orbit-particles pawn-display-act-${marker.action}` : 'pawn-display-orbit-particles'}>
+              <circle className="pawn-display-orbit-guide" r={marker.orbitRadius} fill="none" stroke="none" />
+              {marker.particles.map((particle, index) => <g key={`pawn-display-orbit-particle-${index}`} className="pawn-display-particle" transform={`translate(${particle.x},${particle.y})`}>
+                {particleFace(marker, particle)}
+              </g>)}
+            </g>
+          </g>}
+          {marker.ring > 0 && (marker.shape === 'circle'
+            ? <circle className="pawn-display-ring" r={marker.height / 2 + marker.ring} fill="none" stroke={SEAT_COLORS[player.seat]} />
+            : <rect className="pawn-display-ring" x={-(marker.width / 2 + marker.ring)} y={-(marker.height / 2 + marker.ring)} width={marker.width + marker.ring * 2} height={marker.height + marker.ring * 2} rx={(marker.height + marker.ring * 2) / 2} fill="none" stroke={SEAT_COLORS[player.seat]} />)}
+          {/* 本体：动作类挂在它身上（漂浮／摇摆／呼吸／明暗／颤动／自转），所以载体与动作两层互不干涉——
+              加一个新动作只需要多一条 keyframes 与一条减动效豁免，不必再往形态枚举里塞值。 */}
+          {marker.anchored && <g className={marker.action ? `pawn-display-body pawn-display-act-${marker.action}` : 'pawn-display-body'}>
+            {/* 图像档**不再垫那层圆底板**（真人 2026-11-30 13:4x：「目前图标显示会固定加上一个圆，把它去掉」）：
+                作品图本身就是那颗图标，画满徽标自己的方框（10.4 见方＝原来那个圆的直径，占位与排布都不变，
+                光环与星点那两档仍按同一对外沿让位）；只有「没有作品图、用作品名第一个字顶上」那种才留底板——
+                一个字直接摆在棋盘上读不出来。文本档本来就是胶囊，不是圆。 */}
+            {marker.plate && (marker.shape === 'circle'
+              ? <circle className="pawn-display-bed" r={marker.height / 2} />
+              : <rect className="pawn-display-bed" x={-marker.width / 2} y={-marker.height / 2} width={marker.width} height={marker.height} rx={marker.rx} />)}
+            {marker.image && <image className="pawn-display-image" href={marker.image} x={marker.contentX - marker.height / 2} y={-marker.height / 2} width={marker.height} height={marker.height} preserveAspectRatio="xMidYMid slice" />}
+            {!marker.image && !!marker.text && <text className="pawn-display-glyph" textAnchor="middle" x={marker.contentX} y={marker.fontSize * 0.36} fontSize={marker.fontSize}>{marker.text}</text>}
+            {!marker.image && !marker.text && !!marker.glyph && <text className="pawn-display-glyph" textAnchor="middle" x={marker.contentX} y={DISPLAY_BED_RADIUS * 0.55} fontSize={DISPLAY_BED_RADIUS * 1.4}>{marker.glyph}</text>}
+            {marker.count !== undefined && <text className="pawn-display-count" textAnchor="middle" x={marker.countX} y={marker.fontSize * 0.34} fontSize={DISPLAY_COUNT_FONT}>×{marker.count}</text>}
+            {/* 擦除高光：一条比本体窄的斜向光带扫过去（真人 14:1x 选的第二批动作之一）；带子跟着本体走，
+                所以本体在摇摆时扫光也不会脱开。 */}
+            {marker.action === 'wipe' && <rect className="pawn-display-wipe" x={marker.contentX - marker.width / 2} y={-marker.height / 2} width={marker.width * DISPLAY_WIPE_RATIO} height={marker.height} rx={marker.rx} fill="url(#pawn-display-shine)" />}
+          </g>}
+          {/* 飘落（`drift`）：**这一档同样不放本体**（真人 2026-11-30 14:5x：「改为在玩家图标周围飘落，而不是再产生一个角标」），三颗图标粒子分布在角色图标上方与两侧、各自落下并淡出（延迟由 `particle.delay` 给）。
+              位置写在**外层**那一组的 transform 属性上，下坠的动画挂在内层——CSS 的 transform 会顶掉同名 SVG
+              属性，两层分开才不会三颗都从 x=0 那条线上掉。
+               这一档没有本体，所以**作者选的附加动作挂在最外那一组（整团粒子）**——摇摆／呼吸／明暗都是整团一起动，
+               每颗粒子自己的下坠动画仍挂在内层；还是那条口径：载体与动作必须分在两层元素上，
+               同一个元素写两条 animation 只会留下一条。 */}
+          {marker.carrier === 'drift' && <g className={marker.action ? `pawn-display-falling pawn-display-act-${marker.action}` : 'pawn-display-falling'}>{marker.particles.map((particle, index) => <g key={`pawn-display-drift-particle-${index}`} className="pawn-display-drop" transform={`translate(${particle.x},${particle.y})`}>
+            {/* 相位写成自定义属性 `--display-fall-delay` 而不是直接写 `animation-delay`：本地验证夹具注入的是
+                `*{animation:none!important}`，那是 shorthand，会把内联那份没带 !important 的 delay 压回 0
+                （实测三颗一起掉）。自定义属性夹具动不着，CSS 里再 `animation-delay: var(...) !important` 接上。 */}
+            <g className="pawn-display-particle" style={{ '--display-fall-delay': `${particle.delay}s` } as React.CSSProperties}>{particleFace(marker, particle)}</g>
+          </g>)}</g>}
+        </g>)}
         {cue?.presentation?.type === 'resource' && cue.presentation.actor === player.id && <text key={cue.seq} className={`pawn-float ${cue.presentation.delta < 0 ? 'negative' : ''}`} textAnchor="middle" y="-30">{cue.presentation.delta > 0 ? '+' : ''}{cue.presentation.delta}{cue.presentation.resource === 'hp' ? ' HP' : ' ✦'}</text>}
       </g>;
     })}

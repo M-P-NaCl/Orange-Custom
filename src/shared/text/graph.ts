@@ -69,6 +69,10 @@ export const graphTexts = {
   'graph.param.on_take_event_actor': '执行抽牌、取牌、给卡或拾取的单位',
   'graph.param.on_take_event_target': '获得卡片的玩家',
   'graph.param.on_take_event_method': '抽牌、取牌、生成、转交或拾取',
+  // DEV-133（真人 2026-11-30）「获得此效果时」：只绑定刚被授予的那一份储备实例，所以参数里没有「持有者」
+  // （那一定是这份效果现在的 `self`，入口的「自己」就是），只留授予者与「是否为层数叠加」。
+  'graph.param.on_reserve_gain_event_actor': '授予这份储备效果的单位（自己给自己就是自己）',
+  'graph.param.on_reserve_gain_event_stacked': '0＝第一次获得这份效果，1＝在已有实例上叠层刷新',
   'graph.param.on_discard_event_actor': '执行弃牌操作的单位',
   'graph.param.on_discard_event_target': '从手牌中弃掉卡片的玩家',
   'graph.param.before_move_event_actor': '准备掷骰移动的单位',
@@ -123,6 +127,9 @@ export const graphTexts = {
   'graph.param.on_take_event_method_2': '获得方式',
   // DEV-75：「获得此卡时」入口上那颗参数端口的名字（卡片两项与「获得方式」直接沿用上面的现成词条）。
   'graph.param.on_acquire_event_actor_2': '让这张卡进手的人',
+  // DEV-133：「获得此效果时」入口上那两颗参数端口的名字。
+  'graph.param.on_reserve_gain_event_actor_2': '授予这份效果的人',
+  'graph.param.on_reserve_gain_event_stacked_2': '是否为层数叠加',
   'graph.param.on_damage_event_actor_2': '伤害来源',
   'graph.param.on_damage_event_target_2': '受伤单位',
   'graph.param.on_damage_event_hp_2': '扣血后生命',

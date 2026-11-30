@@ -35,9 +35,10 @@ const stats = z.enum(['hp', 'maxHp', 'stars', 'wins', 'atk', 'def', 'evd', 'rec'
 export const panelTypes = ['neutral', 'bonus', 'drop', 'draw', 'warp', 'encounter', 'home', 'boss', 'move', 'moveBonus', 'moveDrop', 'slide', 'ice', 'warpMove', 'warpNode', 'goo', 'heal', 'damage'] as const;
 export const fieldEvents = ['regeneration', 'charity', 'randomWarp', 'miracle', 'airRaid', 'battlefield', 'mineLayer', 'sprint', 'homeRoulette', 'freeze', 'goo', 'amplify', 'backtrack', 'bomber', 'confusion', 'mystery', 'treasure', 'spores'] as const;
 // DEV-75：新增「获得此卡时」一条（`onAcquire`，排在 `onTake` 之前，与界面上的事件下拉同一个顺序）。
+// DEV-133：再新增「获得此效果时」一条（`onReserveGain`，排在 `onPlay` 之后，同样是界面下拉的顺序）。
 // 只在旧清单里**加**一项：旧作品、旧内容包里没有这一条，照常通过校验；只有用了这条的新作品，
 // 旧版读到才会在 `scripts[].event` 上判无效——四个版本号与 `CONTENT_VERSION` 一律不动（口径同 DEV-72 / DEV-73 的新节点）。
-export const hookNames = ['onPlay', 'chapterStart', 'chapterEnd', 'turnStart', 'turnEnd', 'onDraw', 'onAcquire', 'onTake', 'onDiscard', 'beforeMove', 'afterMove', 'onLand', 'beforeBattle', 'afterBattle', 'onDamage', 'onKO', 'onRecover', 'onNorma', 'onCardPlayed', 'onTrap', 'onEffectRoll'] as const;
+export const hookNames = ['onPlay', 'onReserveGain', 'chapterStart', 'chapterEnd', 'turnStart', 'turnEnd', 'onDraw', 'onAcquire', 'onTake', 'onDiscard', 'beforeMove', 'afterMove', 'onLand', 'beforeBattle', 'afterBattle', 'onDamage', 'onKO', 'onRecover', 'onNorma', 'onCardPlayed', 'onTrap', 'onEffectRoll'] as const;
 const durationUnit = z.enum(['turn', 'chapter', 'battle', 'eachTurn']);
 const safeVariable = z.string().min(1).max(80).refine(v => !['__proto__', 'prototype', 'constructor'].includes(v), t('validate.variable_name_invalid'));
 const infinite = z.object({ infinity: z.union([z.literal(1), z.literal(-1)]) }).strict();
@@ -138,7 +139,20 @@ const passiveEffect = z.object({ target: passiveTarget, body: statements, id: no
 // 作品名注音：纯显示用（小字号排在作品名上方），不参与任何规则结算，所以与 flavorText 同类——
 // 可选、旧作品没有这一条照常通过校验，四个版本号与 CONTENT_VERSION 一律不动（旧版读到只会把这条剥掉）。
 const nameRuby = z.string().max(80).optional();
-const base = { id, name, nameRuby, locked: z.boolean().optional(), passive, passiveTarget, passiveEffect, description: z.string().max(2000), flavorText: z.string().max(2000).optional(), author: z.string().max(80), revision: z.number().int().min(1).max(1_000_000), image, tags: z.array(z.string().min(1).max(24)).max(16).optional(), scripts: z.array(z.object({ event: z.enum(hookNames), body: statements, turnScope: z.enum(['all', 'others', 'self']).optional(), id: nodeId })).max(32).default([]), workspace: z.record(z.unknown()).optional(), effectGraph: graphDocumentSchema.optional() };
+// FB-120（真人 2026-11-30，DEV-136）：作品被持有期间的常驻展示。与 nameRuby 同类——可选、旧作品与旧内容包
+// 没有这一条照常通过校验，四个版本号与 CONTENT_VERSION 一律不动（旧版读到只会把这条剥掉，只是不显示）。
+// 只有储备效果与 GIFT 卡读它（生效范围在界面那一侧，见 `shared/displayEffects.ts`），**缺省＝不显示**，
+// 所以这一族没有 'none' 取值：工坊里的「不显示」就是把整条清掉。内容来源是二选一的单选：`source` 必填，
+// `text` 只在选「自定义文本」时有意义（选「作品图像」时工坊会把那行清掉；真读到带 text 的图像档也照图像走）。
+// 长度按**码点**数而不是 UTF-16 长度限，一个 emoji（一对代理）算一个字——与棋盘上那行怎么缩字号是同一把尺。
+const displayText = z.string().refine(value => { const points = Array.from(value).length; return points >= 1 && points <= 24; }, t('validate.display_text_length'));
+// FB-120 第二轮（真人 2026-11-30 14:0x）：形态拆成**载体 × 动作**两层。`style` 是载体，多出来的
+// `orbit` 环绕／`drift` 飘落是「把图标本身当粒子」那两档。旧值 `float`（第一轮的漂浮）与 `sparkle`
+// （第一轮的星点，真人 14:5x 要求把这一档去掉）仍留在枚举里——**旧包读到不判死**，由
+// `shared/displayEffects.ts` 的 `displayCarrierOf` 分别读成「徽标＋上下漂浮」与「普通徽标」，不迁移存量数据。
+// `motion` 可选、不写＝静止，所以旧作品一字不动也照旧。
+const display = z.object({ style: z.enum(['badge', 'aura', 'orbit', 'drift', 'sparkle', 'float']), motion: z.enum(['float', 'sway', 'breathe', 'blink', 'tremble', 'wipe', 'spin']).optional(), source: z.enum(['image', 'text']), text: displayText.optional() }).strict().optional();
+const base = { id, name, nameRuby, display, locked: z.boolean().optional(), passive, passiveTarget, passiveEffect, description: z.string().max(2000), flavorText: z.string().max(2000).optional(), author: z.string().max(80), revision: z.number().int().min(1).max(1_000_000), image, tags: z.array(z.string().min(1).max(24)).max(16).optional(), scripts: z.array(z.object({ event: z.enum(hookNames), body: statements, turnScope: z.enum(['all', 'others', 'self']).optional(), id: nodeId })).max(32).default([]), workspace: z.record(z.unknown()).optional(), effectGraph: graphDocumentSchema.optional() };
 export const hasValidEffectScripts = (scripts: unknown) => base.scripts.safeParse(scripts).success;
 const reserveSchema = z.object({ ...base, kind: z.literal('reserve'), music: musicSchema.optional(), stacking: z.enum(['cross', 'stack']), unit: durationUnit });
 // FB-054：卡内储备这个容器卡片与角色共用同一份口径——同名、同 16 项上限、同一条内层储备校验。

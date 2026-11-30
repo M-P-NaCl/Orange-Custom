@@ -273,6 +273,23 @@
 .status-effect{display:block;width:100%;text-align:left;background:transparent;border:0;border-left:2px solid #b9c8a8;padding:2px 0 2px 8px;margin:4px 0 0;font:inherit;font-size:11px;color:inherit;cursor:pointer;border-radius:0 6px 6px 0}
 .status-effect:hover{background:#eef1e6}
 .status-effect:disabled{cursor:default;border-left-color:transparent}
+/* FB-120（真人 2026-11-30，DEV-136）：上面那两条条目左边的小徽——作品配了「持有期间的展示」才出现
+   （没配就整枚不渲染，见 Play.tsx 的 DisplayChip），内容是作者选的「作品图像」或「那行文本」二者之一。
+   文本档与棋盘那颗一样**不裁字**：宽窄由 max-width 管，装得下就一行、装不下就自己换行，
+   所以侧栏这份永远读得全（棋盘那颗才是靠缩字号塞进去的）。小徽是纯装饰，不进读屏。 */
+.status-effect-chip{display:inline-flex;align-items:center;justify-content:center;min-width:14px;height:14px;padding:0 3px;margin-right:5px;border:1px solid #9aa38d;border-radius:7px;background:#fffdf5;color:#4a5340;font-size:9px;line-height:1.1;vertical-align:-3px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.status-effect-chip>img{width:12px;height:12px;border-radius:4px;object-fit:cover;display:block}
+/* FB-120（真人 2026-11-30，DEV-136）：工坊里那一节「持有期间的展示」（`workshop/DisplayEffectEditor.tsx`，
+   主属性页与卡内储备那一页用的是同一份组件）。上边那条线跟着「作品图像」那一块同一条，因为这节就排在它后面；
+   「内容来源」那两颗单选横排（与 `.checkbox-label` 同一条写法），name 按作品 ID 分域，两处同时挂在 DOM 里也不串台。 */
+.display-effect-editor{display:flex;flex-direction:column;gap:10px;border-top:1px solid #e8ecdf;padding-top:22px;margin-top:25px}
+.display-effect-editor>.section-heading{margin-bottom:8px}
+.display-effect-editor label{margin:0}
+.display-effect-editor .display-source-choice{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-top:14px;font-size:11px}
+.display-source-caption{font-weight:550;color:#697563}
+.display-source-choice .radio-label{display:flex;flex-direction:row;align-items:center;gap:7px;font-size:11px;font-weight:400;margin:0}
+.display-source-choice input[type=radio]{width:15px;height:15px;accent-color:#52785b;margin:0}
+.display-effect-reset{align-self:flex-start;margin-top:4px}
 /* FB-055：渲染抛错时的兜底页，不再留一整片空白。 */
 .error-boundary{margin:0 auto;max-width:760px;padding:64px 28px;display:flex;flex-direction:column;gap:16px}
 .error-boundary h1{font-size:22px;margin:0}

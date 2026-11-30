@@ -177,6 +177,28 @@ export const workshopTexts = {
   'workshop.name_ruby': '作品名注音',
   'workshop.name_ruby_short': '注音',
   'workshop.name_ruby_hint': '显示在作品名上方的小字读法，可以实现TCG中常见的那种效果。没有任何规则上的含义，只在明细和少量位置中显示。',
+  // FB-120（真人 2026-11-30，DEV-136；第二轮拆层 DEV-137）：工坊里那一节「持有期间的展示」——只有储备效果
+  // （含卡内储备）与 GIFT 卡显示这一节（判定在 shared/displayEffects.ts 的 supportsDisplayEffect，与对局读取同源）。
+  // 第二轮起这一节是**两个下拉**：展示形态（载体）与附加动作，两者正交、任意组合（口径写在 shared/types.ts 的 WorkDisplay 上）。
+  'workshop.display.section': '持有期间的展示',
+  'workshop.display.style': '展示形态',
+  'workshop.display.style_off': '不显示（默认）',
+  'workshop.display.motion': '附加动作',
+  'workshop.display.motion_off': '静止（默认）',
+  'workshop.display.motion_hint': '附加动作与展示形态互不影响，可以任意组合。这一族的循环动画不受顶部「游戏节奏」三档影响，也不受系统「减少动效」压制——按口径「该功能不影响游戏节奏，暂不加开关」，永远极缓地跑着。',
+  'workshop.display.source': '内容来源',
+  'workshop.display.source_image': '作品图像',
+  // 卡内储备那一页专用（真人 2026-11-30 16:2x：那一层没有「导入图片」的入口，图像档套主作品的图）。
+  'workshop.display.source_image_inline': '主作品的图像',
+  'workshop.display.inline_image_hint': '卡内储备这一层没有单独的图，所以这一档套的是主作品「{p0}」那张图（对局里那颗徽标与玩家面板那枚小徽都用它）。主作品换图，这里跟着换，不用另存一份。',
+  'workshop.display.inline_image_missing': '主作品「{p0}」还没上传图，所以这一档暂时用这条储备效果名的第一个字顶上——给主作品导入图片，这里立刻跟着变。',
+  'workshop.display.source_text': '自定义文本',
+  'workshop.display.text': '展示文本',
+  'workshop.display.text_placeholder': '一行短文本，可含 emoji',
+  'workshop.display.text_hint': '已写 {p0} / 最多 {p1} 个字（一个 emoji 算一个字）。棋盘上会把这行原样画在棋子旁边，字多会自动把字号缩小、不裁字；选了「环绕」或「飘落」时这行字就缩成粒子沿圈排开，同样不裁字。',
+  'workshop.display.text_empty': '这行还没填，所以暂时按上面的作品图像显示。',
+  'workshop.display.hint': '这位玩家持有这份储备（或手上还留着这张 GIFT）期间，他的棋子旁边会一直在场一颗小徽，玩家面板里那条条目左边也多一枚小徽；选「环绕」或「飘落」时中央都不放那颗小徽——粒子本身就是那颗特效：环绕是三颗绕着角色转一圈，飘落是三颗从角色上方与两侧缓缓落下去。没有任何规则上的含义：不参与判定与结算、不影响费用与流程，别人看不到额外信息。只有储备效果与 GIFT 卡有这一节。',
+  'workshop.display.reset': '恢复默认（不显示）',
   'workshop.s145': '回合结束可保留的手牌张数',
   'workshop.s146': '压缩为正方形 WebP',
   'workshop.s147': '压缩为小尺寸 WebP',

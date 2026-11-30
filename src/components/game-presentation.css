@@ -123,6 +123,66 @@
 @keyframes hand-arrive { from { opacity: 0; transform: translateY(20px); } to { opacity: var(--hand-opacity, .85); transform: none; } }
 .motion-reduced *, .motion-reduced .board-pawn { animation: none !important; transition: none !important; }
 .motion-reduced .cue-confetti, .motion-reduced .pawn-landing { display: none; }
+/* FB-120（真人 2026-11-30，DEV-136）：作品「持有期间的展示」——挂在棋子旁边那几颗常驻小徽。
+   颗数、合并、每颗多宽、字号与排位全在 `shared/displayEffects.ts` 算（那边只出数据与几何、连颜色都不写），
+   这边只有画法：本体照 FB-080 那套「白底垫底＋内容带深描边」，席位色只走光环那一圈与星点那三颗（inline），
+   是「这份效果挂在谁身上」唯一的颜色出口——与 FB-069 那面旗同一条口径。深浅两档都读得出，所以 theme-dark
+   不需要给棋盘这一族补色（与 `.tile-marker-*` 一样）。
+   四档形态本身都是**静态也读得清**的画法：光环是一圈实线、星点是三颗定点、漂浮与角标只差那两像素的浮动距离，
+   动画停掉照样认得出是哪位玩家的哪份效果（真人在这一族砍过三次循环动画，克制是前提）。 */
+.pawn-display { pointer-events: none; }
+.pawn-display-bed { fill: #ffffff; fill-opacity: .9; stroke: #141410; stroke-width: .9; }
+.pawn-display-glyph { paint-order: stroke; stroke: #2b2b26; stroke-width: .5px; stroke-linejoin: round; font-weight: 700; fill: #241f1a; }
+.pawn-display-count { paint-order: stroke; stroke: #fffdf5; stroke-width: 1.2px; stroke-linejoin: round; font-weight: 750; fill: #3b4238; }
+.pawn-display-ring { stroke-width: 1.4; opacity: .8; }
+/* 第二轮（真人 2026-11-30 14:0x：「把图标本身作为粒子特效使用」）：环绕与飘落两档的粒子**就是图标本身**
+   （作品图／作者那行字／作品名第一个字，那张脸由 `Board.tsx` 的 `particleFace` 出），这里只补一层可读性描边，
+   仍然不在这一族里做颜色文章。 */
+.pawn-display-particle-glyph { paint-order: stroke; stroke: #2b2b26; stroke-width: .4px; stroke-linejoin: round; font-weight: 700; fill: #241f1a; }
+.pawn-display-orbit, .pawn-display-orbit-guide { pointer-events: none; }
+/* 环绕那一整圈要绕**棋子中心**转：CSS 的 `transform-box: fill-box` ＋ `transform-origin: center` 绕的是
+   包围盒中心，而三颗等分点的包围盒中心不在圆心（y 差 1/4 半径），转起来会抖。所以 `Board.tsx` 在同一层里
+   补了一个同心、`fill:none;stroke:none` 的 `.pawn-display-orbit-guide`——它什么都不画，只把包围盒撑成正圆，
+   这样 `center` 才正好落在棋子中心。 */
+.pawn-display-orbit, .pawn-display-orbit-particles { transform-box: fill-box; transform-origin: center; }
+.pawn-display-act-sway { transform-box: fill-box; transform-origin: 50% 0; }
+.pawn-display-act-breathe, .pawn-display-act-spin, .pawn-display-wipe { transform-box: fill-box; transform-origin: center; }
+/* 循环动画不挂闸门（真人 2026-11-30 原话「该功能不影响游戏节奏，暂不加开关」，并确认连系统「减少动效」
+   也不压）：所以下面每一条**都必须**带 !important 并把选择器写到 `.board-svg .board-pawn` 三级——
+   三处全局闸门都比它低：上面那条 `.motion-reduced *`（0,1,0，游戏节奏拨到「无」时挂）、
+   `styles.css` 里 `@media (prefers-reduced-motion:reduce)` 那条 `*:not(.full-motion):not(.full-motion *)`（0,2,0），
+   以及本地验证夹具注入的 `*{animation:none!important}`（0,0,0）。权重更高才谈得上豁免，不是漏挂。 */
+.board-svg .board-pawn .pawn-display { animation: display-in 220ms ease-out !important; }
+.board-svg .board-pawn .pawn-display-ring { animation: display-breathe 3200ms ease-in-out infinite alternate !important; }
+/* 两档粒子载体自带的两条循环（这两档中央都不放徽标，粒子就是那颗特效）：环绕整圈 24 秒自转（慢到不影响读盘），飘落三颗从角色图标周围错相位往下散 1.9 秒一圈
+   （`DISPLAY_DRIFT_FALL` 那一程＝26 单位，两边同一把尺）。 */
+.board-svg .board-pawn .pawn-display-orbit { animation: display-orbit-spin 24000ms linear infinite !important; }
+/* 飘落那三颗的下坠动画写成长手（不用 shorthand）：`animation` 简写会把 `animation-delay` 一并重置成 0，
+   而 shorthand 带 !important 就压过元素内联那句 delay——三颗会一起掉、错相位白写。
+   delay 走自定义属性 `--display-fall-delay`（Board 在每颗粒子上写）：本地验证夹具注入的是
+   `*{animation:none!important}`，那也是 shorthand，直接内联 `animation-delay` 会被它抹平，
+   而自定义属性它动不着。 */
+.board-svg .board-pawn .pawn-display-falling .pawn-display-particle { animation-name: display-fall !important; animation-duration: 1900ms !important; animation-timing-function: linear !important; animation-iteration-count: infinite !important; animation-delay: var(--display-fall-delay, 0s) !important; }
+/* 动作层（那一节的第二个下拉选的，与载体正交）：加一个新动作只要多一条 keyframes ＋ 一条这里的豁免，
+   不必再往形态枚举里塞值。不选动作＝静止，这些类根本不挂。 */
+.board-svg .board-pawn .pawn-display-act-float { animation: display-bob 4200ms ease-in-out infinite !important; }
+.board-svg .board-pawn .pawn-display-act-sway { animation: display-sway 2800ms ease-in-out infinite !important; }
+.board-svg .board-pawn .pawn-display-act-breathe { animation: display-scale 2600ms ease-in-out infinite !important; }
+.board-svg .board-pawn .pawn-display-act-blink { animation: display-blink 1600ms ease-in-out infinite !important; }
+.board-svg .board-pawn .pawn-display-act-tremble { animation: display-tremble 380ms ease-in-out infinite !important; }
+.board-svg .board-pawn .pawn-display-act-spin { animation: display-spin 18000ms linear infinite !important; }
+.board-svg .board-pawn .pawn-display-wipe { animation: display-wipe 2400ms ease-in-out infinite !important; }
+@keyframes display-in { from { opacity: 0; } }
+@keyframes display-bob { 50% { transform: translateY(-2px); } }
+@keyframes display-breathe { from { opacity: .45; } to { opacity: .95; } }
+@keyframes display-orbit-spin { to { transform: rotate(360deg); } }
+@keyframes display-fall { from { transform: translateY(0); opacity: .95; } 70% { opacity: .75; } to { transform: translateY(26px); opacity: 0; } }
+@keyframes display-sway { 0%, 100% { transform: rotate(-7deg); } 50% { transform: rotate(7deg); } }
+@keyframes display-scale { 0%, 100% { transform: scale(.92); } 50% { transform: scale(1.12); } }
+@keyframes display-blink { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@keyframes display-tremble { 0%, 100% { transform: translate(-.7px, .4px); } 25% { transform: translate(.7px, -.4px); } 50% { transform: translate(-.5px, -.6px); } 75% { transform: translate(.6px, .5px); } }
+@keyframes display-spin { to { transform: rotate(360deg); } }
+@keyframes display-wipe { from { transform: translateX(-140%); opacity: 0; } 20%, 80% { opacity: .9; } to { transform: translateX(320%); opacity: 0; } }
 @media (max-width: 1100px) { .board-stage > .board-svg { height: 390px; } }
 @media (max-width: 680px) {
   .board-stage > .board-svg { height: 340px; }

@@ -25,6 +25,13 @@ const eventParameters: Record<Hook, readonly EventParameter[]> = {
   ],
   chapterStart: [],
   chapterEnd: [],
+  // DEV-133（真人 2026-11-30）：「获得此效果时」——只绑定刚被授予的那一份储备实例（派发时按实例 ID 筛，
+  // 见 engine/effects.ts 的 listeners），所以参数里没有「持有者」（那一定是这份效果的 `self`，
+  // 入口的「自己」就是），只留授予者与「是否为层数叠加」（0 新获得一份实例／1 在已有实例上叠层刷新）。
+  onReserveGain: [
+    ['eventActor', t('graph.param.on_reserve_gain_event_actor')],
+    ['eventStacked', t('graph.param.on_reserve_gain_event_stacked')],
+  ],
   turnStart: [['eventActor', t('graph.param.turn_start_event_actor')]],
   turnEnd: [['eventActor', t('graph.param.turn_end_event_actor')]],
   onDraw: [
@@ -125,6 +132,8 @@ const eventOptionLabels: Partial<Record<Hook | 'trap' | 'battleCard', Partial<Re
   onTrap: { eventActor: t('graph.param.on_trap_event_actor_2'), panel: t('graph.param.trap_panel_2') },
   // DEV-75：「获得此卡时」那三颗端口的名字；卡片作品 / 实例两项沿用「使用此卡时」的写法。
   onAcquire: { eventActor: t('graph.param.on_acquire_event_actor_2'), eventCard: t('graph.param.on_play_event_card'), eventCardUid: t('graph.param.on_play_event_card_uid'), eventMethod: t('graph.param.on_take_event_method_2') },
+  // DEV-133：「获得此效果时」那两颗端口的名字。
+  onReserveGain: { eventActor: t('graph.param.on_reserve_gain_event_actor_2'), eventStacked: t('graph.param.on_reserve_gain_event_stacked_2') },
   onTake: { eventActor: t('graph.param.on_take_event_actor_2'), eventTarget: t('graph.param.on_take_event_target_2'), eventMethod: t('graph.param.on_take_event_method_2') },
   onDamage: { eventActor: t('graph.param.on_damage_event_actor_2'), eventTarget: t('graph.param.on_damage_event_target_2'), amount: t('graph.param.on_damage_amount'), eventHp: t('graph.param.on_damage_event_hp_2') },
   onRecover: { eventTarget: t('graph.param.on_recover_event_target_2'), eventHp: t('graph.param.on_recover_event_hp_2'), eventMethod: t('graph.param.on_recover_event_method_2') },

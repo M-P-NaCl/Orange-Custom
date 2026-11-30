@@ -21,7 +21,11 @@ export type PanelType = 'neutral' | 'bonus' | 'drop' | 'draw' | 'warp' | 'encoun
 // DEV-75（真人 11-19 02:18）：`onAcquire`「获得此卡时」是**只属于这一张卡片实例**的入口，
 // 与 `onTake`「有玩家获得卡片后」同时登记、共用同一份事件参数；能不能用、按不按只读记录，
 // 判定集中在 `shared/effectRoots.ts` 的 acceptsEffectHook / isRecordOnlyEvent。
-export type Hook = 'onPlay' | 'chapterStart' | 'chapterEnd' | 'turnStart' | 'turnEnd' | 'onDraw' | 'onAcquire' | 'onTake' | 'onDiscard' | 'beforeMove' | 'afterMove' | 'onLand' | 'beforeBattle' | 'afterBattle' | 'onDamage' | 'onKO' | 'onRecover' | 'onNorma' | 'onCardPlayed' | 'onTrap' | 'onEffectRoll';
+// DEV-133（真人 2026-11-30）：`onReserveGain`「获得此效果时」是**只属于这一份储备效果实例**的入口，
+// 排在 `onPlay` 之后（储备效果的「新建图…」下拉里它就是第一条）。每一次「授予储备」登记一条，
+// 叠层刷新那次也算获得——两者用新增的事件参数 `eventStacked` 区分（0 新获得一份实例／1 在已有实例上叠层）。
+// 能不能订阅判在 `shared/effectRoots.ts` 的 acceptsEffectHook（只认 `kind === 'reserve'`，含卡内储备）。
+export type Hook = 'onPlay' | 'onReserveGain' | 'chapterStart' | 'chapterEnd' | 'turnStart' | 'turnEnd' | 'onDraw' | 'onAcquire' | 'onTake' | 'onDiscard' | 'beforeMove' | 'afterMove' | 'onLand' | 'beforeBattle' | 'afterBattle' | 'onDamage' | 'onKO' | 'onRecover' | 'onNorma' | 'onCardPlayed' | 'onTrap' | 'onEffectRoll';
 export type TurnScope = 'all' | 'others' | 'self';
 export type DurationUnit = 'turn' | 'chapter' | 'battle' | 'eachTurn';
 export type PassiveStat = 'atk' | 'def' | 'evd' | 'rec' | 'move' | 'handKeep' | 'cardUses' | 'diceCount' | 'diceMultiply' | 'diceFaces';
@@ -102,6 +106,40 @@ export type Statement =
   | { op: 'notice'; text: string; id?: string };
 export interface Script { event: Hook; body: Statement[]; turnScope?: TurnScope; id?: string }
 export interface PassiveEffect { target?: PassiveTarget; body: Statement[]; id?: string }
+/**
+ * FB-120（真人 2026-11-30，`DEV-136`；同日 14:0x 第二轮拆层，`DEV-137`）：「持有期间」挂在玩家身上的
+ * **常驻展示**，形态拆成**载体 × 动作**两层，效果数是乘出来的（载体 5 种 × 动作 7 种），加新动作只多一条
+ * keyframes 与一条减动效豁免，不必再往一个枚举里穷举。
+ *
+ * **载体 `style`**（这一颗摆成什么样，都只画不判）：
+ * - `badge` 徽标＝一枚图标贴在棋子上方（图像档不垫底板，画不画底板见 `displayEffects.ts` 的 `plate`）；
+ * - `aura` 光环＝徽标外再套一圈席位色实线环（那一圈是「挂在谁身上」唯一的颜色出口）；
+ * - `orbit` 环绕＝**三颗图标粒子**沿棋子正圆外沿等分、整圈极缓自转，**中央不再放徽标**——
+ *   按真人澄清「把图标本身作为粒子特效使用（在角色图标旁边当作光环一样）」，粒子用的就是作品图／那行短文本／名字首字；
+ * - `drift` 飘落＝**同样不放徽标**（真人 2026-11-30 14:5x：「改为在玩家图标周围飘落，而不是再产生一个角标」），
+ *   三颗图标粒子分布在角色图标上方与两侧、各自缓缓落下并淡出、彼此错相位；
+ * - `sparkle` 与 `float` 是**旧值**，都从第二轮起不再作为选项出现在工坊里：
+ *   `float`（第一轮的「漂浮」）读成「徽标＋上下漂浮」动作，`sparkle`（第一轮的「星点」，也就是真人说那种
+ *   「在图标旁边添加粒子」）读成普通徽标——**旧包照样读得出、不判死，也不迁移、不回写存量数据**。
+ *
+ * **动作 `motion`**（这一颗怎么动；**不写＝静止**）：`float` 上下漂浮／`sway` 以顶为轴左右摆／
+ * `breathe` 整体呼吸缩放／`blink` 明暗呼吸／`tremble` 极小幅度高频颤动／`wipe` 一道斜向高光横扫／
+ * `spin` 整颗绕自身中心自转。真人 14:1x 明确**文本档照样适用自转，不用替它考虑可读性**，所以没有「文本退成摇摆」那种特化。
+ *
+ * 内容来源**二选一不许混**：`image`＝复用这件作品自己的图，`text`＝作者那行短文本（粒子档也一样，一行字就是粒子）。
+ * 动画口径照旧：**不挂任何闸门**——不受顶部「游戏节奏」三档影响，也不受系统减少动效压制（真人原话「该功能不影响游戏节奏，暂不加开关」）。
+ * **只有两类作品读它**：储备效果（独立储备与卡片／角色名下的卡内储备）与卡片类型＝GIFT；其它种类带着这条不报错、不生效、工坊也不显示控件。
+ * **规则上没有任何意义**——不参与判定与结算、不进节点语言的「获取属性」、AI 编写效果也读不到；与 `nameRuby`／`flavorText`
+ * 同一类可选字段：旧作品与旧内容包没有这一条照常通过校验，四个内部版本号与 `CONTENT_VERSION` 一律不动，
+ * 旧版读到整条会被 zod 静默剥掉（只是不显示，不会判死）。
+ */
+export type WorkDisplayCarrier = 'badge' | 'aura' | 'orbit' | 'drift';
+/** 留在数据里但不再作为选项的两个旧值：`float` 归进动作层、`sparkle` 读成普通徽标（见上面那段）。 */
+export type WorkDisplayLegacyCarrier = 'float' | 'sparkle';
+export type WorkDisplayStyle = WorkDisplayCarrier | WorkDisplayLegacyCarrier;
+export type WorkDisplayMotion = 'float' | 'sway' | 'breathe' | 'blink' | 'tremble' | 'wipe' | 'spin';
+export type WorkDisplaySource = 'image' | 'text';
+export interface WorkDisplay { style: WorkDisplayStyle; motion?: WorkDisplayMotion; source: WorkDisplaySource; text?: string }
 export interface ContentBase {
   effectGraph?: import('./graph/types').EffectGraphDocument;
   id: string; kind: ContentKind; name: string; description: string; author: string; revision: number;
@@ -117,6 +155,12 @@ export interface ContentBase {
   image?: string; scripts: Script[]; workspace?: Record<string, unknown>;
   /** FB-019：作品标签。规则上没有额外含义，只供判断节点（属性包含）与列表筛选使用；旧作品缺省即无标签。 */
   tags?: string[];
+  /**
+   * FB-120：这件作品**被持有期间**的常驻展示（详见上面 `WorkDisplay` 那段口径）。
+   * **缺省＝没有**：棋盘与侧栏都不多东西，正是「作者配了才有」那条拍板；所以这一族**没有** `'none'` 那个取值，
+   * 工坊里的「不显示」就是把整条清掉。只有储备效果与 GIFT 卡读它，其余种类带着也不生效。
+   */
+  display?: WorkDisplay;
   /**
    * FB-040 原作者保护：只读导入标记。带这个标记的作品不能编辑、复制或再导出，
    * 但可以删除，也会被相同 ID 的新版本覆盖；旧作品与旧内容包都没有这个字段。
@@ -270,6 +314,11 @@ export const EVENT_FIELD_DEFAULTS = {
   eventActor: '', eventTarget: '', eventCard: '', eventCardUid: '',
   eventFromPanel: '', eventWinner: '', eventMethod: '', eventTrapOwner: '',
   eventHp: 0, eventLevel: 0, eventRollTotal: 0, eventDiceCount: 0,
+  // DEV-133（真人 2026-11-30）：「获得此效果时」那条入口用来区分**新获得**与**叠层刷新**的参数，
+  // 0＝这一次凭空多出一份实例，1＝在同一个持有者身上已有的那份实例上叠层（叠加型储备再授予一次）。
+  // 数值而不是布尔：事件参数这套里可用的标量只有文本与数值两档（`EventData` 按默认值的类型推），
+  // 与「结算后生命」「骰子数量」同一种写法，作者可以直接接「条件分支」比较。
+  eventStacked: 0,
 } as const;
 export type EventField = keyof typeof EVENT_FIELD_DEFAULTS;
 export type EventData = Partial<{

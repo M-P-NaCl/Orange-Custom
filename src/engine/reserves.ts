@@ -18,21 +18,32 @@ export function findReserve(catalog: Catalog, id: string): ReserveDefinition | u
   }
 }
 
-export function grantReserve(state: GameState, definition: ReserveDefinition, owner: string, duration: ReserveInstance['remaining'], layers: number) {
+/**
+ * DEV-133（真人 2026-11-30）：返回值带上「这次获得落在哪一份实例上」与「是不是叠层刷新」，
+ * 「授予储备」那两处调用点据此登记一条「获得此效果时」（见 engine/effects.ts）。
+ * 叠加型（stacking: stack）合并到已有实例那次算 `stacked: true`，凭空多出一份实例那次算 false；
+ * 交叉型（cross）每次都算 false，所以它名下的每份实例都会各自响一次「获得此效果时」。
+ */
+export function grantReserve(state: GameState, definition: ReserveDefinition, owner: string, duration: ReserveInstance['remaining'], layers: number): { id: string; stacked: boolean } {
   const reserves = state.reserves ??= [];
   const existing = definition.stacking === 'stack' && reserves.find(effect => effect.owner === owner && effect.definitionId === definition.id);
   const chapterTick = definition.unit === 'chapter' ? { chapter: state.chapter + 1, player: state.players[state.turn].id } : undefined;
+  let gained: { id: string; stacked: boolean };
   if (existing) {
     existing.chapterTick = chapterTick;
     existing.remaining = duration;
     existing.layers = Math.min(9999, existing.layers + layers);
+    gained = { id: existing.id, stacked: true };
   } else {
     if (reserves.length >= 1024) throw new Error(t('engine.s108'));
-    reserves.push({ id: `reserve-${state.nextId++}`, definitionId: definition.id, owner, remaining: duration, layers, ...(chapterTick && { chapterTick }) });
+    const instance: ReserveInstance = { id: `reserve-${state.nextId++}`, definitionId: definition.id, owner, remaining: duration, layers, ...(chapterTick && { chapterTick }) };
+    reserves.push(instance);
+    gained = { id: instance.id, stacked: false };
   }
   // 本波：储备效果自带音乐＝**获得时**改 BGM——新获得与叠层刷新（再授予一次）都算获得；
   // 没配音乐就完全不改动当前音乐（不套用地图音乐、不停止）。引擎合成的限时属性储备没有这条，自然不动。
   applyWorkMusic(state, definition.music);
+  return gained;
 }
 
 export function endReserves(state: GameState, owner: string, definitionId: string) {

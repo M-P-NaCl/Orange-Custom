@@ -8,7 +8,7 @@
 
 游戏服务在启动时打开的命令行窗口中运行。关闭这个窗口即可退出游戏，浏览器标签页可另外关闭。对局自动保存。房主使用原浏览器，在「开始游戏」选择已保存房间并点击「继续房间」即可续局。点击「创建房间」会生成新房间码。「清空已保存房间」会同时删除本机记录与这些房间在服务端的存档，其中未结束的对局一并中止；其他浏览器记住的房间不受影响。
 
-升级游戏包时，先退出当前游戏，再从新游戏包双击 **启动游戏.cmd**。如果旧版仍在后台运行，可用旧版目录中的 **停止游戏.cmd** 退出一次。
+升级游戏包时，先退出当前游戏，再从新游戏包双击 **启动游戏.cmd**。旧版本还在后台运行也没关系：启动时会认出端口上那一份是本游戏的旧实例（命令行窗口里会显示它的构建号），并问一句要不要结束它。回答 Y 回车＝先让旧实例保存本机内容与房间进度再退出，腾出端口后启动当前版本；直接回车＝不结束任何东西，本次启动退出。占端口的是别的程序时不会动它，只报出是哪个程序。
 
 公网联机可选择「Photon 公网联机」：每位玩家运行同版游戏包，创建房间后分享完整房间码，或公开房间供朋友从同区域大厅加入。已内置默认 App ID，设置里默认遮挡显示，并可一键恢复默认 App ID。
 
@@ -47,16 +47,17 @@ npm.cmd run dev
 打开 `http://127.0.0.1:24566`。开发模式也包含完整本地数据服务与房主功能。
 
 ```powershell
-npm.cmd run verify:quick # 编写中：相关检查与单测，不构建、不起浏览器
-npm.cmd run verify       # 开发完成：按影响验证，复用可信结果
-npm.cmd run verify:area -- --areas=map,sandbox # 功能批次收尾
+npm.cmd run verify:quick # 编写中与每波改动的打底：相关检查与单测，不构建、不起浏览器
+npm.cmd run verify -- --e2e=<分组> # 开发完成：只测涉及的分组与受影响单测
+npm.cmd run verify       # 按需按影响扩面（建立基线、交给真人验收前），复用可信结果
+npm.cmd run verify:area -- --areas=map,sandbox # 改动区域要整区回归时（可选）
 npm.cmd run verify:presentation # 仅演出／动画专项（对应改动时使用）
-npm.cmd run verify:full  # 发版前：强制构建与全量自动化验收
+npm.cmd run verify:full  # 明确给出测试需求、预览包与正式版打包前：强制构建与全量自动化验收
 npm.cmd run build       # 单独构建网页端与房主服务
 npm.cmd run package:win # Windows x64 独立运行包及 ZIP
 ```
 
-浏览器测试优先使用本机 Chrome，其次使用 Edge；都没有安装时，可通过 Playwright 安装 Chromium。日常默认两个 worker，每个 worker 使用独立服务、动态端口对和 `.cache/e2e-data-<UUID>-w<N>/`；发版默认一个 worker。不要在 verify 前后固定叠加 check/test/build/test:e2e；覆盖、缓存与耗时维护见 [测试维护](docs/TESTING.md)。发版还须真实 Photon 云联机双人房走查。
+浏览器测试优先使用本机 Chrome，其次使用 Edge；都没有安装时，可通过 Playwright 安装 Chromium。日常默认两个 worker，每个 worker 使用独立服务、动态端口对和 `.cache/e2e-data-<UUID>-w<N>/`；发版默认一个 worker。不要在 verify 前后固定叠加 check/test/build/test:e2e；覆盖、缓存与耗时维护见 [测试维护](docs/TESTING.md)。开发中的新功能、bug 修复与优化只测涉及的部分（quick 打底加受影响的单测与点名分组），整套 `verify:full` 只在明确给出测试需求、以及预览包或正式版打包之前跑；真实 Photon 云联机双人房走查按当次是否触及联机面决定，省掉的要写进交接。
 
 环境变量：`FORGE_PORT`（本机网页端口，默认 24566）、`FORGE_ROOM_PORT`（联机端口，默认 24567）、`FORGE_DATA_DIR`（数据目录，默认 `data`）、`FORGE_CPU_MS`（CPU 决策间隔，默认 800 毫秒）、`FORGE_PHOTON_APP_ID`（Photon Realtime 默认应用标识，可由本机设置覆盖）。
 

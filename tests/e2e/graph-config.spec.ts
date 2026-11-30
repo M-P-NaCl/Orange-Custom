@@ -723,3 +723,68 @@ test('the dynamic-cost switch binds one prepared subgraph, hides it when off and
   expect(errors).toEqual([]);
   expect((await request.delete('/api/library', { headers, data: { ids: [bound.id, fresh.id] } })).ok()).toBe(true);
 });
+
+// DEV-133（真人 2026-11-30：「给储备效果的响应事件中增加『获得此效果时』的事件。……同一个储备效果增加层数也算
+// 『获得』，会触发此事件，但需要用一个事件参数进行区分」）：界面这一层钉四条——
+// ① 独立储备作品的「新建图…」里它就是第一条（这条对储备作品最要紧），而「使用此卡时」「获得此卡时」都不出现；
+// ② 选上它之后，入口节点上多出「授予这份效果的人」与「是否为层数叠加」两颗参数端口，后者也能在「获取属性 → 事件」里搜到；
+// ③ 卡片本体那一页没有这一条（硬写会被内容校验拦下，那一层走单测），切到它名下的卡内储备又回来了；
+// ④ 保存作品再读回，这一条入口与图名都存进了作品文档。
+test('the 获得此效果时 entry shows up for reserve works with the stacking-flag ports (DEV-133)', async ({ page, request }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  const starter = () => { const graph = createGraph('event', '回合开始后', 'turnStart'); return { version: 2 as const, graphs: [graph], records: [], variables: [] }; };
+  const standalone: ReserveDefinition = {
+    kind: 'reserve', id: 'gain-entry-reserve', name: '获得此效果时验收', description: '', author: '', revision: 1,
+    unit: 'turn', stacking: 'stack', scripts: [], effectGraph: starter(),
+  };
+  const inline: ReserveDefinition = { ...standalone, id: 'gain-entry-inline', name: '获得此效果时验收内层', effectGraph: undefined };
+  const host: CardDefinition = {
+    kind: 'card', cardType: 'boost', id: 'gain-entry-card', name: '获得此效果时验收卡', description: '', author: '', revision: 1,
+    cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: starter(), inlineReserves: [inline],
+  };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const headers = { 'X-Forge-Key': hostKey };
+  const saved = await request.post('/api/library', { headers, data: { format: 'orange-forge', version: CONTENT_VERSION, name: standalone.name, definitions: [standalone, host] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+
+  // ① 独立储备效果：这一条排在「新建图…」的第一位，卡片专属那两条不进这个下拉。
+  await page.getByRole('heading', { name: standalone.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  const editor = page.getByLabel('能力节点编辑器');
+  const newGraphPicker = editor.getByLabel('新建图');
+  await expect(newGraphPicker.locator('option').nth(1)).toHaveText('获得此效果时');
+  await expect(newGraphPicker.locator('option[value="onReserveGain"]')).toHaveCount(1);
+  for (const absent of ['onPlay', 'onAcquire']) await expect(newGraphPicker.locator(`option[value="${absent}"]`)).toHaveCount(0);
+  // ② 选上它：入口上两颗参数端口看得见，措辞就是词条里那两条（「是否为层数叠加」＝区分新获得与叠层刷新）。
+  await newGraphPicker.selectOption('onReserveGain');
+  const entry = editor.locator('.effect-node.entry');
+  await expect(entry).toContainText('授予这份效果的人');
+  await expect(entry).toContainText('是否为层数叠加');
+  // 那颗端口是数值档（能直接接「条件分支」比较 0／1），不是文本也不是对象引用。
+  await expect(entry.locator('.node-port', { hasText: '是否为层数叠加' }).locator('.port-type')).toHaveText('数值');
+  const diagnostics = page.locator('.graph-diagnostics');
+  await expect(diagnostics).not.toContainText('此作品不支持该事件入口');
+  await page.screenshot({ path: '.cache/screenshots/dev133-reserve-gain/light-01-储备效果获得此效果时入口.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: '.cache/screenshots/dev133-reserve-gain/dark-01-储备效果获得此效果时入口.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: null });
+  // ④ 保存作品再读回：入口与跟着事件名走的图名都进了作品文档。
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  const storedGraphs = (await (await request.get('/api/library')).json()).definitions.find((d: { id: string }) => d.id === standalone.id).effectGraph.graphs;
+  const gainedGraph = storedGraphs.find((g: { hook?: string }) => g.hook === 'onReserveGain');
+  expect(gainedGraph?.name).toBe('获得此效果时');
+
+  // ③ 卡片那一侧：本体没有这一条（「获得此卡时」照旧在），切到它名下的卡内储备就又出现了。
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await page.getByRole('heading', { name: host.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  const cardPicker = editor.getByLabel('新建图');
+  await expect(cardPicker.locator('option[value="onReserveGain"]')).toHaveCount(0);
+  await expect(cardPicker.locator('option[value="onAcquire"]')).toHaveCount(1);
+  await page.getByLabel('节点页面').selectOption(inline.id);
+  await expect(editor.getByLabel('新建图').locator('option[value="onReserveGain"]')).toHaveCount(1);
+
+  expect(errors).toEqual([]);
+  expect((await request.delete('/api/library', { headers, data: { ids: [standalone.id, host.id] } })).ok()).toBe(true);
+});

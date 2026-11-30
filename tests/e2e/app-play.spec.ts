@@ -3,6 +3,8 @@ import { mkdirSync } from 'node:fs';
 
 
 import { playPage, fillDeck } from './app.helpers';
+// FB-120 图像档要走真图：拿 art-fixtures 那份 64×64 正方形 WebP（服务端 `validImage()` 认这一种）。
+import { SQUARE_WEBP } from './art-fixtures';
 
 test('the player panel displays held gift cards', { tag: '@smoke' }, async ({ page }) => {
   await page.goto('/');
@@ -289,4 +291,197 @@ test('the board lists the field events the room actually enabled, not the map on
   // 生效标记仍交回引擎那份 activeFieldEvents 画：再生的周期是第五章一次（engine/fields.ts 的 FIELD_PERIOD），
   // 所以第一章这一局没有任何项在跑，清单里一项都不该亮。本波没动那条判据。
   await expect(sidebar.locator('span.is-active'), '第一章没有到点的场地事件').toHaveCount(0);
+});
+
+// FB-120（真人 2026-11-30，DEV-136）：作品「持有期间的展示」——棋子旁那颗常驻小徽，与玩家面板条目左边那枚。
+// 两条走查都走工坊的「对局沙盒」：那条通道本来就是同一份 `Game` 渲染（`workshop/GameSandbox.tsx` 用
+// `getPlayerView` 喂视图），所以徽标在沙盘与在真局里是同一处代码；颗数与排布的算法在
+// `tests/display-effects.test.ts` 里钉，这里只钉「真的挂在画面上、真的随持有状态起落」。
+test('keeps a resident badge by the pawn while the seat holds the reserve, and none for the unconfigured one (FB-120)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const three = { op: 'literal', value: 3 };
+  const two = { op: 'literal', value: 2 };
+  const one = { op: 'literal', value: 1 };
+  // 一份配了展示（光环＋自定义文本＋「明暗闪烁」动作），一份没配：同一次授予，两边待遇要当场看得出差别。
+  // 载体与动作写在同一条上正是第二轮的结构（真人 14:0x 拍板「载体 × 动作两层」），两边各跑各的动画。
+  const badged = { kind: 'reserve', id: 'fb120-badged', name: '常驻徽标储备', author: '', revision: 1, stacking: 'stack', unit: 'turn', description: '配了展示的储备', scripts: [], display: { style: 'aura', motion: 'blink', source: 'text', text: '🔥蓄力中' } };
+  const plain = { kind: 'reserve', id: 'fb120-plain', name: '未配展示的储备', author: '', revision: 1, stacking: 'cross', unit: 'turn', description: '没配这一条', scripts: [] };
+  // 第三份配「徽标＋作品图像」：图像档**不再垫那层圆底板**（真人 2026-11-30 13:4x），作品图本身就是那颗图标。
+  const imaged = { kind: 'reserve', id: 'fb120-image', name: '作品图徽标储备', author: '', revision: 1, stacking: 'cross', unit: 'turn', description: '配了徽标＋作品图像的储备', scripts: [], image: SQUARE_WEBP, display: { style: 'badge', source: 'image' } };
+  // 第二轮的两档「粒子就是图标本身」：环绕（中央不放本体，三颗作品图绕着角色转）与飘落（本体在场，三颗往下散）。
+  const orbit = { kind: 'reserve', id: 'fb120-orbit', name: '环绕粒子储备', author: '', revision: 1, stacking: 'cross', unit: 'turn', description: '环绕＋作品图像', scripts: [], image: SQUARE_WEBP, display: { style: 'orbit', source: 'image' } };
+  const drift = { kind: 'reserve', id: 'fb120-drift', name: '飘落粒子储备', author: '', revision: 1, stacking: 'cross', unit: 'turn', description: '飘落＋自定义文本＋左右摇摆', scripts: [], display: { style: 'drift', motion: 'sway', source: 'text', text: '🎁' } };
+  // 两个旧值都仍要读得出：`float` 归一成「角标＋上下漂浮」，被摘掉的 `sparkle` 归一成普通徽标；数据都不迁移。
+  const legacy = { kind: 'reserve', id: 'fb120-legacy', name: '旧版漂浮储备', author: '', revision: 1, stacking: 'cross', unit: 'turn', description: '第一轮的 float 旧值', scripts: [], image: SQUARE_WEBP, display: { style: 'float', source: 'image' } };
+  const starry = { kind: 'reserve', id: 'fb120-starry', name: '旧版星点储备', author: '', revision: 1, stacking: 'cross', unit: 'turn', description: '第一轮 sparkle 旧值（14:5x 已摘掉这一档）', scripts: [], image: SQUARE_WEBP, display: { style: 'sparkle', source: 'image' } };
+  // 第三轮（真人 2026-11-30 16:2x：「作品内储备没有单独图片，在这个功能内让作品内储备套用主作品的图片」）：
+  // 卡内储备那一层在工坊里**根本没有上传入口**，所以这条储备自己不带图，图挂在宿主卡上。
+  const inlineReserve = { kind: 'reserve', id: 'fb120-inline', name: '卡内储备套图效果', author: '', revision: 1, stacking: 'cross', unit: 'turn', description: '自己没有图，该套本体那张卡的图', scripts: [], display: { style: 'badge', source: 'image' } };
+  // 这条卡内储备挂在**授储卡自己**名下：卡内储备只能由本体那件作品授予（`shared/content.ts` 那条判定），
+  // 而且只有这么配才刚好命中要验的事——储备本身没图、图挂在作品上。
+  const grant = { kind: 'card', id: 'fb120-grant', name: '常驻徽标授储卡', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, image: SQUARE_WEBP, inlineReserves: [inlineReserve],
+    scripts: [{ event: 'onPlay', body: [
+      { op: 'grantReserve', target: { op: 'context', key: 'self' }, duration: three, layers: two, reserveId: badged.id },
+      { op: 'grantReserve', target: { op: 'context', key: 'self' }, duration: three, layers: one, reserveId: plain.id },
+      { op: 'grantReserve', target: { op: 'context', key: 'self' }, duration: three, layers: one, reserveId: imaged.id },
+      { op: 'grantReserve', target: { op: 'context', key: 'self' }, duration: three, layers: one, reserveId: orbit.id },
+      { op: 'grantReserve', target: { op: 'context', key: 'self' }, duration: three, layers: one, reserveId: drift.id },
+      { op: 'grantReserve', target: { op: 'context', key: 'self' }, duration: three, layers: one, reserveId: legacy.id },
+      { op: 'grantReserve', target: { op: 'context', key: 'self' }, duration: three, layers: one, reserveId: starry.id },
+      { op: 'grantReserve', target: { op: 'context', key: 'self' }, duration: three, layers: one, reserveId: inlineReserve.id },
+    ] }] };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: '常驻徽标', definitions: [badged, plain, imaged, orbit, drift, legacy, starry, grant] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: grant.name, exact: true }).click();
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await page.locator('.hand-card', { hasText: grant.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  // 行动者那一席是沙盘写死的 `sandbox-0`（授储这张卡由它打出，两份储备都挂在它身上）。
+  const pawn = page.locator('.board-pawn[data-player="sandbox-0"]');
+  const badge = pawn.locator('.pawn-display[data-display-definition="fb120-badged"]');
+  await expect(badge, '配了展示的那份储备一授予就在棋子旁常驻').toHaveCount(1);
+  await expect(badge).toHaveAttribute('data-display-style', 'aura');
+  await expect(badge).toHaveAttribute('data-display-source', 'text');
+  await expect(badge).toHaveAttribute('data-display-count', '2');
+  // 作者那行文本在棋盘上**全画**、不裁字（缩字号由 shared/displayEffects.ts 那把尺算好）。
+  await expect(badge.locator('.pawn-display-glyph')).toHaveText('🔥蓄力中');
+  // 光环那一圈是「挂在谁身上」的颜色出口：那一圈必须画出来（颜色按席位，写在 inline stroke 上）。
+  await expect(badge.locator('.pawn-display-ring')).toHaveCount(1);
+  // 反过来钉一句：作者文本那档仍是胶囊底板——这次去掉的只有图像档那层圆，别把托底一并删了。
+  await expect(badge.locator('.pawn-display-bed')).toHaveCount(1);
+  // 「配了才有」：同一次授予里那份没配的作品，棋盘上什么都不多。
+  await expect(page.locator('.pawn-display[data-display-definition="fb120-plain"]')).toHaveCount(0);
+  // 图像档：作品图本身就是那颗图标，**不再垫那层圆底板**（真人 2026-11-30 13:4x「目前图标显示会固定加上一个圆，把它去掉」）；
+  // 外框仍是原来那个圆的直径（10.4 见方），所以排布、光环与星点那两档的让位一寸没动。
+  const imageBadge = pawn.locator('.pawn-display[data-display-definition="fb120-image"]');
+  await expect(imageBadge).toHaveCount(1);
+  await expect(imageBadge).toHaveAttribute('data-display-source', 'image');
+  await expect(imageBadge.locator('.pawn-display-image')).toHaveAttribute('width', '10.4');
+  await expect(imageBadge.locator('.pawn-display-bed'), '图像档不该再有那层圆底板').toHaveCount(0);
+  await expect(imageBadge.locator('.pawn-display-body'), '本体仍在，只是不垫那层底板').toHaveCount(1);
+  // 真人 2026-11-30 那句「该功能不影响游戏节奏，暂不加开关」的现证：这一台跑在 reduced-motion ＋ 游戏节奏「无」
+  // ＋ 注入 `*{animation:none!important}` 的本地验证夹具下，光环那圈呼吸动画仍读得到动画名——
+  // 靠的是 game-presentation.css 里那四条「三级权重＋!important」的点名豁免，不是把闸门删掉（口径也在单测里钉）。
+  await expect.poll(async () => badge.locator('.pawn-display-ring').evaluate(node => getComputedStyle(node as Element).animationName)).toBe('display-breathe');
+  // —— 第二轮（真人 2026-11-30 14:0x：「把图标本身作为粒子特效使用」，载体 × 动作两层）——
+  // 环绕：三颗**作品图**沿棋子外沿等分、整圈自转，中央不放那颗小徽（粒子本身就是特效）。
+  const orbitBadge = pawn.locator('.pawn-display[data-display-definition="fb120-orbit"]');
+  await expect(orbitBadge, '环绕那一档也随持有状态在场').toHaveCount(1);
+  await expect(orbitBadge).toHaveAttribute('data-display-style', 'orbit');
+  await expect(orbitBadge).toHaveAttribute('data-display-motion', 'none');
+  await expect(orbitBadge.locator('.pawn-display-body'), '环绕中央不放本体').toHaveCount(0);
+  await expect(orbitBadge.locator('.pawn-display-particle')).toHaveCount(3);
+  await expect(orbitBadge.locator('.pawn-display-particle-image'), '粒子用的就是这件作品的图').toHaveCount(3);
+  await expect(orbitBadge.locator('.pawn-display-particle-image').first()).toHaveAttribute('width', '4.6');
+  const orbitSpots = await orbitBadge.locator('.pawn-display-particle').evaluateAll(nodes => nodes.map(node => node.getAttribute('transform')));
+  expect(new Set(orbitSpots).size, '三颗等分、各占一处，不叠成一朵').toBe(3);
+  await expect.poll(async () => orbitBadge.locator('.pawn-display-orbit').evaluate(node => getComputedStyle(node as Element).animationName)).toBe('display-orbit-spin');
+  // 飘落：**这一档中央也不放本体**（真人 14:5x「而不是再产生一个角标」），三颗文本粒子分布在角色图标上方与两侧、错相位往下掉（位置在外层、动画在内层，才不会都从同一条线上掉）。
+  const driftBadge = pawn.locator('.pawn-display[data-display-definition="fb120-drift"]');
+  await expect(driftBadge).toHaveAttribute('data-display-style', 'drift');
+  await expect(driftBadge.locator('.pawn-display-body'), '飘落那一档不再多产生一颗角标').toHaveCount(0);
+  await expect(driftBadge.locator('.pawn-display-particle')).toHaveCount(3);
+  await expect(driftBadge.locator('.pawn-display-particle-glyph'), '那行短文本就是粒子本身').toHaveText(['🎁', '🎁', '🎁']);
+  const dropSpots = await driftBadge.locator('.pawn-display-drop').evaluateAll(nodes => nodes.map(node => node.getAttribute('transform')));
+  expect(new Set(dropSpots).size, '三颗横向撒开').toBe(3);
+  const delays = await driftBadge.locator('.pawn-display-particle').evaluateAll(nodes => nodes.map(node => getComputedStyle(node as Element).animationDelay));
+  expect(new Set(delays).size, '三颗错相位落下，不是一起掉').toBe(3);
+  await expect.poll(async () => driftBadge.locator('.pawn-display-particle').first().evaluate(node => getComputedStyle(node as Element).animationName)).toBe('display-fall');
+  // 这一档没有本体，所以作者选的附加动作挂在**整团粒子**那一层：下坠与摇摆各一层、互不顶掉。
+  await expect(driftBadge).toHaveAttribute('data-display-motion', 'sway');
+  await expect.poll(async () => driftBadge.locator('.pawn-display-falling').evaluate(node => getComputedStyle(node as Element).animationName)).toBe('display-sway');
+  // 旧值兼容：第一轮写成 `style:'float'` 的作品照样读得出，归一成「角标＋上下漂浮」，存量数据不迁移。
+  const legacyBadge = pawn.locator('.pawn-display[data-display-definition="fb120-legacy"]');
+  await expect(legacyBadge).toHaveAttribute('data-display-style', 'badge');
+  await expect(legacyBadge).toHaveAttribute('data-display-motion', 'float');
+  await expect(legacyBadge.locator('.pawn-display-body')).toHaveCount(1);
+  const starryBadge = pawn.locator('.pawn-display[data-display-definition="fb120-starry"]');
+  await expect(starryBadge, '旧星点作品仍要在场（只是读成普通徽标）').toHaveCount(1);
+  await expect(starryBadge).toHaveAttribute('data-display-style', 'badge');
+  await expect(starryBadge.locator('.pawn-display-particle'), '不再往外围点那三颗小点').toHaveCount(0);
+  // 载体与动作互不干涉：光环那一档同时跑着那一圈的呼吸与本体的明暗闪烁，两条动画各挂各的元素。
+  await expect(badge).toHaveAttribute('data-display-motion', 'blink');
+  await expect.poll(async () => badge.locator('.pawn-display-body').evaluate(node => getComputedStyle(node as Element).animationName)).toBe('display-blink');
+  // 第三轮（真人 16:2x）：卡内储备的图像档，那张图必须来自**本体那件作品**。判据取反也在这里——
+  // 判定的是「图从哪儿来」：卡内储备自己没有图，只有本体那张卡有 → 徽标里那张必须是卡的图。
+  const inlineBadge = pawn.locator('.pawn-display[data-display-definition="fb120-inline"]');
+  await expect(inlineBadge, '那条卡内储备随同一张牌被授予，徽标要在场').toHaveCount(1);
+  await expect(inlineBadge).toHaveAttribute('data-display-source', 'image');
+  await expect(inlineBadge.locator('.pawn-display-image')).toHaveAttribute('href', /^data:image\//);
+  await expect(inlineBadge.locator('.pawn-display-bed'), '套上宿主那张图就不该退成首字白圆').toHaveCount(0);
+  await expect(inlineBadge.locator('.pawn-display-glyph')).toHaveCount(0);
+  // 第二处落点：玩家面板里那条储备条目左边的小徽（那条按钮点开明细的行为一字未改，FB-050 那圈照旧）。
+  await page.locator('.player-status').first().click();
+  const chip = page.locator('.status-effect', { hasText: badged.name }).locator('.status-effect-chip');
+  await expect(chip).toHaveCount(1);
+  await expect(chip).toHaveText('🔥蓄力中');
+  // 侧栏那枚小徽与棋盘那颗同源：卡内储备也用宿主卡那张图（`withDisplayOwnerImage` 两处都过一层）。
+  await expect(page.locator('.status-effect', { hasText: inlineReserve.name }).locator('.status-effect-chip img')).toHaveCount(1);
+  await expect(page.locator('.status-effect', { hasText: plain.name }).locator('.status-effect-chip')).toHaveCount(0);
+  // 小徽是纯装饰：不进读屏（`aria-hidden`），那条按钮自己那份 title 仍然写着「点开明细」。
+  await expect(page.locator('.status-effect', { hasText: badged.name })).toHaveAttribute('title', /明细/);
+  await expect(page.locator('.status-effect', { hasText: badged.name }).locator('.status-effect-chip')).toHaveAttribute('aria-hidden', 'true');
+  // 实拍两档留给真人复验比对（浅色与黑夜各一整盘＋一枚徽标特写）。
+  // 第二轮起这一族**永远在动**（环绕转、飘落掉、动作不停），Playwright 那套「等元素停稳再截」的判据永远等不到，
+  // 所以这几张一律带 `animations: 'disabled'`：截前把动画钉在第一帧，拍的是同一份画法，不是等一个不存在的静止。
+  const still = { animations: 'disabled' } as const;
+  const bedFill = () => badge.locator('.pawn-display-bed').evaluate(node => getComputedStyle(node as Element).fill);
+  const lightFill = await bedFill();
+  await page.locator('.game-board').screenshot({ path: '.cache/screenshots/dev136-reserve-badge/light.png', ...still });
+  await pawn.screenshot({ path: '.cache/screenshots/dev136-reserve-badge/light-pawn.png', scale: 'device', ...still });
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  // 黑夜一套不给这一族补色：本体那颗白底的填充色在两档下必须一字不差（与 `.tile-marker-*` 同一条口径——
+  // 白底垫底＋内容带深描边那套画法本来就在深浅两档都读得出，不需要各写一遍）。
+  await expect(badge.locator('.pawn-display-bed')).toHaveCSS('fill', lightFill);
+  await page.locator('.game-board').screenshot({ path: '.cache/screenshots/dev136-reserve-badge/dark.png', ...still });
+  await pawn.screenshot({ path: '.cache/screenshots/dev136-reserve-badge/dark-pawn.png', scale: 'device', ...still });
+});
+
+test('shows the GIFT badge while the card is in hand and drops it the moment the card leaves (FB-120)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  // 徽标档，内容来源选「作品图像」但这件作品没上传图 → 用作品名第一个码点顶上（退让那条）。
+  const gift = { kind: 'card', id: 'fb120-gift', name: '🔥徽标礼物', author: '', revision: 1, description: '', cardType: 'gift', cost: 0, level: 1, maxCopies: 3, hyper: false, scripts: [], display: { style: 'badge', source: 'image' } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: '徽标礼物', definitions: [gift] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: gift.name, exact: true }).click();
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  // 沙盘那副牌按开局种子发，内容哈希一变发牌就变——所以这一条不赌运气：用沙盘自己的手牌编辑把这张塞给
+  // 行动者那一席（`sandbox-0`），再逐张「移除」。手牌编辑写的是沙盒那份**场景**，正在跑的局读的是 `state`，
+  // 中间隔一颗「应用局面」（`GameSandbox.applyScene` → `startScene` 原样克隆场景，不重新发牌），所以起落完全可复现。
+  const handRow = page.locator('.sandbox-hand + .sandbox-hand-list li', { hasText: gift.name });
+  const applyScene = async () => {
+    await page.getByRole('button', { name: '应用局面', exact: true }).click();
+  };
+  // GIFT 的「持有期间」＝在手牌里（视图那份 gifts 就是从手牌统计的，没多下发任何东西）。
+  const pawn = page.locator('.board-pawn[data-player="sandbox-0"]');
+  const badge = pawn.locator('.pawn-display[data-display-definition="fb120-gift"]');
+  await page.getByLabel('添加手牌').selectOption(gift.id);
+  await page.getByRole('button', { name: '加入手牌', exact: true }).click();
+  await applyScene();
+  expect(await handRow.count(), '这一席手里至少看得见自己刚塞进去的那张').toBeGreaterThanOrEqual(1);
+  await expect(badge, 'GIFT 还在手上时棋子旁就该有徽标').toHaveCount(1);
+  await expect(badge).toHaveAttribute('data-display-style', 'badge');
+  await expect(badge).toHaveAttribute('data-display-source', 'image');
+  await expect(badge.locator('.pawn-display-glyph'), '没有作品图就用作品名第一个码点顶上').toHaveText('🔥');
+  await expect(badge.locator('.pawn-display-bed'), '这种顶上的字仍留底板（去掉的只有带作品图那种的圆）').toHaveCount(1);
+  await expect(badge).toHaveAttribute('data-display-loop', 'still');
+  // 载体是普通徽标、又没选附加动作 → 这一颗就是静止的（要动去「附加动作」那一栏挑，见上面环绕／飘落那两段）。
+  // 同一定义的多份**并成一颗**：这一席手里哪怕有两张，棋子旁也只挂一颗（多出来的份数写在「×N」上）。
+  expect(await badge.count(), '多张也只一颗徽标').toBe(1);
+  // 徽标是**按席位**各画各的：先记下这一席之外还有几颗（谁握着这张随发牌走，不赌具体席位）。
+  const holders = page.locator('.pawn-display[data-display-definition="fb120-gift"]');
+  const otherSeats = () => holders.evaluateAll(nodes => nodes.filter(node => node.closest('.board-pawn')?.getAttribute('data-player') !== 'sandbox-0').length);
+  const othersBefore = await otherSeats();
+  // 逐张从手里拿掉，拿到一张不剩，再应用局面 → 这一席的徽标当场消失（不是等下一回合）。
+  for (let copies = await handRow.count(); copies > 0; copies--) {
+    await handRow.first().getByRole('button', { name: '移除', exact: true }).click();
+  }
+  await expect(handRow, '沙盒那侧的手牌里确实一张都不剩').toHaveCount(0);
+  await applyScene();
+  await expect(badge, '脱手那一刻这一席的徽标当场没了').toHaveCount(0);
+  expect(await otherSeats(), '别的席位若还握着这张，那颗照旧在场').toBe(othersBefore);
 });

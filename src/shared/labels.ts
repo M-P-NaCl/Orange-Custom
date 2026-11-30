@@ -1,4 +1,4 @@
-import type { CardDefinition, CardType, CharacterDefinition, ContentKind, EventField, FieldEvent, Hook, PanelType, PassiveTarget } from './types';
+import type { CardDefinition, CardType, CharacterDefinition, ContentKind, EventField, FieldEvent, Hook, PanelType, PassiveTarget, WorkDisplayCarrier, WorkDisplayMotion } from './types';
 import { isBlankHyperId } from './blankHyper';
 import { t } from './text';
 
@@ -13,6 +13,8 @@ export const EVENT_FIELD_LABELS = {
   eventTrapOwner: t('common.event_field.event_trap_owner'), eventMethod: t('common.event_field.event_method'),
   eventHp: t('common.event_field.event_hp'),
   eventLevel: t('common.event_field.event_level'), eventRollTotal: t('common.event_field.event_roll_total'), eventDiceCount: t('common.event_field.event_dice_count'),
+  // DEV-133（真人 2026-11-30）：「获得此效果时」用来区分新获得与叠层刷新的那一条参数。
+  eventStacked: t('common.event_field.event_stacked'),
 } satisfies Record<EventField, string>;
 export const CARD_LABELS = {
   boost: t('common.card_type.boost'), battle: t('common.card_type.battle'), trap: t('common.card_type.trap'),
@@ -54,6 +56,9 @@ export const PANEL_LABELS = {
 } satisfies Record<PanelType, string>;
 export const HOOK_LABELS = {
   onPlay: t('common.hook.on_play'),
+  // DEV-133（真人 2026-11-30）：储备效果自己的那一条——只有刚被授予的那一份实例响应，叠层刷新也算。
+  // 排在最前，于是储备效果「新建图…」的下拉里它就是第一条（别的作品种类不认这条，见 effectRoots.acceptsEffectHook）。
+  onReserveGain: t('common.hook.on_reserve_gain'),
   chapterStart: t('common.hook.chapter_start'), chapterEnd: t('common.hook.chapter_end'),
   turnStart: t('common.hook.turn_start'), turnEnd: t('common.hook.turn_end'),
   onDraw: t('common.hook.on_draw'), onAcquire: t('common.hook.on_acquire'), onTake: t('common.hook.on_take'), onDiscard: t('common.hook.on_discard'),
@@ -94,6 +99,24 @@ export const RESPONSE_EVENT_LABELS = Object.fromEntries(
 export const DURATION_LABELS = {
   turn: t('common.duration.turn'), chapter: t('common.duration.chapter'), battle: t('common.duration.battle'), eachTurn: t('common.duration.each_turn'),
 } satisfies Record<'turn' | 'chapter' | 'battle' | 'eachTurn', string>;
+// FB-120（真人 2026-11-30，DEV-136；第二轮拆层 DEV-137）：作品「持有期间的展示」的两层显示名。
+// 工坊那两个下拉的候选与顺序就是这两张表的书写顺序（与 HOOK_LABELS 同一条口径），棋盘上那颗徽标的
+// `data-display-style`（载体）与 `data-display-motion`（动作）也写这几个代码。
+// 「不显示」不在载体表里——那是把整条 display 清掉；「静止」不在动作表里——那是不写 motion 字段。
+// 「星点」（徽标外围三颗同色小点）真人 2026-11-30 14:5x 要求去掉，也不再出现在这张表里：
+// 工坊下拉没有它，存量作品里那条旧值由 `displayCarrierOf` 读成普通徽标（下拉不会显示成一个不存在的选项）。
+// 第一轮的 `float` 已从载体挪进动作：存量作品里的旧值由 `shared/displayEffects.ts` 的 `displayCarrierOf`
+// 读成「角标＋上下漂浮」，工坊里也照这个回显，所以这张载体表里不再有 float。
+export const DISPLAY_STYLE_LABELS = {
+  badge: t('common.display_style.badge'), aura: t('common.display_style.aura'),
+  orbit: t('common.display_style.orbit'), drift: t('common.display_style.drift'),
+} satisfies Record<WorkDisplayCarrier, string>;
+export const DISPLAY_MOTION_LABELS = {
+  float: t('common.display_motion.float'), sway: t('common.display_motion.sway'),
+  breathe: t('common.display_motion.breathe'), blink: t('common.display_motion.blink'),
+  tremble: t('common.display_motion.tremble'), wipe: t('common.display_motion.wipe'),
+  spin: t('common.display_motion.spin'),
+} satisfies Record<WorkDisplayMotion, string>;
 export const PASSIVE_TARGET_LABELS = {
   self: t('common.passive_target.self'), all: t('common.passive_target.all'), seat: t('common.passive_target.seat'),
 } satisfies Record<'self' | 'all' | 'seat', string>;

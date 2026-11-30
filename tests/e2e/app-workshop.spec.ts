@@ -518,3 +518,89 @@ test('the six card kinds and hyper cards read as different colours, with a paler
     await hyper.uncheck();
   }
 });
+
+// FB-120（真人 2026-11-30，DEV-136）：工坊里那一节「持有期间的展示」——控件摆在哪、覆盖哪几类作品、
+// 写进作品的字段长什么样，都在这一条里钉死（这一族界面落点被打回过三次，所以按 confirm 正文逐条对）。
+test('the workshop configures the resident display badge for reserves and GIFT cards only (FB-120)', async ({ page, request }) => {
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByLabel('作品名称').fill('徽标种类闸门卡');
+  // 种类闸门①：默认那张 boost 卡没有这一节（只有储备效果与 GIFT 读这一条）。
+  await expect(page.locator('.display-effect-editor')).toHaveCount(0);
+  await page.getByLabel('卡片类型').selectOption('gift');
+  await expect(page.locator('.display-effect-editor'), '卡片类型改成 GIFT 之后这一节才出现').toHaveCount(1);
+  // 种类闸门②：卡片名下的卡内储备是储备，所以那一页也带同一份控件。
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await page.getByRole('button', { name: '新建卡内储备效果', exact: true }).click();
+  await page.getByLabel('储备效果名称').fill('随卡常驻徽标');
+  const inlineSection = page.locator('.inline-reserve-editor .display-effect-editor');
+  await expect(inlineSection).toHaveCount(1);
+  // 第二轮（真人 14:0x）：这一节是**两个下拉**——载体（展示形态）与动作（附加动作），这里各选一个，
+  // 写进作品的就该是两层形状：`{ style: 载体, motion: 动作, source, text }`。
+  await inlineSection.getByLabel('展示形态').selectOption('orbit');
+  await inlineSection.getByLabel('附加动作').selectOption('spin');
+  // 第三轮（真人 2026-11-30 16:2x：「作品内储备没有单独图片，在这个功能内让作品内储备套用主作品的图片」）：
+  // 卡内储备这一层从头到尾没有「导入图片」的入口，所以这一页上那一档改叫「主作品的图像」，并当场写清套的是
+  // 哪一张（对局里棋子旁那颗与侧栏那枚小徽走的是同一份按视角合成，见 `shared/displayEffects.ts` 的 `withDisplayOwnerImage`）。
+  await expect(inlineSection.getByLabel('主作品的图像')).toHaveCount(1);
+  await expect(inlineSection.locator('small').filter({ hasText: '徽标种类闸门卡' }).first(), '这一页要当场说清那张图来自主作品')
+    .toContainText(/卡内储备这一层没有单独的图|还没上传图/);
+  await expect(inlineSection.getByLabel('自定义文本')).toBeVisible();
+  await inlineSection.getByLabel('自定义文本').check();
+  await inlineSection.getByLabel('展示文本').fill('随卡徽标');
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/library') && response.request().method() === 'POST' && response.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+  let library = await (await request.get('/api/library')).json();
+  let giftCard = library.definitions.find((item: { name: string }) => item.name === '徽标种类闸门卡');
+  // 只有那份卡内储备带这一条，卡片自己没配就一个字都不多（「配了才有」）。
+  expect(giftCard.inlineReserves[0].display).toEqual({ style: 'orbit', motion: 'spin', source: 'text', text: '随卡徽标' });
+  expect('display' in giftCard).toBe(false);
+  // 独立储备作品那一页：下拉的候选与顺序就是 labels.ts 那两份表，「不显示（默认）」与「静止（默认）」各排第一。
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await page.getByRole('button', { name: '新储备效果', exact: true }).click();
+  await page.getByLabel('作品名称').fill('常驻徽标储备甲');
+  const section = page.locator('.display-effect-editor');
+  await expect(section).toHaveCount(1);
+  await expect(section.getByLabel('展示形态').locator('option')).toHaveText(['不显示（默认）', '角标', '光环', '环绕', '飘落']);
+  // 没配的状态：值是「不显示」，动作那一栏与来源单选、文本框都还没摆出来（这一节不预设任何东西）。
+  await expect(section.getByLabel('展示形态')).toHaveValue('');
+  await expect(section.getByLabel('附加动作')).toHaveCount(0);
+  await expect(section.getByLabel('作品图像', { exact: true })).toHaveCount(0);
+  await expect(section.getByLabel('展示文本')).toHaveCount(0);
+  // 挑一档形态 → 动作栏与内容来源那两颗单选一起出现（二选一、不许混）。
+  await section.getByLabel('展示形态').selectOption('aura');
+  // 对照：独立储备自己那一层是允许带图的，措辞仍是「作品图像」，也不该冒出上面那句「套主作品」的说明。
+  await expect(section.getByLabel('作品图像')).toHaveCount(1);
+  await expect(section.locator('small').filter({ hasText: '卡内储备这一层没有单独的图' })).toHaveCount(0);
+  await expect(section.getByLabel('附加动作').locator('option')).toHaveText(['静止（默认）', '上下漂浮', '左右摇摆', '呼吸缩放', '明暗闪烁', '高频颤动', '擦除高光', '自身旋转']);
+  await expect(section.getByLabel('附加动作')).toHaveValue('');
+  await section.getByLabel('附加动作').selectOption('blink');
+  await expect(section.getByLabel('作品图像', { exact: true })).toBeChecked();
+  await section.getByLabel('自定义文本').check();
+  await expect(section.getByLabel('展示文本')).toBeVisible();
+  // 文本档留空不报错，界面上当场说一句「暂时按作品图像显示」（退让口径在 shared/displayEffects.ts）。
+  await expect(page.getByText('这行还没填，所以暂时按上面的作品图像显示')).toBeVisible();
+  await section.getByLabel('展示文本').fill('🔥蓄力中');
+  // 字数按码点算：一个 emoji 算一个字，不是两个。
+  await expect(page.getByText('已写 4 / 最多 24 个字')).toBeVisible();
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/library') && response.request().method() === 'POST' && response.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+  library = await (await request.get('/api/library')).json();
+  expect(library.definitions.find((item: { name: string }) => item.name === '常驻徽标储备甲').display).toEqual({ style: 'aura', motion: 'blink', source: 'text', text: '🔥蓄力中' });
+  // 回读：四处控件都按作品里那份值填回来（不是只存不读）。
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await page.getByRole('heading', { name: '常驻徽标储备甲', exact: true }).click();
+  await expect(page.locator('.display-effect-editor').getByLabel('展示形态')).toHaveValue('aura');
+  await expect(page.locator('.display-effect-editor').getByLabel('附加动作')).toHaveValue('blink');
+  await expect(page.locator('.display-effect-editor').getByLabel('自定义文本')).toBeChecked();
+  await expect(page.locator('.display-effect-editor').getByLabel('展示文本')).toHaveValue('🔥蓄力中');
+  // 旧值回显（第一轮那种 `style:'float'`）不在这里验：那条路走的是同一份 `displayCarrierOf`，
+  // 单测 `tests/display-effects.test.ts` 钉映射，对局那侧 `app-play` 钉渲染（棋子旁那颗仍是角标＋上下漂浮）。
+  // 「恢复默认」＝清掉整条：保存之后作品里不再带这一条（四个版本号与 .ojpack 结构一律没动）。
+  await page.getByRole('button', { name: '恢复默认（不显示）', exact: true }).click();
+  await expect(page.locator('.display-effect-editor').getByLabel('展示形态')).toHaveValue('');
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/library') && response.request().method() === 'POST' && response.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  library = await (await request.get('/api/library')).json();
+  const cleared = library.definitions.find((item: { name: string }) => item.name === '常驻徽标储备甲');
+  expect('display' in cleared).toBe(false);
+});

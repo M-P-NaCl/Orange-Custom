@@ -10,6 +10,8 @@ import { changeStars, context, damageHp, drawCards, healHp, logDiscard, log, mov
 import { capturePresentation } from '../src/shared/presentationState';
 import { executeEffect } from '../src/engine/effects';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
+// FB-120 第二轮：动作层的候选就是这张表——加了动作却忘了配套 CSS 豁免，下面那条走查会当场红。
+import { DISPLAY_MOTION_LABELS } from '../src/shared/labels';
 import type { GameEvent, PresentationData } from '../src/shared/types';
 
 const event = (seq: number, presentation?: PresentationData): GameEvent => ({ seq, kind: 'info', chapter: 1, text: 'test', presentation });
@@ -206,6 +208,56 @@ describe('presentation queue', () => {
     expect(css).toContain('animation: discard-flight 600ms ease-out 180ms both');
     expect(css).not.toContain('draw-flight 650ms');
     expect(css).not.toContain('discard-flight 650ms');
+  });
+  it('keeps the held-work display badges looping through every motion gate (FB-120)', () => {
+    // FB-120（真人 2026-11-30 那句「该功能不影响游戏节奏，暂不加开关」，并确认连系统「减少动效」也不压）：
+    // 这三条循环动画要在 CSS 里点名走过三道全局闸门——游戏节奏「无」档那条 `.motion-reduced *`、
+    // styles.css 里 `prefers-reduced-motion` 那条 `*:not(.full-motion)…`、以及本地验证夹具注入的 `*{animation:none!important}`。
+    // 靠的是「更高权重 ＋ !important」，**不是把闸门删掉**：闸门本身必须还在，别的演出照旧受它管。
+    const css = readFileSync(new URL('../src/components/game-presentation.css', import.meta.url), 'utf8');
+    // 载体自带的四条：入场、光环那圈呼吸、环绕整圈自转与飘落三颗错相位下坠（后两条是第二轮那两档粒子载体）。
+    for (const rule of [
+      '.board-svg .board-pawn .pawn-display { animation: display-in 220ms ease-out !important; }',
+      '.board-svg .board-pawn .pawn-display-ring { animation: display-breathe 3200ms ease-in-out infinite alternate !important; }',
+      '.board-svg .board-pawn .pawn-display-orbit { animation: display-orbit-spin 24000ms linear infinite !important; }',
+      '.board-svg .board-pawn .pawn-display-falling .pawn-display-particle { animation-name: display-fall !important; animation-duration: 1900ms !important; animation-timing-function: linear !important; animation-iteration-count: infinite !important; animation-delay: var(--display-fall-delay, 0s) !important; }',
+    ]) expect(css).toContain(rule);
+    // 动作层：`labels.ts` 里列了几个动作，CSS 就必须有几条「三级权重＋!important」的豁免——
+    // 少一条就会被本地验证夹具那句 `*{animation:none!important}` 压成 none，浏览器里根本不会动。
+    // 「擦除高光」是唯一不挂类、而是画一条 `.pawn-display-wipe` 光带的动作（带子要跟着本体走），所以单独钉它。
+    for (const motion of Object.keys(DISPLAY_MOTION_LABELS).filter(name => name !== 'wipe')) {
+      expect(css, `动作 ${motion} 缺一条穿过减动效闸门的豁免`).toMatch(
+        new RegExp(`\\.board-svg \\.board-pawn \\.pawn-display-act-${motion} \\{ animation: [^}]+!important; \\}`),
+      );
+    }
+    expect(css).toContain('.board-svg .board-pawn .pawn-display-wipe { animation: display-wipe 2400ms ease-in-out infinite !important; }');
+    for (const name of ['@keyframes display-in', '@keyframes display-bob', '@keyframes display-breathe',
+      '@keyframes display-orbit-spin', '@keyframes display-fall', '@keyframes display-sway', '@keyframes display-scale',
+      '@keyframes display-blink', '@keyframes display-tremble', '@keyframes display-spin', '@keyframes display-wipe']) expect(css).toContain(name);
+    // 飘落那三颗的相位：delay 只能走自定义属性 `--display-fall-delay`——本地验证夹具注入的是
+    // `*{animation:none!important}`（shorthand，会把内联的 `animation-delay` 抹平），custom property 它动不着。
+    const fallRule = css.match(/\.pawn-display-falling \.pawn-display-particle \{[^}]+\}/)?.[0] ?? '';
+    expect(fallRule).toContain('animation-name: display-fall !important');
+    expect(fallRule, 'delay 必须走 var(--display-fall-delay)，写死或写成 shorthand 都会把三份相位压平')
+      .toContain('animation-delay: var(--display-fall-delay, 0s) !important');
+    const sandbox = readFileSync(new URL('../src/components/Board.tsx', import.meta.url), 'utf8');
+    expect(sandbox, 'Board 得把三份相位写进那个自定义属性').toContain("'--display-fall-delay'");
+    // 环绕那一整圈绕的是**棋子中心**：CSS 的 fill-box 绕包围盒中心，三颗等分点的盒中心不在圆心会抖，
+    // 所以 Board 补了一圈不可见的 guide 把盒子撑成正圆——两边都得在，缺一个就转成偏心。
+    expect(css).toContain('.pawn-display-orbit, .pawn-display-orbit-particles { transform-box: fill-box; transform-origin: center; }');
+    const board = readFileSync(new URL('../src/components/Board.tsx', import.meta.url), 'utf8');
+    expect(board).toContain('pawn-display-orbit-guide');
+    // 图像档不垫底板（真人 13:4x 那句），底板只在 marker.plate 时画。
+    expect(board).toContain('{marker.plate && (marker.shape === \'circle\'');
+    // 闸门一字未改，这一族只是被点名放出来。
+    expect(css).toContain('.motion-reduced *, .motion-reduced .board-pawn { animation: none !important; transition: none !important; }');
+    expect(css).toContain('@keyframes pawn-breathe');
+    const global = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+    expect(global).toContain('@media(prefers-reduced-motion:reduce){*:not(.full-motion):not(.full-motion *)');
+    // 静态画法也成立：四档形态本体照 FB-080 那套「白底垫底＋内容带深描边」，动画停掉一样读得出，
+    // 所以 theme-dark 不必给棋盘这一族补色（与 `.tile-marker-*` 同一条口径）。
+    expect(css).toContain('.pawn-display-bed { fill: #ffffff; fill-opacity: .9; stroke: #141410; stroke-width: .9; }');
+    expect(readFileSync(new URL('../src/theme-dark.css', import.meta.url), 'utf8')).not.toContain('.pawn-display');
   });
 });
 describe('board camera and app chrome', () => {

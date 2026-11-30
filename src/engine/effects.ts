@@ -10,7 +10,7 @@ import { consumeReserves, endReserves, findReserve, grantReserve } from './reser
 import { inlineReserveScope } from '../shared/inlineReserves';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, isRecordOnlyEvent, passiveRecipient } from '../shared/effectRoots';
-import { bounded, applyWorkMusic, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, logDiscard, moveUnit, log, player, reconcileMaxHp, refreshDeck, removeDisabled, roll, stat, presentationOrigin, perspectiveCharacterId, uid, unit, unitName, type HookEvent } from './helpers';
+import { bounded, applyWorkMusic, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, logDiscard, moveUnit, log, player, reconcileMaxHp, refreshDeck, removeDisabled, reserveGainHookEvent, roll, stat, presentationOrigin, perspectiveCharacterId, uid, unit, unitName, type HookEvent } from './helpers';
 import { BLANK_HYPER_ID, resolveCardDefinition } from '../shared/blankHyper';
 import { executeGraph, type GraphTraceData } from './graphRuntime';
 // 动态费用（真人 2026-11-19）：「使用卡片」节点扣星前要取这张卡此刻的基础费用，与 game.ts 出牌那条同源。
@@ -83,6 +83,11 @@ function listeners(s: GameState, event: HookEvent): Job[] {
     // 放在最前面：角色、地图、储备效果与已经插到地图上的旗帜手上那份实例根本不存在，一并挡掉，
     // 与 shared/effectRoots.ts 里「只有卡片本体能订阅」那条互为两道门（界面不给出、跑起来也不响）。
     if (event.hook === 'onAcquire' && cardInstanceId !== event.context.event?.eventCardUid) return;
+    // DEV-133（真人 2026-11-30：「给储备效果的响应事件中增加『获得此效果时』的事件」）：同一款做法用在储备上——
+    // 这一条只属于**刚被授予的那一份储备实例**，所以先按实例 ID 筛掉其余订阅者。于是同一位玩家身上同定义的
+    // 另一份实例（交叉型各实例独立）、别的作品名下那份实例都不会被连带触发；能挂上这条的本来也只有储备效果自己
+    // （`shared/effectRoots.ts` 的 acceptsEffectHook 只认 `kind === 'reserve'`），这里是第二道门。
+    if (event.hook === 'onReserveGain' && reserveInstanceId !== event.context.reserveInstanceId) return;
     // FB-062（真人 11-13 00:18）：手牌里的 BANNER 只订阅「使用卡片时」。此前它和 GIFT 一样以全功率订阅标准事件全集，
     // 卡在手上就能扣血、扣星、移动，比 FB-020 给普通卡片定的「只读记录」还宽；插上地图（下面遍历 s.banners 那条循环）才开始响应其余事件。
     // GIFT 仍按 FB-020 第六波的既有口径在手上全功率生效；BANNER 的常驻修正本来就只认已放置那份，没在这条循环里。
@@ -485,10 +490,14 @@ function effectRunner(
           const duration = isInfinite(time) && time.infinity === 1 ? 'permanent' : bounded(numeric(time), 1, 9999);
           const layers = bounded(numeric(ev(node.layers)), 1, 9999);
           if (!s.disabled.includes(definition.id)) {
-            grantReserve(s, definition, target.id, duration, layers);
+            const gained = grantReserve(s, definition, target.id, duration, layers);
             // FB-022：获得储备效果时给玩家一条弹窗演出。
             const origin = presentationOrigin(s, currentSource);
             log(s, t('engine.log.reserve_gain', { owner: unitName(s, target.id), name: definition.name, layers, duration: duration === 'permanent' ? t('engine.reserve.duration_permanent') : t('engine.reserve.duration_counted', { count: duration, unit: DURATION_LABELS[definition.unit] }) }), 'info', { player: target.id, presentation: { type: 'reserve', actor: target.id, reserveId: definition.id, name: definition.name, action: 'gain', amount: layers, ...(origin && { source: origin }) } });
+            // DEV-133（真人 2026-11-30）：每一次「授予储备」都登记一条「获得此效果时」，叠层刷新那次也算获得，
+            // 事件参数 `eventStacked` 区分（0＝多出一份新实例，1＝在已有实例上叠层）。走 `hooks` 这条事件队列，
+            // 所以是本次效果（含这颗节点之后的节点）跑完才轮到这份储备自己的图，不会插进授予动作中间。
+            hooks.push(reserveGainHookEvent(s, ctx, gained));
           }
           break;
         }
@@ -509,7 +518,7 @@ function effectRunner(
           const tuned = statTuneDefinition(statTuneId(node.stat, amount > 0 ? 'up' : 'down', node.unit))!;
           const layers = bounded(Math.abs(amount), 1, 9999);
           if (!s.disabled.includes(tuned.id)) {
-            grantReserve(s, tuned, target.id, duration, layers);
+            const gained = grantReserve(s, tuned, target.id, duration, layers);
             // 这类内部储备不弹储备窗（真人：「该类储备效果可以考虑简化或不进行弹窗演出」），只在日志留一行；
             // 来源按 FB-033 那条口径由日志条目的 sourceId 现算，正文里不再重复一遍。
             log(s, t('engine.log.stat_tune_gain', {
@@ -519,6 +528,10 @@ function effectRunner(
               direction: amount > 0 ? t('engine.stat_tune.rising_word') : t('engine.stat_tune.falling_word'),
               duration: duration === 'permanent' ? t('engine.reserve.duration_permanent') : t('engine.reserve.duration_counted', { count: duration, unit: DURATION_LABELS[tuned.unit] }),
             }), 'info', { player: target.id, sourceId: currentSource });
+            // DEV-133（真人 2026-11-30）：同一条登记也给「限时属性调整」内部那份合成储备——它没有作品定义、
+            // 也没有任何脚本订阅，所以这条派发到 listeners 那一圈就自然走空，只是让「每一次授予都登记一次获得」
+            // 这一条口径不分叉，日后那份定义带上脚本也照得响。
+            hooks.push(reserveGainHookEvent(s, ctx, gained));
           }
           break;
         }

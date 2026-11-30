@@ -20,6 +20,8 @@ export const commonTexts = {
   'common.event_field.event_level': '完成 Norma 后的等级',
   'common.event_field.event_roll_total': '修正后骰点',
   'common.event_field.event_dice_count': '骰子数量',
+  // DEV-133（真人 2026-11-30）：「获得此效果时」那一条区分新获得／叠层刷新的参数（引擎下发 0 与 1）。
+  'common.event_field.event_stacked': '本次获得是否为层数叠加',
 
   // 卡片种类。Hyper 前缀那句是拼装（见 labels.ts 的 cardTypeLabel），这里只放种类名本身。
   'common.card_type.boost': '增益',
@@ -72,6 +74,9 @@ export const commonTexts = {
 
   // 效果触发时机（工坊与自动生成的效果描述都用这套说法）。
   'common.hook.on_play': '使用此卡或踩中此陷阱时',
+  // DEV-133（真人 2026-11-30）：储备效果自己的那一条——每一次「授予储备」都响一次，
+  // 只有刚被获得的那一份实例响应；叠层刷新也算获得，用「本次获得是否为层数叠加」区分。
+  'common.hook.on_reserve_gain': '获得此效果时',
   'common.hook.chapter_start': '轮次开始时',
   'common.hook.chapter_end': '轮次结束时',
   'common.hook.turn_start': '有玩家开始回合时',
@@ -156,6 +161,27 @@ export const commonTexts = {
   'common.passive_target.self': '使用者',
   'common.passive_target.all': '所有玩家',
   'common.passive_target.seat': '特定玩家',
+
+  // FB-120（DEV-136）：作品「持有期间的展示」的显示名。第二轮（真人 2026-11-30 14:0x，DEV-137）把它拆成
+  // **载体 × 动作**两层：表在 labels.ts 的 `DISPLAY_STYLE_LABELS`（载体）与 `DISPLAY_MOTION_LABELS`（动作），
+  // 工坊那两个下拉的候选与顺序、棋盘上的 data-display-style / data-display-motion 都读这两份代码。
+  // 第一轮的「漂浮」本来是一种形态，现在归进动作层——存量作品里那些 `style:'float'` 由
+  // `shared/displayEffects.ts` 的 `displayCarrierOf` 读成「角标＋上下漂浮」，工坊里也照这个回显，
+  // 所以载体这一组不再有 float；同日 14:5x 又把**星点**（`sparkle`，徽标外围三颗同色小点）整档摘掉——
+  // 那正是真人说「不是说在图标旁边添加粒子」指的那种做法。现在载体是四个：角标／光环／**环绕**／**飘落**，
+  // 后两档的粒子就是图标本身。两个旧值仍被 `displayCarrierOf` 读成普通徽标（`float` 另带上下漂浮动作）。
+  // 「不显示」与「静止」都不在这一族里：前者是把整条 display 清掉，后者是不写 motion 字段。
+  'common.display_style.badge': '角标',
+  'common.display_style.aura': '光环',
+  'common.display_style.orbit': '环绕',
+  'common.display_style.drift': '飘落',
+  'common.display_motion.float': '上下漂浮',
+  'common.display_motion.sway': '左右摇摆',
+  'common.display_motion.breathe': '呼吸缩放',
+  'common.display_motion.blink': '明暗闪烁',
+  'common.display_motion.tremble': '高频颤动',
+  'common.display_motion.wipe': '擦除高光',
+  'common.display_motion.spin': '自身旋转',
 
   // 上面那些表拼不出来的短句（带参数的组装句子）。
   'common.passive_target.seat_numbered': '第 {seat} 席玩家',

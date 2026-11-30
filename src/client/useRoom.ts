@@ -6,7 +6,7 @@ import { toCatalog } from '../shared/sample';
 import { forgetHostRoom, readCache, rememberHostRoom, writeCache } from './storage';
 import type { PhotonOptions, PhotonState } from '../shared/photon';
 
-export interface LocalConfig { hostKey: string; localPort: number; roomPort: number; networkListening: boolean; build: string; protocol: number; rules: string }
+export interface LocalConfig { hostKey: string; localPort: number; roomPort: number; networkListening: boolean; build: string; version?: string; protocol: number; rules: string }
 export const CREATE_AFTER_RELOAD = 'orange-custom:create-after-reload';
 export function socketAddress(input: string, guest = false) {
   const value = input.trim(); const url = new URL(/^\w+:\/\//.test(value) ? value : `ws://${value}`);

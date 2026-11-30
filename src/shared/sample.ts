@@ -24,9 +24,15 @@ export function samplePack(): ContentPack {
   const buff=nativeGraph('seed-brave-reserve',true), modifier=buff.node('atk','action:passiveModifier',400,100,{amount:1},{stat:'atk'});
   buff.edge(buff.entry,'next',modifier,'in','exec');buff.edge(buff.entry,'self',modifier,'target');
   const cards: CardDefinition[] = [
+    // FB-120（真人 2026-11-30 12:4x 圈定待圈第⑤条：示例内容预配两件，一进对局就能看到「持有期间的展示」）。
+    // 两处各演示一条口径：①「全员获得星星」改成 GIFT（示例里原来没有这个种类，它费用 5、每副示例牌堆里都有一张），
+    // 配的是第二轮那档「环绕」——三颗 🎁 图标粒子绕着角色转一圈、中央不放小徽，再加一层「上下漂浮」动作，
+    // 正好把「载体 × 动作」两层都当活样本演示一遍；②战斗卡「攻击提升」名下的卡内储备配「角标＋作品图像」，
+    // 而示例作品本来就没有图，于是那颗圆徽走的是**没有图就用作品名第一个字**那条退让（显示「攻」），
+    // 正好当活样本。四个版本号与 .ojpack 结构照旧不动，旧版读到这两条只是不显示。
     card('seed-rest','恢复','恢复 1 HP。',g=>{const n=g.node('heal','action:heal',400,100,{amount:1});g.edge(g.entry,'next',n,'in','exec');g.edge(g.entry,'self',n,'target');},{cost:5}),
     card('seed-pocket','获得星星','获得 5 颗星星。',g=>{const n=g.node('stars','action:change',400,100,{amount:5},{stat:'stars'});g.edge(g.entry,'next',n,'in','exec');g.edge(g.entry,'self',n,'target');}),
-    card('seed-brave','攻击提升','这次战斗中攻击 +1。',g=>{const n=g.node('grant','action:grantReserve',400,100,{definition:{$ref:'reserveDefinition',id:'seed-brave-reserve'},duration:1,layers:1});g.edge(g.entry,'next',n,'in','exec');g.edge(g.entry,'self',n,'target');},{cardType:'battle',cost:5,inlineReserves:[compiled({...base,kind:'reserve',id:'seed-brave-reserve',name:'攻击提升',description:'',stacking:'cross',unit:'battle'},buff.document)]}),
+    card('seed-brave','攻击提升','这次战斗中攻击 +1。',g=>{const n=g.node('grant','action:grantReserve',400,100,{definition:{$ref:'reserveDefinition',id:'seed-brave-reserve'},duration:1,layers:1});g.edge(g.entry,'next',n,'in','exec');g.edge(g.entry,'self',n,'target');},{cardType:'battle',cost:5,inlineReserves:[compiled({...base,kind:'reserve',id:'seed-brave-reserve',name:'攻击提升',description:'',stacking:'cross',unit:'battle',display:{style:'badge',source:'image'}},buff.document)]}),
     card('seed-trip','伤害陷阱','触发时，对停在此格的角色造成 2 点伤害。',g=>{
       g.graph.name='有玩家踩中此陷阱时';const event=g.node('event','properties',330,300),target=g.node('target','unwrap',620,300),damage=g.node('damage','action:damage',900,100,{amount:2});
       g.edge(g.entry,'event',event,'object');g.edge(event,'eventTarget',target,'value');g.edge(target,'value',damage,'target');g.edge(g.entry,'next',damage,'in','exec');
@@ -34,7 +40,7 @@ export function samplePack(): ContentPack {
     card('seed-together','全员获得星星','所有玩家各获得 3 颗星星。',g=>{
       const game=g.node('game','properties',330,320),loop=g.node('loop','forEach',650,100),gain=g.node('gain','action:change',1000,320,{amount:3},{stat:'stars'});
       g.edge(g.entry,'game',game,'object');g.edge(game,'players',loop,'list');g.edge(g.entry,'next',loop,'in','exec');g.edge(loop,'body',gain,'in','exec');g.edge(loop,'item',gain,'target');
-    },{cardType:'event',cost:5}),
+    },{cardType:'gift',cost:5,display:{style:'orbit',source:'text',text:'🎁',motion:'float'}}),
     card('seed-hyper','目标恢复','为选定玩家恢复 2 HP，自己获得 8 颗星星。',g=>{
       const game=g.node('game','properties',330,340),choice=g.node('choose','choose',650,100,{}, {label:'选择一名玩家'}),heal=g.node('heal','action:heal',1000,100,{amount:2}),stars=g.node('stars','action:change',1350,100,{amount:8},{stat:'stars'});
       g.edge(g.entry,'game',game,'object');g.edge(game,'players',choice,'options');g.edge(g.entry,'next',choice,'in','exec');g.edge(choice,'next',heal,'in','exec');g.edge(choice,'value',heal,'target');g.edge(heal,'next',stars,'in','exec');g.edge(g.entry,'self',stars,'target');

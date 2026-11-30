@@ -58,6 +58,9 @@ export function blankHyperDefinition(catalog: Catalog, characterId: string | nul
     flavorText: undefined,
     // 名称换成「空白 · 某某」了，那张真 Hyper 卡的注音贴在空白名下会读不通，跟着一起去掉。
     nameRuby: undefined,
+    // FB-120（DEV-136）：那张真 Hyper 卡如果是 GIFT 且配了「持有期间的展示」，这颗空白卡也不带——
+    // 空白定义是视图里合成的、不进作品库也不进包，让作者的常驻徽标挂到它名下会凭空多一颗。
+    display: undefined,
   };
 }
 

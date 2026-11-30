@@ -54,6 +54,10 @@ export function acceptsEffectHook(definition: Definition, hook: Hook) {
   // 所以只有**卡片本体**能订阅：角色、地图、独立储备效果与卡内储备都没有「这张卡」可绑——
   // 卡内储备那份实例是发给玩家的，不随这张卡走。
   if (hook === 'onAcquire') return definition.kind === 'card';
+  // DEV-133（真人 2026-11-30）：「获得此效果时」绑的是**刚被授予的那一份储备实例**（引擎派发时按实例 ID 筛，
+  // 见 engine/effects.ts 的 listeners），所以只有储备效果本体能订阅。独立储备与卡内储备都是 `kind === 'reserve'`，
+  // 两边同一条口径；卡片、角色与地图身上没有「这一份效果」，下拉里根本不列这一条。
+  if (hook === 'onReserveGain') return definition.kind === 'reserve';
   const roots = effectRoots(definition);
   return hook === 'onPlay' ? roots.activation : roots.event;
 }

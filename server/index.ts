@@ -1,6 +1,7 @@
 import { AiService } from './ai';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { execFile } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve, join, extname, sep } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
@@ -12,6 +13,7 @@ import { EffectLocationError } from '../src/shared/effectErrors';
 import { t } from '../src/shared/text';
 import { incoming } from './incoming';
 import { PhotonService } from './photon';
+import { answerIsYes, releaseBusyPort } from './portRelease';
 
 const root = process.cwd();
 const dataDir = resolve(process.env.FORGE_DATA_DIR ?? join(root, 'data'));
@@ -125,7 +127,7 @@ const local = createServer(async (req, res) => {
       if (url.pathname === '/api/ai/manual/document' && req.method === 'POST') { json(res, 200, ai.manualDocument(await body(req))); return; }
       if (url.pathname === '/api/ai/manual/import' && req.method === 'POST') { json(res, 202, ai.importManual(await body(req))); return; }
       if (url.pathname.startsWith('/api/ai/jobs/')) { const id = url.pathname.slice('/api/ai/jobs/'.length); if (req.method === 'GET') { json(res, 200, ai.get(id)); return; } if (req.method === 'DELETE') { json(res, 200, ai.cancel(id)); return; } }
-      if (url.pathname === '/api/config' && req.method === 'GET') { json(res, 200, { hostKey: manager.hostKey, networkListening, localPort, roomPort, build: BUILD_ID, protocol: PROTOCOL_VERSION, rules: RULE_VERSION }); return; }
+      if (url.pathname === '/api/config' && req.method === 'GET') { json(res, 200, { hostKey: manager.hostKey, networkListening, localPort, roomPort, build: BUILD_ID, version: APP_VERSION, protocol: PROTOCOL_VERSION, rules: RULE_VERSION }); return; }
       if (url.pathname === '/api/photon') {
         if (req.method === 'GET') json(res, 200, photon.state());
         else if (req.method === 'POST') json(res, 200, await photon.control(await body(req)));
@@ -172,7 +174,34 @@ const local = createServer(async (req, res) => {
   }
 });
 attach(local);
-local.listen(localPort, '127.0.0.1', () => {
+// 真人 2026-11-30：端口被占不再只是报错退出。`server/portRelease.ts` 会先查清占端口的是谁，
+// 认得出是本游戏的旧实例就在命令行窗口里问一句要不要结束它，腾出端口再监听一次。
+// `--replace-running`／`FORGE_REPLACE_RUNNING=auto` 给脚本用（跳过提问），`=ask` 连非交互窗口也问。
+const replaceFlag = process.argv.includes('--replace-running=ask') ? 'ask' : process.argv.includes('--replace-running') ? 'auto' : (process.env.FORGE_REPLACE_RUNNING ?? '').trim().toLowerCase();
+const replaceAuto = replaceFlag === 'auto' || replaceFlag === '1' || replaceFlag === 'true' || replaceFlag === 'yes';
+const replaceAsk = replaceFlag === 'ask';
+function listenLocal(): Promise<NodeJS.ErrnoException | null> {
+  return new Promise(resolve => {
+    const settle = (error: NodeJS.ErrnoException | null) => { local.removeListener('error', failed); local.removeListener('listening', succeeded); resolve(error); };
+    const failed = (error: Error) => settle(error as NodeJS.ErrnoException);
+    const succeeded = () => settle(null);
+    local.once('error', failed); local.once('listening', succeeded);
+    local.listen(localPort, '127.0.0.1');
+  });
+}
+async function askYes(question: string): Promise<boolean> {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const answer = await new Promise<string>(resolve => rl.question(`${question}\n`, resolve));
+    return answerIsYes(answer);
+  } finally { rl.close(); process.stdin.pause(); }
+}
+function giveUpStartup(error: NodeJS.ErrnoException) {
+  console.error(t('server.console.startup_failed_prefix'), error.message);
+  if (error.code === 'EADDRINUSE') console.error(t('server.http.port_busy', { port: localPort }));
+  process.exitCode = 1; clearInterval(heartbeat); clearInterval(cpuTimer);
+}
+function reportReady() {
   const address = `http://127.0.0.1:${localPort}/?build=${encodeURIComponent(BUILD_ID)}`;
   console.log([t('server.console.banner_title'), t('server.console.banner_address', { address }), t('server.console.banner_room_port', { port: roomPort }), t('server.console.banner_data_dir', { path: dataDir }), t('server.console.banner_exit')].join('\n'));
   if (process.platform === 'win32' && process.argv.includes('--open-browser') && process.env.FORGE_NO_BROWSER !== '1') {
@@ -180,12 +209,19 @@ local.listen(localPort, '127.0.0.1', () => {
       if (error) console.error(t('server.http.browser_blocked', { address }));
     }).unref();
   }
-});
-local.on('error', error => {
-  console.error(t('server.console.startup_failed_prefix'), error.message);
-  if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') console.error(t('server.http.port_busy', { port: localPort }));
-  process.exitCode = 1; clearInterval(heartbeat); clearInterval(cpuTimer);
-});
+}
+async function startLocal() {
+  let error = await listenLocal();
+  if (error?.code === 'EADDRINUSE') {
+    const outcome = await releaseBusyPort({ port: localPort, auto: replaceAuto, interactive: !!process.stdin.isTTY || replaceAsk, ask: askYes, log: line => console.log(line) });
+    if (outcome === 'released') error = await listenLocal();
+  }
+  if (error) return giveUpStartup(error);
+  reportReady();
+  // 已经在监听之后遇到的错误照旧处理，不再走腾端口那一套。
+  local.on('error', later => { console.error(t('server.console.startup_failed_prefix'), later.message); process.exitCode = 1; clearInterval(heartbeat); clearInterval(cpuTimer); });
+}
+void startLocal();
 function exit() { photon.stop(); clearInterval(heartbeat); clearInterval(cpuTimer); wss.clients.forEach(ws => ws.close()); local.close(); network.close(); void vite?.close(); process.exit(0); }
 function saveAndExit() { manager.save(); exit(); }
 process.on('SIGINT', saveAndExit);

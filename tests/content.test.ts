@@ -35,6 +35,50 @@ describe('portable, validated content',()=>{
     expect(validatePack(legacy).definitions.every(item=>item.kind!=='card'||!('battleUsable' in item))).toBe(true);
   });
 
+  it('carries the held-work display badge through saving, holds its shape, and leaves older works untouched (FB-120)',()=>{
+    // FB-120（真人 2026-11-30，DEV-136）：作品「持有期间的展示」也是可选展示字段，与 battleUsable／nameRuby 同一条口径——
+    // 配了才随作品与内容包一起走，旧作品没这一条照常过校验也不被补写，四个版本号与 CONTENT_VERSION 一律不动。
+    const base = (id: string, extra: Record<string, unknown>): Definition => ({
+      id, kind: 'reserve', name: `展示储备 ${id}`, author: '', revision: 1, description: '', stacking: 'stack', unit: 'turn', scripts: [], ...extra,
+    } as ReserveDefinition);
+    const pack = { format: 'orange-forge' as const, version: CONTENT_VERSION, name: 'FB-120', definitions: [
+      base('fb120-aura', { display: { style: 'aura', source: 'image' } }),
+      base('fb120-text', { display: { style: 'float', source: 'text', text: '🔥 蓄力中' } }),
+      base('fb120-plain', {}),
+    ] };
+    const validated = validatePack(pack);
+    const aura = validated.definitions.find(item => item.id === 'fb120-aura') as ReserveDefinition;
+    const text = validated.definitions.find(item => item.id === 'fb120-text') as ReserveDefinition;
+    const plain = validated.definitions.find(item => item.id === 'fb120-plain') as ReserveDefinition;
+    expect(aura.display).toEqual({ style: 'aura', source: 'image' });
+    expect(text.display).toEqual({ style: 'float', source: 'text', text: '🔥 蓄力中' });
+    // 「配了才有」：没配的这件不会凭空被补一条默认档（界面据此一颗都不画）。
+    expect('display' in plain).toBe(false);
+    // 导出 → 导入这一趟往返仍然带着（同一个校验通道）。
+    const round = decodePack(encodePack(validated));
+    expect((round.definitions.find(item => item.id === 'fb120-text') as ReserveDefinition).display?.text).toBe('🔥 蓄力中');
+    // 形状闸门：形态与来源都是必填的代码，`.strict()` 拒掉作者手抖多写的那一栏（比如自定义颜色——这一族不做）。
+    expect(() => validatePack({ ...pack, definitions: [base('fb120-bad', { display: { style: 'badge', source: 'image', color: '#ff0000' } })] })).toThrow();
+    expect(() => validatePack({ ...pack, definitions: [base('fb120-bad', { display: { source: 'image' } })] })).toThrow();
+    expect(() => validatePack({ ...pack, definitions: [base('fb120-bad', { display: { style: 'none', source: 'image' } })] })).toThrow();
+    // 文本按**码点**限到 24：一个 emoji（一对代理）算一个字，12 个 emoji 通得过；25 个方块字被拒。
+    expect(() => validatePack({ ...pack, definitions: [base('fb120-emoji', { display: { style: 'badge', source: 'text', text: '🔥'.repeat(12) } })] })).not.toThrow();
+    expect(() => validatePack({ ...pack, definitions: [base('fb120-long', { display: { style: 'badge', source: 'text', text: '字'.repeat(25) } })] })).toThrow();
+    // 文本档留空不在校验层判死（工坊里给提示、界面按作品图像显示），空串才被那条码点下限拦下。
+    expect(() => validatePack({ ...pack, definitions: [base('fb120-empty', { display: { style: 'badge', source: 'text' } })] })).not.toThrow();
+    // 示例内容按真人 2026-11-30 12:4x 圈定的待圈第⑤条**预配两件**（一进对局就能看到），其余作品仍一字不带。
+    expect(samplePack().definitions.filter(item => 'display' in item).map(item => `${item.kind}:${item.id}`)).toEqual(['card:seed-together']);
+    const gift = samplePack().definitions.find(item => item.id === 'seed-together') as CardDefinition;
+    expect(gift.cardType).toBe('gift');
+    expect(gift.display).toEqual({ style: 'orbit', source: 'text', text: '🎁', motion: 'float' });
+    // 另一件预配的是战斗卡「攻击提升」名下的**卡内储备**——它不是顶层定义，藏在 `inlineReserves[]` 里；
+    // 示例作品本来就没有图，所以那颗「角标＋作品图像」走的是「没有图就用作品名第一个字」那条退让。
+    const battle = samplePack().definitions.find(item => item.id === 'seed-brave') as CardDefinition;
+    expect(battle.inlineReserves?.[0].id).toBe('seed-brave-reserve');
+    expect(battle.inlineReserves?.[0].display).toEqual({ style: 'badge', source: 'image' });
+    expect(samplePack().definitions.filter(item => item.kind === 'reserve' || item.kind === 'map' || item.kind === 'character').every(item => !('display' in item))).toBe(true);
+  });
+
   /** 一张形状对得上的专属费用子图：零入参、第一个输出是数值、直接返回 2。 */
   function costGraph() {
     const graph = createGraph('function', '费用算法');

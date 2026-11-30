@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { assignable, createGraph, createNode, t, type EffectGraphDocument, type EffectGraph, type GraphNode } from '../src/shared/graph/types';
 import { nodeDefinition, nodeDefinitions, objectProperties, outputType, propertyInputType } from '../src/shared/graph/registry';
 import { nodeConfigFields } from '../src/shared/graph/configuration';
-import { STAT_LABELS } from '../src/shared/labels';
+import { HOOK_LABELS, STAT_LABELS } from '../src/shared/labels';
 import { compileEffectGraph, requireCompiledGraph, validValue } from '../src/shared/graph/compiler';
 import { migrateLegacyEffects } from '../src/shared/graph/migration';
 import { cloneGraphDocument, extractSubgraph, reconcilePropertyConnections, connectGraphPorts } from '../src/shared/graph/editing';
@@ -27,7 +27,7 @@ import { insertSubgraphTemplate, makeSubgraphTemplate, templateDisplayName } fro
 import { upgradeLegacyStats } from '../src/shared/legacyStats';
 import { lookupObject, objectProperty, ref } from '../src/engine/graphObjects';
 import { BLANK_HYPER_ID } from '../src/shared/blankHyper';
-import { CONTENT_VERSION, type CardDefinition, type CharacterDefinition, type Definition, type ReserveDefinition, type Statement, type Value } from '../src/shared/types';
+import { CONTENT_VERSION, type CardDefinition, type CharacterDefinition, type Definition, type Hook, type ReserveDefinition, type Statement, type Value } from '../src/shared/types';
 
 function setup() {
   const catalog = toCatalog(samplePack());
@@ -1058,6 +1058,69 @@ describe('convenience graph integration', () => {
       acceptsEffectHook(others[0], 'onAcquire'), acceptsEffectHook(others[1], 'onAcquire'), acceptsEffectHook(others[2], 'onAcquire'),
       acceptsEffectHook(definition, 'onDamage'), acceptsEffectHook(others[0], 'onDamage'),
     ]).toEqual([true, false, false, false, true, true]);
+  });
+
+  // DEV-133（真人 2026-11-30）：新增事件入口「获得此效果时」（`onReserveGain`）＋那条区分叠层的事件参数。
+  // 编译期这一层钉四件事：储备效果本体能用（独立与卡内同一条口径）、卡片 / 角色 / 地图都不能用、
+  // 入口上恰好多出「授予这份效果的人」与「是否为层数叠加」两颗端口（后者是数值，能直接接条件分支）、
+  // 这条不受「在手只读记录」那套限制（储备图本来就能改状态）。
+  it('offers 获得此效果时 to reserve works only and hands out the stacking flag (DEV-133)', () => {
+    const catalog = toCatalog(samplePack());
+    const graph = createGraph('event', '获得此效果时', 'onReserveGain');
+    const document: EffectGraphDocument = { version: 2, graphs: [graph], records: [], variables: [] };
+    const entry = graph.nodes.find(node => node.type === 'entry')!;
+    // 「只有叠层那次才做」的最小写法：读事件入口那颗参数 → 治疗 1 点（改状态的节点，储备图照常全功率）。
+    const heal = createNode('action:heal'); heal.values.amount = 1; graph.nodes.push(heal);
+    graph.edges.push({ id: 'e-heal', source: entry.id, sourcePort: 'next', target: heal.id, targetPort: 'in', kind: 'exec' });
+    // 治疗的目标接入口的「自己」——这份实例的持有者就是入口的 self，不必从事件参数里另找一个。
+    graph.edges.push({ id: 'e-self', source: entry.id, sourcePort: 'self', target: heal.id, targetPort: 'target', kind: 'data' });
+    const errors = (doc: EffectGraphDocument, target: Definition) => compileEffectGraph(doc, target).diagnostics.filter(d => d.severity === 'error').map(d => d.message);
+    // 卡内储备那份（`kind === 'reserve'`）与独立储备效果同一条口径：都能订阅、编译都干净。
+    const inline = catalog.cards['seed-brave'].inlineReserves![0];
+    const reserveDefinitions: Definition[] = [
+      { ...inline, id: 'test-reserve-gain', effectGraph: document },
+      { ...inline, id: 'test-reserve-gain-inline', effectGraph: document },
+    ];
+    for (const reserve of reserveDefinitions) {
+      expect(errors(document, reserve), reserve.id).toEqual([]);
+      expect(compileEffectGraph(document, reserve).scripts.some(script => script.event === 'onReserveGain'), reserve.id).toBe(true);
+    }
+    // 入口上多出来的两颗参数端口：谁给的这次获得 ＋ 是不是叠层刷新（数值，0 新获得／1 叠层）。
+    const ports = nodeDefinition(entry, graph, document).outputs.map(port => [port.id, port.label, port.type]);
+    expect(ports.map(([id]) => id)).toEqual(['next', 'self', 'game', 'event', 'eventActor', 'eventStacked']);
+    expect(ports.find(([id]) => id === 'eventActor')?.[1]).toBe('授予这份效果的人');
+    expect(ports.find(([id]) => id === 'eventStacked')?.[1]).toBe('是否为层数叠加');
+    expect(ports.find(([id]) => id === 'eventStacked')?.[2]).toEqual(t.number);
+    // 「获取属性 → 事件」那边也读得到同一颗（事件对象与入口端口是一套，不是两处各写一遍）。
+    expect(objectProperties.event.find(item => item.id === 'eventStacked')?.label).toBe('本次获得是否为层数叠加');
+    expect(objectProperties.event.find(item => item.id === 'eventStacked')?.type).toEqual(t.number);
+    // 卡片、角色与地图不认这条：它们身上没有「这一份储备实例」可绑（真人 11-30 定的口径）。
+    const others: Definition[] = [
+      { ...catalog.cards['seed-pocket'], id: 'test-gain-card', effectGraph: document },
+      { ...catalog.characters['seed-wanderer'], id: 'test-gain-char', effectGraph: document },
+      { ...catalog.maps['seed-orbit'], id: 'test-gain-map', effectGraph: document },
+    ];
+    for (const other of others) {
+      expect(errors(document, other).some(message => message.includes('此作品不支持该事件入口')), `${other.kind} ${other.id}`).toBe(true);
+    }
+    // 内容校验那一道也只按作品种类放行：卡片带着**订阅了这一条的卡内储备**存得下来（内层那份也是 `kind === 'reserve'`），
+    // 而卡片自己挂这一条会被当场拦下（旧作品没有这一条照常通过，四个版本号不动）。
+    const host: CardDefinition = { ...catalog.cards['seed-brave'], id: 'test-gain-host', effectGraph: undefined, inlineReserves: [{ ...inline, scripts: [{ event: 'onReserveGain', body: [] }] }] };
+    expect(() => validatePack({ format: 'orange-forge', version: 2, name: 'test', definitions: [host] })).not.toThrow();
+    const cardOwns: CardDefinition = { ...catalog.cards['seed-pocket'], id: 'test-gain-card-script', effectGraph: undefined, scripts: [{ event: 'onReserveGain', body: [] }] };
+    expect(() => validatePack({ format: 'orange-forge', version: 2, name: 'test', definitions: [cardOwns] })).toThrow(/不允许的效果入口/);
+    // 「谁能订阅」与「按不按只读记录跑」两张表都读现成那一份：储备效果这一条能订阅、且全功率（能改状态）。
+    expect([
+      acceptsEffectHook(reserveDefinitions[0], 'onReserveGain'), acceptsEffectHook(others[0], 'onReserveGain'),
+      acceptsEffectHook(others[1], 'onReserveGain'), acceptsEffectHook(others[2], 'onReserveGain'),
+      acceptsEffectHook(reserveDefinitions[0], 'onAcquire'), acceptsEffectHook(reserveDefinitions[0], 'onDamage'),
+      isRecordOnlyEvent(reserveDefinitions[0], 'onReserveGain'), isRecordOnlyEvent(others[0], 'onAcquire'),
+    ]).toEqual([true, false, false, false, false, true, false, true]);
+    // 工坊「新建图…」下拉就是这张表过滤一遍：储备效果名下它就是第一条，而卡片那两条不出现。
+    const menu = Object.keys(HOOK_LABELS).filter(hook => acceptsEffectHook(reserveDefinitions[0], hook as Hook));
+    expect(menu[0]).toBe('onReserveGain');
+    expect(menu).not.toContain('onPlay');
+    expect(menu).not.toContain('onAcquire');
   });
 
   it('keeps the card being played resolvable for card-scope records during onPlay (FB-020 复验返工)', () => {

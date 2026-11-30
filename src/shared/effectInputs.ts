@@ -21,6 +21,8 @@ const contextKinds: Partial<Record<Extract<Expr, { op: 'context' }>['key'], Kind
   battleOpponent: 'unit', amount: 'number', eventActor: 'unit', eventTarget: 'unit', eventWinner: 'unit', eventTrapOwner: 'player',
   eventCard: 'card', eventCardUid: 'cardUid', eventFromPanel: 'panel', eventMethod: 'text',
   eventHp: 'finite', eventLevel: 'finite', eventRollTotal: 'number', eventDiceCount: 'finite',
+  // DEV-133（真人 2026-11-30）：「获得此效果时」那一条的 0／1 标记，与「骰子数量」同档（有限数值）。
+  eventStacked: 'finite',
 };
 const listItemKinds: Partial<Record<Extract<Expr, { op: 'context' }>['key'], Kind>> = {
   players: 'player', opponents: 'player', panels: 'panel', hand: 'cardUid',

@@ -298,6 +298,89 @@ describe('normal rules and deterministic games', () => {
     expect(placedRun.state.memory['test-flag2:u0'], '地图上的那面旗不该替新拿到那张做事').toBeUndefined();
   });
 
+  // DEV-133（真人 2026-11-30）：「给储备效果的响应事件中增加『获得此效果时』的事件……同一个储备效果增加层数也算
+  // 『获得』，会触发此事件，但需要用一个事件参数进行区分」。钉六件事：
+  // ① 第一次授予响一次、`eventStacked` 是 0；② 叠加型（stack）再授予也算获得，同一份实例上再响一次且它是 1；
+  // ③ 只有刚被获得那一份实例响应——交叉型（cross）两份实例各响一次（不是三次），别的作品名下那份不连带；
+  // ④ 授予到别的席位身上同样算，事件里的「授予者」与入口的「自己」分得开；
+  // ⑤ 卡内储备与独立储备同一条口径（都是 `kind === 'reserve'`），照样响；
+  // ⑥ 消耗层数、把实例结束掉都不补触发（只有「授予」那一刻算获得）。
+  it('hears 获得此效果时 on every grant and separates a fresh grant from a stack refresh (DEV-133)', () => {
+    const gainId = 'test-reserve-gain';
+    const grant = (target: string, layers = 1): Statement => ({ op: 'grantReserve', target: literal(target), reserveId: gainId, duration: literal(3), layers: literal(layers) });
+    // 计数记在**储备实例自己**那份存储上（储备效果的 `remember` 不带 scope 时按 `reserveInstanceId` 落到那一份实例的
+    // `memory`，见 `effects.ts` 的 remember 分支），于是「这一份实例响了几次」直接读得出来；
+    // 事件参数那两条也原样存下来，读得到才证明派发时真的填进去了。
+    const hear = (name = '听见'): Statement => ({ op: 'remember', name, value: { op: 'binary', operator: '+', left: { op: 'memory', name }, right: literal(1) } });
+    const body: Statement[] = [
+      hear(),
+      { op: 'if', condition: { op: 'binary', operator: '==', left: { op: 'context', key: 'eventStacked' }, right: literal(1) }, then: [hear('叠层')], else: [hear('新获得')] },
+      { op: 'remember', name: '授予者', value: { op: 'context', key: 'eventActor' } },
+      { op: 'remember', name: '持有者', value: { op: 'context', key: 'self' } },
+    ];
+    const build = (stacking: 'stack' | 'cross') => {
+      const s = game(2);
+      (s.catalog.reserves ??= {})[gainId] = { id: gainId, kind: 'reserve', name: '叠层测试', author: '', description: '', revision: 1, unit: 'turn', stacking, scripts: [{ event: 'onReserveGain', body }] };
+      return s;
+    };
+    const heldBy = (s: GameState, definitionId = gainId, owner = 'u0') => (s.reserves ?? []).filter(effect => effect.definitionId === definitionId && effect.owner === owner);
+    // 每份实例一组计数，按实例在状态里的顺序排：[听见, 新获得, 叠层]
+    const counts = (s: GameState, definitionId = gainId, owner = 'u0') => heldBy(s, definitionId, owner).map(effect => [effect.memory?.听见 ?? 0, effect.memory?.新获得 ?? 0, effect.memory?.叠层 ?? 0]);
+    // ①② 叠加型：两次授予合并成一份实例（层数 2），但「获得」这一条响两次，参数把两种情况分开。
+    const stacked = build('stack');
+    const merged = executeEffect(stacked, card(stacked, [grant('u0'), grant('u0')]), [], true);
+    expect(merged.trace.error).toBeUndefined();
+    expect(merged.state.reserves?.filter(effect => effect.definitionId === gainId)).toHaveLength(1);
+    expect(merged.state.reserves?.[0].layers).toBe(2);
+    expect(counts(merged.state)).toEqual([[2, 1, 1]]);
+    expect([heldBy(merged.state)[0].memory?.授予者, heldBy(merged.state)[0].memory?.持有者]).toEqual(['u0', 'u0']);
+    // ③ 交叉型：两份实例各算一次「新获得」。派发若不按储备实例 ID 筛，第二次授予会把已在场那份也算进去（变成 3 次）。
+    const crossed = build('cross');
+    const twice = executeEffect(crossed, card(crossed, [grant('u0'), grant('u0')]), [], true);
+    expect(twice.trace.error).toBeUndefined();
+    expect(twice.state.reserves?.filter(effect => effect.definitionId === gainId)).toHaveLength(2);
+    // 两份实例各响一次：派发若不按储备实例 ID 筛，第二次授予会把已在场那一份也算进去（变成 [2, …]）。
+    expect(counts(twice.state)).toEqual([[1, 1, 0], [1, 1, 0]]);
+    // ③′ 别的作品名下那份实例不跟着响：另一份储备定义也订阅这一条，先给它一份实例，再授予上面那份。
+    const others = build('cross');
+    (others.catalog.reserves ??= {})['test-other-gain'] = { id: 'test-other-gain', kind: 'reserve', name: '别的作品', author: '', description: '', revision: 1, unit: 'turn', stacking: 'cross', scripts: [{ event: 'onReserveGain', body: [hear()] }] };
+    const otherRun = executeEffect(others, card(others, [{ op: 'grantReserve', target: literal('u0'), reserveId: 'test-other-gain', duration: literal(3), layers: literal(1) }, grant('u0')]), [], true);
+    expect(otherRun.trace.error).toBeUndefined();
+    // 两边各响自己那一次：别的作品名下那份实例没有被连带，这一份也没替它响。
+    expect(counts(otherRun.state, gainId)).toEqual([[1, 1, 0]]);
+    expect(counts(otherRun.state, 'test-other-gain')).toEqual([[1, 0, 0]]);
+    // ④ 授予到 u1 身上：这份效果的图挂在 u1 名下，事件里写的授予者仍是执行这次效果的 u0。
+    const given = build('stack');
+    const toRival = executeEffect(given, card(given, [grant('u1')]), [], true);
+    expect(toRival.trace.error).toBeUndefined();
+    expect(counts(toRival.state, gainId, 'u1')).toEqual([[1, 1, 0]]);
+    expect([heldBy(toRival.state, gainId, 'u1')[0].memory?.持有者, heldBy(toRival.state, gainId, 'u1')[0].memory?.授予者]).toEqual(['u1', 'u0']);
+    expect(heldBy(toRival.state, gainId, 'u0'), 'u0 自己身上没有这份效果，不该响').toHaveLength(0);
+    // ⑤ 卡内储备：内层那份同样是 `kind === 'reserve'`，本体授予它的那一刻它自己就能听见。
+    const host = game(1);
+    const brave = host.catalog.cards['seed-brave'];
+    brave.effectGraph = undefined;
+    brave.scripts = [{ event: 'onPlay', body: [{ op: 'grantReserve', target: self, reserveId: 'seed-brave-reserve', duration: literal(1), layers: literal(1) }] }];
+    brave.inlineReserves![0].scripts = [{ event: 'onReserveGain', body: [hear()] }];
+    const played = executeEffect(host, { sourceId: 'seed-brave', hook: 'onPlay', context: context(host, 'u0') }, [], true);
+    expect(played.trace.error).toBeUndefined();
+    expect(counts(played.state, 'seed-brave-reserve', 'u0'), '卡内储备同样要响这一条').toEqual([[1, 0, 0]]);
+    // ⑥ 消耗层数与结束实例都不补触发：只有「授予」那一刻登记一次获得。
+    const drained = build('stack');
+    const grantedOnce = executeEffect(drained, card(drained, [grant('u0', 2)]), [], true);
+    expect(grantedOnce.trace.error).toBeUndefined();
+    expect(counts(grantedOnce.state)).toEqual([[1, 1, 0]]);
+    const afterDrain = executeEffect(grantedOnce.state, card(grantedOnce.state, [
+      { op: 'consumeReserve', target: self, reserveId: gainId, mode: 'layers', amount: literal(1) },
+    ]), [], true);
+    expect(afterDrain.trace.error).toBeUndefined();
+    expect(heldBy(afterDrain.state)[0].layers, '扣掉一层，实例还在（剩 1 层）').toBe(1);
+    expect(counts(afterDrain.state), '扣层数不算再获得一次').toEqual([[1, 1, 0]]);
+    const ended = executeEffect(afterDrain.state, card(afterDrain.state, [{ op: 'endReserve', target: self, reserveId: gainId }]), [], true);
+    expect(ended.trace.error).toBeUndefined();
+    expect(ended.state.reserves?.some(effect => effect.definitionId === gainId), '结束掉也不补触发（实例与它的计数一起没了）').toBe(false);
+  });
+
   it('refills the deck the moment it runs empty and clears per-instance records on the way in (FB-063 / FB-064)', () => {
     const s = game(1);
     // 造现场：卡组只剩最后一张，其余都在弃牌堆里，其中一张带着作者写的卡片记录与手牌标记。

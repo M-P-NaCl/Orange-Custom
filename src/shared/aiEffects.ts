@@ -309,7 +309,7 @@ export function aiSystemPrompt(definition: Definition, references: Definition[])
 
 ### 主作品
 
-kind 决定主作品可用的图种类：activation 是卡片「使用此卡时」的 onPlay 图，event 是事件图，passive 是常驻图；取值里为 false 的种类不得出现对应的图。hooks 是主作品事件图能写的 hook（onAcquire「获得此卡时」只有卡片本体能订阅，见下）。卡内储备按独立的储备效果结算，可以使用「事件目录」里除 onPlay 与 onAcquire 之外的任何事件。
+kind 决定主作品可用的图种类：activation 是卡片「使用此卡时」的 onPlay 图，event 是事件图，passive 是常驻图；取值里为 false 的种类不得出现对应的图。hooks 是主作品事件图能写的 hook（onAcquire「获得此卡时」只有卡片本体能订阅、onReserveGain「获得此效果时」只有储备效果本体能订阅，见下）。卡内储备按独立的储备效果结算，可以使用「事件目录」里除 onPlay 与 onAcquire 之外的任何事件（包括 onReserveGain，它绑的就是这份卡内储备刚被授予的那一份实例）。
 
 \`\`\`json
 {"definition":${JSON.stringify(referenceSummary(definition))},"roots":${JSON.stringify(effectRoots(definition))},"hooks":${JSON.stringify(Object.keys(HOOK_LABELS).filter(h => acceptsEffectHook(definition,h as Hook)))}}
@@ -325,7 +325,7 @@ ${JSON.stringify(references.map(referenceSummary))}
 
 ### 事件目录
 
-每行一个事件；hook 写进事件图的 hook 字段，parameters 按 [端口id, 中文名] 列出该事件在 entry 上额外的参数端口（端口类型见「对象属性」里 event 对象同名的属性）。可用范围由上一节的 roots / hooks 与卡内储备规则决定。非 GIFT / BANNER 的普通卡片也能订阅这些事件，但它在手牌期间只能「只读记录」：事件图里只能用变量（本地 / 卡片记录）、设置手牌标记、记录日志、条件分支与纯计算节点，任何改变游戏状态的节点都会被校验拒绝（这些记录可在该卡 onPlay 使用时用「卡片记录」变量读取）。onAcquire「获得此卡时」是卡片专属：只有**这一张实例自己**进手时触发（开局发牌、抽牌、取牌、效果给卡与生成、别席转交、卡组加入手牌、踩格拾取都算），游戏已经替你按实例筛过，不必再用 eventCardUid 与「这张卡片实例的 ID」比对；BANNER 手牌期间只响应 onPlay 与 onAcquire 两条，其中 onAcquire 同样按只读记录跑。
+每行一个事件；hook 写进事件图的 hook 字段，parameters 按 [端口id, 中文名] 列出该事件在 entry 上额外的参数端口（端口类型见「对象属性」里 event 对象同名的属性）。可用范围由上一节的 roots / hooks 与卡内储备规则决定。非 GIFT / BANNER 的普通卡片也能订阅这些事件，但它在手牌期间只能「只读记录」：事件图里只能用变量（本地 / 卡片记录）、设置手牌标记、记录日志、条件分支与纯计算节点，任何改变游戏状态的节点都会被校验拒绝（这些记录可在该卡 onPlay 使用时用「卡片记录」变量读取）。onAcquire「获得此卡时」是卡片专属：只有**这一张实例自己**进手时触发（开局发牌、抽牌、取牌、效果给卡与生成、别席转交、卡组加入手牌、踩格拾取都算），游戏已经替你按实例筛过，不必再用 eventCardUid 与「这张卡片实例的 ID」比对；BANNER 手牌期间只响应 onPlay 与 onAcquire 两条，其中 onAcquire 同样按只读记录跑。onReserveGain「获得此效果时」是储备效果专属（独立储备与卡内储备都算）：**每一次授予这份储备效果都触发一次**，游戏已经替你按储备实例筛过，只有刚被获得的那一份实例响应，同定义的另一份实例与别的作品不会被连带。参数只有「授予这份效果的人」与「是否为层数叠加」（eventStacked，数值）：0＝这次凭空多出一份实例，1＝在同一个持有者身上已有那份实例上叠层刷新时长（叠加型再授予一次）；交叉型每次都是 0，所以它名下每一份实例都会各自响一次。持有者不必从参数拿——这份实例的拥有者就是入口的 self，当前层数从「上下文 → 当前储备实例」那个储备对象上读「层数」属性（叠层那次读到的已经是叠完的层数）。消耗层数、结束实例与到期都不算获得，不会补触发。
 
 \`\`\`json
 ${events.map(item => JSON.stringify(item)).join('\n')}
