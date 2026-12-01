@@ -141,4 +141,9 @@ export const graphNodeTexts = {
   'graph.object_label.game': '对局',
   'graph.object_label.event': '事件',
   'graph.object_label.battle': '战斗',
+// DEV-141（FB-121）：「展示特效」节点那四个下拉的字段名。
+  'graph.field_label.fx_kind': '特效种类',
+  'graph.field_label.fx_power': '强度',
+  'graph.field_label.fx_tone': '配色',
+  'graph.field_label.fx_anchor': '落点',
 } as const;

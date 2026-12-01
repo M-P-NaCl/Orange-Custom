@@ -133,6 +133,9 @@ export function useBoardCamera(
   const h = height / camera.zoom;
   return {
     svg, scale, dragged, pointerDown, pointerMove, setView, fitTo, zoom: camera.zoom,
+    // FB-121（DEV-141）：「画面中央」那一档的落点＝当前视野正中，正好就是 viewBox 的中心
+    // （镜头跟着棋子时，那颗棋子也就在屏幕正中，所以这一档与中央弹窗看到的是同一个位置）。
+    viewCenter: { x: camera.x, y: camera.y },
     pointerEnd: (event: PointerEvent<SVGSVGElement>) => points.current.delete(event.pointerId),
     reset: () => setCamera({ ...center, zoom: 1 }),
     recenter: () => { if (target) setCamera(previous => ({ ...target, zoom: Math.max(1.55, previous.zoom) })); },

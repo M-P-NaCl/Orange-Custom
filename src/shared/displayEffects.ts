@@ -36,8 +36,15 @@ export const DISPLAY_ANCHOR_Y = -24;
 export const DISPLAY_TEXT_FONT_MAX = 6.8, DISPLAY_TEXT_FONT_MIN = 3, DISPLAY_TEXT_PILL_MAX_WIDTH = 56;
 /** 文本胶囊的左右内边距与行高倍数。 */
 export const DISPLAY_PILL_PADDING_X = 2.4, DISPLAY_PILL_LINE = 1.5;
-/** 数量「×N」那截的字号与占宽（字号 4.6，一位数字约 3.2 宽，外加与内容之间那点距离）。 */
-export const DISPLAY_COUNT_FONT = 4.6, DISPLAY_COUNT_DIGIT_WIDTH = 3.2, DISPLAY_COUNT_GAP = 2;
+/**
+ * 数量「×N」那截的尺寸（真人 2026-12-01 反馈「数字离得远还爆框」之后，这几个数是在真浏览器里对着
+ * `.pawn-display-count` 的 `getBBox()` 量出来的，不是估的）：
+ * - 整个「×2」墨迹 **6.6** 宽、「×10」9.3、「×100」12.1 → 乘号 3.9、每一位数字 2.8；
+ *   以前那把尺只数数字（每位 3.2）**连乘号都没算**，于是「×2」实际比预留宽 0.55，正好顶出边框；
+ * - 数字与内容之间留 1.2 条窄缝就够读（原来 2 嫌松，加上内容区那道右内边距就更远）；
+ * - 数字右边到边框还要留 1.0——那 0.55 的爆框就是从这一格漏出去的。
+ */
+export const DISPLAY_COUNT_FONT = 4.6, DISPLAY_COUNT_TIMES_WIDTH = 3.9, DISPLAY_COUNT_DIGIT_WIDTH = 2.8, DISPLAY_COUNT_GAP = 1.2, DISPLAY_COUNT_PAD_RIGHT = 1;
 
 /**
  * —— 第二轮（真人 2026-11-30 14:0x，`DEV-137`）：载体 × 动作两层 ——
@@ -59,10 +66,10 @@ export const DISPLAY_DRIFT_ANGLES = [-150, -90, -30];
 export const DISPLAY_WIPE_RATIO = 0.35;
 /**
  * 文本当粒子时的字号与最宽：粒子沿半径 15 的圆等分，一格最多约 26 单位（周长的三分之一），
- * 所以一行字先按 4.6 那个字号画，挤不下就缩到 2.4 为止——**仍然全画、不裁字**（③那条一视同仁，
+ * 所以一行字先按 4.6 那个字号画，挤不下就缩到 2 为止（2026-12-01 从 2.4 降下来：那一档尺子改宽之后，11 个汉字的长句按 2.4 已经放不下这一格）——**仍然全画、不裁字**（③那条一视同仁，
  * 粒子档也不例外），只是小。真人 14:1x 明确「文本照样能用这些动作，不用替它考虑可读性」。
  */
-export const DISPLAY_PARTICLE_TEXT_MAX_WIDTH = 26, DISPLAY_PARTICLE_TEXT_FONT_MIN = 2.4;
+export const DISPLAY_PARTICLE_TEXT_MAX_WIDTH = 26, DISPLAY_PARTICLE_TEXT_FONT_MIN = 2;
 
 /** 粒子那颗的字号与占宽：图像与首字用固定尺寸，作者那行文本按上面那把尺缩。 */
 function displayParticleShape(content: DisplayContent, size: number): { font: number; width: number } {
@@ -84,10 +91,18 @@ const round = (value: number) => Number(value.toFixed(2)) || 0;
  * 组合用 emoji 序列（家庭 emoji 那种 ZWJ 串）会被切成几段、估宽偏大——宁可胶囊画宽一点，
  * 也不在棋盘上把字挤叠。这份估算只用来定字号与胶囊宽，不参与任何判定。
  */
+/**
+ * 一个码点占多宽（单位是字号的倍数）。这几个倍数同样是 2026-12-01 对着 `.pawn-display-glyph` 量出来的：
+ * 「蓄力中」在 7.8 号下墨迹 24.88 → 每个汉字约 **1.06**（就取 1.06，不多留：留到 1.1 那半份富余会摊到两侧，数字又被推远），「🔥」单独是 10.7 ÷ 7.8 ≈ **1.37**（emoji 各家字形差得多，取 1.4 兜一下）。
+ * emoji 以前掉在「其余 0.58」那一支，那行文本只要有一个 emoji，胶囊就算窄了大半个字号——
+ * 这正是真人看见的「数字又远又爆框」的另一半成因。宁可算宽一点：「不封顶、全画、不裁字」是拍板过的口径（③）。
+ * 乘号除号这类符号实测约 0.85，仍留在 0.58 那一支、靠那点余量兜住，不为一个符号再开一档。
+ */
 function charUnits(ch: string) {
   const code = ch.codePointAt(0) ?? 0;
-  if (code >= 0x2e80) return 1;
-  if (code >= 0x1100 && code <= 0x115f) return 1;
+  // emoji 必须先判：它们码位比中日韩高，排在后面就会被全角那一支吃掉。
+  if (code >= 0x1f000 || (code >= 0x2600 && code <= 0x27bf)) return 1.4;
+  if (code >= 0x2e80 || (code >= 0x1100 && code <= 0x115f)) return 1.06;
   return 0.58;
 }
 
@@ -258,8 +273,9 @@ export function displayPillGeometry(text: string) {
   return { fontSize, width, height };
 }
 
-/** 「×N」那截多宽（只用于排布与内容让位，不参与判定）。 */
-const displayCountWidth = (count: number) => DISPLAY_COUNT_GAP + String(count).length * DISPLAY_COUNT_DIGIT_WIDTH + 1;
+/** 「×N」整截占多大（含与内容之间那条缝与右边距），以及里面那些墨迹多宽——只用于排布，不参与判定。 */
+const displayCountInk = (count: number) => DISPLAY_COUNT_TIMES_WIDTH + String(count).length * DISPLAY_COUNT_DIGIT_WIDTH;
+const displayCountWidth = (count: number) => DISPLAY_COUNT_GAP + displayCountInk(count) + DISPLAY_COUNT_PAD_RIGHT;
 
 /**
  * 单颗徽标的内容与尺寸（还没排位置）。作品没配 `display` 时返回 undefined——
@@ -281,8 +297,12 @@ export function displayMarkerOf(
   const orbitRadius = carrier === 'orbit' ? DISPLAY_ORBIT_RADIUS + (context.orbitIndex ?? 0) * DISPLAY_ORBIT_STEP : 0;
   const count = entry.count > 1 ? entry.count : undefined;
   const tail = count !== undefined ? displayCountWidth(count) : 0;
-  const base = content.source === 'text' && content.text
-    ? { ...displayPillGeometry(content.text), shape: 'pill' as const }
+  const pill = content.source === 'text' && content.text ? displayPillGeometry(content.text) : undefined;
+  // 带层数时把内容区**右半边那道内边距省掉**，换成与数字之间的一条窄缝（`DISPLAY_COUNT_GAP`）——
+  // 不然「文字 + 2.4 内边距 + 缝 + 数字」三段堆起来，看着就是真人 2026-12-01 说的「离得比较远」。
+  const trim = pill && count !== undefined ? DISPLAY_PILL_PADDING_X : 0;
+  const base = pill
+    ? { fontSize: pill.fontSize, width: round(pill.width - trim), height: pill.height, shape: 'pill' as const }
     : { fontSize: DISPLAY_BED_RADIUS * 1.5, width: DISPLAY_BED_RADIUS * 2, height: DISPLAY_BED_RADIUS * 2, shape: 'circle' as const };
   const width = round(base.width + tail);
   const height = base.height;
@@ -301,7 +321,12 @@ export function displayMarkerOf(
     shape: tail ? 'pill' : base.shape,
     plate: !content.image,
     image: content.image, text: content.text, glyph: content.glyph, count,
-    contentX: round(-tail / 2), countX: tail ? round(width / 2 - tail / 2) : undefined,
+    // 内容区贴着左边铺开、数字贴着右边铺开（各自留出该有的边距），中间剩下的那一截就是那条窄缝：
+    // 以前两者都按「整体居中再让位」算，尺子差一点，富余就全落在中间，看着又远又顶框。
+    // 文本档还要把内容中心再往左挪**半道内边距**：胶囊本来是左右对称的，右边那道被让给了数字区，
+    // 中心不跟着往左挪，文本就会在让出来的那段里靠右站，凭空多出 1.2 的空（实测过，就是这么来的）。
+    contentX: round(-width / 2 + base.width / 2 + trim / 2),
+    countX: count !== undefined ? round(width / 2 - DISPLAY_COUNT_PAD_RIGHT - displayCountInk(count) / 2) : undefined,
     x: 0, y: 0, width, height, rx: height / 2, fontSize: base.fontSize,
     ring: carrier === 'aura' ? DISPLAY_AURA_RING : 0,
     halfWidth: round(half.halfWidth), halfHeight: round(half.halfHeight),

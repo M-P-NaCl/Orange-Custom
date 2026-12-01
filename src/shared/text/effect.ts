@@ -114,4 +114,6 @@ export const effectTexts = {
   'effect.part.heading': '{heading}：',
   'effect.part.nothing': '\n　无操作。',
   'effect.part.passive': '常驻生效',
+  // DEV-141（FB-121）：「展示特效」——措辞里写明它只影响显示，免得作者以为它会改状态。
+  'effect.statement.show_effect': '播一次展示特效：{kind}（强度 {power}／配色 {tone}／落点：{anchor}）。只影响显示，不改数值、不动流程，也不产生等待。',
 } as const;

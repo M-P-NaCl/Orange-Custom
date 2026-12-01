@@ -197,4 +197,20 @@ export const commonTexts = {
 
   // 词条层自己抛的开发期错误（界面见不到，但也不留写死中文：core.ts 与 effectText.ts 共用这句）。
   'text.error.unexpected_params': '词条 {key} 多传了用不上的参数：{names}',
+// DEV-141（真人 2026-11-30 的 FB-121）：「展示特效」节点的四类特效、三档强度、三种配色与三档落点。
+// 书写顺序就是工坊那四个下拉的顺序（与上面 DISPLAY_STYLE_LABELS 同一口径）；节点上的代码写在
+// `shared/effectFlashes.ts` 那四张清单里，这里只出中文名。
+  'common.fx_kind.burst': '闪光爆芯',
+  'common.fx_kind.ring': '扩散环',
+  'common.fx_kind.rise': '光点上浮',
+  'common.fx_kind.text': '文字飘升',
+  'common.fx_power.small': '小',
+  'common.fx_power.normal': '标准',
+  'common.fx_power.large': '大',
+  'common.fx_tone.seat': '席位色',
+  'common.fx_tone.gold': '暖金',
+  'common.fx_tone.white': '冷白',
+  'common.fx_anchor.unit': '挂在单位身上',
+  'common.fx_anchor.panel': '落在格子上',
+  'common.fx_anchor.center': '画面中央',
 } as const;

@@ -1,4 +1,4 @@
-import type { CardDefinition, CardType, CharacterDefinition, ContentKind, EventField, FieldEvent, Hook, PanelType, PassiveTarget, WorkDisplayCarrier, WorkDisplayMotion } from './types';
+import type { CardDefinition, CardType, CharacterDefinition, ContentKind, EffectFlashAnchor, EffectFlashKind, EffectFlashPower, EffectFlashTone, EventField, FieldEvent, Hook, PanelType, PassiveTarget, WorkDisplayCarrier, WorkDisplayMotion } from './types';
 import { isBlankHyperId } from './blankHyper';
 import { t } from './text';
 
@@ -117,6 +117,22 @@ export const DISPLAY_MOTION_LABELS = {
   tremble: t('common.display_motion.tremble'), wipe: t('common.display_motion.wipe'),
   spin: t('common.display_motion.spin'),
 } satisfies Record<WorkDisplayMotion, string>;
+// DEV-141（真人 2026-11-30 的 FB-121）：「展示特效」节点那四个下拉的候选名。
+// 与上面两张表同一口径：书写顺序就是工坊下拉的顺序，棋盘上那颗特效的 `data-fx-*` 也写这几个代码。
+// 取值清单本身在 `shared/effectFlashes.ts`（那边是几何与档位的一份来源），这里只出中文名。
+export const FLASH_KIND_LABELS = {
+  burst: t('common.fx_kind.burst'), ring: t('common.fx_kind.ring'),
+  rise: t('common.fx_kind.rise'), text: t('common.fx_kind.text'),
+} satisfies Record<EffectFlashKind, string>;
+export const FLASH_POWER_LABELS = {
+  small: t('common.fx_power.small'), normal: t('common.fx_power.normal'), large: t('common.fx_power.large'),
+} satisfies Record<EffectFlashPower, string>;
+export const FLASH_TONE_LABELS = {
+  seat: t('common.fx_tone.seat'), gold: t('common.fx_tone.gold'), white: t('common.fx_tone.white'),
+} satisfies Record<EffectFlashTone, string>;
+export const FLASH_ANCHOR_LABELS = {
+  unit: t('common.fx_anchor.unit'), panel: t('common.fx_anchor.panel'), center: t('common.fx_anchor.center'),
+} satisfies Record<EffectFlashAnchor, string>;
 export const PASSIVE_TARGET_LABELS = {
   self: t('common.passive_target.self'), all: t('common.passive_target.all'), seat: t('common.passive_target.seat'),
 } satisfies Record<'self' | 'all' | 'seat', string>;

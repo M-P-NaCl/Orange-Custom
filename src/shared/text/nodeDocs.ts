@@ -874,4 +874,11 @@ export const nodeDocsTexts = {
   'convenience.property_config_.103': '每轮仅触发一次奖励，轮次开始时另行清零。',
   'convenience.property_config_.104': '必须选择布尔变量；跨事件记录应使用存储变量。',
   'convenience.property_config_.105': '不会自动按回合重置，需要由其他事件写入假。',
+// DEV-141（真人 2026-11-30 的 FB-121）：「展示特效」节点名与说明、三个端口的提示。
+// 说明按 FB-024 的教训压到最短（这份目录整份塞进 AI 提示词，有体积上限）。
+  'node.actions_show_effect': '展示特效',
+  'node.help.desc_show_effect': '在棋盘上播一次简单特效（闪光、扩散环、光点或一行文字）。纯展示：不改数值、不动流程、也不产生等待。',
+  'port.show_effect_target': '要把特效挂在谁身上；留空就挂在触发者身上。',
+  'port.show_effect_panel': '要把特效落在哪一格；留空就落在触发者所在格。',
+  'port.show_effect_text': '「文字飘升」那一档要显示的一行短文本，最多 12 个字（emoji 算一个字）。',
 } as const;

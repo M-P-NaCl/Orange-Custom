@@ -91,7 +91,8 @@ const groupedTypes: Record<NodeCategoryId, readonly string[]> = {
   'passive.stat': ['action:passiveModifier', 'action:fixStat'],
   'passive.dice': ['action:restrictDiceFaces'],
   'passive.card': ['action:restrictCardUse', 'action:adjustCardCost'],
-  'presentation': ['action:notice', 'action:playMusic'],
+  // DEV-141（FB-121）：「展示特效」与这两颗同属「只往外发布、不改结算」那一目录。
+  'presentation': ['action:notice', 'action:playMusic', 'action:showEffect'],
   'debug.log': ['action:log'],
   'canvas': ['reroute', 'comment'],
 };

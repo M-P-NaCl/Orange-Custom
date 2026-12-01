@@ -100,8 +100,14 @@ describe('AI effect authoring',()=>{
     // 动态费用（真人 11-19）往说明书第 9 节加了两行（那台费用计算机怎么喂参、读不到按 0，以及「获取属性 → 费用」读的是现算值），
     // 目录本身没多节点，正文长了 80 多字，余量提到 59400，仍然只是兜底、不是目标值）。
     // selectArea adds dynamic geometry ports and all six shape contracts to the authoring guide.
-    expect(prompt.length).toBeLessThan(62000);
+    // DEV-141（真人 2026-11-30 的 FB-121）：再加一颗「展示特效」（action:showEffect）——目录按节点名＋一句话
+    // 说明自动收录，说明书第 7 节还要写明它的端口随「落点」与「种类」变，多约 640 字，余量提到 63000，
+    // 仍然只是兜底、不是目标值。
+    expect(prompt.length).toBeLessThan(63000);
     expect(prompt).toContain('optional<');expect(prompt).toContain('action:change');expect(prompt).not.toContain('undefined');
+    // DEV-141（FB-121）：这颗一次性特效节点要进目录，并且那条「端口会随 config 变」的口径得写在说明书里，
+    // 否则 AI 会给「画面中央」那一档白接一条 target 数据线（实际端口里没有它）。
+    expect(prompt).toContain('action:showEffect');expect(prompt).toContain('anchor=panel 才有 panel');
     // DEV-73：两颗中止节点得进目录（含「双方已经打出的战斗卡都会照常结算」这条口径），AI 才写得出「打完这张卡就把战斗收掉」。
     expect(prompt).toContain('action:endBattle');expect(prompt).toContain('action:endTurn');
     expect(prompt).toContain('结束战斗');expect(prompt).toContain('双方已经选出的战斗卡都会在这场战斗里照常结算完');

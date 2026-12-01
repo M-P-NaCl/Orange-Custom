@@ -1,4 +1,4 @@
-import { DURATION_LABELS, HOOK_LABELS, PANEL_LABELS, RESPONSE_EVENT_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from './labels';
+import { DURATION_LABELS, FLASH_ANCHOR_LABELS, FLASH_KIND_LABELS, FLASH_POWER_LABELS, FLASH_TONE_LABELS, HOOK_LABELS, PANEL_LABELS, RESPONSE_EVENT_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from './labels';
 import type { CardType, Expr, Hook, PassiveEffect, Script, Statement } from './types';
 import { displayValue, isInfinite } from './effectValues';
 import { cardActivationLabel } from './effectRoots';
@@ -167,6 +167,14 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
       // FB-032：「弹窗提示」只出画面、不进结算，措辞里写明，免得作者以为它会改状态。
       case 'playMusic': return [[prefix, tx('music.action_help')]];
       case 'notice': return [line(se('effect.statement.notice', { text: JSON.stringify(node.text) }))];
+      // DEV-141（真人 2026-11-30 的 FB-121）：「展示特效」与「弹窗提示」同一档——只出画面、不进结算。
+      // 四个档位都是节点属性里的代码，中文名走 labels.ts 那四张表（与工坊那四个下拉同源）。
+      case 'showEffect': return [line(se('effect.statement.show_effect', {
+        kind: FLASH_KIND_LABELS[node.effect] ?? node.effect,
+        power: FLASH_POWER_LABELS[node.power ?? 'normal'],
+        tone: FLASH_TONE_LABELS[node.tone ?? 'seat'],
+        anchor: FLASH_ANCHOR_LABELS[node.anchor ?? 'unit'],
+      }))];
     }
   });
 }

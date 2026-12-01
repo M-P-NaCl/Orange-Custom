@@ -259,6 +259,73 @@ describe('presentation queue', () => {
     expect(css).toContain('.pawn-display-bed { fill: #ffffff; fill-opacity: .9; stroke: #141410; stroke-width: .9; }');
     expect(readFileSync(new URL('../src/theme-dark.css', import.meta.url), 'utf8')).not.toContain('.pawn-display');
   });
+  it('plays the node-triggered one-shot flashes on the board layer, with no popup and no wait (FB-121)', () => {
+    // FB-121（真人 2026-11-30 的「展示特效」节点，DEV-141）：四件套画在棋盘层，**不进演出队列**，
+    // 所以它与 FB-120 那族常驻徽标在 CSS 里要的豁免是同一类（三级权重＋!important），
+    // 但理由不同：那边是「循环动画不许被闸门掐掉」，这边是「正常播放时不许被本地验证夹具冻在 0 帧」——
+    // 这一族在节奏「无」下整条都不播（闸门在 useGamePresentation 里，那颗特效压根不收进来）。
+    const css = readFileSync(new URL('../src/components/game-presentation.css', import.meta.url), 'utf8');
+    for (const rule of [
+      '.board-fx-overlay .board-fx .board-fx-core { animation: fx-core var(--fx-duration, 780ms) ease-out both !important; }',
+      '.board-fx-overlay .board-fx .board-fx-rays { animation: fx-rays var(--fx-duration, 780ms) ease-out both !important; }',
+      '.board-fx-overlay .board-fx .board-fx-ring { animation: fx-ring var(--fx-duration, 780ms) ease-out both !important; }',
+      '.board-fx-overlay .board-fx .board-fx-word { animation: fx-lift var(--fx-duration, 780ms) ease-out both !important; }',
+    ]) expect(css, `缺一颗：${rule.slice(0, 44)}`).toContain(rule);
+    // 光点上浮那五颗：时长与相位都必须走自定义属性——shorthand 上的 !important 会把内联的
+    // animation-delay／duration 一并抹平（FB-120 那次实测三颗一起掉），自定义属性它动不着。
+    const pointRule = css.match(/\.board-fx-overlay \.board-fx \.board-fx-point \{[^}]+\}/)?.[0] ?? '';
+    expect(pointRule).toContain('animation-name: fx-lift !important');
+    expect(pointRule, '五颗的时长要按档位分，写死就丢了「强度」那一档').toContain('animation-duration: var(--fx-point-duration, var(--fx-duration, 780ms)) !important');
+    expect(pointRule, '五颗的相位只能走 var(--fx-point-delay)').toContain('animation-delay: var(--fx-point-delay, 0s) !important');
+    for (const name of ['@keyframes fx-core', '@keyframes fx-rays', '@keyframes fx-ring', '@keyframes fx-lift']) expect(css).toContain(name);
+    // Board 那边得真把这几份数据写进自定义属性，否则上面那些 var() 全落到兜底值上，档位就白分了。
+    const board = readFileSync(new URL('../src/components/Board.tsx', import.meta.url), 'utf8');
+    for (const prop of ["'--fx-duration'", "'--fx-point-delay'", "'--fx-point-duration'", "'--fx-lift'", "'--fx-color'"]) {
+      expect(board, `Board 没把 ${prop} 写进去`).toContain(prop);
+    }
+    // 颜色只有 `--fx-color` 一个出口（席位色由 Board 现取、暖金与冷白是 effectFlashes 里两个定值），
+    // 所以深色主题不用给这一族补色——与 FB-120 那颗徽标、FB-080 那些格子标记同一口径。
+    expect(css).toContain('.board-fx-core circle, .board-fx-point, .board-fx-word text { fill: var(--fx-color); }');
+    expect(css).toContain('.board-fx-rays line, .board-fx-ring circle { stroke: var(--fx-color); }');
+    expect(readFileSync(new URL('../src/theme-dark.css', import.meta.url), 'utf8')).not.toContain('.board-fx');
+    // 层级（真人 2026-12-01 00:29「希望仅在弹窗之下」＋同日 00:50「不要盖过工具条」）：特效不再是棋盘 svg 里
+    // 的一组——一张 svg 是一个整体绘制层，里面画得再靠后也压不过 svg 外面那些界面块（镜头工具条 2、
+    // 「你的选择」那块行动面板与手牌 4），所以它必须是与棋盘同格的独立一层，压在它们之上，只让中央弹窗
+    // 与倒地遮罩更高。这几个数字写死在这里：特效 5 < 中央弹窗 6 < 倒地遮罩 7，都在它们之下的是 2／4。
+    expect(css).toContain('.game-page .board-stage > .board-fx-overlay {');
+    expect(css).toContain('grid-area: 2 / 1 / 4 / -1; position: relative; z-index: 5; overflow: hidden;');
+    expect(css).toContain('.game-presentation { position: absolute; z-index: 7;');
+    expect(css).toContain('.ko-overlay { position: absolute; inset: 0; z-index: 8;');
+    const stageCss = readFileSync(new URL('../src/components/game-stage.css', import.meta.url), 'utf8');
+    expect(stageCss).toContain('position: relative; inset: auto; z-index: 7; grid-area: 2 / 1 / 3 / -1;');
+    // 同日 00:50 真人补的那句「不要盖过工具条」：右上角那排镜头按钮回到特效之上（6＞5），
+    // 弹窗与遮罩再往上各一档（7、8）——这四个数是一条阶梯，动一个就得同时改判据。
+    expect(stageCss).toContain('grid-area: 1 / 2; z-index: 6;');
+    // 窄屏与超宽屏那三档高度必须同时给棋盘与特效层：两层是靠同一个 viewBox ＋ 同一个矩形框对位的，
+    // 少写一处就是特效画歪（这一条在浏览器判据里另有一处实测对齐）。
+    for (const height of ['390px', '340px', '560px']) {
+      expect(css, `${height} 那一档只给了棋盘高度，特效层会跟棋盘比例不一致`)
+        .toContain(`.board-stage > .board-svg, .board-stage > .board-fx-overlay { height: ${height}; }`);
+    }
+    expect(board).toContain('className="board-fx-overlay" viewBox={camera.viewBox}');
+    expect(board.indexOf('board-fx-overlay'), '特效层整块必须在棋盘 svg 收尾之后，不是在 svg 里面')
+      .toBeGreaterThan(board.indexOf('</svg>'));
+    // 这条不走中央弹窗：演出队列里不该多出一种 'fx'，弹窗那侧也不该多一个分支。
+    const queue = readFileSync(new URL('../src/components/presentationQueue.ts', import.meta.url), 'utf8');
+    expect(queue).not.toContain("'fx'");
+    const cue = readFileSync(new URL('../src/components/GamePresentation.tsx', import.meta.url), 'utf8');
+    expect(cue).not.toContain('board-fx');
+    // 排特效与「不补播」的闸门都在 hook 里（不是 CSS 里偷偷藏），并且 Play 只把这一份递给棋盘。
+    const hook = readFileSync(new URL('../src/components/useGamePresentation.ts', import.meta.url), 'utf8');
+    expect(hook).toContain('if (fresh.length && !reduceMotion)');
+    expect(hook).toContain('setQueue([]); setBoardFlashes([])');
+    expect(hook).toContain('FLASH_CONCURRENCY');
+    const play = readFileSync(new URL('../src/components/Play.tsx', import.meta.url), 'utf8');
+    expect(play).toContain('flashes={presentation.boardFlashes}');
+    // 三道全局闸门本身一字未改，这一族只是被点名放出来（与 FB-120 那条同一判据）。
+    expect(css).toContain('.motion-reduced *, .motion-reduced .board-pawn { animation: none !important; transition: none !important; }');
+    expect(readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8')).toContain('@media(prefers-reduced-motion:reduce){*:not(.full-motion):not(.full-motion *)');
+  });
 });
 describe('board camera and app chrome', () => {
   it('keeps the whole-map lock (FB-086) and the collapsible left menu (FB-085) wired', () => {

@@ -33,7 +33,7 @@
 /* Match effects live within the board, leaving hand and controls in place. */
 .board-stage { position: relative; isolation: isolate; }
 .board-stage > .board-svg { display: block; width: 100%; height: 460px; }
-.game-presentation { position: absolute; z-index: 3; inset: 50px 0 0; display: grid; place-items: center; pointer-events: none; overflow: hidden; border-radius: 16px; }
+.game-presentation { position: absolute; z-index: 7; inset: 50px 0 0; display: grid; place-items: center; pointer-events: none; overflow: hidden; border-radius: 16px; }
 .presentation-cue { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; max-width: min(440px, calc(100% - 32px)); padding: 24px 32px; border-radius: 24px; border: 1px solid #e8e3cd; background: #fffdf4f2; box-shadow: 0 12px 36px #47503824, inset 0 0 0 5px #ffffff80; text-align: center; color: #435542; animation: presentation-enter var(--cue-enter, 300ms) cubic-bezier(.22, .65, .3, 1) both; overflow-wrap: anywhere; }
 .cue-eyebrow { font-size: 12px; font-weight: 650; letter-spacing: .08em; }
 .cue-title { font-size: clamp(18px, 3vw, 26px); }
@@ -183,9 +183,52 @@
 @keyframes display-tremble { 0%, 100% { transform: translate(-.7px, .4px); } 25% { transform: translate(.7px, -.4px); } 50% { transform: translate(-.5px, -.6px); } 75% { transform: translate(.6px, .5px); } }
 @keyframes display-spin { to { transform: rotate(360deg); } }
 @keyframes display-wipe { from { transform: translateX(-140%); opacity: 0; } 20%, 80% { opacity: .9; } to { transform: translateX(320%); opacity: 0; } }
-@media (max-width: 1100px) { .board-stage > .board-svg { height: 390px; } }
+/* FB-121（真人 2026-11-30 的 FB-121「展示特效」节点，DEV-141）：棋盘层那四件一次性特效
+   （闪光爆芯／扩散环／光点上浮／文字飘升）。数据、尺寸、时长与相位都在 `shared/effectFlashes.ts`，
+   这里只有画法与四条 keyframes，全用现成的 SVG 与 CSS，没有外部资源。
+   颜色只有一个出口 `--fx-color`（席位色由 `Board.tsx` 按落点现取，暖金与冷白是那边两个定值）——
+   与 FB-120 那颗常驻徽标、FB-069 那面旗同一条口径，深浅两档都读得出，所以 theme-dark 不用补这一族。
+   这一族**不进演出队列、也不产生等待**：节奏拨到「无」或系统减少动效时整条都不播
+   （闸门在 `useGamePresentation.ts`，那里一颗都不收），所以它没有「停了还读得清」的要求。
+   下面每条都带 !important 并把选择器写到 `.board-fx-overlay .board-fx` 三级：不是为了让它在减动效下还动，
+   而是因为三道全局闸门（`.motion-reduced *` 0,1,0、`prefers-reduced-motion` 那条 0,2,0、
+   本机验证夹具注入的 `*` 0,0,0）都比它低——权重不够就会被压成 `animation:none`，一次性的扩散当场冻在 0 帧。
+   时长与相位一律走自定义属性（`--fx-duration`／`--fx-point-delay`／`--fx-point-duration`）：
+   shorthand 上的 !important 会把元素内联的 animation-duration 与 delay 一并抹平（FB-120 那次实测三颗一起掉），
+   而自定义属性它动不着。 */
+/* 特效层（真人 2026-12-01 00:29：「希望仅在弹窗之下」）：与棋盘**同一格、同一个 viewBox**叠在上面，
+   z-index 5 压在行动面板与手牌(4)之上；镜头工具条(6)、中央弹窗(7)、倒地遮罩(8)在它上面
+   （真人 2026-12-01 00:29 要「仅在弹窗之下」，同日 00:50 补「不要盖过工具条」）。
+   尺寸与裁切规则必须与 `.board-svg` 一比一同源（含下面三处窄屏／宽屏的 height，以及 `overflow:hidden`：
+   棋盘本身就把出界的内容裁掉，特效层要是溢出去就会爬到工具条那一带去——真人 2026-12-01 00:50
+   「不要盖过工具条」看到的就是这条路），否则两层比例不一致，
+   特效就会画歪到别处去——所以那几条媒体查询里两边是写在一起的。 */
+.game-page .board-stage > .board-fx-overlay {
+  grid-area: 2 / 1 / 4 / -1; position: relative; z-index: 5; overflow: hidden;
+  contain: size; width: 100%; height: 100%; min-height: 0; padding: 0; align-self: stretch;
+}
+.board-fx-overlay, .board-fx-layer, .board-fx { pointer-events: none; }
+/* 一层 0.6 的深色投影：白色档压在浅色格面上会糊掉（FB-051 那次「黑字压在黄面上读不出」的反向版本）。 */
+.board-fx { filter: drop-shadow(0 0 .6px rgba(12,14,12,.55)); }
+.board-fx-core, .board-fx-rays, .board-fx-ring, .board-fx-points, .board-fx-word { transform-box: fill-box; transform-origin: center; }
+.board-fx-core circle, .board-fx-point, .board-fx-word text { fill: var(--fx-color); }
+.board-fx-rays line, .board-fx-ring circle { stroke: var(--fx-color); }
+.board-fx-word text { paint-order: stroke; stroke: rgba(20,20,16,.35); stroke-width: .5px; stroke-linejoin: round; font-weight: 700; }
+.board-fx-overlay .board-fx .board-fx-core { animation: fx-core var(--fx-duration, 780ms) ease-out both !important; }
+.board-fx-overlay .board-fx .board-fx-rays { animation: fx-rays var(--fx-duration, 780ms) ease-out both !important; }
+.board-fx-overlay .board-fx .board-fx-ring { animation: fx-ring var(--fx-duration, 780ms) ease-out both !important; }
+.board-fx-overlay .board-fx .board-fx-word { animation: fx-lift var(--fx-duration, 780ms) ease-out both !important; }
+/* 光点上浮那五颗各走自己那一段（时长与相位由 `flashRisePoints` 按档位算好），所以写成展开形式而不是 shorthand。 */
+.board-fx-overlay .board-fx .board-fx-point { animation-name: fx-lift !important; animation-duration: var(--fx-point-duration, var(--fx-duration, 780ms)) !important; animation-timing-function: ease-out !important; animation-iteration-count: 1 !important; animation-delay: var(--fx-point-delay, 0s) !important; animation-fill-mode: both !important; }
+/* 三条都写成「前半程几乎全亮、后半程才淡出」：一次性特效总共只有半秒到一秒多，
+   从第一帧就开始淡的话，人眼还没看清它长什么样它就没了（2026-11-30 实拍读数出来的）。 */
+@keyframes fx-core { from { transform: scale(.35); opacity: 1; } 45% { opacity: 1; } to { transform: scale(1.55); opacity: 0; } }
+@keyframes fx-rays { from { transform: scale(.55); opacity: 1; } 40% { opacity: 1; transform: scale(1.05); } to { transform: scale(1.3); opacity: 0; } }
+@keyframes fx-ring { from { transform: scale(.25); opacity: 1; } 35% { opacity: 1; } to { transform: scale(1.9); opacity: 0; } }
+@keyframes fx-lift { from { opacity: 0; transform: translateY(0); } 18% { opacity: 1; } to { opacity: 0; transform: translateY(var(--fx-lift, -15px)); } }
+@media (max-width: 1100px) { .board-stage > .board-svg, .board-stage > .board-fx-overlay { height: 390px; } }
 @media (max-width: 680px) {
-  .board-stage > .board-svg { height: 340px; }
+  .board-stage > .board-svg, .board-stage > .board-fx-overlay { height: 340px; }
   .presentation-cue { padding: 18px; gap: 10px; }
   .cue-versus { gap: 12px; }.cue-portrait { width: 58px; height: 58px; }
   .cue-participant { max-width: 90px; }.cue-participant > strong { font-size: 12px; }
@@ -195,7 +238,7 @@
 }
 
 
-@media (min-width: 1600px) { .board-stage > .board-svg { height: 560px; } }
+@media (min-width: 1600px) { .board-stage > .board-svg, .board-stage > .board-fx-overlay { height: 560px; } }
 .game-toolbar .motion-toggle { display: inline-flex; flex-direction: row; align-items: center; margin: 0; font-size: 12px; }
 @media (max-width: 680px) {
   .victory-result { grid-template-columns: 32px minmax(0,1fr); gap: 8px; padding: 14px 20px; }
@@ -318,7 +361,7 @@
 .battle-card-seat { color: #68745c; font-size: 12px; overflow-wrap: anywhere; }
 .battle-live-hp { font-size: 13px; font-weight: 700; color: #56764a; }
 .battle-damage { position: absolute; top: 35%; left: 0; right: 0; padding: 8px 4px; border: 1px solid #dc9d80; border-radius: 8px; background: #fff0e7f5; color: #aa4833; font-weight: 750; font-size: 14px; pointer-events: none; animation: damage-pop 300ms ease-out both; }
-.ko-overlay { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; background: #393a2b35; pointer-events: none; }
+.ko-overlay { position: absolute; inset: 0; z-index: 8; display: grid; place-items: center; background: #393a2b35; pointer-events: none; }
 @keyframes damage-pop { from { opacity: 0; transform: translateY(8px) scale(.9); } }
 @media(max-width:680px) {
   .battle-window, .battle-window.awaiting-roll { width: calc(100% - 12px); max-width: calc(100% - 12px); grid-template-columns: minmax(62px,1fr) minmax(112px,1.4fr) minmax(62px,1fr); padding: 8px; gap: 4px; min-height: 190px; }

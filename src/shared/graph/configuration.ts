@@ -1,7 +1,7 @@
 import { nodeDefinition, nodeDefinitions, objectProperties } from './registry';
 // 真人 2026-11-28：常量与创建列表的项目类型共用一张表（types.ts 那份是唯一来源），这里只把它翻成下拉项。
 import { objectLabels, constantValueTypes, type EffectGraphDocument, type EffectGraph, type GraphNode, type ObjectKind, type NodeDefinition } from './types';
-import { PANEL_LABELS, STAT_LABELS, CARD_LABELS, DURATION_LABELS } from '../labels';
+import { PANEL_LABELS, STAT_LABELS, CARD_LABELS, DURATION_LABELS, FLASH_ANCHOR_LABELS, FLASH_KIND_LABELS, FLASH_POWER_LABELS, FLASH_TONE_LABELS } from '../labels';
 // FB-058：「属性固定」可钉的属性清单与 zod 校验同源（shared/statFixes.ts），这里只负责把它翻成下拉项。
 import { FIXABLE_STATS } from '../statFixes';
 import { t } from '../text';
@@ -36,10 +36,19 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
     position: [['top', t('graph.option.position_top')], ['bottom', t('graph.option.position_bottom')]],
     // FB-066（真人 11-13 01:19）：「限时属性调整」的计时单位，沿用储备效果那四档（DURATION_LABELS 一份，不另写一套措辞）。
     unit: Object.entries(DURATION_LABELS),
+    // DEV-141（真人 2026-11-30 的 FB-121）：「展示特效」那四个下拉。候选与顺序就是 `shared/effectFlashes.ts`
+    // 那四张清单配上 labels.ts 那四张中文表（与 FIXABLE_STATS 同一条口径：一份清单两边共用，不在此处另摆一套）。
+    // 只在这颗节点上出现——别的节点没有这四个 config 键。
+    effect: node.type === 'action:showEffect' ? Object.entries(FLASH_KIND_LABELS) : [],
+    power: node.type === 'action:showEffect' ? Object.entries(FLASH_POWER_LABELS) : [],
+    tone: node.type === 'action:showEffect' ? Object.entries(FLASH_TONE_LABELS) : [],
+    anchor: node.type === 'action:showEffect' ? Object.entries(FLASH_ANCHOR_LABELS) : [],
     property: (objectProperties[String(node.config.object ?? 'unit') as ObjectKind] ?? []).map(p => [p.id, p.label]),
     field: document.records.find(r => r.id === node.config.recordId)?.fields.map(f => [f.id, f.label]) ?? [],
   };
-  const labels: Record<string, string> = { cardType: t('graph.field_label.card_type'), hyper: t('graph.field_label.hyper'), excludeKO: t('graph.field_label.exclude_ko'), excludeSelf: t('graph.field_label.exclude_self'), descending: t('graph.field_label.descending'), highest: t('graph.field_label.highest'), reset: t('graph.field_label.reset'), end: t('graph.field_label.end'), includeMin: t('graph.field_label.include_min'), includeMax: t('graph.field_label.include_max'), rounding: t('graph.field_label.rounding'), ranges: t('graph.field_label.ranges'), cases: t('graph.field_label.cases'), object: t('graph.field_label.object'), property: t('graph.field_label.property'), key: t('graph.field_label.key'), valueType: t('graph.field_label.value_type'), itemType: t('graph.field_label.item_type'), operator: t('graph.field_label.operator'), variableId: t('graph.field_label.variable_id'), recordId: t('graph.field_label.record_id'), graphId: t('graph.field_label.graph_id'), functionId: t('graph.field_label.function_id'), operation: t('graph.field_label.operation'), field: t('graph.field_label.field'), count: t('graph.field_label.count'), stat: t('graph.field_label.stat'), mode: t('graph.field_label.mode'), costMin: t('graph.field_label.cost_min'), costMax: t('graph.field_label.cost_max'), levelMin: t('graph.field_label.level_min'), levelMax: t('graph.field_label.level_max'), tags: t('graph.field_label.tags'), tagMode: t('graph.field_label.tag_mode'), label: t('graph.field_label.label'), text: t('graph.field_label.text'), name: t('graph.field_label.name'), reserveId: t('graph.field_label.reserve_id'), cardId: t('graph.field_label.card_id'), panelType: t('graph.field_label.panel_type'), turnScope: t('graph.field_label.turn_scope'), unit: t('graph.field_label.duration_unit') };
+  const labels: Record<string, string> = { cardType: t('graph.field_label.card_type'), hyper: t('graph.field_label.hyper'), excludeKO: t('graph.field_label.exclude_ko'), excludeSelf: t('graph.field_label.exclude_self'), descending: t('graph.field_label.descending'), highest: t('graph.field_label.highest'), reset: t('graph.field_label.reset'), end: t('graph.field_label.end'), includeMin: t('graph.field_label.include_min'), includeMax: t('graph.field_label.include_max'), rounding: t('graph.field_label.rounding'), ranges: t('graph.field_label.ranges'), cases: t('graph.field_label.cases'), object: t('graph.field_label.object'), property: t('graph.field_label.property'), key: t('graph.field_label.key'), valueType: t('graph.field_label.value_type'), itemType: t('graph.field_label.item_type'), operator: t('graph.field_label.operator'), variableId: t('graph.field_label.variable_id'), recordId: t('graph.field_label.record_id'), graphId: t('graph.field_label.graph_id'), functionId: t('graph.field_label.function_id'), operation: t('graph.field_label.operation'), field: t('graph.field_label.field'), count: t('graph.field_label.count'), stat: t('graph.field_label.stat'), mode: t('graph.field_label.mode'), costMin: t('graph.field_label.cost_min'), costMax: t('graph.field_label.cost_max'), levelMin: t('graph.field_label.level_min'), levelMax: t('graph.field_label.level_max'), tags: t('graph.field_label.tags'), tagMode: t('graph.field_label.tag_mode'), label: t('graph.field_label.label'), text: t('graph.field_label.text'), name: t('graph.field_label.name'), reserveId: t('graph.field_label.reserve_id'), cardId: t('graph.field_label.card_id'), panelType: t('graph.field_label.panel_type'), turnScope: t('graph.field_label.turn_scope'), unit: t('graph.field_label.duration_unit'),
+    // DEV-141（FB-121）：「展示特效」那四个下拉的字段名（共用两个字在那儿看不出在选什么，与上面 fx_* 那四条词条一一对应）。
+    effect: t('graph.field_label.fx_kind'), power: t('graph.field_label.fx_power'), tone: t('graph.field_label.fx_tone'), anchor: t('graph.field_label.fx_anchor') };
   const { spec, issue } = configurationPresentation(node, graph, document);
   Object.assign(options, spec.configOptions);
   const config = { ...spec.config, ...node.config };

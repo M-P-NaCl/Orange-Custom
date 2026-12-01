@@ -227,6 +227,7 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 - binary：输入类型随 config.operator 变化（"=="、"!="、"contains"、"concat" 接受任意值，"and" 与 "or" 要布尔，其余要数值），输出为布尔、数值，或 "concat" 时是一段文本（文本拼接：两个输入按界面显示读法转成文本再首尾相连，对象引用取它的 ID）。要拼字符串就用 operator "concat"，不要用 "contains"（那是判断列表含值 / 文本含子串，输出布尔）。
 - context：config.key 取 self｜game｜event｜reserve｜battle；"event" 只在事件图可用；reserve 与 battle 的输出是可选值。
 - selectArea 是执行节点，返回 units（单位列表）和 panels（格子列表）。config={shape,references,movable,rotatable,includeKO,excludeOriginPlayer,vertices}；shape=square/sector/line/ray/segment/polygon。vertices 为3～32点简单多边形的局部坐标。actor 可选玩家，空值用效果拥有者。references=0 时输入 x/y/angle；=1 时用 origin（单位或格子）替代 x/y；=2 时用 origin/end 决定方向且不输入 angle。square/sector 输入 size（边长/半径）；sector 再输入 aperture（0<角度≤360）；line/ray/segment 输入 width。square/polygon 参照0～1个，sector为0～2个（第一点圆心、第二点方向，半径仍用size），line/ray为1～2个，segment必须2个。现场只按权限移动/旋转；格子中心含边界，默认排除KO，自己默认也算命中。includeKO=true 把 KO 玩家也算进 units；excludeOriginPlayer=true 把第一个参照（origin）接的那位玩家从 units 里排掉（origin 接的是格子、或这个形状 references=0 时没有人可排，保存时这条会被收成 false，不报错）。所有数值为有限数，边长/半径/线宽大于0；两参照重合时方向为0°，线段长度为0且不报错。
+- action:showEffect：执行节点（in / next）。config={effect:"burst"|"ring"|"rise"|"text", power:"small"|"normal"|"large", tone:"seat"|"gold"|"white", anchor:"unit"|"panel"|"center"}。端口随 config 变：anchor=unit 才有 target（可选玩家引用，空＝效果拥有者），anchor=panel 才有 panel（可选格子引用，空＝效果拥有者所在格），effect=text 才有 text（一行短文本，最多 12 字，超出截断）。纯展示：不改数值、不动流程、也不产生等待；落点解析不到就退让（挂在单位→效果拥有者→画面中央，落在格子→所在格→画面中央），文字档留空退成 burst。
 - legacy:scope 是旧版的「回合范围」门，原样保留，不要新建。
 
 ## 8 执行语义与数据流

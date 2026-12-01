@@ -51,6 +51,8 @@ const inputs: Record<string, PortNotes> = {
   'action:endReserveInstance': { reserve: t('port.reroute_reserve') },
   'action:consumeReserveInstance': { reserve: t('port.reroute_reserve.2'), amount: t('port.reroute_amount.5') },
   'action:passiveModifier': { target: t('port.reroute_target.15'), amount: t('port.reroute_amount.6') },
+  // DEV-141（FB-121）：三个端口都是可选的，留空那一条口径要写出来（挂在谁身上／落在哪一格）。
+  'action:showEffect': { target: t('port.show_effect_target'), panel: t('port.show_effect_panel'), text: t('port.show_effect_text') },
   'action:log': { text: t('port.reroute_text') },
   'kit:reserveLayers': reserveQuery,
   'kit:hasReserve': { ...reserveQuery, minimum: t('port.reroute_minimum') },

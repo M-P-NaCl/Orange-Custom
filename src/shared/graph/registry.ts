@@ -132,6 +132,15 @@ define('action:useCard', tx('node.actions_use_card'), 'control',
   [port('card', tx('node.actions_card'), t.optional(t.object('card')), null)],
   [port('success', tx('node.actions_use_card_success'), t.exec), port('failure', tx('node.actions_use_card_failure'), t.exec), next],
   { requireLevel: true, payCost: true }, false, tx('node.actions_use_card_help'));
+// DEV-141（真人 2026-11-30 的 FB-121）：「展示特效」——一次性纯展示的执行节点，与「弹窗提示」「播放音乐」同一个目录。
+// 四个档位（种类／强度／配色／落点）都是节点属性里的代码，取值清单与那条退让梯子只在
+// `shared/effectFlashes.ts` 写一份；三个端口按「落点」与「种类」动态给（见下面 nodeDefinition 那一段）。
+// `passive = false`：常驻图每一次被读都会闪一下，那正是这一族要避免的——一次性特效就该由执行图诱发。
+define('action:showEffect', tx('node.actions_show_effect'), 'action', [
+  port('target', tx('node.target_target'), t.optional(unit), null),
+  port('panel', tx('node.actions_panel.3'), t.optional(t.object('panel')), null),
+  port('text', tx('node.actions_text'), t.text, ''),
+], [], { effect: 'burst', power: 'normal', tone: 'seat', anchor: 'unit' }, false, tx('node.help.desc_show_effect'));
 // FB-021（复验改进）：点数限定独立成节点——不吃「修正数值」输入，节点里只见场合与点数勾选框。
 define('action:restrictDiceFaces', tx('node.actions_action_restrict_dice_faces'), 'action', [port('target', tx('node.target_target'), unit)], [], { faces: [], purposes: [] }, true, tx('node.actions_'));
 // FB-056：两条「使用卡片」常驻节点（真人 2026-11-12 04:16 提的 FB-056）。
@@ -149,12 +158,13 @@ nodes.forEach(enrichNodeDefinition);
 export const nodeDefinitions = nodes;
 
 // Old expressions stay explicit, editable nodes. Their evaluation order is preserved by the migration compiler.
-const legacyInputs: Record<string, string[]> = { read: ['target'], reserveLayers: ['target'], random: ['min', 'max'], rollDie: ['target'], binary: ['left', 'right'], not: ['value'], length: ['list'], at: ['list', 'index'], set: ['value'], remember: ['value'], if: ['condition'], repeat: ['count'], while: ['condition'], forEach: ['list'], choose: ['options'], grantReserve: ['target', 'duration', 'layers'], consumeReserve: ['target', 'amount'], endReserve: ['target'], revive: ['target', 'hp'], knockOut: ['target'], battle: ['target'], transferCard: ['target', 'card'], change: ['target', 'amount'], heal: ['target', 'amount'], damage: ['target', 'amount'], draw: ['target', 'count'], giveCard: ['target'], discard: ['target', 'count'], move: ['target', 'panel'], panel: ['panel'], passiveModifier: ['target', 'amount'] };
+const legacyInputs: Record<string, string[]> = { read: ['target'], reserveLayers: ['target'], random: ['min', 'max'], rollDie: ['target'], binary: ['left', 'right'], not: ['value'], length: ['list'], at: ['list', 'index'], set: ['value'], remember: ['value'], if: ['condition'], repeat: ['count'], while: ['condition'], forEach: ['list'], choose: ['options'], grantReserve: ['target', 'duration', 'layers'], consumeReserve: ['target', 'amount'], endReserve: ['target'], revive: ['target', 'hp'], knockOut: ['target'], battle: ['target'], transferCard: ['target', 'card'], change: ['target', 'amount'], heal: ['target', 'amount'], damage: ['target', 'amount'], draw: ['target', 'count'], giveCard: ['target'], discard: ['target', 'count'], move: ['target', 'panel'], panel: ['panel'], passiveModifier: ['target', 'amount'], // DEV-141（FB-121）：旧版语句里的「展示特效」三个表达式端口（种类／强度／配色／落点是普通字段，不走端口）。
+  showEffect: ['target', 'panel', 'text'] };
 export const legacyExpressions = new Set(['literal', 'variable', 'memory', 'context', 'read', 'reserveLayers', 'random', 'rollDie', 'binary', 'not', 'list', 'length', 'at']);
 export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: EffectGraphDocument): NodeDefinition {
   if (node.type.startsWith('legacy:')) {
     const op = node.type.slice(7), pure = legacyExpressions.has(op);
-    if (!pure && !['scope', 'set', 'remember', 'if', 'repeat', 'while', 'forEach', 'choose', 'choosePublic', 'log', ...actions.map(a => a[0])].includes(op)) throw new Error(tx('enginegraph.11125', { p0: op }));
+    if (!pure && !['scope', 'set', 'remember', 'if', 'repeat', 'while', 'forEach', 'choose', 'choosePublic', 'log', 'showEffect', ...actions.map(a => a[0])].includes(op)) throw new Error(tx('enginegraph.11125', { p0: op }));
     const name = op === 'literal' ? tx('enginegraph.11126', { p0: displayValue(node.config.value as Value) }) : op === 'context' ? contexts[node.config.key as keyof typeof contexts] ?? String(node.config.key) : op === 'read' ? tx('enginegraph.11127', { p0: STAT_LABELS[String(node.config.stat)] }) : nodes.find(n => n.type === op || n.type === `action:${op}`)?.label ?? ({ memory: tx('engine.s81'), set: tx('engine.s82'), remember: tx('engine.s83'), reserveLayers: tx('engine.s84'), length: tx('engine.s85'), at: tx('engine.s86'), scope: tx('engine.s87') } as Record<string, string>)[op] ?? op;
     const inputLabels: Record<string, string> = { target: tx('node.node_definition_target'), amount: tx('node.target_amount'), value: tx('node.define_value.2'), condition: tx('node.define_condition'), count: tx('node.node_definition_count'), list: tx('node.define_list'), index: tx('node.define_index'), min: tx('node.define_min'), max: tx('node.define_max'), left: tx('node.define_left'), right: tx('node.define_right'), options: tx('node.define_options'), duration: tx('node.actions_duration'), layers: tx('node.object_properties_layers'), hp: tx('node.unit_properties_hp'), card: tx('node.creature_properties_hand'), panel: tx('node.actions_panel.3') };
     const inputs = (op === 'list' ? Array.from({ length: Number(node.config.count ?? 0) }, (_, i) => `item${i}`) : legacyInputs[op] ?? []).map(key => port(key, inputLabels[key] ?? key, t.any));
@@ -168,6 +178,16 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
     for (const key of ['requireLevel', 'payCost']) {
       if (Object.hasOwn(node.config, key) && typeof node.config[key] !== 'boolean') throw new Error(tx('node.node_definition_.11'));
     }
+  }
+  // DEV-141（FB-121）：端口跟着「落点」与「特效种类」两档动态给——选了「画面中央」还挂着一个
+  // 「目标单位」输入口只会让作者多绕一条线，文字档之外那个「文本」输入口也一样没用。
+  // 与 selectArea／list 那两条「按 config 改端口」的做法同一形状，所以旧作品一字不动也不会受影响。
+  if (node.type === 'action:showEffect') {
+    const anchor = String(node.config.anchor ?? 'unit'), kind = String(node.config.effect ?? 'burst');
+    definition.inputs = definition.inputs.filter(input => input.id === 'in'
+      || input.id === 'target' && anchor === 'unit'
+      || input.id === 'panel' && anchor === 'panel'
+      || input.id === 'text' && kind === 'text');
   }
   const choices: Record<string, [string, readonly string[]]> = {
     // FB-067：算法表里多一项 'concat'（文本拼接），其余取值与今天一致。

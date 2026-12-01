@@ -59,6 +59,9 @@ const descriptions: Record<string, string> = {
   'action:log': t('node.help.descriptions_.20'),
   // FB-032：纯演出节点。措辞保持短句——AI 生成文档的目录要装进提示词，有体积上限。
   'action:playMusic': t('music.action_help'),
+  // DEV-141（真人 2026-11-30 的 FB-121）：「展示特效」——一次性纯展示节点。措辞同样压到最短
+  // （这份目录整份塞进 AI 提示词，有体积上限），落点与那三条退让写在 shared/effectFlashes.ts。
+  'action:showEffect': t('node.help.desc_show_effect'),
   'action:notice': t('node.help.descriptions_.21'),
   // FB-066（真人 11-13 01:19）：泛用的限时属性调整（内部走引擎自带的储备，见 shared/statTuning.ts）。
   'action:adjustStatTimed': t('node.help.descriptions_adjust_stat_timed'),

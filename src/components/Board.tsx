@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { GameEvent, MapDefinition, Panel, PlayerView } from '../shared/types';
+import type { EffectFlash, GameEvent, MapDefinition, Panel, PlayerView } from '../shared/types';
 import { FIELD_LABELS, PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
 import { useInspectPress } from './useInspectPress';
 import type { PanelType } from '../shared/types';
@@ -41,6 +41,12 @@ function particleFace(marker: DisplayMarker, particle: DisplayMarker['particles'
   return <text className="pawn-display-particle-glyph" textAnchor="middle" y={fontSize * 0.36} fontSize={fontSize}>{face}</text>;
 }
 import { findReserve } from '../engine/reserves';
+// FB-121（真人 2026-11-30 的 FB-121，`DEV-141`）：「展示特效」节点诱发的**一次性**特效——与上面那颗常驻徽标
+// 是同一对需求的另一半（那条是持有期间一直在场，这条是由节点播一次就没了）。分工也照同一套：
+// 落点、档位、时长、几何全在 `shared/effectFlashes.ts`（那边只出数据，连席位色怎么取都算好了），
+// 这边只画。它们不进演出队列（那条要给弹窗停留、还会按住玩家的待选择），所以也不产生等待。
+import { FLASH_CORE_RADIUS, FLASH_RAY_STROKE, FLASH_RING_RADIUS, FLASH_RING_STROKE, FLASH_RISE_LIFT, FLASH_RISE_POINT, flashColor, flashRays, flashRisePoints, flashScale, flashTextSize } from '../shared/effectFlashes';
+import type { BoardFlash } from './useGamePresentation';
 // （图标与箭头的画法见 components/PanelGlyph.tsx）
 interface Props { overlay?: import('react').ReactNode; selectablePanels?: string[]; /** FB-031：候选格上写的字样（分叉口「可走」、虫洞节点「可传送」）。 */ choiceTag?: string; positions?: Record<string, string>; cue?: GameEvent; map: MapDefinition; game?: PlayerView; /** FB-030：实时快照。棋盘上的路线叠加层只认它仍然挂起的那条选择，见下方 overlayPending。 */ live?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void;
   /** FB-071（真人 11-13 13:31）：地图编辑器的自由镜头——打开滚轮缩放与拖动平移，并在画布上给「放大 / 缩小 / 适应整盘」三颗按钮。对局那边不传，镜头仍只跟回合玩家走。 */
@@ -59,8 +65,12 @@ interface Props { overlay?: import('react').ReactNode; selectablePanels?: string
    *  （区域演出或常驻的 `areaDisplay`）时为真。棋盘就把 FB-086 那颗「全图」开关自动拨上去、
    *  范围一撤再拨回来——不另造第二套镜头模式，锁定、装下整盘、退出即回到回合玩家都是现成的那条。 */
   autoOverview?: boolean;
+  /** FB-121（真人 2026-11-30 的 FB-121，`DEV-141`）：此刻正在这层棋盘上播的那几颗一次性特效。
+   *  由「展示特效」节点诱发，随视图事件下发、到点自己消失（排法见 `useGamePresentation.ts`），
+   *  纯装饰：`aria-hidden`、不吃指针，没有它棋盘照常。 */
+  flashes?: BoardFlash[];
 }
-export function Board({ overlay, selectablePanels = [], choiceTag, cue, positions, map, game, live, small, selected, onSelect, onMove, showIds, onInspect, cameraTools, marquee, multiSelected = [], onMarqueeSelect, onPanelToggle, spawnSeats, autoOverview }: Props) {
+export function Board({ overlay, selectablePanels = [], choiceTag, cue, positions, map, game, live, small, selected, onSelect, onMove, showIds, onInspect, cameraTools, marquee, multiSelected = [], onMarqueeSelect, onPanelToggle, spawnSeats, autoOverview, flashes }: Props) {
   const [drag, setDrag] = useState<string>();
   // FB-071：编辑器里的橡皮筋框选（棋盘坐标，画在 svg 里所以跟着镜头一起缩放）与「按住空格平移」的按键状态。
   const [marqueeBox, setMarqueeBox] = useState<{ x0: number; y0: number; x1: number; y1: number; additive: boolean }>();
@@ -247,6 +257,46 @@ export function Board({ overlay, selectablePanels = [], choiceTag, cue, position
   // 这里不再依赖目录里那份副本，直接按等待室那一份判据现算（`shared/matchSettings.ts` 的
   // `matchSettingsFieldEvents`）：房主覆盖过就用那份，没覆盖（null）才照地图。没有第二套规矩。
   const listedEvents = matchSettingsFieldEvents(game?.settings, map.events);
+  /**
+   * FB-121（真人 2026-11-30 的 FB-121，`DEV-141`）：「展示特效」节点那一颗落在哪儿。
+   * **落点与退让引擎已经算完了**（挂在谁／哪一格／读不到就退到画面中央，见 `shared/effectFlashes.ts` 的
+   * `resolveFlash`），这边只把它换成坐标：
+   * ① 挂在单位——跟着那颗棋子的**演出位置**走（`positions` 是逐帧位置），所以棋子还在半路时特效不会
+   *    提前落在终点；纵向抬 26 与棋子中心对齐（画法和上面 `board-pawn` 那一组同一个数）；
+   * ② 落在格子——就是格子中心；
+   * ③ 画面中央——当前视野正中（镜头跟着棋子时那也就是棋子正中，与中央弹窗同一个位置）。
+   * 视图里读不到那个落点（人离场了、换图了）就同样退到画面中央，与引擎那条同一形状。
+   * 画面中央那一档的尺寸按镜头缩放反算回去（viewBox 每放大一档、1 用户单位就少占一屏像素），
+   * 免得作者把镜头放大四倍时一颗闪光也跟着涨成四倍大；挂在棋子与格子上的两档则跟着棋盘一起缩放，
+   * 因为它就该是棋盘上那么大一块。
+   */
+  function flashSeatColor(flash: EffectFlash): string | undefined {
+    const holder = flash.unit ? game?.players.find(player => player.id === flash.unit) : undefined;
+    const actor = flash.actor ? game?.players.find(player => player.id === flash.actor) : undefined;
+    const seat = holder?.seat ?? actor?.seat;
+    return seat === undefined ? undefined : SEAT_COLORS[seat];
+  }
+  function flashPlacement(flash: EffectFlash): { x: number; y: number; scale: number; color: string } {
+    const power = flashScale(flash.power), color = flashColor(flash.tone, flashSeatColor(flash));
+    const center = () => ({ x: camera.viewCenter.x, y: camera.viewCenter.y, scale: power / camera.zoom, color });
+    if (flash.anchor === 'unit' && flash.unit && game) {
+      const player = game.players.find(unit => unit.id === flash.unit);
+      const panel = player && map.panels.find(item => item.id === positionOf(player));
+      if (player && panel) {
+        // 与上面那段棋子同一套同格错位（17 一档），两颗特效才不会挤成一朵。
+        const occupants = game.players.filter(unit => positionOf(unit) === panel.id);
+        const offset = (occupants.indexOf(player) - (occupants.length - 1) / 2) * 17;
+        return { x: panel.x + offset, y: panel.y - 26, scale: power, color };
+      }
+      return center();
+    }
+    if (flash.anchor === 'panel' && flash.panel) {
+      const panel = map.panels.find(item => item.id === flash.panel);
+      if (panel) return { x: panel.x, y: panel.y, scale: power, color };
+      return center();
+    }
+    return center();
+  }
   return <>{game && !cameraTools && <div className="board-camera" aria-label={t('room.ui.s217')}>
     <button className="button secondary" disabled={wholeBoard} title={wholeBoard ? t('room.ui.overview_zoom_off') : undefined} onClick={() => camera.scale(1.4)}>{t('room.ui.jsx')}</button>
     <button className="button secondary" disabled={wholeBoard} title={wholeBoard ? t('room.ui.overview_zoom_off') : undefined} onClick={() => camera.scale(1 / 1.4)}>{t('room.ui.jsx.2')}</button>
@@ -481,5 +531,41 @@ export function Board({ overlay, selectablePanels = [], choiceTag, cue, position
       </g>;
     })}
     {overlay}
-  </svg></>;
+  </svg>
+    {/* FB-121（真人 2026-11-30 的 FB-121，`DEV-141`）：「展示特效」节点诱发的**一次性**特效层，画在**棋盘之上单独一层**（见下面那段层级），四件套（闪光爆芯／扩散环／光点上浮／文字飘升）全是这里几行 SVG ＋ CSS keyframes，
+        没有外部资源；档位多大、多久、几颗、字号缩到多少都由 `shared/effectFlashes.ts` 算好，这边只画。
+        颜色只有一个出口：`--fx-color`（席位色由 `flashSeatColor` 现取，暖金／冷白是那边的两个定值），
+        与 FB-120 那颗常驻徽标、FB-069 那面旗同一口径。动画本身在 `game-presentation.css` 里点名豁免了
+        三道全局闸门（`.motion-reduced *`／系统减少动效／本机验证夹具），因为这一族在「节奏＝无」下
+        整条都不播（闸门在 `useGamePresentation`），不需要在这里停成静止画面。
+        层级（真人 2026-12-01 00:29：「特效的层级感觉不够高。希望仅在弹窗之下」）：这一层**不再画在
+        `.board-svg` 里面**——一张 svg 是一个整体绘制层，里面画得再靠后也压不过 svg 外面那些界面块
+        （镜头工具条 z2、中央弹窗 z3、「你的选择」那块行动面板与手牌 z4），特效会被它们盖住。于是改成与棋盘
+        **同一格、同一个 `camera.viewBox`** 的独立一层 `.board-fx-overlay`（`pointer-events:none`，所以
+        不吃点击，棋盘该拖该点的照旧），压在棋盘区一切之上，只留中央弹窗（`.game-presentation`）与
+        倒地遮罩（`.ko-overlay`）在它上面。这一层只在有特效时渲染，而只有 `Play`（对局、工坊对局沙盒、
+        手机访客端读的是同一份）会递 `flashes`，所以工坊画布、地图预览与首页那张小盘都不会多出这个元素。 */}
+    {!!flashes?.length && <svg className="board-fx-overlay" viewBox={camera.viewBox} preserveAspectRatio="xMidYMid meet" aria-hidden="true"><g className="board-fx-layer">{flashes.map(item => {
+      const { x, y, scale, color } = flashPlacement(item.flash);
+      const text = item.flash.kind === 'text' ? item.flash.text ?? '' : '';
+      const font = text ? flashTextSize(text, item.flash.anchor) : 0;
+      return <g key={`board-fx-${item.seq}`} data-fx-kind={item.flash.kind} data-fx-power={item.flash.power}
+        data-fx-tone={item.flash.tone} data-fx-anchor={item.flash.anchor}
+        className={`board-fx board-fx-${item.flash.kind}`} transform={`translate(${x},${y}) scale(${scale})`}
+        style={{ '--fx-color': color, '--fx-duration': `${item.duration}ms`, '--fx-lift': `-${FLASH_RISE_LIFT}px` } as React.CSSProperties}>
+        {item.flash.kind === 'burst' && <>
+          <g className="board-fx-core"><circle r={FLASH_CORE_RADIUS} /></g>
+          <g className="board-fx-rays">{flashRays().map((ray, index) => <line key={`board-fx-ray-${index}`} x1={ray.x1} y1={ray.y1} x2={ray.x2} y2={ray.y2} strokeWidth={FLASH_RAY_STROKE} strokeLinecap="round" />)}</g>
+        </>}
+        {item.flash.kind === 'ring' && <g className="board-fx-ring"><circle r={FLASH_RING_RADIUS} fill="none" strokeWidth={FLASH_RING_STROKE} /></g>}
+        {item.flash.kind === 'rise' && <g className="board-fx-points">{flashRisePoints(item.flash.power).map((point, index) => <g key={`board-fx-point-${index}`} transform={`translate(${point.x},0)`}
+          /* 时长与相位都写成自定义属性：本地验证夹具注入的是 `*{animation:none!important}`，
+             那是 shorthand，会把直接内联的 delay 抹平（FB-120 那条实测），而自定义属性它动不着。 */
+          style={{ '--fx-point-delay': `${point.delay}ms`, '--fx-point-duration': `${point.duration}ms` } as React.CSSProperties}>
+          <circle className="board-fx-point" r={FLASH_RISE_POINT} />
+        </g>)}</g>}
+        {item.flash.kind === 'text' && <g className="board-fx-word"><text textAnchor="middle" y={font * 0.36} fontSize={font}>{text}</text></g>}
+      </g>;
+    })}</g></svg>}
+</>;
 }

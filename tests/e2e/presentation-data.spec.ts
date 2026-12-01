@@ -7,6 +7,8 @@ import { presentationFields, type PresentationSnapshot } from '../../src/shared/
 
 
 import { match } from './presentation.helpers';
+import type { EffectFlash } from '../../src/shared/types';
+import { flashDurationMs } from '../../src/shared/effectFlashes';
 import { DEFAULT_REGION, type Region } from '../../src/shared/regions';
 import { chapterEvents } from '../../src/engine/fields';
 import { createGame } from '../../src/engine/game';
@@ -582,4 +584,208 @@ test('a CPU-driven seat rolls its dice popup by itself even with manual dice on 
   await expect(page.getByRole('button', { name: '点击掷骰' })).toHaveCount(0);
   await page.clock.runFor(700);
   await expect(page.locator('.cue-result')).toContainText('骰点 4');
+});
+
+/** 特写：按那颗特效自己的包围盒裁一块（四周各让 34 css 像素）——整盘 1050 宽里那颗只有几十像素，不裁看不出观感。
+ *  拍之前用 Web Animations API 把这一族的动画定到 45% 那一帧：本地这套假时钟既推不动 CSS 动画、
+ *  连 rAF 也不会走（实测两种等法都超时），而 `currentTime` 直接作用在渲染上，与页面时钟无关。 */
+async function holdFlashFrame(page: Page) {
+  // 定在 45% 那一帧并 pause()：截图那一次往返要一两百毫秒，不冻住就会拍到已经淡出去的那一帧。
+  await page.evaluate(() => {
+    for (const element of Array.from(document.querySelectorAll('.board-fx, .board-fx *'))) {
+      for (const animation of element.getAnimations()) {
+        const duration = Number(animation.effect?.getComputedTiming().duration ?? 0);
+        if (!Number.isFinite(duration) || duration <= 0) continue;
+        animation.currentTime = Math.round(duration * 0.45);
+        animation.pause();
+      }
+    }
+  });
+}
+
+/** 特写：按那颗特效自己的包围盒裁一块（四周各让 80 css 像素），先定帧再截。 */
+async function flashCloseUp(page: Page, path: string) {
+  await holdFlashFrame(page);
+  const box = await page.locator('.board-fx').boundingBox();
+  const pad = 80;
+  await page.screenshot({ path, clip: { x: box!.x - pad, y: box!.y - pad, width: box!.width + pad * 2, height: box!.height + pad * 2 } });
+}
+test('a node-triggered flash plays once on the board layer with no popup, no wait and no catch-up (FB-121)', async ({ page }) => {
+  // FB-121（真人 2026-11-30 的「展示特效」节点，DEV-141）：这条钉的是**下发到画出来**那一段——
+  // 引擎落一条 logHidden 事件、棋盘按播放头画一次、到点自己消失，全程不碰中心弹窗那条队列。
+  const { view, update } = await match(page);
+  const push = (fx: EffectFlash) => {
+    const seq = (view.events.at(-1)?.seq ?? 0) + 1;
+    view.events.push({ seq, chapter: view.chapter, kind: 'info', text: '展示特效测试', logHidden: true, fx });
+    view.revision++; update();
+  };
+  const flash = page.locator('.board-fx');
+  const seat = view.players[0].id;
+  push({ kind: 'burst', power: 'normal', tone: 'seat', anchor: 'unit', unit: seat, actor: seat });
+  await expect(flash).toHaveCount(1);
+  await expect(flash).toHaveAttribute('data-fx-kind', 'burst');
+  await expect(flash).toHaveAttribute('data-fx-power', 'normal');
+  await expect(flash).toHaveAttribute('data-fx-anchor', 'unit');
+  // 颜色只有一个出口：席位色（第一席那枚 #e98349），由 Board 现取写在 --fx-color 上，CSS 里没有第二份。
+  const color = await flash.evaluate(element => (element as SVGGraphicsElement).style.getPropertyValue('--fx-color'));
+  expect(color.trim().toLowerCase()).toBe('#e98349');
+  // 纯装饰：读屏不念、也不吃点击（`aria-hidden` 现在挂在那层自己的 svg 上）。
+  await expect(page.locator('.board-fx-overlay .board-fx-layer')).toHaveCount(1);
+  await expect(page.locator('.board-fx-overlay')).toHaveAttribute('aria-hidden', 'true');
+  // 层级（真人 2026-12-01 00:29 追加）：这一层要在棋盘区所有界面块之上、只在中央弹窗之下。
+  // 它与棋盘共用同一个 viewBox，靠「同一个矩形框」对位，所以两层的外框必须一比一对齐。
+  const stack = await page.evaluate(() => {
+    const level = (selector: string) => { const element = document.querySelector(selector); return element ? Number(getComputedStyle(element).zIndex) : Number.NaN; };
+    const top = document.querySelector('.board-fx-overlay')!.getBoundingClientRect();
+    const under = document.querySelector('.board-svg')!.getBoundingClientRect();
+    return { fx: level('.board-fx-overlay'), camera: level('.board-camera'), dock: level('.board-action-dock'), hand: level('.hand-section'), cue: level('.game-presentation'),
+      // 上面那几个 z-index 只有在同一个堆叠上下文里才比得出先后，所以把上下文本身也钉住。
+      // 棋盘把出界内容裁掉（`.board-svg.game-board` 的 overflow:hidden），特效层必须一起裁，
+      // 否则射线会溢到上面那排镜头工具条那一带（真人 2026-12-01 00:50「不要盖过工具条」的另一条路径）。
+      clipped: getComputedStyle(document.querySelector('.board-fx-overlay')!).overflow,
+      isolated: getComputedStyle(document.querySelector('.board-stage')!).isolation,
+      drift: Math.max(Math.abs(top.x - under.x), Math.abs(top.y - under.y), Math.abs(top.width - under.width), Math.abs(top.height - under.height)) };
+  });
+  expect(stack.drift, '特效层与棋盘不同格不同尺寸就是坐标全歪').toBeLessThan(1);
+  expect(stack.fx).toBe(5);
+  // 特效压过行动面板与手牌（真人 00:29），但**不压镜头工具条**（同日 00:50 补的那句）。
+  for (const key of ['dock', 'hand'] as const) {
+    expect(Number.isNaN(stack[key]), `${key} 这块界面本该在这页上（它是特效要压过的那一层）`).toBe(false);
+    expect(stack[key], `${key} 应当被特效压过`).toBeLessThan(stack.fx);
+  }
+  expect(Number.isNaN(stack.camera), '镜头工具条本该在这页上').toBe(false);
+  expect(stack.camera, '镜头工具条不该被特效盖过（真人 00:50：「不要盖过工具条」）').toBeGreaterThan(stack.fx);
+  expect(stack.cue, '中央弹窗仍在特效之上（真人要的是「仅在弹窗之下」）').toBeGreaterThan(stack.fx);
+  expect(stack.cue, '中央弹窗也仍在工具条之上').toBeGreaterThan(stack.camera);
+  expect(stack.isolated, '.board-stage 不是一个堆叠上下文，上面那些 z-index 白比').toBe('isolate');
+  // 这条是哨兵：svg 根的 computed overflow 浏览器本来就是 hidden，所以它挡的是「被人显式改成 visible」
+  // （`styles.css` 里 `.board-svg{overflow:visible}` 就是那种写法），真正有牙的是单测里钉 CSS 原文那一条。
+  expect(stack.clipped, '特效层被显式改成不裁出界内容，射线就会溢出到工具条那一带').toBe('hidden');
+  // 而且这一层与那排镜头按钮在这套布局里**根本不相交**（按钮在棋盘上方那一行），叠加上面那条 z-index，
+  // 「不要盖过工具条」是几何＋堆叠两道一起成立的。
+  const barBox = await page.locator('.board-camera').boundingBox();
+  const fxBox = await page.locator('.board-fx-overlay').boundingBox();
+  expect(barBox, '镜头工具条不在页上，这条几何判据就没意义').not.toBeNull();
+  expect(fxBox, '特效层不在页上，这条几何判据就没意义').not.toBeNull();
+  expect(barBox!.y + barBox!.height, '工具条那一行本该在棋盘区之外，相交了就说明布局变了').toBeLessThanOrEqual(fxBox!.y);
+  // 中心弹窗一个都没弹——不进那条队列，所以既不抢位置，也不会把玩家的待选择按住。
+  await expect(page.locator('.presentation-cue')).toHaveCount(0);
+  // 实拍留档（浅色一整盘＋那一颗的特写）：这颗特效只走棋盘层，画面里没有弹窗、也没有遮罩。
+  await page.screenshot({ path: '.cache/screenshots/fb121-flash/board-light.png' });
+  await flashCloseUp(page, '.cache/screenshots/fb121-flash/burst-light.png');
+  // 到点自己消失（标准档时长由 shared/effectFlashes.ts 给）。
+  await page.clock.runFor(flashDurationMs('normal') + 160);
+  await expect(flash).toHaveCount(0);
+
+  // 三档落点都落在该落的地方：挂在单位＝棋子那一档（y 比格子中心高 26），落在格子＝格子中心。
+  const map = toCatalog(samplePack()).maps['seed-orbit'];
+  const panel = map.panels.find(item => item.id === 'p3')!;
+  push({ kind: 'ring', power: 'small', tone: 'gold', anchor: 'panel', panel: 'p3', actor: seat });
+  await expect(flash).toHaveAttribute('data-fx-anchor', 'panel');
+  // 外层那一组是 translate(落点) scale(强度)——强度档就在串尾，所以按前缀比，不整串等值。
+  await expect(flash).toHaveAttribute('transform', new RegExp(`^translate\\(${panel.x},${panel.y}\\) scale\\(`));
+  const gold = await flash.evaluate(element => (element as SVGGraphicsElement).style.getPropertyValue('--fx-color'));
+  expect(gold.trim().toLowerCase()).toBe('#d9a13a');
+  await page.clock.runFor(flashDurationMs('small') + 160);
+  await expect(flash).toHaveCount(0);
+  // 画面中央：不落在任何格子或棋子上（落点是当前视野正中，与弹窗同一个位置，但仍不产生等待）。
+  push({ kind: 'rise', power: 'large', tone: 'white', anchor: 'center', actor: seat });
+  await expect(flash).toHaveAttribute('data-fx-anchor', 'center');
+  const centered = await flash.getAttribute('transform');
+  expect(centered, '画面中央那一档也得是棋盘层的 translate+scale 写法').toMatch(/^translate\(-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?\) scale\(/);
+  expect(centered, '这一档不该落在刚才那颗格子上').not.toContain(`translate(${panel.x},${panel.y})`);
+  // 光点上浮那五颗都在，且各自带着错开的相位（写进自定义属性，验证夹具那句 shorthand 抹不平）。
+  await expect(page.locator('.board-fx-point')).toHaveCount(5);
+  const delays = await page.locator('.board-fx-points > g').evaluateAll(list => list.map(item => (item as SVGGraphicsElement).style.getPropertyValue('--fx-point-delay')));
+  expect(new Set(delays).size).toBe(5);
+  await page.clock.runFor(flashDurationMs('large') + 160);
+  await expect(flash).toHaveCount(0);
+  // 两张整页实拍（真人 2026-12-01 00:29 那条「层级不够高」）：一张落在画面正中，一张**落在「你的选择」
+  // 那块面板底下那一格**——面板是 z4、原本把特效整个盖住，现在特效画在它之上。那一格是现算出来的：
+  // 把面板中心那个屏幕点用 `getScreenCTM().inverse()` 换回棋盘用户坐标，再从这张地图里找最近的一格。
+  push({ kind: 'burst', power: 'large', tone: 'gold', anchor: 'center', actor: seat });
+  await expect(page.locator('.board-fx[data-fx-anchor="center"]')).toHaveCount(1);
+  await holdFlashFrame(page);
+  await page.screenshot({ path: '.cache/screenshots/fb121-flash/center-over-ui.png' });
+  await page.clock.runFor(flashDurationMs('large') + 160);
+  await expect(page.locator('.board-fx')).toHaveCount(0);
+  // 量的是那块会盖住棋盘的卡片本身（`.board-action-dock` 是整行通栏、里面靠右对齐，拿它的中心
+  // 会落到棋盘正中，取出来的就不是被压住那一格——第一版实拍就是这么错的）。
+  const dockBox = await page.locator('.board-action-dock .action-panel').boundingBox();
+  const underPoint = await page.evaluate(({ x, y }) => {
+    const svg = document.querySelector('.board-svg') as SVGSVGElement;
+    const matrix = svg.getScreenCTM();
+    if (!matrix) return null;
+    const back = new DOMPoint(x, y).matrixTransform(matrix.inverse());
+    return { x: back.x, y: back.y };
+  }, { x: dockBox!.x + dockBox!.width / 2, y: dockBox!.y + dockBox!.height / 2 });
+  expect(dockBox, "「你的选择」那块面板不在页上，这张实拍就没意义").not.toBeNull();
+  // 工具条那一带来一张实拍：把「镜头工具条中心」那个屏幕点换回棋盘坐标、找最近的一格，
+  // 特效落在那格上应当**被工具条压住**（与上面那块面板正好相反）。
+  const cameraBox = await page.locator('.board-camera').boundingBox();
+  // 这一张实拍落点取的是「镜头工具条中心那一格」：按钮在棋盘上方那一行，特效在棋盘区里，
+  // 两者本就不相交（下面那条几何判据钉的就是这件事），所以这张图给人看的是「工具条一带闪一下也不会糊到按钮上」。
+  const cameraPoint = await page.evaluate(({ x, y }) => {
+    const svg = document.querySelector('.board-svg') as SVGSVGElement;
+    const matrix = svg.getScreenCTM();
+    if (!matrix) return null;
+    const back = new DOMPoint(x, y).matrixTransform(matrix.inverse());
+    return { x: back.x, y: back.y };
+  }, { x: cameraBox!.x + cameraBox!.width / 2, y: cameraBox!.y + cameraBox!.height / 2 });
+  const underCameraPanel = map.panels.reduce((best, item) =>
+    Math.hypot(item.x - cameraPoint!.x, item.y - cameraPoint!.y) < Math.hypot(best.x - cameraPoint!.x, best.y - cameraPoint!.y) ? item : best);
+  push({ kind: 'ring', power: 'large', tone: 'gold', anchor: 'panel', panel: underCameraPanel.id, actor: seat });
+  await expect(page.locator('.board-fx[data-fx-anchor="panel"]')).toHaveCount(1);
+  await holdFlashFrame(page);
+  await page.screenshot({ path: '.cache/screenshots/fb121-flash/under-camera-bar.png' });
+  await page.clock.runFor(flashDurationMs('large') + 160);
+  await expect(page.locator('.board-fx')).toHaveCount(0);
+  const hiddenPanel = map.panels.reduce((best, item) =>
+    Math.hypot(item.x - underPoint!.x, item.y - underPoint!.y) < Math.hypot(best.x - underPoint!.x, best.y - underPoint!.y) ? item : best);
+  push({ kind: 'burst', power: 'large', tone: 'gold', anchor: 'panel', panel: hiddenPanel.id, actor: seat });
+  await expect(page.locator('.board-fx[data-fx-anchor="panel"]')).toHaveCount(1);
+  await holdFlashFrame(page);
+  await page.screenshot({ path: '.cache/screenshots/fb121-flash/over-action-panel.png' });
+  await page.clock.runFor(flashDurationMs('large') + 160);
+  await expect(page.locator('.board-fx')).toHaveCount(0);
+  // 文字档把那行字原样画出来（emoji 也在）。
+  push({ kind: 'text', power: 'normal', tone: 'seat', anchor: 'center', actor: seat, text: '🔥蓄力中' });
+  await expect(page.locator('.board-fx-word text')).toHaveText('🔥蓄力中');
+  await page.clock.runFor(flashDurationMs('normal') + 160);
+
+  // 同屏并发上限六颗：一次涌进来八条，多出来的直接丢（不排队积压到下一次行动）。
+  for (let index = 0; index < 8; index++) push({ kind: 'ring', power: 'small', tone: 'seat', anchor: 'center', actor: seat });
+  await expect(flash).toHaveCount(6);
+  await page.clock.runFor(flashDurationMs('small') + 240);
+  await expect(flash).toHaveCount(0);
+
+  // 节奏（界面上那行「动画效果」）拨到「无」就整条不播：一次性特效没有「停了还读得清」的要求。
+  await page.getByRole('button', { name: '动画效果：无', exact: true }).click();
+  push({ kind: 'burst', power: 'large', tone: 'gold', anchor: 'center', actor: seat });
+  // 先推一格虚拟时钟，让那一条事件真的走到播放头（不推就直接查 0 颗会在特效还没上屏那一刻白过——
+  // pace-off 那次反证实测：改造过的构建里棋盘上明明多了一颗，这一条却仍然是绿的）。
+  await page.clock.runFor(60);
+  await expect(flash).toHaveCount(0);
+});
+
+
+test('the same board-layer flash reads on the dark theme too (FB-121)', async ({ page }) => {
+  // 这一族的颜色只有一个出口（席位色／暖金／冷白），深浅两档都得读得出，而且不给 theme-dark 补色——
+  // 判据在 tests/presentation.test.ts 那条 CSS 钉里，这里只留一张黑夜实拍给人看对比。
+  // 系统偏好要在进页之前就改（app-library.spec.ts 那条实测：进页之后再改要重载页面才行）。
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const { view, update } = await match(page);
+  const push = (fx: EffectFlash) => {
+    const seq = (view.events.at(-1)?.seq ?? 0) + 1;
+    view.events.push({ seq, chapter: view.chapter, kind: 'info', text: '展示特效测试', logHidden: true, fx });
+    view.revision++; update();
+  };
+  const seat = view.players[0].id;
+  push({ kind: 'ring', power: 'large', tone: 'white', anchor: 'unit', unit: seat, actor: seat });
+  await expect(page.locator('.board-fx[data-fx-kind="ring"]')).toHaveCount(1);
+  await page.screenshot({ path: '.cache/screenshots/fb121-flash/board-dark.png' });
+  await flashCloseUp(page, '.cache/screenshots/fb121-flash/ring-dark.png');
+  await page.clock.runFor(flashDurationMs('large') + 200);
+  await expect(page.locator('.board-fx')).toHaveCount(0);
+  await page.emulateMedia({ colorScheme: null });
 });

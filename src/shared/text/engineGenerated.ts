@@ -146,4 +146,6 @@ export const engineGeneratedTexts = {
   'engine.error_player_missing': '玩家不存在',
   'engine.error_card_uses_exhausted': '本回合移动前可用卡片次数已用完',
   'engine.error_battle_state_lost': '战斗状态丢失',
+// DEV-141（FB-121）：「展示特效」节点那条隐藏日志（不进对局面板，见 MatchLog 的 logHidden 闸门）。
+  'engine.log.show_effect': '播放一次展示特效：{name}',
 } as const;

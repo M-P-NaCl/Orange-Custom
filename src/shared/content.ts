@@ -14,6 +14,9 @@ import { upgradeLegacyStats } from './legacyStats';
 import { inlineReservesOf, supportsInlineReserves } from './inlineReserves';
 // FB-058：「属性固定」可钉的属性清单只在 statFixes.ts 写一次，zod 校验与节点属性页共用它。
 import { FIXABLE_STATS } from './statFixes';
+// DEV-141（FB-121）：「展示特效」那四个档位代码的合法取值同样只写一处（shared/effectFlashes.ts），
+// zod 校验、节点属性页与引擎那条退让梯子读的都是那一份。
+import { EFFECT_FLASH_ANCHORS, EFFECT_FLASH_KINDS, EFFECT_FLASH_POWERS, EFFECT_FLASH_TONES } from './effectFlashes';
 import type { EffectGraphDocument } from './graph/types';
 import { t, tp } from './text';
 import { MAP_COORDINATE_LIMITS, withinMapBounds } from './mapLayout';
@@ -114,6 +117,10 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', 
   // FB-032：「弹窗提示」——同样只往外发布信息、不改游戏状态，区别是画面中央会弹一次这行字。
   z.object({ op: z.literal('playMusic'), music: expression, id: nodeId }),
   z.object({ op: z.literal('notice'), text: z.string().max(300), id: nodeId }),
+  // DEV-141（真人 2026-11-30 的 FB-121）：「展示特效」——只往棋盘上播一次特效，不改状态、也不产生等待。
+  // 四个档位代码是节点属性（写死在 config，不是表达式，取值清单与退让全在 shared/effectFlashes.ts），
+  // 「目标单位／格子／文字」三个端口才是表达式，全都可选：留空＝挂在触发者身上那条退让。
+  z.object({ op: z.literal('showEffect'), effect: z.enum(EFFECT_FLASH_KINDS), power: z.enum(EFFECT_FLASH_POWERS).optional(), tone: z.enum(EFFECT_FLASH_TONES).optional(), anchor: z.enum(EFFECT_FLASH_ANCHORS).optional(), text: expression.optional(), target: expression.optional(), panel: expression.optional(), id: nodeId }),
 ]));
 function validImage(value: string) {
   if (!/^data:image\/webp;base64,[A-Za-z0-9+/=]+$/.test(value)) return false;

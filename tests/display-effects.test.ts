@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   DISPLAY_ANCHOR_Y, DISPLAY_BED_RADIUS, DISPLAY_DRIFT_ANGLES, DISPLAY_DRIFT_RADIUS, DISPLAY_ORBIT_COUNT, DISPLAY_ORBIT_PARTICLE,
   DISPLAY_ORBIT_RADIUS, DISPLAY_ORBIT_STEP, DISPLAY_PARTICLE_TEXT_FONT_MIN, DISPLAY_PARTICLE_TEXT_MAX_WIDTH,
+  DISPLAY_COUNT_DIGIT_WIDTH, DISPLAY_COUNT_GAP, DISPLAY_COUNT_PAD_RIGHT, DISPLAY_COUNT_TIMES_WIDTH,
+  displayTextWidth,
   DISPLAY_ROW_MAX_WIDTH, DISPLAY_SEAT_ANGLE_OFFSET, DISPLAY_TEXT_FONT_MAX, DISPLAY_TEXT_FONT_MIN,
   displayCarrierOf, displayChipContent, displayCodePoints, displayMarkerOf, displayOwnerImage, displayPillGeometry, resolveDisplayContent, seatDisplayMarkers, supportsDisplayEffect, withDisplayOwnerImage,
 } from '../src/shared/displayEffects';
@@ -99,12 +101,13 @@ describe('held-work display badges (FB-120)', () => {
   it('keeps the author text whole on the board, shrinking the font before widening the pill', () => {
     const short = displayPillGeometry('加速');
     expect(short.fontSize).toBe(DISPLAY_TEXT_FONT_MAX);
-    expect(short.width).toBeCloseTo(2 * DISPLAY_TEXT_FONT_MAX + 4.8, 4);
+    // 每码点倍数是 2026-12-01 在真浏览器里量出来的：汉字 1.06 em（照实测取，多留的富余会摊到两侧把数字推远）、emoji 取 1.4（实测 1.37，各家字形差得多，兜一下）。
+    expect(short.width).toBeCloseTo(2 * 1.06 * DISPLAY_TEXT_FONT_MAX + 4.8, 4);
     // 长文本：字号先降到下限 3，再往外把胶囊加宽——**不裁字**，所以那 20 个字原样留在 marker.text 上。
     const long = '蓄'.repeat(20);
     const shrunk = displayPillGeometry(long);
     expect(shrunk.fontSize).toBe(DISPLAY_TEXT_FONT_MIN);
-    expect(shrunk.width).toBeCloseTo(20 * DISPLAY_TEXT_FONT_MIN + 4.8, 4);
+    expect(shrunk.width).toBeCloseTo(20 * 1.06 * DISPLAY_TEXT_FONT_MIN + 4.8, 4);
     expect(shrunk.width).toBeGreaterThan(DISPLAY_ROW_MAX_WIDTH);
     const work = reserve('fb120-longtext', { display: { style: 'badge', source: 'text', text: long } });
     const [marker] = seatDisplayMarkers({ reserves: [{ definitionId: work.id, layers: 1 }], lookup: lookupOf(work) });
@@ -226,6 +229,25 @@ describe('held-work display badges (FB-120)', () => {
     expect(delays[0]).toBe(0);
     expect(delays[1]).toBeGreaterThan(delays[0]);
     expect(delays[2]).toBeGreaterThan(delays[1]);
+  });
+
+  it('给层数「×N」留出的位置既不越框、也不与内容之间空一大段（真人 2026-12-01：「数字离得比较远，且有爆框现象」）', () => {
+    // 根因两条，都在这儿钉住：① 那把尺以前**连乘号都没算**（实测整个「×2」墨迹 6.6，以前只留 6.2，
+    //    于是数字右沿顶出边框 0.55——真人在光环那一圈上看得最清楚）；② 内容区右边那道内边距照留着，
+    //    数字又按「整体居中让位」摆，富余全落在中间，看着就是「离得远」。
+    expect(DISPLAY_COUNT_TIMES_WIDTH + DISPLAY_COUNT_DIGIT_WIDTH, '「×2」实测墨迹 6.6，预留必须盖得住').toBeGreaterThanOrEqual(6.6);
+    expect(DISPLAY_COUNT_TIMES_WIDTH + 2 * DISPLAY_COUNT_DIGIT_WIDTH, '「×10」实测 9.3').toBeGreaterThanOrEqual(9.3);
+    expect(DISPLAY_COUNT_TIMES_WIDTH + 3 * DISPLAY_COUNT_DIGIT_WIDTH, '「×100」实测 12.1').toBeGreaterThanOrEqual(12.1);
+    const work = reserve('fb120-countfit', { stacking: 'stack', display: { style: 'aura', source: 'text', text: '🔥蓄力中' } });
+    const [marker] = seatDisplayMarkers({ reserves: [{ definitionId: work.id, layers: 2 }], lookup: lookupOf(work) });
+    const ink = DISPLAY_COUNT_TIMES_WIDTH + DISPLAY_COUNT_DIGIT_WIDTH;
+    // 内容那一段的「排字宽度」（不含左右内边距）：数字就该接在它右边、只剩一条窄缝。
+    const advance = displayTextWidth('🔥蓄力中', marker.fontSize);
+    const advanceRight = marker.contentX! + advance / 2;
+    expect(marker.shape, '带层数就得长成胶囊，才装得下内容加数字').toBe('pill');
+    expect(+(marker.countX! + ink / 2).toFixed(2), '数字墨迹的右沿要在边框里面，还留着右边距').toBeLessThanOrEqual(+(marker.width / 2 - DISPLAY_COUNT_PAD_RIGHT + 0.01).toFixed(2));
+    expect(+(marker.countX! - ink / 2 - advanceRight).toFixed(2), '数字与内容之间只有那条窄缝（不许空一大段）').toBeCloseTo(DISPLAY_COUNT_GAP, 1);
+    expect(+(marker.contentX! - advance / 2).toFixed(2), '内容的左沿也要留在边框里面（那道左内边距还在）').toBeGreaterThanOrEqual(+(-marker.width / 2).toFixed(2));
   });
 
   it('shrinks an author line used as particles but still draws every character', () => {

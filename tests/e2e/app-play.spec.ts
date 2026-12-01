@@ -302,12 +302,13 @@ test('keeps a resident badge by the pawn while the seat holds the reserve, and n
   const three = { op: 'literal', value: 3 };
   const two = { op: 'literal', value: 2 };
   const one = { op: 'literal', value: 1 };
+  const ten = { op: 'literal', value: 10 };
   // 一份配了展示（光环＋自定义文本＋「明暗闪烁」动作），一份没配：同一次授予，两边待遇要当场看得出差别。
   // 载体与动作写在同一条上正是第二轮的结构（真人 14:0x 拍板「载体 × 动作两层」），两边各跑各的动画。
   const badged = { kind: 'reserve', id: 'fb120-badged', name: '常驻徽标储备', author: '', revision: 1, stacking: 'stack', unit: 'turn', description: '配了展示的储备', scripts: [], display: { style: 'aura', motion: 'blink', source: 'text', text: '🔥蓄力中' } };
   const plain = { kind: 'reserve', id: 'fb120-plain', name: '未配展示的储备', author: '', revision: 1, stacking: 'cross', unit: 'turn', description: '没配这一条', scripts: [] };
   // 第三份配「徽标＋作品图像」：图像档**不再垫那层圆底板**（真人 2026-11-30 13:4x），作品图本身就是那颗图标。
-  const imaged = { kind: 'reserve', id: 'fb120-image', name: '作品图徽标储备', author: '', revision: 1, stacking: 'cross', unit: 'turn', description: '配了徽标＋作品图像的储备', scripts: [], image: SQUARE_WEBP, display: { style: 'badge', source: 'image' } };
+  const imaged = { kind: 'reserve', id: 'fb120-image', name: '作品图徽标储备', author: '', revision: 1, stacking: 'stack', unit: 'turn', description: '配了光环＋作品图像的储备（十层 → ×10，就是真人 2026-12-01 那张截图的形状）', scripts: [], image: SQUARE_WEBP, display: { style: 'aura', source: 'image' } };
   // 第二轮的两档「粒子就是图标本身」：环绕（中央不放本体，三颗作品图绕着角色转）与飘落（本体在场，三颗往下散）。
   const orbit = { kind: 'reserve', id: 'fb120-orbit', name: '环绕粒子储备', author: '', revision: 1, stacking: 'cross', unit: 'turn', description: '环绕＋作品图像', scripts: [], image: SQUARE_WEBP, display: { style: 'orbit', source: 'image' } };
   const drift = { kind: 'reserve', id: 'fb120-drift', name: '飘落粒子储备', author: '', revision: 1, stacking: 'cross', unit: 'turn', description: '飘落＋自定义文本＋左右摇摆', scripts: [], display: { style: 'drift', motion: 'sway', source: 'text', text: '🎁' } };
@@ -323,7 +324,7 @@ test('keeps a resident badge by the pawn while the seat holds the reserve, and n
     scripts: [{ event: 'onPlay', body: [
       { op: 'grantReserve', target: { op: 'context', key: 'self' }, duration: three, layers: two, reserveId: badged.id },
       { op: 'grantReserve', target: { op: 'context', key: 'self' }, duration: three, layers: one, reserveId: plain.id },
-      { op: 'grantReserve', target: { op: 'context', key: 'self' }, duration: three, layers: one, reserveId: imaged.id },
+      { op: 'grantReserve', target: { op: 'context', key: 'self' }, duration: three, layers: ten, reserveId: imaged.id },
       { op: 'grantReserve', target: { op: 'context', key: 'self' }, duration: three, layers: one, reserveId: orbit.id },
       { op: 'grantReserve', target: { op: 'context', key: 'self' }, duration: three, layers: one, reserveId: drift.id },
       { op: 'grantReserve', target: { op: 'context', key: 'self' }, duration: three, layers: one, reserveId: legacy.id },
@@ -345,6 +346,22 @@ test('keeps a resident badge by the pawn while the seat holds the reserve, and n
   await expect(badge).toHaveAttribute('data-display-style', 'aura');
   await expect(badge).toHaveAttribute('data-display-source', 'text');
   await expect(badge).toHaveAttribute('data-display-count', '2');
+  // 真人 2026-12-01：「角标（以及光环）模式下显示层数时，层数的数字（×2 含乘号）离得比较远，且有爆框现象」。
+  // 两条各钉一个方向：数字整截（含描边的墨迹）必须在框里面，且与内容之间只留一条窄缝、不许空出一大段。
+  // 框取 `.pawn-display-bed`；图像档不垫底板，那就取光环那一圈——那正是真人截图里看得见的那道边。
+  const geometry = (locator: typeof badge) => locator.evaluate(node => {
+    const box = (el: Element | null) => { if (!el) return null; const b = (el as SVGGraphicsElement).getBBox(); return { left: +b.x.toFixed(2), right: +(b.x + b.width).toFixed(2) }; };
+    const frame = box(node.querySelector('.pawn-display-bed') ?? node.querySelector('.pawn-display-ring'));
+    const content = box(node.querySelector('.pawn-display-glyph') ?? node.querySelector('.pawn-display-image'));
+    const count = box(node.querySelector('.pawn-display-count'));
+    return { frame, content, count };
+  });
+  const textGeometry = await geometry(badge);
+  expect(textGeometry.count && textGeometry.frame, '×2 那颗要能同时读到数字与边框').toBeTruthy();
+  expect(+(textGeometry.count!.right - textGeometry.frame!.right).toFixed(2), '「×N」不许顶出边框（2026-11-30 那版实测溢出 0.55，就是真人说的爆框）').toBeLessThanOrEqual(0);
+  const textGap = +(textGeometry.count!.left - textGeometry.content!.right).toFixed(2);
+  expect(textGap, '数字与内容之间只留一条窄缝（以前实测 1.3 起步、还额外背着 2.4 的内边距，看着就是「离得远」）').toBeLessThanOrEqual(2.4);
+  expect(textGap, '也不能贴死糊在一起').toBeGreaterThan(0.2);
   // 作者那行文本在棋盘上**全画**、不裁字（缩字号由 shared/displayEffects.ts 那把尺算好）。
   await expect(badge.locator('.pawn-display-glyph')).toHaveText('🔥蓄力中');
   // 光环那一圈是「挂在谁身上」的颜色出口：那一圈必须画出来（颜色按席位，写在 inline stroke 上）。
@@ -361,6 +378,12 @@ test('keeps a resident badge by the pawn while the seat holds the reserve, and n
   await expect(imageBadge.locator('.pawn-display-image')).toHaveAttribute('width', '10.4');
   await expect(imageBadge.locator('.pawn-display-bed'), '图像档不该再有那层圆底板').toHaveCount(0);
   await expect(imageBadge.locator('.pawn-display-body'), '本体仍在，只是不垫那层底板').toHaveCount(1);
+  await expect(imageBadge).toHaveAttribute('data-display-count', '10');
+  const imageGeometry = await geometry(imageBadge);
+  expect(+(imageGeometry.count!.right - imageGeometry.frame!.right).toFixed(2), '图像＋×10 也不许顶出光环那一圈（真人那张截图就是这个形状）').toBeLessThanOrEqual(0);
+  const imageGap = +(imageGeometry.count!.left - imageGeometry.content!.right).toFixed(2);
+  expect(imageGap, '数字离作品图也要近').toBeLessThanOrEqual(2.4);
+  expect(imageGap, '也别贴死').toBeGreaterThan(0.2);
   // 真人 2026-11-30 那句「该功能不影响游戏节奏，暂不加开关」的现证：这一台跑在 reduced-motion ＋ 游戏节奏「无」
   // ＋ 注入 `*{animation:none!important}` 的本地验证夹具下，光环那圈呼吸动画仍读得到动画名——
   // 靠的是 game-presentation.css 里那四条「三级权重＋!important」的点名豁免，不是把闸门删掉（口径也在单测里钉）。
@@ -429,6 +452,7 @@ test('keeps a resident badge by the pawn while the seat holds the reserve, and n
   const still = { animations: 'disabled' } as const;
   const bedFill = () => badge.locator('.pawn-display-bed').evaluate(node => getComputedStyle(node as Element).fill);
   const lightFill = await bedFill();
+  await pawn.screenshot({ path: '.cache/screenshots/dev139-count-fit/x10-fit.png', scale: 'device', ...still });
   await page.locator('.game-board').screenshot({ path: '.cache/screenshots/dev136-reserve-badge/light.png', ...still });
   await pawn.screenshot({ path: '.cache/screenshots/dev136-reserve-badge/light-pawn.png', scale: 'device', ...still });
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });

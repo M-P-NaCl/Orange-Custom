@@ -25,7 +25,9 @@
 .game-page .turn-label strong { overflow-wrap: anywhere; }
 .game-page .turn-label .turn-hint { display: block; margin-top: 3px; font-size: 11px; color: #627954; }
 .game-page .board-stage > .board-camera {
-  grid-area: 1 / 2; z-index: 2; align-self: start; justify-content: flex-end;
+  /* 镜头工具条压在特效层（5）之上——真人 2026-12-01 00:50：「不要盖过工具条」。
+     整条阶梯：行动面板与手牌 4 ＜ 特效 5 ＜ 镜头工具条 6 ＜ 中央弹窗 7 ＜ 倒地遮罩 8。 */
+  grid-area: 1 / 2; z-index: 6; align-self: start; justify-content: flex-end;
   max-width: 250px; padding: 10px; gap: 4px; background: #f7f7efe8;
 }
 .game-page .board-camera .button { min-height: 36px; padding: 6px 9px; }
@@ -33,8 +35,11 @@
   grid-area: 2 / 1 / 4 / -1;
   contain: size; width: 100%; height: 100%; min-height: 0; padding: 0; align-self: stretch;
 }
+/* 中央弹窗（7）与倒地遮罩（8）压在特效层（5）与镜头工具条（6）之上——真人 2026-12-01 00:29 要的是
+   「仅在弹窗之下」，同日 00:50 补一句「不要盖过工具条」，于是弹窗与遮罩各再抬一档；
+   相对顺序与原来一致（遮罩 > 弹窗 > 工具条 > 特效 > 其余界面块）。 */
 .game-page .board-stage > .game-presentation {
-  position: relative; inset: auto; grid-area: 2 / 1 / 3 / -1;
+  position: relative; inset: auto; z-index: 7; grid-area: 2 / 1 / 3 / -1;
   min-width: 0; min-height: 300px; overflow: visible; padding: 12px;
 }
 .game-page .game-presentation .presentation-cue { max-width: min(440px, 100%); box-sizing: border-box; }

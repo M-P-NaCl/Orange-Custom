@@ -789,3 +789,57 @@ test('the 获得此效果时 entry shows up for reserve works with the stacking-
   expect(errors).toEqual([]);
   expect((await request.delete('/api/library', { headers, data: { ids: [standalone.id, host.id] } })).ok()).toBe(true);
 });
+
+test('the FB-121 flash node offers four dropdowns and swaps its ports with them', async ({ page, request }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  const graph = createGraph('event', '使用此卡时', 'onPlay');
+  const flash = createNode('action:showEffect', { x: 420, y: 120 });
+  flash.config = { effect: 'burst', power: 'normal', tone: 'seat', anchor: 'unit' };
+  graph.nodes.push(flash);
+  graph.edges.push({ id: 'fb121-run', source: graph.nodes[0].id, sourcePort: 'next', target: flash.id, targetPort: 'in', kind: 'exec' });
+  const card = { id: 'fb121-card', kind: 'card', name: '展示特效验收', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [graph], records: [], variables: [] } };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  // 归目录：与「弹窗提示」「播放音乐」同一个「演出与提示」目录（纯展示那一族）。
+  await page.getByLabel('搜索节点和属性').fill('展示特效');
+  await expect(page.locator('.graph-navigation .node-library').getByRole('button', { name: '展示特效', exact: true })).toHaveAttribute('title', '演出与提示');
+  await page.getByLabel('搜索节点和属性').fill('');
+
+  const node = page.locator(`.react-flow__node[data-id="${flash.id}"]`), inspector = page.locator('.graph-inspector');
+  // 四个下拉的候选就是那四张清单（各多一项「请选择」占位）：种类四件、强度三档、配色三档、落点三档。
+  await expect(node.getByLabel('特效种类', { exact: true }).locator('option')).toHaveCount(5);
+  await expect(node.getByLabel('强度', { exact: true }).locator('option')).toHaveCount(4);
+  await expect(node.getByLabel('配色', { exact: true }).locator('option')).toHaveCount(4);
+  await expect(node.getByLabel('落点', { exact: true }).locator('option')).toHaveCount(4);
+  for (const label of ['闪光爆芯', '扩散环', '光点上浮', '文字飘升']) await expect(node.getByLabel('特效种类', { exact: true }).locator('option', { hasText: label })).toHaveCount(1);
+  for (const label of ['席位色', '暖金', '冷白']) await expect(node.getByLabel('配色', { exact: true }).locator('option', { hasText: label })).toHaveCount(1);
+  // 端口跟着档位走：默认「挂在单位身上」只给「目标单位」这一条数据端口。
+  await expect(node.locator('.target[data-handleid="target"]')).toHaveCount(1);
+  await expect(node.locator('.target[data-handleid="panel"]')).toHaveCount(0);
+  await expect(node.locator('.target[data-handleid="text"]')).toHaveCount(0);
+  // 落点换成「落在格子上」→ 换成格子端口，单位端口撤掉（留着一个用不上的输入口只会让作者多绕一条线）。
+  await node.getByLabel('落点', { exact: true }).selectOption('panel');
+  await expect(node.locator('.target[data-handleid="panel"]')).toHaveCount(1);
+  await expect(node.locator('.target[data-handleid="target"]')).toHaveCount(0);
+  // 落点换成「画面中央」→ 两条锚点端口都没有。
+  await node.getByLabel('落点', { exact: true }).selectOption('center');
+  await expect(node.locator('.target[data-handleid="panel"], .target[data-handleid="target"]')).toHaveCount(0);
+  // 种类换成「文字飘升」→ 多出一条文本端口（其余三种用不上那行字）。
+  await node.getByLabel('特效种类', { exact: true }).selectOption('text');
+  await expect(node.locator('.target[data-handleid="text"]')).toHaveCount(1);
+  await expect(node.locator('.target[data-handleid="panel"]')).toHaveCount(0);
+  // 属性页那一份与节点里联动（同一份 config，不是两套控件）。
+  await node.locator('header').click();
+  await expect(inspector.getByLabel('落点', { exact: true })).toHaveValue('center');
+  await inspector.getByLabel('强度', { exact: true }).selectOption('large');
+  await expect(node.getByLabel('强度', { exact: true })).toHaveValue('large');
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  const library = await (await request.get('/api/library')).json();
+  const stored = library.definitions.find((item: { id: string }) => item.id === card.id).effectGraph.graphs[0].nodes.find((item: { id: string }) => item.id === flash.id);
+  expect(stored.config).toMatchObject({ effect: 'text', power: 'large', tone: 'seat', anchor: 'center' });
+  expect(errors).toEqual([]);
+});

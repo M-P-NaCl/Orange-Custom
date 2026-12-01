@@ -103,7 +103,14 @@ export type Statement =
   | { op: 'log'; text: string; id?: string }
   /** FB-032：「弹窗提示」——与 log 同样不改游戏状态，只是除了留一条日志外还在画面中央弹一次文字。 */
   | { op: 'playMusic'; music: Expr; id?: string }
-  | { op: 'notice'; text: string; id?: string };
+  | { op: 'notice'; text: string; id?: string }
+  /**
+   * FB-121（真人 2026-11-30，`DEV-141`）：「展示特效」——在棋盘上播**一次**简单特效，
+   * 与「弹窗提示」同一档：不动数值、不改流程、也不产生等待（连演出队列都不进，见下面 `EffectFlash` 那段）。
+   * 五个字段都是**节点属性里的代码**（不是表达式），三个端口才是表达式：`target`＝挂在谁身上、
+   * `panel`＝落在哪一格、`text`＝文字档那行短文本。全部可选：留空就走「挂在触发者身上」那条退让。
+   */
+  | { op: 'showEffect'; effect: EffectFlashKind; power?: EffectFlashPower; tone?: EffectFlashTone; anchor?: EffectFlashAnchor; text?: Expr; target?: Expr; panel?: Expr; id?: string };
 export interface Script { event: Hook; body: Statement[]; turnScope?: TurnScope; id?: string }
 export interface PassiveEffect { target?: PassiveTarget; body: Statement[]; id?: string }
 /**
@@ -281,6 +288,37 @@ export interface ReserveInstance { id: string; definitionId: string; owner: stri
  */
 export interface UnitCombat { maxHp: number; atk: EffectNumber; def: EffectNumber; evd: EffectNumber; rec: EffectNumber }
 
+/**
+ * FB-121（真人 2026-11-30 提的「由节点诱发的一次性特效」，`DEV-141`）：「展示特效」节点在棋盘上播的那一次特效。
+ *
+ * **首批四件**（真人 20:4x 圈的「四件套」，全部用现成的 SVG＋CSS 画，不引外部资源）：
+ * `burst` 闪光爆芯／`ring` 扩散环／`rise` 光点上浮／`text` 文字飘升（最后一档读作者那行短文本）。
+ *
+ * **只画不判、也不产生等待**：这条不进 `PresentationData`——演出队列里每一项都要占一段停留、还会被
+ * `blocksChoice` 按住玩家的待选择（真人原话「也不产生等待」，所以那条路整个绕开）。引擎落一条 `logHidden`
+ * 的隐藏日志（照 `action:playMusic` 那条写法），特效数据挂在 `GameEvent.fx` 上随视图下发，
+ * 界面按「播放头走到这一刻」画在棋盘层。判定、结算、流程与存档一律没碰，四个内部版本号也不动。
+ *
+ * 三条退让（⑨：解析不到就就地退让，**不抛错**，免得一颗装饰把作者这条效果剩下的节点全打断）：
+ * 挂在单位但那个人不在棋盘上（野怪、已离场、引用为空）→ 退到触发者；触发者也不是玩家 → 退到画面中央。
+ * 落在格子但那格不存在 → 退到触发者所在格；再退一步 → 画面中央。文字档留空 → 退成闪光爆芯。
+ * 数据几何与档位全在 `shared/effectFlashes.ts`，画法在 `components/Board.tsx`，两边都不参与判定。
+ */
+export type EffectFlashKind = 'burst' | 'ring' | 'rise' | 'text';
+/** 强度三档（真人 20:4x：「时长或强度给两三个档位」）——同时改尺寸与时长，见 `FLASH_DURATIONS`／`FLASH_SCALES`。 */
+export type EffectFlashPower = 'small' | 'normal' | 'large';
+/** 配色三档：席位色（默认，跟挂在谁身上走）／暖金／冷白。席位色之外不开放自由调色。 */
+export type EffectFlashTone = 'seat' | 'gold' | 'white';
+/** 落点三档：挂在单位／落在格子／画面中央（后两档与「弹窗」同位置，但仍不产生等待）。 */
+export type EffectFlashAnchor = 'unit' | 'panel' | 'center';
+/**
+ * 引擎在节点执行那一刻**解析好**的特效数据（客户端不重跑表达式）：
+ * `unit`／`panel` 是按上面的退让梯子落定的最终落点，两者都空＝画面中央；
+ * `actor` 是触发者，只用来给 `tone: 'seat'` 找席位色（`unit` 那一档优先读被挂者的席位）。
+ */
+export interface EffectFlash { kind: EffectFlashKind; power: EffectFlashPower; tone: EffectFlashTone; anchor: EffectFlashAnchor; unit?: string; panel?: string; actor?: string; text?: string }
+
+
 export type PresentationData =
   | { type: 'move'; actor: string; path: string[]; method: 'walk' | 'warp' }
   | { type: 'roll'; actor: string; target?: string; purpose: string; raw: number; total: EffectNumber; dice: number }
@@ -305,7 +343,7 @@ export type PresentationData =
    *  类型只是不弹这个窗（与 FB-032 / FB-053 同口径），四个版本号一律不动。 */
   | { type: 'publicList'; actor: string; title: string; description?: string; items: { value: string; label: string; cardId?: string; cardZone?: CardZone }[] }
   | { type: 'turn' | 'ko' | 'revive' | 'norma' | 'victory' | 'boss'; actor: string; level?: number };
-export interface GameEvent { snapshot?: import('./presentationState').PresentationSnapshot; presentation?: PresentationData; seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'hp' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string; graphDefinitionId?: string; card?: { id: string; name: string }; visual?: 'attack' | 'defend' | 'evade'; die?: number; /** FB-078（真人 2026-11-13 22:15）：这条事件照旧随快照下发（棋盘演出、轨迹、镜头都要按步走），但不进对局日志——移动每一步一条太碎，整段只在走完时写一条。 */ logHidden?: boolean }
+export interface GameEvent { snapshot?: import('./presentationState').PresentationSnapshot; presentation?: PresentationData; seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'hp' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string; graphDefinitionId?: string; card?: { id: string; name: string }; visual?: 'attack' | 'defend' | 'evade'; die?: number; /** FB-078（真人 2026-11-13 22:15）：这条事件照旧随快照下发（棋盘演出、轨迹、镜头都要按步走），但不进对局日志——移动每一步一条太碎，整段只在走完时写一条。 */ logHidden?: boolean; /** FB-121（真人 2026-11-30，`DEV-141`）：「展示特效」节点要播的那一次特效（口径见上面 `EffectFlash` 那段）。可选字段：旧存档与旧包没有＝没有特效，四个版本号一律不动；旧版客户端读不到这个字段只是不播（不像新节点那样会判死）。 */ fx?: EffectFlash }
 export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: EffectNumber; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
 /** FB-027：卡片选项的来源区域代码（界面用 `CARD_ZONE_LABELS` 翻成「来源 · 卡组」这类标签）。 */
 export type CardZone = 'ownHand' | 'otherHand' | 'deck' | 'discard' | 'trap' | 'banner' | 'playing' | 'definition';

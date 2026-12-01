@@ -15,7 +15,10 @@ import { BLANK_HYPER_ID, resolveCardDefinition } from '../shared/blankHyper';
 import { executeGraph, type GraphTraceData } from './graphRuntime';
 // 动态费用（真人 2026-11-19）：「使用卡片」节点扣星前要取这张卡此刻的基础费用，与 game.ts 出牌那条同源。
 import { cardBaseCost } from './cardCost';
-import { DURATION_LABELS, STAT_LABELS } from '../shared/labels';
+import { DURATION_LABELS, FLASH_KIND_LABELS, STAT_LABELS } from '../shared/labels';
+// DEV-141（FB-121）：「展示特效」那条退让梯子（挂在谁／落在哪格／读不到就退到画面中央）只在
+// shared/effectFlashes.ts 写一份，引擎与界面读的是同一个结果——那边只算数据，画法在 components/Board.tsx。
+import { resolveFlash } from '../shared/effectFlashes';
 // FB-066：「限时属性调整」内部那份合成储备的定义与「不弹储备窗」的口径集中在 shared/statTuning.ts。
 import { skipsReservePopup, statTuneDefinition, statTuneId } from '../shared/statTuning';
 import { findCard, objectId, ref } from './graphObjects';
@@ -275,7 +278,7 @@ function effectRunner(
     for (const node of nodes) {
       if (passive && !acceptsPassiveNode(node)) throw new Error(t('engine.error_operation_not_passive'));
       // FB-020：在手触发只执行记录类操作（图入口 'graph' 内部的语句仍逐个过本白名单），任何改变游戏状态的行为都在此拦截。
-      if (ctx.triggerRecord && !['remember', 'set', 'if', 'log', 'notice', 'setMarker', 'graph'].includes(node.op)) throw new Error(t('engine.error_hand_trigger_record_only'));
+      if (ctx.triggerRecord && !['remember', 'set', 'if', 'log', 'notice', 'showEffect', 'setMarker', 'graph'].includes(node.op)) throw new Error(t('engine.error_hand_trigger_record_only'));
       tick(node, vars);
       const currentSource = sourceId();
       switch (node.op) {
@@ -292,7 +295,8 @@ function effectRunner(
             operation: (op, inputs, config, variables, id) => {
               // FB-020：这几条特例会在进入 run() 白名单前先改状态，触发上下文里直接拒绝。
               // FB-032：notice 与 log 一样只发布信息、不动游戏状态，所以在手记录图里也允许。
-              if (ctx.triggerRecord && op !== 'setMarker' && op !== 'log' && op !== 'notice') throw new Error(t('engine.error_hand_trigger_record_only'));
+              // DEV-141（FB-121）：showEffect 同理——只往棋盘上画一次，不写状态、不产生等待。
+              if (ctx.triggerRecord && op !== 'setMarker' && op !== 'log' && op !== 'notice' && op !== 'showEffect') throw new Error(t('engine.error_hand_trigger_record_only'));
               if (op === 'selectArea') {
                 if (passive || ctx.triggerRecord) throw new Error(t('engine.error_operation_not_passive'));
                 const panels = s.catalog.maps[s.mapId].panels;
@@ -763,6 +767,33 @@ function effectRunner(
         // 来源标签与星星 / 抽牌那套同源：引擎只下发格式化好的文字，界面原样显示。
         case 'playMusic': { const value = ev(node.music); if (value !== null && !isMusicValue(value)) throw new Error(t('music.invalid')); s.music = value === null ? null : structuredClone(value.$music); log(s, t('music.changed'), 'info', { logHidden: true }); break; }
         case 'notice': { const origin = presentationOrigin(s, currentSource); log(s, node.text, 'card', { player: ctx.self, sourceId: currentSource, presentation: { type: 'notice', actor: ctx.self, text: node.text, ...(origin && { source: origin }) } }); break; }
+        // DEV-141（真人 2026-11-30 的 FB-121「展示特效」节点）：走的是「播放音乐」那条通道，不是「弹窗提示」那条——
+        // 隐藏日志一条、不进演出队列、不占那 7 项额度、不被 `blocksChoice` 按住待选择，也不产生任何等待
+        // （真人原话「也不产生等待」）。差别只是把这次特效的数据挂在事件的 `fx` 字段上，由棋盘层画一次
+        // （口径全写在 `shared/types.ts` 的 `EffectFlash` 与 `shared/effectFlashes.ts`）。
+        // **落点解析不到一律就地退让、不抛错**：一颗装饰不该把作者这条效果剩下的节点全打断（⑨ 那条）。
+        case 'showEffect': {
+          // 可选端口留空时求值出来的是 null（不是缺字段），所以这里不能直接用别处那种 `textId(ev(...))`——
+          // 那会在「没接目标」这一最常见的写法上抛「需要文本 ID」。非文本一律当「没填」，交给退让梯子。
+          const idOf = (expr?: Expr) => {
+            if (!expr) return '';
+            const value = ev(expr);
+            return typeof value === 'string' ? value : '';
+          };
+          const rawText = node.text === undefined ? null : ev(node.text);
+          const flash = resolveFlash({
+            kind: node.effect, power: node.power, tone: node.tone, anchor: node.anchor,
+            text: rawText === null || rawText === undefined ? '' : displayValue(rawText),
+            unit: idOf(node.target), panel: idOf(node.panel),
+          }, {
+            self: ctx.self,
+            selfPanel: s.players.find(p => p.id === ctx.self)?.position,
+            isPlayer: id => s.players.some(p => p.id === id),
+            isPanel: id => s.catalog.maps[s.mapId].panels.some(p => p.id === id),
+          });
+          log(s, t('engine.log.show_effect', { name: FLASH_KIND_LABELS[flash.kind] }), 'info', { logHidden: true, ...(ctx.self && { player: ctx.self }), fx: flash });
+          break;
+        }
       }
       if (hooks.length + jobs.length > 1024) throw new Error(t('engine.error_effect_queue_overflow'));
     }
