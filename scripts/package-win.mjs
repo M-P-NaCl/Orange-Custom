@@ -8,8 +8,10 @@ if (Number(process.versions.node.split('.')[0]) < 24) throw new Error('发布包
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
 if (!/^[0-9]+\.[0-9]+\.[0-9]+(?:-[a-zA-Z0-9.-]+)?$/.test(version)) throw new Error('无效的发布版本号');
 const releaseName = `OrangeCustom-${version}-win-x64`;
-const root = resolve('release', releaseName);
-if(!root.startsWith(resolve('release')+sep))throw new Error('发布路径不在 release 内');
+const outputDir = resolve(process.env.ORANGE_RELEASE_DIR ?? 'release');
+if (![resolve('release'), resolve('.cache')].some(base => outputDir === base || outputDir.startsWith(base + sep))) throw new Error('Invalid release output directory');
+const root = resolve(outputDir, releaseName);
+if(!root.startsWith(outputDir+sep))throw new Error('发布路径不在 release 内');
 const oldBuild=resolve(root,'dist');
 if(!oldBuild.startsWith(root+sep))throw new Error('构建路径越界');
 rmSync(oldBuild,{recursive:true,force:true});
@@ -31,7 +33,7 @@ function notice(path){if(!existsSync(path))return;for(const entry of readdirSync
 notice('node_modules');writeFileSync(join(root,'THIRD-PARTY-NOTICES.txt'),notices.join('\n\n================================\n\n'));
 const entries={};
 function visit(dir,prefix=''){for(const item of readdirSync(dir,{withFileTypes:true})){if(item.name==='data')continue;const file=join(dir,item.name);const name=prefix+item.name;if(item.isDirectory())visit(file,name+'/');else entries['OrangeCustom/'+name]=new Uint8Array(readFileSync(file));}}
-visit(root);const bytes=zipSync(entries,{level:6});writeFileSync(join('release',releaseName+'.zip'),bytes);
+visit(root);const bytes=zipSync(entries,{level:6});writeFileSync(join(outputDir,releaseName+'.zip'),bytes);
 const checksum=createHash('sha256').update(bytes).digest('hex');
-writeFileSync(join('release',releaseName+'.zip.sha256'),`${checksum}  ${releaseName}.zip\n`);
+writeFileSync(join(outputDir,releaseName+'.zip.sha256'),`${checksum}  ${releaseName}.zip\n`);
 console.log(`Windows 游戏包：${root}\nZIP ${(bytes.length/1024/1024).toFixed(1)} MiB；包含独立 Node.js 运行时。`);

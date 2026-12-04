@@ -138,7 +138,7 @@ test('variable nodes retain their ports before configuration and after deletion'
 });
 
 
-test('large graphs remain navigable and are read-only on phones', async ({ page, request }) => {
+test('large graphs remain navigable and editable on phones', async ({ page, request }) => {
   const graph = createGraph('event', '大型图', 'onPlay');
   const node = (type: string, index: number) => { const n = createNode(type, { x: (index % 12) * 330, y: Math.floor(index / 12) * 200 }); n.config = { ...nodeDefinitions.find(d => d.type === type)?.config }; graph.nodes.push(n); return n; };
   const literal = node('literal', 1); literal.values.value = 1;
@@ -153,8 +153,8 @@ test('large graphs remain navigable and are read-only on phones', async ({ page,
   await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: card.name, exact: true }).click();
   const started = Date.now(); await page.getByRole('button', { name: /效果节点/ }).click(); await expect(page.locator('.graph-diagnostics')).toContainText('200 个节点 · 400 条连接'); expect(Date.now() - started).toBeLessThan(5000);
   await page.getByRole('button', { name: '适应画布', exact: true }).click(); await page.locator('.react-flow__controls-zoomin').click();
-  await page.setViewportSize({ width: 390, height: 844 }); await expect(page.getByText('小屏幕只读查看')).toBeVisible(); await expect(page.getByRole('button', { name: '自动布局', exact: true })).toHaveCount(0);
-  await expect(page.locator('.graph-editor')).toHaveClass(/readonly/);
+  await page.setViewportSize({ width: 390, height: 844 }); await expect(page.getByText('触摸编辑')).toBeVisible(); await expect(page.getByRole('button', { name: '自动布局', exact: true })).toBeVisible();
+  await expect(page.locator('.graph-editor')).not.toHaveClass(/readonly/);
 });
 
 
@@ -178,7 +178,7 @@ test('uses a deck card through the workshop node and sandbox (FB-081)', async ({
 //    userNode.measured / userNode.width），而 GraphEditor 这里的节点每次渲染都从作品文档重建、从没把画布
 //    测出来的尺寸写回去。改前实测画布上有 2 颗节点、`.react-flow__minimap-node` 数量＝0
 //    （取证 .cache/fb115/probe-before.json）。只读那一屏更甚：改前连 onNodesChange 都没挂。
-//    钉「缩略图里的方块数＝画布上的节点数」，并且在桌面档与手机只读档各量一次。
+//    钉「缩略图里的方块数＝画布上的节点数」，并且在桌面档与手机编辑档各量一次。
 // ② 那颗白框与实际显示范围对不上：改前 CSS 把盒子收成 130x85，可 MiniMap 只按**组件上的宽高**画那张 svg
 //    （不给就按默认 200x150），于是 svg 整张比盒子大出一截、又没裁掉，而视口那颗框是按 200x150 算的——
 //    落在 130x85 的盒子里怎么都不对（改前实测换算回来是 123x140，比盒子还高 55px）。
@@ -270,13 +270,13 @@ test('the node graph minimap draws every node and keeps the viewport box in step
   expect(afterPan.svg.width, '画布平移后 svg 与盒子又不同宽了').toBe(afterPan.box.width);
   expect(afterPan.svg.height, '画布平移后 svg 与盒子又不同高了').toBe(afterPan.box.height);
 
-  // 手机档那块是只读查看（既有口径），那条路改前连 onNodesChange 都没挂，更要单独量一次。
+  // 手机档也支持编辑；继续独立核对窄屏缩略图的测量与视口。
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByText('小屏幕只读查看')).toBeVisible();
-  await expect(page.locator('.graph-editor')).toHaveClass(/readonly/);
+  await expect(page.getByText('触摸编辑')).toBeVisible();
+  await expect(page.locator('.graph-editor')).not.toHaveClass(/readonly/);
   await expect(page.locator('.react-flow__node')).toHaveCount(3);
-  const readonlyProbe = await probe();
-  expect(readonlyProbe.blocks, `手机只读那一屏缩略图里只有 ${readonlyProbe.blocks} 颗方块（改前那边从不记录测量尺寸）`).toBe(3);
-  expect(readonlyProbe.svg.width, `手机只读那一屏 svg 宽 ${readonlyProbe.svg.width} 与盒子 ${readonlyProbe.box.width} 不一致`).toBe(readonlyProbe.box.width);
-  expect(readonlyProbe.svg.height, `手机只读那一屏 svg 高 ${readonlyProbe.svg.height} 与盒子 ${readonlyProbe.box.height} 不一致`).toBe(readonlyProbe.box.height);
+  const mobileProbe = await probe();
+  expect(mobileProbe.blocks, `手机窄屏缩略图里只有 ${mobileProbe.blocks} 颗方块（改前那边从不记录测量尺寸）`).toBe(3);
+  expect(mobileProbe.svg.width, `手机窄屏 svg 宽 ${mobileProbe.svg.width} 与盒子 ${mobileProbe.box.width} 不一致`).toBe(mobileProbe.box.width);
+  expect(mobileProbe.svg.height, `手机窄屏 svg 高 ${mobileProbe.svg.height} 与盒子 ${mobileProbe.box.height} 不一致`).toBe(mobileProbe.box.height);
 });

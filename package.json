@@ -1,6 +1,6 @@
 {
   "name": "orange-forge",
-  "version": "0.1.1-preview.18",
+  "version": "0.1.1-preview.19",
   "private": true,
   "type": "module",
   "description": "玩家自由创作的浏览器联机桌游",
@@ -22,7 +22,13 @@
     "package:win": "npm run build && node scripts/package-win.mjs",
     "verify:area": "node scripts/verify.mjs --area",
     "verify:selftest": "node --test scripts/verify/*.test.mjs",
-    "verify:presentation": "node scripts/verify.mjs --area --areas=presentation"
+    "verify:presentation": "node scripts/verify.mjs --area --areas=presentation",
+    "android:setup": "node scripts/android/setup.mjs",
+    "android:build": "node scripts/android/build.mjs --debug",
+    "verify:android": "node --import tsx scripts/android/verify.mjs",
+    "package:android": "node scripts/package-release.mjs --android",
+    "package:all": "node scripts/package-release.mjs",
+    "android:emulator": "node scripts/android/emulator.mjs"
   },
   "dependencies": {
     "@photonengine/realtime-core": "6.0.2",

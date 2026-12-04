@@ -442,3 +442,5 @@
 summary .help-tip,.section-heading .help-tip{margin-left:9px}
 /* FB-123 追加（真人：问号都要贴在标题同一行）：列向 flex 的 label 里，字段名与问号包成一行，控件仍在下一行。 */
 .help-label{display:inline-flex;align-items:center;min-width:0}
+
+.help-tip{position:relative}.help-tip-popover{position:absolute;z-index:1000;top:100%;right:0;display:block;min-width:180px;width:max-content;max-width:min(320px,75vw);padding:10px 12px;background:var(--help-tip-background,#fffdf6);color:var(--help-tip-color,#30432d);border:1px solid #9ba58b;border-radius:7px;box-shadow:0 4px 18px #0003;white-space:pre-line;font-size:12px;font-weight:400;line-height:1.6;text-align:left}.help-tip:focus{outline:2px solid #89977d}

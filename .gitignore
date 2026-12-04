@@ -11,3 +11,11 @@ playwright-report/
 tools/feedback/data/
 # 文本词条表（tools/texts）的批注只留本机，工具代码入库：tools/texts/data/
 tools/texts/data/
+
+# Android generated files and local configuration
+android/.gradle/
+android/app/build/
+android/local.properties
+android/.cxx/
+android/app/.cxx/
+android/build/

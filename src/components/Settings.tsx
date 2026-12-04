@@ -1,3 +1,4 @@
+import { DataBackup } from './DataBackup';
 import { MusicSwitch } from './MusicPanel';
 import { HelpTip, helpText } from './HelpTip';
 import { useState } from 'react';
@@ -64,5 +65,6 @@ export function Settings({ theme, preference, setPreference }: {
       </div>
       <p className="settings-effective settings-author-state">{t('workshop.author_name.effective')}<strong>{authorSaved || authorNameFallback()}</strong>{!authorSaved && <span>{t('workshop.author_name.unset_hint')}</span>}</p>
     </section>
+    <DataBackup />
   </div>;
 }

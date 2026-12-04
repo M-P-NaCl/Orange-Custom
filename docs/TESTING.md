@@ -5,7 +5,7 @@
 ## 何时跑全套
 
 - 新功能开发、bug 修复与优化：只做定向验证（`verify:quick` 打底＋受影响单测＋涉及的分组），不跑默认 `verify` 的按影响扩面与固定五项冒烟，也不跑 full。
-- 真人明确给出测试需求，或打预览包／正式版（`npm.cmd run package:win`）之前：跑 `npm.cmd run verify:full -- --keep-going`，一次含所有闸门、全量单测、强制构建与全部已登记浏览器测试。
+- 真人明确给出测试需求时跑 `npm.cmd run verify:full -- --keep-going`。预览包／正式版默认使用 `npm.cmd run package:all`：内部执行同一次 full，包含所有闸门、全量单测、强制构建与全部已登记浏览器测试，随后打双平台包；无需先手动跑 full。单独 `package:win` 仍需事先 full。
 - 真实 Photon 云联机双人房走查按当次是否触及联机判定、协议或数据面决定，省掉的要在交接里写明；自动化中的 Photon 用例只验证本地配置和无效邀请的拒绝，不替代云端实测。
 - 需要重建可信基线（缓存缺失、攒了很多未验改动、或要把结果交给真人）时，单独跑一遍默认 `verify` 或 full 建立全覆盖；真实演出专项由对应改动或显式 full 选择。
 
@@ -63,3 +63,11 @@ CSS 单独比较动画、过渡、关键帧、减少动效条件及其引用变�
 - `npm.cmd run verify:selftest` 验证调度、登记、输入失效与基线推进规则；默认 verify 也包含它。修改基础设施后要核对迁移前后用例及断言，并分别验证双 worker 隔离与单 worker 全量；测试基础设施本身的改动按这一条跑，不按开发中的定向口径。
 
 缓存命中不计为测试执行提速；比较耗时时须使用相同代码、覆盖范围、机器和并行数，分别记录首次与重复开发的结果。全量验收仍会随功能数量增长，日常成本靠只测涉及部分控制，整套只在明确测试需求与打包那两处付一次。
+
+## Android 原生与联合发行
+
+默认发行命令 `npm.cmd run package:all` 内部只执行一次 full；通过后用同一个 build-id 打 Windows 和签名 arm64 APK，再检查 Windows 包体、APK 签名与原生库 16 KB ZIP／ELF 对齐，最后安装独立 x86_64 `.test` 包进行系统文件往返、完整备份恢复、离线开局、双向 LAN／真实 Photon、后台切换、同签名覆盖升级和续局。原生结果为 `.cache/android/verification.json`，共享 full 结果仍在 `.cache/verify/latest.json`。任何环节失败都不发布该次联合产物。
+
+verify 的 build 步骤同时构建 `.cache/verify/client` 验证资源与 `dist/client` 正式资源，并写正式文件哈希清单；两者一起参与缓存指纹。两平台打包只用正式资源，Android 暂存额外拒绝含功能验证标记的客户端。不要把普通功能测试的演出旁路带入发行包。
+
+原生开发可用 `android:build` 与 `verify:android -- --apk <调试包> --serial emulator-5580`。验证器只接受专用 OrangeCustomTest／OrangeCustomPortTest AVD，清理的仅是 `.test` 包，网络及跨平台同伴用 `.cache/android/` 独立目录，不读取玩家 data。步骤与真机未验项目见 [Android 说明](ANDROID.md)。

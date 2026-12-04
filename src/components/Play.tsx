@@ -1,3 +1,4 @@
+import { writeClipboard } from '../client/platform';
 import { RegionSelection } from './RegionSelection';
 import { RegionPreview } from './RegionPreview';
 import { RegionOverlay } from './RegionOverlay';
@@ -146,7 +147,7 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
     } catch (error) { notify(error instanceof Error ? error.message : t('room.ui.value_5.4')); }
   }
   async function copyRoomCode(roomId: string) {
-    try { await navigator.clipboard.writeText(roomId); notify(t('room.ui.value_6.3')); }
+    try { await writeClipboard(roomId); notify(t('room.ui.value_6.3')); }
     catch { notify(roomId); }
   }
   // 清空「已保存房间」：先让服务端按席位凭证删除对应房间，再抹掉本机记录，避免旧房间只增不减。

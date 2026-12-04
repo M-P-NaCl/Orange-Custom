@@ -1,7 +1,10 @@
-import { type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { CircleHelp } from 'lucide-react';
 
 /**
+ * DEV-146：完整移动端保留 title，并增加点击／键盘弹字；以下 DEV-140 记录中的「仅悬停」已由此覆盖。
+ * 字段可访问名与静态说明／状态的区分保持不变。
+ *
  * FB-123（真人 2026-11-30，`DEV-140`）：把「面板／表单标题下面那一长段小字说明」收进**标题之后的一颗问号**，
  * 只在鼠标悬停时显示。
  *
@@ -21,9 +24,12 @@ import { CircleHelp } from 'lucide-react';
  * （手机访客页）本来就不显示——这一点已记进台账，要不要补「点按弹字」等 dev 表态。
  */
 export function HelpTip({ text, className }: { text?: string; className?: string }) {
+  const [expanded, setExpanded] = useState(false);
   if (!text) return null;
-  return <span className={className ? `help-tip ${className}` : 'help-tip'} title={text} tabIndex={0}>
+  const toggle = (event: React.MouseEvent | React.KeyboardEvent) => { event.preventDefault(); event.stopPropagation(); setExpanded(value => !value); };
+  return <span className={className ? `help-tip ${className}` : 'help-tip'} title={text} tabIndex={0} onClick={toggle} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') toggle(event); if (event.key === 'Escape') setExpanded(false); }} onBlur={() => setExpanded(false)}>
     <CircleHelp size={12} aria-hidden="true" />
+    {expanded && <span className="help-tip-popover" role="tooltip">{text}</span>}
   </span>;
 }
 

@@ -44,6 +44,7 @@ export function App() {
   const notify = useCallback((message: string, fix?: string) => setToast({ message, fix }), []);
   const room = useRoom(config, notify);
   useEffect(() => { let active = true; Promise.all([fetch('/api/config').then(r => r.json()), fetch('/api/library').then(r => r.json())]).then(([cfg, pack]) => { if (active) { setConfig(cfg); setLibrary(validatePack(pack, true)); } }).catch(() => notify(t('room.ui.value_0.4'))); return () => { active = false; }; }, [notify]);
+  useEffect(() => { const error = (event: Event) => notify((event as CustomEvent<string>).detail); window.addEventListener('forge-platform-error', error); return () => window.removeEventListener('forge-platform-error', error); }, [notify]);
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(undefined), 6500); return () => clearTimeout(timer); }, [toast]);
   async function savePack(pack: ContentPack) {
     await updateLibrary('POST', validatePack(pack));

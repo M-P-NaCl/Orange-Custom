@@ -15,6 +15,7 @@ function GuestApp() {
   const [toast, setToast] = useState('');
   const network = useRoom(undefined, setToast, true);
   const { theme, toggle } = useTheme();
+  useEffect(() => { const error = (event: Event) => setToast((event as CustomEvent<string>).detail); window.addEventListener('forge-platform-error', error); return () => window.removeEventListener('forge-platform-error', error); }, []);
   const inviteCode = new URLSearchParams(location.search).get('room')?.trim().toUpperCase() ?? '';
   useEffect(() => {
     if (!toast) return;

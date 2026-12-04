@@ -1,3 +1,4 @@
+import { writeClipboard } from '../client/platform';
 import { useState } from 'react';
 import type { CardDefinition, Catalog, CharacterDefinition, Definition, MapDefinition, ReserveDefinition } from '../shared/types';
 import { CONTENT_KIND_LABELS, contentWorkLabel } from '../shared/labels';
@@ -32,7 +33,7 @@ export function ReferenceBrowser({ catalog, draft, notify }: { catalog: Catalog;
 
   async function copy(value: string, message: string, fallback: HTMLInputElement | null) {
     try {
-      await navigator.clipboard.writeText(value);
+      await writeClipboard(value);
       notify(message);
     } catch {
       if (fallback) { fallback.focus(); fallback.select(); }

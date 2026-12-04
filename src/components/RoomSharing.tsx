@@ -1,3 +1,4 @@
+import { saveFile } from '../client/platform';
 import { useEffect, useState } from 'react';
 import { t, tp } from '../shared/text';
 import { HelpTip } from './HelpTip';
@@ -224,9 +225,7 @@ export function RoomWorksSection({ roomCatalog, library, running, send, notify }
     try {
       const usable = roomWorks.filter(definition => !broken.has(definition.id));
       const bytes = encodePack({ format: 'orange-forge', version: CONTENT_VERSION, name: t('room.ui.text_0.4'), definitions: usable });
-      const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/zip' }));
-      const anchor = document.createElement('a'); anchor.href = url; anchor.download = t('room.ui.s192'); anchor.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (!await saveFile(bytes, t('room.ui.s192'), 'application/zip')) return;
       notify(t('roomx.5252', { p0: usable.length }));
     } catch (error) { notify(error instanceof Error ? error.message : String(error)); }
   }

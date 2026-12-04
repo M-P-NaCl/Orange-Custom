@@ -1,5 +1,46 @@
 # 架构与协议
 
+## Android 完整应用（2026-12-04，DEV-146）
+
+Android 与 Windows 共用完整 React 界面、RoomManager、规则引擎、Photon 和 AI 创作任务；应用内具有独立房主服务，全部工坊与创作入口保留。原先 DEV-144／145 的运行时评估已落实为原生 Java 外壳 + WebView + 独立 :game 进程中的 Node 24。使用与发行见 [Android 说明](ANDROID.md)，验证边界见该文档末节。
+
+### 进程、网络与存储
+
+- server/service.ts 导出 startGameService，拥有 HTTP / WebSocket、RoomManager、PhotonService、AiService、CPU 与心跳，以及幂等 save / stop；不导入 child_process，不占有进程信号或 process.exit。
+- server/index.ts 保留 Windows CLI、浏览器启动、端口腾让与信号退出。server/android.ts 使用原生传入的数据目录和 platform=android；Native Service 负责通知、唤醒锁与退出。引擎、判定、APP / 协议 / 内容 / 规则版本均保持原值。
+- android/app/src/main/java/io/orangecustom/game/GameService.java 是不可导出的前台服务，独立进程只启动一次 Node；JNI 入口在 cpp/runtime.cpp。原生端先校验并展开内嵌资源到按构建号分开的私有目录，持久数据另放 NoBackup 的 game-data。升级换资源，不覆盖作品或房间。
+- WebView 固定加载 http://127.0.0.1:24566/ 的完整 index；外部 LAN 服务仍是 24567，guest 页面继续供网页邀请使用。管理 API 的 Origin / Host / host-key 校验与访客按席位裁剪保留；原生桥只接受精确回环来源的顶层页面，外部主页面链接交系统浏览器。
+- /api/checkpoint 为带 host-key 的保存入口；退出先保存并停止 WebSocket、HTTP、Photon 与定时器，待 Node 返回再结束 :game 进程。后台显示可停止通知，系统强制停止后依赖存档续局；不能保证厂商永不回收进程。
+
+### 文件、备份与触摸
+
+src/client/platform.ts 是唯一平台文件／剪贴板出口，浏览器仍使用下载与 navigator.clipboard，Android 按 32 KB 分块传原始字节，系统 SAF 保存／多选导入与 FileProvider 分享。单件传输上限 256 MB，校验长度和路径；.ojpack / .ojgraph 的格式、密码和只读语义沿用原实现。
+
+完整备份入口是 src/components/DataBackup.tsx。src/client/browserBackup.ts 处理稳定站点来源的 localStorage、内容缓存与独立草稿 IndexedDB；BackupSupport.java 将它们与私有数据文件装入 .ojbackup。恢复先校验与暂存，再由服务保存退出、通过恢复日志切换数据目录并保留旧目录；中断后启动可继续切换。不会边运行边覆盖 RoomManager 数据。
+
+GraphEditor.tsx 不再因窄屏强制只读；真实只读作品仍由 readOnly 控制。点端口可连线，触摸工具栏提供多选、全选／清选、复制粘贴、删除、属性折叠，已有节点库、撤销重做、模板与布局保留。地图与形状编辑复用既有触摸工具。HelpTip 保留原生 title 与字段可访问名，增加点击／Enter／空格弹出说明，Escape／失焦关闭。
+
+### 固定运行库与联合发行
+
+android/runtime.lock.json 固定 fogtape/nodejs-mobile v24.22.1-0 完整运行库（Node 24，第三方预发布）及下载／许可证 SHA-256，同时固定 SDK、NDK、Gradle、AGP。采用该现代分支是为了满足现有 Photon SDK 的 Node >=22、ESM、WASM 与 TLS 要求；不能用上游 Node 18 预编译库替换。JNI 与 libc++_shared 配合 NDK 27 的灵活页大小选项，发行检查所有原生库的 ZIP／ELF 16 KB 对齐。
+
+scripts/build-server.mjs 同时生成 Windows 与 Android 服务，并记录正式客户端各文件哈希。verify 的 build 步骤分别产生验证客户端与生产客户端：前者只用于普通功能测试的演出旁路，后者进入两平台发行；缓存指纹同时保护两者。Android 暂存校验哈希并拒绝包含功能验证标记的客户端。
+
+scripts/package-release.mjs 为默认 package:all 入口：签名／工具预检后执行一次完整 full，暂存两个平台、检查签名与 Windows 包体，再安装隔离 x86_64 测试包进行原生走查和真实双向 LAN / Photon。两平台读取同一 build-id，因此现有 Photon appVersion（协议、规则与构建号）能互通；不改变房间隔离键或放宽协议。通过后一起发布至 release，记录 SHA-256 与构建号。
+
+签名私钥保存在仓库外；android/signing-identity.json 仅固定公钥证书指纹，缺失私钥或指纹变化时拒绝发行。默认发布 arm64 APK、最低 API 26，模拟器使用独立 .test 包与 x86_64；WebView 启动时要求 120+。工具及重验步骤在 ANDROID.md，物理设备验收仍待进行。
+
+### 功能与验收对应
+
+| 功能族 | 保留方式与验证入口 |
+| --- | --- |
+| 独立对局、CPU、规则与对局设置 | 共享服务与引擎；全量单测、play / lobby 浏览器组、原生离线开局与续局 |
+| 全作品类型、节点／子图／模板、地图／形状、沙盒与轨迹 | 共用完整工坊；graph / workshop / map / sandbox 回归，原生可编辑与复制粘贴保存 |
+| 文件、图片、作者保护、AI 文档／回复流程 | 平台字节出口与系统文件选择；共享加密与内容校验，原生真实 graph 文件往返 |
+| 作品、房间、草稿、预设、设置与备份 | 私有目录加固定 WebView 来源；完整备份恢复、覆盖安装与进程重启 |
+| LAN 房主／访客与 Photon 大厅／观战／作品传输／恢复 | 原服务原协议；原生双向真实 LAN / Photon、内容块传输、私有手牌与重连 |
+| 演出、音乐、音效、主题与说明 | 原界面与媒体；full 含共享专项，声音／外部视频及真实触控仍需物理设备复验 |
+
 ## 几何区域选择
 
 `shared/regions.ts` 共用配置校验、动态接口、几何命中和绘制路径。原点与方向使用地图坐标，格子中心含边界；单位来自命中格子的玩家，KO 过滤可配置。区域操作属于执行节点，不进入只读计算图或在手记录图。参照端口使用带 alternatives 的对象类型（unit 或 panel），连线与常量校验拒绝无关类型；对象类型组合读取属性时仅提供所有候选类型共有且类型一致的属性。
@@ -48,10 +89,10 @@ FB-120（真人 2026-11-30）给「这位玩家身上挂着某份储备效果／
 
 ## 标题后的说明问号（DEV-140，FB-123）
 
-真人 2026-11-30：「**目前游戏内存在大量的小字长段说明文本。虽然说明是有必要的，但是会很影响视觉效果。需要将说明文本收在对应主标题后的问号图标中，只在鼠标悬停时显示**」。三条口径：收**全站面板／表单标题下的小字说明**；悬停走**原生 `title`**（不做自制气泡）；**不看长短一律收**——判定只看「这句是静态说明还是当场要读的状态」。
+真人 2026-11-30：「**目前游戏内存在大量的小字长段说明文本。虽然说明是有必要的，但是会很影响视觉效果。需要将说明文本收在对应主标题后的问号图标中，只在鼠标悬停时显示**」。三条口径：收**全站面板／表单标题下的小字说明**；悬停走**原生 `title`**（DEV-146 为触摸与键盘补弹字）；**不看长短一律收**——判定只看「这句是静态说明还是当场要读的状态」。
 
 - **唯一画法是 `src/components/HelpTip.tsx`**：`HelpTip` 就是 lucide `CircleHelp` 一颗问号（画法在 `styles.css` 的 `.help-tip`，黑夜一档在 `theme-dark.css`，折叠标题那一档在 `components/ai.css`），悬停正文来自 `title`；`helpText()` 把同一落点的几条词条按 `\n` 拼成一份（原生 title 认换行，所以「作品密码」「作者名」「地图图例」那三处是两颗问号各装两行）。**只画不判**：句子仍是 `shared/text/` 里那些词条，本波词条总数一字未改、四个内部版本号与存档协议 `.ojpack` 都没动，问号只是换个位置显示同一句。
-- **可访问名是一条硬约定**：`HelpTip` 只带 `title`＋`tabIndex`，**不带 `aria-label`、不带 `role`**。原因是多数落点在 `<label>` 里面，多写一份可访问名会把那颗控件自己的名字改掉（读屏与 Playwright 的 `getByLabel` 一起被带偏；实测 `getByLabel('附加动作')`、`getByLabel('作品图像', {exact:true})`、`getByLabel('区域形状', {exact:true})` 都照旧命中）。代价也写死在注释里：读屏不会主动念那段说明，**触摸端（手机访客页）完全看不见原生 title**。
+- **可访问名是一条硬约定**：`HelpTip` 只带 `title`＋`tabIndex`，**不带 `aria-label`、不带 `role`**。原因是多数落点在 `<label>` 里面，多写一份可访问名会把那颗控件自己的名字改掉（读屏与 Playwright 的 `getByLabel` 一起被带偏；实测 `getByLabel('附加动作')`、`getByLabel('作品图像', {exact:true})`、`getByLabel('区域形状', {exact:true})` 都照旧命中）。原生 title 在触摸端不可见；DEV-146 已补点按／键盘弹字，正文与控件名字不变。
 - **字段级说明走各组件已有的 `hint` 通道**：`workshop/Workshop.tsx` 的 `NumberField`（角色属性那三项＋卡片「使用费用」那格）、`workshop/TagEditor.tsx`、`components/RegionDialog.tsx` 的 `RegionDialogHeader` 各多一个可选 `hint`，渲染成标题／字段名后面那颗问号；等待室「本局卡组张数／本局节奏」原本把 49／83 字挂在 `select` 的 `title` 上，现在归到同一条通道，落点从此只有一个样子。
 - **不收的两类**：本身就是说明区的界面（「效果节点」右侧的节点说明面板、节点图「使用指南」正文、帮助页、地图编辑器的操作短句）整块保持原样；状态与报错回显（「当前生效…」「还差几项」「已被占用」「空列表」、禁按钮原因、手牌与操作坞的即时提示）留在正文，因为那些是当场要读的。判据在 `tests/help-tips.test.ts`：那 55 条句子在 `src/**/*.tsx` 里的每一处出现都必须落在 `<HelpTip text=`／`helpText(`／`hint={`／`title=` 上下文之内，且退役的正文类名（`.effects-tip`、`.settings-section .subtle`、`.match-settings-events-hint`、`.ai-collapse-hint`、`.sandbox-pile-hint`、`.inline-reserve-hint`）在组件与 CSS 里都不许留成死代码。
 - **问号与它的标题必须同一行**（真人 2026-11-30 复验：「目前有的问号在同一行有的问号会换行，应该统一成前者」）。会拆行的只有一种形状：全局那条 `label{display:flex;flex-direction:column;gap:8px}`（`styles.css` 压缩表的第 2 行）把「裸文本＋兄弟节点问号」当成两条 flex 项。所以**字段名后面的问号一律写成 `<HelpLabel label={字段名} tip={说明} />`**（它内部就是一颗 `.help-label` 行内块，控件仍在下一行，版式与可访问名都不变），不要直接往 `<label>` 里塞一颗 `<HelpTip />`。`<h1>`～`<h3>` 后面、`<summary>` 折叠行、行向 flex 的 `.checkbox-label`，以及问号已经在 `<span>` 里的那几处（等待室那两项、`.deck-preset-heading`）本来就在同一行，别再换别的形状。判据是几何的：`tests/e2e/app-shell.spec.ts` 那条要求问号左端 ≥ 那行正文右端 −4px 且垂直差 <40px。

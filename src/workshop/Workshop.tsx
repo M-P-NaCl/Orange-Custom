@@ -1,3 +1,5 @@
+import { writeClipboard } from '../client/platform';
+import { downloadFile } from '../client/platform';
 import { AiComposer, aiFingerprint } from './AiComposer';
 import { t, tp } from '../shared/text';
 import { TagEditor } from './TagEditor';
@@ -77,9 +79,7 @@ function copyDefinitions(items: Definition[]): Definition[] {
   // FB-047：这份口径提到 src/workshop/copyWorks.ts，房间分享里的「保留双方」也用它。
   return shareCopyDefinitions(items);
 }
-function download(bytes: Uint8Array, name: string) {
-  const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: 'application/zip' })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+function download(bytes: Uint8Array, name: string) { downloadFile(bytes, name, 'application/zip'); }
 // FB-042：一次选多份文件时，同 ID 的作品只留后读到的那一份（服务端 mergePack 也是按 id 覆盖），
 // 免得面板里出现两行同名同 ID、勾了也不知道进哪份。
 function mergeImportCandidates(items: ImportCandidate[]) {
@@ -207,7 +207,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     selectPage('');
   }
   async function copyReserveLink(reserve: ReserveDefinition) {
-    try { await navigator.clipboard.writeText(reserveLinkMarkup(reserve.name, reserve.id)); notify(t('workshop.value_13')); }
+    try { await writeClipboard(reserveLinkMarkup(reserve.name, reserve.id)); notify(t('workshop.value_13')); }
     catch { notify(reserveLinkMarkup(reserve.name, reserve.id)); }
   }
   function updateEffectPage(patch: Partial<Definition>) {

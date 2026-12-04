@@ -1,3 +1,4 @@
+import { writeClipboard } from '../client/platform';
 import { useState } from 'react';
 import { Copy } from 'lucide-react';
 import { t } from '../shared/text';
@@ -22,7 +23,7 @@ export function WebInvite({ roomId, port, notify }: { roomId: string; port: numb
     }} /></label>
     {link && <><label>{t('room.ui.jsx.67')}<input readOnly value={link} onFocus={event => event.target.select()} /></label>
       <button className="button secondary" onClick={async () => {
-        try { await navigator.clipboard.writeText(link); notify(t('room.ui.s237')); }
+        try { await writeClipboard(link); notify(t('room.ui.s237')); }
         catch { notify(t('room.ui.s238')); }
       }}><Copy size={16} />{t('room.ui.jsx.68')}</button></>}
   </section>;

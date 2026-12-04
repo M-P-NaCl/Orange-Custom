@@ -1,0 +1,34 @@
+plugins { id 'com.android.application' }
+def releaseInfo = new groovy.json.JsonSlurper().parse(file('../../.cache/android/stage/release.json'))
+android {
+    namespace 'io.orangecustom.game'
+    compileSdk 36
+    ndkVersion '27.3.13750724'
+    defaultConfig {
+        applicationId 'io.orangecustom.game'
+        minSdk 26
+        targetSdk 36
+        versionCode releaseInfo.versionCode as int
+        versionName releaseInfo.version
+        ndk { abiFilters providers.gradleProperty('orangeAbi').getOrElse('arm64-v8a') }
+        externalNativeBuild { cmake { cppFlags '-std=c++17'; arguments '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON', '-DANDROID_STL=c++_shared' } }
+        testInstrumentationRunner 'android.test.InstrumentationTestRunner'
+    }
+    buildFeatures { aidl true; buildConfig true }
+    signingConfigs {
+        release {
+            if (System.getenv('ORANGE_KEYSTORE')) {
+                storeFile file(System.getenv('ORANGE_KEYSTORE'))
+                storePassword System.getenv('ORANGE_STORE_PASSWORD')
+                keyAlias 'orange-custom'
+                keyPassword System.getenv('ORANGE_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes { release { signingConfig signingConfigs.release; minifyEnabled false }; debug { applicationIdSuffix '.test' } }
+    externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt'; version '3.22.1' } }
+    sourceSets { main { assets.srcDirs = ['../../.cache/android/stage/assets']; jniLibs.srcDirs = ['../../.cache/android/native'] } }
+    packaging { jniLibs { useLegacyPackaging = false } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+dependencies { implementation 'androidx.webkit:webkit:1.14.0'; implementation 'androidx.core:core:1.15.0' }

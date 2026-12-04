@@ -1,3 +1,4 @@
+import { writeClipboard } from '../client/platform';
 import { useEffect, useState } from 'react';
 import type { useRoom, LocalConfig } from '../client/useRoom';
 import { PHOTON_REGIONS, parsePhotonCode, type PhotonConfig, type PhotonState } from '../shared/photon';
@@ -82,7 +83,7 @@ export function PhotonRoomInfo({ network, config, host, notify }: { network: Ret
   const progress = state?.progress;
   return <section className="panel"><strong>{t('photon.mode')}</strong><p role="status">{network.status}</p>
     <label>{t('photon.code')}<input readOnly value={state?.invite ?? ''} /></label>
-    <button className="button secondary" onClick={() => { const code = state?.invite; if (code) void navigator.clipboard.writeText(code).catch(() => notify(code)); }}>{t('photon.copy')}</button>
+    <button className="button secondary" onClick={() => { const code = state?.invite; if (code) void writeClipboard(code).catch(() => notify(code)); }}>{t('photon.copy')}</button>
     {host && config && !network.room?.running && <label className="checkbox-label"><input type="checkbox" checked={state?.visible ?? false} onChange={e => { void photonControl(config, { action: 'visibility', visible: e.target.checked }).catch(error => notify(String(error))); }} />{t('photon.public')}</label>}
     {progress && progress.bytes < progress.total && <p>{t('photon.transfer', { direction: t(progress.direction === 'send' ? 'photon.send' : 'photon.receive'), bytes: Math.ceil(progress.bytes / 1024), total: Math.ceil(progress.total / 1024) })}</p>}
   </section>;

@@ -55,7 +55,7 @@ export function atomicJSON(path, value) {
 export function saveState(body, path = `${CACHE}/state.json`) { atomicJSON(path, { ...body, checksum: hash(body) }); }
 export function artifactHash(dir = 'dist', clientDir) {
   const client = clientDir ?? `${dir}/client`;
-  if (!existsSync(`${dir}/server.mjs`) || !existsSync(`${client}/index.html`) || !existsSync(`${client}/guest.html`)) return '';
+  if (!existsSync(`${dir}/server.mjs`) || !existsSync(`${client}/index.html`) || !existsSync(`${client}/guest.html`) || !existsSync(`${dir}/client/index.html`)) return '';
   const entries = [];
   function visit(path) {
     for (const e of readdirSync(path, { withFileTypes: true }).sort((a,b) => a.name.localeCompare(b.name))) {
@@ -64,8 +64,8 @@ export function artifactHash(dir = 'dist', clientDir) {
     }
   }
   if (clientDir) {
-    for (const p of [`${dir}/server.mjs`,`${dir}/server.mjs.map`,`${dir}/build-id.txt`]) if (existsSync(p)) entries.push([p,hash(readFileSync(p))]);
-    visit(client);
+    for (const p of [`${dir}/server.mjs`,`${dir}/server.mjs.map`,`${dir}/android.mjs`,`${dir}/android.mjs.map`,`${dir}/build-manifest.json`,`${dir}/build-id.txt`]) if (existsSync(p)) entries.push([p,hash(readFileSync(p))]);
+    visit(client); visit(`${dir}/client`);
   } else visit(dir);
   return hash(entries);
 }
@@ -135,14 +135,14 @@ export async function main(args = process.argv.slice(2)) {
   add('nodes', [...code, 'scripts/node-inventory.ts'], [node(['node_modules/tsx/dist/cli.mjs','scripts/node-inventory.ts','--check'])]);
   if (selection.units.length) add('unit', [...closure(selection.units, graph), ...files.filter(p => /^tests\/fixtures\/|^public\//.test(p))], [node(['node_modules/vitest/vitest.mjs','run', ...selection.units, '--reporter=default', '--reporter=json', `--outputFile=${CACHE}/unit.json`])], selection.units.join('|'));
   const selected = [...selection.groups, ...selection.smoke];
-  const buildInputs = files.filter(p => /^(src|server|public)\/|\.html$/.test(p));
+  const buildInputs = files.filter(p => /^(src|server|public|android)\/|\.html$/.test(p));
   const buildKey = fingerprint([...buildInputs, ...configuration], before, 'verification');
   const artifacts = verificationArtifacts();
   const freshBuild = !!artifacts && state.receipts.build?.key === buildKey && state.receipts.build?.artifacts === artifacts;
   if (selected.length) {
     if (options['no-build'] && !freshBuild) throw new Error('--no-build refused: dist has no matching verified input/output fingerprint');
     if (!options['no-build']) {
-      add('build', buildInputs, [node(['node_modules/vite/bin/vite.js','build','--mode','verification','--outDir',`${CACHE}/client`]), node(['scripts/build-server.mjs'])], 'verification');
+      add('build', buildInputs, [node(['node_modules/vite/bin/vite.js','build','--mode','verification','--outDir',`${CACHE}/client`]), node(['node_modules/vite/bin/vite.js','build']), node(['scripts/build-server.mjs'])], 'verification-and-production');
       steps.at(-1).reused = !!(useCache && freshBuild);
     }
     for (const group of selected) {

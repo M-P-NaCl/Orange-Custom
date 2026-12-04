@@ -1,4 +1,5 @@
 import { regionTexts } from './regions';
+import { mobileTexts } from './mobile';
 /**
  * FB-046：中文词条的合流点（第 1 波）。
  * 一个域一个文件，这里合并成一份扁平字典；key 撞车直接抛错——静默覆盖会让某条文案凭空消失，
@@ -30,7 +31,7 @@ const domains = [regionTexts, aiTexts, commonTexts, effectTexts, engineTexts, en
 
 function merge(): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const domain of [...domains, photonTexts, musicTexts, soundTexts]) {
+  for (const domain of [...domains, photonTexts, musicTexts, soundTexts, mobileTexts]) {
     for (const [key, value] of Object.entries(domain)) {
       if (key in out) throw new Error(`词条 key 重复：${key}（同一句话请归到一个域里，别在两个域各写一份）`);
       if (typeof value !== 'string' || !value.trim()) throw new Error(`词条值为空：${key}`);

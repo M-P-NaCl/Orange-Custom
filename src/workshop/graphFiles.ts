@@ -1,3 +1,4 @@
+import { downloadFile } from '../client/platform';
 import { tx } from '../shared/text';
 import { decodeGraphFile, encodeGraphFile, type GraphFile } from '../shared/graph/graphFiles';
 import { graphTitle } from '../shared/graph/registry';
@@ -33,11 +34,7 @@ export async function readGraphFile(file: File) {
 
 export function downloadGraphFile(file: Parameters<typeof encodeGraphFile>[0]) {
   const name = file.kind === 'subgraph' ? file.template.name : file.name;
-  const anchor = document.createElement('a');
-  const blob = new Blob([encodeGraphFile(file)], { type: 'application/json' });
-  if (blob.size > maxGraphFileBytes) throw new Error(tx('workshop.s200'));
-  anchor.href = URL.createObjectURL(blob);
-  anchor.download = `${name}.ojgraph`;
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(anchor.href), 1000);
+  const bytes = new TextEncoder().encode(encodeGraphFile(file));
+  if (bytes.length > maxGraphFileBytes) throw new Error(tx('workshop.s200'));
+  downloadFile(bytes, `${name}.ojgraph`, 'application/json');
 }

@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(orange_runtime)
+add_library(node SHARED IMPORTED)
+set_target_properties(node PROPERTIES IMPORTED_LOCATION "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../.cache/android/native/${ANDROID_ABI}/libnode.so")
+add_library(orange_runtime SHARED runtime.cpp)
+target_link_options(orange_runtime PRIVATE "-Wl,-z,max-page-size=16384")
+target_link_libraries(orange_runtime node android log)

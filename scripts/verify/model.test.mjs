@@ -138,9 +138,10 @@ test('output fingerprints detect missing, overwritten and extra build artifacts'
   writeFileSync(`${verification}/index.html`,'test build');writeFileSync(`${verification}/guest.html`,'test guest');
   const separate=artifactHash(dir,verification);
   writeFileSync(`${dir}/client/index.html`,'production rebuild');
-  assert.equal(artifactHash(dir,verification),separate);
-  writeFileSync(`${verification}/index.html`,'changed test build');
   assert.notEqual(artifactHash(dir,verification),separate);
+  const rebuilt=artifactHash(dir,verification);
+  writeFileSync(`${verification}/index.html`,'changed test build');
+  assert.notEqual(artifactHash(dir,verification),rebuilt);
 });
 test('only complete automatic verification advances baseline; edits during a run discard all receipts',()=>{
   const state={snapshot:{a:'old'},receipts:{}}, before={a:'new'}, receipts={unit:{key:'passed'}};

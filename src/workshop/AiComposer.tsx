@@ -1,3 +1,4 @@
+import { downloadFile } from '../client/platform';
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { t, tp } from '../shared/text';
 import { HelpTip } from '../components/HelpTip';
@@ -51,7 +52,7 @@ export function AiComposer({ definition, catalog, open, close, openPanel, apply,
     } catch(e){set({error:(e as Error).message});}finally{setSubmitting(false);}
   }
   function downloadDocument(content:string) {
-    const url=URL.createObjectURL(new Blob([content],{type:'text/plain;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=t('workshop.s166');a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    downloadFile(new TextEncoder().encode(content), t('workshop.s166'), 'text/plain;charset=utf-8');
   }
   async function importManual(file:File) {
     const manual=session.manual;if(!manual)return;

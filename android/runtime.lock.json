@@ -1,0 +1,29 @@
+{
+  "runtime": {
+    "version": "24.22.1-0",
+    "url": "https://github.com/fogtape/nodejs-mobile/releases/download/v24.22.1-0/nodejs-mobile-android-24.22.1-0.zip",
+    "sha256": "d6fd9f610fe5d81fede8f0d400c5a62723247725a19831835f15abf4f0604250",
+    "source": "https://github.com/fogtape/nodejs-mobile/tree/v24.22.1-0"
+  },
+  "gradle": {
+    "version": "8.13",
+    "url": "https://services.gradle.org/distributions/gradle-8.13-bin.zip",
+    "sha256": "20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78"
+  },
+  "commandLineTools": {
+    "version": "13114758",
+    "url": "https://dl.google.com/android/repository/commandlinetools-win-13114758_latest.zip",
+    "sha256": "98b565cb657b012dae6794cefc0f66ae1efb4690c699b78a614b4a6a3505b003"
+  },
+  "agp": "8.13.2",
+  "ndk": "27.3.13750724",
+  "cmake": "3.22.1",
+  "compileSdk": 36,
+  "targetSdk": 36,
+  "minSdk": 26,
+  "applicationId": "io.orangecustom.game",
+  "runtimeLicense": {
+    "url": "https://raw.githubusercontent.com/fogtape/nodejs-mobile/v24.22.1-0/LICENSE",
+    "sha256": "c373dabed995013e091b1908996a69a1647ef19d400e6c1fd4b7fb06d8bc0f66"
+  }
+}

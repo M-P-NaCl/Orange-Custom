@@ -1,5 +1,34 @@
 # 项目进度与交接
 
+## 2026-12-04 · DEV-146 Android 全功能移植与联合打包
+
+- 基线：codex/android-port，起点 master / 6c25e5f28977；保留 DEV-144／145 的两份文档改动。为避免覆盖已有 preview.18 包，发行号调整为 0.1.1-preview.19；未提交。APP 0.1.0／协议 3／内容 5／规则 oj-normal-3.30.1-forge-1 与引擎判定均未改。
+- 已落地：server/service.ts 共享服务与 Windows／Android 入口；android/ 原生 Java／JNI／独立 :game 前台服务；完整 WebView 与系统返回／文件保存分享／多选导入／剪贴板；窄屏节点编辑、触摸工具栏及点按说明；Android 完整备份恢复，覆盖升级保留私有存档和浏览器数据。全部作品、沙盒、AI 文件创作流程与联机功能复用原业务，不交只读访客外壳。
+- 构建与发行：固定 Node 24.22.1-0 第三方移动运行库、许可证哈希和工具版本；SDK 等仅在 .cache/android。package:all 为以后默认双平台入口，内部一次 full，再打 Windows ZIP／签名 arm64 APK、包体冒烟和原生隔离验收。验证和生产客户端分开构建，发行拒绝功能验证标记；统一 build-id 保持原 Photon 分区策略。长期签名私钥在仓库外，仓库仅记公钥指纹，缺失或替换会阻止发行。用法／依赖风险／真机边界在 docs/ANDROID.md，架构和创作操作分别写入专题文档。
+- 当前开发验证：quick 46 文件／676 单测通过（.cache/android/verify-final-quick.log）；受影响 graph-edit、graph-files、app-shell、app-map、app-workshop、room-share、ai、photon、app-network、app-mobile 十组通过（.cache/android/verify-affected.log）。新增单测覆盖共享服务管理边界／保存重启／端口冲突、原生字节传输与版本码、浏览器备份校验；没有新建 spec。调度自测补齐正式与验证资源均需指纹保护。
+- Android x86_64 原生全链已通过（.cache/android/verify-native-backup-3.log，.cache/android/verification.json）：完整 WebView 可编辑、实际系统 graph 文件保存导入、离线 UI 开局、完整备份恢复含独立草稿、双向 LAN／真实 Photon 云开房加入与内容块传输／私有手牌／重连、后台切换、同签名覆盖安装与进程重启续局。使用专用 OrangeCustomPortTest／emulator-5580 与 .test 包，Windows 同伴目录都在 .cache/android；未改真实 data，未安装或清空用户 MuMu。备份测试曾被 Playwright 自动取消原生确认框，现保留该对话框再用原生按钮确认；不是删除确认或绕开恢复流程。
+- 联合发行已完成：npm.cmd run package:all 成功，full 一遍全绿 353.7 秒（调度自测 23 项、类型 0 错、词条 3433 条／23 域、节点 112 种／40 目录、46 文件 676 单测、24 分组 172 浏览器用例；含演出／音乐／音效）。五组仍有 20 秒预算提示：app-library 22.9／app-sandbox 25.8／app-workshop 23.2／graph-config 27.1／presentation-data 24.0 秒，未缩覆盖或增加重试。日志 .cache/android/package-all.log，共享报告 .cache/verify/latest.json。
+- 最终构建 d0f2207e694bef8a：release/OrangeCustom-0.1.1-preview.19-android-arm64-v8a.apk（96.0 MiB，versionCode 1010019，正式非 debug，长期签名）；release/OrangeCustom-0.1.1-preview.19-win-x64.zip（40.4 MiB）及解压目录。联合 SHA-256 清单为 release/OrangeCustom-0.1.1-preview.19-release.json。已逐文件比对 APK／Windows 的正式客户端资源相同，构建号及 SHA-256 一致，无真实 data。旧 preview.18 Windows 包未覆盖；开发 debug 产物移到 .cache/android/debug-history。
+- 最终原生复验 11 步全绿（.cache/android/verification.json）：签名公钥与项目固定身份一致，所有原生库 16 KB ZIP／ELF 对齐、完整 WebView／文件／备份／离线／双向 LAN／真实 Photon／后台／覆盖升级／续局；Windows 解压包在空 PATH、隔离数据目录下启动及保存检查通过。全程未改真实 data 或用户 MuMu。打包后只补本条交接结果，源码与构建指纹未变，包内交接为打包时快照；未提交。
+- 真机待办：无物理 Android 设备，arm64 实机、Android 8 最低版本、真实多指、音频／外部视频、长时间锁屏与各厂商后台策略均尚未验，不用模拟器结果代替。系统强制停止后不能继续联网，使用存档恢复；完整备份含身份和暗牌，卸载前导出。
+
+## 2026-12-04 · DEV-145 Android 明确保留全部功能
+
+- 开工基线：master / 6c25e5f28977，工作树保留本会话 DEV-144 的 docs/ARCHITECTURE.md 与本文件两份未提交改动；本波继续只改这两份文档，源码、版本、协议、数据、构建产物不变，未提交。
+- 真人约束：「手机现在本就能通过网页进入已开的房间。现在需要在应用版本中实现的是所有完整功能。允许内部实现做出适当的调整，但功能本身需要全部保留。」据此覆盖 DEV-144 中「先选访客或独立端」的待办，网页访客不再作为 Android 应用交付路线；全部创作与局域网房主同样是必保范围，不能只交单机 / Photon 或只读工坊。
+- 架构评估已按全功能重写：docs/ARCHITECTURE.md 的 Android 小节补齐功能族与等价操作验收口径，优先验证原生外壳 + 完整 WebView + 应用内本机服务。内嵌 Node 是有条件实现选择，平台适配层是保留完整功能的替代实现；Capacitor 自身不补后台服务或局域网监听。
+- 新核对的技术门槛：nodejs-mobile 发布页 Latest 为 v18.20.4，低于当前 Photon SDK 要求的 Node >=22 与项目 node24 构建目标；其文档还列出 child_process 不支持、cwd / process.exit 差异。现有 server/index.ts / server/portRelease.ts 顶层导入子进程，必须拆启动层。未选定、下载、安装或验证任何 Android 嵌入运行时，不能把文档可行性当作依赖兼容已通过。
+- 待办：先验证现代 Android 运行时、HTTP / WS 双端口、原子存档、Photon WASM / TLS 与 Windows 互进，再完成后台服务 / 恢复、原生文件交互和完整触摸编辑；从现有产品界面、创作文档、Photon 文档和测试登记表展开逐项功能对照，全部通过后才能标完成。需覆盖目标 SDK 的局域网权限与原生库 16 KB 页兼容。
+- 验证范围：源码与平台官方资料只读核对、文档原文保全和格式检查；本次无功能代码改动，未跑 quick / 定向功能回归 / full、真实 Photon 云联机双人房或 Android 真机。未触及联机判定 / 协议 / 数据，未操作真实存档；后续验证继续使用隔离数据目录并遵循 AGENTS.md 的打包闸门。
+
+## 2026-12-04 · DEV-144 Android 平台打包可行性评估
+
+- 开工基线：master / 6c25e5f28977（特效功能+打包），工作树干净；发行版本仍为 0.1.1-preview.18。本波只更新 docs/ARCHITECTURE.md 与本交接，不改源码、版本、协议、存档或内容，不生成 APK、不提交。
+- 结论：Android 可移植，但当前不能直接打完整 APK；最小范围是依赖房主的 WebView 访客应用，独立单机 / Photon / 工坊需抽离当前 Node 服务的平台依赖。路线比较、源码证据、可复现探针和平台官方依据统一记录在 docs/ARCHITECTURE.md「Android 打包可行性」。
+- 验证：esbuild write:false / platform:browser 专项探针，src/engine/game.ts 成功（未压缩 859866 字节），server/rooms.ts 被 node:crypto / node:fs / node:path 三项预期阻断；未写 dist，未读取或写入真实 data。已检查本机常用 Android 工具位置：java / adb / gradle 不在 PATH，常用 SDK / Android Studio 目录未发现，不能据此声称 APK 构建已验证。
+- 关键待办：确定访客端或独立端范围；验证存储与 RoomManager 平台适配、Photon WASM 与 Windows 互通（appVersion 当前包含 BUILD_ID）、局域网开房所需原生监听、后台恢复与触摸创作（当前不超过 680px 节点图强制只读），再建立 Android 构建与签名链。
+- 未跑：quick / 定向功能回归 / full（仅文档评估，无功能改动或打包）；真实 Photon 云联机双人房（本波没有改联机判定、协议或数据面，也未实现 Android 接入）；Android 模拟器与真机验收。后续实施与打包继续遵循 AGENTS.md 和 docs/TESTING.md，联机 / 存档 / 迁移使用隔离数据目录。
+
 ## 2026-12-01 · DEV-143 Windows 预览包 `0.1.1-preview.18`（装 DEV-133～142 十波）
 
 - 开工基线：`master / 97e71fb`（「说明显示优化」＝ DEV-140 已由真人提交），工作树里带着 **DEV-141／142 两波未提交改动**（`git status` 现量 40 项＝他们那 35 份：33 份改动＋2 份新增 `src/shared/effectFlashes.ts`／`tests/effect-flashes.test.ts`，加上本波版本面那 4 份与这份交接，凑成 40），本波只碰**版本面那四个文件**（`package.json` 1 行、`package-lock.json` 2 行 L3／L9、`README.md` 那一行的版本号与 ZIP 名、`试玩说明.md` 的版本行＋发布日期 2026-12-01＋新写的「本版」段与「联机」两段＋「本版体验重点」五条）与这份交接；十波改动**仍未提交**（照旧没替真人提交），`release/` 里的新产物不在提交范围。四个内部版本号 APP `0.1.0`／PROTOCOL 3／CONTENT 5／RULE `oj-normal-3.30.1-forge-1` 一字未动；节点仍 **112 种／40 目录**（`npm.cmd run check:nodes` 现报 112／40）；词条仍 **3412 条／22 域**、无死 key（本波一条新词都没加）。要留个心：包是从**工作树**打的，包内构建 `229f0118919a64d4` 对应打包那一刻的源码，之后这些文件再改就得重打或至少重算指纹。

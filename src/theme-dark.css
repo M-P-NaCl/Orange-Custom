@@ -472,3 +472,5 @@ html[data-theme="dark"] .region-shape-origin-cross{stroke:#8fb3e0}
 /* FB-123：标题后那颗说明问号的黑夜档（与浅色同一套「垫底＋深／浅字」的读法，只是底色换深）。 */
 html[data-theme="dark"] .help-tip{background:#33382e;color:#adb898}
 html[data-theme="dark"] .help-tip:hover,html[data-theme="dark"] .help-tip:focus-visible{background:#3f4637;color:#ccd4b8}
+
+html[data-theme="dark"] .help-tip-popover{--help-tip-background:#292b29;--help-tip-color:#e3e6df}
