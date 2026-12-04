@@ -22,6 +22,43 @@ function client(m:RoomManager,name:string,admin=false,token?:string,guest=false)
 function roomId(messages:ServerMessage[]){return messages.filter(m=>m.type==='room').at(-1)!.room.id;}
 function create(m:RoomManager){const h=client(m,'房主',true);m.handle(h.c,{type:'create',name:'一起创作'});return h;}
 describe('host rooms, content sync and durable seats',()=>{
+  it('saves a published effect segment, resumes on another seat and deduplicates the answer (FB-128)', () => {
+    const m = manager(), host = create(m), room = m.rooms.get(roomId(host.messages))!, guest = client(m, '选择玩家');
+    m.handle(guest.c, { type: 'join', roomId: room.id });
+    for (const seat of [host, guest]) m.handle(seat.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
+    m.handle(host.c, { type: 'start' });
+    const hostId = host.c.session!.id, guestId = guest.c.session!.id;
+    const card: CardDefinition = { ...room.catalog.cards['seed-pocket'], id: 'fb128-saved', name: '存档分段', effectGraph: undefined, scripts: [{ event: 'onPlay', body: [
+      { op: 'notice', text: '存档前演出' },
+      { op: 'choosePublic', target: literal(guestId), options: { op: 'literal', value: ['继续'] }, name: 'x', label: '跨席位续局选择' },
+      { op: 'notice', text: '续局后演出' },
+    ] }] };
+    room.catalog.cards[card.id] = card; room.game!.catalog.cards[card.id] = card;
+    room.game!.tasks = []; delete room.game!.pending; room.game!.players.find(p => p.id === hostId)!.stars = 20;
+    room.game = executeEffect(room.game!, { sourceId: card.id, hook: 'onPlay', context: context(room.game!, hostId), cost: 3 }).state;
+    m.broadcast(room); m.save();
+    const before = room.game.events.map(e => e.seq);
+    const restored = new RoomManager(m.directory);
+    const h = client(restored, '房主', true, host.c.session!.token), g = client(restored, '选择玩家', false, guest.c.session!.token);
+    const current = restored.rooms.get(room.id)!;
+    expect(current.game!.effect?.checkpoint).toBeDefined();
+    expect(current.game!.players.find(p => p.id === hostId)!.stars).toBe(17);
+    for (const seat of [h, g]) {
+      const game = seat.messages.filter(m => m.type === 'room').at(-1)!.room.game!;
+      expect(game).not.toHaveProperty('effect');
+      expect(game.events.some(e => e.text === '存档前演出')).toBe(true);
+      expect(game.pending?.actor).toBe(guestId);
+      expect(game.players.filter(p => p.id !== game.you).every(p => !p.hand.length)).toBe(true);
+    }
+    const command = { id: 'fb128-resume-once', choiceId: current.game!.pending!.id, value: '继续' };
+    restored.handle(g.c, { type: 'command', command }); const revision = current.game!.revision;
+    restored.handle(g.c, { type: 'command', command });
+    expect(current.game!.revision).toBe(revision);
+    expect(current.game!.players.find(p => p.id === hostId)!.stars).toBe(17);
+    expect(current.game!.events.slice(0, before.length).map(e => e.seq)).toEqual(before);
+    expect(current.game!.events.filter(e => e.presentation?.type === 'notice').map(e => e.text)).toEqual(['存档前演出', '续局后演出']);
+    expect(current.game!.effect).toBeUndefined();
+  });
   it('persists geometric selection for another seat, projects it privately and accepts one confirmed transform after reconnect',()=>{
     const m=manager(),host=create(m),room=m.rooms.get(roomId(host.messages))!,guest=client(m,'选区玩家');m.handle(guest.c,{type:'join',roomId:room.id});
     for(const seat of [host,guest])m.handle(seat.c,{type:'configure',characterId:'seed-wanderer',deck:defaultDeck(room.catalog),ready:true});

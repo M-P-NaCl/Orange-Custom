@@ -167,7 +167,7 @@ describe('shared subgraphs', () => {
     expect(s.run().state.events.map(item => item.text)).toContain('6');
   });
 
-  it('replays a choice inside an execution subgraph and rolls back partial effects', () => {
+  it('publishes a subgraph segment before its choice and does not replay its log (FB-128)', () => {
     const s = setup();
     const procedure = createGraph('procedure', 'Choose');
     const first = createNode('action:log');
@@ -186,9 +186,13 @@ describe('shared subgraphs', () => {
     s.edge(s.graph.nodes[0], 'next', call, 'in', 'exec');
     const waiting = s.run();
     expect(waiting.trace.waiting).toBe(true);
-    expect(waiting.state.events.map(item => item.text)).not.toContain('before choice');
+    expect(waiting.state.events.map(item => item.text)).toContain('before choice');
     const answer = waiting.state.pending!.options[1].value;
-    expect(s.run([answer]).state.events.map(item => item.text)).toEqual(expect.arrayContaining(['before choice', 'two']));
+    const restored = JSON.parse(JSON.stringify(waiting.state));
+    restored.tasks = [];
+    const resumed = applyCommand(restored, 'u0', { id: 'fb128-subgraph', choiceId: restored.pending.id, value: answer });
+    expect(resumed.events.map(item => item.text)).toEqual(expect.arrayContaining(['before choice', 'two']));
+    expect(resumed.events.filter(item => item.text === 'before choice')).toHaveLength(1);
     const failure = createNode('unwrap');
     failure.values.value = null;
     procedure.nodes.push(failure);
@@ -353,8 +357,9 @@ describe('typed graph compiler and runtime', () => {
       s.child.scripts[0].body.unshift({ op: 'choose', name: 'answer', label: 'Child choice', options: { op: 'literal', value: ['continue'] } });
       const waiting = s.run().state;
       expect(waiting.pending).toMatchObject({ actor: 'u0', label: 'Child choice', description: s.child.description });
-      expect(waiting.deck).toContainEqual(s.instance);
-      expect(waiting.players[0].stars).toBe(10);
+      expect(waiting.deck).not.toContainEqual(s.instance);
+      expect(waiting.players[0].stars).toBe(6);
+      expect(waiting.events.filter(e => e.presentation?.type === 'card')).toHaveLength(2);
       const restored = JSON.parse(JSON.stringify(waiting)) as typeof waiting;
       const command = { id: 'resume-fb081', choiceId: waiting.pending!.id, value: 'continue' };
       const resumed = applyCommand(restored, 'u0', command);
@@ -362,6 +367,7 @@ describe('typed graph compiler and runtime', () => {
       expect(resumed.deck).not.toContainEqual(s.instance);
       expect(resumed.discard.filter(card => card.uid === s.instance.uid)).toHaveLength(1);
       expect(resumed.players[0].stars).toBe(6);
+      expect(resumed.events.filter(e => e.presentation?.type === 'card')).toHaveLength(2);
     });
 
     it('uses a blank Hyper as the actor’s card and keeps its identity after a trap is triggered', () => {
@@ -683,7 +689,7 @@ describe('typed graph compiler and runtime', () => {
     expect(result.state.memory['test-graph:u0'].first).toEqual(result.state.memory['test-graph:u0'].second);
     expect(result.state.events.filter(e => e.kind === 'roll').length - state.events.filter(e => e.kind === 'roll').length).toBe(1);
     const choose = node('choose', {}, { options: [1, 2] }); edge(second, 'next', choose, 'in', 'exec');
-    const waiting = run(); expect(waiting.trace.waiting).toBe(true); expect(waiting.state.rng).toBe(state.rng);
+    const waiting = run(); expect(waiting.trace.waiting).toBe(true); expect(waiting.state.rng).toBe(result.state.rng);
     // 真人追加（不入库）：节点图这条路也要带上作品描述，卡片选择弹窗才有说明可显示。
     expect(waiting.state.pending!.description).toBe(state.catalog.cards['test-graph'].description);
     const resumed = run([waiting.state.pending!.options[0].value]); expect(resumed.trace.error).toBeUndefined(); expect(resumed.state.rng).toBe(result.state.rng);
@@ -912,7 +918,7 @@ describe('convenience graph integration', () => {
     s.edge(random, 'value', increment, 'amount'); s.edge(random, 'value', second, 'amount');
     const baseline = s.run(); expect(baseline.trace.error).toBeUndefined();
     const choice = s.node('kit:chooseOrOnly', {}, { list: [10, 20] }); s.edge(repeat, 'next', choice, 'in', 'exec');
-    const waiting = s.run(); expect(waiting.trace.waiting).toBe(true); expect(waiting.state.rng).toBe(s.state.rng); expect(waiting.state.memory).toEqual(s.state.memory);
+    const waiting = s.run(); expect(waiting.trace.waiting).toBe(true); expect(waiting.state.rng).toBe(baseline.state.rng); expect(waiting.state.memory).toEqual(baseline.state.memory);
     const resumed = s.run([waiting.state.pending!.options[0].value]); expect(resumed.trace.error).toBeUndefined(); expect(resumed.state.rng).toBe(baseline.state.rng); expect(resumed.state.memory).toEqual(baseline.state.memory);
     const other = setup();
     const randomOnce = other.node('random', {}, { min: 0, max: 2 }), randomTwice = other.node('random', {}, { min: 0, max: 2 });

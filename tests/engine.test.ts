@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { asNumber } from '../src/shared/effectValues';
 import { applyCommand, cpuCommand, cpuCharacterRoster, createGame, getPlayerView, advance, STAR_GOALS, WIN_GOALS } from '../src/engine/game';
 import { executeEffect, evaluatePassiveModifier } from '../src/engine/effects';
-import { damageHp, context, drawCards, discardCard, refreshDeck, expire, expireReserves, roll, stat, type HookEvent } from '../src/engine/helpers';
+import { damageHp, context, drawCards, discardCard, refreshDeck, expire, expireReserves, roll, stat, log, type HookEvent } from '../src/engine/helpers';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
 import { ref, objectProperty } from '../src/engine/graphObjects';
 import { BLANK_HYPER_ID, blankHyperBadge } from '../src/shared/blankHyper';
@@ -1022,11 +1022,88 @@ describe('effect sandbox and transactional isolation', () => {
     const s=game();const act=card(s,[{op:'forEach',list:{op:'context',key:'players'},name:'p',body:[{op:'change',target:{op:'variable',name:'p'},stat:'stars',amount:literal(4)}]}]);
     const r=executeEffect(s,act);expect(r.trace.error).toBeUndefined();expect(r.state.players.every(p=>p.stars===5)).toBe(true);expect(s.players[0].stars).toBe(1);
   });
-  it('waits for player selection without committing cost or random state', () => {
+  it('publishes the executed segment before a choice without paying again on replay (FB-128)', () => {
     const s=game();s.players[0].stars=10;
     const act={...card(s,[{op:'change',target:self,stat:'stars',amount:literal(2)},{op:'choose',options:{op:'context',key:'players'},name:'x',label:'选择目标'},{op:'change',target:{op:'variable',name:'x'},stat:'hp',amount:literal(-1)}]),cost:3};
-    const waiting=executeEffect(s,act);expect(waiting.state.players[0].stars).toBe(10);expect(waiting.state.rng).toBe(s.rng);
+    const waiting=executeEffect(s,act);expect(waiting.state.players[0].stars).toBe(9);expect(waiting.state.rng).toBe(s.rng);
+    expect(waiting.state.events.filter(e => e.presentation?.type === 'card')).toHaveLength(1);
     const done=executeEffect(waiting.state,act,['cpu-2']);expect(done.state.players[0].stars).toBe(9);expect(done.state.players[1].hp).toBe(4);
+    expect(done.state.events.filter(e => e.presentation?.type === 'card')).toHaveLength(1);
+  });
+  it('resumes multiple serialized segments with identical rolls, draws, IDs and no private checkpoint in views (FB-128)', () => {
+    const s = game(); s.tasks = []; s.capturePresentation = true; s.players[0].stars = 20;
+    const act = { ...card(s, [
+      { op: 'draw', target: self, count: literal(1), mode: 'draw' },
+      { op: 'set', name: 'die', value: { op: 'rollDie', target: self } },
+      { op: 'choose', options: { op: 'context', key: 'hand' }, name: 'picked', label: '选择抽到的卡片' },
+      { op: 'change', target: self, stat: 'stars', amount: { op: 'variable', name: 'die' } },
+      { op: 'choosePublic', target: literal('cpu-2'), options: { op: 'literal', value: ['甲', '乙'] }, name: 'next', label: '其他玩家选择' },
+      { op: 'notice', text: '结束' },
+    ]), cost: 3 };
+    const first = executeEffect(s, act).state;
+    const answer = first.players[0].hand.at(-1)!.uid;
+    expect(first.pending?.options.some(o => o.value === answer && o.cardZone === 'ownHand')).toBe(true);
+    expect(first.events.at(-1)?.presentation?.type).toBe('roll');
+    const firstEvents = first.events.map(e => e.seq);
+    const restored = JSON.parse(JSON.stringify(first)) as GameState;
+    restored.players[0].disconnected = true;
+    const second = choose(restored, answer);
+    expect(second.pending?.actor).toBe('cpu-2');
+    expect(second.events.slice(0, firstEvents.length).map(e => e.seq)).toEqual(firstEvents);
+    expect(second.events.filter(e => e.presentation?.type === 'roll')).toHaveLength(1);
+    expect(second.players[0].disconnected).toBe(true);
+    for (const viewer of ['u0', 'cpu-2', 'spectator']) {
+      const view = getPlayerView(second, viewer);
+      expect(view).not.toHaveProperty('effect');
+      expect(view.players.filter(p => p.id !== viewer).every(p => !p.hand.length)).toBe(true);
+    }
+    const final = choose(JSON.parse(JSON.stringify(second)), '乙');
+    const direct = executeEffect(s, act, [answer, '乙']).state;
+    expect(final.players.map(p => ({ ...p, disconnected: undefined }))).toEqual(direct.players.map(p => ({ ...p, disconnected: undefined })));
+    for (const key of ['rng', 'nextId', 'deck', 'discard', 'memory', 'chainSteps'] as const) expect(final[key]).toEqual(direct[key]);
+    expect(final.events.map(({ snapshot: _, ...event }) => event)).toEqual(direct.events.map(({ snapshot: _, ...event }) => event));
+    expect(final.effect).toBeUndefined();
+  });
+  it('retains server notices and takeover while resuming, and rolls back a later fault (FB-128)', () => {
+    const s = game(); s.tasks = []; s.players[0].stars = 20;
+    const act = { ...card(s, [
+      { op: 'notice', text: '选择前' },
+      { op: 'choose', options: { op: 'literal', value: ['继续'] }, name: 'x', label: '继续' },
+      { op: 'notice', text: '选择后' },
+    ]), cost: 3 };
+    const waiting = executeEffect(s, act).state;
+    waiting.players[0].cpu = true; log(waiting, '接管通知');
+    const published = waiting.events.map(e => ({ ...e }));
+    const done = choose(waiting, '继续');
+    expect(done.players[0].cpu).toBe(true);
+    expect(done.players[0].stars).toBe(17);
+    expect(done.events.slice(0, published.length)).toEqual(published);
+    expect(new Set(done.events.map(e => e.seq)).size).toBe(done.events.length);
+    expect(done.events.at(-1)?.seq).toBeGreaterThan(published.at(-1)!.seq);
+    const faulty = game(); faulty.tasks = []; faulty.players[0].stars = 20;
+    const bad = { ...card(faulty, [
+      { op: 'change', target: self, stat: 'stars', amount: literal(10) },
+      { op: 'choose', options: { op: 'literal', value: ['继续'] }, name: 'x', label: '继续' },
+      { op: 'set', name: 'bad', value: { op: 'binary', operator: '/', left: literal(1), right: literal(0) } },
+    ]), cost: 3 };
+    const paused = executeEffect(faulty, bad).state;
+    const failed = choose(paused, '继续');
+    expect(failed.players[0].stars).toBe(20);
+    expect(failed.disabled).toContain('test-effect');
+    expect(failed.events.slice(0, paused.events.length)).toEqual(paused.events);
+    expect(failed.events.at(-1)?.kind).toBe('error');
+    expect(failed.effect).toBeUndefined();
+  });
+  it('continues old pending-effect saves without a checkpoint (FB-128)', () => {
+    const s = game(); s.tasks = [];
+    const act = card(s, [
+      { op: 'choose', options: { op: 'literal', value: ['继续'] }, name: 'x', label: '继续' },
+      { op: 'change', target: self, stat: 'stars', amount: literal(2) },
+    ]);
+    const old = structuredClone(s);
+    old.effect = { activation: act, answers: [] };
+    old.pending = { id: 'old-effect', actor: 'u0', kind: 'effect', label: '继续', options: [{ value: '继续', label: '继续' }] };
+    expect(choose(old, '继续').players[0].stars).toBe(3);
   });
   it('rolls back partial mutations and costs and removes all faulty copies', () => {
     const s=game();s.players[0].stars=20;

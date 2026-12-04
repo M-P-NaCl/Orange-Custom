@@ -14,6 +14,10 @@ Photon 模式让每位玩家的游戏包主动连接 Photon Realtime。房主电
 4. 作品分享、构筑、准备和对局沿用现有界面。开局后房间移出公开大厅，原席位仍可重连，持有码的访客仍可观战。
 5. 原房主掉线后等待原房主恢复，不自动更换游戏主持者。云房间过期或房主进程重启后，由房主选择「从本机存档续局」并分享新码。
 
+加入云房间后、首次房间与作品数据尚未到齐时，连接页会明确显示「已加入 Photon 房间，正在等待房主传输房间与作品数据」，并显示当前上传／下载字节与进度条；传输中仍可断开。首次加入或观战请求直到收到完整房间快照才视为完成，握手后短暂断线会继续原请求。进房后的 Photon 面板继续显示传输进度。
+
+主动离开房间会先撤下云大厅公开条目、关闭新加入入口，再退出云席位；即使尚未建成本机房间，也可断开。异常断网仍按保留席位与原房主恢复处理，不将短暂断线当成主动退出。
+
 每个游戏实例同时发布或参与一个 Photon 房间，可保留多个本机存档。业务上最多 8 名真人、16 名观众；Photon 套餐的应用总在线人数限制仍然适用，连接大厅同样占用在线连接。
 
 ## 数据与边界
@@ -38,11 +42,8 @@ ACK 和房主暂停状态走即时控制路径，不等待整份作品完成。�
 ## 开发验证
 
 ```powershell
-npx.cmd vitest run tests/photon-transfer.test.ts tests/photon-service.test.ts
-npm.cmd run check
-npm.cmd run build
-npx.cmd playwright test tests/e2e/photon.spec.ts
-node scripts/smoke-photon-package.mjs
+npm.cmd run verify:quick
+npm.cmd run verify -- --e2e=photon,app-network --files=server/photon.ts
 ```
 
 服务测试使用可注入的内存 Photon 后端及真实 RoomManager，每个实例使用独立临时数据目录；它不代表真实 Photon 云可用。浏览器测试使用 Playwright 配置中的独立 `.cache/e2e-data-*` 数据目录。离线打包冒烟只写入 `.cache/photon-package-*`，不覆盖发行 ZIP，验证空 PATH 下随包 Node、SDK 和 WASM 可加载，以及未配置 Photon 时本机服务仍可启动。
@@ -56,5 +57,19 @@ node --import tsx scripts/smoke-photon-cloud.mts --config data/photon.json
 ```
 
 此脚本只读取指定配置，不修改原作品库和存档，验证四端开房加房、大厅公开切换、接近图片上限的作品往返、开局、私有手牌隔离、一次游戏操作，以及刷新和普通玩家进程重启恢复原席位。Photon 保留的旧席位需显式 rejoin；SDK 6.0.2 会将相关错误映射为 `alreadyJoined`，适配器自动改用重入。脚本不模拟物理断网，也不代替跨设备验证。
+
+大作品收发与排队后的刷新握手等待最多 60 秒；这包含协议原有四次各 10 秒的 ACK 等待与排队开销。该预算只用于验收脚本，不改变游戏传输的超时、重试次数或校验规则。
+
+追加 `--interrupt-transport` 可在同一个隔离进程内强制中断四端的云 WebSocket，连续三轮复现 `Connection error: 1039`，每轮核对自动重连、原房间、原席位与私有手牌。该选项仅对冒烟进程注入故障，不会中断其他游戏实例或改变系统网络设置。
+
+## 进房后出现 Connection error: 1039
+
+本项目使用的 Realtime Core 6.0.2 中，已建立的 WSS 连接被异常关闭时可复现此日志，随后断开原因为 `exception`（数值 6）。1039 是底层连接异常，单凭它无法判断是代理、路由器、网络切换、休眠还是服务端链路中断，也不能据此认定 App ID 或房间码错误。
+
+已修复两条会让短暂断线变成长期卡住的恢复路径：SDK 有时已发出 `roomJoined`、恢复原云房间，却没有结束 `reconnect()` Promise；适配器现在同时等待房间事件并清理监听。玩家正在等待原房主时自己的连接再次中断，也会独立启动恢复。退出服务后，过期重连任务不会再恢复旧状态。
+
+遇到反复掉线，先确保所有玩家使用含此修复的同一构建，并完全退出后重新启动游戏服务。若仍持续出现 1039，可分别尝试另一条网络（如手机热点）、检查代理对 Photon WSS 长连接的处理、避免系统休眠；Android 还需核对应用后台与省电限制。Photon 分别连接名称、区域主服务器和游戏服务器，只验证 `ns.photonengine.io:443` 可达不足以证明整条对局链路稳定。项目已使用 WSS 与替代端口 443，不需要再次把传输方式改成 WSS，也不应关闭 TLS 校验。
+
+Photon 原席位保留时间是 120 秒；断网过久且云房间已过期时，应由原房主从本机存档续局并分享新码。官方排查依据：[断线处理](https://doc.photonengine.com/realtime-core/v6/manual/errors-and-disconnects)、[网络与超时诊断](https://doc.photonengine.com/realtime/current/troubleshooting/analyzing-disconnects)。本节的 1039 与 Promise 悬挂结论来自本仓库的 SDK 实测，不将其他 SDK 的同号错误直接套用。
 
 更新连接代码后，需要退出并重新启动本机游戏服务；只刷新浏览器不会替换 Node 进程里已经加载的旧代码。

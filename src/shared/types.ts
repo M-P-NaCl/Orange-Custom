@@ -364,7 +364,12 @@ export type EventData = Partial<{
 }>;
 export interface EffectContext { self: string; target: string; eventPlayer: string; amount: EffectNumber; panel: string; event?: EventData; reserveInstanceId?: string; battleParticipants?: [string, string]; /** FB-020：本次激活绑定的卡片实例（读取卡片记录 / 设置手牌标记时使用）；triggerRecord 表示正在执行在手触发记录（只允许记录类操作）。 */ cardInstanceId?: string; triggerRecord?: boolean }
 export interface Activation { sourceId: string; context: EffectContext; hook: Hook; cardUid?: string; triggeredTrap?: CardInstance; cost?: number; discard?: boolean; place?: 'trap' | 'banner' }
-export interface EffectSession { activation: Activation; answers: string[] }
+export interface EffectSession {
+  activation: Activation; answers: string[];
+  /** FB-128: replay from the original private state, publishing only the newly executed segment.
+   * Catalog/events are shared with the live game, and sessions never nest. Missing in old saves. */
+  checkpoint?: { state: Omit<GameState, 'catalog' | 'events' | 'effect' | 'pending'>; nextId: number };
+}
 export type Task = { type: string; player?: string; target?: string; amount?: number; hookAmount?: EffectNumber; hookContext?: EffectContext; panel?: string; hook?: Hook; sourceId?: string; cardUid?: string; triggeredTrap?: CardInstance; /** FB-118（真人 2026-11-28 04:05：停在多人同格那一格时「应当可以对同格的每一个玩家都选择一次挑战」）：`challengeRound` 带着这份「同格还没交手过的人」名单排在这场战斗的流程之后，一场打完就照这份名单再问一轮，名单里的人各被问一次。旧存档读不到这个字段＝没有待复问的挑战，行为照旧（新增可选字段不升版本，同 DEV-126 那条口径）。 */ pool?: string[] };
 export interface GameState {
   areaDisplay?: import('./regions').Region;

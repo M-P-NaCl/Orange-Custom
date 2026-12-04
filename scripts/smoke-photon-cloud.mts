@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
-import type { WebSocket } from 'ws';
+import { WebSocket } from 'ws';
 import { PhotonService } from '../server/photon.ts';
 import { RoomManager } from '../server/rooms.ts';
 import { BUILD_ID, CONTENT_VERSION, PROTOCOL_VERSION, RULE_VERSION, type ClientMessage, type ServerMessage } from '../src/shared/types.ts';
@@ -15,6 +15,17 @@ const config = configIndex >= 0 ? JSON.parse(readFileSync(process.argv[configInd
 assert.ok(config.appId, 'Provide FORGE_PHOTON_APP_ID or --config <photon.json>');
 mkdirSync('.cache', { recursive: true });
 const root = mkdtempSync(resolve('.cache/photon-cloud-'));
+// Opt-in fault injection affects only sockets in this isolated smoke process.
+// Keep real SDK reconnect behavior: the in-memory adapter cannot reproduce 1039.
+const interruptTransport = process.argv.includes('--interrupt-transport');
+const cloudSockets = new Set<WebSocket>();
+let abnormalCloses = 0;
+const originalEmit = WebSocket.prototype.emit;
+if (interruptTransport) WebSocket.prototype.emit = function (event: string | symbol, ...args: any[]) {
+  if (event === 'open') cloudSockets.add(this);
+  if (event === 'close') { cloudSockets.delete(this); if (args[0] === 1006) abnormalCloses++; }
+  return originalEmit.call(this, event, ...args);
+};
 class HarnessSocket extends EventEmitter {
   readyState = 1;
   messages: ServerMessage[] = [];
@@ -29,6 +40,10 @@ async function until(check: () => unknown, label: string, timeout = 30_000) {
   const start = Date.now();
   while (!check()) { if (Date.now() - start > timeout) throw new Error(`Timeout: ${label}`); await new Promise(resolve => setTimeout(resolve, 50)); }
 }
+// A valid block can use four 10-second ACK waits. Large queued content and the
+// hello behind it must outlive that transport budget; 30s stopped live transfers
+// mid-retry (observed at 81,920 / 99,856 bytes), before the adapter could finish.
+const transferTimeout = 60_000;
 const instances: { service: PhotonService; manager: RoomManager; ws: HarnessSocket }[] = [];
 const deadline = setTimeout(() => { console.error('Cloud smoke timed out'); instances.forEach(i => i.service.stop()); process.exitCode = 1; }, 150_000);
 try {
@@ -64,10 +79,10 @@ try {
   const artwork = Buffer.alloc(74_000); pixel.copy(artwork); artwork.writeUInt32LE(artwork.length - 8, 4); artwork.write('JUNK', pixel.length); artwork.writeUInt32LE(artwork.length - pixel.length - 8, pixel.length + 4);
   const card = { ...structuredClone(room.catalog.cards['seed-pocket']), id: 'cloud-smoke-card', name: 'Cloud smoke artwork', image: `data:image/webp;base64,${artwork.toString('base64')}` };
   visitor.ws.input({ type: 'propose', ids: [card.id], pack: { format: 'orange-forge', version: CONTENT_VERSION, name: 'cloud-smoke', definitions: [card] } });
-  await until(() => room.proposals.length === 1, 'artwork upload');
+  await until(() => room.proposals.length === 1, 'artwork upload', transferTimeout);
   host.ws.input({ type: 'proposeRespond', proposalId: room.proposals[0].id, accept: true, target: 'room', items: [card.id] });
   await until(() => room.catalog.cards[card.id], 'accept artwork');
-  await until(() => instances.slice(1).every(i => i.ws.messages.some(m => m.type === 'content' && m.entries.some(e => e.definition.id === card.id && e.definition.image === card.image))), 'artwork download');
+  await until(() => instances.slice(1).every(i => i.ws.messages.some(m => m.type === 'content' && m.entries.some(e => e.definition.id === card.id && e.definition.image === card.image))), 'artwork download', transferTimeout);
   console.log('PASS near-limit artwork round trip');
   for (const { ws } of instances) ws.input({ type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
   await until(() => room.seats.every(s => s.ready), 'ready'); host.ws.input({ type: 'start' });
@@ -78,18 +93,42 @@ try {
   actor.ws.input({ type: 'command', command: { id: 'cloud-command', choiceId: pending.id, value: pending.options[0].value } });
   await until(() => room.game!.pending?.id !== pending.id, 'game command');
   console.log('PASS match start, private hands and game command');
+  if (interruptTransport) {
+    const actors = instances.map(i => i.ws.welcome()!.playerId);
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      assert.equal(cloudSockets.size, instances.length);
+      const closes = abnormalCloses;
+      const welcomes = instances.map(i => i.ws.messages.filter(m => m.type === 'welcome').length);
+      for (const socket of cloudSockets) socket.terminate();
+      // Per-client callbacks need not expose the same transient phase at once.
+      await until(() => abnormalCloses === closes + instances.length, 'abnormal socket closes');
+      await until(() => cloudSockets.size === instances.length && instances.every(i => i.service.state().phase === 'room'), 'cloud transport recovery');
+      await until(() => instances.slice(1).every((i, n) => i.ws.messages.filter(m => m.type === 'welcome').length > welcomes[n + 1]), 'fresh guest handshakes');
+      await until(() => !room.suspended && room.seats.every(seat => seat.connected), 'seat recovery');
+      assert.equal(host.service.state().invite, code);
+      assert.deepEqual(instances.map(i => i.ws.welcome()!.playerId), actors);
+      for (const { ws } of instances) {
+        const game = ws.view()!.room.game!;
+        assert.ok(game.players.filter(p => p.id !== game.you).every(p => p.hand.length === 0));
+      }
+      console.log(`PASS 1039 transport recovery ${attempt}/3: original room, seats and private hands`);
+    }
+  }
   const token = visitor.ws.welcome()!.token, playerId = visitor.ws.welcome()!.playerId;
   visitor.ws.close(); visitor.ws = new HarnessSocket();
   await visitor.service.attach(visitor.ws as unknown as WebSocket, { mode: 'join', region: config.region ?? 'hk', code });
   visitor.ws.input({ ...hello(1), token } as ClientMessage);
-  await until(() => visitor.ws.welcome(), 'browser refresh');
+  await until(() => visitor.ws.welcome(), 'browser refresh', transferTimeout);
   assert.equal(visitor.ws.welcome()!.playerId, playerId);
   visitor.service.stop(); visitor.service = new PhotonService(visitor.manager); visitor.ws = new HarnessSocket();
   await visitor.service.attach(visitor.ws as unknown as WebSocket, { mode: 'join', region: config.region ?? 'hk', code });
   assert.equal(visitor.ws.readyState, 1, visitor.service.state().error);
   visitor.ws.input({ ...hello(1), token } as ClientMessage);
-  await until(() => visitor.ws.welcome(), 'player process restart');
+  await until(() => visitor.ws.welcome(), 'player process restart', transferTimeout);
   assert.equal(visitor.ws.welcome()!.playerId, playerId);
   console.log('PASS browser refresh and player process restart');
   console.log('Cloud smoke passed', { directory: root, diagnostics: host.service.state().diagnostics });
-} finally { clearTimeout(deadline); instances.forEach(i => i.service.stop()); }
+} finally {
+  clearTimeout(deadline); instances.forEach(i => i.service.stop());
+  if (interruptTransport) WebSocket.prototype.emit = originalEmit;
+}

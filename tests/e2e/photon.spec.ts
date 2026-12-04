@@ -1,6 +1,42 @@
 import { test, expect } from './fixtures';
 import { PHOTON_DEFAULT_APP_ID } from '../../src/shared/photon';
 
+test('shows the joined transfer state before room data and retries an interrupted initial join (FB-125, FB-126)', async ({ page }) => {
+  const state = { config: { enabled: true, appId: PHOTON_DEFAULT_APP_ID, region: 'hk' }, phase: 'room', rooms: [], saved: [], region: 'hk', visible: false, progress: { direction: 'receive', bytes: 8192, total: 102400 } };
+  await page.route('**/api/photon', route => route.fulfill({ json: state }));
+  let joins = 0;
+  await page.routeWebSocket('**/photon-room?*', ws => {
+    ws.onMessage(raw => {
+      const message = JSON.parse(String(raw));
+      if (message.type === 'hello') {
+        ws.send(JSON.stringify({ type: 'photon', phase: 'room' }));
+        ws.send(JSON.stringify({ type: 'welcome', token: 'transfer-seat', playerId: 'transfer-player', rooms: [] }));
+      }
+      if (message.type === 'join') {
+        joins++;
+        if (joins === 1) ws.close();
+        if (joins === 2) {
+          ws.send(JSON.stringify({ type: 'photon', phase: 'reconnecting' }));
+          ws.send(JSON.stringify({ type: 'photon', phase: 'room' }));
+        }
+      }
+    });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '开始游戏', exact: true }).click();
+  await page.getByRole('tab', { name: 'Photon 公网联机', exact: true }).click();
+  await page.getByLabel('房间分享码', { exact: true }).fill('OC1:hk:ABCDEF123456');
+  await page.getByRole('button', { name: '加入房间', exact: true }).click();
+  await expect(page.getByText('已加入 Photon 房间，正在等待房主传输房间与作品数据…', { exact: true })).toBeVisible();
+  const progress = page.getByRole('progressbar', { name: '房间数据传输进度' });
+  await expect(progress).toHaveAttribute('value', '8192');
+  await expect(page.locator('.photon-transfer')).toContainText('下载：8 / 100 KiB');
+  state.progress.bytes = 49152;
+  await expect(progress).toHaveAttribute('value', '49152');
+  await expect.poll(() => joins).toBe(3);
+  await page.screenshot({ path: '.cache/screenshots/photon-initial-transfer.png', fullPage: true });
+});
+
 test('Photon settings persist locally and the disabled service leaves LAN available', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
   const original = await (await request.get('/api/photon')).json();

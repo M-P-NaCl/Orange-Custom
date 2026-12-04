@@ -84,6 +84,7 @@ export function ShapeEditor({ vertices, change }: { vertices: MapPoint[]; change
     useEffect(() => {
         const node = svg.current!;
         const wheel = (event: WheelEvent) => {
+            if (!event.ctrlKey && !event.metaKey) return;
             const matrix = node.getScreenCTM();
             if (!matrix)
                 return;

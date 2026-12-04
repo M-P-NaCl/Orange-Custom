@@ -21,6 +21,8 @@ export const photonTexts = {
   'photon.idle': '尚未连接 Photon',
   'photon.connecting': '正在连接 Photon…',
   'photon.room': 'Photon 已连接',
+  'photon.joined_waiting': '已加入 Photon 房间，正在等待房主传输房间与作品数据…',
+  'photon.transfer_progress': '房间数据传输进度',
   'photon.reconnecting': '正在等待原房主或网络恢复，对局已暂停。',
   'photon.error': 'Photon 连接失败：{error}',
   'photon.missing': '请先配置有效的 Realtime App ID 并启用 Photon。',

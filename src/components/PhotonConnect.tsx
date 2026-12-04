@@ -70,7 +70,8 @@ export function PhotonConnect({ network, config, name, setName, notify }: { netw
     <div className="inline-actions"><button className="button secondary" disabled={disabled || !code} onClick={() => connect()}>{t('photon.join')}</button><button className="button secondary" disabled={disabled || !code} onClick={() => connect(true)}>{t('photon.watch')}</button></div>
     <button className="text-button" onClick={() => void control({ action: 'disconnect' })}>{t('photon.close')}</button>
     {!state?.config.appId && <p className="subtle">{t('photon.missing')}</p>}
-    <p role="status">{state?.error ? t('photon.error', { error: state.error }) : state?.phase === 'connecting' ? t('photon.connecting') : state?.phase === 'lobby' ? t('photon.connect') : network.transport === 'photon' ? network.status : t('photon.idle')}</p>
+    <p role="status">{state?.error ? t('photon.error', { error: state.error }) : state?.phase === 'connecting' ? t('photon.connecting') : state?.phase === 'lobby' ? t('photon.connect') : network.transport === 'photon' && state?.phase === 'room' ? t('photon.joined_waiting') : network.transport === 'photon' ? network.status : t('photon.idle')}</p>
+    <PhotonTransferStatus progress={state?.progress} />
     {state?.saved.map(saved => <button className="button secondary wide" key={saved.id} disabled={disabled} onClick={() => network.connectPhoton({ mode: 'host', region: saved.region, visible: saved.visible, resume: saved.token, appId: state.config.appId }, name)}>{t('photon.resume')} · {saved.name}</button>)}
   </section><section className="panel"><h2>{t('photon.lobby')} · {selectedRegion.toUpperCase()}</h2>
     {(!state?.rooms.length || state.region !== selectedRegion) && <p className="subtle">{t('photon.empty')}</p>}
@@ -85,6 +86,10 @@ export function PhotonRoomInfo({ network, config, host, notify }: { network: Ret
     <label>{t('photon.code')}<input readOnly value={state?.invite ?? ''} /></label>
     <button className="button secondary" onClick={() => { const code = state?.invite; if (code) void writeClipboard(code).catch(() => notify(code)); }}>{t('photon.copy')}</button>
     {host && config && !network.room?.running && <label className="checkbox-label"><input type="checkbox" checked={state?.visible ?? false} onChange={e => { void photonControl(config, { action: 'visibility', visible: e.target.checked }).catch(error => notify(String(error))); }} />{t('photon.public')}</label>}
-    {progress && progress.bytes < progress.total && <p>{t('photon.transfer', { direction: t(progress.direction === 'send' ? 'photon.send' : 'photon.receive'), bytes: Math.ceil(progress.bytes / 1024), total: Math.ceil(progress.total / 1024) })}</p>}
+    <PhotonTransferStatus progress={progress} />
   </section>;
+}
+function PhotonTransferStatus({ progress }: { progress?: PhotonState['progress'] }) {
+  if (!progress || progress.bytes >= progress.total) return null;
+  return <div className="photon-transfer" role="status"><p>{t('photon.transfer', { direction: t(progress.direction === 'send' ? 'photon.send' : 'photon.receive'), bytes: Math.ceil(progress.bytes / 1024), total: Math.ceil(progress.total / 1024) })}</p><progress aria-label={t('photon.transfer_progress')} value={progress.bytes} max={progress.total} /></div>;
 }

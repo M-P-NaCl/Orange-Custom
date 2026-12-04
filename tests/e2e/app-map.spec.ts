@@ -11,6 +11,14 @@ test('map workspace clears, rebuilds and saves routes while preserving spawn sea
   await button('内容工坊').click();
   await button('新地图').click();
   const canvas = page.locator('.map-workspace-svg');
+  // FB-127: two-finger scrolling must reach the page; explicit pinch/Ctrl still zooms.
+  const viewBox = await canvas.getAttribute('viewBox');
+  const cancelled = await canvas.evaluate(node => !node.dispatchEvent(new WheelEvent('wheel', { deltaX: 4, deltaY: 37.5, bubbles: true, cancelable: true })));
+  expect(cancelled).toBe(false);
+  await expect(canvas).toHaveAttribute('viewBox', viewBox!);
+  await canvas.dispatchEvent('wheel', { deltaY: -100, ctrlKey: true });
+  await expect(canvas).not.toHaveAttribute('viewBox', viewBox!);
+  await page.getByRole('button', { name: '适应整盘', exact: true }).click();
   const tile = (id: string) => canvas.locator('[data-panel="' + id + '"] .panel-body');
   const edge = (from: string, to: string) => canvas.locator('[data-from="' + from + '"][data-to="' + to + '"]');
   await expect(canvas.locator('[data-panel]')).toHaveCount(8);

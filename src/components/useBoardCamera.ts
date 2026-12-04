@@ -95,6 +95,7 @@ export function useBoardCamera(
     const node = svg.current;
     if (!active || locked || !node) return;
     const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
       const matrix = node.getScreenCTM();
       if (!matrix) return;
       event.preventDefault();

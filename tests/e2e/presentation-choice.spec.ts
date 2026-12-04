@@ -2,11 +2,83 @@ import { test, expect } from './fixtures';
 import { mkdirSync } from 'node:fs';
 
 
-import { samplePack, toCatalog } from '../../src/shared/sample';
+import { defaultDeck, samplePack, toCatalog } from '../../src/shared/sample';
+import { applyCommand, createGame, getPlayerView } from '../../src/engine/game';
 import { presentationFields, type PresentationSnapshot } from '../../src/shared/presentationState';
 
 
 import { match } from './presentation.helpers';
+
+test('effects alternate real executed segments with card and ordinary choices (FB-128)', async ({ page }) => {
+  const catalog = toCatalog(samplePack());
+  const card = { ...catalog.cards['seed-pocket'], id: 'fb128-sequence', name: '分段效果', cost: 3, scripts: [{ event: 'onPlay' as const, body: [
+    { op: 'notice' as const, text: '第一段提示' },
+    { op: 'choose' as const, options: { op: 'literal' as const, value: [{ $ref: 'cardDefinition' as const, id: 'seed-rest' }] }, name: 'card', label: '选择卡片' },
+    { op: 'notice' as const, text: '第二段提示' },
+    { op: 'choose' as const, options: { op: 'literal' as const, value: ['继续结算'] }, name: 'next', label: '下一步选择' },
+    { op: 'notice' as const, text: '第三段提示' },
+  ] }] };
+  catalog.cards[card.id] = card;
+  const { view, update, commands } = await match(page, true, true, catalog);
+  let state = createGame(catalog, 'seed-orbit', [{ id: 'u0', name: '演出测试玩家', characterId: 'seed-wanderer', deck: defaultDeck(catalog) }], 42, 'fb128', true);
+  state.turnOrder = state.players.map(p => p.id); state.turn = 0; state.tasks = [];
+  state.players[0].hand = [{ uid: 'fb128-hand', definitionId: card.id }]; state.players[0].stars = 20;
+  state.pending = { id: 'fb128-play', actor: 'u0', kind: 'standby', label: '使用测试卡片', options: [{ value: 'fb128-hand', label: card.name }] };
+  const publish = () => { Object.assign(view, getPlayerView(state, 'u0')); update(); };
+  const answer = async (index: number) => {
+    await expect.poll(() => commands.length).toBe(index + 1);
+    state = applyCommand(state, 'u0', commands[index]); publish();
+  };
+  const untilVisible = async (selector: string) => {
+    for (let i = 0; i < 60 && !await page.locator(selector).isVisible(); i++) await page.clock.runFor(250);
+    await expect(page.locator(selector)).toBeVisible();
+  };
+  publish();
+  await page.locator('.board-stage .hand-card', { hasText: card.name }).click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  await answer(0);
+  await expect(page.locator('.presentation-card')).toBeVisible();
+  await expect(page.locator('.card-choice')).toHaveCount(0);
+  await untilVisible('.presentation-notice');
+  await expect(page.locator('.presentation-notice')).toContainText('第一段提示');
+  await expect(page.locator('.card-choice')).toHaveCount(0);
+  await untilVisible('.card-choice');
+  await expect(page.locator('.presentation-cue')).toHaveCount(0);
+  await page.locator('.card-choice .hand-card').click();
+  await page.locator('.card-choice').getByRole('button', { name: '确认选择' }).click();
+  await answer(1);
+  await untilVisible('.presentation-notice');
+  await expect(page.locator('.presentation-notice')).toContainText('第二段提示');
+  await expect(page.locator('.card-choice')).toHaveCount(0);
+  const next = page.getByRole('button', { name: '继续结算', exact: true });
+  for (let i = 0; i < 60 && !(await next.count() && await next.isEnabled()); i++) await page.clock.runFor(250);
+  await expect(next).toBeEnabled();
+  await expect(page.locator('.presentation-cue')).toHaveCount(0);
+  await next.click(); await answer(2);
+  await untilVisible('.presentation-notice');
+  await expect(page.locator('.presentation-notice')).toContainText('第三段提示');
+  await page.screenshot({ path: '.cache/screenshots/fb128-sequence.png' });
+  expect(state.players[0].stars).toBe(17);
+  expect(state.events.filter(e => e.presentation?.type === 'card')).toHaveLength(1);
+  expect(state.events.filter(e => e.presentation?.type === 'notice').map(e => e.text)).toEqual(['第一段提示', '第二段提示', '第三段提示']);
+});
+
+test('watch-only public choices wait for earlier cues and close during continuation (FB-128)', async ({ page }) => {
+  const { view, update, emit } = await match(page);
+  view.pending = { id: 'fb128-peek', actor: 'cpu-2', kind: 'effect', label: '公开选择', publicView: true,
+    options: [{ value: 'card', label: '卡片', card: true, cardId: 'seed-rest' }] };
+  emit({ type: 'notice', actor: 'u0', text: '公开选择之前' });
+  await expect(page.locator('.presentation-notice')).toBeVisible();
+  await expect(page.locator('.card-choice.is-peek')).toHaveCount(0);
+  await page.clock.runFor(6000);
+  await expect(page.locator('.card-choice.is-peek')).toBeVisible();
+  view.pending = undefined;
+  emit({ type: 'notice', actor: 'u0', text: '公开选择之后' });
+  await expect(page.locator('.presentation-notice')).toContainText('公开选择之后');
+  await expect(page.locator('.card-choice.is-peek')).toHaveCount(0);
+  await page.clock.runFor(6000); update();
+  await expect(page.locator('.card-choice.is-peek')).toHaveCount(0);
+});
 
 
 test('manual dice wait for a click, shake once and reveal the authoritative result', async ({ page }) => {

@@ -61,6 +61,10 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
           setPhotonInfo(raw);
           setConnected(raw.phase === 'room' && !!authenticatedPlayer);
           setStatus(raw.phase === 'error' ? t('photon.error', { error: raw.error ?? '' }) : raw.phase === 'reconnecting' ? t('photon.reconnecting') : t('photon.room'));
+          if (raw.phase === 'room' && authenticatedPlayer && !goal.hosting && goal.after) {
+            ws.send(JSON.stringify({ type: 'catalog', hashes: [...cache.current.keys()] }));
+            ws.send(JSON.stringify(goal.after));
+          }
           return;
         }
         const message = raw as ServerMessage;
@@ -80,8 +84,9 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
           if (!goal.hosting) localStorage.setItem(goal.tokenKey, message.token);
           setPlayerId(message.playerId); setRooms(message.rooms); setConnected(true); setStatus(t('lobby.plain_7'));
           ws.send(JSON.stringify({ type: 'catalog', hashes: [...cache.current.keys()] }));
-          if (goal.after && (!goal.hosting || !message.roomId)) ws.send(JSON.stringify(goal.after));
-          if (!guest && !goal.hosting) goal.after = undefined;
+          // Keep the initial join/watch until a room snapshot confirms it. A
+          // transport loss between welcome and join must replay that intent.
+          if (goal.after && !message.roomId) ws.send(JSON.stringify(goal.after));
         }
         if (message.type === 'content') {
           for (const entry of message.entries) { if (crypto.subtle && await contentHash(entry.definition) !== entry.hash) throw new Error(t('lobby.payload_invalid')); cache.current.set(entry.hash, entry.definition); }
@@ -92,6 +97,7 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
           if (defs.some(d => !d)) { ws.send(JSON.stringify({ type: 'catalog', hashes: [...cache.current.keys()] })); return; }
           const catalog = toCatalog({ format: 'orange-forge', version: 1, name: message.room.name, definitions: defs as Definition[] });
           const next = { ...message.room, catalog }; if (next.game) next.game.catalog = catalog;
+          if (!goal.hosting) goal.after = undefined;
           if (goal.photon && goal.hosting && next.hostId === authenticatedPlayer) goal.after = undefined;
           if (!goal.photon && goal.hosting && goal.token && next.hostId === authenticatedPlayer && savedHostRoom !== next.id) {
             goal.after = undefined;

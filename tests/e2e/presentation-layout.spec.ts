@@ -359,6 +359,12 @@ test('the whole-map switch frames the entire board and stops the camera from fol
     view_box.forEach((value, index) => expect(value, `viewBox 第 ${index} 项`).toBeCloseTo(whole[index], 1));
   };
   const overview = page.getByRole('button', { name: '全图', exact: true });
+  // FB-127: ordinary wheel scrolling passes through the board; Ctrl/pinch zoom remains.
+  const beforeWheel = await board.getAttribute('viewBox');
+  expect(await board.evaluate(node => !node.dispatchEvent(new WheelEvent('wheel', { deltaY: 38.5, bubbles: true, cancelable: true })))).toBe(false);
+  await expect(board).toHaveAttribute('viewBox', beforeWheel!);
+  await board.dispatchEvent('wheel', { deltaY: -100, ctrlKey: true });
+  await expect(board).not.toHaveAttribute('viewBox', beforeWheel!);
   await overview.click();
   await expect(overview).toHaveAttribute('aria-pressed', 'true');
   await fitsWholeBoard();

@@ -1,5 +1,113 @@
-import { test, expect } from './fixtures';
+import { test, expect, localURL } from './fixtures';
 
+test('explanation popups escape the clipped inspector and stay readable at viewport edges (FB-129)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  // A help marker inside a label must keep the field's accessible name when open.
+  const label = page.locator('.property-form label').filter({ has: page.locator('.help-tip') }).first();
+  const field = label.locator('input,select').first();
+  const name = await field.getAttribute('aria-label');
+  const labelText = await label.innerText();
+  const fieldHelp = label.locator('.help-tip');
+  await fieldHelp.click();
+  await expect(page.getByRole('tooltip')).toBeVisible();
+  expect(await label.innerText()).toBe(labelText);
+  expect(await field.getAttribute('aria-label')).toBe(name);
+  await fieldHelp.click();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await page.getByLabel('搜索节点和属性').fill('创建列表');
+  await page.locator('.node-library').getByRole('button', { name: '创建列表', exact: true }).click();
+  await page.locator('.react-flow__node').filter({ hasText: '创建列表' }).last().locator('header').click();
+  const inspector = page.locator('.graph-inspector');
+  const marker = inspector.locator('.help-tip[title*="「任意值」＝不限类型"]');
+  await marker.scrollIntoViewIfNeeded();
+  // The real inspector scrolls and clips. A transformed ancestor must not regain control of the popup.
+  await inspector.evaluate(node => { node.style.transform = 'translateZ(0)'; });
+  const readable = () => page.getByRole('tooltip').evaluate(node => {
+    const box = node.getBoundingClientRect();
+    const points = [[box.left + 5, box.top + 5], [box.right - 5, box.top + 5], [box.left + 5, box.bottom - 5], [box.right - 5, box.bottom - 5]];
+    return box.left >= 7 && box.top >= 7 && box.right <= innerWidth - 7 && box.bottom <= innerHeight - 7
+      && points.every(([x, y]) => node.contains(document.elementFromPoint(x, y)));
+  });
+  await marker.click();
+  await expect(page.getByRole('tooltip')).toBeVisible();
+  await expect.poll(readable).toBe(true);
+  const panel = (await page.getByRole('tooltip').boundingBox())!;
+  const container = (await inspector.boundingBox())!;
+  expect(panel.x).toBeLessThan(container.x);
+  await page.getByRole('tooltip').click();
+  await expect(page.getByRole('tooltip')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await marker.focus(); await page.keyboard.press('Enter');
+  await expect.poll(readable).toBe(true);
+  await page.screenshot({ path: '.cache/screenshots/fb129-inspector.png' });
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 390, height: 600 });
+  if (!await marker.isVisible()) await page.getByRole('button', { name: '节点属性', exact: true }).click();
+  await marker.scrollIntoViewIfNeeded();
+  await marker.click();
+  await expect.poll(readable).toBe(true);
+  await page.setViewportSize({ width: 320, height: 360 });
+  await expect.poll(readable).toBe(true);
+  await page.getByRole('tooltip').focus();
+  await expect(page.getByRole('tooltip')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await marker.scrollIntoViewIfNeeded(); await marker.click();
+  await page.getByRole('tooltip').evaluate(node => { node.scrollTop = node.scrollHeight; });
+  await expect.poll(readable).toBe(true);
+  await page.screenshot({ path: '.cache/screenshots/fb129-phone.png' });
+  await page.setViewportSize({ width: 320, height: 100 });
+  await expect.poll(readable).toBe(true);
+  const popup = page.getByRole('tooltip');
+  expect(await popup.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
+  await popup.focus(); await page.keyboard.press('End');
+  await expect.poll(() => popup.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 390, height: 600 });
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: '概览', exact: true }).click();
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+});
+
+test('explanation popups work above a modal, preserve its controls and dismiss before the modal (FB-129)', async ({ browser }) => {
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 650 }, baseURL: localURL() });
+  await context.addInitScript(() => localStorage.setItem('forge-theme', 'dark'));
+  const page = await context.newPage();
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await page.getByLabel('搜索节点和属性').fill('选定区域');
+  await page.locator('.node-library').getByRole('button', { name: '选定区域', exact: true }).click();
+  await page.locator('.react-flow__node').filter({ hasText: '选定区域' }).last().locator('header').click();
+  await page.getByRole('button', { name: '节点属性', exact: true }).click();
+  await page.getByRole('button', { name: '设置区域形状', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '设置区域形状', exact: true });
+  const marker = dialog.locator('h3 .help-tip');
+  await marker.tap();
+  const popup = page.getByRole('tooltip');
+  await expect(popup).toBeVisible();
+  expect(await popup.evaluate(node => node.matches(':popover-open') && !!node.closest('dialog:modal'))).toBe(true);
+  expect(await popup.evaluate(node => { const box = node.getBoundingClientRect(); return node.contains(document.elementFromPoint(box.left + 10, box.top + 10)); })).toBe(true);
+  await popup.focus(); await page.keyboard.press('Escape');
+  await expect(popup).toHaveCount(0); await expect(dialog).toBeVisible();
+  await marker.focus(); await page.keyboard.press(' ');
+  await expect(popup).toBeVisible();
+  await dialog.locator('h3').click();
+  await expect(popup).toHaveCount(0);
+  await marker.click();
+  await expect(popup).toHaveCSS('background-color', 'rgb(41, 43, 41)');
+  await page.screenshot({ path: '.cache/screenshots/fb129-modal-dark.png' });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(dialog).toHaveCount(0); await expect(popup).toHaveCount(0);
+  await context.close();
+});
 
 
 

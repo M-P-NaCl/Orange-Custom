@@ -1,8 +1,10 @@
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { CircleHelp } from 'lucide-react';
 
 /**
  * DEV-146：完整移动端保留 title，并增加点击／键盘弹字；以下 DEV-140 记录中的「仅悬停」已由此覆盖。
+ * FB-129：点开的说明使用原生顶层 popover，越过滚动/裁切/变换容器及 dialog 的边界，按视口限宽并翻转。
  * 字段可访问名与静态说明／状态的区分保持不变。
  *
  * FB-123（真人 2026-11-30，`DEV-140`）：把「面板／表单标题下面那一长段小字说明」收进**标题之后的一颗问号**，
@@ -20,16 +22,54 @@ import { CircleHelp } from 'lucide-react';
  *
  * `tabIndex` 与 `title` 是给键盘与读屏留的：这颗问号自己不带 `aria-label` 也不带 `role`——
  * 很多落点在 `<label>` 里面（字段名之后），多写一份可访问名会把那颗控件的 `getByLabel`／读屏名字一起改掉；
- * `title` 既能当它的悬停正文，也够 Chromium 把这个可聚焦元素自己念出来。原生 title 在触摸端
- * （手机访客页）本来就不显示——这一点已记进台账，要不要补「点按弹字」等 dev 表态。
+ * `title` 同时作为原生悬停正文。触摸与键盘使用点按、Enter／Space 打开说明；Escape、点外或焦点离开关闭。
+ * 弹出的正文通过 portal 移出 label，模态窗口内则挂到该 dialog 下，保留窗口内的可交互性。
  */
 export function HelpTip({ text, className }: { text?: string; className?: string }) {
   const [expanded, setExpanded] = useState(false);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const popover = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const trigger = anchor.current, panel = popover.current;
+    if (!expanded || !text || !trigger || !panel) return;
+    panel.showPopover();
+    const viewport = window.visualViewport;
+    const place = () => {
+      const edge = 8, gap = 6;
+      const left = (viewport?.offsetLeft ?? 0) + edge, top = (viewport?.offsetTop ?? 0) + edge;
+      const width = (viewport?.width ?? window.innerWidth) - 2 * edge;
+      const height = (viewport?.height ?? window.innerHeight) - 2 * edge;
+      panel.style.maxWidth = `${Math.max(0, width)}px`;
+      panel.style.maxHeight = `${Math.max(0, height)}px`;
+      const box = trigger.getBoundingClientRect(), size = panel.getBoundingClientRect();
+      const below = box.bottom + gap;
+      const preferred = below + size.height <= top + height ? below : box.top - gap - size.height;
+      panel.style.left = `${Math.max(left, Math.min(box.right - size.width, left + width - size.width))}px`;
+      panel.style.top = `${Math.max(top, Math.min(preferred, top + height - size.height))}px`;
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(trigger); observer.observe(panel);
+    window.addEventListener('resize', place);
+    document.addEventListener('scroll', place, true);
+    viewport?.addEventListener('resize', place); viewport?.addEventListener('scroll', place);
+    return () => {
+      observer.disconnect(); window.removeEventListener('resize', place);
+      document.removeEventListener('scroll', place, true);
+      viewport?.removeEventListener('resize', place); viewport?.removeEventListener('scroll', place);
+      if (panel.matches(':popover-open')) panel.hidePopover();
+    };
+  }, [expanded, text]);
   if (!text) return null;
   const toggle = (event: React.MouseEvent | React.KeyboardEvent) => { event.preventDefault(); event.stopPropagation(); setExpanded(value => !value); };
-  return <span className={className ? `help-tip ${className}` : 'help-tip'} title={text} tabIndex={0} onClick={toggle} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') toggle(event); if (event.key === 'Escape') setExpanded(false); }} onBlur={() => setExpanded(false)}>
+  return <span ref={anchor} className={className ? `help-tip ${className}` : 'help-tip'} title={text} tabIndex={0} onClick={toggle} onKeyDown={event => {
+    if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) toggle(event);
+    if (event.key === 'Escape' && expanded) { event.preventDefault(); event.stopPropagation(); setExpanded(false); }
+  }} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget) && !popover.current?.contains(event.relatedTarget)) setExpanded(false); }}>
     <CircleHelp size={12} aria-hidden="true" />
-    {expanded && <span className="help-tip-popover" role="tooltip">{text}</span>}
+    {expanded && createPortal(<span ref={popover} className="help-tip-popover" role="tooltip" popover="auto" tabIndex={0}
+      onClick={event => event.stopPropagation()} onToggle={() => { if (!popover.current?.matches(':popover-open')) setExpanded(false); }}>{text}</span>,
+    anchor.current?.closest('dialog') ?? document.body)}
   </span>;
 }
 

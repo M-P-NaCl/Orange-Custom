@@ -18,6 +18,11 @@ test('connects execution and object ports, undoes changes, saves and reloads the
   await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: card.name, exact: true }).click();
   await page.getByRole('button', { name: /效果节点/ }).click();
   await expect(page.locator('.react-flow__node')).toHaveCount(2);
+  // FB-127: ordinary wheel/trackpad scrolling is not graph zoom.
+  const graphViewport = page.locator('.react-flow__viewport');
+  const beforeWheel = await graphViewport.getAttribute('style');
+  expect(await page.locator('.react-flow__pane').evaluate(node => !node.dispatchEvent(new WheelEvent('wheel', { deltaY: 38.5, bubbles: true, cancelable: true })))).toBe(false);
+  await expect(graphViewport).toHaveAttribute('style', beforeWheel!);
   await connect(page, graph.nodes[0].id, 'next', action.id, 'in');
   await expect(page.locator('.graph-diagnostics')).toContainText('缺少输入');
   await connect(page, graph.nodes[0].id, 'self', action.id, 'target');

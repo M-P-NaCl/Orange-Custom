@@ -572,7 +572,7 @@ export const workshopTexts = {
   'workshop.map.zoom_in': '放大',
   'workshop.map.zoom_out': '缩小',
   'workshop.map.zoom_fit': '适应整盘',
-  'workshop.map.zoom_hint': '1 倍就是看得见整盘；滚轮也能缩放，按住空格或按着鼠标中键拖＝平移',
+  'workshop.map.zoom_hint': '1 倍就是看得见整盘；Ctrl＋滚轮或双指捏合缩放，普通滚动翻页；按住空格或鼠标中键拖＝平移',
   'workshop.map.drag_marquee': '框选',
   'workshop.map.drag_pan': '平移',
   'workshop.map.canvas_label': '地图编辑画布',

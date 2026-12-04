@@ -877,7 +877,25 @@ export function evaluatePassiveModifier(s: GameState, sourceId: string, program:
 export function executeEffect(base: GameState, activation: Activation, answers: string[] = [], traceEnabled = false): { state: GameState; trace: EffectTrace } {
   // FB-020：卡片实例激活（出牌/陷阱/横幅）时把实例 ID 绑进上下文，脚本可按卡片记录读写。
   if (activation.cardUid && !activation.context.cardInstanceId) activation = { ...activation, context: { ...activation.context, cardInstanceId: activation.cardUid } };
-  const s = structuredClone(base); delete s.pending; delete s.effect;
+  const checkpoint = base.effect?.checkpoint;
+  const origin: GameState = checkpoint ? { ...checkpoint.state, catalog: base.catalog,
+    events: base.events.filter(event => event.seq < checkpoint.state.nextId), revision: base.revision,
+    capturePresentation: base.capturePresentation } : base;
+  const s = structuredClone(origin); delete s.pending; delete s.effect;
+  // Seat connectivity/takeover can change while a choice is pending; it is not effect state.
+  for (const p of s.players) {
+    const live = base.players.find(other => other.id === p.id);
+    if (live) { p.cpu = live.cpu; p.disconnected = live.disconnected; }
+  }
+  const publish = () => {
+    if (!checkpoint) return;
+    // Server notices (e.g. CPU takeover) may have allocated IDs between answers.
+    // Retain the published prefix and its snapshots, append only fresh replay events.
+    const offset = Math.max(0, base.nextId - checkpoint.nextId);
+    s.events = [...base.events, ...s.events.filter(event => event.seq >= checkpoint.nextId)
+      .map(event => ({ ...event, seq: event.seq + offset }))].slice(-300);
+    s.nextId = Math.max(base.nextId, s.nextId + offset);
+  };
   const trace: EffectTrace = { steps: [], operations: 0 };
   let currentSource = activation.sourceId; let currentBlock: string | undefined;
   const hooks: HookEvent[] = []; const jobs: Job[] = [];
@@ -895,7 +913,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
   const tick = (node?: { id?: string; op?: string }, vars?: Record<string, Value>, graph?: GraphTraceData) => {
     if (graph || node?.id && node.id !== currentGraphSite?.nodeId) currentGraphSite = graph;
     currentBlock = node?.id ?? currentBlock;
-    if (++trace.operations + base.chainSteps > EFFECT_LIMIT) throw new ScriptFault(t('engineconv.1046', { p0: EFFECT_LIMIT }), currentSource, currentBlock);
+    if (++trace.operations + origin.chainSteps > EFFECT_LIMIT) throw new ScriptFault(t('engineconv.1046', { p0: EFFECT_LIMIT }), currentSource, currentBlock);
     if (traceEnabled && node?.op && trace.steps.length < 2000) trace.steps.push({ blockId: node.id, op: node.op, variables: structuredClone(vars ?? {}), step: trace.operations, sourceId: currentSource, ...(graph ? { graph: structuredClone(graph) } : {}) });
   };
   const { run, reserveFor } = effectRunner(s, () => currentSource, tick, hooks, jobs, answers, undefined, findActiveCard, useCard);
@@ -1040,12 +1058,16 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       if (discard) discard.triggeredTrap = inFlight.get(activation.triggeredTrap.uid);
     }
     delete s.areaDisplay;
-    s.chainSteps = base.chainSteps + trace.operations;
+    s.chainSteps = origin.chainSteps + trace.operations;
+    publish();
     return { state: s, trace };
   } catch (error) {
     if (error instanceof NeedChoice) {
-      const waiting = structuredClone(base);
-      waiting.effect = { activation, answers };
+      const { catalog: _catalog, events: _events, effect: _effect, pending: _pending, ...originalState } = origin;
+      const nextId = s.nextId;
+      publish();
+      const waiting = s;
+      waiting.effect = { activation, answers, checkpoint: { state: structuredClone(originalState), nextId } };
       // 真人追加（不入库）：卡片选择窗口的说明改用「触发这次选择的效果」自己的描述
       // （作品说明，卡片 / 储备效果等），没有写描述就不显示这段文字。
       waiting.pending = { id: `effect-${base.revision}-${answers.length}`, actor: error.actor, kind: error.area ? 'area' : 'effect', ...(error.area ? {area:error.area,areaPositions:error.areaPositions} : {}), label: error.label,
@@ -1053,7 +1075,13 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       waiting.areaDisplay = s.areaDisplay;
       trace.waiting = true; return { state: waiting, trace };
     }
-    const failed = structuredClone(base); delete failed.effect; delete failed.pending; delete failed.areaDisplay;
+    const failed = structuredClone(origin); delete failed.effect; delete failed.pending; delete failed.areaDisplay;
+    // Already displayed events stay in the log even if a later segment faults and rolls back.
+    failed.events = structuredClone(base.events); failed.nextId = base.nextId;
+    for (const p of failed.players) {
+      const live = base.players.find(other => other.id === p.id);
+      if (live) { p.cpu = live.cpu; p.disconnected = live.disconnected; }
+    }
     failed.chainSteps=0;
     const message = error instanceof Error ? error.message : String(error);
     const sourceId = error instanceof ScriptFault ? error.sourceId : currentSource;

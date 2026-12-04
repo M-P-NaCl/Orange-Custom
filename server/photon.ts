@@ -28,6 +28,7 @@ export class PhotonService {
   private saved: Saved[] = [];
   private identity: string;
   private client?: RealtimeClient;
+  private departing = false;
   private epoch = 0;
   private phase: PhotonState['phase'] = 'idle';
   private error?: string;
@@ -43,6 +44,7 @@ export class PhotonService {
   private progress?: PhotonState['progress'];
   private lastHello?: Extract<ClientMessage, { type: 'hello' }>;
   private recovering?: ReturnType<typeof setTimeout>;
+  private recoveryEpoch?: number;
   private uploading?: number;
   private uploadWaiters: { actor: number; resolve: () => void }[] = [];
   private locked = false;
@@ -91,9 +93,18 @@ export class PhotonService {
         z.object({ action: z.literal('visibility'), visible: z.boolean() }),
       ]).parse(input);
       if (request.action === 'disconnect') {
-        if (this.options?.mode === 'join' && this.hostActor && this.phase === 'room') await this.peer(this.hostActor).transfer.send({ type: 'leave' }).catch(() => {});
-        if (this.options?.mode === 'host' && this.self?.session) this.manager.handle(this.self, { type: 'leave' });
-        this.stop();
+        // Retire discovery before leave can delete the local waiting room.
+        this.retireRoom();
+        try {
+          if (this.options?.mode === 'join' && this.hostActor && this.phase === 'room') await this.peer(this.hostActor).transfer.send({ type: 'leave' }).catch(() => {});
+          if (this.options?.mode === 'host' && this.self?.session?.roomId && this.manager.rooms.has(this.self.session.roomId)) this.manager.handle(this.self, { type: 'leave' });
+          if (this.client?.isInRoom) {
+            this.departing = true;
+            let timeout: ReturnType<typeof setTimeout> | undefined;
+            try { await Promise.race([this.client.leaveRoom(false).catch(() => {}), new Promise<void>(resolve => { timeout = setTimeout(resolve, 3000); })]); }
+            finally { clearTimeout(timeout); }
+          }
+        } finally { this.stop(); }
       }
       else if (request.action === 'visibility') {
         if (this.options?.mode !== 'host' || !this.roomId) throw new Error(t('photon.busy'));
@@ -111,25 +122,31 @@ export class PhotonService {
     if (!this.config.enabled || !z.string().uuid().safeParse(this.config.appId).success) throw new Error(t('photon.missing'));
     if (this.client?.isConnected && this.region === region) return;
     this.disposeClient();
+    this.departing = false;
     const epoch = this.epoch;
     this.region = region; this.phase = 'connecting'; this.error = undefined; this.notify();
     const client = await this.makeClient({ appId: this.config.appId, appVersion, protocol: 'wss', useAlternativePorts: true, regionSelection: 'select' });
     if (epoch !== this.epoch) { client.dispose(); throw new Error('Photon connection cancelled'); }
     this.client = client;
-    client.on('disconnected', ({ cause }) => { if (this.client === client) this.lost(String(cause)); });
+    client.on('disconnected', ({ cause }) => { if (this.client === client && !this.departing) this.lost(String(cause)); });
     client.on('playerLeft', ({ playerNumber }) => {
+      if (this.client !== client || this.departing) return;
       if (this.options?.mode === 'host') this.dropPeer(playerNumber);
       else if (playerNumber === this.hostActor) this.lost(t('photon.host_missing'));
     });
     client.on('playerJoined', ({ player }) => {
+      if (this.client !== client || this.departing) return;
       if (this.options?.mode === 'join' && player.number === this.hostActor && this.lastHello) {
         this.phase = 'room'; this.error = undefined; this.dropPeer(player.number); this.sendRemote(this.lastHello); this.notify();
       }
     });
     for (const code of [PHOTON_DATA_EVENT, PHOTON_ACK_EVENT, STATUS_EVENT]) client.onEvent(code, ({ senderNumber, data }) => {
-      if (!(data instanceof Uint8Array) || !this.options || senderNumber === client.localPlayer.number) return;
+      if (this.client !== client || this.departing || !client.isInRoom || !(data instanceof Uint8Array) || !this.options || senderNumber === client.localPlayer.number) return;
       if (this.options.mode === 'join' && senderNumber !== this.hostActor) return;
-      if (!client.room?.getPlayer(senderNumber) || client.room.getPlayer(senderNumber)?.isInactive) return;
+      // Core can dispatch queued events while its room snapshot is already gone,
+      // before roomLeft/disconnected has completed. Never let that kill Node.
+      try { const sender = client.room?.getPlayer(senderNumber); if (!sender || sender.isInactive) return; }
+      catch { return; }
       if (code === STATUS_EVENT) {
         if (this.options.mode !== 'join' || data.length > 512) return;
         try {
@@ -140,7 +157,7 @@ export class PhotonService {
       }
       this.peer(senderNumber).transfer.receive(code, data);
     });
-    client.on('error', error => { this.error = error.code; this.notify(); });
+    client.on('error', error => { if (this.client === client && !this.departing) { this.error = error.code; this.notify(); } });
     try {
       const regions = client.availableRegions();
       const connected = client.connect({ auth: { userId: this.identity }, serverAddress: nameServer });
@@ -290,7 +307,9 @@ export class PhotonService {
     this.peers.set(actor, peer); return peer;
   }
   private sendRemote(message: ClientMessage) {
-    if (!this.hostActor || this.phase !== 'room') { this.notify(); return; }
+    // A browser can reattach while the host's pause notification is in flight.
+    // Its hello must still reach the host, or no welcome can ever resume it.
+    if (!this.hostActor || (this.phase !== 'room' && message.type !== 'hello')) { this.notify(); return; }
     void this.peer(this.hostActor).transfer.send(message).catch(() => {});
   }
   private deliverLocal(message: ServerMessage) {
@@ -307,6 +326,12 @@ export class PhotonService {
     if (Object.entries(properties).some(([key, value]) => current[key] !== value)) this.client.room!.setProperties(properties);
     const visible = !!this.options.visible && !running && !room.suspended;
     if (this.client.room!.isVisible !== visible) this.client.room!.setVisible(visible);
+  }
+  private retireRoom() {
+    if (this.options?.mode !== 'host' || !this.client?.isInRoom) return;
+    this.client.room!.setProperties({ ready: false });
+    this.client.room!.setVisible(false);
+    this.client.room!.setOpen(false);
   }
   private persist() {
     if (!this.roomId || !this.self?.session || this.options?.mode !== 'host') return;
@@ -356,7 +381,9 @@ export class PhotonService {
     const next = this.uploadWaiters.shift(); this.uploading = next?.actor; next?.resolve();
   }
   private lost(reason: string) {
-    if (this.phase === 'reconnecting' || this.phase === 'idle') return;
+    // Waiting for the host and recovering our own cloud socket are distinct:
+    // a guest can lose its socket while already displaying the host's pause.
+    if (this.recoveryEpoch === this.epoch || this.phase === 'idle') return;
     this.phase = this.options ? 'reconnecting' : 'error'; this.error = reason; this.pauseRoom(); this.notify();
     if (this.options?.mode === 'host') {
       this.recoveryPlayers = new Set([...this.peers.values()].flatMap(peer => peer.connection?.session ? [peer.connection.session.id] : []));
@@ -366,26 +393,42 @@ export class PhotonService {
     }
     for (const actor of [...this.peers.keys()]) this.dropPeer(actor);
     if (!this.options || this.recovering) return;
+    const client = this.client, options = this.options, cloudRoom = this.cloudRoom, epoch = this.epoch;
+    if (!client || !cloudRoom) return;
+    this.recoveryEpoch = epoch;
+    const active = () => this.client === client && this.options === options && this.epoch === epoch;
     const retry = async () => {
+      if (!active()) return;
       this.recovering = undefined;
-      if (!this.client || !this.options || !this.cloudRoom) return;
       try {
-        if (!this.client.isConnected) await this.client.reconnect();
-        if (!this.client.isInRoom) {
-          try { await this.client.joinRoom(this.cloudRoom, { rejoin: true }); }
-          catch (error) { if (this.options.mode === 'host') throw error; await this.client.joinRoom(this.cloudRoom); }
+        if (!client.isConnected) {
+          // Core 6.0.2 can emit roomJoined after reconnect while leaving the
+          // reconnect promise pending. The room event also confirms recovery.
+          const controller = new AbortController();
+          try {
+            const joined = client.once('roomJoined', { signal: controller.signal });
+            await Promise.race([client.reconnect(), joined]);
+          } finally { controller.abort(); }
         }
-        if (this.options.mode === 'host') {
-          if (this.client.localPlayer.number !== this.hostActor) throw new Error(t('photon.room_expired'));
+        if (!active()) return;
+        if (!client.isInRoom) {
+          try { await client.joinRoom(cloudRoom, { rejoin: true }); }
+          catch (error) { if (!active() || options.mode === 'host') throw error; await client.joinRoom(cloudRoom); }
+        }
+        if (!active()) return;
+        if (options.mode === 'host') {
+          if (client.localPlayer.number !== this.hostActor) throw new Error(t('photon.room_expired'));
           this.resumeRoom(); this.publish();
-        } else if (!this.client.room?.getPlayer(this.hostActor!) || this.client.room.getPlayer(this.hostActor!)?.isInactive) throw new Error(t('photon.host_missing'));
+        } else if (!client.room?.getPlayer(this.hostActor!) || client.room.getPlayer(this.hostActor!)?.isInactive) throw new Error(t('photon.host_missing'));
         this.phase = 'room'; this.error = undefined;
-        if (this.options.mode === 'host') { this.resumeRoom(); this.manager.broadcast(this.manager.rooms.get(this.roomId!)!); }
+        if (options.mode === 'host') { this.resumeRoom(); this.manager.broadcast(this.manager.rooms.get(this.roomId!)!); }
         else if (this.lastHello) this.sendRemote(this.lastHello);
+        this.recoveryEpoch = undefined;
         this.notify();
       } catch (error) {
+        if (!active()) return;
         const code = (error as { code?: string }).code;
-        if (code === 'roomNotFound' || (this.options?.mode === 'host' && code === 'rejoinNotFound')) { this.phase = 'error'; this.error = t('photon.room_expired'); this.notify(); return; }
+        if (code === 'roomNotFound' || (this.options?.mode === 'host' && code === 'rejoinNotFound')) { this.recoveryEpoch = undefined; this.phase = 'error'; this.error = t('photon.room_expired'); this.notify(); return; }
         this.recovering = setTimeout(() => void retry(), 2000);
       }
     };
@@ -393,9 +436,11 @@ export class PhotonService {
   }
   private disposeClient() { this.epoch++; const client = this.client; this.client = undefined; client?.dispose(); }
   stop(clearError = true) {
+    this.departing = true;
     clearTimeout(this.recovering); this.recovering = undefined;
+    this.recoveryEpoch = undefined;
     clearTimeout(this.recoveryHold); this.recoveryHold = undefined; this.recoveryPlayers.clear();
-    this.pauseRoom();
+    this.pauseRoom(); this.retireRoom();
     for (const actor of [...this.peers.keys()]) this.dropPeer(actor);
     if (this.self) this.manager.disconnect(this.self);
     this.self = undefined; this.disposeClient(); this.options = undefined; this.cloudRoom = undefined; this.hostActor = undefined; this.roomId = undefined;

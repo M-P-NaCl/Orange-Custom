@@ -1,5 +1,57 @@
 # 项目进度与交接
 
+## 2026-12-04 · DEV-151 Windows／Android 联合预览包 0.1.1-preview.20
+
+- 开工基线：master / 0908cd3（安卓适配），保留 DEV-147～150 已有 31 份未提交改动。本次按真人重新提出的打包要求恢复联合发行，递增两个 package 文件至 0.1.1-preview.20，README.md 与试玩说明同步；包含 Photon 1039 恢复、FB-124～129 修复。APP／协议／内容／规则版本不变，保留既有 preview.19 ZIP／APK，不提交工作树。
+- 联合发行已完成：npm.cmd run package:all 一次成功，日志 .cache/preview20b/package-all.log。入口内唯一一次 full --keep-going 全绿，320.3 秒：调度自测 23 项、类型 0 错、3435 词条／23 域、112 节点／40 目录、46 文件／687 单测、24 分组／177 浏览器（单 worker，含演出／音乐／音效）。报告 .cache/preview20b/full-report.json，共享 .cache/verify/latest.json；app-network 26.0 秒、presentation-data 20.7 秒仍有预算提示，保留业务等待和全部覆盖，未加重试。此前已取消的发行结果未作为本次通过证据，也未在入口外重复 full 或叠加 check／test／build／test:e2e。
+- 最终构建 d9e2110c2c79fad5：release/OrangeCustom-0.1.1-preview.20-win-x64.zip（42,347,433 字节，40.4 MiB）与解压目录；release/OrangeCustom-0.1.1-preview.20-android-arm64-v8a.apk（100,644,163 字节，96.0 MiB，versionCode 1010020，正式非 debug，沿用原长期签名）。版本、构建与 SHA-256 见 release/OrangeCustom-0.1.1-preview.20-release.json，两份产物均有同名 .sha256。用 node .cache/preview20b/inspect-artifacts.mjs 复核实际文件及侧车哈希、原签名身份、APK／Windows 的 36 份正式客户端文件逐字节哈希一致，结果 .cache/preview20b/deliverables.json；旧 preview.19 产物未覆盖，包中不含真实 data 或功能验证旁路。
+- 包体与原生：Windows 解压包在空 PATH、隔离数据目录下启动与保存冒烟通过；Android 正式包签名与全部原生库 16 KB ZIP／ELF 对齐通过。专用 OrangeCustomPortTest／emulator-5580 与 .test 包的 11 项原生检查全部通过：完整 WebView 工坊编辑、原生桥、系统 graph 文件保存／导入、离线开局、含草稿与设置的完整备份恢复、Android／Windows 双向 LAN／真实 Photon／私有手牌／内容传输及重连、后台切换、同签名覆盖安装、进程重启与续局。报告 .cache/preview20b/native-report.json，原件 .cache/android/verification.json。验收后关闭本轮启动的专用模拟器；未清理或改动真实 data、正式 Android 应用或用户模拟器。
+- 台账与交付：FB-124～129 的修复标识追平 d9e2110c2c79fad5，注明随本包提供，原反馈正文和待真人验证状态保留，未代 close／publish；先在 .cache/preview20b/ledger-dry 副本核对，再用 tools/feedback/cli.mjs 文件锁更新。未提交工作树；包内交接为打包时快照，完成结果以本节及联合清单为准，收尾只回填文档与台账，不重复构建或修改产物。联机双方使用本次同构建的 Windows／Android 包。
+- 隔离与边界：联合入口已包含双向真实 Photon，因此未在入口外重复通用云冒烟；故障恢复与分段效果的云专项证据见 DEV-147～149。arm64 实机、最低系统、多指／音视频与厂商后台策略仍需真人复验，不用模拟器替代。
+
+## 2026-12-04 · DEV-150 FB-129 问号说明不再被面板边缘裁切
+
+- 开工基线：master / 0908cd3（安卓适配），保留 DEV-147～149 已有 28 份未提交改动。本波修改 src/components/HelpTip.tsx、src/styles.css、tests/e2e/app-shell.spec.ts 与两份文档；最终构建 a35973e941c33346，发行号仍为 0.1.1-preview.19，未提交、未打包。此前已按真人指示取消 preview.20 打包并撤销版本面，本波不恢复发行任务。
+- 根因与修复：点开的 HelpTip 正文原先在问号父容器内绝对定位，被节点检查器等 overflow 区域裁切；提高 z-index 不能跨过裁切边界。现在统一使用原生顶层 popover，正文经 portal 移出 label，问号属于原生 dialog 时挂到该窗口内，保留模态交互且不污染字段名。按可见视口限宽限高、边缘夹取与上下翻转，滚动、尺寸及 visualViewport 变化时重定位；长文可滚动。保留原生 title、同行问号和深浅配色，点按／Enter／Space 开关，Escape、点外及焦点离开关闭；说明的 Escape 不会连带关掉区域设置窗口。设计口径更新 docs/ARCHITECTURE.md「标题后的说明问号」。
+- 验证：npm.cmd run verify:quick 通过，46 文件／687 单测，23.3 秒，日志 .cache/fb129/quick.log。最终 npm.cmd run verify -- --e2e=app-shell,graph-config 全绿，46 文件／687 单测、两组／18 浏览器，76.5 秒，日志 .cache/fb129/targeted-final.log、共享报告 .cache/verify/latest.json；未推进自动基线。新增两条用例在已有 app-shell spec 内，覆盖真实检查器的裁切／变换容器、桌面与 390／320px 窄屏、320×100 极矮视口长文键盘滚动、字段名、点外及键盘关闭、触摸模式下的深色区域模态窗口。首轮新用例的导航被顶层说明遮住、窄屏主题按钮不可见，修正测试关闭步骤与主题前置后先以 --grep=FB-129 通过，再按上述两组完整验收；没有加重试、跳过检查或提高超时。
+- 目视核对：.cache/screenshots/fb129-inspector.png、.cache/screenshots/fb129-phone.png、.cache/screenshots/fb129-modal-dark.png，确认正文越过检查器边缘、窄屏完整换行、模态窗口内的说明位于遮罩之上。所有自动化均沿用隔离测试数据；未读取或修改真实存档。
+- 台账与边界：FB-129 关联 DEV-150，先在 .cache/fb129/ledger-dry 副本核对，再通过 tools/feedback/cli.mjs 的文件锁标待验证，修复标识 a35973e941c33346，保留真人原文，未代真人 close。收尾仅回填文档与台账；重启工作区游戏服务后生效。未运行默认 verify、full、演出专项或打包；本次只改说明控件与布局，不触及演出时序、规则、联机判定／协议／数据，因此未另跑真实 Photon 云走查。未验 Android 原生或物理手机，版本号、存档与作品格式不变。
+
+## 2026-12-04 · DEV-149 FB-128 效果演出与玩家操作按执行顺序交替
+
+- 开工基线：master / 0908cd3（安卓适配），保留 DEV-147／148 已有 20 份未提交改动；本波只增量修改 src/engine/effects.ts、src/shared/types.ts、src/components/Play.tsx、四份既有测试及三份文档，未提交、未打包。最终工作区构建 c304a5a0a5ae43eb，发行号仍为 0.1.1-preview.19，APP／协议／内容／规则版本不变；旧 ZIP／APK 不含本波修复。
+- 根因与行为：NeedChoice 原先回退整笔激活，选择之前的出卡、提示、抽牌、骰子等事件要等所有问题回答完才统一发布。现在每次等待先发布已经执行的状态与事件，客户端播完前段才开放当前选择，回答后继续播放下一段。复验可串「提示 A → 卡片选择 → 提示 B → 普通选择 → 提示 C」：应依次显示，不先连答两次再看三段提示。公开列表的旁观窗口也增加演出就绪门控，避免提前弹出或在后段演出中保留旧选择。
+- 执行与存档：EffectSession 新增可选私有检查点，排除目录、事件、pending 与会话自身；每次从原随机状态与答案重算，只追加新片段。费用／抽牌／骰子／在途实例／执行预算不会重复累计，等待期间的接管公告、连接与 CPU 标记保留；后段故障仍整笔回滚，已播前段日志保留并追加错误。getPlayerView 移除整个 effect，检查点不下发。旧等待存档缺省检查点仍能继续；架构与创作用法分别更新 docs/ARCHITECTURE.md、docs/CREATION.md。
+- 自动验证：npm.cmd run verify:quick 通过，46 文件／686 单测，20.7 秒，日志 .cache/fb128/quick.log；此前沙盒 realpath EPERM 阻断 Vitest 依赖读取，同命令在获准环境执行。npm.cmd run verify -- --e2e=presentation-choice,app-sandbox,app-network 全绿：同批单测、三组／27 浏览器，80.9 秒，日志 .cache/fb128/targeted.log。新增顺序交互与公开列表用例均使用真实演出和虚拟时钟；截图 .cache/screenshots/fb128-sequence.png 已目视核对。没有新增 spec。
+- 最终演出专项：新增隔离磁盘续局回归后，npm.cmd run verify:presentation 原样重跑全绿：46 文件／687 单测、五组／52 浏览器，85.9 秒，日志 .cache/fb128/presentation-final.log、共享报告 .cache/verify/latest.json。覆盖手动骰子、范围、战斗、逐步回放与实际动画帧；单测补齐多次 JSON 恢复、旧等待存档、跨席位续答、重复命令、接管公告编号和后段故障回滚。首轮遇到交接已登记的 FB-009 随机断言失败（room.takeover 未清），未改其断言或 rooms.ts。预算提示 app-network 24.6 秒、presentation-data 22.6 秒，保留业务等待与覆盖，未加重试；均为定向验证，不推进自动基线。
+- 最终真实云：node .cache/fb128/make-cloud.mjs 后运行 node --import tsx .cache/fb128/cloud.mts --config .cache/photon-1039/config.json，四个隔离实例通过，数据 .cache/photon-cloud-W6uTvP，日志 .cache/fb128/cloud-final.log。基于既有云冒烟追加本波场景：前段事件在选择仍等待时已到齐四端，房主回答后由另一席位续答，费用只扣一次，私有检查点和他人手牌不下发；日志含 PASS FB128 segmented 标记。大厅、近上限图片往返、开局、刷新和玩家进程重启同时通过；sentBytes 1229536／receivedBytes 105283／retries 0／peakQueuedBytes 202971（不含 Photon 协议开销）。首轮 .cache/fb128/cloud.log 只有原通用冒烟，因 CRLF 导致专项未插入；已统一换行并断言插入标记后重跑，不能拿首轮替代专项证据。本次未额外中断云 WSS，连接恢复代码未新增修改。
+- 台账与交付：FB-128 关联 DEV-149、修复标识 c304a5a0a5ae43eb，保留真人原文，先在 .cache/fb128/ledger-dry 副本核对，再经 tools/feedback/cli.mjs 的文件锁写为待验证，未代真人 close。收尾仅更新文档与台账；需完全退出并重启工作区游戏服务，联机各端使用同一构建。未运行默认 verify、full 或发行打包，未验 Android 原生与真人异地设备；没有读取或修改真实游戏存档。
+
+## 2026-12-04 · DEV-148 FB-124～127 Photon 房间生命周期、首次传输与触摸板滚动
+
+- 开工基线：master / 0908cd3（安卓适配），保留 DEV-147 已有五份未提交改动（server/photon.ts、tests/photon-service.test.ts、scripts/smoke-photon-cloud.mts、docs/PHOTON.md、本交接），在此基础上增量处理四条反馈。最终工作区构建 044f7e6b14761432；发行号仍为 0.1.1-preview.19，APP／协议／内容／规则版本、存档格式与结算规则不变；未提交、未打包，既有 ZIP／APK 不含本波修复。
+- FB-124：主动退出先标记云房间未就绪、撤下公开条目并关闭新加入，再删除本机等待室、显式离开云席位；尚未建成本机房间也能断开，SDK 离房等待有 3 秒清理上限。显式离房初验曾复现旧事件读取已失效 Room 快照而导致 Node 退出，已保护失效快照读取，并忽略离房中或旧连接的事件；异常断网仍沿 DEV-147 恢复原房主，不能将主动退出与短暂断线混用。
+- FB-125：首次房间与作品数据未齐时，连接页明确显示已加入、正在等待房主传输；连接页与房间面板共用上传／下载字节和进度条。浏览器回归覆盖 8／100 → 48／100 KiB 更新，截图 .cache/screenshots/photon-initial-transfer.png 已目视核对。
+- FB-126：加入／观战意图直到完整房间快照才清除；恢复通知到达时重发未完成的目录与加入请求。暂停通知先于浏览器 hello 时仍转发握手，避免静默丢弃后永远收不到 welcome。保留 DEV-147 的 SDK 悬挂 Promise 与连接代次保护。此处修复确认的生命周期和握手缺口，不将原真人网络现场归因成单一已证明原因。
+- FB-127：地图编辑器、对局棋盘、区域形状及节点图的普通 wheel 事件交给页面滚动；保留 Ctrl＋滚轮／捏合与缩放按钮，节点缩略图普通滚动同样不再缩放。浏览器无法可靠区分鼠标滚轮与触摸板，因此鼠标普通滚轮也统一滚页。创作用法和提示分别更新 docs/CREATION.md、词条；Photon 操作与脚本边界维护在 docs/PHOTON.md。
+- 自动验证：quick 先以 46 文件／682 项通过（20.6 秒）；追加暂停握手回归后的 quick 遇到既知 FB-009 随机断言失败（room.takeover 未清），本波未改 rooms.ts、该测试或断言。最终 npm.cmd run verify -- --e2e=photon,app-network 原样重跑全绿：46 文件／683 单测、两组／7 项浏览器，共 94.8 秒，日志 .cache/fb124-127/verify-handshake-final.log。app-network 42.0 秒、其中限时／CPU 轮转用例 36.0 秒，保留业务等待与全部覆盖，未加重试。
+- 触摸板及 UI 定向回归已通过 npm.cmd run verify -- --e2e=photon,app-network,app-map,graph-edit,app-sandbox,presentation-layout：六组／44 项，101.4 秒，日志 .cache/fb124-127/verify-targeted.log；随后仅追加联机补丁，按上条重验涉及层。新增断言覆盖地图／形状／节点图／棋盘不吞普通滚动，地图和棋盘 Ctrl 缩放有效；无新增 spec。脚本等待预算修正后再跑 npm.cmd run verify -- --e2e=photon --files=scripts/smoke-photon-cloud.mts，类型、3435 词条／23 域、112 节点／40 目录与三项浏览器通过（32.7 秒，.cache/fb124-127/verify-cloud-script-final.log），业务构建号不变；均为定向诊断，不推进自动基线。
+- 最终真实云：node --import tsx scripts/smoke-photon-cloud.mts --config .cache/photon-1039/config.json --interrupt-transport 的同一四端流程通过（本次由 .cache/fb124-127/cloud-debug.mts 包装收集失败前诊断），数据 .cache/photon-cloud-CkrG09，日志 .cache/fb124-127/cloud-verified-final.log。覆盖大厅、四席、近上限图片往返、开局／私有手牌／指令、三轮共 12 条 WSS 异常关闭后的原房间与原席位恢复、刷新及玩家进程重启。sentBytes 1539550／receivedBytes 108959／retries 0／peakQueuedBytes 523026，不含 Photon 协议开销；32749 仍按显式 rejoin 恢复。
+- 云验收排查留证：前轮曾在三次恢复后刷新超时，同输入诊断复跑通过；另两轮在图片下载 30 秒等待内结束。失败前诊断显示 SDK 与四席均在线、图片仍在 81920／99856 字节并等待 ACK 重试（.cache/fb124-127/cloud-isolated-final.log），不是断言已证明数据丢失。原 30 秒短于协议四次各 10 秒 ACK 等待，因此仅把大作品收发与排队握手步骤预算改成 60 秒；未提高协议重试数、跳过步骤、裁掉完整图片／校验和／私有信息断言。最终按该预算验过完整链路。
+- 最终真实双浏览器：node .cache/fb124-127/ui-cloud.mjs，两个独立服务／数据目录 .cache/fb124-127/ui-njc41P，日志 .cache/fb124-127/ui-cloud-handshake-final.log。实际 UI 创建公开房、加入、先观察对方离线／暂停，再分别刷新恢复，两端云状态与原席位均回到在线；参加者离开并进大厅后，房主离开，观察端条目消失，服务继续可用。首版脚本相对 URL 错误已改为绝对 URL；初验暴露的离房崩溃按 FB-124 补齐后重跑，不以刷新前旧快照冒充恢复成功。
+- 台账：FB-124／125／126／127 全部关联 DEV-148 并标待验证，修复标识追平上述工作区构建，原反馈正文保留；通过 tools/feedback/lib.mjs 的文件锁写入，先在 .cache/fb124-127/ledger-dry 副本核对，未代真人 close。收尾只回填文档和台账；需完全退出并重启工作区游戏服务，所有玩家使用同一构建。未运行默认 verify、full 或发行打包，未验物理触摸板、Android 原生和真人异地断网；原设备互显掉线仍需真人复验。
+
+## 2026-12-04 · DEV-147 Photon 1039 断线恢复
+
+- 开工基线：master / 0908cd3（安卓适配），工作树干净；本波修改 server/photon.ts、tests/photon-service.test.ts、scripts/smoke-photon-cloud.mts、docs/PHOTON.md 与本交接，未提交。发行号仍为 0.1.1-preview.19；APP／协议／内容／规则版本及引擎判定不变，不覆盖已有 Windows ZIP 或 APK。
+- 真人反馈为进房使用一段时间后出现 Connection error: 1039。以当前 SDK 6.0.2、香港云区与隔离数据目录实测：强制终止已建立的 WSS 会产生 1039、disconnectCause exception（6）；SDK 随后已重入原房间并发出 roomJoined，但 reconnect() Promise 仍悬挂。修复前单房主探针等待 15 秒仍停留 reconnecting；不能把 1039 直接归因为错误 App ID，也未证明真人网络中断的具体来源。
+- 已修复：重连同时等待 SDK Promise 与 roomJoined，并取消临时监听；以连接代次跟踪恢复任务，等待原房主的玩家再次失去自身连接时仍会重连；退出／更换连接后旧异步任务不再回写状态或排下一次重试。保留原房主、原云房间与原席位恢复口径。
+- 回归与复现：既有 photon-service.test.ts 新增三项，覆盖悬挂 Promise 下连续恢复、等待房主时自身断线、进行中的重连被停止；无新增 spec。scripts/smoke-photon-cloud.mts 的可选 --interrupt-transport 仅中断本次隔离进程内四端的云 WebSocket，连续三轮验证异常关闭、重新建立连接、全新玩家握手、原房间／席位和私有手牌；不改系统网络、不影响其他游戏实例。命令为 node --import tsx scripts/smoke-photon-cloud.mts --config .cache/photon-1039/config.json --interrupt-transport；配置只包含供本次验收使用的应用与区域，原存档未读取或修改。
+- 已完成打底：npm.cmd run verify:quick 通过（46 文件／679 单测，含本波三项，20.4 秒），日志 .cache/photon-1039/verify-quick.log。首次 quick 类型报错已修正；随后沙盒 realpath EPERM 阻断依赖读取，改为相同命令在获准环境执行成功。单房主真实云探针三次 1039 均恢复原房间。
+- 最终定向验收：npm.cmd run verify -- --e2e=photon,app-network 全绿，46 文件／679 单测、两组／6 项浏览器，含构建共 64.4 秒，日志 .cache/photon-1039/verify-targeted-final.log，共享报告 .cache/verify/latest.json。首轮六项浏览器也通过，但期间修改故障注入脚本，验证器拒绝接受该轮输入，故固定输入后原样重跑；未推进自动基线。
+- 最终真实云验收：四个独立数据目录实例全链通过，连续三轮强制中断共 12 条已建立的云 WSS 均复现 1039，并恢复原房间、原席位、全新玩家握手与私有手牌；大厅、近上限图片、开局、指令、刷新与玩家进程重启也通过。日志 .cache/photon-1039/cloud-recovery-2.log，数据 .cache/photon-cloud-MZYTl2；sentBytes 1,557,389／receivedBytes 109,189／retries 0／peakQueuedBytes 503,060（不含 Photon 协议开销）。首轮故障注入的瞬态“所有端同刻显示 reconnecting”断言不成立，改为逐个异常关闭、重新连接与新握手的可观察条件后重跑，未减少业务覆盖；进程重启时既有 32749 仍由显式 rejoin 恢复原席位。
+- 边界与交付：未运行 full／发行打包，也未验 Android 原生或真人异地物理断网；本次是同一进程内四个隔离实例连接真实云，不替代真机网络／后台策略。验证已更新工作区 dist，完全退出并重启工作区游戏服务后生效；所有玩家需使用同一构建，旧 release ZIP／APK 尚不包含修复。收尾仅回填本节，不改已验功能输入。1039 的网络排查与脚本用法见 docs/PHOTON.md。
+
 ## 2026-12-04 · DEV-146 Android 全功能移植与联合打包
 
 - 基线：codex/android-port，起点 master / 6c25e5f28977；保留 DEV-144／145 的两份文档改动。为避免覆盖已有 preview.18 包，发行号调整为 0.1.1-preview.19；未提交。APP 0.1.0／协议 3／内容 5／规则 oj-normal-3.30.1-forge-1 与引擎判定均未改。

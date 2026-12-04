@@ -726,6 +726,9 @@ test('region configuration, private card preview, mobile adjustment and actual r
     await config.getByLabel('区域形状',{exact:true}).selectOption('polygon');
     const canvas = config.locator('[data-shape-editor]');
     await expect(canvas).toBeVisible();
+    const shapeView = await canvas.getAttribute('viewBox');
+    expect(await canvas.evaluate(node => !node.dispatchEvent(new WheelEvent('wheel', { deltaY: 38.5, bubbles: true, cancelable: true })))).toBe(false);
+    await expect(canvas).toHaveAttribute('viewBox', shapeView!);
     await expect(canvas.locator('[data-vertex]')).toHaveCount(4);
     const corner = canvas.locator('[data-vertex="0"]'), cornerBox = await corner.boundingBox();
     expect(cornerBox, '顶点手柄不在屏幕上').not.toBeNull();
