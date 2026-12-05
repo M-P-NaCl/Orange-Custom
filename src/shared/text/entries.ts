@@ -25,13 +25,12 @@ import { workshopTexts } from './workshop';
 import { subgraphTexts } from './subgraph';
 import { musicTexts } from './music';
 import { soundTexts } from './sound';
-import { photonTexts } from './photon';
 
 const domains = [regionTexts, aiTexts, commonTexts, effectTexts, engineTexts, engineGeneratedTexts, engineGraphTexts, engineConvenienceTexts, engineInputTexts, graphTexts, graphNodeTexts, nodeDocsTexts, lobbyTexts, roomTexts, serverTexts, uiRoomTexts, validateTexts, workshopTexts, subgraphTexts];
 
 function merge(): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const domain of [...domains, photonTexts, musicTexts, soundTexts, mobileTexts]) {
+  for (const domain of [...domains, musicTexts, soundTexts, mobileTexts]) {
     for (const [key, value] of Object.entries(domain)) {
       if (key in out) throw new Error(`词条 key 重复：${key}（同一句话请归到一个域里，别在两个域各写一份）`);
       if (typeof value !== 'string' || !value.trim()) throw new Error(`词条值为空：${key}`);

@@ -5,6 +5,19 @@ import { test, expect, type Page } from './fixtures';
 import { samplePack, toCatalog } from '../../src/shared/sample';
 import { playPage, fillDeck } from './app.helpers';
 
+test('LAN is the only connection option and cloud control is unavailable', async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.setItem('forge-photon-token:retired:hk:host', 'old-seat'));
+  await playPage(page);
+  await expect(page.getByRole('button', { name: '创建房间', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Photon 公网联机' })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('forge-photon-token:retired:hk:host'))).toBeNull();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await expect(page.getByLabel('Photon App ID')).toHaveCount(0);
+  expect((await request.get('/api/photon')).status()).toBe(404);
+  const { hostKey } = await (await request.get('/api/config')).json();
+  expect((await request.post('/api/photon', { headers: { 'X-Forge-Key': hostKey }, data: { action: 'reset' } })).status()).toBe(404);
+});
+
 test('creating a local room refreshes an older client and retries once', async ({ page, request }) => {
   const { build } = await (await request.get('/api/config')).json();
   let servedStaleBuild = false;
@@ -54,6 +67,7 @@ test('a host can create a fresh room or explicitly resume a saved match', async 
 
   await playPage(page);
   await expect(resume).toBeVisible();
+  await expect(page.locator('.saved-room-time')).toBeVisible();
   await expect(page.getByLabel('已保存房间')).toHaveValue('');
   await expect(page.locator('.game-page')).toHaveCount(0);
   await create.click();
@@ -69,6 +83,7 @@ test('a host can create a fresh room or explicitly resume a saved match', async 
   await expect(page.getByLabel('已保存房间').locator('option')).toHaveCount(2);
   await expect(page.getByLabel('已保存房间').locator('option').first()).toHaveAttribute('value', oldCode);
   await page.getByLabel('已保存房间').selectOption(newCode);
+  await expect(page.locator('.saved-room-time')).not.toContainText('未知');
   await resume.click();
   await expect(page.locator('.game-page')).toBeVisible();
 

@@ -7,7 +7,9 @@ import { displayValue } from '../effectValues';
 // FB-056：常驻「使用卡片」两节点的条件摘要与作品明细同一份措辞（cardUseRules 是口径来源）。
 import { cardUseFilterSummary, type CardUseFilter } from '../cardUseRules';
 // FB-058：「属性固定」要点名钉住的属性，属性名沿用 STAT_LABELS 那一套（与「获取属性」的写法同源）。
-import { STAT_LABELS } from '../labels';
+import { STAT_LABELS, DAMAGE_DIRECTION_LABELS, DAMAGE_SCOPE_LABELS } from '../labels';
+// FB-131：「伤害调整」那行生成文本的摘要（方向 / 范围 / 运算 / 上下限）与它的哨兵值。
+import { DAMAGE_NO_LIMIT } from '../damageRules';
 
 /**
  * FB-055：生成效果文本时，节点可能还没配好（变量没选、属性没选、子图没挑），
@@ -68,9 +70,19 @@ export function graphEffectText(document: EffectGraphDocument, graphId: string):
       // FB-056：这两条常驻节点的条件与「加值还是倍率」都写在节点属性里（没有端口），生成文本要点出来，
       // 否则读者在作品详情里只看到「使用卡片限制（对象：自己）」，等于没说。
       // FB-058：「属性固定」钉的是哪一项属性写在节点属性里（不是端口），要点名，否则读者只看到「固定数值：3」。
+      // FB-131：「伤害调整」同理——方向 / 范围 / 运算 / 上下限全在节点属性里，端口只有「对象」与「修正」。
       const ruleNote = node.type === 'action:restrictCardUse' ? cardUseFilterSummary(node.config as CardUseFilter)
         : node.type === 'action:adjustCardCost' ? (node.config.mode === 'multiply' ? t('effect.statement.card_cost_mode_multiply') : t('effect.statement.card_cost_mode_add'))
-        : node.type === 'action:fixStat' ? t('effect.statement.fix_stat_node', { stat: STAT_LABELS[String(node.config.stat ?? '') as keyof typeof STAT_LABELS] ?? String(node.config.stat ?? '') }) : '';
+        : node.type === 'action:fixStat' ? t('effect.statement.fix_stat_node', { stat: STAT_LABELS[String(node.config.stat ?? '') as keyof typeof STAT_LABELS] ?? String(node.config.stat ?? '') })
+        : node.type === 'action:adjustDamage' ? t('effect.statement.adjust_damage_node', {
+          direction: DAMAGE_DIRECTION_LABELS[String(node.config.direction ?? '') as 'dealt' | 'received'] ?? String(node.config.direction ?? ''),
+          scope: Array.isArray(node.config.scopes) && node.config.scopes.length
+            ? node.config.scopes.map(scope => DAMAGE_SCOPE_LABELS[String(scope) as 'attack' | 'effect'] ?? String(scope)).join(t('effect.statement.damage_scope_separator'))
+            : t('effect.statement.damage_scope_all'),
+          operator: String(node.config.operator ?? '+'),
+          min: Number(node.config.min ?? DAMAGE_NO_LIMIT) > DAMAGE_NO_LIMIT ? String(node.config.min) : t('effect.statement.damage_unlimited'),
+          max: Number(node.config.max ?? DAMAGE_NO_LIMIT) > DAMAGE_NO_LIMIT ? String(node.config.max) : t('effect.statement.damage_unlimited'),
+        }) : '';
       if (node.type !== 'entry') lines.push(`${prefix}${node.label ?? spec?.label ?? node.type}${inputs ? `（${inputs}${ruleNote ? `；${ruleNote}` : ''}）` : ruleNote ? `（${ruleNote}）` : ''}`);
       for (const port of (spec?.outputs ?? []).filter(p => p.type.kind === 'exec' && p.id !== 'next')) {
         if (!next(node.id, port.id)) continue;

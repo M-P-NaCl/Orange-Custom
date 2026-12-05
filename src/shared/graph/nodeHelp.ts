@@ -56,6 +56,8 @@ const descriptions: Record<string, string> = {
   'action:adjustCardCost': t('node.help.desc_adjust_card_cost'),
   // FB-058：常驻「属性固定」——只在常驻图里把一项属性钉死，结算排在属性修正之后。
   'action:fixStat': t('node.help.desc_fix_stat'),
+  // FB-131（真人 2026-12-05）：常驻「伤害调整」——调造成 / 受到的伤害，合并顺序与上下限见 shared/damageRules.ts。
+  'action:adjustDamage': t('node.help.desc_adjust_damage'),
   'action:log': t('node.help.descriptions_.20'),
   // FB-032：纯演出节点。措辞保持短句——AI 生成文档的目录要装进提示词，有体积上限。
   'action:playMusic': t('music.action_help'),

@@ -8,10 +8,14 @@ import { BLANK_HYPER_ID } from '../shared/blankHyper';
 import { t } from '../shared/text';
 import { findReserve } from './reserves';
 import { inlineReservesOf } from '../shared/inlineReserves';
-import { evaluatePassiveCardRules, evaluatePassiveModifier, evaluatePassiveStatFixes } from './effects';
+// FB-131：「伤害调整」的静态预检要扫旧语句形式的常驻图（与 effectRoots 的放置检查同一把 walk）。
+import { walkEffectNodes } from '../shared/effectNodes';
+import { evaluatePassiveCardRules, evaluatePassiveDamageRules, evaluatePassiveModifier, evaluatePassiveStatFixes } from './effects';
 import { emptyCardPassiveRules, type CardPassiveRules } from '../shared/cardUseRules';
 // FB-058：「属性固定」的清单与夹取口径在 shared/statFixes.ts，helpers.stat() 与判定层共用一份。
 import { emptyStatFixes, pinnedStatValue, type StatFixes } from '../shared/statFixes';
+// FB-131：「伤害调整」的收集与合并口径在 shared/damageRules.ts，damageHp 与判定层共用一份。
+import { effectiveDamage, type DamageAdjustment, type DamageDirection } from '../shared/damageRules';
 // FB-066：「限时属性调整」那份内部储备不弹储备窗，口径集中在 shared/statTuning.ts。
 import { skipsReservePopup } from '../shared/statTuning';
 
@@ -118,6 +122,35 @@ export function cardPassiveRules(s: GameState, target: string): CardPassiveRules
     for (const item of rules.adjustments) if (!item.sourceName) { item.sourceName = source.name; item.sourceId = source.id; }
     all.restrictions.push(...rules.restrictions);
     all.adjustments.push(...rules.adjustments);
+  }
+  return all;
+}
+
+/**
+ * FB-131：收压在这个席位身上的「伤害调整」。与 cardPassiveRules / passiveStatFixes 同一条通道、
+ * 同一批常驻来源、同一种只读语义；方向与范围勾选在收集时就过滤（这趟查询带着 combat 与方向）。
+ * 一笔伤害跑两趟查询：来源那侧的「造成的伤害」＋承受那侧的「受到的伤害」；
+ * 合并顺序＝查询顺序（每侧内部再按常驻来源的结算顺序：角色 → 在场真人手里那张 GIFT → 野怪 / Boss → 横幅 → 储备层）。
+ * 伤害事件比属性读取密得多，所以这里多一道静态预检：走的是**实际会被执行的那份程序**——
+ * `graph` 语句按运行时 case 'graph' 的同款查法到作品的 effectGraph 文档里找那张图（查节点类型），
+ * 其余直接走语句树；一件作品找不到任何「伤害调整」就整份不跑它的图（图里出错本来就只当没贡献，
+ * 预检跳过与它同一种只读语义）。
+ */
+export function damageAdjustments(s: GameState, unitId: string, combat: boolean, direction: DamageDirection): DamageAdjustment[] {
+  const recipient = unit(s, unitId);
+  const all: DamageAdjustment[] = [];
+  for (const { source, owner } of passiveSources(s, recipient)) {
+    if (!source?.passiveEffect || s.disabled.includes(source.id)) continue;
+    let found = false;
+    walkEffectNodes(source.passiveEffect.body, node => {
+      if (found) return;
+      if (node.op === 'adjustDamage') found = true;
+      else if (node.op === 'graph' && source.effectGraph?.graphs.find(graph => graph.id === node.graphId)?.nodes.some(entry => entry.type === 'action:adjustDamage')) found = true;
+    });
+    if (!found) continue;
+    const items = evaluatePassiveDamageRules(s, source.id, source.passiveEffect, { ...context(s, owner) }, recipient.id, 'seat' in recipient, combat, direction);
+    for (const item of items) if (!item.sourceName) { item.sourceName = source.name; item.sourceId = source.id; }
+    all.push(...items);
   }
   return all;
 }
@@ -351,7 +384,22 @@ export function changeHp(s: GameState, id: string, amount: number, source: strin
 }
 
 export function damageHp(s: GameState, id: string, amount: number, source: string, hooks: HookEvent[], combat = false, origin?: string) {
-  adjustHp(s, id, amount === Infinity ? -Infinity : -bounded(amount), source, hooks, true, combat, origin);
+  // FB-131：结算前先过一遍常驻「伤害调整」——来源那侧的「造成的伤害」＋承受那侧的「受到的伤害」，
+  // 各按方向与范围勾选收；两侧都没收时 amount 原样通过（旧作品连一趟收集都不多跑）。
+  // 合并顺序、上下限与「负数按 0」在 damageRules.effectiveDamage 里做；下面 bounded()
+  // （截断、±100 万）与无穷档照旧是原口径。战斗、语句、场地与格子伤害全走这一颗，落点只此一处。
+  const adjusted = amount === Infinity ? Infinity : damageAdjusted(s, id, source, amount, combat);
+  adjustHp(s, id, adjusted === Infinity ? -Infinity : -bounded(adjusted), source, hooks, true, combat, origin);
+}
+
+function damageAdjusted(s: GameState, id: string, source: string, amount: number, combat: boolean): number {
+  const items: DamageAdjustment[] = [];
+  // 来源那侧：没有来源（或来源已不在状态里）的那笔不参与调整——damageHp 的旧口径本来也只在 KO 分支才读来源，
+  // 这里照同样的容忍，免得一笔来源为空的伤害（比如手牌触发记录里那种）被带崩。承受那侧照旧要读
+  // （adjustHp 自己也要用它），收件人口径与现成常驻规则一致。
+  if (source && (s.players.some(p => p.id === source) || s.npcs.some(n => n.id === source))) items.push(...damageAdjustments(s, source, combat, 'dealt'));
+  items.push(...damageAdjustments(s, id, combat, 'received'));
+  return items.length ? effectiveDamage(amount, items) : amount;
 }
 
 function adjustHp(s: GameState, id: string, amount: number, source: string, hooks: HookEvent[], damage: boolean, combat: boolean, origin?: string) {

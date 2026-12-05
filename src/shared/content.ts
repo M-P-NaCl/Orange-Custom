@@ -14,6 +14,8 @@ import { upgradeLegacyStats } from './legacyStats';
 import { inlineReservesOf, supportsInlineReserves } from './inlineReserves';
 // FB-058：「属性固定」可钉的属性清单只在 statFixes.ts 写一次，zod 校验与节点属性页共用它。
 import { FIXABLE_STATS } from './statFixes';
+// FB-131：「伤害调整」的范围勾选清单与 labels 那份同源（zod 的枚举候选）。
+import { DAMAGE_SCOPES } from './labels';
 // DEV-141（FB-121）：「展示特效」那四个档位代码的合法取值同样只写一处（shared/effectFlashes.ts），
 // zod 校验、节点属性页与引擎那条退让梯子读的都是那一份。
 import { EFFECT_FLASH_ANCHORS, EFFECT_FLASH_KINDS, EFFECT_FLASH_POWERS, EFFECT_FLASH_TONES } from './effectFlashes';
@@ -78,6 +80,9 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', 
   // FB-056：两个「使用卡片」常驻节点。条件都是写死的数值 / 选项（没有表达式端口），-1 表示不限。
   z.object({ op: z.literal('restrictCardUse'), target: z.union([expression, z.literal('all')]).optional(), mode: z.enum(['cannot', 'canOnly']), cardType: z.enum(['all', 'boost', 'battle', 'trap', 'event', 'gift', 'banner']).optional(), hyper: z.enum(['all', 'yes', 'no']).optional(), costMin: z.number().finite().min(-1).max(1000000).optional(), costMax: z.number().finite().min(-1).max(1000000).optional(), levelMin: z.number().finite().min(-1).max(1000000).optional(), levelMax: z.number().finite().min(-1).max(1000000).optional(), tags: z.string().max(400).optional(), tagMode: z.enum(['any', 'all']).optional(), id: nodeId }),
   z.object({ op: z.literal('adjustCardCost'), target: z.union([expression, z.literal('all')]).optional(), mode: z.enum(['add', 'multiply']), amount: expression, id: nodeId }),
+  // FB-131：常驻「伤害调整」。方向与运算写死在 config（两个下拉），范围勾选与上下限是可选字段
+  //（空 scopes＝两类通用、min / max 缺省 -1＝不限，与「使用卡片限制」同一把哨兵）；「数值」走表达式端口。
+  z.object({ op: z.literal('adjustDamage'), target: z.union([expression, z.literal('all')]).optional(), direction: z.enum(['dealt', 'received']), operator: z.enum(['+', '-', '*', '/', '%']), amount: expression, scopes: z.array(z.enum(DAMAGE_SCOPES)).max(2).optional(), min: z.number().finite().min(-1).max(1000000).optional(), max: z.number().finite().min(-1).max(1000000).optional(), id: nodeId }),
   // FB-058：常驻「属性固定」。属性写死在 config（七项之一，见 shared/statFixes.ts 的 FIXABLE_STATS），
   // 「固定数值」与「对象」走表达式端口；不引入骰子三项——它们另有 FB-021 的合并口径。
   z.object({ op: z.literal('fixStat'), stat: z.enum(FIXABLE_STATS), amount: expression, target: z.union([expression, z.literal('all')]).optional(), id: nodeId }),

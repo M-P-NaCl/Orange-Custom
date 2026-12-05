@@ -2,15 +2,15 @@
 
 ## Android 完整应用（2026-12-04，DEV-146）
 
-Android 与 Windows 共用完整 React 界面、RoomManager、规则引擎、Photon 和 AI 创作任务；应用内具有独立房主服务，全部工坊与创作入口保留。原先 DEV-144／145 的运行时评估已落实为原生 Java 外壳 + WebView + 独立 :game 进程中的 Node 24。使用与发行见 [Android 说明](ANDROID.md)，验证边界见该文档末节。
+Android 与 Windows 共用完整 React 界面、RoomManager、规则引擎和 AI 创作任务；应用内具有独立房主服务，全部工坊与创作入口保留。原先 DEV-144／145 的运行时评估已落实为原生 Java 外壳 + WebView + 独立 :game 进程中的 Node 24。使用与发行见 [Android 说明](ANDROID.md)，验证边界见该文档末节。
 
 ### 进程、网络与存储
 
-- server/service.ts 导出 startGameService，拥有 HTTP / WebSocket、RoomManager、PhotonService、AiService、CPU 与心跳，以及幂等 save / stop；不导入 child_process，不占有进程信号或 process.exit。
+- server/service.ts 导出 startGameService，拥有 HTTP / WebSocket、RoomManager、AiService、CPU 与心跳，以及幂等 save / stop；不导入 child_process，不占有进程信号或 process.exit。
 - server/index.ts 保留 Windows CLI、浏览器启动、端口腾让与信号退出。server/android.ts 使用原生传入的数据目录和 platform=android；Native Service 负责通知、唤醒锁与退出。引擎、判定、APP / 协议 / 内容 / 规则版本均保持原值。
 - android/app/src/main/java/io/orangecustom/game/GameService.java 是不可导出的前台服务，独立进程只启动一次 Node；JNI 入口在 cpp/runtime.cpp。原生端先校验并展开内嵌资源到按构建号分开的私有目录，持久数据另放 NoBackup 的 game-data。升级换资源，不覆盖作品或房间。
 - WebView 固定加载 http://127.0.0.1:24566/ 的完整 index；外部 LAN 服务仍是 24567，guest 页面继续供网页邀请使用。管理 API 的 Origin / Host / host-key 校验与访客按席位裁剪保留；原生桥只接受精确回环来源的顶层页面，外部主页面链接交系统浏览器。
-- /api/checkpoint 为带 host-key 的保存入口；退出先保存并停止 WebSocket、HTTP、Photon 与定时器，待 Node 返回再结束 :game 进程。后台显示可停止通知，系统强制停止后依赖存档续局；不能保证厂商永不回收进程。
+- /api/checkpoint 为带 host-key 的保存入口；退出先保存并停止 WebSocket、HTTP 与定时器，待 Node 返回再结束 :game 进程。后台显示可停止通知，系统强制停止后依赖存档续局；不能保证厂商永不回收进程。
 
 ### 文件、备份与触摸
 
@@ -22,11 +22,11 @@ GraphEditor.tsx 不再因窄屏强制只读；真实只读作品仍由 readOnly 
 
 ### 固定运行库与联合发行
 
-android/runtime.lock.json 固定 fogtape/nodejs-mobile v24.22.1-0 完整运行库（Node 24，第三方预发布）及下载／许可证 SHA-256，同时固定 SDK、NDK、Gradle、AGP。采用该现代分支是为了满足现有 Photon SDK 的 Node >=22、ESM、WASM 与 TLS 要求；不能用上游 Node 18 预编译库替换。JNI 与 libc++_shared 配合 NDK 27 的灵活页大小选项，发行检查所有原生库的 ZIP／ELF 16 KB 对齐。
+android/runtime.lock.json 固定 fogtape/nodejs-mobile v24.22.1-0 完整运行库（Node 24，第三方预发布）及下载／许可证 SHA-256，同时固定 SDK、NDK、Gradle、AGP。运行库版本仍按锁文件固定。JNI 与 libc++_shared 配合 NDK 27 的灵活页大小选项，发行检查所有原生库的 ZIP／ELF 16 KB 对齐。
 
 scripts/build-server.mjs 同时生成 Windows 与 Android 服务，并记录正式客户端各文件哈希。verify 的 build 步骤分别产生验证客户端与生产客户端：前者只用于普通功能测试的演出旁路，后者进入两平台发行；缓存指纹同时保护两者。Android 暂存校验哈希并拒绝包含功能验证标记的客户端。
 
-scripts/package-release.mjs 为默认 package:all 入口：签名／工具预检后执行一次完整 full，暂存两个平台、检查签名与 Windows 包体，再安装隔离 x86_64 测试包进行原生走查和真实双向 LAN / Photon。两平台读取同一 build-id，因此现有 Photon appVersion（协议、规则与构建号）能互通；不改变房间隔离键或放宽协议。通过后一起发布至 release，记录 SHA-256 与构建号。
+scripts/package-release.mjs 为默认 package:all 入口：签名／工具预检后执行一次完整 full，暂存两个平台、检查签名与 Windows 包体，再安装隔离 x86_64 测试包进行原生走查和真实双向 LAN。两平台读取同一 build-id，房间协议与校验继续共用。通过后一起发布至 release，记录 SHA-256 与构建号。
 
 签名私钥保存在仓库外；android/signing-identity.json 仅固定公钥证书指纹，缺失私钥或指纹变化时拒绝发行。默认发布 arm64 APK、最低 API 26，模拟器使用独立 .test 包与 x86_64；WebView 启动时要求 120+。工具及重验步骤在 ANDROID.md，物理设备验收仍待进行。
 
@@ -38,7 +38,7 @@ scripts/package-release.mjs 为默认 package:all 入口：签名／工具预检
 | 全作品类型、节点／子图／模板、地图／形状、沙盒与轨迹 | 共用完整工坊；graph / workshop / map / sandbox 回归，原生可编辑与复制粘贴保存 |
 | 文件、图片、作者保护、AI 文档／回复流程 | 平台字节出口与系统文件选择；共享加密与内容校验，原生真实 graph 文件往返 |
 | 作品、房间、草稿、预设、设置与备份 | 私有目录加固定 WebView 来源；完整备份恢复、覆盖安装与进程重启 |
-| LAN 房主／访客与 Photon 大厅／观战／作品传输／恢复 | 原服务原协议；原生双向真实 LAN / Photon、内容块传输、私有手牌与重连 |
+| LAN 房主／访客、观战／作品传输／恢复 | 共用房间服务与协议；原生双向真实 LAN、私有手牌与重连 |
 | 演出、音乐、音效、主题与说明 | 原界面与媒体；full 含共享专项，声音／外部视频及真实触控仍需物理设备复验 |
 
 ## 几何区域选择
@@ -74,7 +74,7 @@ DEV-103：本机管理端与网页访客端均提供 `/sfx/` 静态资源。发�
 
 ## 持有期间的常驻展示（DEV-136）
 
-FB-120（真人 2026-11-30）给「这位玩家身上挂着某份储备效果／手上还留着某张 GIFT」这件事实加了一层**只画不判**的常驻展示：引擎一字未改，读的全是视图里现成的三样——`PlayerView.reserves`（`engine/game.ts` 里已剥掉 `memory` 全员下发）、`players[].gifts`（按 `{definitionId, count}` 从手牌统计）与 `game.catalog` 里那件作品的 `image`。没有新的状态字段、协议消息或存档形状，`APP_VERSION`／`PROTOCOL_VERSION`／`CONTENT_VERSION`／`RULE_VERSION` 与 `.ojpack` 一律不动；作品上新增的 `ContentBase.display` 是可选字段（口径写在 `shared/types.ts` 的 `WorkDisplay` 与 `shared/content.ts` 那份 `base` 上，与 `nameRuby`／`flavorText` 同类；**不塞 `workspace`**，导出时那一份会被剥掉），旧作品没有这一条照常通过校验、旧版读到被 zod 静默剥掉＝只是那颗徽标不显示，不会像新配置那样在旧版显示成待配置，因此与旧预览包仍能进同一间 Photon 房间。
+FB-120（真人 2026-11-30）给「这位玩家身上挂着某份储备效果／手上还留着某张 GIFT」这件事实加了一层**只画不判**的常驻展示：引擎一字未改，读的全是视图里现成的三样——`PlayerView.reserves`（`engine/game.ts` 里已剥掉 `memory` 全员下发）、`players[].gifts`（按 `{definitionId, count}` 从手牌统计）与 `game.catalog` 里那件作品的 `image`。没有新的状态字段、协议消息或存档形状，`APP_VERSION`／`PROTOCOL_VERSION`／`CONTENT_VERSION`／`RULE_VERSION` 与 `.ojpack` 一律不动；作品上新增的 `ContentBase.display` 是可选字段（口径写在 `shared/types.ts` 的 `WorkDisplay` 与 `shared/content.ts` 那份 `base` 上，与 `nameRuby`／`flavorText` 同类；**不塞 `workspace`**，导出时那一份会被剥掉），旧作品没有这一条照常通过校验、旧版读到被 zod 静默剥掉＝只是那颗徽标不显示，不会像新配置那样在旧版显示成待配置，因此旧作品与当前版本仍可兼容。
 
 数据与几何全在 `shared/displayEffects.ts`，与 `shared/tileMarkers.ts`（FB-080 那套格子标记）同一类分工：那份管符号、槽位与上限，这份管**谁该有几颗、每颗多宽、字号缩到多少、排在哪儿**，两边都不写颜色——颜色只在 `game-presentation.css` 的 `.pawn-display-*` 一处（本体是「白底垫底＋内容带深描边」那套与格子标记同一条的画法，深浅两档都读得出，所以 `theme-dark.css` 不补色，走查里用两档 `getComputedStyle().fill` 一字不差钉住；**这层底板只在两种情况下画**——没有作品图、用作品名第一个字顶上时（一个裸字摆在棋盘上读不出来），以及作者文本那档的胶囊托底（那不是圆）；**带作品图的那档不垫底板**，作品图本身就是那颗图标，画满徽标外框 10.4 见方＝原来那个圆的直径，所以排布与光环那一圈的让位一寸未动。**卡内储备（`inlineReserves[]`）这一层从头到尾没有自己的图**——工坊那块「导入图片」只挂在卡片与角色那一层，`ReserveDefinition` 上那个可选 `image` 作者根本没处填，于是第三轮（真人 2026-11-30 16:2x：「作品内储备没有单独图片，在这个功能内让作品内储备套用主作品的图片」）把图改成**按视角合成**：`shared/displayEffects.ts` 的 `displayOwnerImage` 扫 `catalog.cards` 与 `catalog.characters` 的 `inlineReserves` 找到本体，`withDisplayOwnerImage(lookup, catalog)` 只往查到的定义上补一个 `image` 键再断言回原类型（侧栏那段还要读 `definition.unit`，返回类型放宽到 `Definition` 就会在那儿断掉），`Board.tsx` 棋子旁那颗与 `Play.tsx` 面板里那枚小徽过的是同一层包装，两处永远同源。这一层**不写回作品数据**（与 `shared/blankHyper.ts` 那份按视角合成的定义同一类做法，仍然只画不判、四个版本号一字未动），三条边界是：本体自己也没图就照旧退到首字那颗白圆；卡内储备哪天真的带上了 `image` 就以它为准、不被本体覆盖；独立储备不去找本体。画不画由 `displayMarkerOf` 给的 `plate` 字段决定（真人 2026-11-30 13:4x：「目前图标显示会固定加上一个圆，把它去掉」），`Board.tsx` 只读它、不在组件里再判一次），席位色由 `Board.tsx` 按 `SEAT_COLORS[player.seat]` 写在光环那一圈的 inline 描边上（那是「挂在谁身上」唯一的颜色出口，与 FB-069 那面旗同一条口径）。三处入口同源：棋盘那颗（`components/Board.tsx` 的 `board-pawn` 组；工坊「对局沙盘」用的就是同一个 `Game`，所以作者配完实时看得到）、玩家面板那条条目左边那枚小徽（`components/Play.tsx` 的 `DisplayChip`，`aria-hidden` 的纯装饰，不新增点击层级）、以及工坊那节控件的显示条件（`supportsDisplayEffect`——只有储备效果与 GIFT 卡，与对局读取同一处，不会出现「工坊放得进去、对局里不显示」）。空白 Hyper 那份按视角合成的定义（`shared/blankHyper.ts`）连 `display` 一起去掉，免得作者那颗徽标挂到一个既不在作品库也不在包里的假作品名下。
 
@@ -114,12 +114,6 @@ DEV-93：`DIRECT_MUSIC_ENABLED=false` 暂停直链开放，`availableMusicSource
 YouTube iframe 在导航前设置 `referrerPolicy=strict-origin` 并传实际 origin，访客页面整体 no-referrer 策略保持原值，不向第三方发送邀请查询串。浏览器／平台仍可能拒播；音乐不引入服务端下载、代理、Cookie 或 OAuth token 存储。
 
 联机协议由 **1 升至 2**，防止混用新旧音乐状态／类型。发行版、内容版本和规则版本未改；旧内容可不带音乐，新音乐节点／类型需新版客户端。可复现真实外站冒烟为 `node scripts/smoke-music.mjs`，只写 `.cache/media-playback-*`，不读玩家数据；平台可用性不计入常规 CI 的通过条件。
-
-## 可选 Photon 传输
-
-Photon Realtime 适配运行在每台电脑的 Node 进程中，浏览器通过回环 `/photon-room` 桥接；控制接口为回环 `/api/photon`，修改操作沿用 `X-Forge-Key` 校验。SDK 懒加载且随 Windows 包包含 WASM。局域网路径保持独立。
-
-房主继续运行同一个 RoomManager。Photon actor 绑定虚拟 Connection，入站校验与局域网共用；远端不能断言本机管理权限。游戏房主与 Photon MasterClient 分离，MasterClient 自动迁移不会授予主持权。游戏视图继续按玩家裁剪并定向发送。所有大消息统一分块和确认，不用房间属性或事件缓存承载作品与私有状态。区域、房间生命周期、限制和测试入口见 [Photon 联机](PHOTON.md)。
 
 ## 进程与边界
 
@@ -340,6 +334,14 @@ FB-058 定了常驻「属性固定」的结算位置，它和「常驻属性修�
 - **可固定的属性只有那七项，骰子三项不参与**。清单只在 `shared/statFixes.ts` 的 `FIXABLE_STATS` 写一次，zod（`content.ts`）、编译期检查（`compiler.ts`）、属性页下拉（`graph/configuration.ts`）与引擎结算都读它。骰子的数量 / 倍率 / 点数各有 FB-021 定的合并口径（累加、相乘、点数限定以最后为准），不走进属性读数，硬套「固定」会和那套打架；要限定骰子点数仍用「限制骰子点数」。
 - **只读查询与防递归同一条口径**：常驻修正与固定都只在 `includePassive` 时参与，常驻图里的属性查询走 `stat(..., false)`（`graphObjects.objectProperty`），所以作者可以在常驻图里读「固定之前」的攻击值来算固定数，不会自我递归——与 `aiEffects.ts` 说明书里那句「常驻查询读取的是修正前的属性」是同一件事。
 - **兼容仍然只有「未知即忽略」**：新增一条语句 op 与一个 config 字段，四个版本号、存档格式、`.ojpack` 与房间快照不动；旧客户端读不懂 `fixStat` 就是这份作品不生效，新客户端读旧作品因为没有固定值而行为一字不变。界面侧不加新文案：侧栏与战斗窗口那份属性是服务端 `stat()` / `combatDisplay` 下发的，钉住之后显示的自然就是那个固定值。
+
+FB-131（真人 2026-12-05）定了常驻「伤害调整」的收集与合并顺序——它调的是**伤害本身**，不是那七项属性，写在这里防止将来出现「伤害在多处各算各的、战斗与语句各用一套公式」：
+
+- **伤害只有一个挂点，调整也只有一处**：战斗攻防、「造成伤害」语句、场地事件与格子伤害全部汇到 `helpers.damageHp`，结算前由 `damageAdjusted` 跑两趟收集（来源那侧的「造成的伤害」＋承受那侧的「受到的伤害」，来源为空或已不在状态里的那侧不参与——与旧代码 KO 分支对来源的容忍一致）；合并顺序、上下限与「负数按 0」全在 `src/shared/damageRules.ts` 的 `effectiveDamage` 里，与 `cardUseRules.ts` 同一文件同一种做法（判定、合并与措辞集中一处，界面与单测都只调它）。它下面那道 `bounded()`（截断、±100 万）与无穷档照旧，所以旧作品的伤害数字一字不变；两侧都没收到调整时金额原样通过，连一趟图都不多跑（`damageAdjustments` 里还有一道静态预检：作品的常驻里没有这颗节点就跳过它的图——图形式查 `effectGraph` 文档里的节点类型，旧语句形式走一遍 `walkEffectNodes`）。
+- **收集是第四条只读通道，遍历仍是 `passiveSources` 那一份**：`evaluatePassiveDamageRules`（`stat: 'damageRules'`、累加器 `passive.damage`）与 cardRules / statFixes / passiveModifier 同一套，图里任何一步出错都只当「这份作品这次没贡献调整」；这趟查询还带着 `combat` 与 `damageDirection` 两个口径，**方向与范围勾选在收集时就过滤**（全不勾＝两类通用，与骰子「全不勾＝场合通用」同一条口径）。伤害事件比属性读取密得多，所以那条静态预检不是锦上添花而是常态快路。
+- **优先级＝计算顺序，与获得顺序无关**（真人当面给的口径，例子的判据钉在 `tests/damage-rules.test.ts`）：先把所有加减累加（可为负、顺序不论），再按结算顺序逐颗乘除（÷ / % 除数为 0 的那条跳过、非有限数值不参与；÷ 与 % 不交换律，顺序就是常驻来源的结算顺序），再下限（多条各有限时取最大）后上限（取最小），最终为负按 0，**中途不夹**；下限与上限打架时上限赢——那正是这条顺序。真人例子：+1、×2、−2 叠在 1 点上＝(1+1−2)×2＝0（按获得顺序算会是 1，正是要区分的那种）。
+- **数值输入按作者写的原值参与，不在中途取整**：与 FB-056 那条「常驻规则的数值输入按作者写的原值参与」同一条——`adjustDamage` 只判有限并限幅到 ±100 万，取整只在引擎伤害结算那一步（`bounded()`）做一次；节点上的 ÷ 是真除（算法表里那个 ÷ 是取整的，要取整把它放进数值表达式）。方向与运算的缺省（dealt / +）与注册表那份一致，与 `adjustCardCost` 的 mode 缺省同一条做法——图里存下来的节点带完整 config 是常态，旧存档或手改 JSON 缺这两格时按缺省走。
+- **兼容仍然只有「未知即忽略」**：新增一条语句 op（`adjustDamage`）与一颗常驻专用节点，四个版本号、存档格式、`.ojpack` 与房间快照不动；旧客户端读不懂这条语句就是这份作品的伤害不调整，新客户端读旧作品伤害数字与从前完全一致。节点归入新的「常驻效果/伤害」一类（`catalogMetadata` 的 `passiveTypes` 与 `nodeLibraryVisible` 与其余五颗常驻节点同源，只在编辑常驻图时提供）；属性页的「调整方向」「伤害下限 / 上限」与那两组范围勾选框在节点内与检查器同时提供并双向联动（`ScopeChecks` 与 `DiceChecks` 同一形状），AI 说明书第 9 节多一行、目录自动收录。
 
 2026-11-13 第三十波（FB-061 … FB-067，真人 11-12 22:49 – 11-13 01:26 连提七条）新定的几条基准：
 

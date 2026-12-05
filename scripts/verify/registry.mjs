@@ -1,4 +1,4 @@
-export const AREAS = ['library', 'workshop', 'map', 'graph', 'sandbox', 'lobby', 'play', 'presentation', 'network', 'sharing', 'photon', 'ai', 'music', 'sound'];
+export const AREAS = ['library', 'workshop', 'map', 'graph', 'sandbox', 'lobby', 'play', 'presentation', 'network', 'sharing', 'ai', 'music', 'sound'];
 export const GROUPS = {
   'app-library': ['library'], 'app-workshop': ['workshop'], 'app-map': ['map'],
   'app-sandbox': ['sandbox'], 'app-lobby': ['lobby'], 'app-network': ['network'],
@@ -8,7 +8,7 @@ export const GROUPS = {
   'presentation-graph': ['presentation'],
   'functional-profile': ['play'],
   'graph-files': ['graph'], 'graph-edit': ['graph'], 'graph-config': ['graph'],
-  'node-catalog': ['graph'], 'room-share': ['sharing'], photon: ['photon'],
+  'node-catalog': ['graph'], 'room-share': ['sharing'],
   ai: ['ai'], music: ['music'], sound: ['sound'],
 };
 export const fileOf = group => `tests/e2e/${group}.spec.ts`;
@@ -41,7 +41,6 @@ export function areasFor(path) {
   if (path.startsWith('src/shared/text/')) return [];
   if (/^src\/engine\//.test(path)) return ['sandbox', 'play', 'presentation', 'network'];
   if (path === 'src/shared/types.ts' || /^(server\/|src\/shared\/(?:content|versions|sample|matchSettings|presentationState|turnOrder))/.test(path)) return [...AREAS];
-  if (/photon/i.test(path)) return ['photon', 'network'];
   if (/music/i.test(path)) return ['music'];
   if (/sound|\/sfx\//i.test(path)) return ['sound'];
   if (/aiEffects|\/ai\.|AiComposer|\/Ai[A-Z]/.test(path)) return ['ai'];

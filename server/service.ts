@@ -10,7 +10,6 @@ import { definitions } from '../src/shared/sample';
 import { EffectLocationError } from '../src/shared/effectErrors';
 import { t } from '../src/shared/text';
 import { incoming } from './incoming';
-import { PhotonService } from './photon';
 
 export interface GameServiceOptions {
   root?: string; dataDir?: string; clientDir?: string; localPort?: number; roomPort?: number; cpuMs?: number; dev?: boolean; platform?: 'desktop' | 'android';
@@ -24,7 +23,6 @@ export async function startGameService(options: GameServiceOptions = {}): Promis
   const dataDir = resolve(options.dataDir ?? process.env.FORGE_DATA_DIR ?? join(root, 'data'));
   mkdirSync(dataDir, { recursive: true });
   const manager = new RoomManager(dataDir);
-  const photon = new PhotonService(manager);
   const ai = new AiService(() => definitions(manager.library));
   let localPort = options.localPort ?? Number(process.env.FORGE_PORT ?? 24566);
   let roomPort = options.roomPort ?? Number(process.env.FORGE_ROOM_PORT ?? 24567);
@@ -53,9 +51,8 @@ export async function startGameService(options: GameServiceOptions = {}): Promis
     server.on('upgrade', (req, socket, head) => {
       const path = (req.url ?? '').split('?')[0];
       const guest = publicListener && path === '/guest-room';
-      const photonSocket = !publicListener && path === '/photon-room';
-      if (path !== '/room' && !guest && !photonSocket) {
-        if (publicListener || !dev) socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
+      if (path !== '/room' && !guest) {
+        if (publicListener || !dev || path === '/photon-room') socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
         return;
       }
       try {
@@ -69,12 +66,7 @@ export async function startGameService(options: GameServiceOptions = {}): Promis
           : loopback && (publicListener ? !sameHost && origin.port !== String(roomPort) : origin.protocol === 'http:' && Number(origin.port || 80) === localPort);
         if (!permitted) { socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
       } catch { socket.destroy(); return; }
-      wss.handleUpgrade(req, socket, head, ws => {
-        if (photonSocket) {
-          const url = new URL(req.url!, 'http://localhost');
-          void photon.attach(ws, { mode: url.searchParams.get('mode'), region: url.searchParams.get('region'), code: url.searchParams.get('code') ?? undefined, visible: url.searchParams.get('visible') === 'true', resume: url.searchParams.get('resume') ?? undefined });
-        } else connectSocket(ws, guest);
-      });
+      wss.handleUpgrade(req, socket, head, ws => connectSocket(ws, guest));
     });
   }
   attach(network, true);
@@ -133,12 +125,6 @@ export async function startGameService(options: GameServiceOptions = {}): Promis
         if (url.pathname === '/api/ai/manual/import' && req.method === 'POST') { json(res, 202, ai.importManual(await body(req))); return; }
         if (url.pathname.startsWith('/api/ai/jobs/')) { const id = url.pathname.slice('/api/ai/jobs/'.length); if (req.method === 'GET') { json(res, 200, ai.get(id)); return; } if (req.method === 'DELETE') { json(res, 200, ai.cancel(id)); return; } }
         if (url.pathname === '/api/config' && req.method === 'GET') { json(res, 200, { hostKey: manager.hostKey, networkListening, localPort, roomPort, build: BUILD_ID, version: APP_VERSION, protocol: PROTOCOL_VERSION, rules: RULE_VERSION, platform: options.platform ?? 'desktop' }); return; }
-        if (url.pathname === '/api/photon') {
-          if (req.method === 'GET') json(res, 200, photon.state());
-          else if (req.method === 'POST') json(res, 200, await photon.control(await body(req)));
-          else json(res, 405, { error: t('server.http.not_found') });
-          return;
-        }
         if (url.pathname === '/api/library' && req.method === 'GET') { json(res, 200, { format: 'orange-forge', version: CONTENT_VERSION, name: t('server.library.pack_name'), definitions: definitions(manager.library), migrationIssues: manager.migrationIssues }); return; }
         if (url.pathname === '/api/library' && req.method === 'POST') { manager.saveLibrary(await body(req) as import('../src/shared/types').ContentPack); json(res, 200, { ok: true }); return; }
         if (url.pathname === '/api/subgraph-templates') {
@@ -185,7 +171,7 @@ export async function startGameService(options: GameServiceOptions = {}): Promis
   let stopping: Promise<void> | undefined;
   function stop(): Promise<void> {
     return stopping ??= (async () => {
-      manager.save(); photon.stop(); clearInterval(heartbeat); clearInterval(cpuTimer);
+      manager.save(); clearInterval(heartbeat); clearInterval(cpuTimer);
       for (const ws of wss.clients) ws.terminate();
       const close = (server: ReturnType<typeof createServer>) => new Promise<void>((done, reject) => {
         if (!server.listening) return done();

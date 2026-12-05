@@ -148,6 +148,13 @@ export const commonTexts = {
   'common.dice_purpose.revive': '复活',
   'common.dice_purpose.card_effect': '卡片效果',
 
+  // FB-131：常驻「伤害调整」的方向与适用范围措辞（两颗下拉与两个勾选框的显示名；
+  // 作品明细里那句生成文本另走 effect 域的词条）。范围全不勾＝两类通用。
+  'common.damage_direction_dealt': '造成的伤害',
+  'common.damage_direction_received': '受到的伤害',
+  'common.damage_scope_attack': '攻击伤害',
+  'common.damage_scope_effect': '效果伤害',
+
   // 常驻修正的生效范围与持续时间。
   'common.turn_scope.all': '不限回合',
   'common.turn_scope.others': '仅其他玩家回合',

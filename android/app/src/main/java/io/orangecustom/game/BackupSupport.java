@@ -8,7 +8,9 @@ import org.json.*;
 
 /** Explicit user backups only; these contain private game states and seat credentials. */
 final class BackupSupport {
-    private static final Set<String> FILES = new HashSet<>(Arrays.asList("library.json", "rooms.json", "host-key", "photon.json", "photon-identity", "photon-rooms.json", "library.json.pre-nodes.bak"));
+    private static final Set<String> FILES = new HashSet<>(Arrays.asList("library.json", "rooms.json", "host-key", "library.json.pre-nodes.bak"));
+    // Older backups may contain retired cloud files; accept the archive and discard those entries.
+    private static final Set<String> LEGACY_CLOUD_FILES = new HashSet<>(Arrays.asList("photon.json", "photon-identity", "photon-rooms.json"));
     static byte[] read(InputStream input) throws IOException { ByteArrayOutputStream out = new ByteArrayOutputStream(); byte[] buffer = new byte[16384]; int n; while ((n = input.read(buffer)) != -1) out.write(buffer, 0, n); return out.toByteArray(); }
     static File export(Context context, String browser, int protocol, String rules) throws Exception {
         File directory = new File(context.getCacheDir(), "exports"); directory.mkdirs(); File archive = File.createTempFile("backup-", ".tmp", directory);
@@ -29,15 +31,18 @@ final class BackupSupport {
                 ZipEntry entry;
                 while ((entry = zip.getNextEntry()) != null) {
                     String name = entry.getName();
-                    if (!FILES.contains(name) && !name.equals("manifest.json") && !name.equals("browser.json")) throw new IOException("备份包含未知文件");
+                    if (!FILES.contains(name) && !LEGACY_CLOUD_FILES.contains(name) && !name.equals("manifest.json") && !name.equals("browser.json")) throw new IOException("备份包含未知文件");
                     if (!seen.add(name)) throw new IOException("备份文件重复");
                     ByteArrayOutputStream out = new ByteArrayOutputStream(); byte[] buffer = new byte[65536]; int n;
                     while ((n = zip.read(buffer)) != -1) { total += n; if (total > 256L * 1024 * 1024) throw new IOException("备份解压后过大"); out.write(buffer, 0, n); }
                     byte[] bytes = out.toByteArray();
                     if (name.equals("manifest.json")) { JSONObject manifest = new JSONObject(new String(bytes, java.nio.charset.StandardCharsets.UTF_8)); if (!"orange-custom-backup".equals(manifest.getString("format")) || manifest.getInt("version") != 1 || manifest.getInt("protocol") != protocol || !rules.equals(manifest.getString("rules"))) throw new IOException("备份版本或规则不兼容"); }
                     else if (name.equals("browser.json")) new JSONObject(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
-                    else {
-                        if (name.endsWith(".json")) { String value = new String(bytes, java.nio.charset.StandardCharsets.UTF_8); if (name.equals("photon-rooms.json")) new JSONArray(value); else new JSONObject(value); }
+                    else if (LEGACY_CLOUD_FILES.contains(name)) {
+                        if (name.equals("photon-rooms.json")) new JSONArray(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+                        else if (name.endsWith(".json")) new JSONObject(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+                    } else {
+                        if (name.endsWith(".json")) { String value = new String(bytes, java.nio.charset.StandardCharsets.UTF_8); new JSONObject(value); }
                         try (OutputStream output = new FileOutputStream(new File(stage, name))) { output.write(bytes); }
                     }
                 }

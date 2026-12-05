@@ -880,3 +880,56 @@ test('the FB-121 flash node offers scope-narrowed dropdowns and swaps its ports 
   expect(stored.config).not.toHaveProperty('scope');
   expect(errors).toEqual([]);
 });
+
+// FB-131（真人 2026-12-05）：常驻「伤害调整」——方向与运算两颗下拉、范围的两个勾选框、
+// 上下限两个数字框，节点内与属性面板同时提供并双向联动；节点按名字进节点库（新的「常驻效果/伤害」一类），
+// 配好之后存得进去、读得回来，数值端口的常量照旧随作品走。
+test('the damage adjustment node configures direction, operator, scopes and bounds', async ({ page, request }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  const graph = createGraph('passive', '常驻生效');
+  const damage = createNode('action:adjustDamage', { x: 400, y: 60 });
+  damage.config = { direction: 'dealt', operator: '+', scopes: [], min: -1, max: -1 };
+  damage.values.amount = 2;
+  graph.nodes.push(damage);
+  graph.edges.push({ id: 'damage-exec', source: graph.nodes[0].id, sourcePort: 'next', target: damage.id, targetPort: 'in', kind: 'exec' }, { id: 'damage-unit', source: graph.nodes[0].id, sourcePort: 'self', target: damage.id, targetPort: 'target', kind: 'data' });
+  const reserve = { id: 'inline-damage-test', kind: 'reserve', name: '伤害调整走查', description: '', author: '', revision: 1, unit: 'turn', stacking: 'stack', scripts: [], effectGraph: { version: 2, graphs: [graph], records: [], variables: [] } };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: reserve.name, definitions: [reserve] } }); expect(save.ok(), await save.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: reserve.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  const node = page.locator(`.react-flow__node[data-id="${damage.id}"]`), inspector = page.locator('.graph-inspector');
+  // 节点库里按名字搜得到（归入「常驻效果/伤害」一类）；画布上的节点顶着它的名字。
+  await page.getByLabel('搜索节点和属性').fill('伤害调整');
+  await expect(page.locator('.node-library-item', { hasText: '伤害调整' })).toBeVisible();
+  await page.getByLabel('搜索节点和属性').fill('');
+  await expect(node).toContainText('伤害调整');
+  // 节点内两颗下拉：方向两项（外加占位）、运算五项＝算法表那套数值运算（外加占位）。
+  await expect(node.getByLabel('调整方向', { exact: true }).locator('option')).toHaveCount(3);
+  await expect(node.getByLabel('运算', { exact: true }).locator('option')).toHaveCount(6);
+  await node.getByLabel('调整方向', { exact: true }).selectOption('received');
+  await node.locator('header').click();
+  // 属性面板与节点内双向联动（与 FB-021 那两组勾选框同一条走查形状）。
+  await expect(inspector.getByLabel('调整方向', { exact: true })).toHaveValue('received');
+  await inspector.getByLabel('调整方向', { exact: true }).selectOption('dealt');
+  await expect(node.getByLabel('调整方向', { exact: true })).toHaveValue('dealt');
+  await inspector.getByLabel('运算', { exact: true }).selectOption('*');
+  await expect(node.getByLabel('运算', { exact: true })).toHaveValue('*');
+  // 范围勾选：节点内与属性面板各两颗，双向联动；先勾「攻击伤害」、再勾「效果伤害」、最后撤掉前者。
+  await expect(inspector.locator('.scope-checks input[type="checkbox"]')).toHaveCount(2);
+  await inspector.locator('.scope-checks input[type="checkbox"]').first().check();
+  await expect(node.locator('.scope-checks input[type="checkbox"]').first()).toBeChecked();
+  await node.locator('.scope-checks input[type="checkbox"]').nth(1).check();
+  await expect(inspector.locator('.scope-checks input[type="checkbox"]').nth(1)).toBeChecked();
+  await node.locator('.scope-checks input[type="checkbox"]').first().uncheck();
+  await expect(inspector.locator('.scope-checks input[type="checkbox"]').first()).not.toBeChecked();
+  // 上下限数字框（-1 为不限）：填进去的就是存进去的。
+  await inspector.getByLabel('伤害下限（-1 为不限）').fill('2');
+  await inspector.getByLabel('伤害上限（-1 为不限）').fill('8');
+  await expect(node.locator('header')).toBeVisible();
+  // 存进去读得回来：config 五项照配的样子、数值端口的常量照旧。
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  const library = await (await request.get('/api/library')).json();
+  const stored = library.definitions.find((d: { id: string }) => d.id === reserve.id).effectGraph.graphs[0].nodes.find((n: { id: string }) => n.id === damage.id);
+  expect(stored.config).toMatchObject({ direction: 'dealt', operator: '*', scopes: ['effect'], min: 2, max: 8 });
+  expect(stored.values.amount).toBe(2);
+  expect(errors).toEqual([]);
+});

@@ -566,6 +566,8 @@ export const uiRoomTexts = {
   'room.ui.jsxp.9': '最近 {p0} 条',
   'room.ui.jsxp.10': '节点 {p0}',
   'room.ui.jsxp.11': '清空已保存房间（{p0}）',
+  'room.ui.saved_at': '保存时间：{p0}',
+  'room.ui.saved_time_unknown': '未知',
   'room.ui.jsxp.12': '房间码 {p0}',
   'room.ui.jsxp.13': '思考限时 {p0} 秒',
   'room.ui.jsxp.14': '以下卡片的脚本无效，无法投入使用：{p0}',

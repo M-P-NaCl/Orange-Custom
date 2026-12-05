@@ -19,7 +19,7 @@ export function stageAndroid() {
   const stage = resolve(cache, 'stage'); if (!stage.startsWith(resolve(root, '.cache') + sep)) throw new Error('Unsafe staging path');
   rmSync(stage, { recursive: true, force: true }); mkdirSync(join(stage, 'assets'), { recursive: true });
   const entries = {};
-  for (const directory of ['dist/client', 'node_modules/ws', 'node_modules/@photonengine/realtime-core', 'licenses']) {
+  for (const directory of ['dist/client', 'node_modules/ws', 'licenses']) {
     if (!existsSync(join(root, directory))) continue;
     for (const name of files(join(root, directory))) entries[`${directory}/${name}`] = readFileSync(join(root, directory, name));
   }

@@ -105,7 +105,10 @@ describe('AI effect authoring',()=>{
     // 仍然只是兜底、不是目标值。
     // DEV-153（真人 2026-12-05）：那颗节点扩到二十二种、分三种范围，第 7 节那段要写清范围由种类派生、
     // 全屏与镜头两族的端口与并发口径（镜头同屏只有一颗），多约 580 字，余量提到 64000，仍然只是兜底。
-    expect(prompt.length).toBeLessThan(64000);
+    // DEV-160 / FB-131（真人 2026-12-05）：再加一颗常驻「伤害调整」（action:adjustDamage）——目录按节点名＋
+    // 一句话说明自动收录，说明书第 9 节还要写明它的方向 / 运算 / 范围勾选 / 上下限与那条合并顺序，
+    // 多约 600 字，余量提到 65000，仍然只是兜底。
+    expect(prompt.length).toBeLessThan(65000);
     expect(prompt).toContain('optional<');expect(prompt).toContain('action:change');expect(prompt).not.toContain('undefined');
     // DEV-141（FB-121）：这颗一次性特效节点要进目录，并且那条「端口会随 config 变」的口径得写在说明书里，
     // 否则 AI 会给「画面中央」那一档白接一条 target 数据线（实际端口里没有它）。

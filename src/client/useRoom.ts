@@ -4,7 +4,6 @@ import { BUILD_ID, KICKED_MESSAGE, PROTOCOL_VERSION, ROOM_CLEARED_MESSAGE, RULE_
 import { contentHash } from '../shared/content';
 import { toCatalog } from '../shared/sample';
 import { forgetHostRoom, readCache, rememberHostRoom, writeCache } from './storage';
-import type { PhotonOptions, PhotonState } from '../shared/photon';
 
 export interface LocalConfig { hostKey: string; localPort: number; roomPort: number; networkListening: boolean; build: string; version?: string; protocol: number; rules: string }
 export const CREATE_AFTER_RELOAD = 'orange-custom:create-after-reload';
@@ -17,29 +16,25 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
   const [room, setRoom] = useState<RoomView>(); const [connected, setConnected] = useState(false);
   const [playerId, setPlayerId] = useState(''); const [rooms, setRooms] = useState<{ id: string; name: string; count: number; running: boolean }[]>([]);
   const [status, setStatus] = useState(t('lobby.plain_3'));
-  const [transport, setTransport] = useState<'lan' | 'photon'>('lan');
-  const [photonInfo, setPhotonInfo] = useState<Pick<PhotonState, 'phase' | 'error' | 'invite' | 'progress'>>();
   const socket = useRef<WebSocket | undefined>(undefined); const cache = useRef(new Map<string, Definition>());
-  const reconnect = useRef<ReturnType<typeof setTimeout> | undefined>(undefined); const desired = useRef<{ url: string; name: string; tokenKey: string; after?: ClientMessage; hosting: boolean; token?: string; photon?: PhotonOptions & { appId: string } } | undefined>(undefined);
+  const reconnect = useRef<ReturnType<typeof setTimeout> | undefined>(undefined); const desired = useRef<{ url: string; name: string; tokenKey: string; after?: ClientMessage; hosting: boolean; token?: string } | undefined>(undefined);
   const notifyRef = useRef(notify); notifyRef.current = notify;
   const send = useCallback((message: ClientMessage) => { if (socket.current?.readyState !== WebSocket.OPEN) { notifyRef.current(t('lobby.plain_4')); return; } socket.current.send(JSON.stringify(message)); }, []);
   const persistentCache = useRef<Promise<void> | undefined>(undefined);
   useEffect(() => {
+    for (let index = localStorage.length - 1; index >= 0; index--) {
+      const key = localStorage.key(index);
+      if (key?.startsWith('forge-photon-token:')) localStorage.removeItem(key);
+    }
     if (crypto.subtle) persistentCache.current ??= readCache().then(value => { for (const [key, definition] of value) cache.current.set(key, definition); }).catch(() => {});
     return () => { desired.current = undefined; clearTimeout(reconnect.current); socket.current?.close(); };
   }, []);
-  const connect = useCallback((address: string, name: string, after?: ClientMessage, localConfig = config, resumeToken?: string, photon?: PhotonOptions & { appId: string }) => {
+  const connect = useCallback((address: string, name: string, after?: ClientMessage, localConfig = config, resumeToken?: string) => {
     if (!guest && !localConfig) throw new Error(t('lobby.service_not_ready'));
-    let url = socketAddress(address, guest);
-    if (photon) {
-      const bridge = new URL(url); bridge.pathname = '/photon-room';
-      for (const [key, value] of Object.entries(photon)) if (key !== 'appId' && value !== undefined) bridge.searchParams.set(key, String(value));
-      url = bridge.toString();
-    }
-    const tokenKey = photon ? `forge-photon-token:${photon.appId}:${photon.region}:${photon.code ?? 'host'}` : guest && after?.type === 'join' ? `forge-token:${url}:${after.roomId.trim().toUpperCase()}` : guest && after?.type === 'watch' ? `forge-watch:${url}:${after.roomId.trim().toUpperCase()}` : `forge-token:${url}`;
+    const url = socketAddress(address, guest);
+    const tokenKey = guest && after?.type === 'join' ? `forge-token:${url}:${after.roomId.trim().toUpperCase()}` : guest && after?.type === 'watch' ? `forge-watch:${url}:${after.roomId.trim().toUpperCase()}` : `forge-token:${url}`;
     const hosting = after?.type === 'create' || resumeToken !== undefined;
-    setTransport(photon ? 'photon' : 'lan'); setPhotonInfo(undefined);
-    desired.current = { url, name, after, tokenKey, hosting, photon, token: hosting ? resumeToken : localStorage.getItem(tokenKey) ?? undefined };
+    desired.current = { url, name, after, tokenKey, hosting, token: hosting ? resumeToken : localStorage.getItem(tokenKey) ?? undefined };
     function open() {
       const goal = desired.current; if (!goal) return;
       clearTimeout(reconnect.current);
@@ -56,18 +51,7 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
       let savedHostRoom: string | undefined;
       ws.onmessage = event => { inbox = inbox.then(async () => {
         if (socket.current !== ws || desired.current !== goal) return;
-        const raw = JSON.parse(event.data);
-        if (raw.type === 'photon') {
-          setPhotonInfo(raw);
-          setConnected(raw.phase === 'room' && !!authenticatedPlayer);
-          setStatus(raw.phase === 'error' ? t('photon.error', { error: raw.error ?? '' }) : raw.phase === 'reconnecting' ? t('photon.reconnecting') : t('photon.room'));
-          if (raw.phase === 'room' && authenticatedPlayer && !goal.hosting && goal.after) {
-            ws.send(JSON.stringify({ type: 'catalog', hashes: [...cache.current.keys()] }));
-            ws.send(JSON.stringify(goal.after));
-          }
-          return;
-        }
-        const message = raw as ServerMessage;
+        const message = JSON.parse(event.data) as ServerMessage;
         if (message.type === 'welcome') {
           await persistentCache.current;
           if (socket.current !== ws || desired.current !== goal || ws.readyState !== WebSocket.OPEN) return;
@@ -98,8 +82,7 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
           const catalog = toCatalog({ format: 'orange-forge', version: 1, name: message.room.name, definitions: defs as Definition[] });
           const next = { ...message.room, catalog }; if (next.game) next.game.catalog = catalog;
           if (!goal.hosting) goal.after = undefined;
-          if (goal.photon && goal.hosting && next.hostId === authenticatedPlayer) goal.after = undefined;
-          if (!goal.photon && goal.hosting && goal.token && next.hostId === authenticatedPlayer && savedHostRoom !== next.id) {
+          if (goal.hosting && goal.token && next.hostId === authenticatedPlayer && savedHostRoom !== next.id) {
             goal.after = undefined;
             rememberHostRoom(goal.url, { id: next.id, name: next.name, token: goal.token });
             savedHostRoom = next.id;
@@ -121,7 +104,7 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
             setRoom(undefined); setConnected(false); setStatus(message.message);
             return;
           }
-          if (message.message.includes(t('lobby.plain_8')) || (goal.hosting && goal.after?.type === 'create') || (goal.photon && !authenticatedPlayer)) { desired.current = undefined; ws.close(); }
+          if (message.message.includes(t('lobby.plain_8')) || (goal.hosting && goal.after?.type === 'create')) { desired.current = undefined; ws.close(); }
         }
       }).catch(error => notifyRef.current(error instanceof Error ? error.message : t('lobby.plain_9'))); };
       ws.onclose = () => { setConnected(false); setStatus(desired.current ? t('lobby.plain_10') : t('lobby.plain_11')); if (desired.current) reconnect.current = setTimeout(open, 2000); };
@@ -129,11 +112,6 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
     }
     open();
   }, [config, guest]);
-  const connectPhoton = useCallback((options: PhotonOptions & { appId: string }, name: string, watch = false) => {
-    if (!config) throw new Error(t('lobby.service_not_ready'));
-    const after: ClientMessage | undefined = options.mode === 'host' ? options.resume ? undefined : { type: 'create', name: t('roomx.5241', { p0: name }) } : { type: watch ? 'watch' : 'join', roomId: options.code ?? '' };
-    connect(`ws://127.0.0.1:${config.localPort}`, name, after, config, options.resume, options);
-  }, [config, connect]);
   const reportedPresentation = useRef('');
   const reportPresentation = useCallback((game: PlayerView, ready: boolean, watching: boolean) => {
     const message = { type: 'presented' as const, gameId: game.id, revision: ready ? game.revision : -1, seq: ready ? game.events.at(-1)?.seq ?? 0 : 0, watching };
@@ -143,11 +121,9 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
   }, [send]);
   const disconnect = useCallback(() => {
     const goal = desired.current;
-    if (room && !room.running && goal?.hosting && !goal.photon && goal.token && socket.current?.readyState === WebSocket.OPEN) forgetHostRoom(goal.url, goal.token);
-    if (goal?.photon && config) {
-      void fetch('/api/photon', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forge-Key': config.hostKey }, body: JSON.stringify({ action: 'disconnect' }) }).catch(() => {});
-    } else if (socket.current?.readyState === WebSocket.OPEN) send({ type: 'leave' });
+    if (room && !room.running && goal?.hosting && goal.token && socket.current?.readyState === WebSocket.OPEN) forgetHostRoom(goal.url, goal.token);
+    if (socket.current?.readyState === WebSocket.OPEN) send({ type: 'leave' });
     desired.current = undefined; clearTimeout(reconnect.current); socket.current?.close(); setRoom(undefined); setConnected(false); setStatus(t('lobby.plain_11'));
-  }, [room, send, config]);
-  return { reportPresentation, room, connected, status, playerId, rooms, send, connect, connectPhoton, disconnect, cache, transport, photonInfo };
+  }, [room, send]);
+  return { reportPresentation, room, connected, status, playerId, rooms, send, connect, disconnect, cache };
 }

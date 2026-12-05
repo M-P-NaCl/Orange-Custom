@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { cache } from './common.mjs';
@@ -9,15 +8,14 @@ const until=async(check,label,timeout=45000)=>{const end=Date.now()+timeout;whil
 function view(channel){return channel.messages.filter(message=>message.type==='room').at(-1)?.room;}
 function welcome(channel){return channel.messages.find(message=>message.type==='welcome');}
 async function wire(address,origin){const socket=new WebSocket(address,{origin});await new Promise((done,reject)=>{socket.once('open',done);socket.once('error',reject);});const messages=[];socket.on('message',bytes=>messages.push(JSON.parse(bytes.toString())));return {socket,messages,input:value=>socket.send(JSON.stringify(value))};}
-class Harness extends EventEmitter {readyState=1;messages=[];pause(){}resume(){}send(value){this.messages.push(JSON.parse(value));}input(value){this.emit('message',Buffer.from(JSON.stringify(value)));}close(){this.readyState=3;this.emit('close');}}
 export async function verifyNetworking({origin,roomOrigin,page,build}) {
   globalThis.__BUILD_ID__=build;
-  const [{RoomManager},{PhotonService},{toCatalog,defaultDeck},{PROTOCOL_VERSION,RULE_VERSION,CONTENT_VERSION},{startGameService}]=await Promise.all([import('../../server/rooms.ts'),import('../../server/photon.ts'),import('../../src/shared/sample.ts'),import('../../src/shared/types.ts'),import('../../server/service.ts')]);
+  const [{toCatalog,defaultDeck},{PROTOCOL_VERSION,RULE_VERSION},{startGameService}]=await Promise.all([import('../../src/shared/sample.ts'),import('../../src/shared/types.ts'),import('../../server/service.ts')]);
   const config=await fetch(origin+'/api/config').then(response=>response.json());
   const post=async(path,value)=>{const response=await fetch(origin+path,{method:'POST',headers:{'Content-Type':'application/json','X-Forge-Key':config.hostKey},body:JSON.stringify(value)});assert.ok(response.ok,await response.clone().text());return response.json();};
   const hello=name=>({type:'hello',name,build,protocol:PROTOCOL_VERSION,rules:RULE_VERSION});
   const pack=await fetch(origin+'/api/library').then(response=>response.json()),catalog=toCatalog(pack);
-  const connections=[];let peer,windows;
+  const connections=[];let windows;
   try {
     await post('/api/host',{});
     const host=await wire(origin.replace('http','ws')+'/room','http://127.0.0.1:24566');connections.push(host);
@@ -41,25 +39,5 @@ export async function verifyNetworking({origin,roomOrigin,page,build}) {
         if(message.type==='room'&&message.room.seats.length===2&&message.room.seats.some(seat=>seat.ready)){clearTimeout(deadline);ws.close();done(message.room.seats.length);}};
     }),{port:windows.roomPort,roomId:view(pc).id,hello:hello('android-lan-player'),deck:defaultDeck(toCatalog(pcPack))});
     assert.equal(nativePlayer,2);
-    const photon=await fetch(origin+'/api/photon').then(response=>response.json());
-    const cloud=await wire(origin.replace('http','ws')+'/photon-room?mode=host&region=hk','http://127.0.0.1:24566');connections.push(cloud);cloud.input(hello('android-cloud-host'));
-    await until(()=>welcome(cloud),'Android Photon WASM/TLS hello',60000);cloud.input({type:'create',name:'Android Photon smoke'});await until(()=>view(cloud),'Android cloud room');
-    const cloudState=await fetch(origin+'/api/photon').then(response=>response.json()),code=cloudState.invite;assert.ok(code);
-    const directory=mkdtempSync(join(cache,'cloud-peer-'));peer=new PhotonService(new RoomManager(directory));
-    await peer.control({action:'config',config:{enabled:true,appId:photon.config.appId,region:'hk'}});const guest=new Harness();
-    await peer.attach(guest,{mode:'join',region:'hk',code});guest.input(hello('windows-cloud-guest'));await until(()=>welcome(guest),'Windows Photon hello');guest.input({type:'join',roomId:code});await until(()=>view(guest)?.seats.length===2,'cloud cross-platform join');
-    const pixel=Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA','base64');
-    const artwork=Buffer.alloc(74000);pixel.copy(artwork);artwork.writeUInt32LE(artwork.length-8,4);artwork.write('JUNK',pixel.length);artwork.writeUInt32LE(artwork.length-pixel.length-8,pixel.length+4);
-    const card={...structuredClone(catalog.cards['seed-pocket']),id:'android-network-card',name:'Android cloud content',image:'data:image/webp;base64,'+artwork.toString('base64')};
-    guest.input({type:'propose',ids:[card.id],pack:{format:'orange-forge',version:CONTENT_VERSION,name:'smoke',definitions:[card]}});await until(()=>view(cloud)?.proposals?.length,'cloud proposal');
-    cloud.input({type:'proposeRespond',proposalId:view(cloud).proposals[0].id,accept:true,target:'room',items:[card.id]});await until(()=>guest.messages.some(message=>message.type==='content'&&message.entries.some(entry=>entry.definition.id===card.id)),'cloud content round trip');
-    for(const channel of [cloud,guest])channel.input({type:'configure',characterId:'seed-wanderer',deck:defaultDeck(catalog),ready:true});await until(()=>view(cloud).seats.every(seat=>seat.ready),'cloud ready');cloud.input({type:'start'});await until(()=>view(guest)?.game,'cloud start');
-    assert.ok(view(guest).game.players.filter(player=>player.id!==view(guest).game.you).every(player=>player.hand.length===0));
-    const token=welcome(guest).token,id=welcome(guest).playerId;guest.close();const resumed=new Harness();await peer.attach(resumed,{mode:'join',region:'hk',code});resumed.input({...hello('windows-cloud-guest'),token});await until(()=>welcome(resumed),'cloud reconnect');assert.equal(welcome(resumed).playerId,id);
-    cloud.socket.terminate();await post('/api/photon',{action:'disconnect'});peer.stop();
-    peer=new PhotonService(new RoomManager(mkdtempSync(join(cache,'cloud-host-'))));await peer.control({action:'config',config:{enabled:true,appId:photon.config.appId,region:'hk'}});
-    const pcCloud=new Harness();await peer.attach(pcCloud,{mode:'host',region:'hk'});pcCloud.input(hello('windows-cloud-host'));await until(()=>welcome(pcCloud),'Windows cloud host');pcCloud.input({type:'create',name:'Windows hosted Android smoke'});await until(()=>view(pcCloud),'Windows cloud room');
-    const reverseCode=peer.state().invite;
-    const nativeCloud=await wire(origin.replace('http','ws')+'/photon-room?mode=join&region=hk&code='+encodeURIComponent(reverseCode),'http://127.0.0.1:24566');connections.push(nativeCloud);nativeCloud.input(hello('android-cloud-player'));await until(()=>welcome(nativeCloud),'Android joins Windows Photon host');nativeCloud.input({type:'join',roomId:reverseCode});await until(()=>view(nativeCloud)?.seats.length===2,'reverse cloud room view');
-  } finally {for(const channel of connections)channel.socket.terminate();peer?.stop();await windows?.stop();await post('/api/photon',{action:'disconnect'});}
+  } finally {for(const channel of connections)channel.socket.terminate();await windows?.stop();}
 }

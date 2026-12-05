@@ -158,7 +158,7 @@ export async function main(args = process.argv.slice(2)) {
   const history = (() => { try { return JSON.parse(readFileSync(`${CACHE}/history.json`, 'utf8')); } catch { return []; } })();
   const signature = hash([steps.filter(s => !s.reused).map(s => [s.id, s.extra]), options.workers ?? (options.full ? 1 : 2)]);
   const matching = history.filter(h => h.signature === signature).slice(-10).map(h => h.seconds).sort((a,b)=>a-b);
-  console.log(`Estimate: ${matching.length ? matching[Math.floor(matching.length / 2)].toFixed(1) + 's (median of matching runs)' : 'no comparable measurements yet'}; development target 30–60s, cross-region 60–120s. A full suite runs on an explicit test request or before packaging; manual Photon cloud checks apply when the change touches networking.`);
+  console.log(`Estimate: ${matching.length ? matching[Math.floor(matching.length / 2)].toFixed(1) + 's (median of matching runs)' : 'no comparable measurements yet'}; development target 30–60s, cross-region 60–120s. A full suite runs on an explicit test request or before packaging.`);
   if (options.print) return;
   mkdirSync(CACHE, { recursive: true });
   const report = { schema: SCHEMA, started: new Date(started).toISOString(), mode: options, modeName, changed, selection, signature, steps: [], complete: false };

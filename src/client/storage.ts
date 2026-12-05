@@ -1,7 +1,13 @@
 import type { Definition } from '../shared/types';
 import { t } from '../shared/text';
 
-export interface SavedHostRoom { id: string; name: string; token: string }
+export interface SavedHostRoom { id: string; name: string; token: string; savedAt?: number }
+
+export function formatSavedAt(savedAt?: number): string {
+  if (typeof savedAt !== 'number' || !Number.isFinite(savedAt)) return t('room.ui.saved_time_unknown');
+  const date = new Date(savedAt);
+  return Number.isNaN(date.getTime()) ? t('room.ui.saved_time_unknown') : date.toLocaleString();
+}
 
 export function savedHostRooms(url: string): SavedHostRoom[] {
   const rooms: SavedHostRoom[] = JSON.parse(localStorage.getItem(`forge-host-rooms:${url}`) ?? '[]');
@@ -11,8 +17,10 @@ export function savedHostRooms(url: string): SavedHostRoom[] {
 }
 
 export function rememberHostRoom(url: string, room: SavedHostRoom) {
-  const rooms = savedHostRooms(url).filter(saved => saved.id && saved.id !== room.id && saved.token !== room.token);
-  localStorage.setItem(`forge-host-rooms:${url}`, JSON.stringify([room, ...rooms]));
+  const saved = savedHostRooms(url);
+  const previous = saved.find(entry => entry.id === room.id || entry.token === room.token);
+  const rooms = saved.filter(entry => entry.id && entry.id !== room.id && entry.token !== room.token);
+  localStorage.setItem(`forge-host-rooms:${url}`, JSON.stringify([{ ...room, savedAt: room.savedAt ?? previous?.savedAt ?? Date.now() }, ...rooms]));
   if (localStorage.getItem(`forge-token:${url}`) === room.token) localStorage.removeItem(`forge-token:${url}`);
 }
 

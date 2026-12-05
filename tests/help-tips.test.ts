@@ -16,6 +16,11 @@ import { texts } from '../src/shared/text';
 
 const source = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
+it('联机帮助保留异地直连条件且不包含云服务入口', () => {
+  expect(texts['roomm.5290']).toContain('异地联机需要房主自行配置 TCP 24567 转发或支持 WebSocket 的内网穿透');
+  expect(texts['roomm.5290']).not.toMatch(/Photon|公网|云联机/i);
+});
+
 /** 悬停文本的四种写法（问号自己、折叠标题的 helpText、字段组件的 hint、既有按钮的 title）。 */
 const TIP_CONTEXT = /<HelpTip[^>]*text=|helpText\(|hint=\{|tip=\{|\stitle=/;
 
@@ -29,7 +34,6 @@ const MOVED_SENTENCES: Record<string, string> = {
   'room.ui.jsx.63': 'src/components/Settings.tsx',
   'workshop.author_name.hint': 'src/components/Settings.tsx',
   'workshop.author_name.note': 'src/components/Settings.tsx',
-  'photon.settings_hint': 'src/components/PhotonConnect.tsx',
   'room.ui.settings_hint': 'src/components/Play.tsx',
   'room.ui.settings_field_events_hint': 'src/components/Play.tsx',
   'room.ui.deck_presets_hint': 'src/components/Play.tsx',
@@ -150,7 +154,8 @@ describe('FB-123：标题后的问号是这些说明唯一的落点', () => {
     const tipOf = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
     let wired = 0;
     for (const path of files) wired += (tipOf(path).match(/<HelpTip\b/g) || []).length + (tipOf(path).match(/<HelpLabel\b/g) || []).length;
-    expect(wired, '问号落点总数（HelpTip ＋ HelpLabel 两种写法）不该被裁').toBeGreaterThanOrEqual(44);
+    // Photon 设置的整块面板退役，随之只减少那一颗设置说明问号。
+    expect(wired, '问号落点总数（HelpTip ＋ HelpLabel 两种写法）不该被裁').toBeGreaterThanOrEqual(43);
   });
 
   it('退役的正文载体不留死代码（类名与样式一起撤干净）', () => {

@@ -241,7 +241,7 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
   await host.setViewportSize({ width: 1440, height: 1100 });
   await host.emulateMedia({ colorScheme: null });
 
-  // FB-008：浏览器不占席位也能进房；开局后自动进入只读观战。访客页走公网端口。
+  // FB-008：浏览器不占席位也能进房；开局后自动进入只读观战。访客页走局域网联机端口。
   const viewerContext = await browser.newContext(); const viewer = await viewerContext.newPage();
   await viewer.goto(`${roomURL()}/join?room=${code}`);
   await viewer.getByLabel('玩家昵称').fill('云端观众');

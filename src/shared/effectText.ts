@@ -1,4 +1,6 @@
-import { DURATION_LABELS, FLASH_ANCHOR_LABELS, FLASH_KIND_LABELS, FLASH_POWER_LABELS, FLASH_TONE_LABELS, HOOK_LABELS, PANEL_LABELS, RESPONSE_EVENT_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from './labels';
+import { DURATION_LABELS, FLASH_ANCHOR_LABELS, FLASH_KIND_LABELS, FLASH_POWER_LABELS, FLASH_TONE_LABELS, HOOK_LABELS, PANEL_LABELS, RESPONSE_EVENT_LABELS, DAMAGE_SCOPE_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from './labels';
+// FB-131：「伤害调整」的上下限哨兵（-1＝不限）与这条链上的口径来源（damageRules.ts）。
+import { DAMAGE_NO_LIMIT } from './damageRules';
 // DEV-153：措辞里那条「落点」也要读钉死口径（全屏八件＋震屏／拉远全图一律写「画面中央」）。
 import { flashAnchorForced } from './effectFlashes';
 import type { CardType, Expr, Hook, PassiveEffect, Script, Statement } from './types';
@@ -111,6 +113,25 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
         return [line(se('effect.statement.adjust_card_cost', { who, change: node.mode === 'multiply'
           ? se('effect.statement.card_cost_multiply', { amount: paid })
           : se('effect.statement.card_cost_add', { amount: paid }) }))];
+      }
+      // FB-131（真人 2026-12-05）：「伤害调整」——读者要能在明细里看出调的是谁的、造成还是受到、
+      // 哪种伤害、怎么调；范围全不勾写「攻击与效果」，没填的界限不出现在句子里（与 FB-056 同一条做法）。
+      case 'adjustDamage': {
+        const who = node.target === 'all' ? tx('effect.statement.all_players') : e(node.target ?? { op: 'context', key: 'self' });
+        const direction = node.direction === 'dealt' ? tx('effect.statement.damage_direction_dealt') : tx('effect.statement.damage_direction_received');
+        const scopes = Array.isArray(node.scopes) ? node.scopes : [];
+        const scope = scopes.length ? scopes.map(item => DAMAGE_SCOPE_LABELS[item]).join(tx('effect.statement.damage_scope_separator')) : tx('effect.statement.damage_scope_all');
+        const amount = e(node.amount);
+        const change = se(node.operator === '+' ? 'effect.statement.damage_add'
+          : node.operator === '-' ? 'effect.statement.damage_subtract'
+            : node.operator === '*' ? 'effect.statement.damage_multiply'
+              : node.operator === '/' ? 'effect.statement.damage_divide' : 'effect.statement.damage_modulo', { amount });
+        const min = node.min !== undefined && node.min > DAMAGE_NO_LIMIT ? String(node.min) : '';
+        const max = node.max !== undefined && node.max > DAMAGE_NO_LIMIT ? String(node.max) : '';
+        const bounds = min && max ? se('effect.statement.damage_bounds', { min, max })
+          : min ? se('effect.statement.damage_bounds_min_only', { min })
+            : max ? se('effect.statement.damage_bounds_max_only', { max }) : [];
+        return [line(se('effect.statement.adjust_damage', { who, direction, scope, change, bounds }))];
       }
       // FB-058（真人 11-12 18:16）：「属性固定」——读者要能在明细里看出钉住了谁、把哪一项钉成了多少。
       case 'fixStat': {

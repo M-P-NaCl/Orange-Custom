@@ -13,7 +13,7 @@
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>
         <service android:name=".GameService" android:process=":game" android:exported="false" android:foregroundServiceType="specialUse">
-            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started local board-game host: authoritative rules, LAN HTTP/WebSocket invitations, Photon networking and durable game state while the player switches apps." />
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started local board-game host: authoritative rules, LAN HTTP/WebSocket invitations and durable game state while the player switches apps." />
         </service>
     </application>
 </manifest>

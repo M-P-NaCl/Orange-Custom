@@ -2,6 +2,8 @@ import { t } from './text';
 // FB-076（真人 2026-11-13 22:13）：等待室那份「对局设置」的类型（开局星星、开局手牌、场地事件覆盖）。
 // 只有类型引用，运行时无环：matchSettings.ts 那边也只 import type 这份里的 FieldEvent。
 import type { MatchSettings } from './matchSettings';
+// FB-131：常驻「伤害调整」那颗节点的取值类型（判定与措辞在 shared/damageRules.ts，这里只借类型）。
+import type { DamageDirection, DamageOperator, DamageScope } from './damageRules';
 export const PROTOCOL_VERSION = 3;
 export const CONTENT_VERSION = 5;
 export const RULE_VERSION = 'oj-normal-3.30.1-forge-1';
@@ -61,6 +63,10 @@ export type Statement =
   // 判定与措辞都在 src/shared/cardUseRules.ts，引擎与界面共用一份。
   | { op: 'restrictCardUse'; target?: Expr | 'all'; mode: 'cannot' | 'canOnly'; cardType?: 'all' | CardType; hyper?: 'all' | 'yes' | 'no'; costMin?: number; costMax?: number; levelMin?: number; levelMax?: number; tags?: string; tagMode?: 'any' | 'all'; id?: string }
   | { op: 'adjustCardCost'; target?: Expr | 'all'; mode: 'add' | 'multiply'; amount: Expr; id?: string }
+  // FB-131（真人 2026-12-05）：常驻「伤害调整」——调这个单位造成 / 受到的伤害（二选一，direction 下拉）。
+  // 运算与数值端口在节点上，范围勾选（attack＝战斗结算、effect＝其余非战斗伤害，空数组＝两类通用）与
+  // 上下限（-1 不限）都写在 config；判定、合并顺序与措辞在 src/shared/damageRules.ts，引擎与界面共用一份。
+  | { op: 'adjustDamage'; target?: Expr | 'all'; direction: DamageDirection; operator: DamageOperator; amount: Expr; scopes?: DamageScope[]; min?: number; max?: number; id?: string }
   // FB-058：常驻「属性固定」。与常驻属性修正同一条收集通道、同一种收件人口径（默认挂作者自己），
   // 但结算排在那笔合计之后：有固定值就直接顶掉「角色基础 + 状态修正 + 常驻修正」的结果（见 shared/statFixes.ts）。
   | { op: 'fixStat'; stat: FixableStat; amount: Expr; target?: Expr | 'all'; id?: string }

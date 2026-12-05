@@ -4,7 +4,7 @@ import { tx } from '../text';
 import { nodeCategory } from './catalogMetadata';
 import { convenienceNodes, variableKits, propertyKits, predicateKits } from './convenience';
 import { referenceSignature, sharedSubgraphId } from './sharedSubgraphs';
-import { HOOK_LABELS, PANEL_LABELS, STAT_LABELS, EVENT_FIELD_LABELS } from '../labels';
+import { HOOK_LABELS, PANEL_LABELS, STAT_LABELS, EVENT_FIELD_LABELS, DAMAGE_DIRECTION_LABELS, DAMAGE_SCOPES } from '../labels';
 import { contexts, effectEventParameters, effectContextLabel } from '../effectContext';
 import type { EffectGraph, EffectGraphDocument, GraphNode, GraphPort, NodeDefinition, ObjectKind, TypeDescriptor } from './types';
 import { t, objectLabels, valueType, requiredType, constantType, constantValueTypes, constantDefault } from './types';
@@ -154,6 +154,11 @@ define('action:adjustCardCost', tx('node.actions_adjust_card_cost'), 'action', [
 // 区别是它不参与累加：生效期间那一项属性直接就是这个数，结算排在属性修正之后（判定与措辞见 shared/statFixes.ts）。
 // 「属性」是节点属性里的下拉（七项，走 configuration.ts 的 stat 一组），骰子三项不在候选里。
 define('action:fixStat', tx('node.actions_fix_stat'), 'action', [port('target', tx('node.target_target'), unit), port('amount', tx('node.actions_amount'), t.finite, 1)], [], { stat: 'atk' }, true, tx('node.actions_fix_stat_help'));
+// FB-131（真人 2026-12-05）：常驻「伤害调整」。端口与「使用费用修正」「属性固定」同款（对象 + 数值，
+// 数值端口可接任意运算表达式）；方向 / 运算 / 范围勾选 / 上下限都写在节点属性里
+// （判定、合并顺序与措辞见 shared/damageRules.ts）。`passive = true`：只在常驻图里出现，
+// 收件人口径与那几条一致（默认只影响拥有者自己，「对象」端口可以改压谁）。
+define('action:adjustDamage', tx('node.actions_adjust_damage'), 'action', [port('target', tx('node.target_target'), unit), port('amount', tx('node.actions_amount'), t.finite, 1)], [], { direction: 'dealt', operator: '+', scopes: [], min: -1, max: -1 }, true, tx('node.actions_adjust_damage_help'));
 define('selectArea', tx('region.title'), 'action', regionPorts({...DEFAULT_REGION}), [port('units', tx('region.units'), t.list(unit)), port('panels', tx('region.panels'), t.list(t.object('panel')))], {...DEFAULT_REGION}, false, tx('region.help'));
 nodes.push(...convenienceNodes);
 nodes.forEach(enrichNodeDefinition);
@@ -209,6 +214,17 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
   if (choice && node.config[choice[0]] !== undefined && !choice[1].includes(String(node.config[choice[0]]))) throw new Error(tx('node.node_definition_'));
   if (node.type === 'context' && node.config.key === 'event' && graph.kind !== 'event') throw new Error(tx('node.node_definition_.2'));
   if (node.type === 'action:change' && node.config.stat === 'wins') definition.inputs = definition.inputs.map(p => p.id === 'target' ? { ...p, type: player } : p);
+  // FB-131：「伤害调整」的两颗下拉（方向 / 运算）与范围勾选、上下限都在节点属性里——
+  // 候选与措辞同源（方向表 DAMAGE_DIRECTION_LABELS、运算就是算法表那套数值运算），取值不对当场点名。
+  if (node.type === 'action:adjustDamage') {
+    const config = { ...definition.config, ...node.config };
+    if (!['dealt', 'received'].includes(String(config.direction)) || !['+', '-', '*', '/', '%'].includes(String(config.operator))) throw new Error(tx('node.node_definition_'));
+    if (config.scopes !== undefined && (!Array.isArray(config.scopes) || config.scopes.some(scope => !(DAMAGE_SCOPES as readonly string[]).includes(String(scope))))) throw new Error(tx('node.node_definition_'));
+    definition.configOptions = {
+      direction: Object.entries(DAMAGE_DIRECTION_LABELS),
+      operator: ['+', '-', '*', '/', '%'].map(value => [value, value] as [string, string]),
+    };
+  }
 
   if (node.type === 'properties') { const type = propertyInputType(node, graph, document); definition.outputs = propertyPorts(type, document); definition.label = type.kind === 'object' ? tx('enginegraph.11152', { p0: objectLabels[type.object] }) : type.kind === 'record' ? tx('enginegraph.11152', { p0: document.records.find(r => r.id === type.id)?.name ?? tx('engine.s90') }) : tx('node.define_properties'); }
   if (node.type === 'entry') definition.outputs = [next, ...graph.inputs, ...(['event', 'passive'].includes(graph.kind) ? [port('self', tx('node.node_definition_self'), unit), port('game', tx('node.node_definition_game'), t.object('game'))] : []), ...(graph.kind === 'event' && graph.hook ? [port('event', tx('node.node_definition_event'), t.object('event')), ...effectEventParameters(graph.hook).map(([key]) => port(key, effectContextLabel(key, graph.hook), objectProperties.event.find(p => p.id === key)?.type ?? t.any))] : [])];

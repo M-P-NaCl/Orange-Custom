@@ -18,7 +18,6 @@ if(!oldBuild.startsWith(root+sep))throw new Error('构建路径越界');
 rmSync(oldBuild,{recursive:true,force:true});
 mkdirSync(join(root,'runtime'),{recursive:true});mkdirSync(join(root,'node_modules'),{recursive:true});
 cpSync('dist',join(root,'dist'),{recursive:true});cpSync('node_modules/ws',join(root,'node_modules/ws'),{recursive:true});
-cpSync('node_modules/@photonengine/realtime-core',join(root,'node_modules/@photonengine/realtime-core'),{recursive:true});
 cpSync(process.execPath,join(root,'runtime/node.exe'));
 const nodeLicense = join(dirname(process.execPath),'LICENSE');if(existsSync(nodeLicense))cpSync(nodeLicense,join(root,'runtime/NODE-LICENSE.txt'));
 else if(existsSync('licenses/NODE-LICENSE.txt'))cpSync('licenses/NODE-LICENSE.txt',join(root,'runtime/NODE-LICENSE.txt'));

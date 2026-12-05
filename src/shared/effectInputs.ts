@@ -119,6 +119,12 @@ export function validateEffectInputs(definition: Definition, body: Statement[], 
         if (node.target && node.target !== 'all') requireInput('target', node.target, 'unit');
         requireInput('amount', node.amount, 'finite');
         break;
+      // FB-131：「伤害调整」同一族（收件人可是单位、数值必须有限）；方向 / 运算 / 范围 / 上下限
+      // 都写死在节点属性里，没有端口可查（见 shared/damageRules.ts）。
+      case 'adjustDamage':
+        if (node.target && node.target !== 'all') requireInput('target', node.target, 'unit');
+        requireInput('amount', node.amount, 'finite');
+        break;
       case 'grantReserve':
         requireInput('target', node.target, 'unit');
         requireInput('duration', node.duration, 'duration');

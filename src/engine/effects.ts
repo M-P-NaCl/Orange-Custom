@@ -4,6 +4,8 @@ import { COMMAND_VALUE_LIMIT, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activatio
 import { cardUseRestriction, effectiveCardCost, emptyCardPassiveRules, type CardPassiveRules } from '../shared/cardUseRules';
 // FB-058：「属性固定」能钉哪些属性、固定值怎么夹，判定与措辞都在 shared/statFixes.ts（与 cardUseRules 同一个思路）。
 import { emptyStatFixes, type StatFixes } from '../shared/statFixes';
+// FB-131：「伤害调整」的范围勾选与合并顺序——判定与措辞都在 shared/damageRules.ts（同一个思路）。
+import { damageScopeMatches, DAMAGE_NO_LIMIT, DAMAGE_AMOUNT_LIMIT, type DamageAdjustment, type DamageDirection } from '../shared/damageRules';
 import { t } from '../shared/text';
 import { integer, shuffle } from '../shared/random';
 import { consumeReserves, endReserves, findReserve, grantReserve } from './reserves';
@@ -125,7 +127,9 @@ function effectRunner(
   // FB-056：常驻图里除了「属性修正」这条数值通道，还要能收集「使用卡片限制 / 使用费用修正」这两条规则，
   // 所以求值上下文既能按 stat 取一个数，也能按 rules 收一批记录（`stat: 'cardRules'` 那趟查询就走后者）。
   // FB-058：再加第三种收集模式 `stat: 'statFixes'` —— 收的是「属性固定」那份属性→固定值的表（fixes）。
-  passive?: { stat: PassiveStat | 'cardRules' | 'statFixes'; recipient: string; isPlayer: boolean; defaultTarget: Expr | 'all'; total: number; purpose?: string; rules?: CardPassiveRules; fixes?: StatFixes },
+  // FB-131：第四种 `stat: 'damageRules'` —— 收的是「伤害调整」那批记录（damage）；`combat` 与
+  // `damageDirection` 是这趟查询的口径（哪种伤害、哪个方向），收集时按它们过滤。
+  passive?: { stat: PassiveStat | 'cardRules' | 'statFixes' | 'damageRules'; recipient: string; isPlayer: boolean; defaultTarget: Expr | 'all'; total: number; purpose?: string; rules?: CardPassiveRules; fixes?: StatFixes; damage?: DamageAdjustment[]; combat?: boolean; damageDirection?: DamageDirection },
   // FB-020：正在使用、已离开手牌与牌堆的卡片实例（出牌瞬间仍要能读写卡片记录）。
   find: (state: GameState, id: string) => ReturnType<typeof findCard> = findCard,
   useCard: (value: Value, actor: string, config: Record<string, unknown>) => boolean = () => { throw new Error(t('engine.error_operation_not_passive')); },
@@ -463,6 +467,25 @@ function effectRunner(
               const raw = ev(node.amount);
               if (typeof raw !== 'number' || !Number.isFinite(raw)) throw new Error(t('engine.error_value_not_finite'));
               passive.rules.adjustments.push({ mode: node.mode === 'multiply' ? 'multiply' : 'add', amount: Math.max(-1000, Math.min(1000, raw)), sourceId: sourceId(), sourceName: '' });
+            }
+          }
+          break;
+        }
+        case 'adjustDamage': {
+          // FB-131（真人 2026-12-05）：常驻「伤害调整」——收这颗节点的那份贡献；方向与范围勾选在
+          // 收集时就过滤（这趟查询带着 combat 与方向），合并、上下限与「负数按 0」在判定层做
+          // （damageRules.ts）。与「使用费用修正」同一条口径：数值按作者写的原值参与
+          // （只判有限并限幅到 ±100 万），中途不取整。
+          if (!passive) throw new Error(t('engine.error_damage_adjust_only_passive'));
+          // 方向与运算的缺省与注册表那份一致（dealt / +）：与「使用费用修正」的 mode 缺省同一条做法——
+          // 图里存下来的节点带着完整 config 是常态，但旧存档或手改过的 JSON 缺这两格时按缺省走，不当场装没这条。
+          const direction = node.direction ?? 'dealt';
+          if (passive.damage && direction === passive.damageDirection && damageScopeMatches(node.scopes, passive.combat === true)) {
+            const target = node.target ?? passive.defaultTarget;
+            if (target === 'all' ? passive.isPlayer : textId(ev(target)) === passive.recipient) {
+              const raw = ev(node.amount);
+              if (typeof raw !== 'number' || !Number.isFinite(raw)) throw new Error(t('engine.error_value_not_finite'));
+              passive.damage.push({ direction, operator: node.operator ?? '+', amount: Math.max(-DAMAGE_AMOUNT_LIMIT, Math.min(DAMAGE_AMOUNT_LIMIT, raw)), min: node.min ?? DAMAGE_NO_LIMIT, max: node.max ?? DAMAGE_NO_LIMIT, sourceId: sourceId(), sourceName: '' });
             }
           }
           break;
@@ -856,6 +879,29 @@ export function evaluatePassiveStatFixes(s: GameState, sourceId: string, program
     return fixes;
   } catch {
     return emptyStatFixes();
+  }
+}
+
+/**
+ * FB-131：跑一份常驻图，收这件作品压在这趟查询上的「伤害调整」（第四种收集模式：`stat` 传
+ * 'damageRules'，累加器换成 `damage`）。与前三条一样是只读查询：图里任何一步出错都当作
+ * 「这份作品这次没贡献调整」，不把整局带崩。`combat` 与 `direction` 是这趟查询的口径：
+ * 只收方向相符、且范围勾选含这种伤害的节点（全不勾＝两类通用）；合并顺序与上下限在
+ * damageRules.effectiveDamage 里做，这里只负责收集。
+ */
+export function evaluatePassiveDamageRules(s: GameState, sourceId: string, program: PassiveEffect, ctx: EffectContext, recipient: string, isPlayer: boolean, combat: boolean, direction: DamageDirection): DamageAdjustment[] {
+  const damage: DamageAdjustment[] = [];
+  const passive = { stat: 'damageRules' as const, recipient, isPlayer, purpose: undefined, defaultTarget: passiveRecipient(program.target), total: 0, damage, combat, damageDirection: direction };
+  let operations = 0;
+  const tick = () => {
+    if (++operations > EFFECT_LIMIT) throw new Error(t('engineconv.1045', { p0: EFFECT_LIMIT }));
+  };
+  const { run } = effectRunner(s, () => sourceId, tick, [], [], [], passive);
+  try {
+    run(program.body, ctx, Object.create(null));
+    return damage;
+  } catch {
+    return [];
   }
 }
 

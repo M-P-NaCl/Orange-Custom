@@ -41,8 +41,8 @@ test('docs avoid browsers and build; quick omits every browser group', () => {
   const p=select(['src/engine/game.ts'],{quick:true});
   assert.deepEqual(p.groups,[]); assert.deepEqual(p.smoke,[]); assert(p.units.length);
 });
-test('changed specs select themselves, including previously missing music/sound/photon/catalog', () => {
-  for(const name of ['music','sound','photon','node-catalog']) assert(select([fileOf(name)]).groups.includes(name));
+test('changed specs select themselves, including music/sound/catalog', () => {
+  for(const name of ['music','sound','node-catalog']) assert(select([fileOf(name)]).groups.includes(name));
 });
 test('test filenames do not accidentally match product area rules',()=>{
   assert.deepEqual(select(['tests/music.test.ts']).groups,[]);

@@ -64,7 +64,7 @@ https://www.youtube.com/embed/VIDEO_ID?enablejsapi=1&playsinline=1&controls=1&lo
 
 用 onReady／onStateChange／onError／onAutoplayBlocked 更新本地界面；playVideo、pauseVideo、setVolume、destroy 支持统一控制。不可嵌入／私有／删除内容显示原站入口。播放器至少 200×200，建议 480×270；保持画面和控制栏可见。折叠面板时暂停，不设计后台隐藏播放。
 
-本项目特有问题：`server/index.ts` 对外访客 `/join` 设置 `Referrer-Policy: no-referrer`。官方错误 153 表示缺 HTTP Referer 或等价客户端标识；不能把 origin 参数当作通用补救。实现时优先验证仅在 YouTube iframe 上设置 referrerPolicy=strict-origin 的最小调整，并保留访客页整体策略；分别测试本机 HTTP、LAN 访客 HTTP 和 Photon 的本机浏览器页面。不得通过发送完整邀请 URL 解决，以免把 room 查询参数带给第三方。
+本项目特有问题：`server/index.ts` 对外访客 `/join` 设置 `Referrer-Policy: no-referrer`。官方错误 153 表示缺 HTTP Referer 或等价客户端标识；不能把 origin 参数当作通用补救。实现时优先验证仅在 YouTube iframe 上设置 referrerPolicy=strict-origin 的最小调整，并保留访客页整体策略；分别测试本机 HTTP 和 LAN 访客 HTTP。不得通过发送完整邀请 URL 解决，以免把 room 查询参数带给第三方。
 
 来源：[参数与循环](https://developers.google.com/youtube/player_parameters)、[IFrame API／错误码](https://developers.google.com/youtube/iframe_api_reference)、[客户端标识与显示要求](https://developers.google.com/youtube/terms/required-minimum-functionality)。
 

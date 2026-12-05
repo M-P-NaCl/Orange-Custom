@@ -68,6 +68,14 @@ export const graphNodeTexts = {
   'graph.hint.stat_fix_rule': '「固定」不是加法：这件作品常驻生效期间，这一项属性就是这个数，临时状态与常驻属性修正都不再改变它（结算排在属性修正之后）。同一个属性被几条固定同时钉住时，以最晚结算到的那一条为准；骰子的数量 / 倍率 / 点数另有规则，不在这颗节点里（要限定骰子点数用「限制骰子点数」）。',
   'graph.option.mode_duration': '时间',
 
+  // FB-131（真人 2026-12-05）：常驻「伤害调整」的控件文案（graph.field_label.* 是字段名，graph.hint.* 是属性页里那句提示）。
+  // 方向下拉的候选不另立 graph.option.*：它直接读 labels.ts 的 DAMAGE_DIRECTION_LABELS（与 common.damage_direction_* 同源一份）。
+  'graph.field_label.damage_direction': '调整方向',
+  'graph.field_label.damage_min': '伤害下限（-1 为不限）',
+  'graph.field_label.damage_max': '伤害上限（-1 为不限）',
+  'graph.field_label.damage_scopes': '适用范围（全不勾＝通用）',
+  'graph.hint.damage_merge': '几条伤害调整并存时与获得顺序无关：先把所有加减累加（可为负），再逐颗乘除（÷ / % 除数为 0 的那条跳过），再下限（几条取最严）后上限（几条取最严）；最终为负按 0，中途不夹——取整只发生在引擎伤害结算那一步。这里的 ÷ 是真除；要算法表里那个取整的 ÷，把它放进数值表达式里。攻击伤害＝战斗攻防结算的那一笔，效果伤害＝其余非战斗伤害（造成伤害语句、场地事件、格子伤害）。',
+
   // FB-018：「加入卡组」的放置位置
   'graph.option.position_top': '牌堆顶部（下次先抽到）',
   'graph.option.position_bottom': '牌堆底部',

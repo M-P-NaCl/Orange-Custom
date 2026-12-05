@@ -42,6 +42,8 @@ export const nodeCategories = [
   { id: 'passive.stat', label: tx('node.help.enrich_node_definition_') },
   { id: 'passive.dice', label: tx('node.help.enrich_node_definition_.2') },
   { id: 'passive.card', label: tx('node.help.category_card_use') },
+  // FB-131：「伤害调整」单独一类（调的不是那七项属性，与属性 / 骰子 / 使用卡片三族都不是一回事）。
+  { id: 'passive.damage', label: tx('node.help.category_damage') },
   { id: 'presentation', label: tx('node.help.category_notice') },
   { id: 'debug.log', label: tx('node.help.enrich_node_definition_.7') },
   { id: 'canvas', label: tx('node.help.folders_reroute') },
@@ -91,12 +93,13 @@ const groupedTypes: Record<NodeCategoryId, readonly string[]> = {
   'passive.stat': ['action:passiveModifier', 'action:fixStat'],
   'passive.dice': ['action:restrictDiceFaces'],
   'passive.card': ['action:restrictCardUse', 'action:adjustCardCost'],
+  'passive.damage': ['action:adjustDamage'],
   // DEV-141（FB-121）：「展示特效」与这两颗同属「只往外发布、不改结算」那一目录。
   'presentation': ['action:notice', 'action:playMusic', 'action:showEffect'],
   'debug.log': ['action:log'],
   'canvas': ['reroute', 'comment'],
 };
-const passiveTypes = new Set(['action:passiveModifier', 'action:restrictDiceFaces', 'action:restrictCardUse', 'action:adjustCardCost', 'action:fixStat']);
+const passiveTypes = new Set(['action:passiveModifier', 'action:restrictDiceFaces', 'action:restrictCardUse', 'action:adjustCardCost', 'action:fixStat', 'action:adjustDamage']);
 export const nodeMetadata: NodeMetadata[] = nodeCategories.flatMap(category => groupedTypes[category.id].map(type => ({
   type, categoryId: category.id, identity: type === 'entry' ? 'automatic' : type === 'property' ? 'compatibility' : type === 'return' ? 'return' : passiveTypes.has(type) ? 'passive' : 'node',
 })));

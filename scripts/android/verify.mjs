@@ -26,7 +26,7 @@ try {
   await step('APK contains the current build and verified shared resources',async()=>{
     assert.equal(info.build,buildId()); assert.equal(sha256(artifact['assets/game.zip']),info.sha256);
     const game=unzipSync(artifact['assets/game.zip']);
-    for(const file of ['dist/android.mjs','dist/client/index.html','dist/client/guest.html','node_modules/@photonengine/realtime-core/dist/native/realtimecore.wasm','node_modules/ws/index.js']) assert.ok(game[file],file);
+    for(const file of ['dist/android.mjs','dist/client/index.html','dist/client/guest.html','node_modules/ws/index.js']) assert.ok(game[file],file);
     assert.ok(!Object.keys(game).some(name=>name.startsWith('data/')));
   });
   await step('APK signature and 16 KB ZIP alignment',async()=>{
@@ -94,7 +94,7 @@ try {
       await expect(ready).toBeEnabled();await ready.click();await page.getByRole('button',{name:'开始对局',exact:true}).click();await expect(page.locator('.game-page')).toBeVisible();
     });
     await step('Complete backup restores native saves, browser settings and independent drafts',async()=>{page=await verifyBackup(page,browser,device);});
-    await step('Android/Windows LAN hosting, Photon cloud and private state',()=>verifyNetworking({origin:'http://127.0.0.1:24586',roomOrigin:'http://127.0.0.1:24587',page,build:info.build}));
+    await step('Android/Windows LAN hosting and private state',()=>verifyNetworking({origin:'http://127.0.0.1:24586',roomOrigin:'http://127.0.0.1:24587',page,build:info.build}));
     await step('Background and Activity recreation preserve the local service',async()=>{
       device(['shell','input','keyevent','3']);await new Promise(done=>setTimeout(done,2500));
       const config=await fetch('http://127.0.0.1:24586/api/config').then(response=>response.json());assert.equal(config.build,info.build);

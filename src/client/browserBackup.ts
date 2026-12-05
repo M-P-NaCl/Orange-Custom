@@ -8,6 +8,9 @@ const stores = [
   { name: 'orange-forge', store: 'content', keyPath: undefined },
   { name: 'orange-forge-drafts', store: 'drafts', keyPath: 'id' },
 ] as const;
+export function retainedLocalSettings(local: Record<string, string>) {
+  return Object.fromEntries(Object.entries(local).filter(([key]) => !key.startsWith('forge-photon-token:')));
+}
 function open(spec: typeof stores[number]): Promise<IDBDatabase> {
   return new Promise((resolve,reject)=>{const request=indexedDB.open(spec.name,1);request.onupgradeneeded=()=>request.result.createObjectStore(spec.store,spec.keyPath?{keyPath:spec.keyPath}:undefined);request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
 }
@@ -19,7 +22,7 @@ export function validateBrowserBackup(value: unknown): BrowserBackup {
   return data;
 }
 export async function snapshotBrowser(): Promise<BrowserBackup> {
-  const local=Object.fromEntries(Array.from({length:localStorage.length},(_,index)=>localStorage.key(index)!).map(key=>[key,localStorage.getItem(key)!]));
+  const local=retainedLocalSettings(Object.fromEntries(Array.from({length:localStorage.length},(_,index)=>localStorage.key(index)!).map(key=>[key,localStorage.getItem(key)!])));
   const databases=await Promise.all(stores.map(async spec=>{
     const db=await open(spec);
     try{return await new Promise<BrowserBackup['databases'][number]>((resolve,reject)=>{
@@ -32,5 +35,5 @@ export async function snapshotBrowser(): Promise<BrowserBackup> {
 export async function restoreBrowser(value: BrowserBackup) {
   const data=validateBrowserBackup(value);
   for(const spec of stores){const db=await open(spec);try{await new Promise<void>((resolve,reject)=>{const transaction=db.transaction(spec.store,'readwrite'),store=transaction.objectStore(spec.store);store.clear();for(const row of data.databases.find(database=>database.name===spec.name)!.rows){if(spec.keyPath)store.put(row.value);else store.put(row.value,row.key);}transaction.oncomplete=()=>resolve();transaction.onerror=()=>reject(transaction.error);transaction.onabort=()=>reject(transaction.error);});}finally{db.close();}}
-  localStorage.clear();for(const [key,value] of Object.entries(data.local))localStorage.setItem(key,value);
+  localStorage.clear();for(const [key,value] of Object.entries(retainedLocalSettings(data.local)))localStorage.setItem(key,value);
 }

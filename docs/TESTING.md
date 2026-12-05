@@ -6,7 +6,7 @@
 
 - 新功能开发、bug 修复与优化：只做定向验证（`verify:quick` 打底＋受影响单测＋涉及的分组），不跑默认 `verify` 的按影响扩面与固定五项冒烟，也不跑 full。
 - 真人明确给出测试需求时跑 `npm.cmd run verify:full -- --keep-going`。预览包／正式版默认使用 `npm.cmd run package:all`：内部执行同一次 full，包含所有闸门、全量单测、强制构建与全部已登记浏览器测试，随后打双平台包；无需先手动跑 full。单独 `package:win` 仍需事先 full。
-- 真实 Photon 云联机双人房走查按当次是否触及联机判定、协议或数据面决定，省掉的要在交接里写明；自动化中的 Photon 用例只验证本地配置和无效邀请的拒绝，不替代云端实测。
+- 联机、存档和内容迁移使用隔离数据目录验证；联机改动按影响验证双向 LAN。
 - 需要重建可信基线（缓存缺失、攒了很多未验改动、或要把结果交给真人）时，单独跑一遍默认 `verify` 或 full 建立全覆盖；真实演出专项由对应改动或显式 full 选择。
 
 ## 验证入口
@@ -20,7 +20,7 @@
 | `npm.cmd run verify` | 需要按影响自动扩面时（建立基线、交给真人验收之前） | 按影响选单测、浏览器分组和固定五项冒烟；按需构建，可复用可信通过记录 |
 | `npm.cmd run verify:full` | 明确给出测试需求、预览包与正式版打包 | 所有闸门、全量单测、强制构建、全部已登记浏览器测试；一个 worker，不复用通过记录 |
 
-区域名：`library,workshop,map,graph,sandbox,lobby,play,presentation,network,sharing,photon,ai,music,sound`。一般局部修改目标为 30–60 秒，跨模块为 60–120 秒；这是含必要构建的目标，不能为达标自动裁掉覆盖。定向跑只算点名的那几组，命中面本就在这些目标之内；full 与专门建立基线的那轮默认 verify 不受该目标约束。
+区域名：`library,workshop,map,graph,sandbox,lobby,play,presentation,network,sharing,ai,music,sound`。一般局部修改目标为 30–60 秒，跨模块为 60–120 秒；这是含必要构建的目标，不能为达标自动裁掉覆盖。定向跑只算点名的那几组，命中面本就在这些目标之内；full 与专门建立基线的那轮默认 verify 不受该目标约束。
 
 ## 计划与范围
 
@@ -66,7 +66,7 @@ CSS 单独比较动画、过渡、关键帧、减少动效条件及其引用变�
 
 ## Android 原生与联合发行
 
-默认发行命令 `npm.cmd run package:all` 内部只执行一次 full；通过后用同一个 build-id 打 Windows 和签名 arm64 APK，再检查 Windows 包体、APK 签名与原生库 16 KB ZIP／ELF 对齐，最后安装独立 x86_64 `.test` 包进行系统文件往返、完整备份恢复、离线开局、双向 LAN／真实 Photon、后台切换、同签名覆盖升级和续局。原生结果为 `.cache/android/verification.json`，共享 full 结果仍在 `.cache/verify/latest.json`。任何环节失败都不发布该次联合产物。
+默认发行命令 `npm.cmd run package:all` 内部只执行一次 full；通过后用同一个 build-id 打 Windows 和签名 arm64 APK，再检查 Windows 包体、APK 签名与原生库 16 KB ZIP／ELF 对齐，最后安装独立 x86_64 `.test` 包进行系统文件往返、完整备份恢复、离线开局、双向 LAN、后台切换、同签名覆盖升级和续局。原生结果为 `.cache/android/verification.json`，共享 full 结果仍在 `.cache/verify/latest.json`。任何环节失败都不发布该次联合产物。
 
 verify 的 build 步骤同时构建 `.cache/verify/client` 验证资源与 `dist/client` 正式资源，并写正式文件哈希清单；两者一起参与缓存指纹。两平台打包只用正式资源，Android 暂存额外拒绝含功能验证标记的客户端。不要把普通功能测试的演出旁路带入发行包。
 

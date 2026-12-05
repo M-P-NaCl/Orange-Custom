@@ -88,6 +88,15 @@ export const DICE_PURPOSES = [
   t('common.dice_purpose.panel'), t('common.dice_purpose.move'), t('common.dice_purpose.attack'), t('common.dice_purpose.defend'),
   t('common.dice_purpose.evade'), t('common.dice_purpose.revive'), t('common.dice_purpose.card_effect'),
 ] as const;
+// FB-131：常驻「伤害调整」的适用范围勾选——范围存代码（'attack' / 'effect'，进作品与存档），
+// 显示名走上面那两条词条；全不勾＝两类通用（与 DICE_PURPOSES「全不勾＝通用」同一条口径）。
+export const DAMAGE_SCOPES = ['attack', 'effect'] as const;
+export const DAMAGE_DIRECTION_LABELS = {
+  dealt: t('common.damage_direction_dealt'), received: t('common.damage_direction_received'),
+} satisfies Record<'dealt' | 'received', string>;
+export const DAMAGE_SCOPE_LABELS = {
+  attack: t('common.damage_scope_attack'), effect: t('common.damage_scope_effect'),
+} satisfies Record<'attack' | 'effect', string>;
 export const SEAT_COLORS = ['#e98349', '#608db1', '#6e9c78', '#bb85aa', '#ccab4c', '#7d83bd', '#52a9a1', '#b37965'];
 export const TURN_SCOPE_LABELS = {
   all: t('common.turn_scope.all'), others: t('common.turn_scope.others'), self: t('common.turn_scope.self'),

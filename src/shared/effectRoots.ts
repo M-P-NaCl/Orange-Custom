@@ -80,7 +80,7 @@ export function passiveProgram(definition: Definition): PassiveEffect | undefine
     walkEffectNodes(upgraded, node => {
       // FB-056：两条新常驻语句同样吃这份「收件人」默认值，作者不用在节点上再连一遍「获取属性 → 玩家」。
       // FB-058：「属性固定」也走这一条——它的作用范围就该和常驻属性修正一致，收件人口径不能另立一套。
-      if (node.op === 'passiveModifier' || node.op === 'restrictCardUse' || node.op === 'adjustCardCost' || node.op === 'fixStat') node.target ??= passiveRecipient(target);
+      if (node.op === 'passiveModifier' || node.op === 'restrictCardUse' || node.op === 'adjustCardCost' || node.op === 'fixStat' || node.op === 'adjustDamage') node.target ??= passiveRecipient(target);
     });
     return { body: upgraded, id };
   }
@@ -94,7 +94,7 @@ export function passiveProgram(definition: Definition): PassiveEffect | undefine
 
 const passiveOps = new Set([
   'graph',
-  'passiveModifier', 'restrictDiceFaces', 'restrictCardUse', 'adjustCardCost', 'fixStat', 'set', 'if', 'repeat', 'while', 'forEach',
+  'passiveModifier', 'restrictDiceFaces', 'restrictCardUse', 'adjustCardCost', 'fixStat', 'adjustDamage', 'set', 'if', 'repeat', 'while', 'forEach',
   'literal', 'variable', 'memory', 'read', 'context', 'binary', 'not', 'reserveLayers', 'list', 'length', 'at',
 ]);
 const passiveContexts = new Set(['self', 'chapter', 'players', 'opponents', 'panels', 'hand', 'layers']);
