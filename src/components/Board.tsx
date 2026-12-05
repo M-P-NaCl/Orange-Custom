@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { EffectFlash, GameEvent, MapDefinition, Panel, PlayerView } from '../shared/types';
 import { FIELD_LABELS, PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
 import { useInspectPress } from './useInspectPress';
@@ -45,8 +45,11 @@ import { findReserve } from '../engine/reserves';
 // 是同一对需求的另一半（那条是持有期间一直在场，这条是由节点播一次就没了）。分工也照同一套：
 // 落点、档位、时长、几何全在 `shared/effectFlashes.ts`（那边只出数据，连席位色怎么取都算好了），
 // 这边只画。它们不进演出队列（那条要给弹窗停留、还会按住玩家的待选择），所以也不产生等待。
-import { FLASH_CORE_RADIUS, FLASH_RAY_STROKE, FLASH_RING_RADIUS, FLASH_RING_STROKE, FLASH_RISE_LIFT, FLASH_RISE_POINT, flashColor, flashRays, flashRisePoints, flashScale, flashTextSize } from '../shared/effectFlashes';
+import { FLASH_CORE_RADIUS, FLASH_RAY_STROKE, FLASH_RING_RADIUS, FLASH_RING_STROKE, FLASH_RISE_LIFT, FLASH_RISE_POINT, FLASH_DOUBLE_INNER_RADIUS, FLASH_DOUBLE_INNER_STROKE, FLASH_TILE_HALF, FLASH_TILE_RX, FLASH_RAIN_POINT, FLASH_STARBURST_SIZE, FLASH_VORTEX_STROKE, FLASH_SHOCKWAVE_BASE, FLASH_STORM_POINT, FLASH_STORM_MARGIN, flashBannerFontSize, flashBannerTravel, flashBeamPath, flashColor, flashImpactLines, flashRays, flashRainPoints, flashRisePoints, flashScale, flashShockwaveScale, flashStarPath, flashStormPoints, flashSweepGeometry, flashTextSize, flashVignetteRadius, flashVortexPath, isCameraFlashKind, isFullFlashKind } from '../shared/effectFlashes';
 import type { BoardFlash } from './useGamePresentation';
+// DEV-153（真人 2026-12-05，结构 A2）：镜头那四件（震屏／推近特写／拉远全图／平移聚焦）不在这一层画——
+// 由这个 hook 按镜头通道的事件驱动 useBoardCamera 的 shake／glide；这一层只画棋盘通道的十六件。
+import { useBoardCameraFx } from './useBoardCameraFx';
 // （图标与箭头的画法见 components/PanelGlyph.tsx）
 interface Props { overlay?: import('react').ReactNode; selectablePanels?: string[]; /** FB-031：候选格上写的字样（分叉口「可走」、虫洞节点「可传送」）。 */ choiceTag?: string; positions?: Record<string, string>; cue?: GameEvent; map: MapDefinition; game?: PlayerView; /** FB-030：实时快照。棋盘上的路线叠加层只认它仍然挂起的那条选择，见下方 overlayPending。 */ live?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void;
   /** FB-071（真人 11-13 13:31）：地图编辑器的自由镜头——打开滚轮缩放与拖动平移，并在画布上给「放大 / 缩小 / 适应整盘」三颗按钮。对局那边不传，镜头仍只跟回合玩家走。 */
@@ -69,8 +72,11 @@ interface Props { overlay?: import('react').ReactNode; selectablePanels?: string
    *  由「展示特效」节点诱发，随视图事件下发、到点自己消失（排法见 `useGamePresentation.ts`），
    *  纯装饰：`aria-hidden`、不吃指针，没有它棋盘照常。 */
   flashes?: BoardFlash[];
+  /** DEV-153（真人 2026-12-05，结构 A2）：镜头通道那几颗（同屏至多一颗、替换式）。
+   *  它们不画在这一层——`useBoardCameraFx` 拿它们驱动镜头（震屏／推近／拉远／平移）。 */
+  cameraFlashes?: BoardFlash[];
 }
-export function Board({ overlay, selectablePanels = [], choiceTag, cue, positions, map, game, live, small, selected, onSelect, onMove, showIds, onInspect, cameraTools, marquee, multiSelected = [], onMarqueeSelect, onPanelToggle, spawnSeats, autoOverview, flashes }: Props) {
+export function Board({ overlay, selectablePanels = [], choiceTag, cue, positions, map, game, live, small, selected, onSelect, onMove, showIds, onInspect, cameraTools, marquee, multiSelected = [], onMarqueeSelect, onPanelToggle, spawnSeats, autoOverview, flashes, cameraFlashes }: Props) {
   const [drag, setDrag] = useState<string>();
   // FB-071：编辑器里的橡皮筋框选（棋盘坐标，画在 svg 里所以跟着镜头一起缩放）与「按住空格平移」的按键状态。
   const [marqueeBox, setMarqueeBox] = useState<{ x0: number; y0: number; x1: number; y1: number; additive: boolean }>();
@@ -297,6 +303,44 @@ export function Board({ overlay, selectablePanels = [], choiceTag, cue, position
     }
     return center();
   }
+  /**
+   * DEV-153：全屏八件的**显示区域矩形**与镜头四件的驱动。
+   * 真人 2026-12-05 16:1x 第二轮：「现在的全屏特效是在『整个棋盘』而非整个『棋盘显示区域』的，
+   * 应当是后者」——所以那块矩形不再是 `mapBoardLayout` 的棋盘矩形（宽屏下棋盘边界之外那圈
+   * 留白区会露出来），而是**棋盘实际显示的那块视口**：把 svg 的四个屏幕角经
+   * `getScreenCTM().inverse()` 换回用户坐标，镜头缩放／平移／震屏／窗口大小变化都跟着走。
+   * 量法：`useLayoutEffect` 里量（提交之后、绘制之前——相机每动一步重排一遍，量完那一笔
+   * 赶在同帧绘制前落进 DOM，屏幕上不留缝），加一只 `ResizeObserver` 兜窗口变化
+   * （viewBox 不变而视口变的那一档）。棋盘矩形（`boardRect`）只当第一帧的兜底（svg 还没挂上）。
+   * 冲击波与放射线那两件的「原点」另读当前视野正中（`camera.viewCenter`），跟着镜头走。
+   * 镜头四件走 `useBoardCameraFx`：pointOf 复用上面 `flashPlacement` 的 x／y（与棋盘十六件同一条
+   * 退让梯子），整盘中心现递给「拉远全图」（那一件取景的是**棋盘**，不是显示区域）；
+   * 「全图」锁定期间一律不播（`wholeBoard` 那一档）。
+   */
+  const boardRect = { x: layout.left, y: layout.top, width: maxX, height: maxY };
+  const [viewRect, setViewRect] = useState(boardRect);
+  const measureViewRect = useCallback(() => {
+    const node = svg.current;
+    const matrix = node?.getScreenCTM();
+    const box = node?.getBoundingClientRect();
+    if (!node || !matrix || !box || box.width < 1 || box.height < 1) return;
+    const topLeft = new DOMPoint(box.left, box.top).matrixTransform(matrix.inverse());
+    const bottomRight = new DOMPoint(box.right, box.bottom).matrixTransform(matrix.inverse());
+    const next = { x: topLeft.x, y: topLeft.y, width: bottomRight.x - topLeft.x, height: bottomRight.y - topLeft.y };
+    // 同一帧里量出同样的值就原地不动（React 按引用相等跳过重渲），量出真变化才落状态。
+    setViewRect(previous => (Math.abs(previous.x - next.x) < 0.01 && Math.abs(previous.y - next.y) < 0.01
+      && Math.abs(previous.width - next.width) < 0.01 && Math.abs(previous.height - next.height) < 0.01 ? previous : next));
+  }, [svg]);
+  useLayoutEffect(() => { measureViewRect(); }, [camera.viewBox, measureViewRect]);
+  useEffect(() => {
+    const node = svg.current;
+    if (!node || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => measureViewRect());
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [svg, measureViewRect]);
+  const drawnFlashes = (flashes ?? []).filter(item => !isCameraFlashKind(item.flash.kind));
+  useBoardCameraFx(camera, cameraFlashes ?? [], !!game && !cameraTools && !wholeBoard, flash => { const placed = flashPlacement(flash); return { x: placed.x, y: placed.y }; }, { x: layout.left + maxX / 2, y: layout.top + maxY / 2 });
   return <>{game && !cameraTools && <div className="board-camera" aria-label={t('room.ui.s217')}>
     <button className="button secondary" disabled={wholeBoard} title={wholeBoard ? t('room.ui.overview_zoom_off') : undefined} onClick={() => camera.scale(1.4)}>{t('room.ui.jsx')}</button>
     <button className="button secondary" disabled={wholeBoard} title={wholeBoard ? t('room.ui.overview_zoom_off') : undefined} onClick={() => camera.scale(1 / 1.4)}>{t('room.ui.jsx.2')}</button>
@@ -532,9 +576,14 @@ export function Board({ overlay, selectablePanels = [], choiceTag, cue, position
     })}
     {overlay}
   </svg>
-    {/* FB-121（真人 2026-11-30 的 FB-121，`DEV-141`）：「展示特效」节点诱发的**一次性**特效层，画在**棋盘之上单独一层**（见下面那段层级），四件套（闪光爆芯／扩散环／光点上浮／文字飘升）全是这里几行 SVG ＋ CSS keyframes，
+    {/* FB-121（真人 2026-11-30 的 FB-121，`DEV-141`）：「展示特效」节点诱发的**一次性**特效层，画在**棋盘之上单独一层**（见下面那段层级），全是这里几行 SVG ＋ CSS keyframes，
         没有外部资源；档位多大、多久、几颗、字号缩到多少都由 `shared/effectFlashes.ts` 算好，这边只画。
-        颜色只有一个出口：`--fx-color`（席位色由 `flashSeatColor` 现取，暖金／冷白是那边的两个定值），
+        DEV-153（真人 2026-12-05，结构 A2）扩到**二十二件**：这一层照旧只画棋盘通道的**十六件**——
+        棋盘十件之外再画全屏八件（全屏色闪／整盘冲击波／斜向扫光／全屏星雨／边缘流光／暗角聚焦／
+        放射冲击线／大字横幅，画在棋盘坐标里罩住整块**显示区域** `viewRect`（svg 视口，量法见上面那段），外层那一组**不带锚点 transform**）；
+        镜头那四件（震屏／推近特写／拉远全图／平移聚焦）不画在这一层——`useBoardCameraFx` 拿它们
+        驱动镜头，这一层里它们一颗元素都没有。
+        颜色只有一个出口：`--fx-color`（席位色由 `flashSeatColor` 现取，其余六个是 `FLASH_TONE_COLORS` 的定值），
         与 FB-120 那颗常驻徽标、FB-069 那面旗同一口径。动画本身在 `game-presentation.css` 里点名豁免了
         三道全局闸门（`.motion-reduced *`／系统减少动效／本机验证夹具），因为这一族在「节奏＝无」下
         整条都不播（闸门在 `useGamePresentation`），不需要在这里停成静止画面。
@@ -545,26 +594,86 @@ export function Board({ overlay, selectablePanels = [], choiceTag, cue, position
         不吃点击，棋盘该拖该点的照旧），压在棋盘区一切之上，只留中央弹窗（`.game-presentation`）与
         倒地遮罩（`.ko-overlay`）在它上面。这一层只在有特效时渲染，而只有 `Play`（对局、工坊对局沙盒、
         手机访客端读的是同一份）会递 `flashes`，所以工坊画布、地图预览与首页那张小盘都不会多出这个元素。 */}
-    {!!flashes?.length && <svg className="board-fx-overlay" viewBox={camera.viewBox} preserveAspectRatio="xMidYMid meet" aria-hidden="true"><g className="board-fx-layer">{flashes.map(item => {
+    {!!drawnFlashes.length && <svg className="board-fx-overlay" viewBox={camera.viewBox} preserveAspectRatio="xMidYMid meet" aria-hidden="true"><g className="board-fx-layer">{drawnFlashes.map(item => {
+      const full = isFullFlashKind(item.flash.kind);
       const { x, y, scale, color } = flashPlacement(item.flash);
-      const text = item.flash.kind === 'text' ? item.flash.text ?? '' : '';
-      const font = text ? flashTextSize(text, item.flash.anchor) : 0;
+      const text = item.flash.kind === 'text' || item.flash.kind === 'banner' ? item.flash.text ?? '' : '';
+      const font = item.flash.kind === 'text' && text ? flashTextSize(text, item.flash.anchor) : 0;
+      const viewCenter = camera.viewCenter;
       return <g key={`board-fx-${item.seq}`} data-fx-kind={item.flash.kind} data-fx-power={item.flash.power}
         data-fx-tone={item.flash.tone} data-fx-anchor={item.flash.anchor}
-        className={`board-fx board-fx-${item.flash.kind}`} transform={`translate(${x},${y}) scale(${scale})`}
+        className={`board-fx board-fx-${item.flash.kind}`} transform={full ? undefined : `translate(${x},${y}) scale(${scale})`}
         style={{ '--fx-color': color, '--fx-duration': `${item.duration}ms`, '--fx-lift': `-${FLASH_RISE_LIFT}px` } as React.CSSProperties}>
         {item.flash.kind === 'burst' && <>
           <g className="board-fx-core"><circle r={FLASH_CORE_RADIUS} /></g>
           <g className="board-fx-rays">{flashRays().map((ray, index) => <line key={`board-fx-ray-${index}`} x1={ray.x1} y1={ray.y1} x2={ray.x2} y2={ray.y2} strokeWidth={FLASH_RAY_STROKE} strokeLinecap="round" />)}</g>
         </>}
         {item.flash.kind === 'ring' && <g className="board-fx-ring"><circle r={FLASH_RING_RADIUS} fill="none" strokeWidth={FLASH_RING_STROKE} /></g>}
+        {/* DEV-152：双环反转＝外圈照扩散环往外扩、内圈反着往内收，两道方向相反。 */}
+        {item.flash.kind === 'doubleRing' && <>
+          <g className="board-fx-ring"><circle r={FLASH_RING_RADIUS} fill="none" strokeWidth={FLASH_RING_STROKE} /></g>
+          <g className="board-fx-ring-in"><circle r={FLASH_DOUBLE_INNER_RADIUS} fill="none" strokeWidth={FLASH_DOUBLE_INNER_STROKE} /></g>
+        </>}
+        {/* DEV-152：格子亮起＝落点那一块的圆角矩形亮起再暗下（半边长 15＝一格面 34 留出一圈边距）。 */}
+        {item.flash.kind === 'tileGlow' && <rect className="board-fx-tile" x={-FLASH_TILE_HALF} y={-FLASH_TILE_HALF} width={FLASH_TILE_HALF * 2} height={FLASH_TILE_HALF * 2} rx={FLASH_TILE_RX} />}
         {item.flash.kind === 'rise' && <g className="board-fx-points">{flashRisePoints(item.flash.power).map((point, index) => <g key={`board-fx-point-${index}`} transform={`translate(${point.x},0)`}
           /* 时长与相位都写成自定义属性：本地验证夹具注入的是 `*{animation:none!important}`，
              那是 shorthand，会把直接内联的 delay 抹平（FB-120 那条实测），而自定义属性它动不着。 */
           style={{ '--fx-point-delay': `${point.delay}ms`, '--fx-point-duration': `${point.duration}ms` } as React.CSSProperties}>
           <circle className="board-fx-point" r={FLASH_RISE_POINT} />
         </g>)}</g>}
+        {/* DEV-152：落星雨＝四颗四角星芒从上往下落，错相位与光点上浮同一组自定义属性（方向相反）。 */}
+        {item.flash.kind === 'starRain' && <g className="board-fx-stars">{flashRainPoints(item.flash.power).map((point, index) => <g key={`board-fx-rain-${index}`} transform={`translate(${point.x},0)`}
+          style={{ '--fx-point-delay': `${point.delay}ms`, '--fx-point-duration': `${point.duration}ms` } as React.CSSProperties}>
+          <path className="board-fx-rain-star" d={flashStarPath(FLASH_RAIN_POINT)} />
+        </g>)}</g>}
+        {/* DEV-152：星芒爆闪＝一颗四角星芒旋转着放大炸开；漩涡＝阿基米德螺线收拢着转淡出；光柱＝收腰柱体从落点纵向展开。 */}
+        {item.flash.kind === 'starBurst' && <path className="board-fx-starburst" d={flashStarPath(FLASH_STARBURST_SIZE)} />}
+        {item.flash.kind === 'vortex' && <path className="board-fx-vortex" d={flashVortexPath()} fill="none" strokeWidth={FLASH_VORTEX_STROKE} strokeLinecap="round" />}
+        {item.flash.kind === 'beam' && <path className="board-fx-beam" d={flashBeamPath()} />}
         {item.flash.kind === 'text' && <g className="board-fx-word"><text textAnchor="middle" y={font * 0.36} fontSize={font}>{text}</text></g>}
+        {/* DEV-153 全屏八件——全部画在**棋盘坐标**里（viewRect 罩住整块**显示区域**：svg 视口，
+            含宽屏下棋盘边界之外的留白区，量法见上面那段），外层那一组不带锚点 transform。
+            两条渐变（扫光亮带／暗角）挂在各自那颗的 <defs> 里、id 带上 seq：渐变的 stop 要读这一颗的
+            `--fx-color`，而自定义属性是**沿 DOM 树**继承的——渐变摆在层根就读不到各颗自己的颜色。
+            扫光的旋转是静态属性（外层 g）、平移是 CSS 动画（内层矩形）：一个元素上只许有一条动画，
+            与 FB-120 那条「载体与动作必须分在两层」同一口径。 */}
+        {item.flash.kind === 'screenFlash' && <rect className="board-fx-screen" x={viewRect.x} y={viewRect.y} width={viewRect.width} height={viewRect.height} rx={10}/>}
+        {item.flash.kind === 'shockwave' && <circle className="board-fx-shockwave" cx={viewCenter.x} cy={viewCenter.y} r={FLASH_SHOCKWAVE_BASE} fill="none" strokeWidth={2.6} vectorEffect="non-scaling-stroke" style={{ '--fx-shock-scale': flashShockwaveScale(viewCenter, viewRect) } as React.CSSProperties}/>}
+        {item.flash.kind === 'sweep' && (() => {
+          const sweep = flashSweepGeometry(viewRect);
+          return <>
+            <defs><linearGradient className="board-fx-sweep-grad" id={`board-fx-sweep-${item.seq}`} x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stopOpacity="0"/><stop offset=".5" stopOpacity=".9"/><stop offset="1" stopOpacity="0"/>
+            </linearGradient></defs>
+            <g transform={`rotate(${sweep.rotate} ${sweep.cx} ${sweep.cy})`}>
+              <rect className="board-fx-sweep" x={sweep.from} y={sweep.cy - sweep.bandHeight / 2} width={sweep.bandWidth} height={sweep.bandHeight} fill={`url(#board-fx-sweep-${item.seq})`} style={{ '--fx-sweep-travel': `${sweep.travel}px` } as React.CSSProperties}/>
+            </g>
+          </>;
+        })()}
+        {item.flash.kind === 'starStorm' && <g className="board-fx-storms" style={{ '--fx-storm-drop': `${viewRect.height + FLASH_STORM_MARGIN * 2}px` } as React.CSSProperties}>
+          {flashStormPoints(viewRect, item.flash.power).map((point, index) => <g key={`board-fx-storm-${index}`} transform={`translate(${point.x},${point.y})`}
+            /* 相位与时长照落星雨那把尺写进自定义属性：验证夹具的 shorthand 抹不平它。 */
+            style={{ '--fx-point-delay': `${point.delay}ms`, '--fx-point-duration': `${point.duration}ms` } as React.CSSProperties}>
+            <g className="board-fx-storm-fall"><path className="board-fx-storm-star" d={flashStarPath(FLASH_STORM_POINT)}/></g>
+          </g>)}
+        </g>}
+        {item.flash.kind === 'edgeGlow' && <rect className="board-fx-edge" x={viewRect.x + 3} y={viewRect.y + 3} width={Math.max(1, viewRect.width - 6)} height={Math.max(1, viewRect.height - 6)} rx={12} pathLength={100} fill="none" strokeWidth={3.2} strokeLinecap="round"/>}
+        {item.flash.kind === 'vignette' && (() => {
+          const cx = viewRect.x + viewRect.width / 2, cy = viewRect.y + viewRect.height / 2;
+          return <>
+            <defs><radialGradient className="board-fx-vignette-grad" id={`board-fx-vignette-${item.seq}`} gradientUnits="userSpaceOnUse" cx={cx} cy={cy} r={flashVignetteRadius(viewRect)}>
+              <stop offset="0" stopOpacity="0"/><stop offset=".62" stopOpacity=".14"/><stop offset="1" stopOpacity=".62"/>
+            </radialGradient></defs>
+            <rect className="board-fx-vignette-rect" x={viewRect.x} y={viewRect.y} width={viewRect.width} height={viewRect.height} fill={`url(#board-fx-vignette-${item.seq})`}/>
+          </>;
+        })()}
+        {item.flash.kind === 'impactLines' && <g className="board-fx-impacts">{flashImpactLines(viewCenter, viewRect).map((line, index) => <line key={`board-fx-impact-${index}`} className="board-fx-impact-line" x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} strokeWidth={2.2} strokeLinecap="round" pathLength={100}/>)}</g>}
+        {item.flash.kind === 'banner' && (() => {
+          const bannerFont = flashBannerFontSize(viewRect, text);
+          const travel = flashBannerTravel(viewRect, text, bannerFont);
+          return <text className="board-fx-banner-word" textAnchor="middle" x={0} y={viewCenter.y + bannerFont * 0.36} fontSize={bannerFont} style={{ '--fx-banner-from': `${travel.from}px`, '--fx-banner-to': `${travel.to}px` } as React.CSSProperties}>{text}</text>;
+        })()}
       </g>;
     })}</g></svg>}
 </>;

@@ -10,11 +10,11 @@ import { requireCompiledGraph } from '../src/shared/graph/compiler';
 import { nodeConfigFields } from '../src/shared/graph/configuration';
 import { nodePlacementProblems, recordNodeProblem } from '../src/shared/graph/placement';
 import { enqueuePresentation, isPresentationEvent } from '../src/components/presentationQueue';
-import { FLASH_ANCHOR_LABELS, FLASH_KIND_LABELS, FLASH_POWER_LABELS, FLASH_TONE_LABELS } from '../src/shared/labels';
+import { FLASH_ANCHOR_LABELS, FLASH_KIND_LABELS, FLASH_POWER_LABELS, FLASH_SCOPE_LABELS, FLASH_TONE_LABELS } from '../src/shared/labels';
 import {
-  EFFECT_FLASH_ANCHORS, EFFECT_FLASH_KINDS, EFFECT_FLASH_POWERS, EFFECT_FLASH_TONES,
-  FLASH_CONCURRENCY, FLASH_DURATIONS, FLASH_TEXT_MAX,
-  admitFlashes, clampFlashText, flashColor, flashDurationMs, flashRays, flashRisePoints, flashScale, flashTextSize, resolveFlash,
+  EFFECT_FLASH_ANCHORS, EFFECT_FLASH_KINDS, EFFECT_FLASH_KINDS_BY_SCOPE, EFFECT_FLASH_POWERS, EFFECT_FLASH_SCOPES, EFFECT_FLASH_TONES,
+  FLASH_CAMERA_CONCURRENCY, FLASH_CONCURRENCY, FLASH_DURATIONS, FLASH_IMPACT_COUNT, FLASH_RAIN_COUNT, FLASH_SHAKE_AMPLITUDES, FLASH_STORM_COUNT, FLASH_TEXT_KINDS, FLASH_TEXT_MAX, FLASH_VORTEX_RADIUS, FLASH_VORTEX_TURNS,
+  admitCameraFlashes, admitFlashes, clampFlashText, firstKindOfScope, flashBannerFontSize, flashBannerTravel, flashBeamPath, flashColor, flashDurationMs, flashImpactLines, flashRays, flashRainPoints, flashRisePoints, flashScale, flashScopeOf, flashShockwaveScale, flashStarPath, flashStormPoints, flashSweepGeometry, flashTextSize, flashVignetteRadius, flashVortexPath, flashAnchorForced, isCameraFlashKind, resolveFlash,
 } from '../src/shared/effectFlashes';
 import { CONTENT_VERSION, type CardDefinition, type Catalog, type GameState, type PlayerSetup, type Statement } from '../src/shared/types';
 
@@ -50,13 +50,50 @@ const effectCard = (definition: CardDefinition, body: CardDefinition['scripts'][
 });
 
 describe('FB-121 展示特效：档位与几何', () => {
-  it('四张档位清单与那四张中文表一一对应（加了档位忘了配中文名会当场红）', () => {
+  it('五张档位清单与那五张中文表一一对应（加了档位忘了配中文名会当场红）', () => {
     expect(Object.keys(FLASH_KIND_LABELS)).toEqual([...EFFECT_FLASH_KINDS]);
     expect(Object.keys(FLASH_POWER_LABELS)).toEqual([...EFFECT_FLASH_POWERS]);
     expect(Object.keys(FLASH_TONE_LABELS)).toEqual([...EFFECT_FLASH_TONES]);
     expect(Object.keys(FLASH_ANCHOR_LABELS)).toEqual([...EFFECT_FLASH_ANCHORS]);
-    // 首批就是四件套（真人 2026-11-30 20:4x 圈的「四件套最省」）：双环反转、格子亮起、落星雨没进来。
-    expect(EFFECT_FLASH_KINDS).toEqual(['burst', 'ring', 'rise', 'text']);
+    expect(Object.keys(FLASH_SCOPE_LABELS)).toEqual([...EFFECT_FLASH_SCOPES]);
+    // 首批四件套（真人 2026-11-30 20:4x 圈的）＋ DEV-152（真人 2026-12-05）追加的六种 ＋ DEV-153（真人 2026-12-05）
+    // 追加的全屏八件与镜头四件，书写顺序就是下拉顺序：棋盘十件 → 全屏八件 → 镜头四件。
+    expect(EFFECT_FLASH_KINDS).toEqual(['burst', 'ring', 'rise', 'text', 'doubleRing', 'tileGlow', 'starRain', 'starBurst', 'vortex', 'beam',
+      'screenFlash', 'shockwave', 'sweep', 'starStorm', 'edgeGlow', 'vignette', 'impactLines', 'banner',
+      'shake', 'punchIn', 'zoomOut', 'panTo']);
+  });
+
+  it('DEV-153：三张范围清单恰好把二十二种分完，范围由种类派生、第一件可查', () => {
+    // 分组与平表是同一份东西的两种读法：合并起来必须正好等于平表，一颗不多一颗不少、顺序也对。
+    expect([...EFFECT_FLASH_KINDS_BY_SCOPE.board, ...EFFECT_FLASH_KINDS_BY_SCOPE.fullscreen, ...EFFECT_FLASH_KINDS_BY_SCOPE.camera]).toEqual([...EFFECT_FLASH_KINDS]);
+    const all = Object.values(EFFECT_FLASH_KINDS_BY_SCOPE).flat();
+    expect(new Set(all).size).toBe(all.length);
+    for (const scope of EFFECT_FLASH_SCOPES) {
+      for (const kind of EFFECT_FLASH_KINDS_BY_SCOPE[scope]) expect(flashScopeOf(kind)).toBe(scope);
+      expect(firstKindOfScope(scope)).toBe(EFFECT_FLASH_KINDS_BY_SCOPE[scope][0]);
+    }
+    // 认不出的代码（手改数据）落棋盘档，不抛错。
+    expect(flashScopeOf('meteor' as never)).toBe('board');
+    // 通道判定：镜头四件走镜头通道，其余走棋盘通道；落点钉死画面中央的是全屏八件＋震屏＋拉远全图。
+    expect([...EFFECT_FLASH_KINDS].filter(isCameraFlashKind)).toEqual(['shake', 'punchIn', 'zoomOut', 'panTo']);
+    expect([...EFFECT_FLASH_KINDS].filter(flashAnchorForced)).toEqual([...EFFECT_FLASH_KINDS_BY_SCOPE.fullscreen, 'shake', 'zoomOut']);
+    // 推近特写与平移聚焦仍要落点（朝谁推、移去哪），别被误钉死。
+    expect(flashAnchorForced('punchIn')).toBe(false);
+    expect(flashAnchorForced('panTo')).toBe(false);
+    // 读文本端口的种类：棋盘的文字飘升与全屏的大字横幅。
+    expect([...FLASH_TEXT_KINDS]).toEqual(['text', 'banner']);
+  });
+
+  it('DEV-153：镜头通道同屏一颗、替换式——新来的留下，旧的不要（与棋盘通道丢新式相反）', () => {
+    const three = ['first', 'second', 'third'];
+    expect(admitCameraFlashes(three)).toEqual(['third']);
+    expect(admitCameraFlashes(['only'])).toEqual(['only']);
+    expect(admitCameraFlashes([])).toEqual([]);
+    expect(admitCameraFlashes(three, 2)).toEqual(['second', 'third']);
+    expect(FLASH_CAMERA_CONCURRENCY).toBe(1);
+    // 震屏振幅按强度三档递增（镜头量尺都是有限正数）。
+    expect(FLASH_SHAKE_AMPLITUDES.small).toBeLessThan(FLASH_SHAKE_AMPLITUDES.normal);
+    expect(FLASH_SHAKE_AMPLITUDES.normal).toBeLessThan(FLASH_SHAKE_AMPLITUDES.large);
   });
 
   it('强度三档同时改尺寸与时长，且都是有限正数', () => {
@@ -130,11 +167,118 @@ describe('FB-121 展示特效：档位与几何', () => {
     expect(flashTextSize('一二三四五六七八九十', 'center')).toBeGreaterThanOrEqual(flashTextSize('一二三四五六七八九十', 'panel'));
   });
 
-  it('颜色只有三个出口，席位色读不到就退中性灰', () => {
+  it('颜色只有七个出口，席位色读不到就退中性灰', () => {
     expect(flashColor('gold')).toBe('#d9a13a');
     expect(flashColor('white')).toBe('#f4f6ef');
+    // DEV-152 追加的四种配色。
+    expect(flashColor('red')).toBe('#e2574c');
+    expect(flashColor('blue')).toBe('#5aa7d9');
+    expect(flashColor('green')).toBe('#5fae6e');
+    expect(flashColor('purple')).toBe('#a678d9');
     expect(flashColor('seat', '#e98349')).toBe('#e98349');
     expect(flashColor('seat')).toBe('#8d958a');
+  });
+
+  it('DEV-152 新几何：星芒八顶点交替内外、螺线从圆心绕两圈爬到最外沿、光柱下宽上窄', () => {
+    // 星芒：八个顶点，偶数索引在外接半径、奇数在内凹半径（四成），第一个尖朝正上方。
+    // 容差按数据层那把尺（坐标一律 round 到两位小数）来给，不按浮点全精度。
+    const star = flashStarPath(10);
+    const vertices = star.slice(2, -2).split(' L ').map(point => point.split(' ').map(Number));
+    expect(vertices).toHaveLength(8);
+    expect(vertices[0]).toEqual([0, -10]);
+    expect(Math.hypot(...vertices[1]!)).toBeCloseTo(4, 2);
+    expect(Math.hypot(...vertices[2]!)).toBeCloseTo(10, 2);
+    // 螺线：起点在圆心、终点在最外沿，绕 FLASH_VORTEX_TURNS 圈（每 15° 一个点）。
+    const vortex = flashVortexPath().slice(2).split(' L ').map(point => point.split(' ').map(Number));
+    expect(vortex[0]).toEqual([0, 0]);
+    expect(Math.hypot(...vortex.at(-1)!)).toBeCloseTo(FLASH_VORTEX_RADIUS, 2);
+    expect(vortex).toHaveLength(FLASH_VORTEX_TURNS * 24 + 1);
+    // 光柱：底边比顶边宽（收腰柱体），底边在落点下方、顶边在上方。
+    const beam = flashBeamPath().slice(2, -2).split(' L ').map(point => point.split(' ').map(Number));
+    expect(beam).toHaveLength(4);
+    expect(Math.abs(beam[0]![0]!)).toBeGreaterThan(Math.abs(beam[1]![0]!));
+    expect(beam[0]![1]!).toBeGreaterThan(beam[1]![1]!);
+  });
+
+  it('DEV-152 落星雨那四颗等分、错相位，且最后一颗正好在整组时长内落完（与光点上浮同一把尺）', () => {
+    const points = flashRainPoints('normal');
+    expect(points).toHaveLength(FLASH_RAIN_COUNT);
+    expect(points.map(point => point.x)).toEqual([-8, -8 / 3, 8 / 3, 8].map(value => Number(value.toFixed(2))));
+    const total = flashDurationMs('normal');
+    let last = 0;
+    points.forEach((point, index) => {
+      expect(point.delay).toBeGreaterThanOrEqual(index === 0 ? 0 : points[index - 1]!.delay);
+      last = Math.max(last, point.delay + point.duration);
+    });
+    expect(last).toBeLessThanOrEqual(total);
+  });
+
+  it('DEV-153 全屏星雨那十四颗错相位铺满盘宽，且最后一颗正好在整组时长内落完', () => {
+    const board = { x: 100, y: 50, width: 900, height: 500 };
+    const points = flashStormPoints(board, 'normal');
+    expect(points).toHaveLength(FLASH_STORM_COUNT);
+    // 起跳点都在盘顶上方、横向不重复（黄金比错开），整场雨铺满盘宽。
+    for (const point of points) expect(point.y).toBe(board.y - 24);
+    const xs = points.map(point => point.x);
+    expect(new Set(xs).size).toBe(points.length);
+    expect(Math.min(...xs)).toBeGreaterThanOrEqual(board.x);
+    expect(Math.max(...xs)).toBeLessThanOrEqual(board.x + board.width);
+    // 「最后一颗在整组时长内落完」与光点上浮／落星雨同一把尺。
+    const total = flashDurationMs('normal');
+    let last = 0;
+    points.forEach((point, index) => {
+      expect(point.delay).toBeGreaterThanOrEqual(index === 0 ? 0 : points[index - 1]!.delay);
+      last = Math.max(last, point.delay + point.duration);
+    });
+    expect(last).toBeLessThanOrEqual(total);
+    // 强度换档：整组只是变慢，分布不动（与光点上浮同一条判据）。
+    const small = flashStormPoints(board, 'small');
+    expect(small.map(point => point.x)).toEqual(xs);
+    expect(small[1]!.delay).toBeLessThan(points[1]!.delay);
+  });
+
+  it('DEV-153 全屏几何：冲击波罩得住最远的角、放射线端点落在盘边、扫光行程＝盘宽＋两条带宽', () => {
+    const board = { x: 0, y: 0, width: 800, height: 500 };
+    // 冲击波：倍数＝到最远角的距离÷基准半径；起点偏在角上那圈当然比盘心那圈大。
+    const centerScale = flashShockwaveScale({ x: 400, y: 250 }, board);
+    const cornerScale = flashShockwaveScale({ x: 0, y: 0 }, board);
+    expect(centerScale).toBeGreaterThan(0);
+    expect(cornerScale).toBeGreaterThan(centerScale);
+    expect(Math.hypot(800, 500) / 24).toBeCloseTo(cornerScale, 2);
+    // 放射冲击线：十二条，都从原点出发，端点全部落在盘边（不出盘、也不缩在盘心）。
+    const lines = flashImpactLines({ x: 400, y: 250 }, board);
+    expect(lines).toHaveLength(FLASH_IMPACT_COUNT);
+    for (const line of lines) {
+      expect(line.x1).toBe(400); expect(line.y1).toBe(250);
+      expect(line.x2).toBeGreaterThanOrEqual(-0.01); expect(line.x2).toBeLessThanOrEqual(800.01);
+      expect(line.y2).toBeGreaterThanOrEqual(-0.01); expect(line.y2).toBeLessThanOrEqual(500.01);
+      expect(Math.abs(line.x2 - 400) + Math.abs(line.y2 - 250)).toBeGreaterThan(0);
+    }
+    // 第一条朝正上方（与 flashRays 同一口径，不随档位歪掉）。
+    expect(lines[0]!.x2).toBe(400);
+    expect(lines[0]!.y2).toBeLessThan(250);
+    // 扫光：亮带不窄于 36 单位、行程＝盘宽＋两条带宽、起点在盘左缘外一条带宽处、旋转中心＝盘心。
+    const sweep = flashSweepGeometry(board);
+    expect(sweep.bandWidth).toBeGreaterThanOrEqual(36);
+    expect(sweep.travel).toBe(sweep.bandWidth * 2 + 800);
+    expect(sweep.from).toBe(-sweep.bandWidth);
+    expect(sweep.cx).toBe(400); expect(sweep.cy).toBe(250);
+    // 暗角：半径＝半对角线×1.06（彩色边缘落在盘外一点点，四角才压得住）。
+    expect(flashVignetteRadius(board)).toBeCloseTo(Math.hypot(800, 500) / 2 * 1.06, 2);
+  });
+
+  it('DEV-153 大字横幅：字号按盘宽缩但不低于地板，空文本给上限字号，横扫起讫在盘外', () => {
+    const board = { x: 100, y: 50, width: 900, height: 500 };
+    const narrow = { x: 0, y: 0, width: 200, height: 500 };
+    // 九百宽的盘上十二个字装得下（不缩）；两百宽的窄盘上同一行字必须缩到地板之上。
+    expect(flashBannerFontSize(board, '一二三四五六七八九十十一十二')).toBe(30);
+    expect(flashBannerFontSize(narrow, '一二三四五六七八九十十一十二')).toBeLessThan(30);
+    expect(flashBannerFontSize(narrow, '一二三四五六七八九十十一十二')).toBeGreaterThanOrEqual(4);
+    // 空文本直接给上限（resolveFlash 会把它退成全屏色闪，不会画一颗空横幅）。
+    expect(flashBannerFontSize(board, '')).toBe(30);
+    const travel = flashBannerTravel(board, '蓄力中', flashBannerFontSize(board, '蓄力中'));
+    expect(travel.from).toBeLessThan(board.x);
+    expect(travel.to).toBeGreaterThan(board.x + board.width);
   });
 });
 
@@ -173,6 +317,26 @@ describe('FB-121 展示特效：落点退让梯子', () => {
     expect(resolveFlash({ kind: 'text', text: '  ' }, world())).toMatchObject({ kind: 'burst' });
     const typed = resolveFlash({ kind: 'text', text: '🔥蓄力中', anchor: 'panel', panel: 'p2' }, world());
     expect(typed).toMatchObject({ kind: 'text', text: '🔥蓄力中', anchor: 'panel', panel: 'p2' });
+  });
+
+  it('DEV-153：落点钉死的种类连落点端口都不读——全屏八件与震屏／拉远全图一律画面中央', () => {
+    // anchor 写了 unit、两个端口都接上，出来照样是 center，也不带 unit／panel 字段。
+    expect(resolveFlash({ kind: 'screenFlash', anchor: 'unit', unit: 'u1', panel: 'p2' }, world())).toMatchObject({ kind: 'screenFlash', anchor: 'center' });
+    expect(resolveFlash({ kind: 'banner', anchor: 'panel', panel: 'p2', text: '✨' }, world())).toMatchObject({ kind: 'banner', anchor: 'center' });
+    expect(resolveFlash({ kind: 'shake', anchor: 'panel', panel: 'p2' }, world()).unit).toBeUndefined();
+    expect(resolveFlash({ kind: 'zoomOut', anchor: 'unit', unit: 'u1' }, world()).panel).toBeUndefined();
+    // 推近特写与平移聚焦**不**钉死：照旧读落点端口（朝谁推、移去哪）。
+    expect(resolveFlash({ kind: 'punchIn', anchor: 'unit', unit: 'u1' }, world())).toMatchObject({ kind: 'punchIn', anchor: 'unit', unit: 'u1' });
+    expect(resolveFlash({ kind: 'panTo', anchor: 'panel', panel: 'p2' }, world())).toMatchObject({ kind: 'panTo', anchor: 'panel', panel: 'p2' });
+    // 野怪触发的「挂在单位」推近也照旧退让（钉死口径不改那条梯子）。
+    const wild = world({ self: 'npc-9', isPlayer: (id: string) => id === 'u1' });
+    expect(resolveFlash({ kind: 'punchIn', anchor: 'unit', unit: 'npc-1' }, wild)).toMatchObject({ anchor: 'center' });
+  });
+
+  it('DEV-153：大字横幅留空退成全屏色闪（与文字档留空退成爆芯同一把尺）', () => {
+    expect(resolveFlash({ kind: 'banner', text: '   ' }, world())).toMatchObject({ kind: 'screenFlash' });
+    const typed = resolveFlash({ kind: 'banner', text: 'Boss 出现', anchor: 'unit', unit: 'u1' }, world());
+    expect(typed).toMatchObject({ kind: 'banner', text: 'Boss 出现', anchor: 'center' });
   });
 });
 
@@ -259,6 +423,22 @@ describe('FB-121 展示特效：语句、下发与「只画不判」', () => {
     expect(executeEffect(s, activation).state.events.at(-1)?.fx).toMatchObject({ kind: 'burst' });
   });
 
+  it('DEV-153：全屏与镜头种类照样走同一条隐藏日志通道，落点按钉死口径解析', () => {
+    const s = game();
+    // 大字横幅：带文本原样下发、落点钉死画面中央（anchor 写了也不起作用）、隐藏日志不进演出队列。
+    const banner = card(s, [{ op: 'showEffect', effect: 'banner', tone: 'green', anchor: 'unit', text: { op: 'literal', value: '✨Boss 出现' } }]);
+    const bannerEvent = executeEffect(s, banner).state.events.at(-1);
+    expect(bannerEvent?.logHidden).toBe(true);
+    expect(bannerEvent?.presentation).toBeUndefined();
+    expect(bannerEvent?.fx).toMatchObject({ kind: 'banner', tone: 'green', anchor: 'center', text: '✨Boss 出现' });
+    // 震屏：落点端口接了也读不到（钉死口径），强度照旧带下去。
+    const shake = card(s, [{ op: 'showEffect', effect: 'shake', power: 'large', anchor: 'unit', target: { op: 'literal', value: null } }]);
+    expect(executeEffect(s, shake).state.events.at(-1)?.fx).toMatchObject({ kind: 'shake', power: 'large', anchor: 'center' });
+    // 推近特写：不钉死，目标单位照旧挂在 fx 上（界面那侧拿它算推近到哪）。
+    const punch = card(s, [{ op: 'showEffect', effect: 'punchIn', anchor: 'unit', target: { op: 'literal', value: 'u1' } }]);
+    expect(executeEffect(s, punch).state.events.at(-1)?.fx).toMatchObject({ kind: 'punchIn', anchor: 'unit', unit: 'u1' });
+  });
+
   it('在手触发记录里可用（白名单三处一起放行），而常驻图仍不收这颗', () => {
     expect(recordNodeProblem('action:showEffect')).toBeUndefined();
     const s = game();
@@ -292,22 +472,51 @@ describe('FB-121 展示特效：节点端口与属性页', () => {
     expect(portsOf({ effect: 'burst', power: 'normal', tone: 'white', anchor: 'center' })).toEqual(['in']);
     expect(portsOf({ effect: 'text', power: 'large', tone: 'seat', anchor: 'unit' })).toEqual(['in', 'target', 'text']);
     expect(portsOf({ effect: 'text', power: 'large', tone: 'seat', anchor: 'center' })).toEqual(['in', 'text']);
+    // DEV-153：全屏那几件没有落点端口（钉死画面中央），大字横幅读文本端口。
+    expect(portsOf({ effect: 'screenFlash', power: 'normal', tone: 'seat', anchor: 'unit' })).toEqual(['in']);
+    expect(portsOf({ effect: 'banner', power: 'normal', tone: 'seat', anchor: 'unit' })).toEqual(['in', 'text']);
+    // 镜头那几件：震屏与拉远全图一个端口都不要；推近与平移照落点给（与棋盘种类同一套端口逻辑）。
+    expect(portsOf({ effect: 'shake', power: 'normal', tone: 'seat', anchor: 'unit' })).toEqual(['in']);
+    expect(portsOf({ effect: 'zoomOut', power: 'normal', tone: 'seat', anchor: 'unit' })).toEqual(['in']);
+    expect(portsOf({ effect: 'punchIn', power: 'normal', tone: 'seat', anchor: 'unit' })).toEqual(['in', 'target']);
+    expect(portsOf({ effect: 'panTo', power: 'normal', tone: 'seat', anchor: 'panel' })).toEqual(['in', 'panel']);
   });
 
-  it('四个下拉的候选与顺序就是那四张表（作者看到的与引擎认的是同一份）', () => {
+  it('五个下拉的候选与顺序就是那几张表（作者看到的与引擎认的是同一份），种类按范围收窄', () => {
     const node = { ...createNode('action:showEffect') };
     const { graph, document } = documentOf(node);
     node.config = { ...nodeDefinition(node, graph, document).config };
     const fields = nodeConfigFields(node, graph, document);
-    expect(fields.options.effect).toEqual(Object.entries(FLASH_KIND_LABELS));
+    expect(fields.options.scope).toEqual(Object.entries(FLASH_SCOPE_LABELS));
     expect(fields.options.power).toEqual(Object.entries(FLASH_POWER_LABELS));
     expect(fields.options.tone).toEqual(Object.entries(FLASH_TONE_LABELS));
     expect(fields.options.anchor).toEqual(Object.entries(FLASH_ANCHOR_LABELS));
-    expect(fields.labels).toMatchObject({ effect: '特效种类', power: '强度', tone: '配色', anchor: '落点' });
-    // 别的节点没有被这四个键误伤（候选空＝那颗节点上根本不出现这几行）
+    // 默认是爆芯（棋盘范围）：种类下拉只列那十件，范围行是棋盘特效，落点那一行在。
+    expect(fields.options.effect.map(([id]) => id)).toEqual([...EFFECT_FLASH_KINDS_BY_SCOPE.board]);
+    expect(fields.config).toMatchObject({ scope: 'board', effect: 'burst' });
+    expect(fields.config).toHaveProperty('anchor');
+    expect(fields.labels).toMatchObject({ scope: '特效范围', effect: '特效种类', power: '强度', tone: '配色', anchor: '落点' });
+    // 换到全屏种类：范围行跟着变成全屏特效，种类下拉收窄成那八件，落点那一行撤掉。
+    const full = { ...createNode('action:showEffect'), config: { effect: 'shockwave', power: 'normal', tone: 'seat', anchor: 'unit' } };
+    const fullDoc = documentOf(full);
+    const fullFields = nodeConfigFields(full, fullDoc.graph, fullDoc.document);
+    expect(fullFields.config).toMatchObject({ scope: 'fullscreen' });
+    expect(fullFields.config).not.toHaveProperty('anchor');
+    expect(fullFields.options.effect.map(([id]) => id)).toEqual([...EFFECT_FLASH_KINDS_BY_SCOPE.fullscreen]);
+    // 镜头范围：推近特写还带落点行；震屏没有（那一档落点钉死）。
+    const cam = { ...createNode('action:showEffect'), config: { effect: 'punchIn', power: 'normal', tone: 'seat', anchor: 'unit' } };
+    const camDoc = documentOf(cam);
+    const camFields = nodeConfigFields(cam, camDoc.graph, camDoc.document);
+    expect(camFields.config).toMatchObject({ scope: 'camera' });
+    expect(camFields.config).toHaveProperty('anchor');
+    const shake = { ...createNode('action:showEffect'), config: { effect: 'shake', power: 'normal', tone: 'seat', anchor: 'unit' } };
+    const shakeDoc = documentOf(shake);
+    expect(nodeConfigFields(shake, shakeDoc.graph, shakeDoc.document).config).not.toHaveProperty('anchor');
+    // 别的节点没有被这五个键误伤（候选空＝那颗节点上根本不出现这几行）。
     const other = { ...createNode('action:log') };
     other.config = { text: '' };
     const otherFields = nodeConfigFields(other, graph, document);
+    expect(otherFields.options.scope).toEqual([]);
     expect(otherFields.options.effect).toEqual([]);
     expect(otherFields.options.power).toEqual([]);
     expect(otherFields.options.anchor).toEqual([]);

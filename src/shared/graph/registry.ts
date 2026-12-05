@@ -9,7 +9,9 @@ import { contexts, effectEventParameters, effectContextLabel } from '../effectCo
 import type { EffectGraph, EffectGraphDocument, GraphNode, GraphPort, NodeDefinition, ObjectKind, TypeDescriptor } from './types';
 import { t, objectLabels, valueType, requiredType, constantType, constantValueTypes, constantDefault } from './types';
 import { displayValue } from '../effectValues';
-import type { Value } from '../types';
+// DEV-153：端口跟着「落点钉死画面中央」与「读文本的种类」两条口径走，清单只在 effectFlashes.ts 一份。
+import { FLASH_TEXT_KINDS, flashAnchorForced } from '../effectFlashes';
+import type { EffectFlashKind, Value } from '../types';
 
 export const port = (id: string, label: string, type: TypeDescriptor, value?: GraphPort['default']): GraphPort => ({ id, label, type, ...(value !== undefined ? { default: value } : {}) });
 const execIn = port('in', tx('node.exec_in_in'), t.exec), next = port('next', tx('node.exec_in_next'), t.exec), result = (type = t.any) => port('value', tx('node.exec_in_value'), type);
@@ -182,12 +184,15 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
   // DEV-141（FB-121）：端口跟着「落点」与「特效种类」两档动态给——选了「画面中央」还挂着一个
   // 「目标单位」输入口只会让作者多绕一条线，文字档之外那个「文本」输入口也一样没用。
   // 与 selectArea／list 那两条「按 config 改端口」的做法同一形状，所以旧作品一字不动也不会受影响。
+  // DEV-153：落点钉死画面中央的种类（全屏八件＋震屏／拉远全图）两条落点端口都不给；
+  // 「文本」端口改读 `FLASH_TEXT_KINDS`（棋盘的文字飘升与全屏的大字横幅都读它）。
   if (node.type === 'action:showEffect') {
     const anchor = String(node.config.anchor ?? 'unit'), kind = String(node.config.effect ?? 'burst');
+    const forced = flashAnchorForced(kind as EffectFlashKind);
     definition.inputs = definition.inputs.filter(input => input.id === 'in'
-      || input.id === 'target' && anchor === 'unit'
-      || input.id === 'panel' && anchor === 'panel'
-      || input.id === 'text' && kind === 'text');
+      || input.id === 'target' && anchor === 'unit' && !forced
+      || input.id === 'panel' && anchor === 'panel' && !forced
+      || input.id === 'text' && FLASH_TEXT_KINDS.includes(kind as EffectFlashKind));
   }
   const choices: Record<string, [string, readonly string[]]> = {
     // FB-067：算法表里多一项 'concat'（文本拼接），其余取值与今天一致。

@@ -700,6 +700,107 @@ test('a node-triggered flash plays once on the board layer with no popup, no wai
   expect(new Set(delays).size).toBe(5);
   await page.clock.runFor(flashDurationMs('large') + 160);
   await expect(flash).toHaveCount(0);
+
+  // DEV-152（真人 2026-12-05「增加更多颜色与特效种类」）：追加的六种各自画得出自己的形状——
+  // 逐颗下发，钉 data-fx-kind 与那一件专属的 DOM（双环反转有内圈、格子亮起有圆角矩形、
+  // 落星雨是四颗错相位的星芒、星芒爆闪／漩涡／光柱各是一条 path），颜色走同一个 --fx-color 出口。
+  for (const kind of ['doubleRing', 'tileGlow', 'starRain', 'starBurst', 'vortex', 'beam'] as const) {
+    push({ kind, power: 'normal', tone: 'green', anchor: 'center', actor: seat });
+    await expect(flash).toHaveCount(1);
+    await expect(flash).toHaveAttribute('data-fx-kind', kind);
+    const green = await flash.evaluate(element => (element as SVGGraphicsElement).style.getPropertyValue('--fx-color'));
+    expect(green.trim().toLowerCase()).toBe('#5fae6e');
+    if (kind === 'doubleRing') {
+      await expect(page.locator('.board-fx-ring-in')).toHaveCount(1);
+      await expect(page.locator('.board-fx-ring-in circle')).toHaveCount(1);
+    }
+    if (kind === 'tileGlow') await expect(page.locator('rect.board-fx-tile')).toHaveCount(1);
+    if (kind === 'starRain') {
+      await expect(page.locator('.board-fx-rain-star')).toHaveCount(4);
+      const rainDelays = await page.locator('.board-fx-stars > g').evaluateAll(list => list.map(item => (item as SVGGraphicsElement).style.getPropertyValue('--fx-point-delay')));
+      expect(new Set(rainDelays).size).toBe(4);
+    }
+    if (kind === 'starBurst') await expect(page.locator('path.board-fx-starburst')).toHaveCount(1);
+    if (kind === 'vortex') await expect(page.locator('path.board-fx-vortex')).toHaveCount(1);
+    if (kind === 'beam') await expect(page.locator('path.board-fx-beam')).toHaveCount(1);
+    await page.clock.runFor(flashDurationMs('normal') + 160);
+    await expect(flash).toHaveCount(0);
+  }
+  // DEV-153（真人 2026-12-05，结构 A2）：全屏八件各自画得出自己的形状——逐颗下发，钉 data-fx-kind
+  // 与那一件专属的 DOM，颜色走同一个 --fx-color 出口。镜头那四件不画在这一层（`.board-fx` 颗数不变），
+  // 钉的是镜头本身（viewBox），见下面那段。
+  for (const kind of ['screenFlash', 'shockwave', 'sweep', 'starStorm', 'edgeGlow', 'vignette', 'impactLines'] as const) {
+    push({ kind, power: 'normal', tone: 'green', anchor: 'center', actor: seat });
+    await expect(flash).toHaveCount(1);
+    await expect(flash).toHaveAttribute('data-fx-kind', kind);
+    const green = await flash.evaluate(element => (element as SVGGraphicsElement).style.getPropertyValue('--fx-color'));
+    expect(green.trim().toLowerCase()).toBe('#5fae6e');
+    if (kind === 'screenFlash') await expect(page.locator('rect.board-fx-screen')).toHaveCount(1);
+    if (kind === 'shockwave') await expect(page.locator('circle.board-fx-shockwave')).toHaveCount(1);
+    if (kind === 'sweep') await expect(page.locator('rect.board-fx-sweep')).toHaveCount(1);
+    if (kind === 'starStorm') {
+      // 十四颗、相位互不相同（黄金比错开铺满盘宽）。
+      await expect(page.locator('.board-fx-storm-star')).toHaveCount(14);
+      const stormDelays = await page.locator('.board-fx-storms > g').evaluateAll(list => list.map(item => (item as SVGGraphicsElement).style.getPropertyValue('--fx-point-delay')));
+      expect(new Set(stormDelays).size).toBe(14);
+    }
+    if (kind === 'edgeGlow') await expect(page.locator('rect.board-fx-edge')).toHaveCount(1);
+    if (kind === 'vignette') await expect(page.locator('rect.board-fx-vignette-rect')).toHaveCount(1);
+    if (kind === 'impactLines') await expect(page.locator('line.board-fx-impact-line')).toHaveCount(12);
+    await page.clock.runFor(flashDurationMs('normal') + 160);
+    await expect(flash).toHaveCount(0);
+  }
+  // 大字横幅：把那行字原样画出来（读文本端口那一档的全屏版）。
+  push({ kind: 'banner', power: 'normal', tone: 'green', anchor: 'center', actor: seat, text: '✨Boss 出现' });
+  await expect(flash).toHaveAttribute('data-fx-kind', 'banner');
+  await expect(page.locator('.board-fx-banner-word')).toHaveText('✨Boss 出现');
+  await page.clock.runFor(flashDurationMs('normal') + 160);
+  await expect(flash).toHaveCount(0);
+
+  // DEV-153 第二轮（真人 2026-12-05 16:1x：「全屏特效应当罩住『棋盘显示区域』而非『整个棋盘』」）：
+  // 几何钉死——全屏色闪换回屏幕后应与 svg 视口恰好同框（宽屏下含棋盘边界之外那圈留白），
+  // 既不留缝（还钉在棋盘矩形上的话，留白区那一侧会露出来）也不溢出去。
+  push({ kind: 'screenFlash', power: 'normal', tone: 'green', anchor: 'center', actor: seat });
+  await expect(page.locator('rect.board-fx-screen')).toHaveCount(1);
+  const coverage = await page.evaluate(() => {
+    const svg = document.querySelector('.board-svg')!;
+    const rect = document.querySelector('rect.board-fx-screen')!;
+    const a = svg.getBoundingClientRect(), b = rect.getBoundingClientRect();
+    return {
+      gap: Math.max(a.left - b.left, a.right - b.right, a.top - b.top, a.bottom - b.bottom),
+      spill: Math.max(b.left - a.left, b.right - a.right, b.top - a.top, b.bottom - a.bottom),
+    };
+  });
+  expect(coverage.gap, '全屏色闪该罩住整块显示区域（svg 视口，含留白）——留了缝就是还钉在棋盘矩形上').toBeLessThanOrEqual(1);
+  expect(coverage.spill, '它也不该溢到视口外面去').toBeLessThanOrEqual(1);
+  await page.clock.runFor(flashDurationMs('normal') + 160);
+  await expect(flash).toHaveCount(0);
+
+  // DEV-153 镜头四件：画面上没有元素（`.board-fx` 颗数始终是 0），动的是镜头本身——
+  // 推近特写：播放中 viewBox 变、到期归位；震屏：播放中整盘抖；拉远全图：播放中视野装下整盘。
+  // 归位判据拿的是**同一串 viewBox 原样回来**（glide 开工即捕获原点，到期按原点归位）。
+  const viewBoxOf = () => page.locator('.board-svg').getAttribute('viewBox');
+  const still = await viewBoxOf();
+  push({ kind: 'punchIn', power: 'normal', tone: 'seat', anchor: 'unit', unit: seat, actor: seat });
+  await page.clock.runFor(240); // 滑入那一段的中途（滑入占总时长的 45%）
+  expect(await viewBoxOf(), '推近特写：播放中镜头该动').not.toBe(still);
+  await page.clock.runFor(flashDurationMs('normal') + 320);
+  expect(await viewBoxOf(), '推近特写到期：镜头归位').toBe(still);
+  push({ kind: 'shake', power: 'large', tone: 'seat', anchor: 'center', actor: seat });
+  await page.clock.runFor(200);
+  expect(await viewBoxOf(), '震屏：播放中整盘该抖').not.toBe(still);
+  await page.clock.runFor(flashDurationMs('large') + 320);
+  expect(await viewBoxOf(), '震屏到期：偏移清零').toBe(still);
+  push({ kind: 'zoomOut', power: 'normal', tone: 'seat', anchor: 'center', actor: seat });
+  await page.clock.runFor(300);
+  expect(await viewBoxOf(), '拉远全图：播放中视野该装下整盘').not.toBe(still);
+  await page.clock.runFor(flashDurationMs('normal') + 320);
+  expect(await viewBoxOf(), '拉远全图到期：镜头归位').toBe(still);
+  // 替换式口径：震屏刚起来又一颗拉远全图进来——镜头通道只留最新那颗，前一颗被顶掉，到期照样归位。
+  push({ kind: 'shake', power: 'normal', tone: 'seat', anchor: 'center', actor: seat });
+  push({ kind: 'zoomOut', power: 'small', tone: 'seat', anchor: 'center', actor: seat });
+  await page.clock.runFor(flashDurationMs('small') + 400);
+  expect(await viewBoxOf(), '替换后到期：镜头仍归位').toBe(still);
   // 两张整页实拍（真人 2026-12-01 00:29 那条「层级不够高」）：一张落在画面正中，一张**落在「你的选择」
   // 那块面板底下那一格**——面板是 z4、原本把特效整个盖住，现在特效画在它之上。那一格是现算出来的：
   // 把面板中心那个屏幕点用 `getScreenCTM().inverse()` 换回棋盘用户坐标，再从这张地图里找最近的一格。

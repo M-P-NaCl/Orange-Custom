@@ -270,6 +270,20 @@ describe('presentation queue', () => {
       '.board-fx-overlay .board-fx .board-fx-rays { animation: fx-rays var(--fx-duration, 780ms) ease-out both !important; }',
       '.board-fx-overlay .board-fx .board-fx-ring { animation: fx-ring var(--fx-duration, 780ms) ease-out both !important; }',
       '.board-fx-overlay .board-fx .board-fx-word { animation: fx-lift var(--fx-duration, 780ms) ease-out both !important; }',
+      // DEV-152 追加六件：同一口径的豁免，缺一件就会被三道全局闸门压成 animation:none（等于没播）。
+      '.board-fx-overlay .board-fx .board-fx-ring-in { animation: fx-ring-in var(--fx-duration, 780ms) ease-out both !important; }',
+      '.board-fx-overlay .board-fx .board-fx-tile { animation: fx-tile var(--fx-duration, 780ms) ease-out both !important; }',
+      '.board-fx-overlay .board-fx .board-fx-starburst { animation: fx-starburst var(--fx-duration, 780ms) ease-out both !important; }',
+      '.board-fx-overlay .board-fx .board-fx-vortex { animation: fx-vortex var(--fx-duration, 780ms) ease-in both !important; }',
+      '.board-fx-overlay .board-fx .board-fx-beam { animation: fx-beam var(--fx-duration, 780ms) ease-out both !important; }',
+      // DEV-153 全屏八件：同一口径的豁免，缺一件就会被三道全局闸门压成 animation:none（等于没播）。
+      '.board-fx-overlay .board-fx .board-fx-screen { animation: fx-screen-flash var(--fx-duration, 780ms) ease-out both !important; }',
+      '.board-fx-overlay .board-fx .board-fx-shockwave { animation: fx-shockwave var(--fx-duration, 780ms) ease-out both !important; }',
+      '.board-fx-overlay .board-fx .board-fx-sweep { animation: fx-sweep var(--fx-duration, 780ms) ease-in-out both !important; }',
+      '.board-fx-overlay .board-fx .board-fx-vignette-rect { animation: fx-vignette var(--fx-duration, 780ms) ease-out both !important; }',
+      '.board-fx-overlay .board-fx .board-fx-edge { animation: fx-edge-run var(--fx-duration, 780ms) linear both !important; }',
+      '.board-fx-overlay .board-fx .board-fx-impact-line { animation: fx-impact-draw var(--fx-duration, 780ms) ease-out both !important; }',
+      '.board-fx-overlay .board-fx .board-fx-banner-word { animation: fx-banner-sweep var(--fx-duration, 780ms) ease-in-out both !important; }',
     ]) expect(css, `缺一颗：${rule.slice(0, 44)}`).toContain(rule);
     // 光点上浮那五颗：时长与相位都必须走自定义属性——shorthand 上的 !important 会把内联的
     // animation-delay／duration 一并抹平（FB-120 那次实测三颗一起掉），自定义属性它动不着。
@@ -277,16 +291,36 @@ describe('presentation queue', () => {
     expect(pointRule).toContain('animation-name: fx-lift !important');
     expect(pointRule, '五颗的时长要按档位分，写死就丢了「强度」那一档').toContain('animation-duration: var(--fx-point-duration, var(--fx-duration, 780ms)) !important');
     expect(pointRule, '五颗的相位只能走 var(--fx-point-delay)').toContain('animation-delay: var(--fx-point-delay, 0s) !important');
-    for (const name of ['@keyframes fx-core', '@keyframes fx-rays', '@keyframes fx-ring', '@keyframes fx-lift']) expect(css).toContain(name);
+    // DEV-152 落星雨那四颗：与光点上浮同一组自定义属性、同一把长手写法（方向相反的 fx-rain-fall）。
+    const rainRule = css.match(/\.board-fx-overlay \.board-fx \.board-fx-rain-star \{[^}]+\}/)?.[0] ?? '';
+    expect(rainRule).toContain('animation-name: fx-rain-fall !important');
+    expect(rainRule).toContain('animation-duration: var(--fx-point-duration, var(--fx-duration, 780ms)) !important');
+    expect(rainRule).toContain('animation-delay: var(--fx-point-delay, 0s) !important');
+    // DEV-153 全屏星雨那十四颗：与落星雨同一组自定义属性、同一把长手写（方向是落穿整盘）。
+    const stormRule = css.match(/\.board-fx-overlay \.board-fx \.board-fx-storm-fall \{[^}]+\}/)?.[0] ?? '';
+    expect(stormRule).toContain('animation-name: fx-storm-fall !important');
+    expect(stormRule).toContain('animation-duration: var(--fx-point-duration, var(--fx-duration, 780ms)) !important');
+    expect(stormRule).toContain('animation-delay: var(--fx-point-delay, 0s) !important');
+    for (const name of ['@keyframes fx-core', '@keyframes fx-rays', '@keyframes fx-ring', '@keyframes fx-lift', '@keyframes fx-ring-in', '@keyframes fx-tile', '@keyframes fx-starburst', '@keyframes fx-vortex', '@keyframes fx-beam', '@keyframes fx-rain-fall', '@keyframes fx-screen-flash', '@keyframes fx-shockwave', '@keyframes fx-sweep', '@keyframes fx-vignette', '@keyframes fx-edge-run', '@keyframes fx-impact-draw', '@keyframes fx-banner-sweep', '@keyframes fx-storm-fall']) expect(css).toContain(name);
     // Board 那边得真把这几份数据写进自定义属性，否则上面那些 var() 全落到兜底值上，档位就白分了。
     const board = readFileSync(new URL('../src/components/Board.tsx', import.meta.url), 'utf8');
-    for (const prop of ["'--fx-duration'", "'--fx-point-delay'", "'--fx-point-duration'", "'--fx-lift'", "'--fx-color'"]) {
+    for (const prop of ["'--fx-duration'", "'--fx-point-delay'", "'--fx-point-duration'", "'--fx-lift'", "'--fx-color'",
+      // DEV-153：全屏八件的落距／行程／起讫横坐标／冲击波倍数也得现写，写死就丢掉了「罩住整盘」那一档。
+      "'--fx-shock-scale'", "'--fx-sweep-travel'", "'--fx-storm-drop'", "'--fx-banner-from'", "'--fx-banner-to'"]) {
       expect(board, `Board 没把 ${prop} 写进去`).toContain(prop);
     }
-    // 颜色只有 `--fx-color` 一个出口（席位色由 Board 现取、暖金与冷白是 effectFlashes 里两个定值），
+    // 颜色只有 `--fx-color` 一个出口（席位色由 Board 现取、其余六个是 effectFlashes 里 FLASH_TONE_COLORS 的定值），
     // 所以深色主题不用给这一族补色——与 FB-120 那颗徽标、FB-080 那些格子标记同一口径。
     expect(css).toContain('.board-fx-core circle, .board-fx-point, .board-fx-word text { fill: var(--fx-color); }');
     expect(css).toContain('.board-fx-rays line, .board-fx-ring circle { stroke: var(--fx-color); }');
+    // DEV-152：新增几件的颜色也走同一个出口（填充与描边各一条）。
+    expect(css).toContain('.board-fx-tile, .board-fx-rain-star, .board-fx-starburst, .board-fx-beam { fill: var(--fx-color); }');
+    expect(css).toContain('.board-fx-ring-in circle, .board-fx-vortex { stroke: var(--fx-color); }');
+    // DEV-153：全屏八件的颜色也走同一个出口——填充三条、描边三条、渐变 stop 两条（stop 挂在各颗自己的
+    // <defs> 里，自定义属性沿 DOM 树继承才读得到每颗的颜色）。
+    expect(css).toContain('.board-fx-screen, .board-fx-storm-star, .board-fx-banner-word { fill: var(--fx-color); }');
+    expect(css).toContain('.board-fx-shockwave, .board-fx-edge, .board-fx-impact-line { stroke: var(--fx-color); }');
+    expect(css).toContain('.board-fx-sweep-grad stop, .board-fx-vignette-grad stop { stop-color: var(--fx-color); }');
     expect(readFileSync(new URL('../src/theme-dark.css', import.meta.url), 'utf8')).not.toContain('.board-fx');
     // 层级（真人 2026-12-01 00:29「希望仅在弹窗之下」＋同日 00:50「不要盖过工具条」）：特效不再是棋盘 svg 里
     // 的一组——一张 svg 是一个整体绘制层，里面画得再靠后也压不过 svg 外面那些界面块（镜头工具条 2、

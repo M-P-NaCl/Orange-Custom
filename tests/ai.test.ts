@@ -103,11 +103,15 @@ describe('AI effect authoring',()=>{
     // DEV-141（真人 2026-11-30 的 FB-121）：再加一颗「展示特效」（action:showEffect）——目录按节点名＋一句话
     // 说明自动收录，说明书第 7 节还要写明它的端口随「落点」与「种类」变，多约 640 字，余量提到 63000，
     // 仍然只是兜底、不是目标值。
-    expect(prompt.length).toBeLessThan(63000);
+    // DEV-153（真人 2026-12-05）：那颗节点扩到二十二种、分三种范围，第 7 节那段要写清范围由种类派生、
+    // 全屏与镜头两族的端口与并发口径（镜头同屏只有一颗），多约 580 字，余量提到 64000，仍然只是兜底。
+    expect(prompt.length).toBeLessThan(64000);
     expect(prompt).toContain('optional<');expect(prompt).toContain('action:change');expect(prompt).not.toContain('undefined');
     // DEV-141（FB-121）：这颗一次性特效节点要进目录，并且那条「端口会随 config 变」的口径得写在说明书里，
     // 否则 AI 会给「画面中央」那一档白接一条 target 数据线（实际端口里没有它）。
     expect(prompt).toContain('action:showEffect');expect(prompt).toContain('anchor=panel 才有 panel');
+    // DEV-153：范围分组与镜头通道的口径也要在（AI 才会把「震屏」串进流程、不会给震屏白接落点端口）。
+    expect(prompt).toContain('镜头特效同屏只有一颗');expect(prompt).toContain('effect 为 text 或 banner 才有 text');
     // DEV-73：两颗中止节点得进目录（含「双方已经打出的战斗卡都会照常结算」这条口径），AI 才写得出「打完这张卡就把战斗收掉」。
     expect(prompt).toContain('action:endBattle');expect(prompt).toContain('action:endTurn');
     expect(prompt).toContain('结束战斗');expect(prompt).toContain('双方已经选出的战斗卡都会在这场战斗里照常结算完');

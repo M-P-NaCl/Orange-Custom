@@ -183,10 +183,13 @@
 @keyframes display-tremble { 0%, 100% { transform: translate(-.7px, .4px); } 25% { transform: translate(.7px, -.4px); } 50% { transform: translate(-.5px, -.6px); } 75% { transform: translate(.6px, .5px); } }
 @keyframes display-spin { to { transform: rotate(360deg); } }
 @keyframes display-wipe { from { transform: translateX(-140%); opacity: 0; } 20%, 80% { opacity: .9; } to { transform: translateX(320%); opacity: 0; } }
-/* FB-121（真人 2026-11-30 的 FB-121「展示特效」节点，DEV-141）：棋盘层那四件一次性特效
-   （闪光爆芯／扩散环／光点上浮／文字飘升）。数据、尺寸、时长与相位都在 `shared/effectFlashes.ts`，
-   这里只有画法与四条 keyframes，全用现成的 SVG 与 CSS，没有外部资源。
-   颜色只有一个出口 `--fx-color`（席位色由 `Board.tsx` 按落点现取，暖金与冷白是那边两个定值）——
+/* FB-121（真人 2026-11-30 的 FB-121「展示特效」节点，DEV-141）：棋盘层那十六件一次性特效
+   （DEV-141 四件套：闪光爆芯／扩散环／光点上浮／文字飘升；DEV-152 追加：双环反转／格子亮起／落星雨／星芒爆闪／漩涡／光柱；
+   DEV-153 追加全屏八件：全屏色闪／整盘冲击波／斜向扫光／全屏星雨／边缘流光／暗角聚焦／放射冲击线／大字横幅）。
+   镜头那四件（震屏／推近特写／拉远全图／平移聚焦）不在这里——它们动镜头，画面上没有元素。
+   数据、尺寸、时长与相位都在 `shared/effectFlashes.ts`，
+   这里只有画法与十八条 keyframes，全用现成的 SVG 与 CSS，没有外部资源。
+   颜色只有一个出口 `--fx-color`（席位色由 `Board.tsx` 按落点现取，其余六个是那边 `FLASH_TONE_COLORS` 的定值）——
    与 FB-120 那颗常驻徽标、FB-069 那面旗同一条口径，深浅两档都读得出，所以 theme-dark 不用补这一族。
    这一族**不进演出队列、也不产生等待**：节奏拨到「无」或系统减少动效时整条都不播
    （闸门在 `useGamePresentation.ts`，那里一颗都不收），所以它没有「停了还读得清」的要求。
@@ -211,13 +214,48 @@
 /* 一层 0.6 的深色投影：白色档压在浅色格面上会糊掉（FB-051 那次「黑字压在黄面上读不出」的反向版本）。 */
 .board-fx { filter: drop-shadow(0 0 .6px rgba(12,14,12,.55)); }
 .board-fx-core, .board-fx-rays, .board-fx-ring, .board-fx-points, .board-fx-word { transform-box: fill-box; transform-origin: center; }
+/* DEV-152：新增几件的变换盒与颜色出口。光柱那件例外——它的 origin 要在**底边**（柱体从落点向上展开），
+   所以单独一条；落星雨那四颗只平移不缩放旋转，transform-box 对它们没有意义，不必挂。 */
+.board-fx-ring-in, .board-fx-tile, .board-fx-starburst, .board-fx-vortex { transform-box: fill-box; transform-origin: center; }
+.board-fx-beam { transform-box: fill-box; transform-origin: 50% 100%; }
+/* DEV-153：整盘冲击波那颗圆要绕**自己的圆心**放大（cx／cy 就是视野正中那一点），所以变换盒同样钉在 fill-box 中心。
+   全屏星雨／大字横幅／扫光那几件只平移不缩放旋转，transform-box 对它们没有意义，不必挂。 */
+.board-fx-shockwave { transform-box: fill-box; transform-origin: center; }
 .board-fx-core circle, .board-fx-point, .board-fx-word text { fill: var(--fx-color); }
 .board-fx-rays line, .board-fx-ring circle { stroke: var(--fx-color); }
+.board-fx-tile, .board-fx-rain-star, .board-fx-starburst, .board-fx-beam { fill: var(--fx-color); }
+.board-fx-ring-in circle, .board-fx-vortex { stroke: var(--fx-color); }
+/* DEV-153 全屏八件：颜色照旧只有 `--fx-color` 一个出口——填充三条（色闪／星雨星芒／横幅字）、
+   描边三条（冲击波／边缘流光／放射线）、渐变 stop 两条（扫光亮带／暗角）。渐变的 stop 挂在
+   各自那颗自己的 <defs> 里（Board.tsx），自定义属性沿 DOM 树继承，每颗才读得到自己的颜色。 */
+.board-fx-screen, .board-fx-storm-star, .board-fx-banner-word { fill: var(--fx-color); }
+.board-fx-shockwave, .board-fx-edge, .board-fx-impact-line { stroke: var(--fx-color); }
+.board-fx-sweep-grad stop, .board-fx-vignette-grad stop { stop-color: var(--fx-color); }
 .board-fx-word text { paint-order: stroke; stroke: rgba(20,20,16,.35); stroke-width: .5px; stroke-linejoin: round; font-weight: 700; }
 .board-fx-overlay .board-fx .board-fx-core { animation: fx-core var(--fx-duration, 780ms) ease-out both !important; }
 .board-fx-overlay .board-fx .board-fx-rays { animation: fx-rays var(--fx-duration, 780ms) ease-out both !important; }
 .board-fx-overlay .board-fx .board-fx-ring { animation: fx-ring var(--fx-duration, 780ms) ease-out both !important; }
 .board-fx-overlay .board-fx .board-fx-word { animation: fx-lift var(--fx-duration, 780ms) ease-out both !important; }
+/* DEV-152 追加六件的豁免（与上面四条同一口径：三级权重＋!important，压过三道全局闸门）。
+   落星雨那四颗与光点上浮同一组自定义属性（`--fx-point-delay`／`--fx-point-duration`），
+   所以也写成长手而不是 shorthand——shorthand 上的 !important 会把内联 delay 抹平。 */
+.board-fx-overlay .board-fx .board-fx-ring-in { animation: fx-ring-in var(--fx-duration, 780ms) ease-out both !important; }
+.board-fx-overlay .board-fx .board-fx-tile { animation: fx-tile var(--fx-duration, 780ms) ease-out both !important; }
+.board-fx-overlay .board-fx .board-fx-starburst { animation: fx-starburst var(--fx-duration, 780ms) ease-out both !important; }
+.board-fx-overlay .board-fx .board-fx-vortex { animation: fx-vortex var(--fx-duration, 780ms) ease-in both !important; }
+.board-fx-overlay .board-fx .board-fx-beam { animation: fx-beam var(--fx-duration, 780ms) ease-out both !important; }
+.board-fx-overlay .board-fx .board-fx-rain-star { animation-name: fx-rain-fall !important; animation-duration: var(--fx-point-duration, var(--fx-duration, 780ms)) !important; animation-timing-function: ease-in !important; animation-iteration-count: 1 !important; animation-delay: var(--fx-point-delay, 0s) !important; animation-fill-mode: both !important; }
+/* DEV-153 全屏八件的豁免（与上面各条同一口径：三级权重＋!important，压过三道全局闸门）。
+   全屏星雨那十四颗与落星雨同一把长手写——相位与时长走 `--fx-point-delay`／`--fx-point-duration`，
+   shorthand 上的 !important 会把内联 delay 抹平。 */
+.board-fx-overlay .board-fx .board-fx-screen { animation: fx-screen-flash var(--fx-duration, 780ms) ease-out both !important; }
+.board-fx-overlay .board-fx .board-fx-shockwave { animation: fx-shockwave var(--fx-duration, 780ms) ease-out both !important; }
+.board-fx-overlay .board-fx .board-fx-sweep { animation: fx-sweep var(--fx-duration, 780ms) ease-in-out both !important; }
+.board-fx-overlay .board-fx .board-fx-vignette-rect { animation: fx-vignette var(--fx-duration, 780ms) ease-out both !important; }
+.board-fx-overlay .board-fx .board-fx-edge { animation: fx-edge-run var(--fx-duration, 780ms) linear both !important; }
+.board-fx-overlay .board-fx .board-fx-impact-line { animation: fx-impact-draw var(--fx-duration, 780ms) ease-out both !important; }
+.board-fx-overlay .board-fx .board-fx-banner-word { animation: fx-banner-sweep var(--fx-duration, 780ms) ease-in-out both !important; }
+.board-fx-overlay .board-fx .board-fx-storm-fall { animation-name: fx-storm-fall !important; animation-duration: var(--fx-point-duration, var(--fx-duration, 780ms)) !important; animation-timing-function: ease-in !important; animation-iteration-count: 1 !important; animation-delay: var(--fx-point-delay, 0s) !important; animation-fill-mode: both !important; }
 /* 光点上浮那五颗各走自己那一段（时长与相位由 `flashRisePoints` 按档位算好），所以写成展开形式而不是 shorthand。 */
 .board-fx-overlay .board-fx .board-fx-point { animation-name: fx-lift !important; animation-duration: var(--fx-point-duration, var(--fx-duration, 780ms)) !important; animation-timing-function: ease-out !important; animation-iteration-count: 1 !important; animation-delay: var(--fx-point-delay, 0s) !important; animation-fill-mode: both !important; }
 /* 三条都写成「前半程几乎全亮、后半程才淡出」：一次性特效总共只有半秒到一秒多，
@@ -226,6 +264,28 @@
 @keyframes fx-rays { from { transform: scale(.55); opacity: 1; } 40% { opacity: 1; transform: scale(1.05); } to { transform: scale(1.3); opacity: 0; } }
 @keyframes fx-ring { from { transform: scale(.25); opacity: 1; } 35% { opacity: 1; } to { transform: scale(1.9); opacity: 0; } }
 @keyframes fx-lift { from { opacity: 0; transform: translateY(0); } 18% { opacity: 1; } to { opacity: 0; transform: translateY(var(--fx-lift, -15px)); } }
+/* DEV-152 追加六件：与上面四条同一把「前半程几乎全亮、后半程才淡出」的尺（总共只有半秒到一秒多，
+   从第一帧就淡人眼来不及看清）。双环反转的内圈是**反着走**的（从外圈沿收进圆心）；
+   落星雨从上往下落（距离写死——强度那一档的整组缩放已经在落点那一层的 transform 里，这里再乘一道就重了）。 */
+@keyframes fx-ring-in { from { transform: scale(1.9); opacity: 1; } 40% { opacity: 1; } to { transform: scale(.25); opacity: 0; } }
+@keyframes fx-tile { from { transform: scale(.55); opacity: 0; } 22% { opacity: .9; } 55% { opacity: .85; } to { transform: scale(1.08); opacity: 0; } }
+@keyframes fx-starburst { from { transform: scale(.3) rotate(-40deg); opacity: 1; } 40% { opacity: 1; } to { transform: scale(1.35) rotate(50deg); opacity: 0; } }
+@keyframes fx-vortex { from { transform: scale(1.15) rotate(0deg); opacity: 1; } 45% { opacity: .95; } to { transform: scale(.3) rotate(220deg); opacity: 0; } }
+@keyframes fx-beam { from { transform: scaleY(.12); opacity: 0; } 25% { opacity: .95; } 60% { opacity: .8; } to { transform: scaleY(1); opacity: 0; } }
+@keyframes fx-rain-fall { from { transform: translateY(-26px); opacity: 0; } 16% { opacity: 1; } to { transform: translateY(3px); opacity: 0; } }
+/* DEV-153 全屏八件。「前半程几乎全亮、后半程才淡出」那把尺与前面十二条一致；
+   落距／行程／起讫横坐标／冲击波倍数全走自定义属性（`--fx-storm-drop`／`--fx-sweep-travel`／
+   `--fx-banner-from`／`--fx-banner-to`／`--fx-shock-scale`），Board 按那一颗的显示区域矩形现写，
+   写死就丢掉了「罩住显示区域」这一档与镜头缩放的对位。边缘流光与放射线靠 stroke-dashoffset：
+   两条都挂 pathLength={100}，偏移 100→0 正好是「跑一圈」与「从中心画到盘边」。 */
+@keyframes fx-screen-flash { 0% { opacity: 0; } 16% { opacity: .55; } 46% { opacity: .38; } 100% { opacity: 0; } }
+@keyframes fx-shockwave { from { transform: scale(.06); opacity: 1; } 42% { opacity: 1; } to { transform: scale(var(--fx-shock-scale, 20)); opacity: 0; } }
+@keyframes fx-sweep { 0% { transform: translateX(0); opacity: 0; } 16% { opacity: .9; } 84% { opacity: .9; } 100% { transform: translateX(var(--fx-sweep-travel, 600px)); opacity: 0; } }
+@keyframes fx-vignette { 0% { opacity: 0; } 30% { opacity: .95; } 62% { opacity: .8; } 100% { opacity: 0; } }
+@keyframes fx-edge-run { 0% { stroke-dashoffset: 100; opacity: 0; } 14% { opacity: .95; } 78% { opacity: .95; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes fx-impact-draw { 0% { stroke-dashoffset: 100; opacity: 1; } 52% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes fx-banner-sweep { 0% { transform: translateX(var(--fx-banner-from, -400px)); opacity: 0; } 16% { opacity: 1; } 82% { opacity: 1; } 100% { transform: translateX(var(--fx-banner-to, 700px)); opacity: 0; } }
+@keyframes fx-storm-fall { from { transform: translateY(0); opacity: 0; } 14% { opacity: 1; } to { transform: translateY(var(--fx-storm-drop, 300px)); opacity: 0; } }
 @media (max-width: 1100px) { .board-stage > .board-svg, .board-stage > .board-fx-overlay { height: 390px; } }
 @media (max-width: 680px) {
   .board-stage > .board-svg, .board-stage > .board-fx-overlay { height: 340px; }

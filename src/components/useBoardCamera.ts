@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
+// DEV-153（真人 2026-12-05，结构 A2）：镜头特效四件（震屏／推近特写／拉远全图／平移聚焦）的量尺。
+import { FLASH_GLIDE_HOLD_SHARE, FLASH_GLIDE_IN_SHARE, FLASH_SHAKE_CYCLES } from '../shared/effectFlashes';
 
 type Point = { x: number; y: number };
 type Camera = Point & { zoom: number };
@@ -91,6 +93,65 @@ export function useBoardCamera(
     setView(box.x, box.y, fit);
   }
 
+  // ---- DEV-153 镜头特效（震屏／推近特写／拉远全图／平移聚焦四件）----
+  // 两种机制分开：**震屏**的偏移是叠在镜头之上的（`fxOffset`，不写进镜头本身）——特效层与棋盘
+  // 共用下面那个 viewBox，所以棋盘怎么抖、特效怎么跟；**移动类**（推近／平移／拉远）直接动画镜头，
+  // 结束或被打断时**归位到开工那一刻的原点**。两种共用一个计时器——镜头通道同屏只有一颗
+  // （`admitCameraFlashes`），新来的必先 `cancelFx` 掉旧的，不存在叠加。
+  // 已知取舍（交接里写明）：特效那几段里玩家自己拖动／缩放会被效果盖过去，到期归位一并归位。
+  const [fxOffset, setFxOffset] = useState<Point>({ x: 0, y: 0 });
+  const fxTimer = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+  /** 移动类要归位的原点（glide 开工那一刻捕获）；震屏不动镜头本身，用不上这份。 */
+  const fxBase = useRef<(Point & { zoom: number }) | undefined>(undefined);
+  function clearFxTimer() { if (fxTimer.current !== undefined) { clearInterval(fxTimer.current); fxTimer.current = undefined; } }
+  /** 取消当前镜头特效：停表、震屏偏移清零、移动类归位。**幂等**——没在播时是空操作。 */
+  function cancelFx() {
+    clearFxTimer();
+    setFxOffset(zero => (zero.x === 0 && zero.y === 0 ? zero : { x: 0, y: 0 }));
+    const base = fxBase.current;
+    if (base) { fxBase.current = undefined; setCamera(previous => ({ ...previous, ...base })); }
+  }
+  /** 震屏：`FLASH_SHAKE_CYCLES` 次摆动、线性衰减，振幅由强度档定（Board 读 `FLASH_SHAKE_AMPLITUDES`）。 */
+  function shake(durationMs: number, amplitude: number) {
+    cancelFx();
+    const total = Math.max(80, durationMs), started = Date.now();
+    fxTimer.current = setInterval(() => {
+      if (lockedRef.current) { clearFxTimer(); setFxOffset({ x: 0, y: 0 }); return; }
+      const ratio = Math.min(1, (Date.now() - started) / total);
+      const decay = (1 - ratio) ** 2;
+      const angle = ratio * Math.PI * 2 * FLASH_SHAKE_CYCLES;
+      setFxOffset({ x: Number((Math.sin(angle) * amplitude * decay).toFixed(2)), y: Number((Math.sin(angle * 1.7 + 1.3) * amplitude * 0.6 * decay).toFixed(2)) });
+      if (ratio >= 1) { clearFxTimer(); setFxOffset({ x: 0, y: 0 }); }
+    }, 25);
+  }
+  /** 移动类（推近／平移／拉远）：ease-out 滑入 → 停留 → smoothstep 滑回原点；原点开工即捕获，到期或被打断都归位。 */
+  function glide(target: Point & { zoom: number }, durationMs: number, holdMs: number) {
+    cancelFx();
+    const base = { ...cameraRef.current };
+    fxBase.current = base;
+    const targetZoom = Math.max(zoomMin, Math.min(MAX_ZOOM, target.zoom));
+    const total = Math.max(160, durationMs);
+    const inMs = total * FLASH_GLIDE_IN_SHARE, outMs = total * (1 - FLASH_GLIDE_IN_SHARE - FLASH_GLIDE_HOLD_SHARE), hold = Math.max(0, holdMs);
+    const started = Date.now();
+    const restore = () => { const origin = fxBase.current; if (!origin) return; fxBase.current = undefined; setCamera(previous => ({ ...previous, ...origin })); };
+    fxTimer.current = setInterval(() => {
+      if (lockedRef.current) { clearFxTimer(); restore(); return; }
+      const elapsed = Date.now() - started;
+      if (elapsed < inMs) {
+        const ratio = 1 - (1 - elapsed / inMs) ** 2; // ease-out，与上面 FB-006 那段跟随同一把尺
+        setCamera(previous => ({ x: base.x + (target.x - base.x) * ratio, y: base.y + (target.y - base.y) * ratio, zoom: base.zoom + (targetZoom - base.zoom) * ratio }));
+      } else if (elapsed < inMs + hold) {
+        // 停留那一截什么都不写：玩家这几百毫秒里自己拖动／缩放照常接管。
+      } else if (elapsed < inMs + hold + outMs) {
+        const ratio = (elapsed - inMs - hold) / outMs;
+        const eased = ratio * ratio * (3 - 2 * ratio); // smoothstep：归位那一段两端不顿
+        setCamera(previous => ({ x: target.x + (base.x - target.x) * eased, y: target.y + (base.y - target.y) * eased, zoom: targetZoom + (base.zoom - targetZoom) * eased }));
+      } else {
+        clearFxTimer(); restore();
+      }
+    }, 25);
+  }
+
   useEffect(() => {
     const node = svg.current;
     if (!active || locked || !node) return;
@@ -132,6 +193,9 @@ export function useBoardCamera(
 
   const w = width / camera.zoom;
   const h = height / camera.zoom;
+  // DEV-153：震屏那份偏移叠在镜头中心之上（棋盘与特效层共用这个 viewBox，一起抖）；
+  // `viewCenter` 不叠——落点换算读的是镜头本位，特效画在用户坐标里，视图一偏它们自然跟着偏。
+  const viewX = camera.x + fxOffset.x, viewY = camera.y + fxOffset.y;
   return {
     svg, scale, dragged, pointerDown, pointerMove, setView, fitTo, zoom: camera.zoom,
     // FB-121（DEV-141）：「画面中央」那一档的落点＝当前视野正中，正好就是 viewBox 的中心
@@ -140,6 +204,8 @@ export function useBoardCamera(
     pointerEnd: (event: PointerEvent<SVGSVGElement>) => points.current.delete(event.pointerId),
     reset: () => setCamera({ ...center, zoom: 1 }),
     recenter: () => { if (target) setCamera(previous => ({ ...target, zoom: Math.max(1.55, previous.zoom) })); },
-    viewBox: active ? `${camera.x - w / 2} ${camera.y - h / 2} ${w} ${h}` : `${origin.x} ${origin.y} ${width} ${height}`,
+    // DEV-153：镜头特效那三个动作由 `useBoardCameraFx` 按事件驱动（驱动在那一边，量尺在 effectFlashes.ts）。
+    shake, glide, cancelFx,
+    viewBox: active ? `${viewX - w / 2} ${viewY - h / 2} ${w} ${h}` : `${origin.x} ${origin.y} ${width} ${height}`,
   };
 }

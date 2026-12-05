@@ -293,6 +293,19 @@ export interface UnitCombat { maxHp: number; atk: EffectNumber; def: EffectNumbe
  *
  * **首批四件**（真人 20:4x 圈的「四件套」，全部用现成的 SVG＋CSS 画，不引外部资源）：
  * `burst` 闪光爆芯／`ring` 扩散环／`rise` 光点上浮／`text` 文字飘升（最后一档读作者那行短文本）。
+ * DEV-152（真人 2026-12-05「增加更多颜色与特效种类」）扩到**十件**：追加 `doubleRing` 双环反转／
+ * `tileGlow` 格子亮起／`starRain` 落星雨／`starBurst` 星芒爆闪／`vortex` 漩涡／`beam` 光柱；
+ * 配色同步从三档扩到七档（追加焰红／冰蓝／翠绿／幻紫）。
+ *
+ * **三种范围**（DEV-153，真人 2026-12-05「加一些不同性质的特效，如全屏范围的特效或是镜头特效」，结构 A2）：
+ * 种类按 `EFFECT_FLASH_KINDS_BY_SCOPE` 分进**棋盘特效**（上面那十件，锚在单位／格子／画面中央）、
+ * **全屏特效**（八件，罩住整块显示区域——svg 视口，宽屏下连棋盘边界外的留白一起罩住：`screenFlash` 全屏色闪／`shockwave` 整盘冲击波／`sweep` 斜向扫光／
+ * `starStorm` 全屏星雨／`edgeGlow` 边缘流光／`vignette` 暗角聚焦／`impactLines` 放射冲击线／
+ * `banner` 大字横幅——锚点钉死画面中央，属性页不出落点下拉）与
+ * **镜头特效**（四件，动镜头本身、什么都不画：`shake` 震屏／`punchIn` 推近特写／`zoomOut` 拉远全图／
+ * `panTo` 平移聚焦；其中震屏与拉远全图也不要落点）。范围由种类派生（`flashScopeOf`），**不另存一个字段**：
+ * 属性页那颗「特效范围」下拉是虚拟的——换范围＝把种类换成该范围的第一件（`GraphEditor` 的 setConfig 那一处）。
+ * 镜头通道同屏只有**一颗**（`admitCameraFlashes`：新来的替换旧的，旧的当场归位），不挤棋盘通道的六颗。
  *
  * **只画不判、也不产生等待**：这条不进 `PresentationData`——演出队列里每一项都要占一段停留、还会被
  * `blocksChoice` 按住玩家的待选择（真人原话「也不产生等待」，所以那条路整个绕开）。引擎落一条 `logHidden`
@@ -304,11 +317,18 @@ export interface UnitCombat { maxHp: number; atk: EffectNumber; def: EffectNumbe
  * 落在格子但那格不存在 → 退到触发者所在格；再退一步 → 画面中央。文字档留空 → 退成闪光爆芯。
  * 数据几何与档位全在 `shared/effectFlashes.ts`，画法在 `components/Board.tsx`，两边都不参与判定。
  */
-export type EffectFlashKind = 'burst' | 'ring' | 'rise' | 'text';
+export type EffectFlashKind =
+  | 'burst' | 'ring' | 'rise' | 'text' | 'doubleRing' | 'tileGlow' | 'starRain' | 'starBurst' | 'vortex' | 'beam'
+  // DEV-153：全屏特效八件（罩住整块显示区域，锚点钉死画面中央）。
+  | 'screenFlash' | 'shockwave' | 'sweep' | 'starStorm' | 'edgeGlow' | 'vignette' | 'impactLines' | 'banner'
+  // DEV-153：镜头特效四件（动镜头本身，画面上什么都不出现）。
+  | 'shake' | 'punchIn' | 'zoomOut' | 'panTo';
+/** 三种范围（DEV-153）：棋盘特效／全屏特效／镜头特效。由种类派生（`flashScopeOf`），节点上不另存这个字段。 */
+export type EffectFlashScope = 'board' | 'fullscreen' | 'camera';
 /** 强度三档（真人 20:4x：「时长或强度给两三个档位」）——同时改尺寸与时长，见 `FLASH_DURATIONS`／`FLASH_SCALES`。 */
 export type EffectFlashPower = 'small' | 'normal' | 'large';
-/** 配色三档：席位色（默认，跟挂在谁身上走）／暖金／冷白。席位色之外不开放自由调色。 */
-export type EffectFlashTone = 'seat' | 'gold' | 'white';
+/** 配色七档：席位色（默认，跟挂在谁身上走）／暖金／冷白／焰红／冰蓝／翠绿／幻紫（DEV-152 追加后四种）。席位色之外不开放自由调色。 */
+export type EffectFlashTone = 'seat' | 'gold' | 'white' | 'red' | 'blue' | 'green' | 'purple';
 /** 落点三档：挂在单位／落在格子／画面中央（后两档与「弹窗」同位置，但仍不产生等待）。 */
 export type EffectFlashAnchor = 'unit' | 'panel' | 'center';
 /**

@@ -1,7 +1,10 @@
 import { nodeDefinition, nodeDefinitions, objectProperties } from './registry';
 // 真人 2026-11-28：常量与创建列表的项目类型共用一张表（types.ts 那份是唯一来源），这里只把它翻成下拉项。
 import { objectLabels, constantValueTypes, type EffectGraphDocument, type EffectGraph, type GraphNode, type ObjectKind, type NodeDefinition } from './types';
-import { PANEL_LABELS, STAT_LABELS, CARD_LABELS, DURATION_LABELS, FLASH_ANCHOR_LABELS, FLASH_KIND_LABELS, FLASH_POWER_LABELS, FLASH_TONE_LABELS } from '../labels';
+import { PANEL_LABELS, STAT_LABELS, CARD_LABELS, DURATION_LABELS, FLASH_ANCHOR_LABELS, FLASH_KIND_LABELS, FLASH_POWER_LABELS, FLASH_SCOPE_LABELS, FLASH_TONE_LABELS } from '../labels';
+// DEV-153（结构 A2）：「特效范围」那颗下拉与「落点」那一行的去留都按种类派生，清单只在 effectFlashes.ts 一份。
+import { flashAnchorForced, flashScopeOf } from '../effectFlashes';
+import type { EffectFlashKind } from '../types';
 // FB-058：「属性固定」可钉的属性清单与 zod 校验同源（shared/statFixes.ts），这里只负责把它翻成下拉项。
 import { FIXABLE_STATS } from '../statFixes';
 import { t } from '../text';
@@ -36,10 +39,14 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
     position: [['top', t('graph.option.position_top')], ['bottom', t('graph.option.position_bottom')]],
     // FB-066（真人 11-13 01:19）：「限时属性调整」的计时单位，沿用储备效果那四档（DURATION_LABELS 一份，不另写一套措辞）。
     unit: Object.entries(DURATION_LABELS),
-    // DEV-141（真人 2026-11-30 的 FB-121）：「展示特效」那四个下拉。候选与顺序就是 `shared/effectFlashes.ts`
-    // 那四张清单配上 labels.ts 那四张中文表（与 FIXABLE_STATS 同一条口径：一份清单两边共用，不在此处另摆一套）。
-    // 只在这颗节点上出现——别的节点没有这四个 config 键。
-    effect: node.type === 'action:showEffect' ? Object.entries(FLASH_KIND_LABELS) : [],
+    // DEV-141（真人 2026-11-30 的 FB-121）：「展示特效」那几个下拉。候选与顺序就是 `shared/effectFlashes.ts`
+    // 那几张清单配上 labels.ts 那几张中文表（与 FIXABLE_STATS 同一条口径：一份清单两边共用，不在此处另摆一套）。
+    // 只在这颗节点上出现——别的节点没有这几个 config 键。
+    // DEV-153（结构 A2）：种类下拉只列**当前范围**里的那几件；范围本身是虚拟的（由种类派生，见下面 config 那一段）。
+    scope: node.type === 'action:showEffect' ? Object.entries(FLASH_SCOPE_LABELS) : [],
+    effect: node.type === 'action:showEffect'
+      ? Object.entries(FLASH_KIND_LABELS).filter(([id]) => flashScopeOf(id as EffectFlashKind) === flashScopeOf(String(node.config.effect ?? 'burst') as EffectFlashKind))
+      : [],
     power: node.type === 'action:showEffect' ? Object.entries(FLASH_POWER_LABELS) : [],
     tone: node.type === 'action:showEffect' ? Object.entries(FLASH_TONE_LABELS) : [],
     anchor: node.type === 'action:showEffect' ? Object.entries(FLASH_ANCHOR_LABELS) : [],
@@ -47,11 +54,21 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
     field: document.records.find(r => r.id === node.config.recordId)?.fields.map(f => [f.id, f.label]) ?? [],
   };
   const labels: Record<string, string> = { cardType: t('graph.field_label.card_type'), hyper: t('graph.field_label.hyper'), excludeKO: t('graph.field_label.exclude_ko'), excludeSelf: t('graph.field_label.exclude_self'), descending: t('graph.field_label.descending'), highest: t('graph.field_label.highest'), reset: t('graph.field_label.reset'), end: t('graph.field_label.end'), includeMin: t('graph.field_label.include_min'), includeMax: t('graph.field_label.include_max'), rounding: t('graph.field_label.rounding'), ranges: t('graph.field_label.ranges'), cases: t('graph.field_label.cases'), object: t('graph.field_label.object'), property: t('graph.field_label.property'), key: t('graph.field_label.key'), valueType: t('graph.field_label.value_type'), itemType: t('graph.field_label.item_type'), operator: t('graph.field_label.operator'), variableId: t('graph.field_label.variable_id'), recordId: t('graph.field_label.record_id'), graphId: t('graph.field_label.graph_id'), functionId: t('graph.field_label.function_id'), operation: t('graph.field_label.operation'), field: t('graph.field_label.field'), count: t('graph.field_label.count'), stat: t('graph.field_label.stat'), mode: t('graph.field_label.mode'), costMin: t('graph.field_label.cost_min'), costMax: t('graph.field_label.cost_max'), levelMin: t('graph.field_label.level_min'), levelMax: t('graph.field_label.level_max'), tags: t('graph.field_label.tags'), tagMode: t('graph.field_label.tag_mode'), label: t('graph.field_label.label'), text: t('graph.field_label.text'), name: t('graph.field_label.name'), reserveId: t('graph.field_label.reserve_id'), cardId: t('graph.field_label.card_id'), panelType: t('graph.field_label.panel_type'), turnScope: t('graph.field_label.turn_scope'), unit: t('graph.field_label.duration_unit'),
-    // DEV-141（FB-121）：「展示特效」那四个下拉的字段名（共用两个字在那儿看不出在选什么，与上面 fx_* 那四条词条一一对应）。
-    effect: t('graph.field_label.fx_kind'), power: t('graph.field_label.fx_power'), tone: t('graph.field_label.fx_tone'), anchor: t('graph.field_label.fx_anchor') };
+    // DEV-141（FB-121）：「展示特效」那五个下拉的字段名（共用两个字在那儿看不出在选什么，与上面 fx_* 那几条词条一一对应）。
+    scope: t('graph.field_label.fx_scope'), effect: t('graph.field_label.fx_kind'), power: t('graph.field_label.fx_power'), tone: t('graph.field_label.fx_tone'), anchor: t('graph.field_label.fx_anchor') };
   const { spec, issue } = configurationPresentation(node, graph, document);
   Object.assign(options, spec.configOptions);
-  const config = { ...spec.config, ...node.config };
+  let config: Record<string, unknown> = { ...spec.config, ...node.config };
+  // DEV-153（结构 A2）：这颗节点上还有两处「虚拟」处理——
+  // ① 「特效范围」那一行排在最前，它的值是**由种类派生**的（`flashScopeOf`），node.config 里不存这个键；
+  //    作者换范围时 `GraphEditor` 的 setConfig 把种类换成该范围的第一件，下一轮渲染这一行自然跟着变。
+  // ② 落点钉死画面中央的种类（全屏八件＋震屏／拉远全图）不出落点那一行——那一档改落点没有任何作用，
+  //    摆着只会让作者多问一句（引擎那侧的 `resolveFlash` 读的是同一份 `flashAnchorForced`）。
+  if (node.type === 'action:showEffect') {
+    const kind = String(config.effect ?? 'burst') as EffectFlashKind;
+    const anchored = flashAnchorForced(kind) ? Object.fromEntries(Object.entries(config).filter(([key]) => key !== 'anchor')) : config;
+    config = { scope: flashScopeOf(kind), ...anchored };
+  }
   if (config.subgraphId) {
     delete config.subgraphId;
     delete config.subgraphSignature;

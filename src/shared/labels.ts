@@ -1,4 +1,4 @@
-import type { CardDefinition, CardType, CharacterDefinition, ContentKind, EffectFlashAnchor, EffectFlashKind, EffectFlashPower, EffectFlashTone, EventField, FieldEvent, Hook, PanelType, PassiveTarget, WorkDisplayCarrier, WorkDisplayMotion } from './types';
+import type { CardDefinition, CardType, CharacterDefinition, ContentKind, EffectFlashAnchor, EffectFlashKind, EffectFlashPower, EffectFlashScope, EffectFlashTone, EventField, FieldEvent, Hook, PanelType, PassiveTarget, WorkDisplayCarrier, WorkDisplayMotion } from './types';
 import { isBlankHyperId } from './blankHyper';
 import { t } from './text';
 
@@ -117,18 +117,36 @@ export const DISPLAY_MOTION_LABELS = {
   tremble: t('common.display_motion.tremble'), wipe: t('common.display_motion.wipe'),
   spin: t('common.display_motion.spin'),
 } satisfies Record<WorkDisplayMotion, string>;
-// DEV-141（真人 2026-11-30 的 FB-121）：「展示特效」节点那四个下拉的候选名。
+// DEV-141（真人 2026-11-30 的 FB-121）：「展示特效」节点那五个下拉的候选名。
 // 与上面两张表同一口径：书写顺序就是工坊下拉的顺序，棋盘上那颗特效的 `data-fx-*` 也写这几个代码。
 // 取值清单本身在 `shared/effectFlashes.ts`（那边是几何与档位的一份来源），这里只出中文名。
 export const FLASH_KIND_LABELS = {
   burst: t('common.fx_kind.burst'), ring: t('common.fx_kind.ring'),
   rise: t('common.fx_kind.rise'), text: t('common.fx_kind.text'),
+  // DEV-152：追加的六种（书写顺序＝下拉顺序＝EFFECT_FLASH_KINDS_BY_SCOPE.board）。
+  doubleRing: t('common.fx_kind.double_ring'), tileGlow: t('common.fx_kind.tile_glow'),
+  starRain: t('common.fx_kind.star_rain'), starBurst: t('common.fx_kind.star_burst'),
+  vortex: t('common.fx_kind.vortex'), beam: t('common.fx_kind.beam'),
+  // DEV-153：全屏八件（书写顺序＝下拉顺序＝EFFECT_FLASH_KINDS_BY_SCOPE.fullscreen）。
+  screenFlash: t('common.fx_kind.screen_flash'), shockwave: t('common.fx_kind.shockwave'),
+  sweep: t('common.fx_kind.sweep'), starStorm: t('common.fx_kind.star_storm'),
+  edgeGlow: t('common.fx_kind.edge_glow'), vignette: t('common.fx_kind.vignette'),
+  impactLines: t('common.fx_kind.impact_lines'), banner: t('common.fx_kind.banner'),
+  // DEV-153：镜头四件（书写顺序＝下拉顺序＝EFFECT_FLASH_KINDS_BY_SCOPE.camera）。
+  shake: t('common.fx_kind.shake'), punchIn: t('common.fx_kind.punch_in'),
+  zoomOut: t('common.fx_kind.zoom_out'), panTo: t('common.fx_kind.pan_to'),
 } satisfies Record<EffectFlashKind, string>;
+/** DEV-153：「特效范围」那颗下拉的候选名（结构 A2：范围由种类派生，这颗下拉只是种类的分组读法）。 */
+export const FLASH_SCOPE_LABELS = {
+  board: t('common.fx_scope.board'), fullscreen: t('common.fx_scope.fullscreen'), camera: t('common.fx_scope.camera'),
+} satisfies Record<EffectFlashScope, string>;
 export const FLASH_POWER_LABELS = {
   small: t('common.fx_power.small'), normal: t('common.fx_power.normal'), large: t('common.fx_power.large'),
 } satisfies Record<EffectFlashPower, string>;
 export const FLASH_TONE_LABELS = {
   seat: t('common.fx_tone.seat'), gold: t('common.fx_tone.gold'), white: t('common.fx_tone.white'),
+  // DEV-152：追加的四种配色。
+  red: t('common.fx_tone.red'), blue: t('common.fx_tone.blue'), green: t('common.fx_tone.green'), purple: t('common.fx_tone.purple'),
 } satisfies Record<EffectFlashTone, string>;
 export const FLASH_ANCHOR_LABELS = {
   unit: t('common.fx_anchor.unit'), panel: t('common.fx_anchor.panel'), center: t('common.fx_anchor.center'),

@@ -790,7 +790,7 @@ test('the 获得此效果时 entry shows up for reserve works with the stacking-
   expect((await request.delete('/api/library', { headers, data: { ids: [standalone.id, host.id] } })).ok()).toBe(true);
 });
 
-test('the FB-121 flash node offers four dropdowns and swaps its ports with them', async ({ page, request }) => {
+test('the FB-121 flash node offers scope-narrowed dropdowns and swaps its ports with them', async ({ page, request }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   const graph = createGraph('event', '使用此卡时', 'onPlay');
   const flash = createNode('action:showEffect', { x: 420, y: 120 });
@@ -810,13 +810,14 @@ test('the FB-121 flash node offers four dropdowns and swaps its ports with them'
   await page.getByLabel('搜索节点和属性').fill('');
 
   const node = page.locator(`.react-flow__node[data-id="${flash.id}"]`), inspector = page.locator('.graph-inspector');
-  // 四个下拉的候选就是那四张清单（各多一项「请选择」占位）：种类四件、强度三档、配色三档、落点三档。
-  await expect(node.getByLabel('特效种类', { exact: true }).locator('option')).toHaveCount(5);
+  // 下拉的候选就是那几张清单（各多一项「请选择」占位）：种类十件（DEV-152 起；DEV-153 起按「特效范围」
+  // 收窄，这颗节点上另有范围下拉一颗，见下面那段）、强度三档、配色七种、落点三档。
+  await expect(node.getByLabel('特效种类', { exact: true }).locator('option')).toHaveCount(11);
   await expect(node.getByLabel('强度', { exact: true }).locator('option')).toHaveCount(4);
-  await expect(node.getByLabel('配色', { exact: true }).locator('option')).toHaveCount(4);
+  await expect(node.getByLabel('配色', { exact: true }).locator('option')).toHaveCount(8);
   await expect(node.getByLabel('落点', { exact: true }).locator('option')).toHaveCount(4);
-  for (const label of ['闪光爆芯', '扩散环', '光点上浮', '文字飘升']) await expect(node.getByLabel('特效种类', { exact: true }).locator('option', { hasText: label })).toHaveCount(1);
-  for (const label of ['席位色', '暖金', '冷白']) await expect(node.getByLabel('配色', { exact: true }).locator('option', { hasText: label })).toHaveCount(1);
+  for (const label of ['闪光爆芯', '扩散环', '光点上浮', '文字飘升', '双环反转', '格子亮起', '落星雨', '星芒爆闪', '漩涡', '光柱']) await expect(node.getByLabel('特效种类', { exact: true }).locator('option', { hasText: label })).toHaveCount(1);
+  for (const label of ['席位色', '暖金', '冷白', '焰红', '冰蓝', '翠绿', '幻紫']) await expect(node.getByLabel('配色', { exact: true }).locator('option', { hasText: label })).toHaveCount(1);
   // 端口跟着档位走：默认「挂在单位身上」只给「目标单位」这一条数据端口。
   await expect(node.locator('.target[data-handleid="target"]')).toHaveCount(1);
   await expect(node.locator('.target[data-handleid="panel"]')).toHaveCount(0);
@@ -832,14 +833,50 @@ test('the FB-121 flash node offers four dropdowns and swaps its ports with them'
   await node.getByLabel('特效种类', { exact: true }).selectOption('text');
   await expect(node.locator('.target[data-handleid="text"]')).toHaveCount(1);
   await expect(node.locator('.target[data-handleid="panel"]')).toHaveCount(0);
+  // DEV-153（结构 A2）：「特效范围」那颗下拉——种类随范围收窄；范围行本身是虚拟的
+  // （由种类派生、不落 config），换范围＝把种类换成该范围的第一件。
+  await expect(node.getByLabel('特效范围', { exact: true }).locator('option')).toHaveCount(4);
+  for (const label of ['棋盘特效', '全屏特效', '镜头特效']) await expect(node.getByLabel('特效范围', { exact: true }).locator('option', { hasText: label })).toHaveCount(1);
+  // 此刻种类是「文字飘升」（棋盘范围）：种类下拉十件＋占位＝11 项。
+  await expect(node.getByLabel('特效种类', { exact: true })).toHaveValue('text');
+  // 范围换「全屏」→ 种类变成该范围第一件（全屏色闪），下拉九件（八件＋占位），落点那一行撤掉。
+  await node.getByLabel('特效范围', { exact: true }).selectOption('fullscreen');
+  await expect(node.getByLabel('特效种类', { exact: true })).toHaveValue('screenFlash');
+  await expect(node.getByLabel('特效种类', { exact: true }).locator('option')).toHaveCount(9);
+  for (const label of ['全屏色闪', '整盘冲击波', '斜向扫光', '全屏星雨', '边缘流光', '暗角聚焦', '放射冲击线', '大字横幅']) await expect(node.getByLabel('特效种类', { exact: true }).locator('option', { hasText: label })).toHaveCount(1);
+  await expect(node.getByLabel('落点', { exact: true })).toHaveCount(0);
+  // 全屏种类没有落点端口；换成大字横幅才多出一条文本端口。
+  await expect(node.locator('.target[data-handleid="target"]')).toHaveCount(0);
+  await expect(node.locator('.target[data-handleid="text"]')).toHaveCount(0);
+  await node.getByLabel('特效种类', { exact: true }).selectOption('banner');
+  await expect(node.locator('.target[data-handleid="text"]')).toHaveCount(1);
+  // 范围换「镜头」→ 种类变成「震屏」，下拉五件（四件＋占位）；震屏既没有落点也没有端口。
+  await node.getByLabel('特效范围', { exact: true }).selectOption('camera');
+  await expect(node.getByLabel('特效种类', { exact: true })).toHaveValue('shake');
+  await expect(node.getByLabel('特效种类', { exact: true }).locator('option')).toHaveCount(5);
+  for (const label of ['震屏', '推近特写', '拉远全图', '平移聚焦']) await expect(node.getByLabel('特效种类', { exact: true }).locator('option', { hasText: label })).toHaveCount(1);
+  await expect(node.getByLabel('落点', { exact: true })).toHaveCount(0);
+  // 推近特写要落点（朝谁推）：落点那一行回来，选「挂在单位身上」给目标单位端口。
+  await node.getByLabel('特效种类', { exact: true }).selectOption('punchIn');
+  await expect(node.getByLabel('落点', { exact: true })).toHaveCount(1);
+  await expect(node.locator('.target[data-handleid="target"]')).toHaveCount(0);
+  await node.getByLabel('落点', { exact: true }).selectOption('unit');
+  await expect(node.locator('.target[data-handleid="target"]')).toHaveCount(1);
+  // 换回棋盘范围＋文字飘升＋画面中央：下面保存断言的那一组（范围换回去时种类落该范围第一件，再点成文字）。
+  await node.getByLabel('特效范围', { exact: true }).selectOption('board');
+  await node.getByLabel('特效种类', { exact: true }).selectOption('text');
+  await node.getByLabel('落点', { exact: true }).selectOption('center');
   // 属性页那一份与节点里联动（同一份 config，不是两套控件）。
   await node.locator('header').click();
   await expect(inspector.getByLabel('落点', { exact: true })).toHaveValue('center');
+  await expect(inspector.getByLabel('特效范围', { exact: true })).toHaveValue('board');
   await inspector.getByLabel('强度', { exact: true }).selectOption('large');
   await expect(node.getByLabel('强度', { exact: true })).toHaveValue('large');
   await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
   const library = await (await request.get('/api/library')).json();
   const stored = library.definitions.find((item: { id: string }) => item.id === card.id).effectGraph.graphs[0].nodes.find((item: { id: string }) => item.id === flash.id);
   expect(stored.config).toMatchObject({ effect: 'text', power: 'large', tone: 'seat', anchor: 'center' });
+  // 范围是虚拟字段：config 里不该出现「scope」那一键（换范围时 setConfig 把它折成了种类）。
+  expect(stored.config).not.toHaveProperty('scope');
   expect(errors).toEqual([]);
 });

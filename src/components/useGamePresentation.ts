@@ -3,7 +3,10 @@ import type { EffectFlash, GameEvent, PlayerView } from '../shared/types';
 import { presentationBattleSides, blocksChoice, enqueuePresentation, hasPresentationRoll, movementStepMs, presentationDuration, PRESENTATION_EXIT_MS, DICE_ROLL_MS } from './presentationQueue';
 // FB-121（真人 2026-11-30 的「展示特效」节点，`DEV-141`）：棋盘层那一次性的特效在这里排——同屏几颗、
 // 每颗活多久、什么时候撤，都在 `shared/effectFlashes.ts` 那一份里（那边只出数据与几何）。
-import { admitFlashes, flashDurationMs } from '../shared/effectFlashes';
+// DEV-153（真人 2026-12-05，结构 A2）：这里按 `isCameraFlashKind` 把特效分成**两条通道**——
+// 棋盘那十六件照旧（同屏六颗、丢新式）；镜头那四件走 `cameraFlashes`（同屏一颗、替换式），
+// 由 `useBoardCameraFx` 驱动镜头，两条通道不互相挤额度。
+import { admitCameraFlashes, admitFlashes, flashDurationMs, isCameraFlashKind } from '../shared/effectFlashes';
 /** 一颗正在棋盘上播的特效：`expiresAt` 是它该从 DOM 上消失的时刻（按加入那一刻 ＋ 档位时长算好的绝对时间）。 */
 export interface BoardFlash { seq: number; flash: EffectFlash; duration: number; expiresAt: number }
 // FB-079（真人 2026-11-13 22:17）：「减少动画」开关换成「游戏节奏」三档（无 / 快 / 慢），
@@ -21,6 +24,9 @@ export function useGamePresentation(game: PlayerView, online: boolean, hidden: b
   // 队列里每一项都要占一段弹窗停留、还会被 `blocksChoice` 按住玩家的待选择，而这条要的是「不产生等待」
   // （口径与为什么这么做写在 `shared/types.ts` 的 `EffectFlash`）。这里只当它们随视图到位即播。
   const [boardFlashes, setBoardFlashes] = useState<BoardFlash[]>([]);
+  // DEV-153：镜头通道（震屏／推近特写／拉远全图／平移聚焦）。同屏**一颗**、新来的替换旧的
+  // （`admitCameraFlashes`）——镜头是移动不是装饰，叠着只会打架；到点或换局同样撤下，镜头归位。
+  const [cameraFlashes, setCameraFlashes] = useState<BoardFlash[]>([]);
   const [moveProgress, setMoveProgress] = useState<{ seq: number; step: number }>();
   const [exitingSeq, setExitingSeq] = useState<number>();
   const [rolledSeq, setRolledSeq] = useState<number>();
@@ -63,7 +69,7 @@ export function useGamePresentation(game: PlayerView, online: boolean, hidden: b
       || game.revision < previous.revision || !active || previous.active !== active;
     setObservedSeq(latest);
     cursor.current = { id: game.id, map: game.mapId, seq: latest, online, hidden, active, revision: game.revision, events: game.events };
-    if (reset || disabled) { setQueue([]); setBoardFlashes([]); setBattleWindow(game.battle ? { id: `${game.id}:live`, attacker: game.battle.attacker, defender: game.battle.defender } : undefined); setMoveProgress(undefined); setRolledSeq(undefined); setRollStartedSeq(undefined); setExitingSeq(undefined); return; }
+    if (reset || disabled) { setQueue([]); setBoardFlashes([]); setCameraFlashes([]); setBattleWindow(game.battle ? { id: `${game.id}:live`, attacker: game.battle.attacker, defender: game.battle.defender } : undefined); setMoveProgress(undefined); setRolledSeq(undefined); setRollStartedSeq(undefined); setExitingSeq(undefined); return; }
     const fresh = game.events.filter(event => event.seq > previous.seq);
     if (fresh.length) setQueue(current => enqueuePresentation(current, fresh));
     // FB-121：⑦ 那条「切后台、断线重连、换局都不补播」就落在这个分支顺序上——上面那条 reset（断线／切走／
@@ -72,16 +78,21 @@ export function useGamePresentation(game: PlayerView, online: boolean, hidden: b
     // 节奏拨到「无」（或系统减少动效、或本机验证关掉演出）时整条不播：一次性特效没有「停了还读得清」的要求。
     if (fresh.length && !reduceMotion) {
       const incoming = fresh.filter(event => event.fx);
-      if (incoming.length) setBoardFlashes(current => {
+      // DEV-153：镜头特效分流。棋盘通道照旧「丢新式」（admitFlashes：满六颗丢新的）；
+      // 镜头通道「替换式」（admitCameraFlashes：只留最新一颗，旧的由 useBoardCameraFx 归位）。
+      const cameraIncoming = incoming.filter(event => isCameraFlashKind((event.fx as EffectFlash).kind));
+      const boardIncoming = incoming.filter(event => !isCameraFlashKind((event.fx as EffectFlash).kind));
+      const toBoardFlash = (event: GameEvent): BoardFlash => {
+        const flash = event.fx as EffectFlash;
+        const duration = flashDurationMs(flash.power);
+        return { seq: event.seq, flash, duration, expiresAt: Date.now() + duration };
+      };
+      if (boardIncoming.length) setBoardFlashes(current => {
         // 同屏最多 `FLASH_CONCURRENCY` 颗，多出来的**直接丢**而不是排队积压：装饰不该排到下一次行动前面（⑦）。
         // 这条上限本身在 `admitFlashes` 里，单测钉它（那条判据见 tests/effect-flashes.test.ts）。
-        const now = Date.now();
-        return [...current, ...admitFlashes(incoming, current.length).map(event => {
-          const flash = event.fx as EffectFlash;
-          const duration = flashDurationMs(flash.power);
-          return { seq: event.seq, flash, duration, expiresAt: now + duration };
-        })];
+        return [...current, ...admitFlashes(boardIncoming, current.length).map(toBoardFlash)];
       });
+      if (cameraIncoming.length) setCameraFlashes(admitCameraFlashes(cameraIncoming.map(toBoardFlash)));
     }
   }, [game.id, game.mapId, game.revision, game.events, game.you, latest, online, hidden, disabled]);
   // FB-121：到点就把那颗特效从棋盘上撤掉。`expiresAt` 是**绝对时刻**，所以列表一变重新排一遍计时器也不会
@@ -94,6 +105,16 @@ export function useGamePresentation(game: PlayerView, online: boolean, hidden: b
     }, Math.max(0, item.expiresAt - now)));
     return () => timers.forEach(clearTimeout);
   }, [boardFlashes]);
+  // DEV-153：镜头通道同一把尺——到点把那一条从列表撤下；`useBoardCameraFx` 看见列表变空或 seq
+  // 变了就把镜头归位（cancelFx）。**归位在驱动那侧，不在这里**：这边只管「什么时候该撤下」。
+  useLayoutEffect(() => {
+    if (!cameraFlashes.length) return;
+    const now = Date.now();
+    const timers = cameraFlashes.map(item => setTimeout(() => {
+      setCameraFlashes(current => current.filter(flash => flash.seq !== item.seq));
+    }, Math.max(0, item.expiresAt - now)));
+    return () => timers.forEach(clearTimeout);
+  }, [cameraFlashes]);
   useLayoutEffect(() => {
     const data = cue?.presentation;
     const pair = presentationBattleSides(game, cue);
@@ -148,7 +169,7 @@ export function useGamePresentation(game: PlayerView, online: boolean, hidden: b
       boardPositions[data.actor] = data.path[Math.min(step, data.path.length - 1)];
     }
   }
-  return { observedSeq, battleWindow: battleWindow ?? (cue && presentationBattleSides(game, cue) ? { ...presentationBattleSides(game, cue)!, id: `${game.id}:${cue.seq}` } : undefined), finishExit, boardPositions, boardFlashes, cue, exiting: !!cue && exitingSeq === cue.seq, waitingForRoll, rolling, roll,
+  return { observedSeq, battleWindow: battleWindow ?? (cue && presentationBattleSides(game, cue) ? { ...presentationBattleSides(game, cue)!, id: `${game.id}:${cue.seq}` } : undefined), finishExit, boardPositions, boardFlashes, cameraFlashes, cue, exiting: !!cue && exitingSeq === cue.seq, waitingForRoll, rolling, roll,
     busy: waitingForRoll || rolling || blocksChoice(cue),
     autoRoll, setAutoRoll, setPace, pace, followsSystem: paceChoice === undefined, dwellScale, reduceMotion, systemReduced };
 }

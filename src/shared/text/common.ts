@@ -198,18 +198,45 @@ export const commonTexts = {
   // 词条层自己抛的开发期错误（界面见不到，但也不留写死中文：core.ts 与 effectText.ts 共用这句）。
   'text.error.unexpected_params': '词条 {key} 多传了用不上的参数：{names}',
 // DEV-141（真人 2026-11-30 的 FB-121）：「展示特效」节点的四类特效、三档强度、三种配色与三档落点。
-// 书写顺序就是工坊那四个下拉的顺序（与上面 DISPLAY_STYLE_LABELS 同一口径）；节点上的代码写在
-// `shared/effectFlashes.ts` 那四张清单里，这里只出中文名。
+// DEV-152（真人 2026-12-05）：特效扩到十类、配色扩到七种（追加的六类与四种排在后面，书写顺序就是下拉顺序）。
+// DEV-153（真人 2026-12-05）：再加全屏八件与镜头四件（种类 22），外加「特效范围」三档（结构 A2）。
+// 书写顺序就是工坊那几个下拉的顺序（与上面 DISPLAY_STYLE_LABELS 同一口径）；节点上的代码写在
+// `shared/effectFlashes.ts` 那几张清单里，这里只出中文名。
   'common.fx_kind.burst': '闪光爆芯',
   'common.fx_kind.ring': '扩散环',
   'common.fx_kind.rise': '光点上浮',
   'common.fx_kind.text': '文字飘升',
+  'common.fx_kind.double_ring': '双环反转',
+  'common.fx_kind.tile_glow': '格子亮起',
+  'common.fx_kind.star_rain': '落星雨',
+  'common.fx_kind.star_burst': '星芒爆闪',
+  'common.fx_kind.vortex': '漩涡',
+  'common.fx_kind.beam': '光柱',
+  'common.fx_kind.screen_flash': '全屏色闪',
+  'common.fx_kind.shockwave': '整盘冲击波',
+  'common.fx_kind.sweep': '斜向扫光',
+  'common.fx_kind.star_storm': '全屏星雨',
+  'common.fx_kind.edge_glow': '边缘流光',
+  'common.fx_kind.vignette': '暗角聚焦',
+  'common.fx_kind.impact_lines': '放射冲击线',
+  'common.fx_kind.banner': '大字横幅',
+  'common.fx_kind.shake': '震屏',
+  'common.fx_kind.punch_in': '推近特写',
+  'common.fx_kind.zoom_out': '拉远全图',
+  'common.fx_kind.pan_to': '平移聚焦',
+  'common.fx_scope.board': '棋盘特效',
+  'common.fx_scope.fullscreen': '全屏特效',
+  'common.fx_scope.camera': '镜头特效',
   'common.fx_power.small': '小',
   'common.fx_power.normal': '标准',
   'common.fx_power.large': '大',
   'common.fx_tone.seat': '席位色',
   'common.fx_tone.gold': '暖金',
   'common.fx_tone.white': '冷白',
+  'common.fx_tone.red': '焰红',
+  'common.fx_tone.blue': '冰蓝',
+  'common.fx_tone.green': '翠绿',
+  'common.fx_tone.purple': '幻紫',
   'common.fx_anchor.unit': '挂在单位身上',
   'common.fx_anchor.panel': '落在格子上',
   'common.fx_anchor.center': '画面中央',

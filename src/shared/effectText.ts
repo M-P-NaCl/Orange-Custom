@@ -1,4 +1,6 @@
 import { DURATION_LABELS, FLASH_ANCHOR_LABELS, FLASH_KIND_LABELS, FLASH_POWER_LABELS, FLASH_TONE_LABELS, HOOK_LABELS, PANEL_LABELS, RESPONSE_EVENT_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from './labels';
+// DEV-153：措辞里那条「落点」也要读钉死口径（全屏八件＋震屏／拉远全图一律写「画面中央」）。
+import { flashAnchorForced } from './effectFlashes';
 import type { CardType, Expr, Hook, PassiveEffect, Script, Statement } from './types';
 import { displayValue, isInfinite } from './effectValues';
 import { cardActivationLabel } from './effectRoots';
@@ -168,12 +170,14 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
       case 'playMusic': return [[prefix, tx('music.action_help')]];
       case 'notice': return [line(se('effect.statement.notice', { text: JSON.stringify(node.text) }))];
       // DEV-141（真人 2026-11-30 的 FB-121）：「展示特效」与「弹窗提示」同一档——只出画面、不进结算。
-      // 四个档位都是节点属性里的代码，中文名走 labels.ts 那四张表（与工坊那四个下拉同源）。
+      // 五个档位都是节点属性里的代码，中文名走 labels.ts 那几张表（与工坊那几个下拉同源）。
+      // DEV-153：落点钉死画面中央的种类（全屏八件＋震屏／拉远全图）在这句措辞里也写「画面中央」——
+      // 作者存的那个 anchor 在那几档上不起作用，措辞不能照抄它（引擎 resolveFlash 与属性页读同一份口径）。
       case 'showEffect': return [line(se('effect.statement.show_effect', {
         kind: FLASH_KIND_LABELS[node.effect] ?? node.effect,
         power: FLASH_POWER_LABELS[node.power ?? 'normal'],
         tone: FLASH_TONE_LABELS[node.tone ?? 'seat'],
-        anchor: FLASH_ANCHOR_LABELS[node.anchor ?? 'unit'],
+        anchor: FLASH_ANCHOR_LABELS[flashAnchorForced(node.effect) ? 'center' : node.anchor ?? 'unit'],
       }))];
     }
   });
