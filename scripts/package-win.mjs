@@ -2,6 +2,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { dirname, join, resolve, sep } from 'node:path';
 import { zipSync } from 'fflate';
 import { createHash } from 'node:crypto';
+import { archiveOldReleases } from './release-archive.mjs';
 
 if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('请在 Windows x64 上使用 Node.js 24+ 制作 Windows 包');
 if (Number(process.versions.node.split('.')[0]) < 24) throw new Error('发布包需要 Node.js 24 或更高版本');
@@ -37,3 +38,6 @@ visit(root);const bytes=zipSync(entries,{level:6});writeFileSync(join(outputDir,
 const checksum=createHash('sha256').update(bytes).digest('hex');
 writeFileSync(join(outputDir,releaseName+'.zip.sha256'),`${checksum}  ${releaseName}.zip\n`);
 console.log(`Windows 游戏包：${root}\nZIP ${(bytes.length/1024/1024).toFixed(1)} MiB；包含独立 Node.js 运行时。`);
+// Only the real release folder keeps the "newest three, older ones in previous/" rule; the joint
+// entry archives once, after both platforms land in release/.
+if (outputDir === resolve('release')) archiveOldReleases();

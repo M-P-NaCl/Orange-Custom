@@ -5,6 +5,7 @@ import { root, cache, prepareTools, signing, sha256 } from './android/common.mjs
 import { buildAndroid } from './android/build.mjs';
 import { buildId } from './build-id.mjs';
 import { ensureEmulator } from './android/emulator.mjs';
+import { archiveOldReleases } from './release-archive.mjs';
 
 // One full gate and one immutable source snapshot for both platforms.
 const androidOnly = process.argv.includes('--android');
@@ -36,4 +37,6 @@ const artifacts=readdirSync(stage).filter(name=>/\.(apk|zip)$/.test(name)).map(n
 writeFileSync(join(stage,`OrangeCustom-${version}-release.json`),JSON.stringify({version,build,artifacts,android:{...apk,path:undefined},runtimeTests:'x86_64 emulator; arm64 hardware pending'},null,2)+'\n');
 for(const name of readdirSync(stage)) { if(existsSync(join(release,name)))throw new Error(`Release target exists: ${name}`); }
 for(const name of readdirSync(stage))renameSync(join(stage,name),join(release,name));
+// Newest three releases stay side by side in release/; older artifacts move to release/previous/.
+archiveOldReleases({ releaseDir: release });
 console.log(`Joint release ready: ${version} / ${build}`);

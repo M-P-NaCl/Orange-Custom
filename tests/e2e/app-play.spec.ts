@@ -262,9 +262,16 @@ test('the board lists the field events the room actually enabled, not the map on
   await eventBlock.locator('> summary').click();
   const picks = eventBlock.locator('.field-event-picks');
   // 内置地图那两项本来勾着（与 1433 行那条同一事实），取消慈善、再勾五项地图没有的。
-  await picks.locator('label').filter({ hasText: '慈善' }).click();
+  // 每一次点完都等那一项自己落定再点下一项：这颗勾选框是**服务端回来才生效**的受控框，
+  // 连着点会让下一次点击按还没回来的旧清单重算整份设置、把前一次挤掉（联合打包那两轮
+  // full 各丢过一～三项，单跑这条 1.5 秒必过）。等落定不是加超时，是让这一串点击变成
+  // 真人那样一次一个。
+  const pickOf = (name: string) => picks.locator('label').filter({ hasText: name }).locator('input');
+  await pickOf('慈善').click();
+  await expect(pickOf('慈善'), '取消地图自带的慈善').not.toBeChecked();
   for (const name of ['空袭', '战场', '疾行', '冰冻', '黏液']) {
-    await picks.locator('label').filter({ hasText: name }).click();
+    await pickOf(name).click();
+    await expect(pickOf(name), `勾上 ${name}`).toBeChecked();
   }
   await expect(picks.locator('input:checked')).toHaveCount(6);
   await eventBlock.locator('> summary').click();

@@ -1,5 +1,23 @@
 # 项目进度与交接
 
+## 2026-12-05 · DEV-155 `release/` 只留最新三版，更旧的自动进 `previous/`
+
+- 真人要求：「将 release 中，超过 3 个版本之前的包体放置在 previous 文件夹中，且以后每次打新包后都这么做。（已经解压的包体不受影响）」。开工基线 master / 30de952 ＋ DEV-154 那五份未提交改动（版本面与那条 FB-100 判据），本波在其上增量做归档规则，未提交。
+- 落点（**5 份文件**：新增 2、改 3）：新增 `scripts/release-archive.mjs`（`order(version)` 按 `major*1e8+minor*1e6+patch*1e4+(preview ?? 9999)` 排序，与 `scripts/android/common.mjs` 的 `versionCode` 同一把尺，所以 preview.20 < preview.21 < 同版本的正式版；`planArchive(entries, keep=3)` 是**纯规划**——只认 `OrangeCustom-<版本>-win-x64|android-arm64-v8a|release` 那一族文件名，其它条目一个不动；`archiveOldReleases()` 才动盘，`renameSync` 搬字节）；新增 `tests/release-archive.test.ts` 三项（排序口径、规划把旧版连同 `.sha256` 侧车一起搬且少于三份时一份不搬、实搬后 `release/` 只剩最新三版＋`previous/`＋**解压目录原样**、重复跑是空操作）；`scripts/package-release.mjs` 在两份产物落进 `release/` 之后调一次；`scripts/package-win.mjs` 只在输出目录**就是** `release/` 时调（联合入口那次输出到 `.cache/android/release-*` 暂存目录，由联合入口自己收口，不重复搬）；`package.json` 多一条 `release:archive` 便于单独跑。**口径写进 AGENTS.md** 那条新的 release 规则。
+- 执行结果：`npm.cmd run release:archive` 把 **37 份旧产物**搬进 `release/previous/`（`0.1.0` 与 `preview.1`～`preview.18` 的 ZIP 与侧车）；`release/` 现在只并排 `preview.19`／`20`／`21` 三版的 ZIP、APK、`.sha256`、`.apk.json` 与 `-release.json`。**三个已解压目录一个没动**（`OrangeCustom-0.1.0-win-x64`／`OrangeCustom-0.1.1-preview.18-win-x64`／`archive-preview.5-build-830631db7e0ed64b` 仍在原处）——那是真人自己的交付目录，规则只管产物文件。
+- 验证：`npm.cmd run verify:quick` 全绿 **21.2 秒**（tsc 0 错、词条 3461 条／23 域、112 节点／40 目录、单测 **47 文件 700 项**，含本波新增那三项；日志 `.cache/preview21/quick-archive.log`）。没新建 e2e spec，`scripts/verify/registry.mjs` 无需登记。DEV-154 那包（`74e3aba37f8fb405`）的产物与验收结论不变，本波只改文件位置。
+- 下次打包不用额外动作：`package:all` 收尾会自己搬（那时 `release/` 会留下 preview.20／21／22 三版，preview.19 进 `previous/`）。
+
+## 2026-12-05 · DEV-154 Windows／Android 联合预览包 0.1.1-preview.21
+
+- 开工基线：master / 30de952（更多特效&操作优化＝DEV-152＋DEV-153 两波，已由真人提交），工作树干净。真人当面要求「将项目当前状态进行打包」，按 AGENTS.md 走默认发行入口 `npm.cmd run package:all`。本波只碰**版本面与文案**：`package.json`／`package-lock.json` 两处递增到 `0.1.1-preview.21`，`README.md` 那两行版本号与 ZIP／APK 名，`试玩说明.md` 的版本行（发布日期 2026-12-05）、新写的本版段与「本版体验重点」前五条，以及那句旧版兼容提醒（preview.20 及更早读到新种类会整件作品被挡在对局外）。APP `0.1.0`／PROTOCOL 3／CONTENT 5／RULE `oj-normal-3.30.1-forge-1`、存档格式与 `.ojpack` **一字未动**；节点仍 112 种／40 目录、词条 3461 条／23 域。未提交，`release/` 新产物不在提交范围。
+- **这条打了五轮**，前两轮的失败值得记：① 第一、二轮都红在 `app-play` 那条 FB-100（`.field-event-picks` 期望 6 项勾上、实测 3 或 5），单跑同一条 1.3～1.5 秒必绿——那颗勾选框是**服务端回来才生效的受控框**，连着点会让下一次点击按还没回来的旧清单重算整份 `fieldEvents`、把前一次挤掉；full 单 worker 下六连点必踩，单跑踩不到。**修在判据不在产品**：改成点一项就 `toBeChecked` 等那一项落定再点下一项（取消「慈善」那条同理 `not.toBeChecked`），注释写明这是把连点变成真人那样一次一个，不是加超时也不是缩覆盖。② 第三、四轮都红在 `app-network` 那条 FB-005／007／008／009 的回合交接 poll（等 `.turn-label strong` 变化，40 秒超时实测停在「房主旅人」），单跑整组 4 项 11.3 秒全绿——与 DEV-149／152／153 记的同一条既知抖动同族，**没改断言、没加重试**。第五轮原样重跑 `package:all` 一次全绿。
+- 最终 full（入口内唯一一次，`--keep-going`）**356.1 秒全绿**：调度自测 23 项、tsc 0 错、词条 3461 条／23 域无死 key、112 节点／40 目录、单测 46 文件 **697 项**、24 分组 **177 项浏览器**全过（293.1 秒）。四组仍有预算提示：app-network 27.7／app-sandbox 21.5／graph-config 21.1／presentation-data 24.4 秒——保留业务等待与全部覆盖，未加未裁。日志 `.cache/preview21/package-all-5.log`（前四轮 `.cache/preview21/package-all{,-2,-3,-4}.log`，两次单跑复验 `app-play-final.log`／`app-network-rerun.log`），报告 `.cache/verify/latest.json`。入口外没有叠加 check／test／build／test:e2e，也没有在外面重复 full。
+- 最终构建 **`74e3aba37f8fb405`**：`release/OrangeCustom-0.1.1-preview.21-win-x64.zip`（42,394,943 字节，40.4 MiB，另有同名解压目录 150 份文件）与 `release/OrangeCustom-0.1.1-preview.21-android-arm64-v8a.apk`（100,651,875 字节，96.0 MiB，versionCode **1010021**，正式非 debug，沿用原长期签名 `a3b75c3c…8282`）。版本、构建与 SHA-256 见 `release/OrangeCustom-0.1.1-preview.21-release.json`；两份产物同名 `.sha256` 侧车**已逐份复核与实测哈希一致**。旧 preview.19／20 产物未覆盖，包内不含真实 `data`。
+- 原生验收（x86_64 专用测试包＋模拟器，13 条 PASS 全绿）：APK 含本次构建与已验共享资源、签名与 16 KB ZIP 对齐（正式包与 debug 包各一次）、装隔离测试应用并起原生服务、WebView 内工坊可编辑、原生桥传文件与复制、系统文档保存／文件选择往返真实 graph 导出、原生 UI 离线开局、完整备份恢复（原生存档＋浏览器设置＋独立草稿）、Android／Windows 双向 LAN 与真实 Photon 云及私有状态、后台与 Activity 重建保住本机服务、同签名覆盖安装与进程重启保住作品库与浏览器数据。**arm64 实机、最低系统、多指／音视频与厂商后台策略仍待真人复验**，不以模拟器代替。
+- 待真人复验：本版唯一的体验面是「展示特效」那二十二件与三档范围（见 DEV-152／153 留的观感问题，仍然挂着）；另有 DEV-152 三项与 DEV-141 四项未答。联机双方请使用**本次同构建**的 Windows／Android 包。
+- 未提交工作树；`dist/` 由 full 的 build 步骤重出（含本次构建），根目录 `npm run start` 即本版。
+
 ## 2026-12-05 · DEV-153 「展示特效」节点扩充第二波：三种范围二十二件（全屏八件＋镜头四件）
 
 - 开工基线：master / f1a32a9，工作树带着 DEV-152 那 15 份未提交改动（原样保留）。需求为真人 2026-12-05 当面提出：「给『展示特效』节点添加一些不同性质的特效节点，如全屏范围的特效或是镜头特效等。先多列出一些主意，然后我挑选需要添加的部分」。先列了**三组十九条**主意（全屏／整盘九条、镜头七条、其它三条）＋三种挂法（A1 种类并入现有下拉／A2 加「范围」下拉／B 新增两颗兄弟节点），真人拍板：**除 7 号「格子波」与 14～19 号（镜头摇摆／跟随暂停／慢镜头／方向斩击／双色对冲／白闪切屏）以外的十二件全做**——全屏八件（全屏色闪／整盘冲击波／斜向扫光／全屏星雨／边缘流光／暗角聚焦／放射冲击线／大字横幅）＋镜头四件（震屏／推近特写／拉远全图／平移聚焦），**结构 A2**，1 号取**棋盘区闪**那一版（不做整窗版）。

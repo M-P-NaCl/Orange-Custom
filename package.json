@@ -1,6 +1,6 @@
 {
   "name": "orange-forge",
-  "version": "0.1.1-preview.20",
+  "version": "0.1.1-preview.21",
   "private": true,
   "type": "module",
   "description": "玩家自由创作的浏览器联机桌游",
@@ -28,6 +28,7 @@
     "verify:android": "node --import tsx scripts/android/verify.mjs",
     "package:android": "node scripts/package-release.mjs --android",
     "package:all": "node scripts/package-release.mjs",
+    "release:archive": "node scripts/release-archive.mjs",
     "android:emulator": "node scripts/android/emulator.mjs"
   },
   "dependencies": {
