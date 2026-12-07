@@ -108,7 +108,8 @@ describe('AI effect authoring',()=>{
     // DEV-160 / FB-131（真人 2026-12-05）：再加一颗常驻「伤害调整」（action:adjustDamage）——目录按节点名＋
     // 一句话说明自动收录，说明书第 9 节还要写明它的方向 / 运算 / 范围勾选 / 上下限与那条合并顺序，
     // 多约 600 字，余量提到 65000，仍然只是兜底。
-    expect(prompt.length).toBeLessThan(65000);
+    // DEV-164：编写指导扩充后实测 65553 字符，预算保留 947 字符余量。
+    expect(prompt.length).toBeLessThan(66500);
     expect(prompt).toContain('optional<');expect(prompt).toContain('action:change');expect(prompt).not.toContain('undefined');
     // DEV-141（FB-121）：这颗一次性特效节点要进目录，并且那条「端口会随 config 变」的口径得写在说明书里，
     // 否则 AI 会给「画面中央」那一档白接一条 target 数据线（实际端口里没有它）。

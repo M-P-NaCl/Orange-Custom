@@ -115,14 +115,16 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
           : se('effect.statement.card_cost_add', { amount: paid }) }))];
       }
       // FB-131（真人 2026-12-05）：「伤害调整」——读者要能在明细里看出调的是谁的、造成还是受到、
-      // 哪种伤害、怎么调；范围全不勾写「攻击与效果」，没填的界限不出现在句子里（与 FB-056 同一条做法）。
+      // 哪种伤害、怎么调；范围全不勾写「攻击与效果」，旧作品独立界限仍附在句尾。
       case 'adjustDamage': {
         const who = node.target === 'all' ? tx('effect.statement.all_players') : e(node.target ?? { op: 'context', key: 'self' });
         const direction = node.direction === 'dealt' ? tx('effect.statement.damage_direction_dealt') : tx('effect.statement.damage_direction_received');
         const scopes = Array.isArray(node.scopes) ? node.scopes : [];
         const scope = scopes.length ? scopes.map(item => DAMAGE_SCOPE_LABELS[item]).join(tx('effect.statement.damage_scope_separator')) : tx('effect.statement.damage_scope_all');
         const amount = e(node.amount);
-        const change = se(node.operator === '+' ? 'effect.statement.damage_add'
+        const change = se(node.operator === 'min' ? 'effect.statement.damage_minimum'
+          : node.operator === 'max' ? 'effect.statement.damage_maximum'
+          : node.operator === '+' ? 'effect.statement.damage_add'
           : node.operator === '-' ? 'effect.statement.damage_subtract'
             : node.operator === '*' ? 'effect.statement.damage_multiply'
               : node.operator === '/' ? 'effect.statement.damage_divide' : 'effect.statement.damage_modulo', { amount });

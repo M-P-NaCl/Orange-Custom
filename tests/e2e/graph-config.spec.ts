@@ -920,13 +920,13 @@ test('the FB-121 flash node offers scope-narrowed dropdowns and swaps its ports 
 });
 
 // FB-131（真人 2026-12-05）：常驻「伤害调整」——方向与运算两颗下拉、范围的两个勾选框、
-// 上下限两个数字框，节点内与属性面板同时提供并双向联动；节点按名字进节点库（新的「常驻效果/伤害」一类），
+// 下限和上限也是运算选项，节点内与属性面板同时提供并双向联动；节点按名字进节点库（新的「常驻效果/伤害」一类），
 // 配好之后存得进去、读得回来，数值端口的常量照旧随作品走。
-test('the damage adjustment node configures direction, operator, scopes and bounds', async ({ page, request }) => {
+test('the damage adjustment node configures direction, seven operators and scopes', async ({ page, request }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   const graph = createGraph('passive', '常驻生效');
   const damage = createNode('action:adjustDamage', { x: 400, y: 60 });
-  damage.config = { direction: 'dealt', operator: '+', scopes: [], min: -1, max: -1 };
+  damage.config = { direction: 'dealt', operator: '+', scopes: [] };
   damage.values.amount = 2;
   graph.nodes.push(damage);
   graph.edges.push({ id: 'damage-exec', source: graph.nodes[0].id, sourcePort: 'next', target: damage.id, targetPort: 'in', kind: 'exec' }, { id: 'damage-unit', source: graph.nodes[0].id, sourcePort: 'self', target: damage.id, targetPort: 'target', kind: 'data' });
@@ -940,17 +940,17 @@ test('the damage adjustment node configures direction, operator, scopes and boun
   await expect(page.locator('.node-library-item', { hasText: '伤害调整' })).toBeVisible();
   await page.getByLabel('搜索节点和属性').fill('');
   await expect(node).toContainText('伤害调整');
-  // 节点内两颗下拉：方向两项（外加占位）、运算五项＝算法表那套数值运算（外加占位）。
+  // 节点内两颗下拉：方向两项、运算七项（含下限与上限），各加占位。
   await expect(node.getByLabel('调整方向', { exact: true }).locator('option')).toHaveCount(3);
-  await expect(node.getByLabel('运算', { exact: true }).locator('option')).toHaveCount(6);
+  await expect(node.getByLabel('运算', { exact: true }).locator('option')).toHaveCount(8);
   await node.getByLabel('调整方向', { exact: true }).selectOption('received');
   await node.locator('header').click();
   // 属性面板与节点内双向联动（与 FB-021 那两组勾选框同一条走查形状）。
   await expect(inspector.getByLabel('调整方向', { exact: true })).toHaveValue('received');
   await inspector.getByLabel('调整方向', { exact: true }).selectOption('dealt');
   await expect(node.getByLabel('调整方向', { exact: true })).toHaveValue('dealt');
-  await inspector.getByLabel('运算', { exact: true }).selectOption('*');
-  await expect(node.getByLabel('运算', { exact: true })).toHaveValue('*');
+  await inspector.getByLabel('运算', { exact: true }).selectOption('min');
+  await expect(node.getByLabel('运算', { exact: true })).toHaveValue('min');
   // 范围勾选：节点内与属性面板各两颗，双向联动；先勾「攻击伤害」、再勾「效果伤害」、最后撤掉前者。
   await expect(inspector.locator('.scope-checks input[type="checkbox"]')).toHaveCount(2);
   await inspector.locator('.scope-checks input[type="checkbox"]').first().check();
@@ -959,15 +959,18 @@ test('the damage adjustment node configures direction, operator, scopes and boun
   await expect(inspector.locator('.scope-checks input[type="checkbox"]').nth(1)).toBeChecked();
   await node.locator('.scope-checks input[type="checkbox"]').first().uncheck();
   await expect(inspector.locator('.scope-checks input[type="checkbox"]').first()).not.toBeChecked();
-  // 上下限数字框（-1 为不限）：填进去的就是存进去的。
-  await inspector.getByLabel('伤害下限（-1 为不限）').fill('2');
-  await inspector.getByLabel('伤害上限（-1 为不限）').fill('8');
+  await expect(inspector.getByLabel('伤害下限（-1 为不限）')).toHaveCount(0);
+  await expect(inspector.getByLabel('伤害上限（-1 为不限）')).toHaveCount(0);
+  await node.getByLabel('运算', { exact: true }).selectOption('max');
+  await expect(inspector.getByLabel('运算', { exact: true })).toHaveValue('max');
   await expect(node.locator('header')).toBeVisible();
-  // 存进去读得回来：config 五项照配的样子、数值端口的常量照旧。
+  // 存进去读得回来：界限由运算和数值端口表达，不再写新属性。
   await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
   const library = await (await request.get('/api/library')).json();
   const stored = library.definitions.find((d: { id: string }) => d.id === reserve.id).effectGraph.graphs[0].nodes.find((n: { id: string }) => n.id === damage.id);
-  expect(stored.config).toMatchObject({ direction: 'dealt', operator: '*', scopes: ['effect'], min: 2, max: 8 });
+  expect(stored.config).toMatchObject({ direction: 'dealt', operator: 'max', scopes: ['effect'] });
+  expect(stored.config).not.toHaveProperty('min');
+  expect(stored.config).not.toHaveProperty('max');
   expect(stored.values.amount).toBe(2);
   expect(errors).toEqual([]);
 });

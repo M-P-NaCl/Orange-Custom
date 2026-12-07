@@ -82,7 +82,7 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', 
   z.object({ op: z.literal('adjustCardCost'), target: z.union([expression, z.literal('all')]).optional(), mode: z.enum(['add', 'multiply']), amount: expression, id: nodeId }),
   // FB-131：常驻「伤害调整」。方向与运算写死在 config（两个下拉），范围勾选与上下限是可选字段
   //（空 scopes＝两类通用、min / max 缺省 -1＝不限，与「使用卡片限制」同一把哨兵）；「数值」走表达式端口。
-  z.object({ op: z.literal('adjustDamage'), target: z.union([expression, z.literal('all')]).optional(), direction: z.enum(['dealt', 'received']), operator: z.enum(['+', '-', '*', '/', '%']), amount: expression, scopes: z.array(z.enum(DAMAGE_SCOPES)).max(2).optional(), min: z.number().finite().min(-1).max(1000000).optional(), max: z.number().finite().min(-1).max(1000000).optional(), id: nodeId }),
+  z.object({ op: z.literal('adjustDamage'), target: z.union([expression, z.literal('all')]).optional(), direction: z.enum(['dealt', 'received']), operator: z.enum(['+', '-', '*', '/', '%', 'min', 'max']), amount: expression, scopes: z.array(z.enum(DAMAGE_SCOPES)).max(2).optional(), min: z.number().finite().min(-1).max(1000000).optional(), max: z.number().finite().min(-1).max(1000000).optional(), id: nodeId }),
   // FB-058：常驻「属性固定」。属性写死在 config（七项之一，见 shared/statFixes.ts 的 FIXABLE_STATS），
   // 「固定数值」与「对象」走表达式端口；不引入骰子三项——它们另有 FB-021 的合并口径。
   z.object({ op: z.literal('fixStat'), stat: z.enum(FIXABLE_STATS), amount: expression, target: z.union([expression, z.literal('all')]).optional(), id: nodeId }),

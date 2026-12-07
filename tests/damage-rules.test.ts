@@ -81,16 +81,18 @@ describe('FB-131 damage adjustment rules', () => {
 
   it('clamps with the strictest bounds after all arithmetic — lower before upper, negative last', () => {
     // 单颗上下限：(1+2)＝3，下限 3 → 3；上限 2 → 2。
-    expect(effectiveDamage(1, [item('+', 2, { min: 3 })])).toBe(3);
-    expect(effectiveDamage(1, [item('+', 2, { max: 2 })])).toBe(2);
+    expect(effectiveDamage(1, [item('+', 2), item('min', 3)])).toBe(3);
+    expect(effectiveDamage(1, [item('+', 2), item('max', 2)])).toBe(2);
     // 下限与上限打架（下限 5、上限 2）：先下限后上限，上限赢——那正是这条顺序。
-    expect(effectiveDamage(1, [item('+', 2, { min: 5, max: 2 })])).toBe(2);
+    expect(effectiveDamage(1, [item('+', 2), item('min', 5), item('max', 2)])).toBe(2);
     // 多条各有限：下限取最严（4）；-1 的不参与。
-    expect(effectiveDamage(1, [item('+', 2, { min: 2 }), item('*', 1, { min: 4 })])).toBe(4);
+    expect(effectiveDamage(1, [item('+', 2), item('min', 2), item('*', 1), item('min', 4)])).toBe(4);
     // 上限取最严（6）。
-    expect(effectiveDamage(20, [item('*', 1, { max: 10 }), item('*', 1, { max: 6 })])).toBe(6);
+    expect(effectiveDamage(20, [item('*', 1), item('max', 10), item('max', 6)])).toBe(6);
     // 界限只夹结果、不改运算：下限 100 时 (1−5) 先算完再夹 → 100。
-    expect(effectiveDamage(1, [item('-', 5, { min: 100, max: 200 })])).toBe(100);
+    expect(effectiveDamage(1, [item('min', 100), item('-', 5), item('max', 200)])).toBe(100);
+    // Old works with separate bound properties continue to settle identically.
+    expect(effectiveDamage(1, [item('+', 2, { min: 5, max: 2 })])).toBe(2);
   });
 
   it('matches damage scope by checkbox, empty meaning both kinds', () => {
@@ -180,12 +182,12 @@ describe('FB-131 damage adjustment rules', () => {
     const before = asNumber(s.players[0].hp);
     const drop = (definitionId: string) => { s.players[0].hand = s.players[0].hand.filter(card => card.definitionId !== definitionId); s.players[0].hp = before; };
     // 下限把 1 点抬到 2 点。
-    gift(s, 'fb131-floor', '至少两点', [adjust({ operator: '+', amount: literal(0), min: 2 })]);
+    gift(s, 'fb131-floor', '至少两点', [adjust({ operator: 'min', amount: literal(2) })]);
     damageHp(s, 'u0', 1, 'u1', [], false);
     expect(asNumber(s.players[0].hp)).toBe(before - 2);
     // 上限：3 ＋ 5 ＝ 8，上限 2 → 2 点。
     drop('fb131-floor');
-    gift(s, 'fb131-ceiling', '至多两点', [adjust({ operator: '+', amount: literal(5), max: 2 })]);
+    gift(s, 'fb131-ceiling', '至多两点', [adjust({ operator: 'max', amount: literal(2) })]);
     damageHp(s, 'u0', 3, 'u1', [], false);
     expect(asNumber(s.players[0].hp)).toBe(before - 2);
     // 负数按 0：1 − 9 ＝ −8 → 0，HP 一点不掉，伤害事件也不发。
@@ -215,7 +217,7 @@ describe('FB-131 damage adjustment rules', () => {
     // 取值对的那颗：两颗下拉的候选与措辞同源（方向表、算法表那套数值运算）。
     const spec = nodeDefinition(node({ direction: 'received', operator: '*' }) as never, graph, document);
     expect(spec.configOptions?.direction).toEqual([['dealt', '造成的伤害'], ['received', '受到的伤害']]);
-    expect(spec.configOptions?.operator?.map(([id]) => id)).toEqual(['+', '-', '*', '/', '%']);
+    expect(spec.configOptions?.operator?.map(([id]) => id)).toEqual(['+', '-', '*', '/', '%', 'min', 'max']);
   });
 
   it('carries the node through graph compilation, content validation and the details text', () => {
@@ -256,5 +258,7 @@ describe('FB-131 damage adjustment rules', () => {
     expect(text).toContain('乘以');
     expect(text).toContain('伤害下限 0、伤害上限 5');
     expect(text).toContain('多条伤害调整与获得顺序无关');
+    expect(effectText([], undefined, { target: { kind: 'self' }, body: [adjust({ operator: 'min', amount: literal(3) }), adjust({ operator: 'max', amount: literal(8) })] })).toContain('以下限 3 约束');
+    expect(effectText([], undefined, { target: { kind: 'self' }, body: [adjust({ operator: 'max', amount: literal(8) })] })).toContain('以上限 8 约束');
   });
 });

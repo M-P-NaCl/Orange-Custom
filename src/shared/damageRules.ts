@@ -7,9 +7,8 @@
 // ① 与攻击 / 防御那七项属性独立——它调的是「伤害」本身：这个单位**造成的**伤害或这个单位**受到的**
 //    伤害，二选一（节点上的「调整方向」下拉，一颗节点只调一个方向；收件人口径与现成常驻节点一致，
 //    默认只影响拥有者自己，「对象」端口可以改压谁）。
-// ② 每颗节点自带一种「运算」（+ − × ÷ %，就是算法表 binary 节点那套数值运算）与一个数值端口
-//    （端口可接现有任意运算表达式：常量、获取属性、别的 binary 链……），另加「伤害下限 / 伤害上限」
-//    两个节点属性（-1 表示不限，与「使用卡片限制」的费用 / 等级上下限同一把哨兵）。
+// ② 每颗节点自带一种「运算」（+ − × ÷ % 下限 上限）与一个数值端口，界限也从端口取值。
+//    旧作品把上下限另存在 min / max 属性里，继续按原规则读取。
 // ③ 优先级＝计算顺序，与获得顺序无关：先把所有加减累加（可为负、顺序不论），再逐颗乘除
 //    （÷ / % 除数为 0 的那条跳过、非有限数值不参与），再下限、再上限；最终伤害为负按 0，中途不夹。
 //    真人给的例子：按顺序获得 +1、×2、−2 三条，打在原本 1 点的伤害上＝(1 + 1 − 2) × 2＝0。
@@ -21,18 +20,18 @@
 //    （与骰子常驻修正「全不勾＝所有场合通用」同一条口径）。
 // ⑤ 伤害的无穷档照旧不参与：生命无穷的单位受再多伤害也是无穷，那笔调整直接跳过。
 
-/** 「不限」的哨兵值：控件里填 -1 即不参与（伤害的上下限都可能是 0，所以不与 cardUseRules 的 NO_LIMIT 共用常量，判据同一把尺）。 */
+/** 仅供旧作品独立界限字段使用的「不限」哨兵；新节点的界限由运算与数值端口表示。 */
 export const DAMAGE_NO_LIMIT = -1;
 /** 数值端口的限幅，与常驻规则那几条同一档（±100 万）。 */
 export const DAMAGE_AMOUNT_LIMIT = 1_000_000;
 
 export type DamageDirection = 'dealt' | 'received';
-/** 这颗节点自带的五种运算——算法表 binary 节点数值运算的那一套（÷ 在这里是真除，取整只在引擎伤害结算那一步）。 */
-export type DamageOperator = '+' | '-' | '*' | '/' | '%';
+/** 五种算术运算加下限、上限；÷ 是真除，取整只在引擎伤害结算那一步。 */
+export type DamageOperator = '+' | '-' | '*' | '/' | '%' | 'min' | 'max';
 export type DamageScope = 'attack' | 'effect';
 
-/** 结算期收集到的一条伤害调整：运算 + 数值 + 这颗节点自己的上下限 + 是谁（哪件作品）压上来的。 */
-export interface DamageAdjustment { direction: DamageDirection; operator: DamageOperator; amount: number; min: number; max: number; sourceId: string; sourceName: string }
+/** 结算期收集到的一条伤害调整：运算 + 数值 + 来源；min / max 只兼容旧作品。 */
+export interface DamageAdjustment { direction: DamageDirection; operator: DamageOperator; amount: number; min?: number; max?: number; sourceId: string; sourceName: string }
 
 /** 这笔伤害是否落在这颗节点的勾选范围内：全不勾＝两类通用（骰子那条口径）；否则看伤害的战斗标记。 */
 export function damageScopeMatches(scopes: DamageScope[] | undefined, combat: boolean): boolean {
@@ -59,8 +58,11 @@ export function effectiveDamage(base: number, adjustments: DamageAdjustment[]): 
   }
   let lower = -Infinity, upper = Infinity;
   for (const item of adjustments) {
-    if (item.min > DAMAGE_NO_LIMIT) lower = Math.max(lower, item.min);
-    if (item.max > DAMAGE_NO_LIMIT) upper = Math.min(upper, item.max);
+    if (item.operator === 'min') lower = Math.max(lower, item.amount);
+    if (item.operator === 'max') upper = Math.min(upper, item.amount);
+    // Older works stored limits as separate node properties. Keep their results unchanged.
+    if (item.min !== undefined && item.min > DAMAGE_NO_LIMIT) lower = Math.max(lower, item.min);
+    if (item.max !== undefined && item.max > DAMAGE_NO_LIMIT) upper = Math.min(upper, item.max);
   }
   if (total < lower) total = lower;
   if (total > upper) total = upper;
