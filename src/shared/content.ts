@@ -115,7 +115,8 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', 
   z.object({ op: z.literal('repeat'), count: expression, body: statements, id: nodeId }),
   z.object({ op: z.literal('while'), condition: expression, body: statements, id: nodeId }),
   z.object({ op: z.literal('forEach'), list: expression, name: safeVariable, body: statements, id: nodeId }),
-  z.object({ op: z.literal('choose'), options: expression, name: safeVariable, label: z.string().max(160), id: nodeId }),
+  // 「可选」的玩家选择多一个 optional 标记（玩家可以不选、语句收到跳过哨兵写空值）；旧语句没有它＝必须选一项。
+  z.object({ op: z.literal('choose'), options: expression, name: safeVariable, label: z.string().max(160), optional: z.boolean().optional(), id: nodeId }),
   // FB-057：「公开列表」。target 是可选的「选择者」（不接＝纯展示、不阻塞流程），其余与 choose 同形。
   z.object({ op: z.literal('choosePublic'), options: expression, target: expression.optional(), name: safeVariable, label: z.string().max(160), id: nodeId }),
   z.object({ op: z.literal('log'), text: z.string().max(300), id: nodeId }),

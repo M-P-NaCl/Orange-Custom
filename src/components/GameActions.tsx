@@ -1,8 +1,9 @@
 import { Dice5 } from 'lucide-react';
 import type { PendingChoice } from '../shared/types';
+import { CHOICE_SKIP_VALUE } from '../shared/types';
 import { t } from '../shared/text';
 
-export function GameActions({ label, own, options, enabled, selectedCard, confirmCard, confirmLabel = t('room.ui.value_4'), openCardPicker, hint, sendChoice }: {
+export function GameActions({ label, own, options, enabled, selectedCard, confirmCard, confirmLabel = t('room.ui.value_4'), openCardPicker, hint, sendChoice, optional }: {
   label: string;
   own: boolean;
   options: PendingChoice['options'];
@@ -15,6 +16,8 @@ export function GameActions({ label, own, options, enabled, selectedCard, confir
   /** FB-031：需要点棋盘选方向 / 传送目的地时，操作坞这里补一句提示，免得玩家只盯着按钮。 */
   hint?: string;
   sendChoice: (value: string) => void;
+  /** 「玩家选择」设为「可选」：给一枚「不选择」，提交跳过哨兵（引擎据此走「未选择」出口、变量写空值）。 */
+  optional?: boolean;
 }) {
   return <section className={`action-panel ${own ? 'your-action' : ''}`} aria-label={t('room.ui.s230')}>
     <div className="action-heading"><span className="action-indicator">{own ? <Dice5 size={20} /> : '···'}</span>
@@ -28,6 +31,7 @@ export function GameActions({ label, own, options, enabled, selectedCard, confir
         disabled={!enabled} onClick={() => sendChoice(option.value)}>
         {option.value === 'move' || option.value === 'roll' ? <Dice5 size={17} /> : null}{option.label}
       </button>)}
+      {optional && <button type="button" className="button secondary choice-skip" disabled={!enabled} onClick={() => sendChoice(CHOICE_SKIP_VALUE)}>{t('room.ui.choice_skip')}</button>}
     </div>}
     {own && hint && <p className="action-hint">{hint}</p>}
   </section>;

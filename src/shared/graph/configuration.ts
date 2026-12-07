@@ -81,6 +81,8 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
     labels.requireLevel = t('graph.field_label.use_card_require_level');
     labels.payCost = t('graph.field_label.use_card_pay_cost');
   }
+  // 「玩家选择」的「可选」：字段名写具体一点（共用的两个字看不出是「这次选择可以不做」）。
+  if (node.type === 'choose') labels.optional = t('graph.field_label.choose_optional');
   // FB-056：这两条常驻节点的 mode 换成语义具体的字段名（共用的「方式」在这两个节点上看不出在选什么）。
   if (node.type === 'action:restrictCardUse') labels.mode = t('graph.field_label.card_use_mode');
   if (node.type === 'action:adjustCardCost') labels.mode = t('graph.field_label.cost_mode');

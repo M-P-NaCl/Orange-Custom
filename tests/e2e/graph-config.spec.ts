@@ -61,6 +61,44 @@ test('node configuration dropdowns share inspector updates, undo and dynamic por
   expect(savedFaces.config.purposes).toEqual(['移动']);
 });
 
+test('the 玩家选择 node gains 已选择 / 未选择 / 然后 exits when 可选 is checked', async ({ page, request }) => {
+  const graph = createGraph('event', '使用此卡时', 'onPlay');
+  const chooser = createNode('choose', { x: 420, y: 80 }); chooser.config.label = '挑一个'; chooser.config.optional = false; chooser.values.options = ['甲', '乙'];
+  graph.nodes.push(chooser);
+  graph.edges.push({ id: 'oc-run', source: graph.nodes[0].id, sourcePort: 'next', target: chooser.id, targetPort: 'in', kind: 'exec' });
+  const card = { kind: 'card', id: 'oc-card', name: '可选选择节点', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [graph], records: [], variables: [] } };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: card.name, definitions: [card] } });
+  expect(save.ok(), await save.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  const chooserNode = page.locator(`.react-flow__node[data-id="${chooser.id}"]`);
+  const inspector = page.locator('.graph-inspector');
+  await chooserNode.locator('header').click();
+  // 没勾「可选」：节点只有「然后」与「结果」两个出口，检查器里那颗勾选框没勾上。
+  await expect(chooserNode.locator('.node-port.output', { hasText: '然后' })).toHaveCount(1);
+  await expect(chooserNode.locator('.node-port.output', { hasText: '已选择' })).toHaveCount(0);
+  await expect(chooserNode.locator('.node-port.output', { hasText: '未选择' })).toHaveCount(0);
+  const optionalCheck = inspector.getByLabel('可选', { exact: true });
+  await expect(optionalCheck).not.toBeChecked();
+  // 勾上「可选」：节点多出「已选择 / 未选择」两条出口，属性页就地写明这条口径。
+  await optionalCheck.check();
+  await expect(chooserNode.locator('.node-port.output', { hasText: '已选择' })).toHaveCount(1);
+  await expect(chooserNode.locator('.node-port.output', { hasText: '未选择' })).toHaveCount(1);
+  await expect(chooserNode.locator('.node-port.output', { hasText: '然后' })).toHaveCount(1);
+  await expect(inspector.locator('.help-tip[title*="勾上「可选」后"]')).toHaveCount(1);
+  // 取消勾选：恢复旧形状（必须选一项、答完走「然后」）。
+  await optionalCheck.uncheck();
+  await expect(chooserNode.locator('.node-port.output', { hasText: '已选择' })).toHaveCount(0);
+  await expect(chooserNode.locator('.node-port.output', { hasText: '未选择' })).toHaveCount(0);
+  await expect(inspector.locator('.help-tip[title*="勾上「可选」后"]')).toHaveCount(0);
+  // 勾回去保存：optional 进 config，读得回来。
+  await optionalCheck.check();
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  const saved = (await (await request.get('/api/library')).json()).definitions.find((d: { id: string }) => d.id === card.id);
+  expect(saved.effectGraph.graphs[0].nodes.find((n: { id: string }) => n.id === chooser.id).config.optional).toBe(true);
+});
+
 
 // 真人 2026-11-28（两条一起）：「常量」的属性里多了四种作品定义——以前它只能出数值／布尔／文本，
 // 所以一件作品定义没法当常量往下传；「创建列表」也加一颗同款的项目类型下拉，另加一项保持现状的「任意值」

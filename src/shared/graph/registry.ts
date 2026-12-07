@@ -73,7 +73,7 @@ define('not', tx('node.define_not'), 'pure', [port('value', tx('node.define_cond
 define('capture', tx('node.define_capture'), 'action', [port('value', tx('node.define_value.2'), t.any, 0)], [result()], {}, true);
 define('random', tx('node.define_random'), 'action', [port('min', tx('node.define_min'), t.finite, 1), port('max', tx('node.define_max'), t.finite, 6)], [result(t.finite)]);
 define('rollDie', tx('node.define_roll_die'), 'action', [port('target', tx('node.define_target'), unit)], [result(t.finite)]);
-define('choose', tx('node.define_choose'), 'action', [port('options', tx('node.define_options'), t.list(t.any))], [result()], { label: tx('node.define_label') });
+define('choose', tx('node.define_choose'), 'action', [port('options', tx('node.define_options'), t.list(t.any))], [result()], { label: tx('node.define_label'), optional: false });
 // FB-057：「公开列表」——列表对全部席位可见，其中由「选择者」那个输入指定的那个人挑（不接＝纯展示、
 // 不阻塞流程）。选择者一侧的表现与「玩家选择」完全一致（卡片选项照样走卡片专用弹窗），别人那份只能看不能选。
 define('choosePublic', tx('node.define_choose_public'), 'action', [port('options', tx('node.define_options'), t.list(t.any)), port('target', tx('node.define_choose_public_target'), t.optional(player), null)], [result()], { label: tx('node.define_label') });
@@ -185,6 +185,14 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
     for (const key of ['requireLevel', 'payCost']) {
       if (Object.hasOwn(node.config, key) && typeof node.config[key] !== 'boolean') throw new Error(tx('node.node_definition_.11'));
     }
+  }
+  // 「玩家选择」的「可选」（节点属性里新增的那一项）：勾上之后玩家能在不选择任何选项的状态下完成这次选择，
+  // 节点随之多出「已选择 / 未选择 / 然后」三个执行出口——两条分支各自走完再接回「然后」（与「使用卡片」
+  // 「进入战斗」同一口径），「结果」数据口照旧（没选时给出的是空值）。旧作品没有这个 config 键，
+  // 读回来就是「必须选一项、答完走然后」，端口与从前一模一样。
+  if (node.type === 'choose') {
+    if (Object.hasOwn(node.config, 'optional') && typeof node.config.optional !== 'boolean') throw new Error(tx('node.node_definition_.11'));
+    if (node.config.optional === true) definition.outputs = [port('chosen', tx('node.define_choose_chosen'), t.exec), port('skipped', tx('node.define_choose_skipped'), t.exec), next, result()];
   }
   // DEV-141（FB-121）：端口跟着「落点」与「特效种类」两档动态给——选了「画面中央」还挂着一个
   // 「目标单位」输入口只会让作者多绕一条线，文字档之外那个「文本」输入口也一样没用。

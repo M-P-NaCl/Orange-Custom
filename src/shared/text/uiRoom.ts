@@ -39,6 +39,8 @@ export const uiRoomTexts = {
   'room.ui.button_got_it': '知道了',
   'room.ui.hint_public_choice': '这份列表所有玩家都能看到，目前只有 {name} 能选',
   'room.ui.hint_public_display': '对所有玩家公开，不需要玩家选择',
+  // 「可选」的玩家选择：操作坞与卡片弹窗里那枚「不选择」按钮（提交跳过哨兵，引擎走「未选择」出口）。
+  'room.ui.choice_skip': '不选择',
   'room.ui.title_card_blocked': '被「{source}」限制，这张卡现在不能用',
   'room.ui.title_same_room': '房间里已经有一字不差的这份，勾上不会改变房间，所以默认没勾。',
   'room.ui.badge_same_workshop': '与工坊里已有内容一字不差',

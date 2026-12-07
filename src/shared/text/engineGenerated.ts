@@ -32,6 +32,8 @@ export const engineGeneratedTexts = {
   // FB-057：公开列表的两条日志（谁选了什么 / 没指定选择者时那次纯展示）。
   'engine.log.public_choice': '{name} 从公开列表里选了「{label}」',
   'engine.log.public_list_display': '{name} 把一份列表公开给所有玩家：{items}',
+  // 「可选」的玩家选择：玩家点了「不选择」时留一条，免得日志里这段看起来像什么都没发生。
+  'engine.log.choice_skipped': '{name} 没有选择任何选项',
   'engine.log.revived': '{name} 复活',
   'engine.log.defend_roll': '{name} {kind}掷骰 {total}{unhurt}',
   'engine.log.unhurt': '，未受伤',

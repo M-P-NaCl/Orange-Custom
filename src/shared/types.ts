@@ -102,7 +102,13 @@ export type Statement =
   | { op: 'repeat'; count: Expr; body: Statement[]; id?: string }
   | { op: 'while'; condition: Expr; body: Statement[]; id?: string }
   | { op: 'forEach'; list: Expr; name: string; body: Statement[]; id?: string }
-  | { op: 'choose'; options: Expr; name: string; label: string; id?: string }
+  /**
+   * 「玩家选择」。`optional`（缺省 false）＝这颗节点可以「不选」：设为 true 后玩家能在不选择任何选项的
+   * 状态下完成这次选择（节点图上多出「已选择 / 未选择 / 然后」三个执行出口，见 graphRuntime 与 compiler），
+   * 不选时变量拿到 CHOICE_SKIP_VALUE（节点图在「结果」端口处归一成空值）。旧语句没有这个字段，
+   * 读出来就是 false＝必须选一项（与从前一致）。
+   */
+  | { op: 'choose'; options: Expr; name: string; label: string; optional?: boolean; id?: string }
   // FB-057：「公开列表」——列表对全部席位可见，其中由 target 指定的那个人选（不接＝没人能选、纯展示不阻塞）。
   // 选择者那条路径与 choose 完全一致（卡片选项照样走卡片专用弹窗），别人那份只能看不能选。
   | { op: 'choosePublic'; options: Expr; target?: Expr; name: string; label: string; id?: string }
@@ -373,7 +379,7 @@ export interface GameEvent { snapshot?: import('./presentationState').Presentati
 export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: EffectNumber; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
 /** FB-027：卡片选项的来源区域代码（界面用 `CARD_ZONE_LABELS` 翻成「来源 · 卡组」这类标签）。 */
 export type CardZone = 'ownHand' | 'otherHand' | 'deck' | 'discard' | 'trap' | 'banner' | 'playing' | 'definition';
-export interface PendingChoice { id: string; actor: string; areaPositions?: Record<string,{position:string;ko:boolean}>; area?: import('./regions').Region; kind: 'area' | 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect'; label: string; /** 真人追加（不入库）：触发这次选择的作品说明（卡片 / 储备效果等），没有写说明就没有这个字段，界面不显示。 */ description?: string; options: { value: string; label: string; primary?: boolean; /** FB-025：该选项是一张卡片，界面改用卡片专用弹窗（显示卡面、长按查明细），卡片不一定在选择者手牌里。 */ card?: boolean; /** FB-025：卡面对应的卡片定义 ID（界面据此渲染卡面；隐藏信息时不下发）。 */ cardId?: string; /** FB-027：这张卡片的来源区域（隐藏信息时不下发）。 */ cardZone?: CardZone }[]; /** FB-057：「公开列表」——这份选项除选择者（actor）外对全部席位可见，别人只能看不能提交。旧客户端读不到这个字段，观众仍看不到选项、选择者照旧能提交，行为回落成从前（四个版本号都不动）。 */ publicView?: boolean }
+export interface PendingChoice { id: string; actor: string; areaPositions?: Record<string,{position:string;ko:boolean}>; area?: import('./regions').Region; kind: 'area' | 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect'; label: string; /** 真人追加（不入库）：触发这次选择的作品说明（卡片 / 储备效果等），没有写说明就没有这个字段，界面不显示。 */ description?: string; options: { value: string; label: string; primary?: boolean; /** FB-025：该选项是一张卡片，界面改用卡片专用弹窗（显示卡面、长按查明细），卡片不一定在选择者手牌里。 */ card?: boolean; /** FB-025：卡面对应的卡片定义 ID（界面据此渲染卡面；隐藏信息时不下发）。 */ cardId?: string; /** FB-027：这张卡片的来源区域（隐藏信息时不下发）。 */ cardZone?: CardZone }[]; /** FB-057：「公开列表」——这份选项除选择者（actor）外对全部席位可见，别人只能看不能提交。旧客户端读不到这个字段，观众仍看不到选项、选择者照旧能提交，行为回落成从前（四个版本号都不动）。 */ publicView?: boolean; /** 「玩家选择」设为「可选」后这一次选择可以不选：界面给出一枚「不选择」，提交的就是 CHOICE_SKIP_VALUE。旧客户端读不到这个字段，没有这枚按钮、照旧必须选一项。 */ optional?: boolean }
 export const EVENT_FIELD_DEFAULTS = {
   eventActor: '', eventTarget: '', eventCard: '', eventCardUid: '',
   eventFromPanel: '', eventWinner: '', eventMethod: '', eventTrapOwner: '',
@@ -431,6 +437,13 @@ export interface GameState {
 }
 export interface PlayerSetup { id: string; name: string; characterId: string; deck: string[]; cpu?: boolean }
 export interface PlayerCommand { id: string; choiceId: string; value: string }
+/**
+ * 「玩家选择」设为「可选」后，玩家点「不选择」时提交的答案值。它同时是引擎内部「这次没选」的标记：
+ * 选择语句收到它就给变量写这个哨兵，节点图那侧据此走「未选择」出口、并在「结果」端口处归一成空值。
+ * 选项的 id 由显示文本派生，`effectChoices` 会避开这个值，所以不会与真实选项相撞；
+ * 旧客户端不认识它，永远提交真实选项。
+ */
+export const CHOICE_SKIP_VALUE = '__choice_skip__';
 export interface PlayerView extends Omit<GameState, 'capturePresentation' | 'rng' | 'deck' | 'discard' | 'players' | 'tasks' | 'effect' | 'nextId' | 'traps' | 'battle' | 'memory' | 'chainSteps' | 'reserves'> {
   reserves?: Omit<ReserveInstance, 'memory'>[];
   players: (Omit<Player, 'hand'> & { hand: CardInstance[]; handCount: number; handKeep: number; cardUses: number; gifts: { definitionId: string; count: number }[]; combat?: UnitCombat; /**

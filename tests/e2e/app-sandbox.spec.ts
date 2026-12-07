@@ -332,6 +332,93 @@ test('the sandbox error log entry jumps back to the failing node in the editor (
   await expect(page.getByRole('status')).toContainText('fb26-chooser');
 });
 
+test('the optional 玩家选择 can be completed without picking anything (可选)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  // 「可选」的玩家选择：操作坞在两个文本选项之外多一枚「不选择」。
+  // 跳过 → 走「未选择」出口、再接回「然后」；「已选择」不跑；日志里留一条「没有选择任何选项」。
+  const chooser = { id: 'opt-chooser', type: 'choose', position: { x: 420, y: 80 }, config: { label: '挑一个', optional: true }, values: { options: ['甲', '乙'] } };
+  const picked = { id: 'opt-picked', type: 'action:log', position: { x: 760, y: 20 }, config: {}, values: { text: '走了已选择' } };
+  const skipped = { id: 'opt-skipped', type: 'action:log', position: { x: 760, y: 140 }, config: {}, values: { text: '走了未选择' } };
+  const after = { id: 'opt-after', type: 'action:log', position: { x: 1080, y: 80 }, config: {}, values: { text: '然后走到' } };
+  const graph = {
+    id: 'opt-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay',
+    nodes: [{ id: 'opt-entry', type: 'entry', position: { x: 80, y: 80 }, config: {}, values: {} }, chooser, picked, skipped, after],
+    edges: [
+      { id: 'opt-e1', source: 'opt-entry', sourcePort: 'next', target: chooser.id, targetPort: 'in', kind: 'exec' },
+      { id: 'opt-e2', source: chooser.id, sourcePort: 'chosen', target: picked.id, targetPort: 'in', kind: 'exec' },
+      { id: 'opt-e3', source: chooser.id, sourcePort: 'skipped', target: skipped.id, targetPort: 'in', kind: 'exec' },
+      { id: 'opt-e4', source: chooser.id, sourcePort: 'next', target: after.id, targetPort: 'in', kind: 'exec' },
+    ],
+    inputs: [], outputs: [],
+  };
+  const card = { kind: 'card', id: 'opt-card', name: '可选选择测试', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
+    effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await page.locator('.hand-card', { hasText: card.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  // 操作坞列出两个选项，外加一枚「不选择」。
+  await expect(page.getByRole('button', { name: '甲', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '乙', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '不选择', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '不选择', exact: true }).click();
+  const log = page.getByLabel('对局日志，最新记录在前');
+  await expect(log).toContainText('走了未选择');
+  await expect(log).toContainText('然后走到');
+  await expect(log).not.toContainText('走了已选择');
+  await expect(log).toContainText('没有选择任何选项');
+});
+
+test('the optional 玩家选择 also skips from the card popup (可选)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  // 选项全是卡片（获取属性 → 手牌）→ 卡片专用弹窗；弹窗里「确认选择」之外多一枚「不选择」，
+  // 点它照样完成这次选择（走「未选择」出口）。
+  const properties = { id: 'opt2-props', type: 'properties', position: { x: 380, y: 300 }, config: {}, values: {} };
+  const chooser = { id: 'opt2-chooser', type: 'choose', position: { x: 720, y: 80 }, config: { label: '挑一张手牌', optional: true }, values: {} };
+  const picked = { id: 'opt2-picked', type: 'action:log', position: { x: 1040, y: 20 }, config: {}, values: { text: '走了已选择' } };
+  const skipped = { id: 'opt2-skipped', type: 'action:log', position: { x: 1040, y: 140 }, config: {}, values: { text: '走了未选择' } };
+  const graph = {
+    id: 'opt2-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay',
+    nodes: [{ id: 'opt2-entry', type: 'entry', position: { x: 60, y: 80 }, config: {}, values: {} }, properties, chooser, picked, skipped],
+    edges: [
+      { id: 'opt2-e1', source: 'opt2-entry', sourcePort: 'next', target: chooser.id, targetPort: 'in', kind: 'exec' },
+      { id: 'opt2-e2', source: 'opt2-entry', sourcePort: 'self', target: properties.id, targetPort: 'object', kind: 'data' },
+      { id: 'opt2-e3', source: properties.id, sourcePort: 'hand', target: chooser.id, targetPort: 'options', kind: 'data' },
+      { id: 'opt2-e4', source: chooser.id, sourcePort: 'chosen', target: picked.id, targetPort: 'in', kind: 'exec' },
+      { id: 'opt2-e5', source: chooser.id, sourcePort: 'skipped', target: skipped.id, targetPort: 'in', kind: 'exec' },
+    ],
+    inputs: [], outputs: [],
+  };
+  const card = { kind: 'card', id: 'opt2-card', name: '可选弹窗测试', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
+    effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await page.locator('.hand-card', { hasText: card.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  const picker = page.locator('.card-choice');
+  await expect(picker).toBeVisible();
+  await expect(picker.getByRole('button', { name: '不选择', exact: true })).toBeEnabled();
+  await picker.getByRole('button', { name: '不选择', exact: true }).click();
+  await expect(picker).toHaveCount(0);
+  const log = page.getByLabel('对局日志，最新记录在前');
+  await expect(log).toContainText('走了未选择');
+  await expect(log).not.toContainText('走了已选择');
+});
+
 test('a draft can be inspected and played in an adjustable sandbox', { tag: '@smoke' }, async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '内容工坊', exact: true }).click();

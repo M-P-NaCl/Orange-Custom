@@ -1,6 +1,6 @@
 import { runConvenience, type ConvenienceHost } from './graphConvenience';
 import { t } from '../shared/text';
-import type { Definition, EffectContext, Expr, GameState, Statement, Value } from '../shared/types';
+import { CHOICE_SKIP_VALUE, type Definition, type EffectContext, type Expr, type GameState, type Statement, type Value } from '../shared/types';
 import type { EffectGraph, EffectGraphDocument, GraphNode, ObjectKind } from '../shared/graph/types';
 import { constantDefault, constantType, isReference } from '../shared/graph/types';
 import { nodeDefinition } from '../shared/graph/registry';
@@ -263,7 +263,21 @@ export function executeGraph(rootDocument: EffectGraphDocument, graphId: string,
             outputs = { units: value[0], panels: value[1] };
           } else if (node.type === 'choose') {
             const temp = Object.create(null) as Record<string, Value>;
-            host.execute({ op: 'choose', name: '__answer', label: String(node.config.label ?? t('engine.s102')), options: literal(values.options), id: node.id }, temp); outputs = { value: temp.__answer };
+            // 「可选」（节点属性里新增的那一项）：玩家能在不选择任何选项的状态下完成这次选择——
+            // 语句收到跳过哨兵时给变量写哨兵，这里据此走「未选择」出口，「结果」端口归一成空值；
+            // 选了就走「已选择」。两条分支结束后都接回「然后」（与「使用卡片」「进入战斗」同一口径）。
+            // 没设这一档时照旧：必须选一项，答完直接走「然后」。
+            const optional = node.config.optional === true;
+            host.execute({ op: 'choose', name: '__answer', label: String(node.config.label ?? t('engine.s102')), options: literal(values.options), ...(optional ? { optional: true } : {}), id: node.id }, temp);
+            const skipped = optional && temp.__answer === CHOICE_SKIP_VALUE;
+            outputs = { value: skipped ? null : temp.__answer };
+            if (optional) {
+              produced.set(node.id, outputs); tick(node, values, outputs);
+              const returned = chain(next(node, skipped ? 'skipped' : 'chosen'), depth + 1);
+              if (returned) return returned;
+              cursor = next(node);
+              continue;
+            }
           // FB-057：「公开列表」与「玩家选择」共用这条「执行一条语句、把选中的值取回来」的通道。
           // 「选择者」那个端口没接线时不传 target（＝纯展示：不挂 pending、直接往下走，取回来的是空值）。
           } else if (node.type === 'choosePublic') {

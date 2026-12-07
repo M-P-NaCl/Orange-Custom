@@ -1,6 +1,6 @@
 import { resolveRegion, regionHits, regionAnswer, transformedRegion, type Region } from '../shared/regions';
 import { isMusicValue, containsMusic } from '../shared/music';
-import { COMMAND_VALUE_LIMIT, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type CardDefinition, type CardZone, type Definition, type EffectContext, type EffectNumber, type EventField, type Expr, type GameState, type Hook, type PassiveEffect, type PassiveStat, type ReserveDefinition, type Statement, type Value } from '../shared/types';
+import { COMMAND_VALUE_LIMIT, CHOICE_SKIP_VALUE, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type CardDefinition, type CardZone, type Definition, type EffectContext, type EffectNumber, type EventField, type Expr, type GameState, type Hook, type PassiveEffect, type PassiveStat, type ReserveDefinition, type Statement, type Value } from '../shared/types';
 import { cardUseRestriction, effectiveCardCost, emptyCardPassiveRules, type CardPassiveRules } from '../shared/cardUseRules';
 // FB-058：「属性固定」能钉哪些属性、固定值怎么夹，判定与措辞都在 shared/statFixes.ts（与 cardUseRules 同一个思路）。
 import { emptyStatFixes, type StatFixes } from '../shared/statFixes';
@@ -33,7 +33,8 @@ class NeedChoice extends Error {
   area?: Region;
   areaPositions?: Record<string,{position:string;ko:boolean}>;
   sourceId?: string;
-  constructor(public actor: string, public options: ChoiceOption[], public label: string, public publicView?: boolean) { super(label); }
+  /** 「玩家选择」设为「可选」：这次选择可以不选，界面据此给出「不选择」按钮（提交 CHOICE_SKIP_VALUE）。 */
+  constructor(public actor: string, public options: ChoiceOption[], public label: string, public publicView?: boolean, public optional?: boolean) { super(label); }
 }
 class ScriptFault extends Error { constructor(message: string, public sourceId: string, public blockId?: string) { super(message); } }
 // FB-021：骰子点数限定的位掩码（1–6 对应 bit 0–5），非法项忽略。
@@ -64,8 +65,9 @@ function effectChoices(s: GameState, values: Exclude<Value, Value[]>[], characte
   let sequence = 0;
   return distinct.map(({ text, kind, value }) => {
     // Preserve existing short answer IDs for games saved while waiting on a choice.
+    // 「可选」的跳过哨兵也不许被真实选项占用——占了的话「不选择」与「选了那一项」就分不开了。
     let id = text;
-    if (id.length > COMMAND_VALUE_LIMIT || used.has(id)) {
+    if (id.length > COMMAND_VALUE_LIMIT || id === CHOICE_SKIP_VALUE || used.has(id)) {
       do { id = `effect-option-${sequence++}`; } while (groups.has(id));
     }
     used.add(id);
@@ -753,7 +755,15 @@ function effectRunner(
           const { choices, marked } = preparedChoices(node.options);
           if (answerIndex >= 64) throw new Error(t('engine.error_choice_limit'));
           const answer = answers[answerIndex++];
-          if (answer === undefined) throw new NeedChoice(ctx.self, marked, node.label);
+          if (answer === undefined) throw new NeedChoice(ctx.self, marked, node.label, undefined, node.optional === true);
+          // 「可选」（节点上新增的属性）：玩家能在不选择任何选项的状态下完成这次选择——界面提交的是
+          // CHOICE_SKIP_VALUE。变量写哨兵本身，节点图那侧据此走「未选择」出口（graphRuntime 把哨兵
+          // 归一成空值再交给「结果」端口）。CPU 不主动跳过、照旧必挑一项（cpuCommand 那条口径没变）。
+          if (node.optional === true && answer === CHOICE_SKIP_VALUE) {
+            vars[node.name] = CHOICE_SKIP_VALUE;
+            log(s, t('engine.log.choice_skipped', { name: unitName(s, ctx.self) }), 'info', { player: ctx.self, sourceId: currentSource });
+            break;
+          }
           const chosen = chosenOf(choices, answer);
           if (!chosen) throw new Error(t('engine.error_choice_invalid'));
           vars[node.name] = chosen.value;
@@ -1117,7 +1127,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       // 真人追加（不入库）：卡片选择窗口的说明改用「触发这次选择的效果」自己的描述
       // （作品说明，卡片 / 储备效果等），没有写描述就不显示这段文字。
       waiting.pending = { id: `effect-${base.revision}-${answers.length}`, actor: error.actor, kind: error.area ? 'area' : 'effect', ...(error.area ? {area:error.area,areaPositions:error.areaPositions} : {}), label: error.label,
-        description: findDefinition(base, error.sourceId ?? activation.sourceId)?.description?.trim() || undefined, options: error.options, ...(error.publicView ? { publicView: true } : {}) };
+        description: findDefinition(base, error.sourceId ?? activation.sourceId)?.description?.trim() || undefined, options: error.options, ...(error.publicView ? { publicView: true } : {}), ...(error.optional ? { optional: true } : {}) };
       waiting.areaDisplay = s.areaDisplay;
       trace.waiting = true; return { state: waiting, trace };
     }

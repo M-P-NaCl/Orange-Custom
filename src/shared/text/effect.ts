@@ -119,6 +119,10 @@ export const effectTexts = {
   'effect.statement.while': '当 {condition} 成立时，重复：',
   'effect.statement.for_each': '依次遍历 {list}，将每项设为变量「{name}」：',
   'effect.statement.choose': '让效果拥有者从 {options} 中选择一项，存入变量「{name}」。提示：{label}。',
+  // 「可选」的玩家选择在作品明细里的说法：可以不选、不选时变量写空值。
+  'effect.statement.choose_optional': '让效果拥有者从 {options} 中选择一项，也可以不选择任何选项完成这次选择（不选时存入变量「{name}」的是空值）。提示：{label}。',
+  // 节点图上那行生成文本的摘要：这颗节点开了「可选」。
+  'effect.statement.choose_optional_note': '可跳过',
   // FB-057：「公开列表」在作品明细里的两种说法（接了选择者 / 没接）。
   'effect.statement.choose_public': '把 {options} 同时对所有玩家公开，由 {who} 在其中选一项写进变量「{name}」（弹窗标题 {label}）；其他玩家看得见同样的选项，但不能选。',
   'effect.statement.choose_public_no_chooser': '把 {options} 对所有玩家公开一次（弹窗标题 {label}）：没人被指定来选择，窗口只展示、流程不等待，变量「{name}」写入空值。',

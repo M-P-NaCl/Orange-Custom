@@ -122,7 +122,7 @@ const outputs: Record<string, PortNotes> = {
   capture: { value: t('port.capture_value.2') },
   random: { value: t('port.random_value') },
   rollDie: { value: t('port.roll_die_value') },
-  choose: { value: t('port.choose_value') },
+  choose: { value: t('port.choose_value'), chosen: t('port.choose_chosen'), skipped: t('port.choose_skipped') },
   variable: { value: t('port.variable_value') },
   record: { value: t('port.record_value') },
   field: { value: t('port.field_value') },

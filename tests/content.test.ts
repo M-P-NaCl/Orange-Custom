@@ -212,6 +212,17 @@ describe('portable, validated content',()=>{
     const migrated=validatePack(legacy) as any;
     expect(migrated.definitions.find((d:{id:string})=>d.id===card.id).triggers).toBeUndefined();
   });
+  it('accepts the optional flag on a hand-written 玩家选择 statement and round trips it',()=>{
+    // 「可选」的玩家选择：语句里的 optional 标记过得了内容校验，也原样往返（旧语句没有这个字段，照旧通得过）。
+    const pack=structuredClone(samplePack());
+    const card=pack.definitions.find(d=>d.kind==='card'&&(d as CardDefinition).cardType!=='gift'&&(d as CardDefinition).cardType!=='banner')! as CardDefinition;
+    card.effectGraph=undefined;
+    card.scripts=[{event:'onPlay',id:'opt-choose',body:[{op:'choose',options:{op:'list',items:[{op:'literal',value:'甲'},{op:'literal',value:'乙'}]},name:'x',label:'选一个',optional:true}]}];
+    const validated=validatePack(pack);
+    const saved=((validated.definitions.find(d=>d.id===card.id) as CardDefinition).scripts??[]).find(script=>script.id==='opt-choose');
+    expect((saved?.body[0] as {op:string;optional?:boolean}).optional).toBe(true);
+    expect(decodePack(encodePack(validated)).definitions.some(d=>d.id===card.id)).toBe(true);
+  });
   it('upgrades the legacy evade spelling and the missing hand cap before validating',()=>{
     const pack=structuredClone(samplePack());
     const hero=pack.definitions.find(d=>d.kind==='character'&&d.role==='player')! as unknown as Record<string,unknown>;

@@ -181,7 +181,10 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
       case 'repeat': return [line(se('effect.statement.repeat', { count: e(node.count) })), ...nested(node.body)];
       case 'while': return [line(se('effect.statement.while', { condition: e(node.condition) })), ...nested(node.body)];
       case 'forEach': return [line(se('effect.statement.for_each', { list: e(node.list), name: node.name })), ...nested(node.body)];
-      case 'choose': return [line(se('effect.statement.choose', { options: e(node.options), name: node.name, label: JSON.stringify(node.label) }))];
+      // 「可选」的玩家选择：明细里写明也可以不选（不选时变量写空值）。
+      case 'choose': return [line(node.optional === true
+        ? se('effect.statement.choose_optional', { options: e(node.options), name: node.name, label: JSON.stringify(node.label) })
+        : se('effect.statement.choose', { options: e(node.options), name: node.name, label: JSON.stringify(node.label) }))];
       // FB-057：「公开列表」——接了「选择者」就写明由谁挑，没接就写明「只展示、不等待、变量写空值」。
       case 'choosePublic': return [line(node.target
         ? se('effect.statement.choose_public', { options: e(node.options), who: e(node.target), name: node.name, label: JSON.stringify(node.label) })

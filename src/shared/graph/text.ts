@@ -82,7 +82,10 @@ export function graphEffectText(document: EffectGraphDocument, graphId: string):
           operator: String(node.config.operator ?? '+'),
           min: Number(node.config.min ?? DAMAGE_NO_LIMIT) > DAMAGE_NO_LIMIT ? String(node.config.min) : t('effect.statement.damage_unlimited'),
           max: Number(node.config.max ?? DAMAGE_NO_LIMIT) > DAMAGE_NO_LIMIT ? String(node.config.max) : t('effect.statement.damage_unlimited'),
-        }) : '';
+        })
+          // 「可选」的玩家选择：开没开「可选」写在节点属性里（不是端口），生成文本要点出来——
+          // 不然读者在作品明细里只看到「玩家选择（选项：…）」，不知道这颗可以不选。
+          : node.type === 'choose' && node.config.optional === true ? t('effect.statement.choose_optional_note') : '';
       if (node.type !== 'entry') lines.push(`${prefix}${node.label ?? spec?.label ?? node.type}${inputs ? `（${inputs}${ruleNote ? `；${ruleNote}` : ''}）` : ruleNote ? `（${ruleNote}）` : ''}`);
       for (const port of (spec?.outputs ?? []).filter(p => p.type.kind === 'exec' && p.id !== 'next')) {
         if (!next(node.id, port.id)) continue;

@@ -4,7 +4,7 @@ import { projectPresentation } from '../shared/presentationState';
 // shared/turnOrder.ts 一处，实时视图与演出快照两边共用，不再各写一遍（各写一遍就会演完才换顺序）。
 import { orderedRoster, turnOrderOf } from '../shared/turnOrder';
 import { t } from '../shared/text';
-import { RULE_VERSION, type Activation, type EffectContext, type EffectNumber, type Catalog, type GameState, type Hook, type Player, type PlayerCommand, type PlayerSetup, type PlayerView, type Task } from '../shared/types';
+import { RULE_VERSION, CHOICE_SKIP_VALUE, type Activation, type EffectContext, type EffectNumber, type Catalog, type GameState, type Hook, type Player, type PlayerCommand, type PlayerSetup, type PlayerView, type Task } from '../shared/types';
 import { addNumbers, asNumber, displayValue, storeNumber } from '../shared/effectValues';
 import { defaultDeck } from '../shared/sample';
 import { unavailableCardIds, validateReferences } from '../shared/content';
@@ -536,7 +536,8 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
   const choice = initial.pending;
   if (!choice || choice.id !== command.choiceId || choice.actor !== actor) throw new Error(t('engine.error_action_not_yours'));
   if (choice.kind === 'area' && choice.area) transformedRegion(choice.area, command.value);
-  else if (!choice.options.some(o => o.value === command.value)) throw new Error(t('engine.error_option_invalid'));
+  // 「可选」的「玩家选择」允许提交跳过哨兵（玩家点了「不选择」）；其余选择照旧必须是清单里的一项。
+  else if (!(choice.optional === true && command.value === CHOICE_SKIP_VALUE) && !choice.options.some(o => o.value === command.value)) throw new Error(t('engine.error_option_invalid'));
   let s = structuredClone({ ...initial, events: initial.events.map(({ snapshot: _, ...event }) => event) }); delete s.pending; s.revision++;
   const p = s.players.find(p => p.id === actor); const value = command.value;
   switch (choice.kind) {

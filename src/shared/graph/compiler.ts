@@ -107,7 +107,9 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
         while (check && !seen.has(check)) { seen.add(check); dataAvailable.add(check); check = outgoing(check, 'next'); }
       }
       for (const edge of graph.edges.filter(e => e.kind === 'data' && e.target === id)) data(edge.source, new Set(), dataAvailable, new Set(), edge.sourcePort, region);
-      const branches = node.type.startsWith('kit:') ? kitBranches(node) : ['action:useCard', 'action:battle'].includes(node.type) ? ['success', 'failure'] : node.type.endsWith(':if') || node.type === 'if' ? ['then', 'else'] : ['repeat', 'forEach', 'while', 'legacy:repeat', 'legacy:forEach', 'legacy:while', 'legacy:scope'].includes(node.type) ? ['condition', 'body'] : [];
+      // 「可选」的「玩家选择」与「使用卡片」「进入战斗」同一档：两条分支各自是一个执行区，
+      // 分支走完再接回「然后」。没设 optional 的照旧只有「然后」一条出口。
+      const branches = node.type.startsWith('kit:') ? kitBranches(node) : node.type === 'choose' && node.config.optional === true ? ['chosen', 'skipped'] : ['action:useCard', 'action:battle'].includes(node.type) ? ['success', 'failure'] : node.type.endsWith(':if') || node.type === 'if' ? ['then', 'else'] : ['repeat', 'forEach', 'while', 'legacy:repeat', 'legacy:forEach', 'legacy:while', 'legacy:scope'].includes(node.type) ? ['condition', 'body'] : [];
       for (const port of branches) execution(outgoing(id, port), `${region}/${id}/${port}`, available);
       execution(outgoing(id, 'next'), region, available);
       visiting.delete(id);
@@ -205,6 +207,7 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
         if (node.type === 'return') return true;
         if (node.type.startsWith('kit:') && kitBranches(node).length && kitBranches(node).every(port => returns(outgoing(start, port), new Set(visited)))) return true;
         if (node.type === 'if' && returns(outgoing(start, 'then'), new Set(visited)) && returns(outgoing(start, 'else'), new Set(visited))) return true;
+        if (node.type === 'choose' && node.config.optional === true && ['chosen', 'skipped'].every(port => returns(outgoing(start, port), new Set(visited)))) return true;
         if (['action:useCard', 'action:battle'].includes(node.type) && ['success', 'failure'].every(port => returns(outgoing(start, port), new Set(visited)))) return true;
         return returns(outgoing(start, 'next'), visited);
       };

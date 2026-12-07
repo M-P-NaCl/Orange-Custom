@@ -33,7 +33,7 @@ import { recoveryTarget, STAR_GOALS, WIN_GOALS } from '../engine/game';
 import { findReserve } from '../engine/reserves';
 import { CREATE_AFTER_RELOAD, socketAddress, type LocalConfig, type useRoom } from '../client/useRoom';
 import { clearHostRooms, formatSavedAt, hostRoomTokens, savedHostRooms, type SavedHostRoom } from '../client/storage';
-import { BUILD_ID, PROTOCOL_VERSION, RULE_VERSION } from '../shared/types';
+import { BUILD_ID, CHOICE_SKIP_VALUE, PROTOCOL_VERSION, RULE_VERSION } from '../shared/types';
 import { Board } from './Board';
 // FB-047：等待室里的按作品分享（参与者提交、房主两种落点、房主从房间挑作品进工坊）。
 import { RoomProposalSection, RoomWorksSection } from './RoomSharing';
@@ -469,7 +469,8 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
     options={actionOptions} enabled={connected} selectedCard={selectedCard}
     confirmCard={canSelectCard ? confirmCard : undefined}
     openCardPicker={cardChoiceDialog && !cardChoiceOpen ? () => setCardChoiceDismissed(undefined) : undefined}
-    hint={boardHint} sendChoice={sendChoice} />;
+    hint={boardHint} sendChoice={sendChoice}
+    optional={myChoice && choice?.kind === 'effect' && choice.optional === true} />;
   return <div aria-busy={!playback.ready} className={`game-page ${presentation.reduceMotion ? 'motion-reduced' : 'full-motion'}`}><div className="game-toolbar"><div><span className="live-dot" /><strong>{map.name}</strong><span className="subtle">{t('roomx.5260', { p0: tp(game.chapter) })}</span></div><div className="game-controls"><label className="motion-toggle"><input type="checkbox" role="switch" checked={presentation.autoRoll} onChange={event => presentation.setAutoRoll(event.target.checked)} />{t('room.ui.jsx.34')}</label><MusicSwitch allowed={game.settings?.musicAllowed !== false} /><SoundControls /><span className="pace-group"><small className="pace-caption">{t('room.ui.pace_label')}</small><span className="pace-toggle" role="group" aria-label={t('room.ui.pace_label')}>{(['none', 'fast', 'slow'] as const).map(option => <button key={option} type="button" className="button secondary" aria-pressed={presentation.pace === option} aria-label={`${t('room.ui.pace_label')}：${PACE_LABELS[option]}`} title={PACE_HINTS[option]} onClick={() => presentation.setPace(option)}>{PACE_LABELS[option]}</button>)}</span></span>{presentation.followsSystem && <small className="animation-setting-note">{t('room.ui.pace_note', { p0: PACE_LABELS[presentation.pace] })}</small>}<span className="status-pill">{online ? <Wifi size={13} /> : <WifiOff size={13} />}{sandbox ? t('room.ui.s178') : spectator ? t('room.ui.value_12.2') : online ? t('room.ui.s179') : t('room.ui.value_13.3')}</span><button className="icon-button" onClick={onDisconnect} title={spectator ? t('room.ui.s180') : sandbox ? t('room.ui.s181') : t('room.ui.s182')}><LogOut size={17} /></button></div></div>{online && dropped.length > 0 && <div className="offline-banner" role="status"><WifiOff size={14} /><span><strong>{dropped.map(p => p.name).join('、')}</strong>{t('room.ui.jsx.37')}</span></div>}<div className="game-layout"><section className="board-area"><div className="board-stage"><div className="turn-label"><span className="seat-avatar" style={{ background: SEAT_COLORS[current.seat] }}>{current.seat + 1}</span><div><small>{t('room.ui.jsx.38')}</small><strong>{current.name}{current.cpu || current.disconnected ? ' · CPU' : ''}</strong><small className="turn-hint" aria-live="polite">{turnHint}</small>{timerLeft !== undefined && <small className={`turn-timer ${timerLeft <= 10 ? 'urgent' : ''}`} aria-live="polite">{t('room.ui.jsxp.19', { p0: tp(timerLeft) })}</small>}</div>{game.bossActive && <span className="boss-alert">{t('room.ui.jsx.39')}</span>}</div><Board autoOverview={!!areaShown} overlay={areaShown ? <RegionOverlay region={areaShown} panels={map.panels} players={game.players} owner={areaOwner}/> : undefined} cue={cue} flashes={presentation.boardFlashes} cameraFlashes={presentation.cameraFlashes} positions={presentation.boardPositions} map={map} game={game} live={incoming} selectablePanels={selectablePanels} choiceTag={boardChoiceActive ? (choice?.kind === 'warpNode' ? t('room.ui.s183') : t('room.ui.s184')) : undefined} onInspect={(panel, type) => setInspection(inspectPanel(map, panel, type, panel.multiplier === 2 || game.activeFieldEvents.includes('miracle'),
           // FB-069（真人 11-13 10:30）：这格上插着哪几张旗帜卡交给格子明细列清单，与棋盘那圈席位色外圈同源
           // （`shared/bannerStatus.ts`）。banner 不是隐藏信息，按席位下发的视图里本来就带着 card / owner / panel。
@@ -516,6 +517,7 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
     {/* FB-025：「玩家选择」的选项全是卡片时的卡片专用弹窗（卡面 + 长按明细 + 确认选择）。 */}
     {cardChoiceOpen && choice && <CardChoice choice={choice} cards={game.catalog.cards} enabled={connected}
       onInspect={card => setInspection(inspectDefinition(card))} onConfirm={value => sendChoice(value)}
+      onSkip={choice.optional === true ? () => sendChoice(CHOICE_SKIP_VALUE) : undefined}
       onClose={() => setCardChoiceDismissed(choice.id)} />}
     {/* FB-057：只能看的那一份（公开列表的观众侧 / 没指定选择者那次全员），非模态、只读。 */}
     {peekChoice && <CardChoice peek choice={peekChoice} cards={game.catalog.cards} enabled={false}

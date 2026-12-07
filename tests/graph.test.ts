@@ -27,7 +27,7 @@ import { insertSubgraphTemplate, makeSubgraphTemplate, templateDisplayName } fro
 import { upgradeLegacyStats } from '../src/shared/legacyStats';
 import { lookupObject, objectProperty, ref } from '../src/engine/graphObjects';
 import { BLANK_HYPER_ID } from '../src/shared/blankHyper';
-import { CONTENT_VERSION, type CardDefinition, type CharacterDefinition, type Definition, type Hook, type ReserveDefinition, type Statement, type Value } from '../src/shared/types';
+import { CONTENT_VERSION, CHOICE_SKIP_VALUE, type CardDefinition, type CharacterDefinition, type Definition, type Hook, type ReserveDefinition, type Statement, type Value } from '../src/shared/types';
 
 function setup() {
   const catalog = toCatalog(samplePack());
@@ -693,6 +693,76 @@ describe('typed graph compiler and runtime', () => {
     // 真人追加（不入库）：节点图这条路也要带上作品描述，卡片选择弹窗才有说明可显示。
     expect(waiting.state.pending!.description).toBe(state.catalog.cards['test-graph'].description);
     const resumed = run([waiting.state.pending!.options[0].value]); expect(resumed.trace.error).toBeUndefined(); expect(resumed.state.rng).toBe(result.state.rng);
+  });
+  it('routes an optional 玩家选择 through 已选择 / 未选择 and back to 然后 (可选)', () => {
+    // 「可选」的玩家选择多出三条执行出口：选了走「已选择」，没选走「未选择」，分支结束都接回「然后」。
+    const wire = (s: ReturnType<typeof setup>) => {
+      const chooser = s.node('choose', { label: '选一个', optional: true }, { options: ['甲', '乙'] });
+      const picked = s.node('action:log', {}, { text: '走了已选择' });
+      const skipped = s.node('action:log', {}, { text: '走了未选择' });
+      const after = s.node('action:log', {}, { text: '然后走到' });
+      s.edge(s.graph.nodes[0], 'next', chooser, 'in', 'exec');
+      s.edge(chooser, 'chosen', picked, 'in', 'exec');
+      s.edge(chooser, 'skipped', skipped, 'in', 'exec');
+      s.edge(chooser, 'next', after, 'in', 'exec');
+      return chooser;
+    };
+    const s = setup(); wire(s);
+    const waiting = s.run();
+    expect(waiting.trace.waiting).toBe(true);
+    expect(waiting.state.pending?.optional).toBe(true);
+    // 不选：走「未选择」再接回「然后」，「已选择」不跑；日志里留一条「没有选择任何选项」。
+    const skipped = applyCommand(waiting.state, 'u0', { id: 'opt-skip', choiceId: waiting.state.pending!.id, value: CHOICE_SKIP_VALUE });
+    const skippedTexts = skipped.events.map(event => event.text);
+    expect(skippedTexts).toContain('走了未选择');
+    expect(skippedTexts).toContain('然后走到');
+    expect(skippedTexts).not.toContain('走了已选择');
+    expect(skippedTexts.some(text => text.includes('没有选择任何选项'))).toBe(true);
+    // 选了：走「已选择」再接回「然后」，「未选择」不跑。
+    const s2 = setup(); wire(s2);
+    const waiting2 = s2.run();
+    const answered = applyCommand(waiting2.state, 'u0', { id: 'opt-answer', choiceId: waiting2.state.pending!.id, value: waiting2.state.pending!.options[0].value });
+    const answeredTexts = answered.events.map(event => event.text);
+    expect(answeredTexts).toContain('走了已选择');
+    expect(answeredTexts).toContain('然后走到');
+    expect(answeredTexts).not.toContain('走了未选择');
+    expect(answeredTexts.some(text => text.includes('没有选择任何选项'))).toBe(false);
+  });
+  it('gives an optional 玩家选择 an empty 结果 when the player does not pick (可选)', () => {
+    // 没选时「结果」端口给出的是空值（哨兵只在语句内部流转，到端口这一层归一成空）。
+    const s = setup();
+    const chooser = s.node('choose', { optional: true }, { options: ['甲', '乙'] });
+    const exists = s.node('exists');
+    const branch = s.node('if');
+    const empty = s.node('action:log', {}, { text: '结果为空' });
+    const filled = s.node('action:log', {}, { text: '结果有值' });
+    s.edge(s.graph.nodes[0], 'next', chooser, 'in', 'exec');
+    s.edge(chooser, 'value', exists, 'value');
+    s.edge(exists, 'value', branch, 'condition');
+    s.edge(chooser, 'next', branch, 'in', 'exec');
+    s.edge(branch, 'then', filled, 'in', 'exec');
+    s.edge(branch, 'else', empty, 'in', 'exec');
+    const skipped = s.run([CHOICE_SKIP_VALUE]);
+    expect(skipped.trace.error).toBeUndefined();
+    expect(skipped.state.events.map(event => event.text)).toContain('结果为空');
+    const answered = s.run(['甲']);
+    expect(answered.trace.error).toBeUndefined();
+    expect(answered.state.events.map(event => event.text)).toContain('结果有值');
+  });
+  it('keeps the plain choose shape without 可选 and names branch edges left on it (可选)', () => {
+    const s = setup();
+    const plain = s.node('choose', {}, { options: ['甲'] });
+    expect(nodeDefinition(plain, s.graph, s.document).outputs.map(port => port.id)).toEqual(['next', 'value']);
+    const optional = s.node('choose', { optional: true }, { options: ['甲'] });
+    expect(nodeDefinition(optional, s.graph, s.document).outputs.map(port => port.id)).toEqual(['chosen', 'skipped', 'next', 'value']);
+    // 「可选」必须是个开关：写成别的类型在节点定义这一步就点名。
+    optional.config.optional = 'yes' as never;
+    expect(() => nodeDefinition(optional, s.graph, s.document)).toThrow('开关配置必须为布尔值');
+    // 把「可选」关回去，挂在「已选择 / 未选择」上的线在编译期点名（端口不存在），不当成没事发生。
+    optional.config.optional = false;
+    s.edge(s.graph.nodes[0], 'next', plain, 'in', 'exec');
+    s.edge(optional, 'chosen', s.node('action:log', {}, { text: 'x' }), 'in', 'exec');
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.some(diagnostic => diagnostic.severity === 'error' && diagnostic.message.includes('不存在的端口'))).toBe(true);
   });
   it('rejects incompatible types, control cycles, and data from unexecuted branches', () => {
     const s = setup(), action = s.node('action:damage'), text = s.node('literal', { valueType: 'text' }, { value: 'player' });

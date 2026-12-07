@@ -19,13 +19,15 @@ import { t } from '../shared/text';
  * 而且它**不是模态**：观众席位自己正在走回合时不会被它挡住操作（真人 2026-11-12 05:1x 第四条）。
  * 选择者提交后 pending 消失，这份窗口自然收起；期间想关掉可以按「知道了」。
  */
-export function CardChoice({ choice, cards, enabled, onInspect, onConfirm, onClose, peek, watchHint }: {
+export function CardChoice({ choice, cards, enabled, onInspect, onConfirm, onClose, onSkip, peek, watchHint }: {
   choice: PendingChoice;
   cards: Record<string, CardDefinition>;
   enabled: boolean;
   onInspect: (card: CardDefinition) => void;
   onConfirm: (value: string) => void;
   onClose: () => void;
+  /** 「玩家选择」设为「可选」时给出一枚「不选择」：不挑任何卡面、直接完成这次选择（引擎走「未选择」出口）。 */
+  onSkip?: () => void;
   peek?: boolean;
   /** FB-057：只能看那份窗口顶上那句说明（「只有 X 能选」/「没人需要选，看完就行」），由调用方拼好下发。 */
   watchHint?: string;
@@ -76,8 +78,10 @@ export function CardChoice({ choice, cards, enabled, onInspect, onConfirm, onClo
       {peek
         // 只能看的那一份没有「确认选择」，只留「知道了」；选择者提交后这份窗口也会自己收掉。
         ? <button type="button" className="button secondary" onClick={onClose}>{t('room.ui.button_got_it')}</button>
-        : <button type="button" className="button primary" disabled={!selected || !enabled}
-          onClick={() => { if (selected) onConfirm(selected); }}>{t('room.ui.jsx.5')}</button>}
+        : <><button type="button" className="button primary" disabled={!selected || !enabled}
+          onClick={() => { if (selected) onConfirm(selected); }}>{t('room.ui.jsx.5')}</button>
+          {/* 「可选」的玩家选择：不挑任何卡面也能完成这次选择（提交跳过哨兵，引擎走「未选择」出口）。 */}
+          {onSkip && <button type="button" className="button secondary choice-skip" disabled={!enabled} onClick={onSkip}>{t('room.ui.choice_skip')}</button>}</>}
     </footer>
   </dialog>;
 }

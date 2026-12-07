@@ -9,7 +9,7 @@ import { BLANK_HYPER_ID, blankHyperBadge } from '../src/shared/blankHyper';
 // FB-095 追加（真人 2026-11-23 18:22）：演出快照那份名单的顺序要与下发名单同源，下面那条用例钉的就是这件事。
 import { capturePresentation } from '../src/shared/presentationState';
 import { cardTypeLabel } from '../src/shared/labels';
-import { RULE_VERSION, type CardDefinition, type GameState, type Hook, type PassiveEffect, type PlayerSetup, type Statement } from '../src/shared/types';
+import { RULE_VERSION, CHOICE_SKIP_VALUE, type CardDefinition, type GameState, type Hook, type PassiveEffect, type PlayerSetup, type Statement } from '../src/shared/types';
 import type { ObjectReference } from '../src/shared/graph/types';
 
 function game(count = 1, cpu = false, seed = 42) {
@@ -1014,6 +1014,41 @@ describe('normal rules and deterministic games', () => {
     const mixed = [ref('card', s6.players[0].hand[0].uid), ...s6.players.map(p => p.id)];
     const act6 = card(s6, [{ op: 'choose', options: { op: 'literal', value: mixed }, name: 'x', label: '选一个' }]);
     expect(executeEffect(s6, act6).state.pending!.options.every(option => option.card === undefined)).toBe(true);
+  });
+  it('lets an optional 玩家选择 complete without picking anything (可选)', () => {
+    // 「可选」的玩家选择：pending 带 optional（界面据此给出「不选择」按钮），提交的是跳过哨兵。
+    // 跳过后不报错、日志留一条「没有选择任何选项」；照旧选一项也走得通。
+    const s = game(1);
+    const act = card(s, [{ op: 'choose', options: { op: 'literal', value: ['甲', '乙'] }, name: 'x', label: '选一个', optional: true }]);
+    const waiting = executeEffect(s, act).state;
+    expect(waiting.pending?.kind).toBe('effect');
+    expect(waiting.pending?.optional).toBe(true);
+    const skipped = choose(waiting, CHOICE_SKIP_VALUE);
+    expect(skipped.pending).toBeUndefined();
+    expect(skipped.events.some(event => event.text.includes('没有选择任何选项'))).toBe(true);
+    // 选了真实选项：照旧完成，且不会多出那条跳过日志。
+    const s2 = game(1);
+    const act2 = card(s2, [{ op: 'choose', options: { op: 'literal', value: ['甲', '乙'] }, name: 'x', label: '选一个', optional: true }]);
+    const waiting2 = executeEffect(s2, act2).state;
+    const answered = choose(waiting2, waiting2.pending!.options[0].value);
+    expect(answered.pending).toBeUndefined();
+    expect(answered.events.some(event => event.text.includes('没有选择任何选项'))).toBe(false);
+    // 非「可选」的选择照旧必须选一项：跳过哨兵不是一个合法选项。
+    const s3 = game(1);
+    const act3 = card(s3, [{ op: 'choose', options: { op: 'literal', value: ['甲', '乙'] }, name: 'x', label: '选一个' }]);
+    const waiting3 = executeEffect(s3, act3).state;
+    expect(waiting3.pending?.optional).toBeUndefined();
+    expect(() => choose(waiting3, CHOICE_SKIP_VALUE)).toThrow('不是一个合法选项');
+    // 选项的 id 由显示文本派生：就算有人把选项写成哨兵那个样子，也不会和「不选择」相撞。
+    const s4 = game(1);
+    const act4 = card(s4, [{ op: 'choose', options: { op: 'literal', value: [CHOICE_SKIP_VALUE, '乙'] }, name: 'x', label: '选一个', optional: true }]);
+    const waiting4 = executeEffect(s4, act4).state;
+    expect(waiting4.pending!.options.map(option => option.value)).not.toContain(CHOICE_SKIP_VALUE);
+    // CPU 不主动跳过：即使这次选择标了 optional，也照旧在真实选项里挑一项。
+    const s5 = game(2, true, 42);
+    s5.pending = { id: 'q-opt', actor: 'u0', kind: 'effect', label: '选一个', optional: true, options: [{ value: '甲', label: '甲' }, { value: '乙', label: '乙' }] };
+    const cpuChoice = cpuCommand(s5);
+    expect(['甲', '乙']).toContain(cpuChoice?.value);
   });
 });
 
