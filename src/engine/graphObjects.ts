@@ -115,6 +115,7 @@ export function objectProperty(s: GameState, value: Value, key: string, ctx: Eff
     if (key === 'remaining') return object.remaining === 'permanent' ? { infinity: 1 } : Number(object.remaining);
   }
   if (kind === 'game') {
+    if (key === 'extraTurn') return s.extraTurn === true;
     if (key === 'currentPlayer') return ref('player', s.players[s.turn].id);
     if (key === 'players') return s.players.map(p => ref('player', p.id));
     if (key === 'npcs') return s.npcs.map(p => ref('npc', p.id));

@@ -345,6 +345,14 @@ function effectRunner(
                 s.tasks.unshift({ type: op === 'endTurn' ? 'abortTurn' : 'abortBattle', sourceId: sourceId() });
                 return true;
               }
+              if (op === 'extraTurn') {
+                if (passive || ctx.triggerRecord) throw new Error(t('engine.error_operation_not_passive'));
+                const target = inputs.target;
+                if (!isReference(target) || !['player', 'unit'].includes(target.$ref) || !s.players.some(p => p.id === target.id)) return false;
+                const count = Math.max(0, Math.min(9999, Math.trunc(numeric(inputs.count))));
+                if (count) (s.extraTurns ??= {})[target.id] = Math.min(9999, (s.extraTurns?.[target.id] ?? 0) + count);
+                return count > 0;
+              }
               if (op === 'playMusic') {
                 const value = inputs.music;
                 if (value !== null && !isMusicValue(value)) throw new Error(t('music.invalid'));

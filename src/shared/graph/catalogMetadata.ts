@@ -82,7 +82,7 @@ const groupedTypes: Record<NodeCategoryId, readonly string[]> = {
   'random.choice': ['choose', 'choosePublic', 'kit:chooseOrOnly'],
   'game.life': ['action:damage', 'action:heal', 'action:change', 'action:adjustStatTimed', 'action:knockOut', 'action:revive'],
   'game.battle': ['action:battle', 'action:endBattle'],
-  'game.turn': ['action:endTurn'],
+  'game.turn': ['action:endTurn', 'action:extraTurn'],
   'game.panel': ['action:move', 'action:panel'],
   'cards.handQuery': ['kit:filterHand', 'kit:countHand', 'kit:hasCard'],
   'cards.handAction': ['action:draw', 'action:discard', 'action:giveCard', 'action:transferCard', 'action:discardCard', 'action:setMarker', 'action:useCard'],

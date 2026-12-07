@@ -2,6 +2,38 @@ import { regionCard } from '../fixtures/regions';
 import { CONTENT_VERSION } from '../../src/shared/types';
 import { test, expect } from './fixtures';
 
+test('extra turns stay visible and tint the active match in the sandbox', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const gain = { id: 'extra-gain', type: 'action:extraTurn', position: { x: 350, y: 80 }, config: {}, values: { target: { $ref: 'player', id: 'sandbox-0' }, count: 2 } };
+  const end = { id: 'extra-end', type: 'action:endTurn', position: { x: 650, y: 80 }, config: {}, values: {} };
+  const graph = {
+    id: 'extra-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay',
+    nodes: [{ id: 'extra-entry', type: 'entry', position: { x: 80, y: 80 }, config: {}, values: {} }, gain, end],
+    edges: [
+      { id: 'extra-e1', source: 'extra-entry', sourcePort: 'next', target: gain.id, targetPort: 'in', kind: 'exec' },
+      { id: 'extra-e2', source: gain.id, sourcePort: 'next', target: end.id, targetPort: 'in', kind: 'exec' },
+    ], inputs: [], outputs: [],
+  };
+  const card = { kind: 'card', id: 'extra-turn-ui-card', name: '额外回合界面测试', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
+    effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  const match = page.locator('.game-page');
+  await expect(match.locator('.extra-turn-banner')).toHaveCount(0);
+  await page.locator('.hand-card', { hasText: card.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  await expect(match).toHaveClass(/extra-turn-active/);
+  await expect(match.locator('.extra-turn-banner')).toContainText('额外回合进行中');
+  await expect(match.locator('.extra-turn-banner')).toContainText('待进行 ×1');
+  await expect(match.locator('.player-extra-turn')).toContainText('待进行 ×1');
+  expect(await match.locator('.board-area').evaluate(element => getComputedStyle(element).borderColor)).toBe('rgb(142, 107, 187)');
+});
+
 
 
 

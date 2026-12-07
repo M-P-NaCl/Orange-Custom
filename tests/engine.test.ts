@@ -35,6 +35,40 @@ function fightToFinish(s: GameState, limit = 24) {
 }
 
 describe('normal rules and deterministic games', () => {
+  it('inserts extra turns by normal-turn priority without advancing the chapter', () => {
+    let s = game(3);
+    s.turnOrder = ['u1', 'u2', 'u0'];
+    s.turn = 1;
+    s.players.forEach(player => { player.hand = []; });
+    s.extraTurns = { u0: 1, u1: 2, u2: 1 };
+    const next = () => {
+      s.pending = undefined;
+      s.tasks = [{ type: 'nextTurn' }];
+      s = advance(s);
+      return [s.players[s.turn].id, s.extraTurn === true, s.chapter] as const;
+    };
+    expect(next()).toEqual(['u1', true, 1]);
+    expect(objectProperty(s, ref('game', s.id), 'extraTurn', context(s, 'u1'), false)).toBe(true);
+    expect(next()).toEqual(['u1', true, 1]);
+    expect(next()).toEqual(['u2', true, 1]);
+    expect(next()).toEqual(['u0', true, 1]);
+    expect(next()).toEqual(['u2', false, 1]);
+    expect(objectProperty(s, ref('game', s.id), 'extraTurn', context(s, 'u2'), false)).toBe(false);
+  });
+  it('waits until extra turns finish before starting the next chapter', () => {
+    let s = game(4);
+    s.turnOrder = ['u0', 'u1', 'u2', 'u3'];
+    s.turn = 3;
+    s.extraTurns = { u0: 1 };
+    s.pending = undefined;
+    s.tasks = [{ type: 'nextTurn' }];
+    s = advance(s);
+    expect([s.players[s.turn].id, s.chapter, s.extraTurn]).toEqual(['u0', 1, true]);
+    s.pending = undefined;
+    s.tasks = [{ type: 'nextTurn' }];
+    s = advance(s);
+    expect([s.players[s.turn].id, s.chapter, s.extraTurn]).toEqual(['u0', 2, false]);
+  });
   it('lets CPU choose empty text and keeps text and number choices distinct', () => {
     const s = game(1, true);
     const longText = '长'.repeat(200);

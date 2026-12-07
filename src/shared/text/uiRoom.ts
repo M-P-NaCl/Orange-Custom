@@ -523,6 +523,10 @@ export const uiRoomTexts = {
   'room.ui.pace_note': '这台设备还没选过，现在跟着系统的减少动效：{p0}',
   'room.ui.jsx.37': ' 已断线 · CPU 正替其操作，重连后交还',
   'room.ui.jsx.38': '当前回合',
+  'room.ui.extra_turns': '额外回合',
+  'room.ui.extra_turn_active': '额外回合进行中',
+  'room.ui.extra_turn_count': '待进行 ×{p0}',
+  'room.ui.extra_turn_now': '进行中',
   'room.ui.jsx.39': 'Boss 出现',
   // FB-072（真人 11-13 21:28）：原来「地图图例」这六行是这一片硬码色块加六个名称，
   // 名称与 common.panel.* 重复、色值又与格子色表各写一份；图例改成整份读 shared/panelVisuals.ts，

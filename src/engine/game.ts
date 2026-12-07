@@ -294,7 +294,7 @@ export function advance(initial: GameState): GameState {
       case 'expireBattleReserves': expireReserves(s, 'battle'); break;
       case 'chapterStart': chapterStart(s); break;
       case 'turnStart': {
-        expireReserves(s, 'chapter', current.id);
+        if (!s.extraTurn) expireReserves(s, 'chapter', current.id);
         current.cardsPlayed = 0; current.turns++; s.movement = 0; s.movementSteps = 0; delete s.movementOrigin; s.chainSteps=0;
         log(s, t('enginegraph.11143', { p0: current.name }), 'info', { player: current.id, presentation: { type: 'turn', actor: current.id } });
         prepend(s, hookTask('turnStart', current.id), { type: current.ko ? 'recover' : 'standby' }); break;
@@ -518,10 +518,24 @@ export function advance(initial: GameState): GameState {
       }
       case 'nextTurn': {
         expire(s, 'turn', current.id);
+        const order = turnOrderOf(s);
+        const anchor = s.extraTurn ? s.normalTurnPlayer ?? current.id : current.id;
+        const anchorPosition = Math.max(0, order.indexOf(anchor));
+        const nextExtra = Array.from({ length: order.length }, (_, offset) => order[(anchorPosition + offset) % order.length])
+          .find(id => (s.extraTurns?.[id] ?? 0) > 0);
+        if (nextExtra) {
+          s.extraTurns![nextExtra]--;
+          s.extraTurn = true;
+          s.normalTurnPlayer = anchor;
+          s.turn = s.players.findIndex(player => player.id === nextExtra);
+          prepend(s, { type: 'turnStart' });
+          break;
+        }
+        s.extraTurn = false;
+        delete s.normalTurnPlayer;
         // FB-095：一章走完的判据是「轮到出手次序里的最后一位」。`s.turn` 照旧是席位表 `players` 的下标
         // （服务端、界面与存档读它的地方一字未改），只是走位按 `turnOrder` 排。
-        const order = turnOrderOf(s);
-        const position = turnPositionOf(s);
+        const position = Math.max(0, order.indexOf(anchor));
         if (position >= order.length - 1) prepend(s, hookTask('chapterEnd', current.id), { type: 'nextChapter' });
         else { s.turn = turnSeatAt(s, position + 1); prepend(s, { type: 'turnStart' }); }
         break;

@@ -414,6 +414,11 @@ export interface GameState {
    * 旧存档读不到这个字段就退回按席位顺序，也就是打乱之前的行为。不是作品数据、不进 `.ojpack`，四个版本号都不动。
    */
   turnOrder?: string[];
+  /** 待执行的额外回合；旧存档缺省为空。 */
+  extraTurns?: Record<string, number>;
+  /** 额外回合期间保存最近一个正常回合的玩家。 */
+  extraTurn?: boolean;
+  normalTurnPlayer?: string;
   id: string; rules: string; catalog: Catalog; mapId: string; rng: number; chapter: number; turn: number; players: Player[];
   deck: CardInstance[]; discard: CardInstance[]; traps: Trap[]; banners: Trap[]; npcs: Npc[]; disabled: string[]; memory: Record<string, Record<string, Value>>;
   reserves?: ReserveInstance[];

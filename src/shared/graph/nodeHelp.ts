@@ -70,6 +70,7 @@ const descriptions: Record<string, string> = {
   // DEV-73（真人 11-19）：两条「中止当前流程」的节点。都不当场生效，正在处理的效果先结算完。
   'action:endBattle': t('node.help.desc_end_battle'),
   'action:endTurn': t('node.help.desc_end_turn'),
+  'action:extraTurn': t('node.help.desc_extra_turn'),
 };
 export function enrichNodeDefinition(spec: NodeDefinition): void {
   spec.description = descriptions[spec.type] ?? spec.description;

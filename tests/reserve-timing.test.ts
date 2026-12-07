@@ -27,6 +27,28 @@ function start(s: GameState, turn: number, chapter = s.chapter) {
 }
 
 describe('reserve duration timing', () => {
+  it('ticks turn and eachTurn durations during extra turns but skips chapter duration', () => {
+    let s = game();
+    s.turnOrder = ['u0', 'u1', 'u2', 'u3'];
+    s.turn = 0;
+    grantReserve(s, definition(s, 'turn'), 'u0', 2, 1);
+    grantReserve(s, definition(s, 'eachTurn'), 'u1', 2, 1);
+    grantReserve(s, definition(s, 'chapter'), 'u2', 2, 1);
+    s.chapter = 2;
+    s.reserves!.find(reserve => reserve.definitionId === 'chapter-cross')!.chapterTick = { chapter: 2, player: 'u0' };
+    s.extraTurns = { u0: 1 };
+    s.tasks = [{ type: 'nextTurn' }];
+    s = advance(s);
+    expect(s.extraTurn).toBe(true);
+    expect(s.chapter).toBe(2);
+    expect(s.reserves?.map(reserve => reserve.remaining)).toEqual([1, 1, 2]);
+    s.pending = undefined;
+    s.tasks = [{ type: 'nextTurn' }];
+    s = advance(s);
+    expect(s.players[s.turn].id).toBe('u1');
+    expect(s.extraTurn).toBe(false);
+    expect(s.reserves?.map(reserve => reserve.remaining)).toEqual([2]);
+  });
   it.each([0, 1, 3])('counts full rounds from granting seat %i, independently of owner and global boundaries', seat => {
     let s = game();
     s.turn = seat;

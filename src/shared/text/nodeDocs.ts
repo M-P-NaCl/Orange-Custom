@@ -328,6 +328,7 @@ export const nodeDocsTexts = {
   // DEV-73（真人 11-19）：「结束战斗」「结束回合」两条流程节点。措辞保持短句——这份目录要整份塞进 AI 提示词，有体积上限。
   'node.help.desc_end_battle': '中止当前正在进行的那一场战斗，按战斗结束结算：不倒地、不分胜负、不抢星星。它不打断正在处理的效果——本图剩下的节点、嵌套用出去的那张卡与这次触发的事件全部结算完，才中止战斗。双方已经选出的战斗卡都会在这场战斗里照常结算完（不管结束战斗的是哪一方那张卡），作废的是之后的出手与防御。当前没有战斗时什么都不做。',
   'node.help.desc_end_turn': '结束当前回合：轮到谁就是谁的回合，与这颗节点挂在谁的作品上无关。进行中的战斗一并结束（战斗里双方已经选出的战斗卡同样先照常结算完），本回合排到的流程（继续移动、落地格子、战斗攻防）作废，然后照常走回合结束结算（手牌上限弃牌、「回合结束时」事件都在）。同样不打断正在处理的效果：本图剩下的节点跑完之后才生效。',
+  'node.help.desc_extra_turn': '使指定玩家获得指定数量的额外回合。每个回合结束时，先从持有余额的玩家中选一位插入额外回合；从最近一个正常回合的玩家起，按行动顺序依次选择。额外回合不推进轮次，但会消耗自身回合与每回合计时的储备。',
   'node.help.folders_entry': '流程/入口与返回',
   'node.help.folders_if': '流程/条件分支',
   'node.help.folders_repeat': '流程/循环',
@@ -426,6 +427,7 @@ export const nodeDocsTexts = {
   'node.object_properties_unit': '计时单位',
   'node.object_properties_stacking': '叠加方式',
   'node.object_properties_chapter': '当前轮次',
+  'node.object_properties_extra_turn': '当前是否为额外回合',
   'node.object_properties_current_player': '当前玩家',
   'node.object_properties_players.2': '玩家列表',
   'node.object_properties_npcs': '野怪与 Boss',
@@ -546,6 +548,7 @@ export const nodeDocsTexts = {
   // DEV-73（真人 11-19）：两条流程节点的标签，与「发起战斗」排在同一个文件夹里。
   'node.actions_end_battle': '结束战斗',
   'node.actions_end_turn': '结束回合',
+  'node.actions_extra_turn': '获得额外回合',
   'node.actions_knock_out': '直接倒地',
   'node.actions_revive': '复活',
   'node.actions_panel.2': '修改格子',

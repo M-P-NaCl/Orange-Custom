@@ -46,6 +46,21 @@ function setup() {
   return { state, definition, graph, document, node, edge, run };
 }
 
+describe('extra turn node', () => {
+  it('registers turns for the selected player and exposes the game flag', () => {
+    const s = setup();
+    const spec = nodeDefinitions.find(node => node.type === 'action:extraTurn');
+    expect(spec?.inputs.map(port => port.id)).toEqual(['in', 'target', 'count']);
+    expect(spec?.category).toBe('游戏操作/回合');
+    expect(objectProperties.game.some(property => property.id === 'extraTurn' && property.type.kind === 'boolean')).toBe(true);
+    const node = s.node('action:extraTurn', {}, { target: ref('player', 'u0'), count: 2 });
+    s.edge(s.graph.nodes[0], 'next', node, 'in', 'exec');
+    const result = s.run();
+    expect(result.trace.error).toBeUndefined();
+    expect(result.state.extraTurns).toEqual({ u0: 2 });
+  });
+});
+
 describe('shared subgraphs', () => {
   function calculation() {
     const graph = createGraph('function', 'Double');

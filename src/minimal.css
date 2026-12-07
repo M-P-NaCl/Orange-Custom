@@ -528,3 +528,19 @@ dialog.region-modal{width:100vw;height:100dvh;max-width:none;max-height:none;mar
 .region-shape-readout{margin:6px 0;color:var(--muted,#626a75);font-size:13px}
 .region-vertex-details{margin:10px 0}
 .region-vertex-details summary{cursor:pointer;font-weight:600}
+
+/* 额外回合：状态栏一直列出待执行余额；正在执行时整页和棋盘用同一组紫色提示。 */
+.game-page .extra-turn-banner{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 8px;padding:9px 12px;border:1px solid #bba8dc;border-left:5px solid #7656aa;border-radius:9px;background:#f3edfc;color:#382557}
+.game-page .extra-turn-heading{display:flex;align-items:center;gap:7px;font-size:13px;white-space:nowrap}
+.game-page .extra-turn-queue{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.game-page .extra-turn-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border:1px solid #d9cce9;border-radius:999px;background:#fff;color:#392b50;font-size:11px}
+.game-page .extra-turn-chip i{width:8px;height:8px;border-radius:50%}
+.game-page .extra-turn-chip b{font-weight:650;color:#694a9d}
+.game-page .extra-turn-chip.active{border-color:#7656aa;background:#e6d9f8}
+.game-page .player-extra-turn{display:inline-block;margin:3px 0 0;padding:1px 5px;border-radius:4px;background:#e6d9f8;color:#50357c;font-size:10px;font-weight:700}
+.game-page.extra-turn-active{background:linear-gradient(140deg,#f3edfc 0,#fafbfc 35%,#f6f0fc 100%);box-shadow:inset 0 0 0 2px #d7c7ed}
+html:not([data-theme="dark"]) .app-shell:has(.game-page) .game-page.extra-turn-active .board-area{border-color:#8e6bbb;box-shadow:0 0 0 3px #bca5da66}
+html:not([data-theme="dark"]) .app-shell:has(.game-page) .game-page.extra-turn-active .board-stage{background:radial-gradient(circle at 1px 1px,#d8cae9 1px,transparent 1px) 0 0 / 22px 22px,#faf7fe}
+html:not([data-theme="dark"]) .app-shell:has(.game-page) .game-page.extra-turn-active .board-stage > .turn-label{padding:6px 9px;border:1px solid #aa8ccc;border-radius:8px;background:#f0e7fbe8}
+.game-page.extra-turn-active .turn-label > div > small:first-child{color:#654497;font-weight:750}
+@media(max-width:600px){.game-page .extra-turn-banner{gap:5px;padding:7px 9px}.game-page .extra-turn-heading{font-size:11px}.game-page .extra-turn-chip{font-size:9px;padding:2px 6px}}
