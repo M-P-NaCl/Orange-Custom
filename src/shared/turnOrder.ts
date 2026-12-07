@@ -1,4 +1,4 @@
-import type { GameState } from './types';
+import type { GameState, ReserveInstance } from './types';
 
 /**
  * FB-095（真人 2026-11-23 14:01：开局打乱出手次序）：本局那份**出手次序**读法。
@@ -11,6 +11,17 @@ import type { GameState } from './types';
  */
 export function turnOrderOf(s: Pick<GameState, 'players' | 'turnOrder'>): string[] {
   return s.turnOrder?.length === s.players.length ? s.turnOrder : s.players.map(player => player.id);
+}
+
+/** 轮次储备从授予时所在的正常回合起算；额外回合则从它后面的第一个正常回合起算完整一轮。 */
+export function nextChapterReserveTick(s: GameState): NonNullable<ReserveInstance['chapterTick']> {
+  const current = s.players[s.turn]?.id ?? s.players[0]?.id ?? '';
+  if (!s.extraTurn) return { chapter: s.chapter + 1, player: current };
+  const order = turnOrderOf(s);
+  const anchor = s.normalTurnPlayer ?? current;
+  const position = Math.max(0, order.indexOf(anchor));
+  const nextPosition = (position + 1) % order.length;
+  return { chapter: s.chapter + (nextPosition === 0 ? 2 : 1), player: order[nextPosition] };
 }
 
 /**

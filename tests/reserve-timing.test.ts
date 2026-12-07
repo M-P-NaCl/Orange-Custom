@@ -27,6 +27,89 @@ function start(s: GameState, turn: number, chapter = s.chapter) {
 }
 
 describe('reserve duration timing', () => {
+  it('expires alpha at A and beta at D in round four despite A taking extra turns after C and D', () => {
+    let s = game();
+    s.turnOrder = ['u0', 'u1', 'u2', 'u3'];
+    s.turn = 0;
+    s.catalog.maps[s.mapId].events = [];
+    const alpha = { ...definition(s, 'chapter'), id: 'alpha' };
+    const beta = { ...alpha, id: 'beta' };
+    s.catalog.reserves![alpha.id] = alpha;
+    s.catalog.reserves![beta.id] = beta;
+    grantReserve(s, alpha, 'u0', 3, 1);
+    const finish = () => {
+      s.pending = undefined;
+      s.tasks = [{ type: 'nextTurn' }];
+      s = advance(s);
+      return [s.chapter, s.players[s.turn].id, s.extraTurn === true] as const;
+    };
+    expect(finish()).toEqual([1, 'u1', false]);
+    expect(finish()).toEqual([1, 'u2', false]);
+    s.extraTurns = { u0: 1 }; // C 的正常回合授予 A 一次额外回合。
+    expect(finish()).toEqual([1, 'u0', true]);
+    grantReserve(s, beta, 'u0', 3, 1);
+    expect(s.reserves?.map(effect => effect.chapterTick)).toEqual([
+      { chapter: 2, player: 'u0' }, { chapter: 2, player: 'u3' },
+    ]);
+    expect(finish()).toEqual([1, 'u3', false]);
+    expect(finish()).toEqual([2, 'u0', false]);
+    expect(s.reserves?.map(effect => effect.remaining)).toEqual([2, 3]);
+    expect(finish()).toEqual([2, 'u1', false]);
+    expect(finish()).toEqual([2, 'u2', false]);
+    expect(finish()).toEqual([2, 'u3', false]);
+    expect(s.reserves?.map(effect => effect.remaining)).toEqual([2, 2]);
+    s.extraTurns = { u0: 1 }; // 下一轮 D 的正常回合再次授予 A 额外回合。
+    expect(finish()).toEqual([2, 'u0', true]);
+    expect(s.reserves?.map(effect => effect.remaining)).toEqual([2, 2]);
+    expect(finish()).toEqual([3, 'u0', false]);
+    expect(s.reserves?.map(effect => effect.remaining)).toEqual([1, 2]);
+    expect(finish()).toEqual([3, 'u1', false]);
+    expect(finish()).toEqual([3, 'u2', false]);
+    expect(finish()).toEqual([3, 'u3', false]);
+    expect(s.reserves?.map(effect => effect.remaining)).toEqual([1, 1]);
+    expect(finish()).toEqual([4, 'u0', false]);
+    expect(s.reserves?.map(effect => effect.definitionId)).toEqual(['beta']);
+    expect(finish()).toEqual([4, 'u1', false]);
+    expect(finish()).toEqual([4, 'u2', false]);
+    expect(finish()).toEqual([4, 'u3', false]);
+    expect(s.reserves).toEqual([]);
+  });
+  it.each([
+    { anchor: 'u0', extra: 'u2', next: 'u1', normalChapter: 1, tickChapter: 2 },
+    { anchor: 'u3', extra: 'u1', next: 'u0', normalChapter: 2, tickChapter: 3 },
+  ])('starts a chapter reserve gained by $extra during an extra turn from the next normal turn after $anchor', ({ anchor, extra, next, normalChapter, tickChapter }) => {
+    let s = game();
+    s.turnOrder = ['u0', 'u1', 'u2', 'u3'];
+    s.turn = s.players.findIndex(player => player.id === extra);
+    s.extraTurn = true;
+    s.normalTurnPlayer = anchor;
+    const def = definition(s, 'chapter');
+    grantReserve(s, def, extra, 1, 1);
+    expect(s.reserves?.[0].chapterTick).toEqual({ chapter: tickChapter, player: next });
+    // 授予后紧接着的正常回合是起点，不能立刻扣减。
+    s.tasks = [{ type: 'nextTurn' }];
+    s = advance(s);
+    expect([s.players[s.turn].id, s.chapter, s.extraTurn]).toEqual([next, normalChapter, false]);
+    expect(s.reserves?.[0].remaining).toBe(1);
+    s = start(s, s.turn, tickChapter);
+    expect(s.reserves).toEqual([]);
+  });
+
+  it('refreshes a stacked chapter reserve and reconstructs a legacy timer against the next normal turn', () => {
+    const s = game();
+    s.turnOrder = ['u0', 'u1', 'u2', 'u3'];
+    s.turn = 0;
+    const def = definition(s, 'chapter', 'stack');
+    grantReserve(s, def, 'u2', 2, 1);
+    s.turn = 2;
+    s.extraTurn = true;
+    s.normalTurnPlayer = 'u0';
+    grantReserve(s, def, 'u2', 2, 1);
+    expect(s.reserves?.[0].chapterTick).toEqual({ chapter: 2, player: 'u1' });
+    delete s.reserves![0].chapterTick;
+    advance(s);
+    expect(s.reserves?.[0].chapterTick).toEqual({ chapter: 2, player: 'u1' });
+  });
   it('ticks turn and eachTurn durations during extra turns but skips chapter duration', () => {
     let s = game();
     s.turnOrder = ['u0', 'u1', 'u2', 'u3'];

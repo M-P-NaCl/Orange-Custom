@@ -1,5 +1,22 @@
 # 项目进度与交接
 
+## 2026-12-07 · 双平台预览包 0.1.1-preview.25
+
+- 基线：`master` / `0a30107`；开工时保留工作树里 DEV-168 的未提交改动（规则、引擎、测试及专题文档），没有覆盖或清理。本次仅在其上递增发行版本并打包。
+- 版本与内容：`package.json`、lock、README 与试玩说明同步到 `0.1.1-preview.25`，发布日期 `2026-12-07`。本版收录「获得额外回合」及额外回合内轮次储备起算修正；协议与内容版本号未变，旧存档缺少新字段时按无额外回合读取，使用新节点的作品需新版客户端。
+- 验证：`npm.cmd run package:all` 一次完成 full 与双平台发行。full 全绿：23 项验证器自检、TypeScript、词条 3477 条／22 域、节点 114 种／41 目录、46 文件 708 项单测、23 个浏览器分组 180 项；耗时 371.5 秒，报告 `.cache/verify/latest.json`。浏览器无失败；app-network、app-sandbox、graph-config、presentation-data 超过各自 20 秒预算，保留覆盖。
+- 产物：Build `15d48780fcd96ecc`。`release/OrangeCustom-0.1.1-preview.25-win-x64.zip` 为 41,799,214 字节，SHA-256 `4b849e61a6646cc6070df056cec58d4176155abc3432a4c2e3d2aee62efabfbf`；`release/OrangeCustom-0.1.1-preview.25-android-arm64-v8a.apk` 为 100,078,111 字节，SHA-256 `252f8323fdc40a8f250890ec5d54c9fc1f459afdb50e4cfb37d1d3ef31a3d2c1`。两个 `.sha256` 与文件哈希一致；`release.json` 记录同一 Build。发行入口将 6 个更旧侧车移入 `release/previous/`，最新 `.23`／`.24`／`.25` 并列；解压交付目录未移动。
+- 原生验收：Windows 独立运行包冒烟通过（空 PATH 下由包内 Node 启动、页面与内容、权限及退出）；APK 签名和 16 KB ZIP 对齐通过。专用 x86_64 模拟器的独立测试应用完成安装、工坊编辑、原生文件往返、离线开局、完整备份恢复、Android／Windows 双向 LAN、后台切换、同签名覆盖升级及续局。初次受限运行因模拟器 hostapd socket 与用户 `.android` 锁权限失败；完整本机权限重跑整条 `package:all` 通过。
+- 待办：arm64 真机验收仍待真人；DEV-168 本身仍未提交。
+
+## 2026-12-07 · DEV-168 额外回合授予轮次储备的起算点
+
+- 开工基线：`master` / `0a30107`，工作树干净。真人指出「额外回合内获得的轮次储备应以下一个正常回合开始为基准」，特别是其他玩家在非自己正常回合插入额外回合的场合。
+- 核对：原 `grantReserve` 固定记授予时 `state.players[state.turn]`，所以在额外回合会误把额外回合玩家记为计时席位；仅在额外回合 `turnStart` 跳过轮次扣减不能解决。现由 `nextChapterReserveTick` 统一求下一扣减点：正常回合保持原起点；额外回合从 `normalTurnPlayer` 找后面的下一正常席位，若跨本轮末尾，则起点属于下一轮，再经过完整一轮才扣减。新授予、叠加刷新与旧存档缺 `chapterTick` 的兜底使用同一计算；已经保存了错误 `chapterTick` 的旧实例无法仅凭该字段无歧义还原授予时机，保留其现有计时。
+- 验证：新增 3 项 `reserve-timing.test.ts` 用例，覆盖本轮中途与轮末跨轮插入、紧接正常回合不提前扣减、叠加刷新与缺失计时字段。最终 `npm.cmd run verify:quick` 全绿（46 文件 707 项单测）。`npm.cmd run verify -- --e2e=app-play,app-sandbox` 全绿（61.9 秒，同 707 项单测、两组 21 项浏览器），报告 `.cache/verify/latest.json`。首次定向运行的既有房间接管计时单测偶发失败，固定输入原样复跑通过；app-sandbox 21.8 秒略高于 20 秒预算，未缩覆盖。
+- 真人追问的四人时间线另补 1 项同文件单测：A 在第 1 轮自身正常回合获 α（3 轮），C 回合后的 A 额外回合获 β（3 轮），第 2 轮 D 回合后再插 A 额外回合；实际主循环核对 α 于第 4 轮 A 正常回合开始过期、β 于第 4 轮 D 正常回合开始过期。补测后 `npm.cmd run verify:quick` 全绿（46 文件 708 项）；该次只新增测试，未改功能代码，之前的 21 项浏览器验收仍对应同一功能代码。
+- 文档：规则、创作指南、架构已同步新起算口径。未运行 full、未打包、未提交。
+
 ## 2026-12-07 · DEV-167 额外回合状态与画面提示
 
 - 接续基线：`master` / `e2434ee`，工作树保留 DEV-166 未提交改动。本轮只改对局展示、词条、相关浏览器用例。

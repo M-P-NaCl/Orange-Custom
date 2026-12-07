@@ -442,3 +442,5 @@ DEV-71：`effects.giveCard` 支持动态取得的空白 Hyper 定义引用：在
 ## 额外回合节点
 
 `action:extraTurn` 从玩家与数量数据端口登记待执行余额，余额和当前额外回合标记分别存于 `GameState.extraTurns` / `GameState.extraTurn`。`normalTurnPlayer` 在额外回合链期间保留最近一个正常回合玩家，`nextTurn` 从其位置起按 `turnOrderOf` 的顺序挑选一位持有余额的玩家，每次只扣一回合；余额耗尽后才走通常的下一席或下一轮。额外回合的 `turnStart` 跳过轮次储备计时，`nextTurn` 仍调用自身回合与每回合储备计时。三个状态字段均可选，旧存档缺省等同没有额外回合；`对局.extraTurn` 对旧状态返回 `false`。节点与对局属性是新内容面，使用它们的作品需新版客户端。
+
+额外回合内授予或叠加刷新轮次储备时，`nextChapterReserveTick` 以 `normalTurnPlayer` 定位下一个正常回合。若上一正常回合已是本轮最后一席，该起点在下一轮，否则在本轮；实例的 `chapterTick` 记为起点再经过完整一轮后该玩家的正常回合。旧存档缺少 `chapterTick` 的兜底也使用同一计算。这样在他人回合插入的额外回合不会把额外回合玩家误记为轮次计时席位。

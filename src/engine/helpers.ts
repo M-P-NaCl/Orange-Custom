@@ -18,6 +18,7 @@ import { emptyStatFixes, pinnedStatValue, type StatFixes } from '../shared/statF
 import { effectiveDamage, type DamageAdjustment, type DamageDirection } from '../shared/damageRules';
 // FB-066：「限时属性调整」那份内部储备不弹储备窗，口径集中在 shared/statTuning.ts。
 import { skipsReservePopup } from '../shared/statTuning';
+import { nextChapterReserveTick } from '../shared/turnOrder';
 
 export interface HookEvent { hook: Hook; context: EffectContext }
 export const bounded = (n: number, min = 0, max = 1_000_000) => Math.max(min, Math.min(max, Math.trunc(n)));
@@ -486,7 +487,7 @@ export function expireReserves(s: GameState, scope: 'turn' | 'chapter' | 'battle
     if (scope === 'turn' && effect.owner !== id && !s.npcs.some(npc => npc.id === effect.owner)) return true;
     if (scope === 'chapter') {
       // 旧存档无法还原获得时机，从续局时的当前席位重新起算。
-      effect.chapterTick ??= { chapter: s.chapter + 1, player: s.players[s.turn].id };
+      effect.chapterTick ??= nextChapterReserveTick(s);
       if (effect.chapterTick.player !== id || s.chapter < effect.chapterTick.chapter) return true;
       effect.chapterTick.chapter = s.chapter + 1;
     }

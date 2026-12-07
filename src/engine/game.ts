@@ -2,7 +2,7 @@ import { transformedRegion } from '../shared/regions';
 import { projectPresentation } from '../shared/presentationState';
 // FB-095 追加（真人 2026-11-23 18:22）：出手次序的读法与「名单按次序排 + turn 换成位次」这一对口径收在
 // shared/turnOrder.ts 一处，实时视图与演出快照两边共用，不再各写一遍（各写一遍就会演完才换顺序）。
-import { orderedRoster, turnOrderOf } from '../shared/turnOrder';
+import { nextChapterReserveTick, orderedRoster, turnOrderOf } from '../shared/turnOrder';
 import { t } from '../shared/text';
 import { RULE_VERSION, CHOICE_SKIP_VALUE, type Activation, type EffectContext, type EffectNumber, type Catalog, type GameState, type Hook, type Player, type PlayerCommand, type PlayerSetup, type PlayerView, type Task } from '../shared/types';
 import { addNumbers, asNumber, displayValue, storeNumber } from '../shared/effectValues';
@@ -240,7 +240,7 @@ export function advance(initial: GameState): GameState {
   if (s.music === undefined) s.music = s.catalog.maps[s.mapId]?.music ?? null;
   for (const effect of s.reserves ?? []) {
     if (findReserve(s.catalog, effect.definitionId)?.unit === 'chapter') {
-      effect.chapterTick ??= { chapter: s.chapter + 1, player: s.players[s.turn].id };
+      effect.chapterTick ??= nextChapterReserveTick(s);
     }
   }
   let guard = 0;

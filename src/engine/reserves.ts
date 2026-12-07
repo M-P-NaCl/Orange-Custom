@@ -2,6 +2,7 @@ import type { Catalog, GameState, ReserveDefinition, ReserveInstance } from '../
 // FB-066：「限时属性调整」那份引擎自带的储备不在 catalog 里，按 ID 现合成（清单与口径见 shared/statTuning.ts）。
 import { statTuneDefinition } from '../shared/statTuning';
 import { t } from '../shared/text';
+import { nextChapterReserveTick } from '../shared/turnOrder';
 // helpers 本来就 import 这里的 findReserve（函数级互相引用，与 effects ↔ helpers 同款），
 // 作品自带音乐在「授予」这一漏斗里顺手换掉，工坊沙盒直接 grantReserve 的那条路径也一样生效。
 import { applyWorkMusic } from './helpers';
@@ -27,7 +28,7 @@ export function findReserve(catalog: Catalog, id: string): ReserveDefinition | u
 export function grantReserve(state: GameState, definition: ReserveDefinition, owner: string, duration: ReserveInstance['remaining'], layers: number): { id: string; stacked: boolean } {
   const reserves = state.reserves ??= [];
   const existing = definition.stacking === 'stack' && reserves.find(effect => effect.owner === owner && effect.definitionId === definition.id);
-  const chapterTick = definition.unit === 'chapter' ? { chapter: state.chapter + 1, player: state.players[state.turn].id } : undefined;
+  const chapterTick = definition.unit === 'chapter' ? nextChapterReserveTick(state) : undefined;
   let gained: { id: string; stacked: boolean };
   if (existing) {
     existing.chapterTick = chapterTick;
