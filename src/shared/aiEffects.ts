@@ -253,7 +253,7 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 - 分支结束后会自动继续该 control 节点的 next（「然后」出口），不要在分支尾部手动汇合。while 的 condition 出口是「每轮检查前」区域，body 才是循环体。
 - action 与 control 节点的输出，只在它们之后的同一条执行路径上可用。要在别的分支里或汇合之后使用，先用 setVariable 写入带默认值的局部变量，再在完成出口用 variable 读取。
 - kit:whenPresent 与 kit:chooseOrOnly 的 value 只能在 then 分支内使用；forEach 的 item 和 index 只能在 body 内使用。
-- pure 节点每被消费一次就重新读取当前状态。需要固定一份快照（例如改动前的生命）时用 capture，它是 action，必须接执行线。
+- pure 节点在一次动作的输入求值中共享结果，后续动作消费时重新读取当前状态。需要固定一份快照（例如改动前的生命）时用 capture，它是 action，必须接执行线；保存对象引用不冻结对象属性，要保存生命等读数应先取属性再 capture。
 - 数据线不能成环；从 entry 到不了的节点不参与执行。
 - 一次效果激活里所有计算、循环和子图调用共用 10000 步预算，循环次数与列表规模都要有限。
 - action:endBattle 与 action:endTurn 没有数据端口，只登记一次「中止当前流程」的请求，正在处理的效果（本图剩下的节点、嵌套用卡与本次触发的事件）结算完之后才生效。action:endBattle 中止进行中的那场战斗并按战斗结束结算（不倒地、不分胜负），当前没有战斗时不做任何事；action:endTurn 结束当前回合（轮到谁就是谁的回合，与作品挂在谁身上无关），进行中的战斗一并结束，本回合剩下的移动、落地与战斗流程作废，回合结束的手牌整理与 turnEnd 事件照常。两条都不会跳过双方已经选出的那张战斗卡：那次出卡照样在这场战斗里结算完，作废的是之后的攻防。
@@ -265,7 +265,7 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 - 「获取属性 → cardDefinition → cost」读到的同样是这张卡此刻的基础费用（普通卡就是 cost 那格）。别在费用计算子图里绕回来读自己那一条（会按 0），要起点就用 base 参数。
 - action:passiveModifier 只能出现在常驻图，修正量要有限数值。常驻查询读取的是修正前的属性，因此不会自我递归。action:restrictCardUse 与 action:adjustCardCost 同样只能在常驻图：限制条件写在 config（cardType / hyper / costMin / costMax / levelMin / levelMax / tags / tagMode，数值 -1 为不限、tags 是逗号分隔文本），费用修正的 mode 取 add 或 multiply、amount 走 values；不填条件时「不能」等于没这条、「只能」等于一张都不能用。restrictCardUse 的 costMin / costMax 判的是这张卡**此刻的基础费用**（接了动态费用的就是那台算法现算出来的数，不含别处的加值与倍率），adjustCardCost 的修正才加在这份基础值之上。
 - action:fixStat 同样只能在常驻图：config 写 {"stat":"atk"}（可固定 atk / def / evd / rec / move / handKeep / cardUses 七项）、amount 走 values 端口。固定不是加法：它排在常驻属性修正与状态修正之后，整体顶掉那一项属性的读数；同一个属性有多条 fixStat 时以最晚结算到的为准。骰子的数量 / 倍率 / 点数不参与固定（限定骰子点数用 action:restrictDiceFaces）。
-- action:adjustDamage 也只能出现在常驻图：config 写 {"direction":"dealt","operator":"+","scopes":["attack","effect"]}——direction 取 dealt（造成的伤害）或 received（受到的伤害），一颗节点只调一个方向；operator 可取 + − × ÷ % min max，min＝下限、max＝上限，界限值和算术数值一样都走 amount 端口（values.amount，可接常量、获取属性或运算表达式）；这里的 ÷ 是真除。scopes 是范围勾选，attack＝战斗伤害、effect＝其余非战斗伤害，空数组＝两类通用。多条并存时先加减、再乘除、再下限（取最大）、后上限（取最小），最终为负按 0；中途不取整，取整只在引擎伤害结算时。旧作品中的 min / max 独立属性仍按原结果结算，但新节点不再写入。
+- action:adjustDamage 也只能出现在常驻图：config 写 {"direction":"dealt","operator":"+","scopes":["attack","effect"]}——direction 取 dealt（造成的伤害）或 received（受到的伤害），一颗节点只调一个方向；operator 可取 + − × ÷ % min max，min＝下限、max＝上限，界限值和算术数值一样都走 amount 端口（values.amount，可接常量、获取属性或运算表达式）；这里的 ÷ 是真除。scopes 是范围勾选，attack＝战斗伤害、effect＝其余非战斗伤害，空数组＝两类通用。多条并存时先加减、再按来源结算顺序乘除和取余（顺序不能任意交换，除数为 0 跳过）、再下限（取最大）、后上限（取最小），最终为负按 0；中途不取整，取整只在引擎伤害结算时。旧作品中的 min / max 独立属性仍按原结果结算，但新节点不再写入。
 - action:adjustStatTimed 是可执行节点（不能进常驻图）：config 写 {"stat":"atk","unit":"turn"}（属性就是那七项，unit 取 turn / chapter / battle / eachTurn 四档），端口 target / amount / duration（duration 填 {"infinity":1} 表示永久）。它内部授予一份引擎自带的储备：方向随 amount 正负、层数＝绝对值，同一属性同一方向重复施加合并成一条（层数相加、剩余时间取最新一次），到期自动结束。这份储备不进作品库与导出，作者也不能把它的 ID（"__tune:atk:up:turn" 这种，__ 开头是引擎保留段）写死进作品引用；要提前收掉或扣层数，走「获取属性 → 单位 → 储备列表」拿到实例再接 action:endReserveInstance / action:consumeReserveInstance 这条动态路。它获得与到期都不弹储备窗，只在玩家面板的储备行与对局日志里可见；amount 为 0 时不改任何东西。
 - function 用 return 结束：每条完成路径都要 return，并给出全部声明的输出（接数据线或写进 values）。子图不能递归调用自己。
 - function 与 procedure 内不能放 context 节点：需要的对象一律由调用者通过参数传入。

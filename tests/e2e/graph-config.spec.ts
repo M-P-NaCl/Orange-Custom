@@ -389,7 +389,7 @@ test('folders organize existing and convenience nodes, search opens matches and 
   await expect(inspector.locator('.inspector-input').getByText('只统计属于此定义的储备实例。')).toHaveCount(0);
   const search = page.getByLabel('搜索节点和属性'); await search.fill('保存值');
   await library.getByRole('button', { name: '保存值', exact: true }).click();
-  await expect(inspector.getByLabel('节点说明')).toContainText('读取并复制输入');
+  await expect(inspector.getByLabel('节点说明')).toContainText('保存对象引用只固定引用，不冻结该对象的属性');
   await search.fill('数值多路分支'); await library.getByRole('button', { name: '数值多路分支', exact: true }).click();
   await inspector.getByRole('button', { name: '＋ 分支', exact: true }).click();
   await expect(inspector.getByLabel('区间 3 名称', { exact: true })).toBeVisible();
