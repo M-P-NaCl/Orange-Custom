@@ -198,6 +198,20 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
         // 计时单位沿用储备效果那三档；填错都在编译期点名，不用等到跑一局。
         if (node.type === 'action:adjustStatTimed' && !isFixableStat(node.config.stat)) issue(tx('engine.error_stat_tune_stat'), graph.id, node.id);
         if (node.type === 'action:adjustStatTimed' && !STAT_TUNE_UNITS.includes(String(node.config.unit) as typeof STAT_TUNE_UNITS[number])) issue(tx('engine.error_stat_tune_unit'), graph.id, node.id);
+        // 「卡片条件」（真人 2026-12-09）：「使用卡片限制 / 使用费用修正」各可以接一张本作品的计算子图
+        //（恰好 1 个输入接卡片实例、1 个输出是布尔，true＝满足筛选）。形状在编译期就对清楚，
+        // 作者不该等到跑一局才发现；运行那一头仍有兜底（图跑不出按「不满足」算），所以这几条是「提前点名」。
+        if ((node.type === 'action:restrictCardUse' || node.type === 'action:adjustCardCost') && String(node.config.conditionGraphId ?? '')) {
+          const condition = document.graphs.find(g => g.id === node.config.conditionGraphId);
+          if (!condition) issue(tx('engine.error.card_condition_graph_missing', { id: String(node.config.conditionGraphId) }), graph.id, node.id);
+          else if (condition.kind !== 'function') issue(tx('engine.error.card_condition_graph_kind'), graph.id, node.id);
+          else if (condition.inputs.length !== 1 || condition.outputs.length !== 1) issue(tx('engine.error.card_condition_graph_shape'), graph.id, node.id);
+          else {
+            if (condition.nodes.some(entry => entry.type.startsWith('legacy:'))) issue(tx('engine.error.card_condition_graph_legacy'), graph.id, node.id);
+            if (!assignable(t.object('card'), condition.inputs[0].type)) issue(tx('engine.error.card_condition_graph_input_type', { label: condition.inputs[0].label }), graph.id, node.id);
+            if (condition.outputs[0].type.kind !== 'boolean') issue(tx('engine.error.card_condition_graph_output_type'), graph.id, node.id);
+          }
+        }
       } catch (error) { issue(error instanceof Error ? error.message : tx('engine.plain_66'), graph.id, node.id, undefined, inactive); }
     }
     if (['function', 'procedure'].includes(graph.kind) && graph.outputs.length) {

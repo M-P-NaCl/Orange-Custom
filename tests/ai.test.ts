@@ -109,7 +109,9 @@ describe('AI effect authoring',()=>{
     // 一句话说明自动收录，说明书第 9 节还要写明它的方向 / 运算 / 范围勾选 / 上下限与那条合并顺序，
     // 多约 600 字，余量提到 65000，仍然只是兜底。
     // DEV-164：编写指导扩充后实测 65553 字符，预算保留 947 字符余量。
-    expect(prompt.length).toBeLessThan(66500);
+    // 「卡片条件」（真人 2026-12-09）：说明书第 9 节给两条常驻节点补了 conditionGraphId 的形状与语义，
+    // 实测 66768 字符，预算提到 67000，仍然只是兜底。
+    expect(prompt.length).toBeLessThan(67000);
     expect(prompt).toContain('optional<');expect(prompt).toContain('action:change');expect(prompt).not.toContain('undefined');
     // DEV-141（FB-121）：这颗一次性特效节点要进目录，并且那条「端口会随 config 变」的口径得写在说明书里，
     // 否则 AI 会给「画面中央」那一档白接一条 target 数据线（实际端口里没有它）。
@@ -128,6 +130,8 @@ describe('AI effect authoring',()=>{
     expect(prompt).toContain('concat');expect(prompt).toContain('文本拼接');
     // FB-056：新节点必须出现在目录里，AI 才写得出这两条；说明文本也在目录里，读者与 AI 看的是同一份措辞。
     expect(prompt).toContain('action:restrictCardUse');expect(prompt).toContain('action:adjustCardCost');
+    // 「卡片条件」（真人 2026-12-09）：两条常驻节点的 config 里多了这颗计算子图，说明书要写清形状与语义。
+    expect(prompt).toContain('conditionGraphId');expect(prompt).toContain('1 个输入端口接卡片实例');
     // FB-057：「公开列表」连同那颗可选的「选择者」端口也要在目录里（AI 只用 nodes/inputs 描述构图）。
     expect(prompt).toContain('choosePublic');
     // FB-058：「属性固定」也要进节点目录与规范正文，AI 才知道有这颗节点、以及它不是加法。

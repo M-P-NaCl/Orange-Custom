@@ -48,6 +48,9 @@ export const effectTexts = {
   'effect.statement.card_filter_separator': '、',
   'effect.statement.card_filter_tag_separator': '、',
   'effect.statement.card_filter_none': '（没填任何条件）',
+  // 「卡片条件」（真人 2026-12-09）：条件摘要里那一段；拿不到图名的调用处（作品明细的语句档）用不带名字的兜底。
+  'effect.statement.card_filter_condition': '卡片条件：{name}',
+  'effect.statement.card_filter_condition_unknown': '卡片条件（计算子图）',
   'effect.statement.adjust_card_cost': '{who}使用卡片的费用{change}。',
   'effect.statement.card_cost_add': '加上 {amount}',
   'effect.statement.card_cost_multiply': '乘 {amount}',

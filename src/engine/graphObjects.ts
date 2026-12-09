@@ -71,6 +71,10 @@ export function objectProperty(s: GameState, value: Value, key: string, ctx: Eff
     const found = locateCard(s, id)!;
     if (key === 'id') return id;
     if (key === 'definition') return reference('cardDefinition', found.card.definitionId);
+    // 实例费用（真人 2026-12-09）：定义的「费用」传不进实例，读这一份记录（卡片作用域变量 / 标记）的算法
+    // 要么看不见、要么当场抛错落成 0；这一项按**这一份实例**跑费用计算机——在手按持有者算用户
+    //（与出牌扣星、手牌卡面同一份算法），不在手按读它的人（ctx.self）算；没接费用子图的卡仍读 `cost` 那格。
+    if (key === 'cost') return cardBaseCost(s, resolveCardDefinition(s.catalog, found.card.definitionId, perspectiveCharacterId(s, ctx.self)), found.owner?.id ?? ctx.self, found.card.uid);
     if (key === 'owner') return found.owner ? ref('player', found.owner.id) : null;
     if (key === 'location') return found.location;
     if (key === 'panel') return reference('panel', found.panel);

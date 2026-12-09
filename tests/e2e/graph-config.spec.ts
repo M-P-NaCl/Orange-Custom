@@ -454,7 +454,9 @@ test('the card-use passive nodes load in the passive graph, explain empty condit
   const restrict = createNode('action:restrictCardUse', { x: 400, y: 60 });
   // 与编辑器新建节点时同一份默认 config（条件一个都没填），这样空条件提示正好落在默认态上。
   restrict.config = { mode: 'cannot', cardType: 'all', hyper: 'all', costMin: -1, costMax: -1, levelMin: -1, levelMax: -1, tags: '', tagMode: 'any' };
-  const cost = createNode('action:adjustCardCost', { x: 400, y: 320 }); cost.config = { mode: 'add' }; cost.values.amount = -1;
+  const cost = createNode('action:adjustCardCost', { x: 400, y: 480 }); cost.config = { mode: 'add' }; cost.values.amount = -1;
+  // 「卡片条件」那颗内联下拉（真人 2026-12-09）把画布上的节点撑高一截，两颗的间距跟着让出来，
+  // 免得上一颗的节点框盖住下一颗的标题（点标题那颗就选不中它）。
   graph.nodes.push(restrict, cost);
   graph.edges.push(
     { id: 'fb56-run', source: graph.nodes[0].id, sourcePort: 'next', target: restrict.id, targetPort: 'in', kind: 'exec' },
@@ -509,6 +511,71 @@ test('the card-use passive nodes load in the passive graph, explain empty condit
   const nodes = stored.definitions.find((d: { id: string }) => d.id === card.id).effectGraph.graphs[0].nodes;
   expect(nodes.find((n: { id: string }) => n.id === restrict.id).config).toMatchObject({ mode: 'canOnly', costMin: 5, cardType: 'all' });
   expect(nodes.find((n: { id: string }) => n.id === cost.id)).toMatchObject({ config: { mode: 'multiply' }, values: { amount: 0.33333 } });
+  expect(errors).toEqual([]);
+  expect((await request.delete('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { ids: [card.id] } })).ok()).toBe(true);
+});
+
+
+// 「卡片条件」（真人 2026-12-09）：「使用卡片限制 / 使用费用修正」各接一张本作品的计算子图筛卡片。
+// 属性页那颗下拉只列**计算子图**（执行子图不进候选），就地提示写清 1 进卡片实例 / 1 出布尔的形状；
+// 接上子图后「只能 / 不能」的空条件提示就该收掉（条件图算填了条件）；config 存得进去也读得回来。
+test('the card condition dropdown lists function subgraphs, persists the pick and counts as a filled condition (card condition)', async ({ page, request }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  const graph = createGraph('passive', '常驻生效');
+  const restrict = createNode('action:restrictCardUse', { x: 400, y: 60 });
+  restrict.config = { mode: 'canOnly', cardType: 'all', hyper: 'all', costMin: -1, costMax: -1, levelMin: -1, levelMax: -1, tags: '', tagMode: 'any', conditionGraphId: '' };
+  graph.nodes.push(restrict);
+  graph.edges.push(
+    { id: 'cc-run', source: graph.nodes[0].id, sourcePort: 'next', target: restrict.id, targetPort: 'in', kind: 'exec' },
+    { id: 'cc-self', source: graph.nodes[0].id, sourcePort: 'self', target: restrict.id, targetPort: 'target', kind: 'data' },
+  );
+  // 一张形状合格的计算子图（1 进卡片实例、1 出布尔）与一张不该进候选的执行子图。
+  const condition = createGraph('function', '贵卡才行');
+  const returns = createNode('return');
+  const flag = createNode('literal');
+  flag.config = { valueType: 'boolean' };
+  flag.values = { value: true };
+  condition.nodes.push(returns, flag);
+  condition.inputs = [{ id: 'card', label: '这张卡', type: t.object('card') }];
+  condition.outputs = [{ id: 'ok', label: '满足', type: t.boolean }];
+  condition.edges.push(
+    { id: 'cc-exec', source: condition.nodes[0].id, sourcePort: 'next', target: returns.id, targetPort: 'in', kind: 'exec' },
+    { id: 'cc-out', source: flag.id, sourcePort: 'value', target: returns.id, targetPort: 'ok', kind: 'data' },
+  );
+  const procedure = createGraph('procedure', '执行子图不该进候选');
+  const card = { id: 'card-condition-e2e', kind: 'card', name: '卡片条件验收', description: '', author: '', revision: 1, cardType: 'gift', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [graph, condition, procedure], records: [], variables: [] } };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  const inspector = page.locator('.graph-inspector');
+  await page.locator(`.react-flow__node[data-id="${restrict.id}"] header`).click();
+  // 「只能」＋条件一个都没填：空条件那句先出现（与 FB-056 同一条口径）。
+  await expect(inspector.locator('.help-tip[title*="＝这个席位一张卡都不能用"]')).toHaveCount(1);
+  const conditionSelect = inspector.getByLabel('卡片条件', { exact: true });
+  await expect(conditionSelect).toHaveCount(1);
+  // 候选只列计算子图：这张在、那张执行子图不在。
+  await expect(conditionSelect.locator('option', { hasText: '贵卡才行' })).toHaveCount(1);
+  await expect(conditionSelect.locator('option', { hasText: '执行子图不该进候选' })).toHaveCount(0);
+  await expect(inspector.locator('.help-tip[title*="恰好要有 1 个输入端口"]')).toHaveCount(1);
+  // 空档写「不筛选」（真人 2026-12-09 追加）：默认情况就是这一颗选项，不是共用的「请选择」。
+  await expect(conditionSelect.locator('option', { hasText: '不筛选' })).toHaveCount(1);
+  await expect(conditionSelect).toHaveValue('');
+  // 接上计算子图：空条件提示收掉（条件图算填了条件），取值也存得进去。
+  await conditionSelect.selectOption(condition.id);
+  await expect(inspector.locator('.help-tip[title*="＝这个席位一张卡都不能用"]')).toHaveCount(0);
+  await expect(conditionSelect).toHaveValue(condition.id);
+  // 换回「不筛选」也换得回去：空条件提示重新出现（条件图正是唯一填了的那条）。
+  await conditionSelect.selectOption('');
+  await expect(inspector.locator('.help-tip[title*="＝这个席位一张卡都不能用"]')).toHaveCount(1);
+  await conditionSelect.selectOption(condition.id);
+  await page.screenshot({ path: '.cache/screenshots/card-condition/graph-condition-dropdown.png', fullPage: true });
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  const stored = await (await request.get('/api/library')).json();
+  const nodes = stored.definitions.find((d: { id: string }) => d.id === card.id).effectGraph.graphs[0].nodes;
+  expect(nodes.find((n: { id: string }) => n.id === restrict.id).config).toMatchObject({ mode: 'canOnly', conditionGraphId: condition.id });
   expect(errors).toEqual([]);
   expect((await request.delete('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { ids: [card.id] } })).ok()).toBe(true);
 });

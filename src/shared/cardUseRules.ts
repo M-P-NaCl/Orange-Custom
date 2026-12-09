@@ -30,12 +30,21 @@ export interface CardUseFilter {
   levelMax?: number;
   tags?: string;
   tagMode?: 'any' | 'all';
+  /** 「卡片条件」那颗计算子图的 ID（空／缺省＝没有这一条）。语句里永远不写。 */
+  conditionGraphId?: string;
+  /**
+   * 结算期标记（引擎逐卡评估后写上来，语句与 config 里都不存）：
+   * `undefined`＝这条没接条件图（照常按其余条件判）；`true/false`＝那张子图对这张卡的答案。
+   * 「条件不满足」之所以是**标记**而不是把整条规则丢掉：「只能」＋唯一一条条件不命中时
+   * 仍要压住这张卡（`canOnly.some` 不命中 → 返回该条、界面写清是谁压的），丢规则会把它放过去。
+   */
+  conditionOk?: boolean;
 }
 
 /** 结算期收集到的一条限制：条件 + 是谁（哪件作品）压上来的。 */
 export interface CardUseRestriction extends CardUseFilter { mode: CardUseMode; sourceId: string; sourceName: string }
 /** 结算期收集到的一条费用修正。 */
-export interface CardCostAdjustment { mode: CardCostMode; amount: number; sourceId: string; sourceName: string }
+export interface CardCostAdjustment { mode: CardCostMode; amount: number; sourceId: string; sourceName: string; conditionGraphId?: string; conditionOk?: boolean }
 export interface CardPassiveRules { restrictions: CardUseRestriction[]; adjustments: CardCostAdjustment[] }
 
 export function emptyCardPassiveRules(): CardPassiveRules { return { restrictions: [], adjustments: [] }; }
@@ -45,14 +54,15 @@ export function cardFilterTags(filter: CardUseFilter): string[] {
   return String(filter.tags ?? '').split(/[,，\s]+/).map(tag => tag.replace(/^#/, '').trim()).filter(Boolean);
 }
 
-/** 一个条件都没填（真人那条「空条件」口径要用；注意「费用 0-0」是填了，不算空）。 */
+/** 一个条件都没填（真人那条「空条件」口径要用；注意「费用 0-0」是填了，不算空；「卡片条件」接了子图也算填了）。 */
 export function cardUseFilterIsEmpty(filter: CardUseFilter): boolean {
   const filled = (value: number | undefined) => value !== undefined && value !== NO_LIMIT;
   return (!filter.cardType || filter.cardType === 'all')
     && (!filter.hyper || filter.hyper === 'all')
     && !filled(filter.costMin) && !filled(filter.costMax)
     && !filled(filter.levelMin) && !filled(filter.levelMax)
-    && !cardFilterTags(filter).length;
+    && !cardFilterTags(filter).length
+    && !filter.conditionGraphId;
 }
 
 function inRange(value: number, min: number | undefined, max: number | undefined): boolean {
@@ -72,6 +82,9 @@ function inRange(value: number, min: number | undefined, max: number | undefined
  */
 export function cardMatchesUseFilter(definition: CardDefinition, filter: CardUseFilter, cost: number = definition.cost): boolean {
   if (cardUseFilterIsEmpty(filter)) return false;
+  // 「卡片条件」由引擎逐卡评估后写成 `conditionOk` 标记（见上面的注释）：这里只认标记，
+  // 不跑图——跑图那一头在 `engine/cardConditions.ts`，判定层保持纯函数。
+  if (filter.conditionOk === false) return false;
   if (filter.cardType && filter.cardType !== 'all' && definition.cardType !== filter.cardType) return false;
   if (filter.hyper === 'yes' && !definition.hyper) return false;
   if (filter.hyper === 'no' && definition.hyper) return false;
@@ -115,8 +128,8 @@ export function usableInBattle(definition: Pick<CardDefinition, 'cardType' | 'ba
  * 中间一步都不取整（FB-056 复验：写「乘 0.33333」就得真的乘 0.33333），只在最后向下取整一次。
  */
 export function effectiveCardCost(base: number, rules: CardPassiveRules): number {
-  const adds = rules.adjustments.filter(item => item.mode === 'add');
-  const multipliers = rules.adjustments.filter(item => item.mode === 'multiply');
+  const adds = rules.adjustments.filter(item => item.mode === 'add' && item.conditionOk !== false);
+  const multipliers = rules.adjustments.filter(item => item.mode === 'multiply' && item.conditionOk !== false);
   let total = base + adds.reduce((sum, item) => sum + (Number.isFinite(item.amount) ? item.amount : 0), 0);
   for (const item of multipliers) {
     if (Number.isFinite(item.amount) && item.amount >= 0) total *= item.amount;
@@ -139,8 +152,9 @@ export function cardCostSources(rules: CardPassiveRules): string[] {
   return [...new Set(rules.adjustments.map(item => item.sourceName).filter(Boolean))];
 }
 
-/** 「使用卡片限制」那组条件摘要本身（不含「不让 / 只让」那句外壳），节点生成文本也要单用这一段。 */
-export function cardUseFilterSummary(filter: CardUseFilter): string {
+/** 「使用卡片限制」那组条件摘要本身（不含「不让 / 只让」那句外壳），节点生成文本也要单用这一段。
+ * `conditionName` 是「卡片条件」那张计算子图的显示名（拿不到文档的调用处可以不传，用不带名字的兜底措辞）。 */
+export function cardUseFilterSummary(filter: CardUseFilter, conditionName?: string): string {
   const parts: string[] = [];
   if (filter.cardType && filter.cardType !== 'all') parts.push(t('effect.statement.card_filter_type', { type: CARD_LABELS[filter.cardType as CardType] ?? String(filter.cardType) }));
   if (filter.hyper === 'yes') parts.push(t('effect.statement.card_filter_hyper_yes'));
@@ -152,6 +166,9 @@ export function cardUseFilterSummary(filter: CardUseFilter): string {
   if (tags.length) parts.push(filter.tagMode === 'all'
     ? t('effect.statement.card_filter_tags_all', { tags: tags.join(t('effect.statement.card_filter_tag_separator')) })
     : t('effect.statement.card_filter_tags_any', { tags: tags.join(t('effect.statement.card_filter_tag_separator')) }));
+  if (filter.conditionGraphId) parts.push(conditionName
+    ? t('effect.statement.card_filter_condition', { name: conditionName })
+    : t('effect.statement.card_filter_condition_unknown'));
   return parts.length ? parts.join(t('effect.statement.card_filter_separator')) : t('effect.statement.card_filter_none');
 }
 

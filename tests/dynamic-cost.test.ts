@@ -130,6 +130,26 @@ const card = (over: Partial<CardDefinition> = {}): CardDefinition => ({
   ...over,
 } as CardDefinition);
 
+/**
+ * 费用图读**这一份实例的记录**上的卡片作用域变量（真人 2026-12-09 要的「涉及变量的费用」）：
+ * 实例那一侧传得进实例、读得到那份记录；定义那一侧传不进实例，这颗变量读取当场抛错、落成 0。
+ */
+function variableCostDocument(variableId: string): EffectGraphDocument {
+  const graph = createGraph('function', '费用算法');
+  const entry = graph.nodes[0];
+  const returns = createNode('return');
+  const variable = createNode('variable');
+  variable.config = { variableId };
+  graph.nodes.push(returns, variable);
+  graph.inputs = [];
+  graph.outputs = [{ id: 'cost', label: '费用', type: t.finite }];
+  graph.edges.push(
+    { id: 'v-exec', source: entry.id, sourcePort: 'next', target: returns.id, targetPort: 'in', kind: 'exec' },
+    { id: 'v-out', source: variable.id, sourcePort: 'value', target: returns.id, targetPort: 'cost', kind: 'data' },
+  );
+  return { version: 2, graphs: [graph], variables: [{ id: variableId, name: '费用加数', type: t.finite, scope: 'card', default: 0 }], records: [] };
+}
+
 /** 接上费用计算子图并把开关打开：省掉「先造文档、再抄它的图 ID」这一步重复。 */
 const withCostGraph = (document: EffectGraphDocument, over: Partial<CardDefinition> = {}) =>
   card({ ...over, effectGraph: document, costGraphId: document.graphs[0].id, dynamicCost: true });
@@ -328,6 +348,38 @@ describe('dynamic card cost computed by the card’s own cost subgraph', () => {
     s.pending = undefined;
     s.tasks = [{ type: 'standby' }];
     expect(offered(advance(s))).not.toContain('dyn-1');
+  });
+
+  it('exposes the cost as a card-instance property, passing the instance the definition cannot', () => {
+    const s = game();
+    // ① 实例那一侧把这一份传进去：费用图读**这一份实例的记录**上的卡片作用域变量。
+    //    定义的「费用」传不进实例（那颗变量读取当场抛错、落成 0）；实例的「费用」读到 7。
+    const variableDoc = variableCostDocument('cv-1');
+    const definition = withCostGraph(variableDoc);
+    s.catalog.cards[definition.id] = definition;
+    s.players[0].hand = [{ uid: 'cv-1-card', definitionId: definition.id }];
+    s.players[0].hand[0].memory = { 'cv-1': 7 };
+    expect(objectProperty(s, ref('card', 'cv-1-card'), 'cost', context(s, 'u0'), false)).toBe(7);
+    expect(objectProperty(s, ref('cardDefinition', definition.id), 'cost', context(s, 'u0'), false)).toBe(0);
+    // ② 在手按**持有者**算用户（与扣星、卡面同一份算法），不按读它的人：u0 读 u1 手里那张＝u1 的等级。
+    const s2 = game();
+    const levelDef = withCostGraph(costDocument({ inputs: [userPort], fromUserLevel: true }));
+    s2.catalog.cards[levelDef.id] = levelDef;
+    s2.players[0].level = 1;
+    s2.players[1].level = 4;
+    s2.players[1].hand = [{ uid: 'lv-1', definitionId: levelDef.id }];
+    expect(objectProperty(s2, ref('card', 'lv-1'), 'cost', context(s2, 'u0'), false)).toBe(4);
+    // 同一张卡的定义费用按读它的人（u0）算＝1——两条读法的差别正是「谁要用它」。
+    expect(objectProperty(s2, ref('cardDefinition', levelDef.id), 'cost', context(s2, 'u0'), false)).toBe(1);
+    // ③ 不在手（牌堆里）：没有持有者，按读它的人算用户——u0 的等级 1 → 1。
+    s2.players[1].hand = [];
+    s2.deck.push({ uid: 'lv-2', definitionId: levelDef.id });
+    expect(objectProperty(s2, ref('card', 'lv-2'), 'cost', context(s2, 'u0'), false)).toBe(1);
+    // ④ 没接费用子图的卡：实例费用照 `cost` 那格，与从前一字不差。
+    const plain = card({ id: 'plain-cost', cost: 6 });
+    s.catalog.cards[plain.id] = plain;
+    s.players[0].hand.push({ uid: 'plain-1', definitionId: plain.id });
+    expect(objectProperty(s, ref('card', 'plain-1'), 'cost', context(s, 'u0'), false)).toBe(6);
   });
 
   it('names a badly shaped cost subgraph at compile time, but only while the switch is on', () => {

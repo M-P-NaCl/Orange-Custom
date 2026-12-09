@@ -458,6 +458,8 @@ function effectRunner(
                 cardType: node.cardType, hyper: node.hyper,
                 costMin: node.costMin, costMax: node.costMax, levelMin: node.levelMin, levelMax: node.levelMax,
                 tags: node.tags, tagMode: node.tagMode,
+                // 「卡片条件」那颗计算子图（真人 2026-12-09）：收集时只带 ID，逐卡评估在 engine/cardConditions.ts。
+                conditionGraphId: node.conditionGraphId || undefined,
                 sourceId: sourceId(), sourceName: '',
               });
             }
@@ -476,7 +478,7 @@ function effectRunner(
               // 费用修正这条要的是「按作者写的原值参与、只在最后一步向下取整」，所以这里只限幅、不取整。
               const raw = ev(node.amount);
               if (typeof raw !== 'number' || !Number.isFinite(raw)) throw new Error(t('engine.error_value_not_finite'));
-              passive.rules.adjustments.push({ mode: node.mode === 'multiply' ? 'multiply' : 'add', amount: Math.max(-1000, Math.min(1000, raw)), sourceId: sourceId(), sourceName: '' });
+              passive.rules.adjustments.push({ mode: node.mode === 'multiply' ? 'multiply' : 'add', amount: Math.max(-1000, Math.min(1000, raw)), conditionGraphId: node.conditionGraphId || undefined, sourceId: sourceId(), sourceName: '' });
             }
           }
           break;

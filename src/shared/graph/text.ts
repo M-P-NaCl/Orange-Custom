@@ -69,10 +69,18 @@ export function graphEffectText(document: EffectGraphDocument, graphId: string):
       const inputs = (spec?.inputs ?? []).filter(p => p.type.kind !== 'exec').map(p => `${p.label}：${value(node, p.id)}`).join('；');
       // FB-056：这两条常驻节点的条件与「加值还是倍率」都写在节点属性里（没有端口），生成文本要点出来，
       // 否则读者在作品详情里只看到「使用卡片限制（对象：自己）」，等于没说。
+      // 「卡片条件」（真人 2026-12-09）：接了计算子图时把图名一并写出来（文档在手，解析真名）。
       // FB-058：「属性固定」钉的是哪一项属性写在节点属性里（不是端口），要点名，否则读者只看到「固定数值：3」。
       // 「伤害调整」的方向 / 范围 / 运算在节点属性里，下限与上限的数值走「修正」端口；旧作品单独存的界限仍会显示。
-      const ruleNote = node.type === 'action:restrictCardUse' ? cardUseFilterSummary(node.config as CardUseFilter)
-        : node.type === 'action:adjustCardCost' ? (node.config.mode === 'multiply' ? t('effect.statement.card_cost_mode_multiply') : t('effect.statement.card_cost_mode_add'))
+      const conditionName = (node.type === 'action:restrictCardUse' || node.type === 'action:adjustCardCost') && node.config.conditionGraphId
+        ? document.graphs.find(g => g.id === node.config.conditionGraphId)?.name
+        : undefined;
+      const conditionText = conditionName
+        ? t('effect.statement.card_filter_condition', { name: conditionName })
+        : (node.type === 'action:restrictCardUse' || node.type === 'action:adjustCardCost') && node.config.conditionGraphId
+          ? t('effect.statement.card_filter_condition_unknown') : '';
+      const ruleNote = node.type === 'action:restrictCardUse' ? cardUseFilterSummary(node.config as CardUseFilter, conditionName)
+        : node.type === 'action:adjustCardCost' ? (node.config.mode === 'multiply' ? t('effect.statement.card_cost_mode_multiply') : t('effect.statement.card_cost_mode_add')) + (conditionText ? ` · ${conditionText}` : '')
         : node.type === 'action:fixStat' ? t('effect.statement.fix_stat_node', { stat: STAT_LABELS[String(node.config.stat ?? '') as keyof typeof STAT_LABELS] ?? String(node.config.stat ?? '') })
         : node.type === 'action:adjustDamage' ? t('effect.statement.adjust_damage_node', {
           direction: DAMAGE_DIRECTION_LABELS[String(node.config.direction ?? '') as 'dealt' | 'received'] ?? String(node.config.direction ?? ''),

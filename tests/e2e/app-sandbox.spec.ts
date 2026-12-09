@@ -1,5 +1,6 @@
 import { regionCard } from '../fixtures/regions';
 import { CONTENT_VERSION } from '../../src/shared/types';
+import { createGraph, createNode, t } from '../../src/shared/graph/types';
 import { test, expect } from './fixtures';
 
 test('extra turns stay visible and tint the active match in the sandbox', async ({ page, request }) => {
@@ -952,4 +953,77 @@ test('region configuration, private card preview, mobile adjustment and actual r
     await expect(selection).toHaveCount(0);
     await expect(page.getByLabel('对局日志，最新记录在前')).toContainText('已确认区域');
     await expect(page.getByLabel('对局日志，最新记录在前')).not.toContainText('已禁用');
+});
+
+
+// 「卡片条件」（真人 2026-12-09）：对局沙盒走查——「使用卡片限制」接一张计算子图（这张卡的定义费用 ≥ 5 才满足），
+// 满足的那张照常能打；不满足的那张卡面压暗（restricted），悬停写明是谁压的。
+test('the card condition subgraph gates a hand card in the sandbox (card condition)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  // 条件子图：「这张卡的定义费用 ≥ 5」——卡片实例 → 定义 → 费用 → 比较 → 如果分支两个返回。
+  const condition = createGraph('function', '贵卡才行');
+  const definition = createNode('property');
+  definition.config = { object: 'card', property: 'definition' };
+  const cost = createNode('property');
+  cost.config = { object: 'cardDefinition', property: 'cost' };
+  const compare = createNode('binary');
+  compare.config = { operator: '>=' };
+  compare.values = { right: 5 };
+  const branch = createNode('if');
+  const yes = createNode('return'); yes.values = { ok: true };
+  const no = createNode('return'); no.values = { ok: false };
+  condition.nodes.push(definition, cost, compare, branch, yes, no);
+  condition.inputs = [{ id: 'card', label: '这张卡', type: t.object('card') }];
+  condition.outputs = [{ id: 'ok', label: '满足', type: t.boolean }];
+  condition.edges.push(
+    { id: 'csc-card', source: condition.nodes[0].id, sourcePort: 'card', target: definition.id, targetPort: 'object', kind: 'data' },
+    { id: 'csc-def', source: definition.id, sourcePort: 'value', target: cost.id, targetPort: 'object', kind: 'data' },
+    { id: 'csc-cost', source: cost.id, sourcePort: 'value', target: compare.id, targetPort: 'left', kind: 'data' },
+    { id: 'csc-test', source: compare.id, sourcePort: 'value', target: branch.id, targetPort: 'condition', kind: 'data' },
+    { id: 'csc-exec', source: condition.nodes[0].id, sourcePort: 'next', target: branch.id, targetPort: 'in', kind: 'exec' },
+    { id: 'csc-then', source: branch.id, sourcePort: 'then', target: yes.id, targetPort: 'in', kind: 'exec' },
+    { id: 'csc-else', source: branch.id, sourcePort: 'else', target: no.id, targetPort: 'in', kind: 'exec' },
+  );
+  // 常驻图：「只能」＋接上这张条件子图（节点形式，与工坊里摆出来的同一份）。
+  const passive = createGraph('passive', '常驻生效');
+  const restrict = createNode('action:restrictCardUse', { x: 400, y: 60 });
+  restrict.config = { mode: 'canOnly', cardType: 'all', hyper: 'all', costMin: -1, costMax: -1, levelMin: -1, levelMax: -1, tags: '', tagMode: 'any', conditionGraphId: condition.id };
+  passive.nodes.push(restrict);
+  passive.edges.push(
+    { id: 'csc-run', source: passive.nodes[0].id, sourcePort: 'next', target: restrict.id, targetPort: 'in', kind: 'exec' },
+    { id: 'csc-self', source: passive.nodes[0].id, sourcePort: 'self', target: restrict.id, targetPort: 'target', kind: 'data' },
+  );
+  const gift = { kind: 'card', id: 'cc-gift', name: '条件作', author: '', revision: 1, description: '', cardType: 'gift', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
+    effectGraph: { version: 2, graphs: [passive, condition], variables: [], records: [] } };
+  const dear = { kind: 'card', id: 'cc-dear', name: '贵的卡', author: '', revision: 1, description: '', cardType: 'boost', cost: 5, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [], variables: [], records: [] } };
+  const cheap = { kind: 'card', id: 'cc-cheap', name: '便宜的卡', author: '', revision: 1, description: '', cardType: 'boost', cost: 2, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [], variables: [], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: '卡片条件验收', definitions: [gift, dear, cheap] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: gift.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  const setup = page.locator('.sandbox-setup');
+  // 把两张要验的卡加进 u0 的手牌，起始阶段切到「待机出卡」再应用。
+  const addSelect = setup.locator('.sandbox-hand label', { hasText: '添加手牌' }).locator('select');
+  for (const id of [dear.id, cheap.id]) {
+    await addSelect.selectOption(id);
+    await setup.getByRole('button', { name: '加入手牌', exact: true }).click();
+  }
+  await setup.locator('.sandbox-fields label', { hasText: '起始阶段' }).locator('select').selectOption('standby');
+  await setup.getByRole('button', { name: '应用局面', exact: true }).click();
+  const match = page.locator('.game-page');
+  const dearCard = match.locator('.hand-card', { hasText: dear.name }).first();
+  const cheapCard = match.locator('.hand-card', { hasText: cheap.name }).first();
+  // 费用 5 ≥ 5 → 满足「只能」→ 照常能打；费用 2 → 不满足 → 压暗、悬停写明来源。
+  await expect(dearCard).toHaveClass(/usable/);
+  await expect(cheapCard).toHaveClass(/restricted/);
+  await expect(cheapCard).toHaveAttribute('title', '被「条件作」限制，这张卡现在不能用');
+  // 满足的那张真打出去：选中 → 使用卡片，日志写「使用了」。
+  await dearCard.click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  await expect(page.getByLabel('对局日志，最新记录在前')).toContainText('使用了');
 });

@@ -318,6 +318,16 @@ FB-056 定了这几条判定基准，写在这里防止将来又出现「一处�
 - **工坊那一侧不给挑图，也不给删**：属性页只有一颗始终可勾的勾选框，补丁由 `shared/cardCost.ts` 的 `dynamicCostPatch(definition, on)` 一处算出来——认得出原来那张就沿用同一张（关掉开关时 `costGraphId` 与图本体都留着），认不出（没生成过、或那张被换掉了）才用 `createCostGraph()` 当场生成一张：四个入参端口（`user` / `card` / `base` / `game`）ID 写死、一个数值输出，并且**默认把 `base` 接到输出**，所以勾上的那一刻费用不变。「隐藏」只发生在 `GraphEditor` 那份图列表的过滤（`document.graphs` 与发布出去的文档都是完整的）；删除锁在 `GraphFields` 那颗「删除此图」的 `disabled` 上；「整图快照替换」「导入图文件」把整份文档换掉时由 `GraphEditor.publish` 把作品原来那张补回去（连编辑器的文档态一起改，绝不清掉绑定），所以那张图在任何路径下都不会被悄悄删掉。
 - **数据面只有两条可选字段**：`CardDefinition.dynamicCost`（那颗勾选框）与 `CardDefinition.costGraphId`（那张图的 ID，形状照 subgraph 作品的 `entryGraphId`），校验在 `content.ts` 的 `cardSchema`；四个版本号与 `CONTENT_VERSION` 一律不动：旧版读到新包会把这两条剥掉，那张卡退回固定费用。编译期那一段只在**开关打开时**才校验形状（关着时那张图只是藏在作品里，不该拦下保存）：图不存在、不是计算子图、第一个输出不是数值、入参既不是那四个 ID 又没默认值、混进旧版节点，由 `shared/graph/compiler.ts` 在保存当场点名——编译期是「提前告知」，跑起来那一头的 0 才是兜底。
 - **视图按作品 ID 下发费用**（与 FB-056 一致）：同一个作品在手上有多份、而算法又按各份实例自己的记录算出不同数时，卡面按**第一份**显示，真正扣的星仍按打出去那一份现算。
+- **实例的「费用」与定义的「费用」是同一份算法的两个入口**（DEV-171，真人 2026-12-09：「一部分需要涉及变量的费用无法从卡片定义中准确获得」）：`objectProperties.card` 多一项 `cost`；`graphObjects.ts` 的 `objectProperty` 对卡片实例的 `cost` 按**这一份实例**跑 `cardBaseCost`——用户在手取持有者（与扣星、卡面同一口径），不在手取读它的人（`ctx.self`），空白 Hyper 照 tags 那条回落视角角色的真卡。定义的 `cost` 传不进实例（费用图的 `card` 端口是空值），读卡片作用域变量 / 标记的算法在那一侧当场抛错（`graph_card_variable_needs_instance`）落成 0——两个入口的差别正是「传不传实例」。AI 的对象属性表与工坊的属性下拉都由 `objectProperties` 现生成，没有第二份清单。
+
+「卡片条件」（真人 2026-12-09：给「使用费用修正」和「使用卡片限制」新增一个「卡片条件」属性，传入一个计算子图——输入仅 1 个卡片实例、输出仅 1 个布尔值，返回 true 相当于满足筛选）落在数据面是一条可选字段、运行期按卡评估、判定层只认标记：
+
+- **形状在编译期点名**：两颗节点 config 与语句各多一个可选 `conditionGraphId`（空串 / 缺省＝没有这一条）；`shared/graph/compiler.ts` 对填了它的节点校验——图存在、是计算子图、恰好 1 进 1 出、输入接得住卡片实例（`assignable(t.object('card'), …)`）、输出是布尔、图里没有旧版节点，六条各一句报错词条。运行那一头仍按「不满足」兜底，编译期是「提前告知」。
+- **逐卡评估只有一份**：`engine/cardConditions.ts` 的 `cardConditionMatches(s, sourceId, graphId, card, user)` 按规则上的 `sourceId` 找回来源作品（与 `helpers.presentationOrigin` 同一把查法），只读跑那张图——宿主与动态费用同一条（`passive: true`、借 `passiveExpressionEvaluator`、`execute` / `operation` 抛错），**唯一输入端口**喂 `ref('card', card.uid)`，递归守卫照 `cardBaseCost`（模块级 set＋嵌套封顶 8），输出**只有 `true` 算满足**；图没了、跑出错、非布尔、递归一律收成 `false`。
+- **答案是标记，不是丢规则**：`cardRulesFor(s, rules, card, user)` 把评估结果写到每条规则的 `conditionOk`（没有实例可评估也是 `false`），判定层 `cardUseRules.ts` 只认标记——`cardMatchesUseFilter` 见 `conditionOk === false` 答不命中、`effectiveCardCost` 跳过那些修正。为什么不把条件不满足的规则直接丢掉：「只能」＋唯一一条条件不命中时仍要压住这张卡（`canOnly.some` 不命中 → 返回该条、界面写清是谁压的），丢规则会把它放过去。
+- **四个读点仍同源**：`game.ts` 的 `usableCards`、`activation.cost`、`getPlayerView` 的 `cardCosts` / `cardBlocked`、`cpuCommand` 挑卡性价比都先过 `cardRulesFor` 再判定；判定层签名一字未动，单测直接钉纯函数。悬停里「这笔费用是谁改的」也按这张卡真正生效的来源写（`cardCostSources` 读过滤后的那份）。
+- **空条件与摘要跟着改**：`cardUseFilterIsEmpty` 把非空 `conditionGraphId` 算「填了条件」（否则「只能」＋只接条件图会被误判成空条件＝一张都不能用）；`cardUseFilterSummary(filter, conditionName?)` 在摘要里追加「卡片条件：{图名}」——节点生成文本（`graph/text.ts`）从文档解析真图名，语句那一侧（`effectText.ts`）拿不到文档就用不带名字的兜底措辞。
+- **兼容**：语句与 config 上都是可选字段，四个版本号、存档格式与协议一字未动——旧客户端读到新包会把它剥掉，那条规则退回无条件命中；旧作品在新客户端行为一字不变。
 
 FB-057 定了「公开列表」的可见性与兼容口径，核心是一条：等待只有一个主人，看见的人多，但能改状态的只有那一个。
 

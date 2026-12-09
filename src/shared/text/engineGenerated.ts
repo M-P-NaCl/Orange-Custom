@@ -113,6 +113,13 @@ export const engineGeneratedTexts = {
   'engine.error_dice_faces_only_passive': '骰子点数限定只能用于常驻效果',
     // FB-056：两条常驻语句被放进事件图 / 子图时的那句报错，以及来源作品查不到时的兜底名。
   'engine.error_card_rule_only_passive': '「使用卡片限制」与「使用费用修正」只能出现在「常驻生效」图里。',
+  // 「卡片条件」（真人 2026-12-09）：那颗计算子图的形状在编译期点名；运行那一头按「不满足」兜底。
+  'engine.error.card_condition_graph_missing': '「卡片条件」的计算子图（ID {id}）找不到了。',
+  'engine.error.card_condition_graph_kind': '「卡片条件」要选一张计算子图（不是执行子图或事件图）。',
+  'engine.error.card_condition_graph_shape': '「卡片条件」的子图要恰好 1 个输入端口与 1 个输出端口。',
+  'engine.error.card_condition_graph_legacy': '「卡片条件」的子图里有旧版节点，请重连成原生节点。',
+  'engine.error.card_condition_graph_input_type': '「卡片条件」子图的输入「{label}」接不住卡片实例。',
+  'engine.error.card_condition_graph_output_type': '「卡片条件」子图的输出必须是布尔。',
   // FB-058（真人 11-12 18:16）：「属性固定」被放进事件图 / 子图，或选了骰子那三项不支持固定的属性时的报错。
   'engine.error_stat_fix_only_passive': '「属性固定」只能出现在「常驻生效」图里。',
   'engine.error_stat_fix_stat': '这个属性不支持「属性固定」；骰子的数量 / 倍率 / 点数另有规则（见「限制骰子点数」与常驻属性修正）。',

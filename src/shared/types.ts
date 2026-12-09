@@ -61,8 +61,8 @@ export type Statement =
   | { op: 'restrictDiceFaces'; target?: Expr | 'all'; faces?: string[]; purposes?: string[]; id?: string }
   // FB-056：两个「使用卡片」相关的常驻节点。都只在常驻图里出现，条件写死在 config（没有表达式端口），
   // 判定与措辞都在 src/shared/cardUseRules.ts，引擎与界面共用一份。
-  | { op: 'restrictCardUse'; target?: Expr | 'all'; mode: 'cannot' | 'canOnly'; cardType?: 'all' | CardType; hyper?: 'all' | 'yes' | 'no'; costMin?: number; costMax?: number; levelMin?: number; levelMax?: number; tags?: string; tagMode?: 'any' | 'all'; id?: string }
-  | { op: 'adjustCardCost'; target?: Expr | 'all'; mode: 'add' | 'multiply'; amount: Expr; id?: string }
+  | { op: 'restrictCardUse'; target?: Expr | 'all'; mode: 'cannot' | 'canOnly'; cardType?: 'all' | CardType; hyper?: 'all' | 'yes' | 'no'; costMin?: number; costMax?: number; levelMin?: number; levelMax?: number; tags?: string; tagMode?: 'any' | 'all'; conditionGraphId?: string; id?: string }
+  | { op: 'adjustCardCost'; target?: Expr | 'all'; mode: 'add' | 'multiply'; amount: Expr; conditionGraphId?: string; id?: string }
   // FB-131（真人 2026-12-05）：常驻「伤害调整」——调这个单位造成 / 受到的伤害（二选一，direction 下拉）。
   // 运算与数值端口在节点上，范围勾选（attack＝战斗结算、effect＝其余非战斗伤害，空数组＝两类通用）与
   // 上下限（-1 不限）都写在 config；判定、合并顺序与措辞在 src/shared/damageRules.ts，引擎与界面共用一份。
