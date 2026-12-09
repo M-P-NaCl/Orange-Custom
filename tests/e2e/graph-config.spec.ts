@@ -38,8 +38,8 @@ test('node configuration dropdowns share inspector updates, undo and dynamic por
   const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: reserve.name, definitions: [reserve] } }); expect(save.ok(), await save.text()).toBe(true);
   await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: reserve.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
   const modNode = page.locator(`.react-flow__node[data-id="${modifier.id}"]`), literalNode = page.locator(`.react-flow__node[data-id="${literal.id}"]`), queryNode = page.locator(`.react-flow__node[data-id="${collection.id}"]`), variableNode = page.locator(`.react-flow__node[data-id="${variable.id}"]`), inspector = page.locator('.graph-inspector');
-  // 常驻修正的属性菜单：攻击、防御、闪避、恢复、移动、手牌上限、可用卡片次数，加骰子数量增加 / 倍率与未选择项（FB-020、FB-021；点数限定已拆为独立节点）。
-  await expect(modNode.getByLabel('属性', { exact: true }).locator('option')).toHaveCount(10);
+  // 常驻修正的属性菜单：七项属性＋合并后的「骰子数量」与未选择项（2026-12-09：数量增加与倍率合并成一项，运算承担增减与倍率；点数限定已拆为独立节点）。
+  await expect(modNode.getByLabel('属性', { exact: true }).locator('option')).toHaveCount(9);
   await modNode.getByLabel('属性', { exact: true }).selectOption('def');
   await modNode.locator('header').click(); await expect(inspector.getByLabel('属性', { exact: true })).toHaveValue('def');
   await inspector.getByLabel('属性', { exact: true }).selectOption('evd'); await expect(modNode.getByLabel('属性', { exact: true })).toHaveValue('evd');
@@ -51,13 +51,16 @@ test('node configuration dropdowns share inspector updates, undo and dynamic por
   await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
   const library = await (await request.get('/api/library')).json();
   expect(library.definitions.find((d: { id: string }) => d.id === reserve.id).effectGraph.graphs[0].nodes.find((n: { id: string }) => n.id === modifier.id).config.stat).toBe('evd');
-  // FB-021：切到骰子属性后，「投掷场合 / 可投点数」勾选框同时出现在节点内与属性面板，并互相联动。
+  // FB-021：切到骰子属性后，「投掷场合」勾选框同时出现在节点内与属性面板，并互相联动（2026-12-09：数量与倍率合并成「骰子数量」，点数勾选仍不在这一项里）。
   await inspector.getByLabel('属性', { exact: true }).selectOption('diceCount');
   await expect(modNode.locator('.dice-checks .dice-check-group').first()).toBeVisible();
   await inspector.locator('.dice-checks input[type="checkbox"]').first().check();
   await expect(modNode.locator('.dice-checks input[type="checkbox"]').first()).toBeChecked();
-  await inspector.getByLabel('属性', { exact: true }).selectOption('diceMultiply');
-  await expect(inspector.locator('.dice-checks .dice-check-group')).toHaveCount(1); // 数量倍率只要场合，点数勾选已移出常驻修正节点（FB-021 复验）。
+  await expect(inspector.locator('.dice-checks .dice-check-group')).toHaveCount(1); // 骰子数量只要场合，点数勾选已移出常驻修正节点（FB-021 复验）。
+  // 2026-12-09：这颗节点多一颗「运算」下拉（与「伤害调整」同一套七种），节点内与检查器同步、双向联动。
+  await expect(inspector.getByLabel('运算', { exact: true })).toHaveValue('+');
+  await inspector.getByLabel('运算', { exact: true }).selectOption('*');
+  await expect(modNode.getByLabel('运算', { exact: true })).toHaveValue('*');
   // 点数限定独立节点：节点库里可搜到「限制骰子点数」；画布中的实例同时给场合与点数两组勾选框，且节点内与检查器联动。
   await page.getByLabel('搜索节点和属性').fill('限制骰子点数');
   await expect(page.locator('.node-library-item', { hasText: '限制骰子点数' })).toBeVisible();
@@ -396,7 +399,7 @@ test('folders organize existing and convenience nodes, search opens matches and 
   await library.getByRole('button', { name: /▸ 储备/ }).click();
   await library.getByRole('button', { name: /▸ 查询与统计/ }).click();
   await library.getByRole('button', { name: '获取储备总层数', exact: true }).click();
-  await expect(inspector.getByLabel('节点说明')).toContainText('交叉型实例合并统计');
+  await expect(inspector.getByLabel('节点说明')).toContainText('独立存在的相同种类实例合并统计');
   await expect(inspector.getByLabel('节点说明')).toContainText('计算中毒总层数作为伤害');
   const portDetails = inspector.getByLabel('节点说明').locator('details');
   await portDetails.getByText('端口与默认值', { exact: true }).click();
@@ -610,7 +613,7 @@ test('the FB-058 stat-fix node loads in the passive graph, explains the pin and 
   await expect(page.locator('.graph-navigation .node-library').getByRole('button', { name: '常驻属性修正', exact: true })).toHaveAttribute('title', '常驻效果 › 属性');
   await page.getByLabel('搜索节点和属性').fill('');
 
-  // 节点上的属性下拉只有那七项（外加「请选择」那颗占位项）：骰子数量 / 倍率 / 点数不在候选里（它们另有 FB-021 的合并口径）。
+  // 节点上的属性下拉只有那七项（外加「请选择」那颗占位项）：骰子数量 / 点数不在候选里（它们各有自己的合并口径）。
   const node = page.locator(`.react-flow__node[data-id="${pin.id}"]`);
   const nodeStat = node.getByLabel('要固定的属性', { exact: true });
   await expect(nodeStat.locator('option')).toHaveCount(8);

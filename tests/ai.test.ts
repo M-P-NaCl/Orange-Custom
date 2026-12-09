@@ -111,7 +111,9 @@ describe('AI effect authoring',()=>{
     // DEV-164：编写指导扩充后实测 65553 字符，预算保留 947 字符余量。
     // 「卡片条件」（真人 2026-12-09）：说明书第 9 节给两条常驻节点补了 conditionGraphId 的形状与语义，
     // 实测 66768 字符，预算提到 67000，仍然只是兜底。
-    expect(prompt.length).toBeLessThan(67000);
+    // 2026-12-09：「常驻属性修正」加「运算」与骰子数量合并——第 9 节那条补了运算口径与合并顺序，
+    // 实测 67220 字符，预算提到 67500，仍然只是兜底。
+    expect(prompt.length).toBeLessThan(67500);
     expect(prompt).toContain('optional<');expect(prompt).toContain('action:change');expect(prompt).not.toContain('undefined');
     // DEV-141（FB-121）：这颗一次性特效节点要进目录，并且那条「端口会随 config 变」的口径得写在说明书里，
     // 否则 AI 会给「画面中央」那一档白接一条 target 数据线（实际端口里没有它）。
@@ -132,6 +134,8 @@ describe('AI effect authoring',()=>{
     expect(prompt).toContain('action:restrictCardUse');expect(prompt).toContain('action:adjustCardCost');
     // 「卡片条件」（真人 2026-12-09）：两条常驻节点的 config 里多了这颗计算子图，说明书要写清形状与语义。
     expect(prompt).toContain('conditionGraphId');expect(prompt).toContain('1 个输入端口接卡片实例');
+    // 2026-12-09：「常驻属性修正」的运算口径与骰子数量合并要写进说明书，AI 才会给骰子数量挂乘除、给界限挂下限上限。
+    expect(prompt).toContain('operator":"+"');expect(prompt).toContain('先全部加减累加');expect(prompt).toContain('diceMultiply 已并入它');
     // FB-057：「公开列表」连同那颗可选的「选择者」端口也要在目录里（AI 只用 nodes/inputs 描述构图）。
     expect(prompt).toContain('choosePublic');
     // FB-058：「属性固定」也要进节点目录与规范正文，AI 才知道有这颗节点、以及它不是加法。

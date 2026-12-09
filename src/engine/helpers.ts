@@ -10,12 +10,14 @@ import { findReserve } from './reserves';
 import { inlineReservesOf } from '../shared/inlineReserves';
 // FB-131：「伤害调整」的静态预检要扫旧语句形式的常驻图（与 effectRoots 的放置检查同一把 walk）。
 import { walkEffectNodes } from '../shared/effectNodes';
-import { evaluatePassiveCardRules, evaluatePassiveDamageRules, evaluatePassiveModifier, evaluatePassiveStatFixes } from './effects';
+import { evaluatePassiveCardRules, evaluatePassiveDamageRules, evaluatePassiveModifier, evaluatePassiveStatAdjustments, evaluatePassiveStatFixes } from './effects';
 import { emptyCardPassiveRules, type CardPassiveRules } from '../shared/cardUseRules';
 // FB-058：「属性固定」的清单与夹取口径在 shared/statFixes.ts，helpers.stat() 与判定层共用一份。
 import { emptyStatFixes, pinnedStatValue, type StatFixes } from '../shared/statFixes';
 // FB-131：「伤害调整」的收集与合并口径在 shared/damageRules.ts，damageHp 与判定层共用一份。
 import { effectiveDamage, type DamageAdjustment, type DamageDirection } from '../shared/damageRules';
+// 2026-12-09：「常驻属性修正」的运算合并口径在 shared/statRules.ts，stat() 与 roll() 共用一份。
+import { effectiveStat, type StatAdjustment } from '../shared/statRules';
 // FB-066：「限时属性调整」那份内部储备不弹储备窗，口径集中在 shared/statTuning.ts。
 import { skipsReservePopup } from '../shared/statTuning';
 import { nextChapterReserveTick } from '../shared/turnOrder';
@@ -86,25 +88,72 @@ function passiveSources(s: GameState, recipient: Player | Npc): PassiveSource[] 
   return found;
 }
 
+/**
+ * 2026-12-09 起「骰子数量」走运算合并（statRules.passiveAdjustments + effectiveStat），
+ * 这条只留给骰子点数限定（diceFaces）——它的口径本来就是「最后结算到的一个为准」的掩码，不参与四则。
+ */
 function passiveModifier(s: GameState, recipient: Player | Npc, key: PassiveStat, purpose?: string) {
-  // FB-021：骰子类常驻修正语义不同——数量累加、倍率相乘、点数限定「以最后结算到的一个为准」。
-  const merge = (total: number, value: number, layers: number) => key === 'diceFaces'
-    ? (value > 0 ? value : total)
-    : key === 'diceMultiply' ? (value >= 1 ? total * Math.min(12, Math.floor(value)) : total) : total + layers * value;
-  let total = key === 'diceMultiply' ? 1 : 0;
+  let total = 0;
   for (const { source, owner, layers, reserveInstanceId } of passiveSources(s, recipient)) {
     if (!source || (!source.passiveEffect && !source.passive?.[key]) || s.disabled.includes(source.id)) continue;
     if (source.passiveEffect) {
-      total = merge(total, evaluatePassiveModifier(s, source.id, source.passiveEffect,
-        { ...context(s, owner), reserveInstanceId }, key, recipient.id, 'seat' in recipient, purpose), layers);
+      const value = evaluatePassiveModifier(s, source.id, source.passiveEffect,
+        { ...context(s, owner), reserveInstanceId }, key, recipient.id, 'seat' in recipient, purpose);
+      if (value > 0) total = value;
       continue;
     }
     const target = source.passiveTarget;
     const applies = !target || target.kind === 'self' ? owner === recipient.id
       : 'seat' in recipient && (target.kind === 'all' || target.seat === recipient.seat + 1);
-    if (applies) total = merge(total, source.passive?.[key] ?? 0, layers);
+    if (applies) {
+      const value = source.passive?.[key] ?? 0;
+      if (value > 0) total = value;
+    }
   }
   return total;
+}
+
+/**
+ * 2026-12-09：收压在这个席位身上的「常驻属性修正」运算记录（第五种只读通道）。与 cardPassiveRules /
+ * passiveStatFixes / damageAdjustments 同一条通道、同一批常驻来源、同一种只读语义；顺序＝常驻来源的
+ * 结算顺序（角色 → 在场真人手里那张 GIFT → 野怪 / Boss → 横幅 → 储备层），每条都署上来源作品名。
+ * 层数只放大加减（amount × layers，与旧实现一致）；乘除与界限不按层缩放（与旧「骰子数量倍率」忽略
+ * 层数一致）。简单通道（`source.passive`）没有运算字段：骰子数量查询同时收旧「倍率」字段
+ *（diceMultiply 按「×」读，否则只写了倍率的旧作品会丢），其余按「＋」读。
+ */
+export function passiveAdjustments(s: GameState, recipient: Player | Npc, key: PassiveStat, purpose?: string): StatAdjustment[] {
+  const all: StatAdjustment[] = [];
+  for (const { source, owner, layers, reserveInstanceId } of passiveSources(s, recipient)) {
+    if (!source || s.disabled.includes(source.id)) continue;
+    const simple = source.passive ?? {};
+    const hasSimple = key === 'diceCount' ? simple.diceCount !== undefined || simple.diceMultiply !== undefined
+      : key === 'diceMultiply' ? simple.diceMultiply !== undefined
+      : simple[key] !== undefined;
+    if (!source.passiveEffect && !hasSimple) continue;
+    if (source.passiveEffect) {
+      for (const item of evaluatePassiveStatAdjustments(s, source.id, source.passiveEffect,
+        { ...context(s, owner), reserveInstanceId }, key, recipient.id, 'seat' in recipient, purpose)) {
+        if (!item.sourceName) { item.sourceName = source.name; item.sourceId = source.id; }
+        if (item.operator === '+' || item.operator === '-') item.amount *= layers;
+        all.push(item);
+      }
+      continue;
+    }
+    const target = source.passiveTarget;
+    const applies = !target || target.kind === 'self' ? owner === recipient.id
+      : 'seat' in recipient && (target.kind === 'all' || target.seat === recipient.seat + 1);
+    if (!applies) continue;
+    const stamp = { sourceId: source.id, sourceName: source.name };
+    if (key === 'diceCount') {
+      if (simple.diceCount !== undefined) all.push({ operator: '+', amount: simple.diceCount * layers, ...stamp });
+      if (simple.diceMultiply !== undefined) all.push({ operator: '*', amount: simple.diceMultiply, ...stamp });
+    } else if (key === 'diceMultiply') {
+      if (simple.diceMultiply !== undefined) all.push({ operator: '*', amount: simple.diceMultiply, ...stamp });
+    } else if (simple[key] !== undefined) {
+      all.push({ operator: '+', amount: simple[key] * layers, ...stamp });
+    }
+  }
+  return all;
 }
 
 /**
@@ -189,7 +238,11 @@ export function stat(s: GameState, id: string, key: Stat, includePassive = true)
   if (key === 'move') base = 0;
   let modifier = p.statuses.filter(v => v.stat === key && !s.disabled.includes(v.sourceId)).reduce((n, v) => n + v.amount, 0);
   if (includePassive && fixable) {
-    modifier += passiveModifier(s, p, key);
+    // 2026-12-09：常驻属性修正带「运算」——先把整笔读数（角色基础＋临时状态修正）按
+    // 「加减→乘除→下限→上限」合并（statRules.effectiveStat，与获得顺序无关、中途不取整），
+    // 再把结果换算回「基础值 + 修正」里的那个修正；「能力固定」排在这之上最后整体替换（下面那句）。
+    const adjustments = passiveAdjustments(s, p, key);
+    if (adjustments.length) modifier = effectiveStat(asNumber(base) + modifier, adjustments) - asNumber(base);
     // FB-058：只有真的钉了这一项才改写合计（没钉时 pinnedStatValue 给 undefined，绝不能拿合计当固定值）。
     const pinned = pinnedStatValue(passiveStatFixes(s, p.id), key);
     if (pinned !== undefined && Number.isFinite(asNumber(base))) modifier = pinned - asNumber(base);
@@ -356,7 +409,10 @@ export function roll(s: GameState, id: string, kind: 'atk' | 'def' | 'evd' | 'mo
   // FB-021：按投掷场合结算常驻骰子修正；点数限定生效后只能投出勾选的点数。
   const purpose = kind === 'move' ? t('engine.dice_purpose.move') : kind === 'atk' ? t('engine.dice_purpose.attack') : kind === 'def' ? t('engine.dice_purpose.defend') : kind === 'evd' ? t('engine.dice_purpose.evade') : method === 'recover' ? t('engine.dice_purpose.revive') : method === 'script' ? t('engine.dice_purpose.card_effect') : t('engine.dice_purpose.panel');
   const roller = unit(s, id);
-  const faces = Math.max(1, Math.min(12, Math.round((dice + passiveModifier(s, roller, 'diceCount', purpose)) * Math.max(1, passiveModifier(s, roller, 'diceMultiply', purpose)))));
+  // 2026-12-09：骰子数量增加与倍率合并成「骰子数量」一项——每条修正自带运算（＋ − × ÷ % 下限 上限），
+  // 按「加减→乘除→下限→上限」合并在掷骰基础枚数之上（statRules.effectiveStat）；最终仍夹 1–12 枚并四舍五入。
+  const diceAdjustments = passiveAdjustments(s, roller, 'diceCount', purpose);
+  const faces = Math.max(1, Math.min(12, Math.round(effectiveStat(dice, diceAdjustments))));
   const mask = passiveModifier(s, roller, 'diceFaces', purpose);
   const pool = mask >= 1 && mask <= 63 ? [1, 2, 3, 4, 5, 6].filter(face => (mask & (1 << (face - 1))) !== 0) : [];
   const throwFace = () => pool.length ? pool[integer(s, 0, pool.length - 1)] : integer(s, 1, 6);

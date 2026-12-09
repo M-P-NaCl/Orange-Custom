@@ -77,9 +77,11 @@ export const effectTexts = {
   'effect.statement.adjust_damage_node': '{direction} · {scope} · 运算 {operator}',
   'effect.statement.damage_legacy_bounds': '旧版界限：下限 {min} · 上限 {max}',
   'effect.statement.damage_unlimited': '不限',
-  'effect.statement.dice_multiply': '将 {who} {scope}每次投掷的骰子数量乘 {amount}（多个倍率相乘，骰子数最少 1 枚、最多 12 枚）。',
-  'effect.statement.dice_count': '将 {who} {scope}每次投掷的骰子数量增加 {amount}（负值为减少，最少 1 枚）。',
-  'effect.statement.passive_modifier': '将 {who} 的{stat}常驻加上 {amount}。',
+  // 2026-12-09：骰子数量增加与倍率合并成「骰子数量」——两条旧词条（dice_multiply / dice_count）删除，
+  // 语句改走下面这条运算感知的读法（运算措辞复用 damage_add 那一组）。
+  'effect.statement.passive_modifier': '将 {who} 的{stat}常驻{change}（多条并存时与获得顺序无关：先加减、再乘除、再下限后上限；能力固定最后）。',
+  // 节点图生成的那一行里补的摘要（端口本身只写「属性 / 修正」，看不出这颗节点按哪种运算参与合并）。
+  'effect.statement.passive_modifier_node': '{stat} · 运算 {operator}',
   // FB-058（真人 11-12 18:16）：「属性固定」在作品明细里那句读法——写清它不是加法、也不吃后续修正。
   'effect.statement.fix_stat': '在常驻生效期间把 {who} 的{stat}固定为 {amount}（结算排在属性修正之后，临时状态与属性修正都不再改变它；同一属性有多条固定时，以最晚结算到的为准）。',
   // 节点图生成的那一行里补的属性名（端口本身只写「修正：数值」，看不出钉的是哪一项）。

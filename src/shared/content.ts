@@ -16,6 +16,8 @@ import { inlineReservesOf, supportsInlineReserves } from './inlineReserves';
 import { FIXABLE_STATS } from './statFixes';
 // FB-131：「伤害调整」的范围勾选清单与 labels 那份同源（zod 的枚举候选）。
 import { DAMAGE_SCOPES } from './labels';
+// 2026-12-09：「常驻属性修正」的运算候选与 statRules 同源（zod 的枚举候选）。
+import { STAT_OPERATORS } from './statRules';
 // DEV-141（FB-121）：「展示特效」那四个档位代码的合法取值同样只写一处（shared/effectFlashes.ts），
 // zod 校验、节点属性页与引擎那条退让梯子读的都是那一份。
 import { EFFECT_FLASH_ANCHORS, EFFECT_FLASH_KINDS, EFFECT_FLASH_POWERS, EFFECT_FLASH_TONES } from './effectFlashes';
@@ -75,7 +77,7 @@ const expression: z.ZodType<Expr> = z.lazy(() => z.discriminatedUnion('op', [
 const statements: z.ZodType<Statement[]> = z.lazy(() => z.array(statement).max(2048));
 const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', [
   z.object({ op: z.literal('graph'), graphId: z.string().min(1).max(100), id: nodeId }),
-  z.object({ op: z.literal('passiveModifier'), stat: z.enum(passiveStats), amount: expression, target: z.union([expression, z.literal('all')]).optional(), id: nodeId, purposes: z.array(z.enum(DICE_PURPOSE_LABELS)).optional(), faces: z.array(z.enum(['1', '2', '3', '4', '5', '6'])).optional() }),
+  z.object({ op: z.literal('passiveModifier'), stat: z.enum(passiveStats), operator: z.enum(STAT_OPERATORS).optional(), amount: expression, target: z.union([expression, z.literal('all')]).optional(), id: nodeId, purposes: z.array(z.enum(DICE_PURPOSE_LABELS)).optional(), faces: z.array(z.enum(['1', '2', '3', '4', '5', '6'])).optional() }),
   z.object({ op: z.literal('restrictDiceFaces'), target: z.union([expression, z.literal('all')]).optional(), faces: z.array(z.enum(['1', '2', '3', '4', '5', '6'])).optional(), purposes: z.array(z.enum(DICE_PURPOSE_LABELS)).optional(), id: nodeId }),
   // FB-056：两个「使用卡片」常驻节点。条件都是写死的数值 / 选项（没有表达式端口），-1 表示不限。
   // 「卡片条件」那颗计算子图的 ID 也写在 config 上（`''`／缺省＝没有这一条；形状校验在编译器，运行兜底在 engine/cardConditions.ts）。

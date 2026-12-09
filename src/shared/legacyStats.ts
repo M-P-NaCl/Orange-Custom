@@ -7,6 +7,9 @@ import { propertyKits } from './graph/convenience';
 
 export const EVASION_STAT = 'evd';
 export const LEGACY_EVASION_STAT = 'eva';
+// 2026-12-09：骰子数量倍率旧值并入「骰子数量」（diceCount ＋ ×）——语句与节点 config 都走这条升级。
+export const LEGACY_DICE_MULTIPLY_STAT = 'diceMultiply';
+export const MERGED_DICE_STAT = 'diceCount';
 const BASE_PREFIX = 'base_';
 // read / passiveModifier 语句与「获取属性」相关节点的属性名参与升级。
 const evadePropertyOps = new Set(['read', 'passiveModifier']);
@@ -29,13 +32,17 @@ function upgradeProgram(node: unknown): unknown {
   if (!isRecord(node)) return node;
   const result: UnknownRecord = {};
   let changed = false;
+  // 2026-12-09：骰子数量倍率旧值（stat: diceMultiply）并入「骰子数量」——改写为 diceCount ＋ 运算 ×；
+  // 已经带 operator 的（新作品）不动，缺省推断那条兜底也还在。
+  const mergeDice = node.op === 'passiveModifier' && node.stat === LEGACY_DICE_MULTIPLY_STAT && !Object.hasOwn(node, 'operator');
   for (const [key, child] of Object.entries(node)) {
     const rename = (key === 'stat' && child === LEGACY_EVASION_STAT && evadePropertyOps.has(String(node.op)))
       || (key === 'property' && typeof child === 'string' && legacyNames.has(child));
-    const next = rename ? renamedName(String(child)) : upgradeProgram(child);
+    const next = mergeDice && key === 'stat' ? MERGED_DICE_STAT : rename ? renamedName(String(child)) : upgradeProgram(child);
     if (next !== child) changed = true;
     result[key] = next;
   }
+  if (mergeDice) { result.operator = '*'; changed = true; }
   return changed ? result : node;
 }
 
@@ -58,8 +65,10 @@ function upgradeGraph(graph: unknown): unknown {
     const config = node.config as UnknownRecord;
     const renameStat = config.stat === LEGACY_EVASION_STAT;
     const renameProperty = typeof config.property === 'string' && legacyNames.has(config.property) && namedPropertyNode(node);
-    if (!renameStat && !renameProperty) return node;
-    return { ...node, config: { ...config, ...(renameStat ? { stat: EVASION_STAT } : {}), ...(renameProperty ? { property: renamedName(String(config.property)) } : {}) } };
+    // 2026-12-09：骰子数量倍率旧值并入「骰子数量」——节点 config 改写为 diceCount ＋ 运算 ×（带 operator 的不动）。
+    const mergeDice = config.stat === LEGACY_DICE_MULTIPLY_STAT && !Object.hasOwn(config, 'operator');
+    if (!renameStat && !renameProperty && !mergeDice) return node;
+    return { ...node, config: { ...config, ...(renameStat ? { stat: EVASION_STAT } : {}), ...(mergeDice ? { stat: MERGED_DICE_STAT, operator: '*' } : {}), ...(renameProperty ? { property: renamedName(String(config.property)) } : {}) } };
   });
   const edges = sourceEdges?.map(edge => {
     if (!isRecord(edge) || typeof edge.sourcePort !== 'string' || !legacyNames.has(edge.sourcePort)) return edge;

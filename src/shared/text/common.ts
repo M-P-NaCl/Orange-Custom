@@ -131,7 +131,7 @@ export const commonTexts = {
   'common.stat.rec': '恢复',
   'common.stat.hand_keep': '手牌上限',
   'common.stat.card_uses': '可用卡片次数',
-  'common.stat.dice_count': '骰子数量增加',
+  'common.stat.dice_count': '骰子数量',
   'common.stat.dice_multiply': '骰子数量倍率',
   'common.stat.dice_faces': '可投点数限定',
   'common.stat.level': '等级',

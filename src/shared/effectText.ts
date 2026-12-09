@@ -1,6 +1,8 @@
 import { DURATION_LABELS, FLASH_ANCHOR_LABELS, FLASH_KIND_LABELS, FLASH_POWER_LABELS, FLASH_TONE_LABELS, HOOK_LABELS, PANEL_LABELS, RESPONSE_EVENT_LABELS, DAMAGE_SCOPE_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from './labels';
 // FB-131：「伤害调整」的上下限哨兵（-1＝不限）与这条链上的口径来源（damageRules.ts）。
 import { DAMAGE_NO_LIMIT } from './damageRules';
+// 2026-12-09：「常驻属性修正」运算的缺省推断（diceMultiply＝×、其余＝＋）与口径来源（statRules.ts）。
+import { defaultStatOperator } from './statRules';
 // DEV-153：措辞里那条「落点」也要读钉死口径（全屏八件＋震屏／拉远全图一律写「画面中央」）。
 import { flashAnchorForced } from './effectFlashes';
 import type { CardType, Expr, Hook, PassiveEffect, Script, Statement } from './types';
@@ -92,9 +94,17 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
         const who = node.target === 'all' ? tx('effect.statement.all_players') : e(node.target ?? { op: 'context', key: 'self' });
         const scope = Array.isArray(node.purposes) && node.purposes.length ? tx('effect.statement.dice_scope', { purposes: node.purposes.join(tx('effect.statement.dice_scope_separator')) }) : '';
         if (node.stat === 'diceFaces') return [line(se('effect.statement.dice_faces', { who, scope, faces: node.faces?.length ? node.faces.join('、') : tx('effect.statement.dice_faces_missing') }))];
-        if (node.stat === 'diceMultiply') return [line(se('effect.statement.dice_multiply', { who, scope, amount: e(node.amount) }))];
-        if (node.stat === 'diceCount') return [line(se('effect.statement.dice_count', { who, scope, amount: e(node.amount) }))];
-        return [line(se('effect.statement.passive_modifier', { who, stat: STAT_LABELS[node.stat], amount: e(node.amount) }))];
+        // 2026-12-09：运算感知——运算缺省按属性推断（骰子倍率旧值＝×、其余＝＋）；措辞复用伤害那组
+        //（加上 / 减去 / 乘以 / 除以 / 取余 / 以下限 / 以上限），与「伤害调整」明细同一套读法。
+        const operator = node.operator ?? defaultStatOperator(node.stat);
+        const amount = e(node.amount);
+        const change = se(operator === 'min' ? 'effect.statement.damage_minimum'
+          : operator === 'max' ? 'effect.statement.damage_maximum'
+          : operator === '+' ? 'effect.statement.damage_add'
+          : operator === '-' ? 'effect.statement.damage_subtract'
+            : operator === '*' ? 'effect.statement.damage_multiply'
+              : operator === '/' ? 'effect.statement.damage_divide' : 'effect.statement.damage_modulo', { amount });
+        return [line(se('effect.statement.passive_modifier', { who, stat: STAT_LABELS[node.stat], change }))];
       }
       case 'restrictDiceFaces': {
         const who = node.target === 'all' ? tx('effect.statement.all_players') : e(node.target ?? { op: 'context', key: 'self' });

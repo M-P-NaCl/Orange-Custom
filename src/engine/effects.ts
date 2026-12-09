@@ -6,6 +6,8 @@ import { cardUseRestriction, effectiveCardCost, emptyCardPassiveRules, type Card
 import { emptyStatFixes, type StatFixes } from '../shared/statFixes';
 // FB-131：「伤害调整」的范围勾选与合并顺序——判定与措辞都在 shared/damageRules.ts（同一个思路）。
 import { damageScopeMatches, DAMAGE_NO_LIMIT, DAMAGE_AMOUNT_LIMIT, type DamageAdjustment, type DamageDirection } from '../shared/damageRules';
+// 2026-12-09：「常驻属性修正」的运算合并——判定与措辞都在 shared/statRules.ts（同一个思路）。
+import { effectiveStat, STAT_AMOUNT_LIMIT, defaultStatOperator, type StatAdjustment } from '../shared/statRules';
 import { t } from '../shared/text';
 import { integer, shuffle } from '../shared/random';
 import { consumeReserves, endReserves, findReserve, grantReserve } from './reserves';
@@ -131,7 +133,9 @@ function effectRunner(
   // FB-058：再加第三种收集模式 `stat: 'statFixes'` —— 收的是「属性固定」那份属性→固定值的表（fixes）。
   // FB-131：第四种 `stat: 'damageRules'` —— 收的是「伤害调整」那批记录（damage）；`combat` 与
   // `damageDirection` 是这趟查询的口径（哪种伤害、哪个方向），收集时按它们过滤。
-  passive?: { stat: PassiveStat | 'cardRules' | 'statFixes' | 'damageRules'; recipient: string; isPlayer: boolean; defaultTarget: Expr | 'all'; total: number; purpose?: string; rules?: CardPassiveRules; fixes?: StatFixes; damage?: DamageAdjustment[]; combat?: boolean; damageDirection?: DamageDirection },
+  // 2026-12-09：第五种形态——`adjustments` 数组收「常驻属性修正」的逐颗运算记录（stat 仍是那条属性 /
+  // 骰子数量），合并顺序与「能力固定最后」在 shared/statRules.ts 里做，这里只负责收集。
+  passive?: { stat: PassiveStat | 'cardRules' | 'statFixes' | 'damageRules'; recipient: string; isPlayer: boolean; defaultTarget: Expr | 'all'; total: number; purpose?: string; rules?: CardPassiveRules; fixes?: StatFixes; damage?: DamageAdjustment[]; combat?: boolean; damageDirection?: DamageDirection; adjustments?: StatAdjustment[] },
   // FB-020：正在使用、已离开手牌与牌堆的卡片实例（出牌瞬间仍要能读写卡片记录）。
   find: (state: GameState, id: string) => ReturnType<typeof findCard> = findCard,
   useCard: (value: Value, actor: string, config: Record<string, unknown>) => boolean = () => { throw new Error(t('engine.error_operation_not_passive')); },
@@ -419,7 +423,10 @@ function effectRunner(
         }
         case 'passiveModifier':
           if (!passive) throw new Error(t('engine.error_modifier_only_passive'));
-          if (node.stat === passive.stat && (!Array.isArray(node.purposes) || node.purposes.length === 0
+          // 2026-12-09：骰子数量查询同时收旧「倍率」语句（stat: diceMultiply）——它们按「×」参与合并，
+          // 否则只写了倍率的旧作品（含简单通道迁移出来的那条语句）会丢。
+          if ((node.stat === passive.stat || (passive.stat === 'diceCount' && node.stat === 'diceMultiply'))
+            && (!Array.isArray(node.purposes) || node.purposes.length === 0
             // FB-021：限定了场合的修正只在匹配的投掷中结算；未限定的场合通用。
             || (passive.purpose !== undefined && node.purposes.includes(passive.purpose)))) {
             const target = node.target ?? passive.defaultTarget;
@@ -427,9 +434,14 @@ function effectRunner(
               if (passive.stat === 'diceFaces') {
                 const mask = diceFacesMask(node.faces);
                 if (mask) passive.total = mask;
-              } else if (passive.stat === 'diceMultiply') {
-                const factor = numeric(ev(node.amount));
-                if (factor >= 1) passive.total = Math.min(12, Math.floor(passive.total * factor));
+              } else if (passive.adjustments) {
+                // 2026-12-09：「运算」修正——每颗节点收一条（运算缺省按属性推断：骰子倍率旧值＝×、
+                // 其余＝＋；与「伤害调整」同一条口径：数值按作者写的原值参与、只判有限并限幅 ±100 万，
+                // 中途不取整）。合并顺序与「能力固定最后」在 shared/statRules.ts 里做。
+                const operator = node.operator ?? defaultStatOperator(node.stat);
+                const raw = ev(node.amount);
+                if (typeof raw !== 'number' || !Number.isFinite(raw)) throw new Error(t('engine.error_value_not_finite'));
+                passive.adjustments.push({ operator, amount: Math.max(-STAT_AMOUNT_LIMIT, Math.min(STAT_AMOUNT_LIMIT, raw)), sourceId: sourceId(), sourceName: '' });
               } else passive.total += numeric(ev(node.amount));
             }
           }
@@ -925,7 +937,15 @@ export function evaluatePassiveDamageRules(s: GameState, sourceId: string, progr
   }
 }
 
-export function evaluatePassiveModifier(s: GameState, sourceId: string, program: PassiveEffect, ctx: EffectContext, stat: PassiveStat, recipient: string, isPlayer: boolean, purpose?: string) {  const passive = { stat, recipient, isPlayer, purpose, defaultTarget: passiveRecipient(program.target), total: stat === 'diceMultiply' ? 1 : 0 };
+/**
+ * 2026-12-09：跑一份常驻图，收这件作品压在这趟查询上的「常驻属性修正」运算记录（第五种收集形态：
+ * `stat` 仍是那条属性 / 骰子数量，累加器换成 `adjustments`）。与其余几条一样是只读查询：图里任何
+ * 一步出错都当作「这份作品这次没贡献修正」，不把整局带崩。合并顺序（加减→乘除→下限→上限）与
+ * 「能力固定最后」在 statRules.effectiveStat 里做，这里只负责收集；掷骰场合（purpose）在收集时过滤。
+ */
+export function evaluatePassiveStatAdjustments(s: GameState, sourceId: string, program: PassiveEffect, ctx: EffectContext, stat: PassiveStat, recipient: string, isPlayer: boolean, purpose?: string): StatAdjustment[] {
+  const adjustments: StatAdjustment[] = [];
+  const passive = { stat, recipient, isPlayer, purpose, defaultTarget: passiveRecipient(program.target), total: 0, adjustments };
   let operations = 0;
   const tick = () => {
     if (++operations > EFFECT_LIMIT) throw new Error(t('engineconv.1045', { p0: EFFECT_LIMIT }));
@@ -933,11 +953,36 @@ export function evaluatePassiveModifier(s: GameState, sourceId: string, program:
   const { run } = effectRunner(s, () => sourceId, tick, [], [], [], passive);
   try {
     run(program.body, ctx, Object.create(null));
-    return passive.total;
+    return adjustments;
   } catch {
-    // Attribute queries are read-only. A failed evaluation contributes no modifier.
-    return 0;
+    return [];
   }
+}
+
+/**
+ * 2026-12-09 起这条委托到 statRules：骰子点数（diceFaces）照旧收掩码（最后结算者为准）；
+ * 其余属性与骰子数量收逐颗运算记录后按「加减→乘除→下限→上限」合并（倍率旧值的基数是 1，
+ * 与旧实现同一口径）。引擎接线（helpers.passiveAdjustments / stat / roll）走上面那条列表通道，
+ * 这条保留给既有调用与单测——语义与旧实现一致（纯加算、纯倍率的旧作品结果不变）。
+ */
+export function evaluatePassiveModifier(s: GameState, sourceId: string, program: PassiveEffect, ctx: EffectContext, stat: PassiveStat, recipient: string, isPlayer: boolean, purpose?: string) {
+  if (stat === 'diceFaces') {
+    const passive = { stat, recipient, isPlayer, purpose, defaultTarget: passiveRecipient(program.target), total: 0 };
+    let operations = 0;
+    const tick = () => {
+      if (++operations > EFFECT_LIMIT) throw new Error(t('engineconv.1045', { p0: EFFECT_LIMIT }));
+    };
+    const { run } = effectRunner(s, () => sourceId, tick, [], [], [], passive);
+    try {
+      run(program.body, ctx, Object.create(null));
+      return passive.total;
+    } catch {
+      // Attribute queries are read-only. A failed evaluation contributes no modifier.
+      return 0;
+    }
+  }
+  const items = evaluatePassiveStatAdjustments(s, sourceId, program, ctx, stat, recipient, isPlayer, purpose);
+  return effectiveStat(stat === 'diceMultiply' ? 1 : 0, items);
 }
 
 export function executeEffect(base: GameState, activation: Activation, answers: string[] = [], traceEnabled = false): { state: GameState; trace: EffectTrace } {

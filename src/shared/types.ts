@@ -4,6 +4,8 @@ import { t } from './text';
 import type { MatchSettings } from './matchSettings';
 // FB-131：常驻「伤害调整」那颗节点的取值类型（判定与措辞在 shared/damageRules.ts，这里只借类型）。
 import type { DamageDirection, DamageOperator, DamageScope } from './damageRules';
+// 2026-12-09：常驻「属性修正」的运算类型（判定与措辞在 shared/statRules.ts，这里只借类型）。
+import type { StatOperator } from './statRules';
 export const PROTOCOL_VERSION = 3;
 export const CONTENT_VERSION = 5;
 export const RULE_VERSION = 'oj-normal-3.30.1-forge-1';
@@ -56,7 +58,9 @@ export type Expr =
   | { op: 'at'; list: Expr; index: Expr; id?: string };
 export type Statement =
   | { op: 'graph'; graphId: string; id?: string }
-  | { op: 'passiveModifier'; stat: PassiveStat; amount: Expr; target?: Expr | 'all'; id?: string; purposes?: string[]; faces?: string[] }
+  // 2026-12-09：「常驻属性修正」带「运算」（+ − × ÷ % 下限 上限，缺省按属性推断：diceMultiply＝×、其余＝＋）；
+  // 合并顺序与「能力固定最后」在 shared/statRules.ts，语句只带这份收集用的记录。
+  | { op: 'passiveModifier'; stat: PassiveStat; operator?: StatOperator; amount: Expr; target?: Expr | 'all'; id?: string; purposes?: string[]; faces?: string[] }
   // FB-021（复验改进）：限制骰子点数的独立常驻节点——不再挤在「常驻属性修正」的数值输入里。
   | { op: 'restrictDiceFaces'; target?: Expr | 'all'; faces?: string[]; purposes?: string[]; id?: string }
   // FB-056：两个「使用卡片」相关的常驻节点。都只在常驻图里出现，条件写死在 config（没有表达式端口），

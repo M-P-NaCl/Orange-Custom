@@ -10,6 +10,8 @@ import { cardUseFilterSummary, type CardUseFilter } from '../cardUseRules';
 import { STAT_LABELS, DAMAGE_DIRECTION_LABELS, DAMAGE_SCOPE_LABELS } from '../labels';
 // FB-131：「伤害调整」那行生成文本的摘要（方向 / 范围 / 运算 / 上下限）与它的哨兵值。
 import { DAMAGE_NO_LIMIT } from '../damageRules';
+// 2026-12-09：「常驻属性修正」生成文本里的运算缺省推断（statRules 是口径来源）。
+import { defaultStatOperator } from '../statRules';
 
 /**
  * FB-055：生成效果文本时，节点可能还没配好（变量没选、属性没选、子图没挑），
@@ -82,6 +84,12 @@ export function graphEffectText(document: EffectGraphDocument, graphId: string):
       const ruleNote = node.type === 'action:restrictCardUse' ? cardUseFilterSummary(node.config as CardUseFilter, conditionName)
         : node.type === 'action:adjustCardCost' ? (node.config.mode === 'multiply' ? t('effect.statement.card_cost_mode_multiply') : t('effect.statement.card_cost_mode_add')) + (conditionText ? ` · ${conditionText}` : '')
         : node.type === 'action:fixStat' ? t('effect.statement.fix_stat_node', { stat: STAT_LABELS[String(node.config.stat ?? '') as keyof typeof STAT_LABELS] ?? String(node.config.stat ?? '') })
+        // 2026-12-09：「常驻属性修正」的运算写在节点属性里（不是端口），生成文本要点出来，
+        // 否则读者在作品明细里只看到「常驻属性修正（属性：攻击；修正：2）」，不知道这颗按哪种运算参与合并。
+        : node.type === 'action:passiveModifier' ? t('effect.statement.passive_modifier_node', {
+          stat: STAT_LABELS[String(node.config.stat ?? '') as keyof typeof STAT_LABELS] ?? String(node.config.stat ?? ''),
+          operator: String(node.config.operator ?? defaultStatOperator(String(node.config.stat ?? ''))),
+        })
         : node.type === 'action:adjustDamage' ? t('effect.statement.adjust_damage_node', {
           direction: DAMAGE_DIRECTION_LABELS[String(node.config.direction ?? '') as 'dealt' | 'received'] ?? String(node.config.direction ?? ''),
           scope: Array.isArray(node.config.scopes) && node.config.scopes.length

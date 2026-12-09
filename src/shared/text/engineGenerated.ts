@@ -122,7 +122,7 @@ export const engineGeneratedTexts = {
   'engine.error.card_condition_graph_output_type': '「卡片条件」子图的输出必须是布尔。',
   // FB-058（真人 11-12 18:16）：「属性固定」被放进事件图 / 子图，或选了骰子那三项不支持固定的属性时的报错。
   'engine.error_stat_fix_only_passive': '「属性固定」只能出现在「常驻生效」图里。',
-  'engine.error_stat_fix_stat': '这个属性不支持「属性固定」；骰子的数量 / 倍率 / 点数另有规则（见「限制骰子点数」与常驻属性修正）。',
+  'engine.error_stat_fix_stat': '这个属性不支持「属性固定」；骰子的数量与点数另有规则（见「限制骰子点数」与常驻属性修正）。',
   // FB-131（真人 2026-12-05）：「伤害调整」被放进事件图 / 子图时的那句报错（与上面两条同一形状）。
   'engine.error_damage_adjust_only_passive': '「伤害调整」只能出现在「常驻生效」图里。',
   'engine.label.unknown_source': '别处的常驻效果',

@@ -14,8 +14,9 @@ export const FIXABLE_STATS = ['atk', 'def', 'evd', 'rec', 'move', 'handKeep', 'c
 
 /**
  * 骰子三项（diceCount / diceMultiply / diceFaces）不在候选里：它们不走属性读数，
- * 而且 FB-021 已给它们定了各自的合并口径（数量累加、倍率相乘、点数限定以最后结算者为准），
- * 再套一层「固定」会和那套打架。要限定骰子点数仍用「限制骰子点数」那颗节点。
+ * 而且各有自己的合并口径（2026-12-09 起骰子数量与倍率合并成「骰子数量」，走「加减→乘除→下限→上限」
+ * 那条运算合并，见 shared/statRules.ts；点数限定以最后结算者为准），再套一层「固定」会和那套打架。
+ * 要限定骰子点数仍用「限制骰子点数」那颗节点。
  */
 export function isFixableStat(stat: unknown): stat is FixableStat {
   return typeof stat === 'string' && (FIXABLE_STATS as readonly string[]).includes(stat);

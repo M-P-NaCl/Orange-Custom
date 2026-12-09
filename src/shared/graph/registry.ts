@@ -5,6 +5,8 @@ import { nodeCategory } from './catalogMetadata';
 import { convenienceNodes, variableKits, propertyKits, predicateKits } from './convenience';
 import { referenceSignature, sharedSubgraphId } from './sharedSubgraphs';
 import { HOOK_LABELS, PANEL_LABELS, STAT_LABELS, EVENT_FIELD_LABELS, DAMAGE_DIRECTION_LABELS, DAMAGE_SCOPES } from '../labels';
+// 2026-12-09：「常驻属性修正」的运算清单与「伤害调整」同源（statRules 是口径来源）。
+import { STAT_OPERATORS, type StatOperator } from '../statRules';
 import { contexts, effectEventParameters, effectContextLabel } from '../effectContext';
 import type { EffectGraph, EffectGraphDocument, GraphNode, GraphPort, NodeDefinition, ObjectKind, TypeDescriptor } from './types';
 import { t, objectLabels, valueType, requiredType, constantType, constantValueTypes, constantDefault } from './types';
@@ -119,7 +121,7 @@ const actions: [string, string, GraphPort[], Record<string, unknown>?][] = [
   ['consumeReserve', tx('node.actions_consume_reserve'), [target, port('definition', tx('node.object_properties_definition.2'), t.object('reserveDefinition')), port('amount', tx('node.target_count'), t.finite, 1)], { mode: 'layers' }],
   ['endReserveInstance', tx('node.actions_end_reserve_instance'), [port('reserve', tx('node.unit_properties_reserves'), t.object('reserve'))]],
   ['consumeReserveInstance', tx('node.actions_consume_reserve_instance'), [port('reserve', tx('node.unit_properties_reserves'), t.object('reserve')), port('amount', tx('node.target_count'), t.finite, 1)], { mode: 'layers' }],
-  ['passiveModifier', tx('node.actions_passive_modifier'), [target, port('amount', tx('node.actions_amount'), t.finite, 1)], { stat: 'atk' }],
+  ['passiveModifier', tx('node.actions_passive_modifier'), [target, port('amount', tx('node.actions_amount'), t.finite, 1)], { stat: 'atk', operator: '+' }],
   ['log', tx('node.actions_log'), [port('text', tx('node.actions_text'), t.text, '')]],
   // FB-032：纯演出节点，文字弹一次窗，不进任何规则结算。
   ['playMusic', tx('music.action'), [port('music', tx('music.label'), t.optional(t.music), null)]],
@@ -225,6 +227,9 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
   if (choice && node.config[choice[0]] !== undefined && !choice[1].includes(String(node.config[choice[0]]))) throw new Error(tx('node.node_definition_'));
   if (node.type === 'context' && node.config.key === 'event' && graph.kind !== 'event') throw new Error(tx('node.node_definition_.2'));
   if (node.type === 'action:change' && node.config.stat === 'wins') definition.inputs = definition.inputs.map(p => p.id === 'target' ? { ...p, type: player } : p);
+  // 2026-12-09：「常驻属性修正」与「伤害调整」共用同一套七种运算的下拉候选（下限 / 上限沿用同一组词条），
+  // 两颗节点的取值守卫都读这一份，免得候选在两处各写一套漂开。
+  const operatorOptions = (): [string, string][] => [['+', '+'], ['-', '−'], ['*', '×'], ['/', '÷'], ['%', '%'], ['min', tx('graph.option.damage_min')], ['max', tx('graph.option.damage_max')]];
   // 「伤害调整」的两颗下拉（方向 / 七种运算）与范围勾选在节点属性里——
   // 候选与措辞同源（方向表 DAMAGE_DIRECTION_LABELS、运算就是算法表那套数值运算），取值不对当场点名。
   if (node.type === 'action:adjustDamage') {
@@ -233,8 +238,16 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
     if (config.scopes !== undefined && (!Array.isArray(config.scopes) || config.scopes.some(scope => !(DAMAGE_SCOPES as readonly string[]).includes(String(scope))))) throw new Error(tx('node.node_definition_'));
     definition.configOptions = {
       direction: Object.entries(DAMAGE_DIRECTION_LABELS),
-      operator: [['+', '+'], ['-', '−'], ['*', '×'], ['/', '÷'], ['%', '%'], ['min', tx('graph.option.damage_min')], ['max', tx('graph.option.damage_max')]],
+      operator: operatorOptions(),
     };
+  }
+  // 2026-12-09：「常驻属性修正」的「运算」下拉——候选与措辞与「伤害调整」同源（statRules 那七种），
+  // 取值不对当场点名；旧作品的 diceMultiply 属性值照旧收（载入迁移会把它们改写成 diceCount ＋ ×）。
+  if (node.type === 'action:passiveModifier') {
+    const config = { ...definition.config, ...node.config };
+    if (!['atk', 'def', 'evd', 'rec', 'move', 'handKeep', 'cardUses', 'diceCount', 'diceMultiply'].includes(String(config.stat))
+      || !STAT_OPERATORS.includes(String(config.operator ?? '+') as StatOperator)) throw new Error(tx('node.node_definition_'));
+    definition.configOptions = { operator: operatorOptions() };
   }
 
   if (node.type === 'properties') { const type = propertyInputType(node, graph, document); definition.outputs = propertyPorts(type, document); definition.label = type.kind === 'object' ? tx('enginegraph.11152', { p0: objectLabels[type.object] }) : type.kind === 'record' ? tx('enginegraph.11152', { p0: document.records.find(r => r.id === type.id)?.name ?? tx('engine.s90') }) : tx('node.define_properties'); }
