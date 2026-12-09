@@ -333,6 +333,111 @@ test('map layout controls constrain editing and persist the title position into 
 });
 
 
+// DEV-173（真人 2026-12-09）：地图「背景图片」——作品文件只存链接与摆放参数（图片不进文件），
+// 运行时按链接加载。这条走查钉编辑器那一侧：链接落盘才画、缩放／平铺／位置当场预览、
+// 非网络连接拦下来、撤销与清除都到位。对局那一侧（同一层同一几何）见 app-sandbox 那条。
+test('the map background previews scale, tile and position live (DEV-173)', async ({ page }) => {
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await page.route('https://bg.example/bg-test.png', route => route.fulfill({ contentType: 'image/png', body: PNG }));
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新地图', exact: true }).click();
+  const canvas = page.locator('.map-workspace-svg');
+  const inspector = page.locator('.map-workspace-inspector');
+  await page.getByRole('button', { name: '地图设置', exact: true }).click();
+  const urlInput = page.getByLabel('图片链接');
+  const scaleInput = page.getByLabel('缩放（%）');
+  await expect(inspector.getByText('没有背景。')).toBeVisible();
+  await expect(canvas.locator('[data-background]')).toHaveCount(0);
+
+  // 不是网络连接的链接不落盘，提示当场说清口径。
+  await urlInput.fill('bg.png');
+  await urlInput.press('Enter');
+  await expect(page.locator('.map-edit-notice')).toContainText('背景图片的链接无效');
+  await expect(canvas.locator('[data-background]')).toHaveCount(0);
+
+  // 有效链接：Enter 落盘后画布立刻画出背景（单张摆放；这张探针图原始尺寸 1×1）。
+  await urlInput.fill('https://bg.example/bg-test.png');
+  await urlInput.press('Enter');
+  const single = canvas.locator('image.map-background');
+  await expect(single).toHaveAttribute('href', 'https://bg.example/bg-test.png');
+  await expect(single).toHaveAttribute('width', '1');
+  await expect(inspector.getByText('图片原始尺寸 1 × 1。')).toBeVisible();
+  // DEV-176：背景图之上连线压得住——每条路线一圈白色晕圈（起手图 8 条路线＝8 圈），线身与箭头另走深色／黑描边。
+  await expect(canvas.locator('.board-route-halo')).toHaveCount(8);
+  await expect(canvas.locator('.map-route-line')).toHaveCount(8);
+
+  // 缩放 200% → 图片按原始尺寸的等比放大成 2×2。
+  await scaleInput.fill('200');
+  await expect(single).toHaveAttribute('width', '2');
+  // 位置 X → 图片左上角落在「棋盘矩形左上角＋偏移」上（起手图的矩形从 0,0 起）。
+  await page.getByLabel('位置 X').fill('40');
+  await expect(single).toHaveAttribute('x', '40');
+
+  // 平铺 → 换成铺满棋盘矩形的 pattern，单张那层退场。
+  await page.getByLabel('平铺').check();
+  const tile = canvas.locator('rect.map-background');
+  await expect(tile).toHaveAttribute('data-background', 'tile');
+  await expect(tile).toHaveAttribute('fill', /url\(#.*-background\)/);
+  await expect(single).toHaveCount(0);
+
+  // 撤销退回平铺之前那一步摆放（仍是 200%、位置 X=40 的单张）。
+  await page.getByRole('button', { name: '撤销', exact: true }).click();
+  await expect(tile).toHaveCount(0);
+  await expect(single).toHaveAttribute('width', '2');
+  await expect(single).toHaveAttribute('x', '40');
+
+  // DEV-174（真人同日第二轮：「纯文本控制位置大小太难操作」）：画布直接操作——拖虚线框＝移动。
+  // 网格吸附默认开着，偏移吸附到 24 格距（与「在图上放置标题」同一把尺）。
+  // 先把背景挪进取景框内（探针实测过：贴在 (40,0) 时虚线框落在「适应整盘」的取景之外、
+  // 甚至压在左侧栏下面，指针根本够不着）——拖拽这一档要在看得见的地方做。
+  await page.getByLabel('位置 X').fill('260');
+  await page.getByLabel('位置 Y').fill('160');
+  await expect(single).toHaveAttribute('x', '260');
+  await expect(single).toHaveAttribute('y', '160');
+  const frame = canvas.locator('[data-bg-frame]');
+  await expect(frame).toHaveCount(1);
+  const frameBox = (await frame.boundingBox())!;
+  await page.mouse.move(frameBox.x + frameBox.width / 2, frameBox.y + frameBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(frameBox.x + frameBox.width / 2 + 96, frameBox.y + frameBox.height / 2 + 48, { steps: 8 });
+  await page.mouse.up();
+  // 抬手那一次才落盘（React 重渲是异步的），带重试地等它离开原位再核吸附。
+  await expect(single).not.toHaveAttribute('x', '260');
+  const movedX = await single.getAttribute('x');
+  expect(Number(movedX) % 24, '偏移吸附到格距').toBe(0);
+
+  // 拖 SE 角手柄＝等比缩放（锚在 NW 角）——图片变大。
+  const handle = canvas.locator('[data-bg-handle="se"]');
+  const handleBox = (await handle.boundingBox())!;
+  const widthBefore = Number(await single.getAttribute('width'));
+  await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handleBox.x + handleBox.width / 2 + 80, handleBox.y + handleBox.height / 2 + 80, { steps: 8 });
+  await page.mouse.up();
+  expect(Number(await single.getAttribute('width')), '拖角把图片放大了').toBeGreaterThan(widthBefore);
+
+  // 两项简单调整：整体透明度是整层滑条；颜色蒙版勾上才出颜色与强度两项。
+  // DEV-175：滑条两端顶到头——与对局那颗镜头滑条同一套自绘手法（appearance:none，滑块中心走满轨道）。
+  expect(await page.getByLabel('整体透明度（%）').evaluate(node => getComputedStyle(node).appearance)).toBe('none');
+  await page.getByLabel('整体透明度（%）').fill('50');
+  await expect(canvas.locator('g.map-background-layer')).toHaveAttribute('opacity', '0.5');
+  await page.getByLabel('颜色蒙版').check();
+  const tint = canvas.locator('rect.map-background-tint');
+  await expect(tint).toHaveCount(1);
+  await expect(tint).toHaveAttribute('fill', '#dc8555');
+  await page.getByLabel('蒙版强度（%）').fill('30');
+  await expect(tint).toHaveAttribute('opacity', '0.3');
+  await page.getByLabel('颜色蒙版').uncheck();
+  await expect(tint).toHaveCount(0);
+
+  // 清除背景：整条配置撤掉，画布与状态行都回到「没有背景」。
+  await page.getByRole('button', { name: '清除背景', exact: true }).click();
+  await expect(canvas.locator('[data-background]')).toHaveCount(0);
+  await expect(inspector.getByText('没有背景。')).toBeVisible();
+  await expect(urlInput).toHaveValue('');
+});
+
 test('small-screen navigation and map editor are usable', async ({ page }) => {
   await page.setViewportSize({ width: 750, height: 1050 });
   await page.goto('/');

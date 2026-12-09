@@ -46,4 +46,6 @@ export const validateTexts = {
   'validate.reference_map_missing': '地图不存在：{id}',
   // FB-120（DEV-136）：展示文本按**码点**数限，emoji（一对代理）算一个字。
   'validate.display_text_length': '「持有期间的展示」那行展示文本要填 1 到 24 个字（含 emoji）。',
+  // DEV-173：地图背景图片的链接口径（只收 http(s):// 或以 / 开头的绝对路径）。
+  'validate.background_url_invalid': '背景图片的链接无效：要一条 http(s):// 开头的网络链接，或以 / 开头的绝对路径。',
 } as const;

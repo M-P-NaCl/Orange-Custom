@@ -253,11 +253,50 @@ export interface Panel { id: string; x: number; y: number; type: PanelType; exit
 export type FieldEvent = 'regeneration' | 'charity' | 'randomWarp' | 'miracle' | 'airRaid' | 'battlefield' | 'mineLayer' | 'sprint' | 'homeRoulette' | 'freeze' | 'goo' | 'amplify' | 'backtrack' | 'bomber' | 'confusion' | 'mystery' | 'treasure' | 'spores';
 export interface MapPoint { x: number; y: number }
 export interface MapPlacementBounds { left: number; top: number; right: number; bottom: number }
+/**
+ * DEV-173（真人 2026-12-09）：地图的「背景图片」。作品文件**不保存图片本身**，只存这条配置——
+ * 图片是一条网络连接（`url`），对局与编辑器各自在运行时按这条链接加载，再按缩放／平铺／位置摆成背景。
+ * 摆放的几何全部在 `shared/mapBackground.ts` 一处算、`components/MapBackground.tsx` 一处画，
+ * 对局棋盘（`Board.tsx`）与地图编辑器画布（`MapCanvas.tsx`）渲染的是同一份，所以两处显示相同。
+ *
+ * - `scale`：相对图片**原始尺寸**的等比缩放（0.01–10）。平铺＝平铺格尺寸按它放大缩小；单张＝图片尺寸按它放大缩小。
+ * - `tile`：`true`＝把图片平铺满整块棋盘矩形；`false`＝只摆一张。
+ * - `offsetX`／`offsetY`：位置。单张＝图片左上角相对棋盘矩形左上角的偏移（可为负、可摆到棋盘外）；
+ *   平铺＝平铺格的相位偏移（整格周期内任意相移）。
+ *
+ * DEV-174（真人 2026-12-09 第二轮：「纯文本控制位置大小太难操作……添加简单的调整功能（例如说颜色蒙版）」）
+ * 再加两项**可选**的简单调整（都缺省＝不动，旧数据没有照常）：
+ * - `opacity`：整层背景的不透明度 0–1（缺省 1＝不透明）。对局与编辑器同一份。
+ * - `tint`：颜色蒙版——`{ color, opacity }`（缺省强度 0.5）；**在＝开蒙版**，普通覆盖叠在图片上
+ *   （平铺时蒙版矩形盖满棋盘矩形，与图片同进退）。
+ * （同一波还加过 `brightness` 亮度——真人复验后说「没有反应……必要性不大可以直接去掉」，DEV-175 整条移除，
+ * 数据面、渲染、界面与判据一起删干净；没提交过，存量作品里也没有。）
+ *
+ * 位置与大小在编辑器里还能直接在画布上操作（`MapCanvas.tsx` 的虚线框＝拖＝移动、四角手柄＝拖＝等比缩放，
+ * 与文本框同一份字段），所以「太难操作」那一条不再只靠数字框。
+ *
+ * 与 `nameRuby`／`music` 同类：纯展示、不参与规则结算、AI 编写效果读不到；可选，旧作品与旧内容包
+ * 没有这一条照常通过校验，四个版本号与 `CONTENT_VERSION` 一律不动（旧客户端读到整条会被 zod 剥掉，
+ * 只是没有背景，不会判死）。图片加载失败或离线时两处都静默不画（编辑器状态行写明）。
+ */
+export interface MapBackgroundTint { color: string; opacity: number }
+export interface MapBackground {
+  url: string;
+  scale: number;
+  tile: boolean;
+  offsetX: number;
+  offsetY: number;
+  /** DEV-174：整层背景的不透明度 0–1；缺省 1＝不透明。 */
+  opacity?: number;
+  /** DEV-174：颜色蒙版；缺省（没有这一条）＝不蒙版。 */
+  tint?: MapBackgroundTint;
+}
 export interface MapDefinition extends ContentBase {
   music?: import('./music').Music;
   kind: 'map'; panels: Panel[]; spawns: Record<string, string[]>; wildIds: string[]; bossId: string; events: FieldEvent[]; mineCardId?: string; sporeCardIds?: string[];
   titlePosition?: MapPoint;
   placementBounds?: MapPlacementBounds;
+  background?: MapBackground;
 }
 export interface ReserveDefinition extends ContentBase {
   /**

@@ -444,3 +444,18 @@ summary .help-tip,.section-heading .help-tip{margin-left:9px}
 .help-label{display:inline-flex;align-items:center;min-width:0}
 
 .help-tip-popover{position:fixed;inset:auto;margin:0;box-sizing:border-box;min-width:min(180px,calc(100vw - 16px));width:320px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;overscroll-behavior:contain;padding:10px 12px;background:var(--help-tip-background,#fffdf6);color:var(--help-tip-color,#30432d);border:1px solid #9ba58b;border-radius:7px;box-shadow:0 4px 18px #0003;white-space:pre-line;overflow-wrap:anywhere;font-size:12px;font-weight:400;line-height:1.6;text-align:left}.help-tip:focus{outline:2px solid #89977d}
+/* DEV-176（真人 2026-12-09：「使用背景图片时，格子连线会出现不够显眼的情况……例如，可以尝试黑色箭头白色描边」）：
+   格子连线底下垫一圈白色「描边」晕圈（4.5，只比线身 2 宽一圈多一点——突出但不肥胖），线身换成压得住
+   任何背景的深色；箭头改成黑实心＋白描边。对局棋盘与编辑器画布共用这一套（两处都画在背景图之上）。
+   深色档反过来：深晕圈＋浅线身＋浅箭头深描边——压在深色背景图上同样读得清。 */
+.board-route-halo{fill:none;stroke:#fff;stroke-width:4.5;stroke-linecap:round;pointer-events:none}
+.board-route-line{fill:none;stroke:#55606d;stroke-width:2;stroke-linecap:round;pointer-events:none}
+/* DEV-176 追记二（真人：「箭头的描边明显大一圈，要和线的部分保持一致」）：箭头不再用描边勾一圈白，
+   改成与线**同一套结构**——底下白晕圈三角、上面深色三角（晕圈宽度对齐线身晕圈那一档）；
+   marker 同时改 userSpaceOnUse：尺寸不再跟着线身 stroke-width 走（高亮线 3 宽时箭头会跟着变大）。 */
+.board-route-arrow{fill:#232a33}
+.board-route-arrow-halo{fill:#fff}
+html[data-theme="dark"] .board-route-halo{stroke:#20242a}
+html[data-theme="dark"] .board-route-line{stroke:#c8d2c7}
+html[data-theme="dark"] .board-route-arrow{fill:#dfe6dc}
+html[data-theme="dark"] .board-route-arrow-halo{fill:#20242a}

@@ -24,6 +24,9 @@ import { EFFECT_FLASH_ANCHORS, EFFECT_FLASH_KINDS, EFFECT_FLASH_POWERS, EFFECT_F
 import type { EffectGraphDocument } from './graph/types';
 import { t, tp } from './text';
 import { MAP_COORDINATE_LIMITS, withinMapBounds } from './mapLayout';
+// DEV-173：地图「背景图片」的链接口径与缩放区间只写一处（shared/mapBackground.ts），
+// zod 校验与编辑器草稿的收口读的都是那一份。
+import { BACKGROUND_SCALE_MAX, BACKGROUND_SCALE_MIN, isValidBackgroundUrl } from './mapBackground';
 
 // FB-021：投骰场合在存档与协议里就是这七个中文名（字段值，不是句子），所以词条本身就是数据源。
 const DICE_PURPOSE_LABELS = [t('common.dice_purpose.panel'), t('common.dice_purpose.move'), t('common.dice_purpose.attack'), t('common.dice_purpose.defend'), t('common.dice_purpose.evade'), t('common.dice_purpose.revive'), t('common.dice_purpose.card_effect')] as const;
@@ -187,6 +190,25 @@ const cardSchema = z.object({ ...base, kind: z.literal('card'), music: musicSche
 const characterSchema = z.object({ ...base, kind: z.literal('character'), music: musicSchema.optional(), role: z.enum(['player', 'wild', 'boss']), hp: number.min(1), handKeep: number.min(1).max(256).default(DEFAULT_HAND_KEEP), cardUses: number.min(1).max(64).default(DEFAULT_CARD_USES), atk: combatAttribute, def: combatAttribute, evd: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0).optional(), inlineReserves: inlineReserveList });
 const mapX = z.number().finite().min(MAP_COORDINATE_LIMITS.left).max(MAP_COORDINATE_LIMITS.right);
 const mapY = z.number().finite().min(MAP_COORDINATE_LIMITS.top).max(MAP_COORDINATE_LIMITS.bottom);
+// DEV-173：地图「背景图片」。作品文件不保存图片本身，只存这条配置——图片是一条网络连接（`url`），
+// 对局与编辑器运行时各自加载；缩放／平铺／位置的几何在 shared/mapBackground.ts 一处算。
+// 缺省字段带默认值（scale＝1、tile＝false、偏移＝0），手写的包只给一条链接也收得下。
+// DEV-174 追加两项可选的简单调整（整体透明度／颜色蒙版）——都不带默认值，缺省即「不动」，
+// 渲染那一侧（components/MapBackground.tsx）按 normalizeBackground 补 1／无蒙版。
+// （同一波加过的 `brightness` 亮度在 DEV-175 整条移除——真人复验「没有反应……必要性不大」。）
+const backgroundTintSchema = z.object({
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  opacity: z.number().finite().min(0).max(1).default(0.5),
+});
+const backgroundSchema = z.object({
+  url: z.string().min(1).max(2000).refine(isValidBackgroundUrl, t('validate.background_url_invalid')),
+  scale: z.number().finite().min(BACKGROUND_SCALE_MIN).max(BACKGROUND_SCALE_MAX).default(1),
+  tile: z.boolean().default(false),
+  offsetX: z.number().finite().default(0),
+  offsetY: z.number().finite().default(0),
+  opacity: z.number().finite().min(0).max(1).optional(),
+  tint: backgroundTintSchema.optional(),
+});
 export const definitionSchema = z.discriminatedUnion('kind', [
   z.object({ ...base, kind: z.literal('subgraph'), music: musicSchema.optional(), entryGraphId: z.string().min(1).max(100), effectGraph: graphDocumentSchema }),
   reserveSchema,
@@ -195,6 +217,9 @@ export const definitionSchema = z.discriminatedUnion('kind', [
   z.object({ ...base, kind: z.literal('map'), music: musicSchema.optional(), panels: z.array(z.object({ id, x: mapX, y: mapY, type: z.enum(panelTypes), exits: z.array(id).min(1).max(8), label: z.string().max(40).optional(), warpGroup: z.number().int().min(0).max(3).optional(), multiplier: z.number().int().min(1).max(2).optional() })).min(4).max(256), spawns: z.record(z.array(id).min(4).max(8)), wildIds: z.array(id).min(1).max(16), bossId: id, events: z.array(z.enum(fieldEvents)).max(18), mineCardId: id.optional(), sporeCardIds: z.array(id).max(32).optional(),
     titlePosition: z.object({ x: mapX, y: mapY }).optional(),
     placementBounds: z.object({ left: mapX, right: mapX, top: mapY, bottom: mapY }).optional(),
+    // DEV-173：背景图片只存链接与摆放参数（图片本身不进作品文件）。与 nameRuby／music 同类——可选，
+    // 旧作品与旧内容包没有这一条照常通过校验；旧客户端读到整条会被 zod 剥掉（只是没有背景，不判死）。
+    background: backgroundSchema.optional(),
   }),
 ]);
 // FB-040：包上的口令校验值。旧包没有这个字段照常通过，新包被旧版读到会被 zod 剥掉，

@@ -1027,3 +1027,33 @@ test('the card condition subgraph gates a hand card in the sandbox (card conditi
   await page.getByRole('button', { name: '使用卡片', exact: true }).click();
   await expect(page.getByLabel('对局日志，最新记录在前')).toContainText('使用了');
 });
+
+// DEV-173（真人 2026-12-09）：地图「背景图片」——作品只存链接，对局时按链接加载。
+// 这条钉对局那一侧：沙盒棋盘画出与编辑器预览**同一层**（components/MapBackground.tsx）的背景，
+// 几何同一条（shared/mapBackground.ts）——「对局内的显示与编辑期间相同」就落在这两处共用上。
+test('the match board draws the map background image from its link (DEV-173)', async ({ page }) => {
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await page.route('https://bg.example/sandbox-bg.png', route => route.fulfill({ contentType: 'image/png', body: PNG }));
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新地图', exact: true }).click();
+  await page.getByRole('button', { name: '地图设置', exact: true }).click();
+  const urlInput = page.getByLabel('图片链接');
+  await urlInput.fill('https://bg.example/sandbox-bg.png');
+  await urlInput.press('Enter');
+  // 编辑器里先看到背景（缺省＝单张、100%；这张探针图原始尺寸 1×1）。
+  const editorLayer = page.locator('.map-workspace-svg image.map-background');
+  await expect(editorLayer).toHaveAttribute('href', 'https://bg.example/sandbox-bg.png');
+  await expect(editorLayer).toHaveAttribute('width', '1');
+  // DEV-174：颜色蒙版也先在编辑器里勾上——对局里同一层照旧生效（勾上才出蒙版矩形）。
+  await page.getByLabel('颜色蒙版').check();
+  await expect(page.locator('.map-workspace-svg rect.map-background-tint')).toHaveCount(1);
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  // 对局棋盘上同一张图、同一尺寸、同一层蒙版——两处是同一组件同一几何。
+  const boardLayer = page.locator('.game-board image.map-background');
+  await expect(boardLayer).toHaveAttribute('href', 'https://bg.example/sandbox-bg.png');
+  await expect(boardLayer).toHaveAttribute('width', '1');
+  await expect(page.locator('.game-board rect.map-background-tint')).toHaveCount(1);
+  // DEV-176：对局棋盘上连线同样带晕圈（起手图 8 条路线＝8 圈）——与编辑器画布同一套样式。
+  await expect(page.locator('.game-board .board-route-halo')).toHaveCount(8);
+});

@@ -6,6 +6,10 @@ import type { PanelType } from '../shared/types';
 import { MAX_ZOOM, useBoardCamera } from './useBoardCamera';
 import { BoardTitle } from './BoardTitle';
 import { mapBoardLayout } from '../shared/mapLayout';
+// DEV-173（真人 2026-12-09）：地图「背景图片」——作品只存链接与摆放参数，运行时按链接加载画成背景。
+// 加载与渲染在 components/MapBackground.tsx 一处收口，几何在 shared/mapBackground.ts 一处算；
+// 地图编辑器画布（workshop/MapCanvas.tsx）渲染的是同一份，所以对局内显示与编辑期间相同。
+import { MapBackgroundLayer } from './MapBackground';
 import { movementStepMs } from './presentationQueue';
 import { t } from '../shared/text';
 import { bannersOnPanel } from '../shared/bannerStatus';
@@ -383,11 +387,27 @@ export function Board({ overlay, selectablePanels = [], choiceTag, cue, position
     onPointerCancel={canvasUp}
     onClickCapture={event => { if (marqueeDragged.current) { marqueeDragged.current = false; event.stopPropagation(); event.preventDefault(); return; } if ((game || marqueeBox || cameraTools) && camera.dragged.current && event.detail) event.stopPropagation(); }}
     aria-label={t('roomx.5259', { p0: map.name })}>
-    <defs><marker id={`arrow-${small ? 'small' : 'big'}`} viewBox="0 0 10 10" refX="29" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M 0 1 L 8 5 L 0 9" fill="none" stroke="#b7b8aa" strokeWidth="1.5" /></marker><marker id={`arrow-choice-${small ? 'small' : 'big'}`} viewBox="0 0 10 10" refX="25" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 8 5 L 0 9" fill="none" stroke="#c2734b" strokeWidth="2" /></marker><pattern id="board-dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#dedfd4" /></pattern>
+    {/* DEV-176 追记（真人：「箭头的部分不是很好看，头儿可以更大一点」）：箭头三角加宽加长（底边占满
+        viewBox 高度、尖头顶到底），整枚 marker 放大（5→7）；refX 按「尖头离顶点的距离不变」换算
+        （21×0.5＝10.5px → 15×0.7＝10.5px），所以头儿变大只朝来路伸、不挪位。 */}
+    {/* DEV-176 追记二：箭头与线同一套结构——白晕圈三角垫底＋深色三角在上面（不再描边勾白圈）；
+        markerUnits 改 userSpaceOnUse，箭头尺寸不再跟着线身 stroke-width 走。viewBox 留两圈边给晕圈。
+        追记三（真人：「头又有些太大了，稍微再小一点」）：整枚 ×0.8（19.6→15.75，scale 1.4→1.125），
+        refX 照「尖头离顶点 21 世界单位」重算（28.17−9.5＝18.67 viewBox × 1.125＝21）——头朝来路缩、尖头落点不动。 */}
+    <defs><marker id={`arrow-${small ? 'small' : 'big'}`} viewBox="-2 -2 14 14" refX="28.17" refY="5" markerWidth="15.75" markerHeight="15.75" markerUnits="userSpaceOnUse" orient="auto"><path className="board-route-arrow-halo" d="M -1 -0.5 L 10.5 5 L -1 10.5 Z" /><path className="board-route-arrow" d="M 0 0.5 L 9.5 5 L 0 9.5 Z" /></marker><marker id={`arrow-choice-${small ? 'small' : 'big'}`} viewBox="0 0 10 10" refX="25" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 8 5 L 0 9" fill="none" stroke="#c2734b" strokeWidth="2" /></marker><pattern id="board-dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#dedfd4" /></pattern>
         {/* 「擦除高光」动作那条扫光的带子用的渐变：中间亮、两头透明，斜着扫过本体（仍是代码内素材，不引文件）。 */}
         <linearGradient id="pawn-display-shine" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffffff" stopOpacity="0" /><stop offset="0.45" stopColor="#ffffff" stopOpacity=".72" /><stop offset="1" stopColor="#ffffff" stopOpacity="0" /></linearGradient></defs>
+    {/* DEV-173：背景图片画在点阵与格子之下（没配／没加载出来时整层为空）。棋盘矩形与编辑器同一份
+        （mapBoardLayout），平铺／单张的几何都在 shared/mapBackground.ts 一处算。 */}
+    <MapBackgroundLayer background={map.background} layout={layout} />
     <rect x={layout.left} y={layout.top} width={maxX} height={maxY} fill="url(#board-dots)" opacity=".6" />
-    {map.panels.flatMap(p => p.exits.map(exit => { const to = map.panels.find(n => n.id === exit); return to ? <line key={`${p.id}-${exit}`} x1={p.x} y1={p.y} x2={to.x} y2={to.y} stroke="#cbcdbf" strokeWidth="2" markerEnd={`url(#arrow-${small ? 'small' : 'big'})`} /> : null; }))}
+    {/* DEV-176：连线压得住背景图——每条路线先垫一圈白色晕圈（board-route-halo，只比线身宽一圈多一点），
+        线身走深色（board-route-line），箭头黑实心＋白描边（board-route-arrow）。样式在 styles.css 一处，
+        深色档与编辑器画布（workshop/MapCanvas.tsx）共用。 */}
+    {map.panels.flatMap(p => p.exits.map(exit => { const to = map.panels.find(n => n.id === exit); return to ? <g key={`${p.id}-${exit}`} className="board-route">
+      <line className="board-route-halo" x1={p.x} y1={p.y} x2={to.x} y2={to.y} />
+      <line className="board-route-line" x1={p.x} y1={p.y} x2={to.x} y2={to.y} markerEnd={`url(#arrow-${small ? 'small' : 'big'})`} />
+    </g> : null; }))}
     {!onMove && <BoardTitle name={map.name} position={layout.title} chapter={game?.chapter} deckCount={game?.deckCount}
       /* FB-075（真人 2026-11-13 22:10）：圆盘下面写明这张地图带了哪些场地事件，正在生效的那几个标出来。
          工坊画布、概览页与地图预览没有对局状态，那边一律按「未生效」画。

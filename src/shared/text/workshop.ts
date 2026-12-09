@@ -660,6 +660,27 @@ export const workshopTexts = {
   // FB-097（玩家 2026-11-23 那条「无法保存、弹的是 definitions.0.spawns.5.0: Invalid」）：
   // 玩家盯着自己正在编辑的这一档，看不出另一档的空洞也会拦下保存，所以这一栏下面直接点明哪几档还缺。
   'workshop.map.spawn_other_profiles': '另外 {list} 人局的出生点也没配齐，同样会拦住保存——切到那一档补齐，或在「检查地图」那一页点它跳过去。',
+  /* DEV-173（真人 2026-12-09）：地图「背景图片」——作品文件只存链接与摆放参数，对局时按链接加载。
+     几何与渲染在 shared/mapBackground.ts 与 components/MapBackground.tsx 一处收口，编辑器预览即局内显示。 */
+  'workshop.map.background': '背景图片',
+  'workshop.map.background_hint': '作品文件不保存图片本身，只存这条链接与摆放参数；对局时按链接加载成背景。缩放是相对图片原始尺寸的百分比，位置 X 向右增大、Y 向下增大。',
+  'workshop.map.background_url': '图片链接',
+  'workshop.map.background_tile': '平铺',
+  'workshop.map.background_scale': '缩放（%）',
+  'workshop.map.background_offset_x': '位置 X',
+  'workshop.map.background_offset_y': '位置 Y',
+  'workshop.map.background_reset': '清除背景',
+  'workshop.map.background_none': '没有背景。',
+  'workshop.map.background_loading': '图片加载中…',
+  'workshop.map.background_error': '图片加载失败，对局里不会显示背景。',
+  'workshop.map.background_size': '图片原始尺寸 {w} × {h}。',
+  /* DEV-174（真人 2026-12-09 第二轮）：位置大小改为画布上直接拖（虚线框＝移动、四角手柄＝等比缩放），
+     另加简单调整（整体透明度／颜色蒙版）；DEV-175 去掉亮度（真人复验「没有反应……必要性不大」）。 */
+  'workshop.map.background_drag_hint': '在画布上直接拖动背景的虚线框调整位置，拖四角的手柄调整大小；网格吸附开着时位置按格距吸附。',
+  'workshop.map.background_opacity': '整体透明度（%）',
+  'workshop.map.background_tint': '颜色蒙版',
+  'workshop.map.background_tint_color': '蒙版颜色',
+  'workshop.map.background_tint_strength': '蒙版强度（%）',
   'workshop.jsxp': '本次导出的作品：{p0} ＋ {p1} 个引用',
   'workshop.jsxp.2': '对局沙盒 · {p0}',
   'workshop.jsxp.3': '{p0} 席',

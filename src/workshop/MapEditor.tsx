@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Hand, Link2, MousePointer2, Plus, SquareDashed } from 'lucide-react';
 import { ContentDetails, inspectPanel, type Inspection } from '../components/ContentDetails';
@@ -8,7 +8,11 @@ import { PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
 import { MAP_COORDINATE_LIMITS, mapBoardLayout, withinMapBounds } from '../shared/mapLayout';
 import { samplePack, starterMap } from '../shared/sample';
 import { t, tp } from '../shared/text';
-import type { MapDefinition, MapPlacementBounds, PanelType } from '../shared/types';
+import type { MapBackground, MapDefinition, MapPlacementBounds, PanelType } from '../shared/types';
+// DEV-173（真人 2026-12-09）：背景图片一节——配置写进地图的 `background`（进撤销／重做栈），
+// 预览走画布里那层与对局棋盘同一份的 MapBackgroundLayer；状态行读同一只加载 hook。
+import { useBackgroundImage } from '../components/MapBackground';
+import { BACKGROUND_SCALE_MAX, BACKGROUND_SCALE_MIN, BACKGROUND_TINT_DEFAULT_OPACITY, isValidBackgroundUrl, normalizeBackground } from '../shared/mapBackground';
 import { MapCanvas, canPlace, snapPoint, type MapTool, type Point, type Route } from './MapCanvas';
 import './mapWorkspace.css';
 
@@ -66,8 +70,16 @@ export function MapEditor({ map, onChange, settings, profile, onProfile }: Props
     seats.flatMap((id, index) => selected.has(id) ? [t('workshop.map.seat_loss', { count, n: tp(index + 1) })] : []));
   const seats = spawnSeats(map, profile);
   const bounds = map.placementBounds ?? MAP_COORDINATE_LIMITS;
-  const titlePosition = mapBoardLayout(map).title;
+  // DEV-173：背景图片的棋盘矩形与对局棋盘同一份（mapBoardLayout 的结果），传给画布那层预览。
+  const boardLayout = mapBoardLayout(map);
+  const titlePosition = boardLayout.title;
   const enabled = Object.hasOwn(map.spawns, profile);
+  // DEV-173：背景图片一节的草稿。链接在输入框里逐键改（还没生效），Enter / blur 才落进地图；
+  // 缩放／平铺／位置是离散控件，改一下就落（当场预览、进撤销栈）。外部改动（撤销／重做）把
+  // 链接输入框同步回地图里那一条——与「当前格子」那套改名草稿同一口径。
+  const [backgroundUrl, setBackgroundUrl] = useState(map.background?.url ?? '');
+  useEffect(() => { setBackgroundUrl(map.background?.url ?? ''); }, [map.background?.url]);
+  const backgroundEntry = useBackgroundImage(map.background?.url);
   // FB-097（玩家 2026-11-23：「制作地图过程中无法保存并弹出 definitions.0.spawns.5.0: Invalid」）：
   // 那一档人数的出生点没配齐本来就拦（缺了那一档，那个人数开不了局），拦得对，问题是玩家当时只看得到一串字段路径。
   // 现在在出生点这一栏当场说清楚：这一档差哪几席、以及**别的档**也还差着（玩家盯着自己正在编辑的那一档，
@@ -93,6 +105,26 @@ export function MapEditor({ map, onChange, settings, profile, onProfile }: Props
     setSelected(nextSelection);
     setDeleting(false);
     onChange(after);
+  }
+
+  // DEV-173：背景图片的两个落盘口。链接（Enter / blur 才生效；清空＝整条背景撤掉）与
+  // 其余控件（改一下就落）。两支都过 normalizeBackground 收口，与保存校验同一把尺；
+  // 与当前值完全一样就不落，免得撤销栈里塞一条空记录。
+  function commitBackground(next: MapBackground | undefined) {
+    if (map.locked) return;
+    if (next && map.background && JSON.stringify(map.background) === JSON.stringify(next)) return;
+    commit({ background: next });
+  }
+  function commitBackgroundUrl() {
+    const url = backgroundUrl.trim();
+    if (!url) { commitBackground(undefined); return; }
+    if (!isValidBackgroundUrl(url)) { setNotice(t('validate.background_url_invalid')); return; }
+    const base = map.background ?? { url: '', scale: 1, tile: false, offsetX: 0, offsetY: 0 };
+    commitBackground(normalizeBackground({ ...base, url }));
+  }
+  function patchBackground(patch: Partial<MapBackground>) {
+    if (!map.background) return;
+    commitBackground(normalizeBackground({ ...map.background, ...patch }));
   }
 
   function history(forward: boolean) {
@@ -319,11 +351,13 @@ export function MapEditor({ map, onChange, settings, profile, onProfile }: Props
         </div>
         <MapCanvas panels={map.panels} bounds={bounds} title={{ name: map.name, position: titlePosition, picking: pickingTitle }}
           events={map.events}
+          background={map.background} backgroundLayout={boardLayout}
           tool={tool} pan={pan} snap={snap} brush={brush} selected={selected} readOnly={!!map.locked}
           source={routeSource?.id} route={selectedRoute} seats={tool === 'spawn' ? seats : undefined}
           focus={focus.point} focusEpoch={focus.epoch} resetEpoch={resetEpoch} onClick={click}
           onBox={(ids, additive) => { setDeleting(false); setSelected(new Set(additive ? [...selected, ...ids] : ids)); }}
           onMove={(ids, delta) => commit({ panels: map.panels.map(item => ids.has(item.id) ? { ...item, x: item.x + delta.x, y: item.y + delta.y } : item) }, ids)}
+          onBackgroundChange={next => commitBackground(next)}
           onInspect={id => { const item = map.panels.find(entry => entry.id === id); if (item) setInspection(inspectPanel(map, item, item.type)); }} />
         <div className="map-workspace-status">
           <span className="subtle">{t('workshop.map.board_status', { n: tp(map.panels.length), links: tp(map.panels.reduce((sum, item) => sum + item.exits.length, 0)) })}</span>
@@ -367,6 +401,77 @@ export function MapEditor({ map, onChange, settings, profile, onProfile }: Props
                 }}>{t('workshop.map.bounds_reset')}</button>
               </div>
             </form>
+          </section>
+          {/* DEV-173（真人 2026-12-09）：背景图片。作品文件只存链接与摆放参数（图片不进文件），
+              对局时按这条链接加载；这里改的每一项都当场在画布上预览——画布那层与对局棋盘是同一个
+              组件、同一份几何，所以预览到的就是局内会看到的。链接 Enter / blur 才落盘，
+              其余控件改一下就落（都进撤销／重做栈）。
+              DEV-174（真人同日第二轮：「纯文本控制位置大小太难操作……例如说颜色蒙版」）：位置与大小
+              多一条画布上的直接操作（虚线框拖＝移动、四角手柄拖＝等比缩放，见 MapCanvas）；另加
+              简单调整——整体透明度是整层滑条，颜色蒙版勾上才出颜色与强度两项（DEV-175 去掉亮度）。
+              全部与画布拖拽同一份字段、同走 commit（撤销栈）。 */}
+          <section className="map-layout-settings">
+            <h3>{t('workshop.map.background')}</h3>
+            <p className="subtle">{t('workshop.map.background_hint')}</p>
+            <p className="subtle">{t('workshop.map.background_drag_hint')}</p>
+            <label>{t('workshop.map.background_url')}
+              <input type="text" inputMode="url" placeholder="https://…" value={backgroundUrl}
+                disabled={!!map.locked}
+                onChange={event => setBackgroundUrl(event.target.value)}
+                onBlur={commitBackgroundUrl}
+                onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); commitBackgroundUrl(); } }} />
+            </label>
+            <label className="checkbox-label"><input type="checkbox" checked={!!map.background?.tile}
+              disabled={!!map.locked || !map.background}
+              onChange={event => patchBackground({ tile: event.target.checked })} />{t('workshop.map.background_tile')}</label>
+            <label>{t('workshop.map.background_scale')}
+              <input type="number" min={Math.round(BACKGROUND_SCALE_MIN * 100)} max={Math.round(BACKGROUND_SCALE_MAX * 100)} step={1}
+                disabled={!!map.locked || !map.background}
+                value={Math.round((map.background?.scale ?? 1) * 100)}
+                onChange={event => patchBackground({ scale: Math.min(BACKGROUND_SCALE_MAX, Math.max(BACKGROUND_SCALE_MIN, Number(event.target.value) / 100)) })} />
+            </label>
+            <div className="map-bounds-fields">
+              <label>{t('workshop.map.background_offset_x')}
+                <input type="number" step="any" disabled={!!map.locked || !map.background}
+                  value={map.background?.offsetX ?? 0}
+                  onChange={event => patchBackground({ offsetX: Number(event.target.value) })} />
+              </label>
+              <label>{t('workshop.map.background_offset_y')}
+                <input type="number" step="any" disabled={!!map.locked || !map.background}
+                  value={map.background?.offsetY ?? 0}
+                  onChange={event => patchBackground({ offsetY: Number(event.target.value) })} />
+              </label>
+            </div>
+            {/* DEV-174：两项简单调整。整体透明度是整层滑条；颜色蒙版勾上才出颜色与强度两项
+                （缺省强度 0.5）。与画布拖拽同一份字段、同走 commit（撤销栈）。
+                DEV-175：同一波加过的「亮度」滑条移除——真人复验「没有反应……必要性不大」。 */}
+            <label>{t('workshop.map.background_opacity')}
+              <input type="range" min={0} max={100} step={1} disabled={!!map.locked || !map.background}
+                value={Math.round((map.background?.opacity ?? 1) * 100)}
+                onChange={event => patchBackground({ opacity: Number(event.target.value) / 100 })} />
+            </label>
+            <label className="checkbox-label"><input type="checkbox" checked={!!map.background?.tint}
+              disabled={!!map.locked || !map.background}
+              onChange={event => patchBackground({ tint: event.target.checked ? { color: '#dc8555', opacity: BACKGROUND_TINT_DEFAULT_OPACITY } : undefined })} />{t('workshop.map.background_tint')}</label>
+            {map.background?.tint && <>
+              <label>{t('workshop.map.background_tint_color')}
+                <input type="color" disabled={!!map.locked} value={map.background.tint.color}
+                  onChange={event => { const tint = map.background?.tint; if (tint) patchBackground({ tint: { ...tint, color: event.target.value } }); }} />
+              </label>
+              <label>{t('workshop.map.background_tint_strength')}
+                <input type="range" min={0} max={100} step={1} disabled={!!map.locked}
+                  value={Math.round(map.background.tint.opacity * 100)}
+                  onChange={event => { const tint = map.background?.tint; if (tint) patchBackground({ tint: { ...tint, opacity: Number(event.target.value) / 100 } }); }} />
+              </label>
+            </>}
+            <p className="subtle" role="status">{!map.background ? t('workshop.map.background_none')
+              : backgroundEntry?.status === 'ready' ? t('workshop.map.background_size', { w: tp(backgroundEntry.width), h: tp(backgroundEntry.height) })
+              : backgroundEntry?.status === 'error' ? t('workshop.map.background_error')
+              : t('workshop.map.background_loading')}</p>
+            <div className="map-inspector-actions">
+              <button className="button secondary" disabled={!map.background || !!map.locked}
+                onClick={() => commitBackground(undefined)}>{t('workshop.map.background_reset')}</button>
+            </div>
           </section>
           {settings}
         </>}

@@ -10,22 +10,44 @@ import { BoardTitle } from '../components/BoardTitle';
 import { FIELD_LABELS, PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
 import { MAP_COORDINATE_LIMITS, MAP_TITLE_RADIUS, withinMapBounds } from '../shared/mapLayout';
 import { t, tp } from '../shared/text';
-import type { FieldEvent, MapPlacementBounds, MapPoint, Panel, PanelType } from '../shared/types';
+import type { FieldEvent, MapBackground, MapPlacementBounds, MapPoint, Panel, PanelType } from '../shared/types';
+// DEV-173（真人 2026-12-09）：背景图片的加载与渲染与对局棋盘同一份（components/MapBackground.tsx），
+// 棋盘矩形也由 MapEditor 传 mapBoardLayout 的同一块——所以编辑器里预览到的就是局内会看到的。
+// DEV-174（真人同日第二轮：「纯文本控制位置大小太难操作」）：画布上直接操作背景——虚线框拖＝移动、
+// 四角手柄拖＝等比缩放；图片加载读的是同一只缓存 hook（不会第二次拉图），几何读同一份
+// shared/mapBackground.ts，拖拽先出预览（bgPreview）、抬手才经 onBackgroundChange 落进编辑器撤销栈。
+import { MapBackgroundLayer, useBackgroundImage } from '../components/MapBackground';
+import { BACKGROUND_SCALE_MAX, BACKGROUND_SCALE_MIN, backgroundGeometry, normalizeBackground, type MapBoardRect } from '../shared/mapBackground';
 
 export type Point = MapPoint;
 export type Route = { from: string; to: string };
 export type MapTool = 'select' | 'place' | 'route' | 'spawn' | 'check' | 'settings';
 type Camera = Point & { scale: number };
+/** DEV-174：一次背景拖拽的起手记录。move＝起手那份配置；scale＝起手配置＋缩放锚点（对角那一角）与起始对角向量。 */
+type BackgroundGesture = { mode: 'move' | 'scale'; start: MapBackground; scale: number; anchor?: Point; diag?: Point };
 type Gesture = {
-  pointer: number; kind: 'pan' | 'move' | 'box' | 'click'; start: Point; screen: Point;
-  camera: Camera; id?: string; route?: Route; additive: boolean; temporary: boolean; moved: boolean;
+  pointer: number; kind: 'pan' | 'move' | 'box' | 'click' | 'bg-move' | 'bg-scale'; start: Point; screen: Point;
+  camera: Camera; id?: string; route?: Route; additive: boolean; temporary: boolean; moved: boolean; bg?: BackgroundGesture;
 };
+/** DEV-174：四角手柄的命名与「对角」——拖哪一角，锚在对面那一角（等比缩放不跑位）。 */
+const CORNERS = { nw: { fx: 0, fy: 0 }, ne: { fx: 1, fy: 0 }, sw: { fx: 0, fy: 1 }, se: { fx: 1, fy: 1 } } as const;
+type Corner = keyof typeof CORNERS;
+const OPPOSITE_CORNER: Record<Corner, Corner> = { nw: 'se', ne: 'sw', sw: 'ne', se: 'nw' };
+function cornerPoint(corner: Corner, rect: { x: number; y: number; width: number; height: number }): Point {
+  const ratio = CORNERS[corner];
+  return { x: rect.x + ratio.fx * rect.width, y: rect.y + ratio.fy * rect.height };
+}
 interface Props {
   panels: Panel[];
   bounds: Readonly<MapPlacementBounds>;
   title: { name: string; position: Point; picking: boolean };
   /** FB-075（真人 2026-11-13 22:10）：这张地图配的场地事件，写在中央圆盘下面那两行，作者一边排格子一边看得见。 */
   events?: FieldEvent[];
+  /** DEV-173：地图背景图片的配置与棋盘矩形（`mapBoardLayout` 的结果）。缺省＝没有背景。 */
+  background?: MapBackground;
+  backgroundLayout?: MapBoardRect;
+  /** DEV-174：画布拖拽背景落盘（抬手那一次，整份新配置）。不传＝画布不出背景虚线框（只读作品即如此）。 */
+  onBackgroundChange?: (background: MapBackground) => void;
   tool: MapTool;
   pan: boolean;
   snap: boolean;
@@ -63,6 +85,34 @@ function moveDelta(point: Point, snap: boolean, panels: Panel[], bounds: Readonl
   };
 }
 
+/**
+ * DEV-174：拖框移动背景的预览值。偏移加上拖拽增量；网格吸附开着时按**绝对位置**吸附到 24 格距
+ * （与「在图上放置标题」同一把尺），再换算回相对棋盘矩形左上角的偏移。
+ */
+function backgroundMovePreview(start: MapBackground, delta: Point, layout: MapBoardRect | undefined, snap: boolean): MapBackground {
+  let x = start.offsetX + delta.x;
+  let y = start.offsetY + delta.y;
+  if (snap && layout) {
+    const snapped = snapPoint({ x: layout.left + x, y: layout.top + y }, true);
+    x = snapped.x - layout.left;
+    y = snapped.y - layout.top;
+  }
+  return { ...start, offsetX: x, offsetY: y };
+}
+
+/**
+ * DEV-174：拖角缩放背景的预览值。指针在「起始对角向量」上的投影除以向量长度就是缩放倍率，
+ * 乘起手倍率后夹进 1%–1000%（锚在对角那一角，所以缩放不跑位）。平铺时同一套——缩的是平铺格。
+ */
+function backgroundScalePreview(gesture: BackgroundGesture, point: Point): MapBackground {
+  const { anchor, diag, start, scale } = gesture;
+  if (!anchor || !diag) return start;
+  const length = diag.x * diag.x + diag.y * diag.y;
+  if (!length) return start;
+  const factor = ((point.x - anchor.x) * diag.x + (point.y - anchor.y) * diag.y) / length;
+  return { ...start, scale: clamp(scale * factor, BACKGROUND_SCALE_MIN, BACKGROUND_SCALE_MAX) };
+}
+
 function routePath(from: Point, to: Point, reverse: boolean) {
   const dx = to.x - from.x;
   const dy = to.y - from.y;
@@ -76,7 +126,7 @@ function routePath(from: Point, to: Point, reverse: boolean) {
 }
 
 export function MapCanvas(props: Props) {
-  const { panels, bounds, title, events, tool, pan, snap, brush, selected, source, route, seats } = props;
+  const { panels, bounds, title, events, background, backgroundLayout, tool, pan, snap, brush, selected, source, route, seats } = props;
   const svg = useRef<SVGSVGElement>(null);
   const prefix = useId();
   const [size, setSize] = useState({ x: 1, y: 1 });
@@ -88,6 +138,25 @@ export function MapCanvas(props: Props) {
   const space = useRef(false);
   const fitted = useRef<number | undefined>(undefined);
   const editable = tool !== 'settings' || title.picking;
+  // DEV-174：背景拖拽的预览（拖的时候画这一份、抬手落盘；ref 与 state 并放是 finish 里读得到最后一份）。
+  const [bgPreview, setBgPreview] = useState<MapBackground>();
+  const bgPreviewRef = useRef<MapBackground | undefined>(undefined);
+  // DEV-174：背景虚线框与四角手柄只在「地图设置」里、图片加载出来后出现。图片读的是对局那一侧
+  // 同一只缓存 hook（不会第二次拉图）；几何读同一份 backgroundGeometry——框就是局内背景的那一块。
+  const bgEntry = useBackgroundImage(background?.url);
+  const bgNatural = bgEntry?.status === 'ready' ? { width: bgEntry.width, height: bgEntry.height } : undefined;
+  const shownBackground = bgPreview ?? background;
+  const shownConfig = shownBackground ? normalizeBackground(shownBackground) : undefined;
+  const shownGeometry = shownConfig && bgNatural && backgroundLayout ? backgroundGeometry(shownConfig, bgNatural, backgroundLayout) : undefined;
+  const bgInteractive = tool === 'settings' && !title.picking && !props.readOnly && !!props.onBackgroundChange && !!shownGeometry && !!shownBackground;
+  const frameRect = shownGeometry ? { x: shownGeometry.x, y: shownGeometry.y, width: shownGeometry.width, height: shownGeometry.height } : undefined;
+  // 手柄按镜头缩放反算：任何倍率下屏幕上都是约 12px 的一小方，抓得住也看不炸。
+  // DEV-174 追加：背景很小（虚线框比手柄还小）时，手柄收进框的 2.5 分之一以内——四颗才不会把整块框
+  // 盖住（探针实测过：带下限时亚像素精度仍会盖住小框的中央，拖移动抓到的是手柄）。小背景的缩放
+  // 走「缩放（%）」那一格；框大起来之后手柄自己恢复 12px。
+  const handleSize = frameRect
+    ? Math.min(12 / camera.scale, Math.min(frameRect.width, frameRect.height) / 2.5)
+    : 12 / camera.scale;
 
   useLayoutEffect(() => {
     const node = svg.current!;
@@ -164,11 +233,25 @@ export function MapCanvas(props: Props) {
     const line = target.closest<SVGGElement>('[data-from]');
     const hit = line ? { from: line.dataset.from!, to: line.dataset.to! } : undefined;
     const temporary = space.current || event.button === 1;
-    const kind = temporary || !editable ? 'pan' : id && tool === 'select' && !props.readOnly && !event.shiftKey ? 'move'
+    const startPoint = world(event);
+    // DEV-174：「地图设置」里背景可抓——按在四角手柄上＝缩放（锚在对角），按在虚线框内（或框外
+    // 24px 的抓取带里，小背景也抓得住）＝移动。按住空格／中键的临时平移照旧优先。
+    const bgHandle = bgInteractive && !temporary ? target.closest('[data-bg-handle]')?.getAttribute('data-bg-handle') as Corner | undefined : undefined;
+    const bgGrab = bgInteractive && !temporary && !bgHandle && frameRect
+      && startPoint.x >= frameRect.x - 24 / camera.scale && startPoint.x <= frameRect.x + frameRect.width + 24 / camera.scale
+      && startPoint.y >= frameRect.y - 24 / camera.scale && startPoint.y <= frameRect.y + frameRect.height + 24 / camera.scale;
+    const bg = bgHandle && frameRect && shownBackground
+      ? (() => {
+        const anchor = cornerPoint(OPPOSITE_CORNER[bgHandle], frameRect);
+        const corner = cornerPoint(bgHandle, frameRect);
+        return { mode: 'scale' as const, start: normalizeBackground(shownBackground), scale: shownConfig!.scale, anchor, diag: { x: corner.x - anchor.x, y: corner.y - anchor.y } };
+      })()
+      : bgGrab && shownBackground ? { mode: 'move' as const, start: normalizeBackground(shownBackground), scale: shownConfig!.scale } : undefined;
+    const kind = bgHandle ? 'bg-scale' : bgGrab ? 'bg-move' : temporary || !editable ? 'pan' : id && tool === 'select' && !props.readOnly && !event.shiftKey ? 'move'
       : id || (hit && tool === 'route') || tool === 'place' ? 'click' : tool === 'select' && !pan ? 'box' : 'pan';
     gesture.current = {
-      pointer: event.pointerId, kind, start: world(event), screen: { x: event.clientX, y: event.clientY },
-      camera, id, route: hit, temporary, additive: event.shiftKey, moved: false,
+      pointer: event.pointerId, kind, start: startPoint, screen: { x: event.clientX, y: event.clientY },
+      camera, id, route: hit, temporary, additive: event.shiftKey, moved: false, bg,
     };
     event.currentTarget.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -186,6 +269,15 @@ export function MapCanvas(props: Props) {
     if (!current.moved && Math.hypot(dx, dy) < 5) return;
     current.moved = true;
     const offset = { x: dx / current.camera.scale, y: dy / current.camera.scale };
+    // DEV-174：背景拖拽只出预览（画布当场跟着走），抬手那一次才落盘。
+    if ((current.kind === 'bg-move' || current.kind === 'bg-scale') && current.bg) {
+      const next = current.kind === 'bg-move'
+        ? backgroundMovePreview(current.bg.start, offset, backgroundLayout, snap)
+        : backgroundScalePreview(current.bg, world(event));
+      bgPreviewRef.current = next;
+      setBgPreview(next);
+      return;
+    }
     if (current.kind === 'pan') setCamera({ ...current.camera, x: current.camera.x - offset.x, y: current.camera.y - offset.y });
     if (current.kind === 'box') {
       previewRef.current = { kind: 'box', start: current.start, end: world(event) };
@@ -207,6 +299,15 @@ export function MapCanvas(props: Props) {
     if (svg.current?.hasPointerCapture(pointer)) svg.current.releasePointerCapture(pointer);
     setPreview(undefined);
     setHover(undefined);
+    // DEV-174：背景拖拽抬手——预览那一份经 onBackgroundChange 落进编辑器（commit／撤销栈）；
+    // Esc 取消（cancelled）或没真拖动（moved 为假）就丢掉预览，地图里那一条不动。
+    if (current.kind === 'bg-move' || current.kind === 'bg-scale') {
+      const preview = bgPreviewRef.current;
+      bgPreviewRef.current = undefined;
+      setBgPreview(undefined);
+      if (!cancelled && current.moved && preview) props.onBackgroundChange?.(preview);
+      return;
+    }
     if (cancelled) { setCamera(current.camera); return; }
     if (!current.moved && !current.temporary && editable) props.onClick(current.start, current.id, current.route, current.additive);
     if (finalPreview?.kind === 'move' && finalPreview.ids && (finalPreview.end.x || finalPreview.end.y)) props.onMove(finalPreview.ids, finalPreview.end);
@@ -244,10 +345,18 @@ export function MapCanvas(props: Props) {
       }}>
       <defs>
         <pattern id={`${prefix}-grid`} width="24" height="24" patternUnits="userSpaceOnUse"><circle r="1.2" className="map-grid-dot" /></pattern>
-        <marker id={`${prefix}-arrow`} markerWidth="8" markerHeight="8" viewBox="0 0 8 8" refX="7" refY="4" orient="auto">
-          <path d="M1 1 7 4 1 7" fill="none" stroke="context-stroke" strokeWidth="1.5" />
+        {/* DEV-176：箭头与对局棋盘同一套（样式在 styles.css，两处共用）——追记二起与线同构：
+            白晕圈三角垫底＋深色三角在上面；markerUnits 改 userSpaceOnUse（高亮线 3 宽时箭头不再跟着变大）。
+            viewBox 留一圈半边给晕圈；refX＝黑三角尖头（顶在顶点上，与改前同位）。
+            追记三（真人：「头又有些太大了，稍微再小一点」）：整枚 ×0.8（27.5→22，scale 2.5→2）。 */}
+        <marker id={`${prefix}-arrow`} viewBox="-1.5 -1.5 11 11" refX="7.5" refY="4" markerWidth="22" markerHeight="22" markerUnits="userSpaceOnUse" orient="auto">
+          <path className="board-route-arrow-halo" d="M 0 0 L 8 4 L 0 8 Z" />
+          <path className="board-route-arrow" d="M 0.5 0.5 L 7.5 4 L 0.5 7.5 Z" />
         </marker>
       </defs>
+      {/* DEV-173：背景图片画在网格点阵之下、与对局棋盘同一组件同一几何（棋盘矩形由 MapEditor 传
+          mapBoardLayout 的同一块）。作者在这里预览到的缩放／平铺／位置就是局内会看到的。 */}
+      {background && backgroundLayout && <MapBackgroundLayer background={shownBackground} layout={backgroundLayout} />}
       <rect x={camera.x - width / 2} y={camera.y - height / 2} width={width} height={height} fill={`url(#${prefix}-grid)`} />
       <rect className="map-placement-bounds" x={bounds.left} y={bounds.top} width={bounds.right - bounds.left} height={bounds.bottom - bounds.top} />
       {panels.flatMap(panel => [...new Set(panel.exits)].map(to => {
@@ -256,6 +365,9 @@ export function MapCanvas(props: Props) {
         const path = routePath(positions.get(panel.id)!, positions.get(to)!, target.exits.includes(panel.id));
         return <g key={JSON.stringify([panel.id, to])} data-from={panel.id} data-to={to}
           className={route?.from === panel.id && route.to === to || source === panel.id ? 'map-route highlighted' : 'map-route'}>
+          {/* DEV-176：连线压得住背景图——先垫晕圈（styles.css 的 board-route-halo，与对局棋盘同一套），
+              线身仍走 .map-route-line（含高亮与深色档），箭头走黑实心＋白描边。 */}
+          <path className="board-route-halo" d={path} />
           <path className="map-route-line" d={path} markerEnd={`url(#${prefix}-arrow)`} />
           {tool === 'route' && <path className="map-route-hit" d={path} />}
         </g>;
@@ -296,6 +408,18 @@ export function MapCanvas(props: Props) {
             <text x="20" y="-16">{assigned + 1}</text></g>}
         </g>;
       })}
+      {/* DEV-174：背景的直接操作——虚线框（拖＝移动，开网格吸附时按格距吸附）＋四角手柄（拖＝等比缩放，
+          锚在对角）。画在格子之上才抓得到压在背景下的格子那一带；手柄尺寸按镜头反算（屏上恒约 12px），
+          框外 24px 是抓取带，小背景也抓得住。只在「地图设置」里、图片加载出来后出现；拖的时候
+          框跟着预览走（bgPreview），抬手才落盘。平铺时框代表**一格**平铺格——拖它＝挪相位、拖角＝改格大小。 */}
+      {bgInteractive && frameRect && <g className="map-background-frame">
+        <rect data-bg-frame className="map-bg-frame-rect" x={frameRect.x} y={frameRect.y} width={frameRect.width} height={frameRect.height} />
+        {(Object.keys(CORNERS) as Corner[]).map(corner => {
+          const point = cornerPoint(corner, frameRect);
+          return <rect key={corner} data-bg-handle={corner} className={`map-bg-handle map-bg-handle-${corner}`}
+            x={point.x - handleSize / 2} y={point.y - handleSize / 2} width={handleSize} height={handleSize} />;
+        })}
+      </g>}
       {brushPoint && canPlace(panels, brushPoint, bounds) && <rect className="map-gesture" x={brushPoint.x - 20} y={brushPoint.y - 20}
         width="40" height="40" rx="9" fill={PANEL_COLORS[brush]} />}
       {routeStart && hover && !gesture.current && <path className="map-gesture" fill="none" d={routePath(routeStart, hover, false)} markerEnd={`url(#${prefix}-arrow)`} />}

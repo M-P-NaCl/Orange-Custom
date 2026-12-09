@@ -36,6 +36,26 @@
 .map-layout-settings { display: grid; gap: 8px; margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
 .map-layout-settings p { margin: 0; }
 .map-bounds-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 8px; }
+/* DEV-174：背景的直接操作——虚线框（拖＝移动）与四角手柄（拖＝等比缩放）。手柄尺寸在脚本里按镜头
+   反算（屏上恒约 12px），这里只定样式；框的描边用 non-scaling-stroke，任何倍率下都是一条细虚线。 */
+.map-bg-frame-rect { fill: transparent; stroke: #28724e; stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; cursor: move; }
+.map-bg-handle { fill: #fffefb; stroke: #28724e; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.map-bg-handle-nw, .map-bg-handle-se { cursor: nwse-resize; }
+.map-bg-handle-ne, .map-bg-handle-sw { cursor: nesw-resize; }
+html[data-theme="dark"] .map-bg-frame-rect { stroke: #91d0a1; }
+html[data-theme="dark"] .map-bg-handle { fill: #272727; stroke: #91d0a1; }
+/* 颜色蒙版那一颗取色器：默认色板太宽，收成检查器里的一小方。 */
+.map-layout-settings input[type="color"] { width: 48px; height: 30px; padding: 2px; }
+/* DEV-175（真人 2026-12-09：「拖动条拖到两端并没有顶到头，两端留了一小段距离」）：与 DEV-169 那颗
+   对局镜头滑条同一套手法——原生 widget 的滑块中心在两端各内缩半个滑块，拖到头也留一小段；
+   改 appearance:none 自绘轨道＋滑块，滑块中心走满整条轨道、两端顶到。轨道／滑块颜色跟主题，
+   禁用照旧 .45 那档。 */
+.map-workspace-inspector input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; margin: 0; height: 24px; background: transparent; }
+.map-workspace-inspector input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: #d5d9c9; }
+.map-workspace-inspector input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 16px; height: 16px; margin-top: -6px; border: none; border-radius: 50%; background: #3c624a; box-shadow: 0 1px 2px #00000033; }
+.map-workspace-inspector input[type="range"]:disabled { opacity: .45; cursor: default; }
+html[data-theme="dark"] .map-workspace-inspector input[type="range"]::-webkit-slider-runnable-track { background: #4a4a4a; }
+html[data-theme="dark"] .map-workspace-inspector input[type="range"]::-webkit-slider-thumb { background: #7d9d83; }
 .map-workspace .map-zoom-tools {
   position: absolute; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 5px;
   border: 1px solid var(--border); border-radius: 8px; padding: 5px; background: var(--paper, #fff);

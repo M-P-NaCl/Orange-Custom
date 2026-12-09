@@ -400,6 +400,13 @@ describe('board camera and app chrome', () => {
     expect(css).toContain('.app-shell.nav-collapsed .sidebar{width:78px;padding:28px 11px 18px}');
     expect(css).toContain('@media(max-width:900px){.sidebar-collapse{display:none}}');
     expect(css).toContain('.game-page .board-camera .button[aria-pressed="true"]');
+    // DEV-176：背景图之上连线压得住——晕圈／线身／箭头三件套在 styles.css 一处（对局与编辑器共用），
+    // 晕圈只比线身宽一圈多一点（突出但不肥胖），箭头黑实心＋白描边。
+    expect(css).toContain('.board-route-halo{fill:none;stroke:#fff;stroke-width:4.5');
+    expect(css).toContain('.board-route-line{fill:none;stroke:#55606d;stroke-width:2');
+    // 追记二：箭头与线同构——白晕圈三角垫底＋深色三角，不再描边勾白圈。
+    expect(css).toContain('.board-route-arrow{fill:#232a33}');
+    expect(css).toContain('.board-route-arrow-halo{fill:#fff}');
     // 滑条的排布与「全图期间变灰」那条禁用样式在 game-stage.css（原来钉 `.button:disabled` 那一条
     // 随两颗按钮下线，这里改钉滑条的）。第三轮：自绘轨道＋滑块（appearance:none）两端顶到，
     // 填色那截走 Board 写进去的 `--zoom-fill`。

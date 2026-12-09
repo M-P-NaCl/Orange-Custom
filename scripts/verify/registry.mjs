@@ -45,10 +45,10 @@ export function areasFor(path) {
   if (/sound|\/sfx\//i.test(path)) return ['sound'];
   if (/aiEffects|\/ai\.|AiComposer|\/Ai[A-Z]/.test(path)) return ['ai'];
   if (/^src\/shared\/graph\/|^src\/workshop\/(?:Graph|graph|Node|node|EffectEditor|portHelp)/.test(path)) return ['graph', 'workshop', 'sandbox'];
-  if (/mapEditing|mapLayout|mapWorkspace|MapEditor|MapCanvas/.test(path)) return ['map', 'sandbox'];
+  if (/mapEditing|mapLayout|mapBackground|mapWorkspace|MapEditor|MapCanvas|MapBackground/.test(path)) return ['map', 'sandbox'];
   if (/RoomSharing|roomSharing/.test(path)) return ['sharing', 'network'];
   if (/^src\/components\/(?:Card|HandCard|CharacterCard|ContentDetails|FlavorText|NameRuby|Reference)/.test(path)) return ['library', 'workshop', 'play', 'sandbox'];
-  if (/^src\/components\/(?:Board|PanelGlyph)/.test(path)) return ['map', 'play', 'sandbox'];
+  if (/^src\/components\/(?:Board|PanelGlyph|MapBackground)/.test(path)) return ['map', 'play', 'sandbox'];
   if (/DeckPresets|deckPresets|MatchSettings|Lobby/.test(path)) return ['lobby'];
   if (/^src\/workshop\/GameSandbox/.test(path)) return ['sandbox'];
   if (/^src\/workshop\/Workshop\.tsx/.test(path)) return ['workshop', 'library', 'map', 'graph', 'sandbox'];
