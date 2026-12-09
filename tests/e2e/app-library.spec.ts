@@ -105,7 +105,7 @@ test('card and character details cross-link hyper cards and referenced cards', a
   await playPage(page);
   await page.getByRole('button', { name: '创建房间', exact: true }).click();
   // Card effects referencing another card list it under related works.
-  await page.locator('.deck-row').filter({ hasText: /^关联发放卡/ }).click({ button: 'right' });
+  await page.locator('.deck-row').filter({ has: page.locator('strong').filter({ hasText: /^关联发放卡$/ }) }).click({ button: 'right' });
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('heading', { name: giver.name })).toBeVisible();
   await dialog.getByRole('region', { name: '关联作品' }).getByRole('link', { name: target.name }).click();

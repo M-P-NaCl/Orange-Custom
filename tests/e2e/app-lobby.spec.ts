@@ -209,11 +209,11 @@ test('the waiting room hides uncarryable works, gates the twenty-card size and f
 
   // ③ FB-089：这一档收不收得下来，取决于**这套内容凑不凑得出 20 张**（补位 CPU 也得按同一档凑卡组，
   //    凑不满的话开局才撞硬校验，太难懂，所以服务端在房主改档位那一刻就按房间目录现算一次）。
-  //    判据就在这块构筑列表自己那几行的小字里（每张写「最多 N 张」），于是这条在「只有内置内容」与
+  //    判据就在构筑列表数量区的悬停说明里（每张写「最多携带 N 张」），于是这条在「只有内置内容」与
   //    「前面几条用例已经往本机库导过作品」两种跑法下都成立；凑不满那一档的报错文案另钉在
   //    tests/rooms.test.ts（那边按内置内容判，确定）。
-  const supply = await page.locator('.deck-row small').evaluateAll(nodes => nodes.reduce(
-    (sum, node) => sum + Number(node.textContent?.match(/最多 (\d+) 张/)?.[1] ?? 0), 0,
+  const supply = await page.locator('.deck-card-count').evaluateAll(nodes => nodes.reduce(
+    (sum, node) => sum + Number(node.getAttribute('title')?.match(/最多携带 (\d+) 张/)?.[1] ?? 0), 0,
   ));
   await page.getByLabel('卡组数量').selectOption('20');
   if (supply < 20) {
@@ -304,4 +304,52 @@ test('the two preset pickers line up with their titles at the twenty-card size (
   }));
   expect(stacked[1].left, '折成一列之后两格左边缘齐').toBe(stacked[0].left);
   expect(stacked[1].fieldTop, '折成一列之后各自齐自己的标题').toBeGreaterThan(stacked[0].titleTop);
+});
+
+
+test('room deck shows compact card details and combines text search with type filters (DEV-177)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const longCard = { ...toCatalog(samplePack()).cards['seed-rest'], id: 'dev177-long-card', name: 'DEV177-LongCardName-1234567890' };
+  const posted = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: 'DEV177 long name', definitions: [longCard] } });
+  expect(posted.ok(), await posted.text()).toBe(true);
+  await playPage(page);
+  await page.getByRole('button', { name: '创建房间', exact: true }).click();
+  const rows = page.locator('.deck-row');
+  const rest = rows.filter({ has: page.getByText('恢复', { exact: true }) });
+  await expect(rest).toBeVisible();
+  await expect(rest.locator('.card-art')).toBeVisible();
+  await expect(rest.locator('.deck-card-copy small')).toHaveText('增益 · LV.1 · 费用 5');
+  await expect(rest.locator('.deck-card-description')).toHaveText('恢复 1 HP。');
+  await rest.locator('.step-button').last().click();
+  await expect(rest.locator('.deck-card-count')).toHaveText('1/3');
+  const search = page.getByRole('searchbox', { name: '搜索卡名或卡文' });
+  const types = page.getByRole('group', { name: '卡片类型' });
+  await search.fill(' 1 hp ');
+  await expect(rest).toBeVisible();
+  await types.getByRole('button', { name: '战斗', exact: true }).click();
+  await expect(rows).toHaveCount(0);
+  await expect(page.getByText('没有符合条件的卡片')).toBeVisible();
+  await search.fill('');
+  await expect(rows.first()).toBeVisible();
+  await expect(rows.locator('.deck-card-copy>small')).toContainText(['战斗']);
+  await types.getByRole('button', { name: '全部', exact: true }).click();
+  await search.fill('恢复');
+  await expect(rest.locator('.deck-card-count')).toHaveText('1/3');
+  await rest.click({ button: 'right' });
+  await expect(page.locator('.content-details')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.content-details')).toHaveCount(0);
+  await search.fill('');
+  expect(await page.locator('.deck-list').evaluate(el => el.clientHeight)).toBeLessThanOrEqual(440);
+  await page.locator('.lobby-setup').screenshot({ path: '.cache/screenshots/dev177/deck-light.png' });
+  await page.evaluate(() => document.documentElement.dataset.theme = 'dark');
+  await page.locator('.lobby-setup').screenshot({ path: '.cache/screenshots/dev177/deck-dark.png' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(rest).toBeVisible();
+  expect(await page.locator('.lobby-setup').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await rest.evaluate(el => el.getBoundingClientRect().height)).toBeLessThanOrEqual(115);
+  await rest.locator('.step-button').last().click();
+  await expect(rest.locator('.deck-card-count')).toHaveText('2/3');
+  await page.locator('.lobby-setup').screenshot({ path: '.cache/screenshots/dev177/deck-phone.png' });
 });

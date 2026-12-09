@@ -2,6 +2,12 @@
  * FB-046 词条 · lobby 域（搬迁中，见反馈表 FB-046 的分波计划）。
  */
  export const lobbyTexts = {
+  'lobby.deck_search': '搜索卡名或卡文',
+  'lobby.deck_type': '卡片类型',
+  'lobby.deck_all': '全部',
+  'lobby.deck_empty': '没有符合条件的卡片',
+  'lobby.deck_cost': '费用',
+  'lobby.deck_limit': '最多携带 {count} 张',
   'lobby.address_invalid': '请输入有效的房主地址',
   'lobby.service_not_ready': '本机服务尚未准备完成',
   'lobby.payload_invalid': '收到的内容校验失败',

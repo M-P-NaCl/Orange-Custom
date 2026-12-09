@@ -11,7 +11,7 @@ import { t, tp } from '../shared/text';
 import { HelpTip, helpText } from './HelpTip';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, CheckCheck, ChevronRight, Circle, Copy, Dice5, Download, Eye, Flag, Heart, LogOut, Radio, Sparkles, Star, Swords, Timer, Trash2, Upload, UserMinus, Users, Wand2, Wifi, WifiOff } from 'lucide-react';
-import type { ChatMessage, ContentPack, Definition, PendingChoice, PlayerView } from '../shared/types';
+import type { ChatMessage, ContentPack, CardType, Definition, PendingChoice, PlayerView } from '../shared/types';
 import { definitions, toCatalog } from '../shared/sample';
 import { unavailableCardIds, fieldEvents } from '../shared/content';
 // FB-076（真人 2026-11-13 22:13）：等待室那块「对局设置」的默认值、边界与「场地事件照地图」那份算法。
@@ -21,7 +21,9 @@ import { DECK_SIZE_OPTIONS, START_HAND_LIMIT, START_STARS_LIMIT, TEMPO_OPTIONS, 
 import { deckPresetCardState, deckPresetIssueCounts, deckPresetLimitOf, deckPresetShortfall, loadDeckPresets } from '../shared/deckPresets';
 import { CARD_LABELS, DURATION_LABELS, FIELD_LABELS, PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
 // FB-109（真人 2026-11-25 01:21）：卡组那一排的小竖条与卡面同一份色相表（Hyper 一律橙）。
-import { cardHueStyle } from '../shared/cardTypePalette';
+import { CardArt } from './CardArt';
+import { cardCostText, isDynamicCostCard } from '../shared/cardCost';
+import { authoredReserveLinks } from '../shared/reserveLinks';
 import { PANEL_ARROW_TEXT, PANEL_COLORS, PANEL_MOVE_ARROW, PANEL_STROKES, PANEL_SYMBOLS, PANEL_TYPE_ORDER } from '../shared/panelVisuals';
 import { bannersOnPanel } from '../shared/bannerStatus';
 // FB-080 收尾（真人 2026-11-14 02:14）：格子明细里那份「这格上的标记」清单。
@@ -103,6 +105,9 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
   // 挪到等待室那段之后就会撞上「Rendered more hooks than during the previous render」（React #310）。
   const [deckPresets, setDeckPresets] = useState(() => loadDeckPresets());
   const [presetPicks, setPresetPicks] = useState<string[]>([]);
+  const [deckSearch, setDeckSearch] = useState('');
+  const [deckType, setDeckType] = useState<CardType | ''>('');
+  useEffect(() => { setDeckSearch(''); setDeckType(''); }, [room?.id]);
   useEffect(() => { setDeckPresets(loadDeckPresets()); setPresetPicks([]); }, [room?.id]);
   const me = room?.seats.find(s => s.id === playerId);
   const localUrl = config ? socketAddress(`ws://127.0.0.1:${config.localPort}`) : '';
@@ -253,6 +258,9 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
   // （例如某些礼物卡、陷阱卡，作者在工坊把「卡组携带上限」写成 0 就是这个意思），留在列表里只会
   // 出现「点 ＋ 点不动」的死控件。判据与 `validateDeck`、`defaultDeck` 完全同源：0 ＝ 不能正常编入卡组。
   const deckPool = Object.values(catalog.cards).filter(card => !card.hyper && card.maxCopies > 0 && !unavailableCards.includes(card.id));
+  const query = deckSearch.trim().toLocaleLowerCase();
+  const visibleDeckPool = deckPool.filter(card => (!deckType || card.cardType === deckType) &&
+    (!query || `${card.name} ${authoredReserveLinks(card.description).map(part => typeof part === 'string' ? part : part.label).join('')}`.toLocaleLowerCase().includes(query)));
   return <div className="page-inner lobby-page"><div className="lobby-heading"><div><h1>{room.name}</h1></div><button className="button secondary" onClick={network.disconnect}><LogOut size={16} />{t('room.ui.jsx.29')}</button></div>
     {room.game?.ended && <div className="winner-banner"><Flag size={24} /><span><strong>{t('room.ui.bodytail', { p0: room.game.players.find(p => p.id === room.game!.winner)?.name })}</strong></span></div>}
     {room.game?.ended && <MatchLog events={room.game.events} catalog={room.game.catalog} open={false} onInspectFault={onInspectFault} onInspectCard={id => { const card = room.game?.catalog.cards[id]; if (card) setInspection(inspectDefinition(card)); }} />}
@@ -280,7 +288,14 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
             {pickedMissingCards.length > 0 && <p className="subtle deck-preset-warn">{t('room.ui.deck_presets_missing_warn', { p0: tp(pickedMissingCards.length), p1: tp(pickedMissing.map(presetWorkName).join(t('room.ui.deck_presets_separator_list'))) })}</p>}
           </>}
       </div>}
-      <div className="deck-list">{deckPool.map(c => { const count = me?.deck.filter(id => id === c.id).length ?? 0; return <div key={c.id} className="deck-row" tabIndex={0} {...pressRow(() => setInspection(inspectDefinition(c)))}><span className={`card-type-dot type-${c.hyper ? 'hyper' : c.cardType}`} style={cardHueStyle(c)} /><div><strong>{c.name}</strong><small>{t('room.ui.jsxp.16', { p0: tp(CARD_LABELS[c.cardType]), p1: tp(c.maxCopies) })}</small></div><button className="step-button" disabled={!count} onPointerDown={event => event.stopPropagation()} onClick={() => changeCard(c.id, -1)} aria-label={t('roomx.5271', { p0: c.name })}>−</button><span>{count}</span><button className="step-button" disabled={count >= c.maxCopies || (me?.deck.length ?? 0) >= deckSize} onPointerDown={event => event.stopPropagation()} onClick={() => changeCard(c.id, 1)} aria-label={t('roomx.5272', { p0: c.name })}>+</button></div>; })}</div><button className={`button wide ${me?.ready ? 'ready-button' : 'primary'}`} disabled={me?.deck.length !== deckSize} onClick={() => update({ ready: !me?.ready })}><Check size={18} />{me?.ready ? t('room.ui.s174') : t('room.ui.s175')}</button></section>
+      <div className="deck-filters">
+        <input type="search" aria-label={t('lobby.deck_search')} placeholder={t('lobby.deck_search')} value={deckSearch} onChange={event => setDeckSearch(event.target.value)} />
+        <div className="deck-type-tabs" role="group" aria-label={t('lobby.deck_type')}>
+          <button type="button" aria-pressed={deckType === ''} onClick={() => setDeckType('')}>{t('lobby.deck_all')}</button>
+          {(Object.keys(CARD_LABELS) as CardType[]).map(type => <button type="button" key={type} aria-pressed={deckType === type} onClick={() => setDeckType(type)}>{CARD_LABELS[type]}</button>)}
+        </div>
+      </div>
+      <div className="deck-list">{visibleDeckPool.length === 0 && <p className="subtle deck-empty" role="status">{t('lobby.deck_empty')}</p>}{visibleDeckPool.map(c => { const count = me?.deck.filter(id => id === c.id).length ?? 0; return <div key={c.id} className="deck-row" tabIndex={0} {...pressRow(() => setInspection(inspectDefinition(c)))}><CardArt item={c} /><div className="deck-card-copy"><strong>{c.name}</strong><small>{CARD_LABELS[c.cardType]} · LV.{c.level} · {t('lobby.deck_cost')} <span className={isDynamicCostCard(c) ? 'cost-dynamic' : undefined}>{cardCostText(c)}</span></small><p className="deck-card-description">{authoredReserveLinks(c.description).map(part => typeof part === 'string' ? part : part.label).join('')}</p></div><button className="step-button" disabled={!count} onPointerDown={event => event.stopPropagation()} onClick={() => changeCard(c.id, -1)} aria-label={t('roomx.5271', { p0: c.name })}>−</button><span className="deck-card-count" title={t('lobby.deck_limit', { count: c.maxCopies })}>{count}<small>/{c.maxCopies}</small></span><button className="step-button" disabled={count >= c.maxCopies || (me?.deck.length ?? 0) >= deckSize} onPointerDown={event => event.stopPropagation()} onClick={() => changeCard(c.id, 1)} aria-label={t('roomx.5272', { p0: c.name })}>+</button></div>; })}</div><button className={`button wide ${me?.ready ? 'ready-button' : 'primary'}`} disabled={me?.deck.length !== deckSize} onClick={() => update({ ready: !me?.ready })}><Check size={18} />{me?.ready ? t('room.ui.s174') : t('room.ui.s175')}</button></section>
       <div className="lobby-side"><section className="panel"><div className="section-heading"><h2>{t('room.ui.text_16')}</h2><Users size={18} /></div><div className="seat-list">{room.seats.map((seat, index) => <div className="seat-row" key={seat.id}><span className="seat-avatar" style={{ background: SEAT_COLORS[index] }}>{index + 1}</span><div><strong>{seat.name}{seat.id === room.hostId && <small>{t('room.ui.text_17')}</small>}{seat.id === playerId && <small>{t('room.ui.text_18')}</small>}</strong><span>{catalog.characters[seat.characterId]?.name}</span></div>{seat.ready ? <CheckCheck size={18} className="good" /> : <Circle size={16} className="muted" />}{!seat.connected && <span className="seat-offline"><WifiOff size={13} />{t('room.ui.jsx.31')}</span>}{isHost && !room.running && seat.id !== room.hostId && <button className="text-button seat-kick" title={t('room.title')} onClick={() => send({ type: 'kick', playerId: seat.id })}><UserMinus size={13} />{t('room.ui.jsx.32')}</button>}</div>)}{Array.from({ length: Math.max(0, 4 - room.seats.length) }, (_, i) => <div className="seat-row cpu-seat" key={i}><span className="seat-avatar">{room.seats.length + i + 1}</span><div><strong>{t('room.ui.text_19')}</strong><span>{t('room.ui.text_20')}</span></div></div>)}</div>
         {room.spectators?.length ? <div className="spectator-strip"><Eye size={13} /><span>{t('room.ui.jsxp.17', { p0: tp(room.spectators.length), p1: tp(room.spectators.map(s => s.name).join('、')) })}</span>{isHost && room.spectators.map(s => <button className="text-button" key={s.id} title={t('roomx.5273', { p0: s.name })} onClick={() => send({ type: 'kick', playerId: s.id })}><UserMinus size={12} />{t('room.ui.jsx.32')}</button>)}</div> : null}
         {!isHost && room.turnTimer ? <p className="subtle">{t('room.ui.jsxp.18', { p0: tp(room.turnTimer) })}</p> : null}</section>

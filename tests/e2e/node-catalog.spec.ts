@@ -135,7 +135,7 @@ test('preset insertion keeps configuration through undo, redo, menus and saving;
   await guideSearch.fill('造成伤害');
   await expect(guide.locator('[data-key="action:damage"]')).toContainText('只读图不能执行此操作');
   await guideSearch.fill('随机流程模板');
-  await expect(guide.locator('[data-key="catalog-random-template"]')).toContainText('复制模板并调用：含随机的流程');
+  await expect(guide.locator('[data-key="catalog-random-template"]')).toContainText('复制模板并调用：随机流程模板');
   await guide.getByRole('button', { name: '关闭指南', exact: true }).click();
   await nav.getByRole('button', { name: /记录事件/ }).click();
   await expect(await choose('造成伤害', '造成伤害')).toBeDisabled();

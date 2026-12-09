@@ -459,3 +459,23 @@ html[data-theme="dark"] .board-route-halo{stroke:#20242a}
 html[data-theme="dark"] .board-route-line{stroke:#c8d2c7}
 html[data-theme="dark"] .board-route-arrow{fill:#dfe6dc}
 html[data-theme="dark"] .board-route-arrow-halo{fill:#20242a}
+
+/* 房间构筑：缩略卡图＋两行卡文，列表仍沿用 440px 滚动上限。 */
+.deck-filters{display:grid;gap:6px;margin-bottom:4px;min-width:0}
+.deck-filters input{width:100%;min-width:0;font-size:12px;padding:8px 10px}
+.deck-type-tabs{display:flex;gap:4px;overflow-x:auto;padding-bottom:4px}
+.deck-type-tabs button{flex-shrink:0;border:1px solid var(--border);border-radius:5px;background:transparent;color:var(--ink);padding:5px 8px;font-size:11px}
+.deck-type-tabs button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.deck-list .deck-row{gap:8px;padding:8px 0}
+.deck-list .deck-row>.card-art{flex:0 0 46px;width:46px;height:46px;align-self:flex-start;border-radius:5px;overflow:hidden}
+.deck-list .deck-card-copy{min-width:0}
+.deck-card-copy strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.deck-list .deck-card-copy small{font-size:10px;margin-top:3px}
+.deck-card-description{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font-size:11px;line-height:1.5;margin:4px 0 0}
+.deck-list .step-button{flex-shrink:0}
+.deck-list .deck-card-count{flex-shrink:0;min-width:18px}
+.deck-list .deck-card-count small{font-size:9px;margin-top:1px}
+.deck-empty{padding:20px 0;text-align:center}
+
+/* 长卡名不能以网格项的最小内容宽度撑开手机等待室。 */
+.lobby-grid>*{min-width:0}

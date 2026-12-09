@@ -1,5 +1,40 @@
 # 项目进度与交接
 
+## 2026-12-10 · 0.1.1 正式版：当前预览阶段完结
+
+- 最终结果：第四轮 `npm.cmd run package:all` 成功，0.1.1 预览阶段正式完结；Build `97fba3a083b33c88`。full 全绿：23 项验证器自检、类型／3524 词条／114 节点、49 文件 746 单测、23 浏览器分组 188 项，381.0 秒，`budgetWarning: false`。报告 `.cache/verify/latest.json`；日志 `.cache/package-0.1.1-r4.log`。
+- 交付：`release/OrangeCustom-0.1.1-win-x64.zip` 41,898,485 字节，SHA-256 `be501ca2a1453e5c48e79d815c3160baa1e008c4a598079ad6cf36e457dc2ec0`；`release/OrangeCustom-0.1.1-android-arm64-v8a.apk` 100,094,175 字节，SHA-256 `a14169d7216ec53576472631b2b7706a420454d14f1b41fcc94f29fbc2c7abac`。两份侧车与联合清单逐一复核一致；ZIP 内 VERSION.txt、解压目录 VERSION.txt、dist/build-id.txt 与联合清单构建一致。Android versionCode `1019999` 高于同号所有预览版，非 debug，继续沿用长期签名 `a3b75c3c…8282`，可覆盖安装。
+- 原生与归档：Windows 包内独立启动冒烟通过；APK 签名及 16 KB ZIP／ELF 对齐通过；专用 x86_64 模拟器 11 项全部 PASS（工坊、原生文件往返、离线组卡开局、完整备份恢复、双向 Android／Windows LAN 与私有状态、后台重建、同签名覆盖安装与续存），报告 `.cache/android/verification.json`。发行入口将 preview.24 的六份旧文件搬至 `release/previous/`；release/ 并排保留 0.1.1／preview.26／preview.25，已解压交付目录未动。
+- 状态：本波未提交；所有既有改动保留。arm64 实机、最低 Android 版本、真实音视频与厂商后台策略仍待真人复验，模拟器通过不代替实机。包内交接文档为打包前记录，完整结果以仓库本条与联合清单为准。
+
+- 基线：`master` / `fc4325e`；工作树包含 preview.26 发版记录及 DEV-177 组卡改进，原有改动全部保留。真人：「将目前的状态打包成当前版本的正式版本包，这个版本的预览算作完结」。发行号由 `0.1.1-preview.26` 收尾为 `0.1.1`，不再续加 preview；两个 package 文件、README 与试玩说明同步，版本日期 2026-12-10。协议／规则／内容版本保持不变。
+- 包含：preview.26 的全部功能与修复，以及 DEV-177 紧凑组卡卡图／卡文／类型／等级／费用、卡名卡文搜索、类型筛选与 46×46px 方形卡图。试玩说明改为正式版使用与更新说明，保留预览历史。
+- 首轮 full：186／188 浏览器通过；两条旧判据仍依赖 DEV-177 前的行结构（app-library 按整行文字前缀定位，卡图装饰字符使其失配；app-lobby 从旧「最多 N 张」小字估算可用供给，新版已移到数量区 title）。分别改用卡名 strong 与数量区携带上限 title；不改产品行为、不减少覆盖。`npm.cmd run verify -- --e2e=app-library,app-lobby --keep-going` 的 26 项浏览器及 746 单测、构建与闸门通过（79.1 秒），随后重跑发行入口。
+- 第二轮：full 全绿（188 浏览器／746 单测，386.1 秒），Windows 包内冒烟、APK 签名及 16 KB 对齐通过；Android 离线开局时长卡名将网格项按最小内容宽度撑出屏幕，原生点击加牌超时。隔离 WebView 注入 `.lobby-grid>*{min-width:0}` 后 scrollWidth／clientWidth 从 462／412 恢复为 412／412，真实点击「增加恢复」成功。修复落入 styles.css，并为 DEV-177 浏览器用例增加长卡名、页面无横溢出和手机真实加牌判据。快速验证通过；`npm.cmd run verify -- --e2e=app-lobby,presentation-layout --keep-going` 的 20 项浏览器全绿（78.1 秒），随后重跑联合入口，不绕过原生验收。
+- 第三轮：187／188 浏览器通过，仅既有 app-network FB-005…009 快速 CPU 轮转采样偶发漏检；失败快照已在第 6 轮、日志含 CPU 回合，轮转实际已发生。旧用例单跑分组 4 项通过（85.7 秒），证实存在采样波动；测试改为房主移动前安装 DOM MutationObserver，持续记录观战界面真正渲染过的不同回合标签，保留人类操作推进与断线断言，不放宽超时或减少覆盖。修正后 `--e2e=app-network` 的 4 项通过（70.5 秒，轮转项 4.7 秒）；联合验收前再钉住观战端已显示房主回合，避免把初次追平误记为交接。
+- 发行：按默认入口 `npm.cmd run package:all`，内部一次 `verify:full -- --keep-going`，同一构建打 Windows ZIP 与原签名 arm64 APK，并做 Windows 包内冒烟、Android 原生与双向 LAN 验收。过程日志 `.cache/package-0.1.1.log`（首轮）与 `.cache/package-0.1.1-r2.log`（第二轮）与 `.cache/package-0.1.1-r3.log`（第三轮）与 `.cache/package-0.1.1-r4.log`（最终重跑）；结果见下条。产物成功后旧版按最新三版归档，已解压目录不动。
+
+## 2026-12-09 · DEV-177 房间组卡：紧凑卡片信息与搜索／类型筛选
+
+- 基线：`master` / `fc4325e`；接手时已有 preview.26 打包波次的 README、两个 package 文件、试玩说明、node-catalog spec 与本页改动，全部保留。真人要求房间组卡直接显示卡图、卡文、类型、等级、费用，同时控制占用，增加一个搜索框和仅按类型的筛选。
+- 实现：`src/components/Play.tsx` 的构筑行用共用 `CardArt` 展示 46×46px 方形缩略图，旁边显示卡名、类型／LV／费用及最多两行卡文；动态费用沿用 `cardCostText` 的「不定」与斜体，作品链接转换成可读标签。右侧仍是减／已选数与携带上限／加；长按、右键与键盘明细入口保留。`src/styles.css` 保留原来的 440px 列表滚动上限，类型页签窄屏可横向滚动，颜色跟随主题变量。
+- 搜索筛选：单输入框匹配卡名或完整卡文，忽略首尾空白与大小写；「全部」＋六类按钮可与搜索组合，空结果有提示。仅过滤当前可编入卡组的候选，不影响已选卡片、总张数、携带上限或套用预设；换房间重置搜索与类型。新文案集中在 `src/shared/text/lobby.ts`。
+- 判据：在已登记的 `tests/e2e/app-lobby.spec.ts` 增加 DEV-177 交互链路，覆盖信息展示、按卡文搜索与类型交集、空结果、清空搜索、隐藏后已选数保留、右键完整明细、440px 上限与 390px 手机无横向溢出；实拍 `.cache/screenshots/dev177/deck-light.png`、`deck-dark.png`、`deck-phone.png` 并检查。
+- 验证：`npm.cmd run verify:quick` 通过（49 文件 746 单测；类型、3524 词条／22 域、114 节点／41 文件夹）。`npm.cmd run verify -- --e2e=app-lobby,presentation-layout --keep-going` 的既有 19 项全绿，新增项首轮因测试误写既有类型名「增益卡」而失败，修正为「增益／战斗」后 `npm.cmd run verify -- --grep=DEV-177 --keep-going` 通过（1 项浏览器、746 单测、构建与闸门通过，55.3 秒）。最新报告 `.cache/verify/latest.json`。首次沙箱内 quick 因 Vitest realpath EPERM 未执行单测，改用沙箱外相同入口通过；测试使用夹具隔离数据目录。未跑 full、未打包。
+- 同波追加（真人：「把卡图变成方的，下方空出点空位也无所谓」）：`src/styles.css` 将构筑卡图改为 46×46px 并顶部对齐，文字较长时下方自然留白。`verify:quick` 通过；`npm.cmd run verify -- --e2e=app-lobby --grep=DEV-177 --keep-going` 通过（1 项浏览器、746 单测、构建与闸门，56.2 秒）；桌面／深色／手机截图已重出，手机图确认方形。未打包。
+- 文档：本页与 `docs/ARCHITECTURE.md` 的等待室构筑展示说明；无规则／存档／协议变更。待办：真人体验紧凑信息与搜索筛选；本波未提交。
+
+## 2026-12-09 · 双平台预览包 0.1.1-preview.26（以当前状态打正式包）
+
+- 基线：`master` / `fc4325e`（地图背景功能），开工时工作树干净。真人：「以现在的状态打包当前版本的正式包」——按默认发行入口 `npm.cmd run package:all`（内部一次 `verify:full -- --keep-going`，再用同一构建打 Windows ZIP、签名 arm64 APK 并完成原生验收）。
+- 版本面与文案（五份文件）：`package.json` 与 lock 递增到 `0.1.1-preview.26`；`README.md` 那两行版本号与 ZIP／APK 名；`试玩说明.md`（版本行与发布日期 `2026-12-09`、「本版新增」整段重写、「现在能做什么」补镜头滑条与地图背景／子图模板两条、节点库计数 113→114、版本历史表补 preview.26 行并把 preview.25 行补上那版漏记的「可选」三出口与「伤害调整 · 下限／上限」）；`tests/e2e/node-catalog.spec.ts` 一处判据（见下条）。APP `0.1.0`／PROTOCOL 3／CONTENT 5／RULE 与存档、`.ojpack` 一律未动；节点 114／41、词条 3518／22 域无死 key。
+- 本包装进来的都是 preview.25 之后的六条提交：地图背景图片与背景上连线样式（DEV-173–176，`fc4325e`）；常驻属性修正「运算」与骰子数量合并、指南新增计算顺序一章（DEV-172，`8a4b64b`）；「卡片条件」筛选与卡片实例「费用」属性（DEV-170／171，`ca117f0`）；对局镜头滑条（DEV-169，`cfeb045`）；子图模板图名与来源分开展示、图设置显示图类型、储备专属事件模板导入修复、指南「界面特殊操作」章与空白 Hyper／储备模式措辞（`29acc43`、`1dc9b22`）。
+- 一条判据返工：`node-catalog.spec.ts:138` 仍钉旧模板入口图名「复制模板并调用：含随机的流程」，而 `29acc43` 已把目录与指南里的模板调用改用模板图名（`templateDisplayName`）——那一波的定向验证没带上这个分组，直到本波第一次 full 才红（187 项 1 红）。照新产品行为改成「复制模板并调用：随机流程模板」，单跑该分组 48.7 秒全绿后重跑整条入口。
+- 验证：第二遍 `package:all` 的 full 全绿——23 项验证器自检、tsc 0 错、词条 3518 条／22 域、节点 114／41、单测 49 文件 746 项、构建通过、23 个浏览器分组 187 项全绿（320.5 秒、1 worker）；合计 370.8 秒，报告 `.cache/verify/latest.json`，`budgetWarning` 为 false，最慢单项是 app-network 那条 FB-005…009 走查 35.5 秒（既知抖动族，覆盖没裁）。第一遍 full（判据修复前）186／187；日志 `.cache/package-26.log` 与 `.cache/package-26-r2.log`。
+- 产物：Build `08fcbe57bcc4219c`。`release/OrangeCustom-0.1.1-preview.26-win-x64.zip` 41,892,197 字节（40.0 MiB），SHA-256 `80a0e88c0ab8afa0a04a9d5dc742cc900dea41a5b17f328936bb36fe18b54b08`；`release/OrangeCustom-0.1.1-preview.26-android-arm64-v8a.apk` 100,093,507 字节（95.5 MiB），versionCode `1010026`、非 debug、沿用长期证书 `a3b75c3c…8282`，SHA-256 `185f3e6e21e42751c246cfae08f9cd4c8d6acecee3bdff31659a9e0b512b35a1`。两份 `.sha256` 侧车经 `Get-FileHash` 逐份复核一致；`-release.json` 记录同一 Build。包内 `VERSION.txt` 三行 `0.1.1-preview.26`／`Build: 08fcbe57bcc4219c`／`Node: v24.19.0`，与 `dist/build-id.txt` 及 release.json 三处一致。发行入口把 preview.23 的 6 份旧产物搬进 `release/previous/`，`.24`／`.25`／`.26` 并排；已解压交付目录未动。根 `dist/` 由同一构建重出，`npm.cmd run start` 即本版。
+- 原生验收：Windows 解压目录独立启动冒烟通过（空 PATH、包内 `node.exe` 启动；网页、内容、离线图标、房主端口、权限与退出均正常）。APK 签名与 16 KB ZIP 对齐通过。专用 x86_64 模拟器的隔离测试应用 11 项原生验收全 PASS：装隔离测试应用并起原生服务、WebView 内工坊可编辑、原生桥传文件与复制、系统文档保存／文件选择往返真实 graph 导出、原生 UI 离线开局、完整备份恢复（原生存档＋浏览器设置＋独立草稿）、Android／Windows 双向 LAN 与私有状态、后台与 Activity 重建保住本机服务、同签名覆盖安装与进程重启续存。报告 `.cache/android/verification.json`（`hardwarePending: true`）。
+- 待办：① arm64 实机验收仍待真人（与历版同）；② 本波五份改动未提交（两个 package 文件、README、试玩说明、node-catalog spec）；③ DEV-176 第四轮箭头复验仍待真人。
+
 ## 2026-12-09 · DEV-176 背景图之上连线更突出：白色描边晕圈＋黑箭头白描边
 
 - 基线：与 DEV-173–175 同一棵未提交工作树（HEAD `8a4b64b`）。真人：「使用背景图片时，格子连线会出现不够显眼的情况，修改连线样式使其更突出，但不要过于肥胖。（例如，可以尝试黑色箭头白色描边）」

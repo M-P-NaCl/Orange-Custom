@@ -262,6 +262,20 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
   await expect(host.locator('.turn-timer')).toContainText('剩', { timeout: 40_000 });
   // FB-008：他人（CPU）回合里观战端也必须跟着刷新，而不是憋到轮到主视角才跳变。
   const hostMove = host.getByRole('button', { name: '掷骰前进', exact: true });
+  await expect(viewer.locator('.turn-label strong')).toHaveText('房主旅人');
+  // Observe each rendered label before advancing: a fast CPU turn can finish between RPCs.
+  await viewer.evaluate(() => {
+    const initial = document.querySelector('.turn-label strong')?.textContent;
+    delete document.documentElement.dataset.verifiedTurnChanged;
+    const observer = new MutationObserver(() => {
+      const current = document.querySelector('.turn-label strong')?.textContent;
+      if (current && current !== initial) {
+        document.documentElement.dataset.verifiedTurnChanged = 'true';
+        observer.disconnect();
+      }
+    });
+    observer.observe(document.querySelector('.game-page')!, { subtree: true, childList: true, characterData: true });
+  });
   await hostMove.click();
   const rollDice = host.getByRole('button', { name: '点击掷骰', exact: true });
   // Functional verification uses automatic dice and no presentation dwell.
@@ -289,22 +303,17 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
     if (!(await target.isEnabled().catch(() => false))) return;
     await target.click({ timeout: 2_000 }).catch(() => {});
   };
-  // 判据要看的是「回合确实交出去了」。两种写法都不能用：
-  // ① 「标签文本不等于房主旅人」——FB-095 打乱走位之后一圈转得快，标签在两次采样之间会又变回房主，白等到超时；
-  // ② 数日志里「轮到 …」的行数（我上一版就是这么写的）——那块日志是**只显示最近若干条**的（实拍写着「最近 19 条」），
-  //    条目数早就顶到上限不再涨，这条于是怎么等都不过。
-  // 所以这里记下进入这一刻的标签，之后只要有一次采到**不一样**的就行（三位 CPU 一手各有几秒，采样密度够）。
-  const turnLabel = viewer.locator('.turn-label strong');
-  const before = (await turnLabel.textContent()) ?? '';
+  // Retain brief, actually rendered CPU turns while driving pending human decisions.
+  const handedOver = () => viewer.evaluate(() => document.documentElement.dataset.verifiedTurnChanged === 'true');
   await expect.poll(async () => {
-    for (const button of pushOnes) await tap(button);
+    if (await handedOver()) return true;
+    for (const button of pushOnes) {
+      await tap(button);
+      if (await handedOver()) return true;
+    }
     await tap(discardCard);
-    const now = (await turnLabel.textContent()) ?? '';
-    return now === before ? now : '已经交出去';
-    // 预算 40 秒：把该点的都点掉之后，这里要等的其实是**演出队列跑完**（那一手里排着陷阱、拾取与多次掷骰的
-    // 弹窗，长度随动画档位与排队数量变）。原来的 20 秒是按「没人操作就该由思考限时解套」拍的，那个前提没了
-    // 就不成立了；本波改完之后这条整条实测 12～42 秒。
-  }, { timeout: 40_000 }).toBe('已经交出去');
+    return handedOver();
+  }, { timeout: 40_000 }).toBe(true);
   await expect(viewer.getByLabel('对局日志，最新记录在前')).toContainText('轮到');
   // FB-005：房主掉线后，观战端出现醒目的断线横幅（随后 CPU 代打）。
   await hostContext.close();
