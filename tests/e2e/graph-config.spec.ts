@@ -7,6 +7,22 @@ import { createGraph, createNode, t, type EffectGraphDocument } from '../../src/
 import { CONTENT_VERSION, type CardDefinition, type ReserveDefinition } from '../../src/shared/types';
 
 
+test('graph settings show the fixed type for passive and shared subgraphs', async ({ page, request }) => {
+  const graph = createGraph('passive', '常驻生效');
+  const reserve = { id: 'graph-kind-settings-test', kind: 'reserve', name: '图类型设置测试', description: '', author: '', revision: 1, unit: 'turn', stacking: 'stack', scripts: [], effectGraph: { version: 2, graphs: [graph], records: [], variables: [] } };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: reserve.name, definitions: [reserve] } }); expect(save.ok(), await save.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: reserve.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  const editor = page.getByLabel('能力节点编辑器');
+  await editor.getByRole('button', { name: '图设置', exact: true }).click();
+  await expect(editor.getByRole('status')).toHaveText('常驻效果');
+  const newGraph = editor.getByLabel('新建图');
+  for (const [kind, label] of [['procedure', '执行子图'], ['function', '计算子图']] as const) {
+    await newGraph.selectOption(kind);
+    await expect(editor.getByRole('status')).toHaveText(label);
+  }
+});
+
 
 test('node configuration dropdowns share inspector updates, undo and dynamic ports', async ({ page, request }) => {
   const graph = createGraph('passive', '常驻效果');

@@ -39,7 +39,8 @@ export function validateSubgraphTemplate(input: unknown): SubgraphTemplate {
   if (!root && template.document.variables.some(variable => variable.scope !== 'local')) throw new Error(tx('subgraph.scope'));
   if (sharedSubgraphDependencies(template.document).length) throw new Error(tx('subgraph.template_external'));
   const meta = { id: template.id, name: template.name, author: '', description: '', revision: 1, scripts: [] };
-  const owner: Definition = root && !template.document.variables.some(variable => variable.scope === 'reserve')
+  // 模板脱离原作品后按自身入口校验；储备专属事件不依赖是否声明了储备变量。
+  const owner: Definition = root && entry.hook !== 'onReserveGain' && !template.document.variables.some(variable => variable.scope === 'reserve')
     ? { ...meta, kind: 'card', cardType: 'gift', cost: 0, level: 1, maxCopies: 0, hyper: false }
     : { ...meta, kind: 'reserve', unit: 'turn', stacking: 'stack' };
   requireCompiledGraph(template.document, owner);
@@ -49,15 +50,14 @@ export function validateSubgraphTemplate(input: unknown): SubgraphTemplate {
 export function makeSubgraphTemplate(document: EffectGraphDocument, entryGraphId: string, name: string, owner: Pick<Definition, 'id'> & { sourceName?: string }, privateReserves: Set<string>) {
   const entry = document.graphs.find(graph => graph.id === entryGraphId);
   const root = entry?.kind === 'event' || entry?.kind === 'passive';
-  return validateSubgraphTemplate({ id: graphId('template'), name, sourceName: owner.sourceName, entryGraphId,
+  const sourceName = owner.sourceName?.trim() || undefined;
+  const defaultName = sourceName ? tx('subgraph.template_source_name', { source: sourceName, name }) : name;
+  return validateSubgraphTemplate({ id: graphId('template'), name: defaultName.slice(0, subgraphTemplateNameLimit), sourceName, entryGraphId,
     document: copySubgraphDocument(document, entryGraphId, privateReserves, owner.id, root) });
 }
 
 export function templateDisplayName(template: Pick<SubgraphTemplate, 'name' | 'sourceName' | 'displayName'>) {
-  const name = template.displayName ?? template.name;
-  return template.sourceName
-    ? tx('subgraph.template_source_name', { source: template.sourceName, name })
-    : name;
+  return template.displayName ?? template.name;
 }
 
 export function templateEntry(template: SubgraphTemplate) {
@@ -75,7 +75,7 @@ export function insertSubgraphTemplate(document: EffectGraphDocument, template: 
   if (existing && !replaceRoot) throw new Error(tx('subgraph.template_root_exists', { name: existing.name }));
   const copy = cloneGraphDocument(template.document);
   const entry = copy.graphs[template.document.graphs.findIndex(graph => graph.id === template.entryGraphId)];
-  entry.name = template.name;
+  entry.name = templateDisplayName(template);
   const next = { ...document,
     graphs: [...document.graphs.filter(graph => graph.id !== existing?.id), ...copy.graphs],
     variables: [...document.variables, ...copy.variables],

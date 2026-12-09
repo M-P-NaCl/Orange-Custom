@@ -196,9 +196,9 @@ export const commonTexts = {
   // FB-052：公共牌堆里的空白 Hyper 卡（内置合成定义，见 src/shared/blankHyper.ts）。
   // 名称与种类标签都要跟那张成品 Hyper 卡区分开，所以另写三条，不复用上面那条 hyper_prefix。
   'common.card_type.blank_hyper_prefix': '空白 Hyper · {label}',
-  'common.card_type.blank_hyper_name': '空白 · {name}',
+  'common.card_type.blank_hyper_name': '空白 Hyper · {name}',
   'common.card_type.blank_hyper_unknown': '空白 Hyper 卡',
-  'common.card_type.blank_hyper_badge': '空白',
+  'common.card_type.blank_hyper_badge': '空白 Hyper',
   'common.card_type.blank_hyper_description': '空白 Hyper 卡：抽到或用效果加入手牌时会变成「{name}」；具体身份保留到弃牌洗回卡组刷新时才变回空白。',
   'common.card_type.blank_hyper_description_unknown': '空白 Hyper 卡：公共牌堆里的特殊卡片，抽到或加入手牌时会变成所属角色的 Hyper 卡；具体身份保留到弃牌洗回卡组刷新时才变回空白。',
 

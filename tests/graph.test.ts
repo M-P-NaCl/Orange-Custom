@@ -24,6 +24,7 @@ import { decodePack, encodePack, mergePack, upgradePackGraphs, validatePack, val
 import { createSubgraphWork, detachSharedSubgraph, replaceLocalSubgraph } from '../src/shared/graph/subgraphEditing';
 import { sharedSubgraphDependencies, subgraphReference, withSharedSubgraphs } from '../src/shared/graph/sharedSubgraphs';
 import { insertSubgraphTemplate, makeSubgraphTemplate, templateDisplayName } from '../src/shared/graph/subgraphTemplates';
+import { chooseFileTemplates, chooseGraphTemplates } from '../src/workshop/graphFiles';
 import { upgradeLegacyStats } from '../src/shared/legacyStats';
 import { lookupObject, objectProperty, ref } from '../src/engine/graphObjects';
 import { BLANK_HYPER_ID } from '../src/shared/blankHyper';
@@ -62,6 +63,26 @@ describe('extra turn node', () => {
 });
 
 describe('shared subgraphs', () => {
+  it.each(['onReserveGain', 'onAcquire', 'onPlay'] as const)('round-trips the %s event template without owner metadata or reserve variables', hook => {
+    const graph = createGraph('event', '专属事件模板', hook);
+    const document: EffectGraphDocument = { version: 2, graphs: [graph], variables: [], records: [] };
+    const [template] = chooseGraphTemplates(document, [graph.id], { id: 'inline-reserve', name: '主作品：内置储备' });
+    const file = decodeGraphFile(encodeGraphFile({ kind: 'subgraph', template }), 'round-trip');
+    expect(chooseFileTemplates(file, ['0'])).toEqual([template]);
+    const snapshot = decodeGraphFile(encodeGraphFile({ kind: 'snapshot', name: '主作品', document }), 'snapshot');
+    const [fromSnapshot] = chooseFileTemplates(snapshot, [graph.id]);
+    expect(fromSnapshot.document.graphs[0].hook).toBe(hook);
+    const owner: Definition = hook === 'onReserveGain'
+      ? { ...setup().definition, kind: 'reserve', unit: 'turn', stacking: 'stack' }
+      : { ...setup().definition, cardType: 'gift' };
+    const destination: EffectGraphDocument = { version: 2, graphs: [], variables: [], records: [] };
+    insertSubgraphTemplate(destination, template);
+    expect(compileEffectGraph(destination, owner).diagnostics.filter(item => item.severity === 'error')).toEqual([]);
+    const incompatible: Definition = hook === 'onReserveGain' ? setup().definition
+      : { ...owner, kind: 'reserve', unit: 'turn', stacking: 'stack' };
+    expect(compileEffectGraph(destination, incompatible).diagnostics.some(item => item.message.includes('此作品不支持该事件入口'))).toBe(true);
+  });
+
   function calculation() {
     const graph = createGraph('function', 'Double');
     graph.inputs.push({ id: 'argument', label: 'Input', type: t.number, default: 3 });
@@ -84,14 +105,18 @@ describe('shared subgraphs', () => {
     const { work, graph, math } = calculation();
     const template = makeSubgraphTemplate(work.effectGraph, graph.id, 'Template', { id: s.definition.id, sourceName: 'Origin' }, new Set());
     expect(templateDisplayName(template)).toBe('Origin：Template');
+    expect(template.name).toBe('Origin：Template');
+    expect(template.sourceName).toBe('Origin');
     const renamed = { ...template, displayName: 'Shortcut' };
     const reloaded = decodeGraphFile(encodeGraphFile({ kind: 'subgraph', template: renamed }), 'renamed-file');
     expect(reloaded).toEqual({ kind: 'subgraph', template: renamed });
-    expect(templateDisplayName(renamed)).toBe('Origin：Shortcut');
+    expect(templateDisplayName(renamed)).toBe('Shortcut');
+    expect(templateDisplayName({ name: 'Legacy', sourceName: 'Origin' })).toBe('Legacy');
     const first = insertSubgraphTemplate(s.document, template);
     const second = insertSubgraphTemplate(s.document, renamed);
     expect(first.id).not.toBe(second.id);
-    expect(second.name).toBe('Template');
+    expect(first.name).toBe('Origin：Template');
+    expect(second.name).toBe('Shortcut');
     math.values.right = 100;
     first.nodes.find(node => node.type === 'binary')!.values.right = 3;
     const call = s.node('call', { graphId: second.id });

@@ -172,6 +172,9 @@ export const workshopTexts = {
   'workshop.cost.add_params': '补回费用参数',
   'workshop.cost.params_ready': '这四颗参数已随这张图一起生成，绑的是端口 ID，改显示名不会断线。这张图的第一个输出端口就是使用费用。',
   'workshop.cost.params_missing': '上面少了几颗费用参数端口（引擎按端口 ID 喂值，缺了就认不出来），点下面那颗补回来；这四个 ID 之外的入参必须填默认值。',
+  'workshop.graph.kind.passive': '常驻效果',
+  'workshop.graph.kind.procedure': '执行子图',
+  'workshop.graph.kind.function': '计算子图',
   // 作品名「注音」：属性页里紧跟「作品名称」那一个输入框，以及下面那句说明；卡内储备页那一格的标签写短一点的「注音」。
   // 显示口径（哪些地方显示、哪些地方不显示）写在 shared/types.ts 的 ContentBase.nameRuby，规则上没有含义。
   'workshop.name_ruby': '作品名注音',

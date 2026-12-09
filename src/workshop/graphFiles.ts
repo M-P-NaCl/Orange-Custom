@@ -33,7 +33,7 @@ export async function readGraphFile(file: File) {
 }
 
 export function downloadGraphFile(file: Parameters<typeof encodeGraphFile>[0]) {
-  const name = file.kind === 'subgraph' ? file.template.name : file.name;
+  const name = file.kind === 'subgraph' ? templateDisplayName(file.template) : file.name;
   const bytes = new TextEncoder().encode(encodeGraphFile(file));
   if (bytes.length > maxGraphFileBytes) throw new Error(tx('workshop.s200'));
   downloadFile(bytes, `${name}.ojgraph`, 'application/json');

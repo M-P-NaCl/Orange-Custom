@@ -58,7 +58,7 @@ export function createNodeCatalog(document?: EffectGraphDocument, graph?: Effect
     key: target.id, type: 'call', label: target.name, targetName: target.name, identity: 'localCall', categoryId: 'subgraphs.local', category: categoryLabel('subgraphs.local'), config: { graphId: target.id },
   });
   for (const template of templates) if (['function', 'procedure'].includes(templateEntry(template).kind)) nodes.push({
-    key: template.id, type: 'call', label: templateDisplayName(template), targetName: templateEntry(template).name, identity: 'templateCall', categoryId: 'subgraphs.template', category: categoryLabel('subgraphs.template'), config: { templateId: template.id },
+    key: template.id, type: 'call', label: templateDisplayName(template), targetName: templateDisplayName(template), identity: 'templateCall', categoryId: 'subgraphs.template', category: categoryLabel('subgraphs.template'), config: { templateId: template.id },
   });
   return nodes.sort(compareCategories);
 }

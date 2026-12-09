@@ -704,6 +704,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       }} /></label>
       {!!templates.length && <ul>{templates.map(template => <li key={template.id}>
         <strong>{templateDisplayName(template)}</strong>
+        {template.sourceName && <small className="template-source">{t('subgraph.template_source', { source: template.sourceName })}</small>}
         {templateRename?.id === template.id ? <form className="template-rename" onSubmit={event => {
           event.preventDefault(); void renameTemplate();
         }} onKeyDown={event => {

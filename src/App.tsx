@@ -115,5 +115,6 @@ function Help() {
     <article><h2>{t('roomm.5300')}</h2><p>{t('roomm.5301')}</p><p>{t('roomm.5302')}</p></article>
     <article><h2>{t('roomm.5303')}</h2><p>{t('roomm.5304')}</p><p>{t('roomm.5305')}</p></article>
     <article><h2>{t('roomm.5306')}</h2><p>{t('roomm.5307')}</p><p>{t('roomm.5308')}</p></article>
+    <article><h2>{t('roomm.5309')}</h2><p>{t('roomm.5310')}</p><p>{t('roomm.5311')}</p><p>{t('roomm.5312')}</p></article>
   </div><div className="help-reference"><BookOpen size={18} /><span>{t('room.ui.jsx.72')}</span><a href="https://fruitbatfactory.com/100orange/userguide2.html" target="_blank" rel="noreferrer">{t('room.ui.jsx.73')}</a><a href="https://steamcommunity.com/app/282800/discussions/0/690871474424173350/" target="_blank" rel="noreferrer">{t('room.ui.jsx.74')}</a></div></div>;
 }
