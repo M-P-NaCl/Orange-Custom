@@ -379,16 +379,35 @@ describe('board camera and app chrome', () => {
     expect(board).toContain('const wholeBoard = !cameraTools && (overview || (!!autoOverview && !autoDismissed));');
     expect(board).toContain('locked: wholeBoard');
     expect(board).toContain('aria-pressed={wholeBoard}');
+    // DEV-169（真人 2026-12-09）：缩放那两颗按钮换成滑条，「全图」期间变灰的 `disabled` 挪到滑条上。
     expect(board).toContain('disabled={wholeBoard}');
-    // 进「看整盘」那一刻复位取景＝与那颗按钮同一个动作；退出不在这里管，交给镜头那段 `locked` 变化。
-    expect(board).toContain('useEffect(() => { if (wholeBoard) camera.reset(); }, [wholeBoard]);');
+    expect(hook).toContain('function setZoom');
+    // DEV-169 第二轮：手动缩放记进 manualZoom；自动锁定玩家（turn 那段与 recenter）只在没有手动值时
+    // 才取 1.55 跟随档，调过就保留玩家自己的倍率（真人 2026-12-09：「保留手动缩放的结果」）。
+    expect(hook).toContain('manualZoom.current = Math.max(zoomMin, Math.min(MAX_ZOOM, cameraRef.current.zoom * factor));');
+    expect(hook).toContain('zoom: manualZoom.current ?? Math.max(previous.zoom, 1.55)');
+    expect(hook).toContain('zoom: manualZoom.current ?? Math.max(1.55, previous.zoom)');
+    // 进「看整盘」那一刻复位取景＝与那颗按钮同一个动作，同时把未锁定时一直跟着玩家镜头的
+    // `playerZoom` 快照进 `overviewZoom`；退出时镜头那段 `locked` 变化先回到棋子，这一边排在它之后
+    // 把倍率原样还原（真人要「切回玩家镜头保留放大倍率」）。
+    expect(board).toContain('if (!wholeBoard) playerZoom.current = camera.zoom;');
+    expect(board).toContain('overviewZoom.current = playerZoom.current; camera.reset();');
+    expect(board).toContain('camera.setZoom(overviewZoom.current); overviewZoom.current = undefined;');
+    expect(board).toContain('useEffect(() => { setOverview(false); overviewZoom.current = undefined; }, [matchId]);');
     const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
     // 宽屏手动收起那一档与窄屏 ≤900px 的自动图标栏必须是同一套尺寸（78px / 同一套内边距），
     // 两处分开写迟早漂；窄屏那颗按钮不出现也钉在这里。
     expect(css).toContain('.app-shell.nav-collapsed .sidebar{width:78px;padding:28px 11px 18px}');
     expect(css).toContain('@media(max-width:900px){.sidebar-collapse{display:none}}');
     expect(css).toContain('.game-page .board-camera .button[aria-pressed="true"]');
-    expect(css).toContain('.game-page .board-camera .button:disabled');
+    // 滑条的排布与「全图期间变灰」那条禁用样式在 game-stage.css（原来钉 `.button:disabled` 那一条
+    // 随两颗按钮下线，这里改钉滑条的）。第三轮：自绘轨道＋滑块（appearance:none）两端顶到，
+    // 填色那截走 Board 写进去的 `--zoom-fill`。
+    const stage = readFileSync(new URL('../src/components/game-stage.css', import.meta.url), 'utf8');
+    expect(stage).toContain('.game-page .board-stage > .board-camera .zoom-slider input[type="range"]:disabled { opacity: .45; cursor: default; }');
+    expect(stage).toContain('-webkit-appearance: none; appearance: none;');
+    expect(stage).toContain('var(--zoom-fill, 0%)');
+    expect(board).toContain("'--zoom-fill'");
     const shell = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
     expect(shell).toContain("navCollapsed ? 'nav-collapsed' : ''");
     expect(shell).toContain('<button type="button" className="sidebar-collapse"');

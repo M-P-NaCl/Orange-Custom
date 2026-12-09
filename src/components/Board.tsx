@@ -3,7 +3,7 @@ import type { EffectFlash, GameEvent, MapDefinition, Panel, PlayerView } from '.
 import { FIELD_LABELS, PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
 import { useInspectPress } from './useInspectPress';
 import type { PanelType } from '../shared/types';
-import { useBoardCamera } from './useBoardCamera';
+import { MAX_ZOOM, useBoardCamera } from './useBoardCamera';
 import { BoardTitle } from './BoardTitle';
 import { mapBoardLayout } from '../shared/mapLayout';
 import { movementStepMs } from './presentationQueue';
@@ -150,8 +150,12 @@ export function Board({ overlay, selectablePanels = [], choiceTag, cue, position
   useEffect(() => { setAutoDismissed(false); }, [autoOverview]);
   const wholeBoard = !cameraTools && (overview || (!!autoOverview && !autoDismissed));
   const matchId = game?.id;
+  // DEV-169（真人 2026-12-09：「切回玩家镜头后要保留之前的放大倍率」）：进「全图」那颗 effect 把
+  // `playerZoom`（未锁定时一直跟着玩家镜头的倍率，见下面镜头那一段）快照进这份 ref，退出时原样还原。
+  // 换局（含重开、换地图）回到默认跟随的同时把快照清掉——这一局的镜头口味不该带到下一局。
+  const overviewZoom = useRef<number | undefined>(undefined);
   // 换一局（含重开、换地图）回到默认跟随：这一局的镜头口味不该带到下一局。
-  useEffect(() => { setOverview(false); }, [matchId]);
+  useEffect(() => { setOverview(false); overviewZoom.current = undefined; }, [matchId]);
   // FB-031：虫洞节点这类「不在脚下、但要你点棋盘选」的候选——从落脚点直接画一条带箭头的指引线过去。
   // 紧邻的分叉候选已经由 forkPanels 画过，这里只补其余区域（传送节点可能在棋盘另一头）。
   const choiceRoutes = (() => {
@@ -171,9 +175,20 @@ export function Board({ overlay, selectablePanels = [], choiceTag, cue, position
     active ? `${turn}:${positionOf(active)}` : undefined,
     movement ? movementStepMs(movement) : undefined,
     { origin: { x: layout.left, y: layout.top }, locked: wholeBoard, ...(cameraTools ? { freeLook: true, zoomMin: 0.6 } : {}) });
+  // DEV-169：`playerZoom` 在未锁定的每一次渲染里都跟着玩家镜头的当前倍率（与 useBoardCamera 里
+  // lockedRef／cameraRef 那几处同一写法）。进全图那一次提交里 zoom 已经被复位成 1（按钮处理器与下面
+  // 那个 effect 都在同一批里 reset），所以只在未锁定时写——进全图那一刻这份 ref 里留着的才是
+  // 玩家自己调过的那一份。
+  const playerZoom = useRef(camera.zoom);
+  if (!wholeBoard) playerZoom.current = camera.zoom;
   // 进入「看整盘」（玩家按的或范围展示带的）那一刻就把视野复位到整盘——与那颗按钮同一动作；
-  // 撤掉时不在这儿管，镜头自己那段 `locked` 变化会立刻回到回合玩家身上（FB-086 定的口径）。
-  useEffect(() => { if (wholeBoard) camera.reset(); }, [wholeBoard]);
+  // 同时把 `playerZoom` 快照进 `overviewZoom`（DEV-169）。撤掉时镜头自己那段 `locked` 变化会立刻回到
+  // 回合玩家身上（FB-086 定的口径，它顺带把倍率取到 1.55 的下限），这一边排在它之后再把倍率还原成
+  // 快照那份——玩家自己调过倍率就按他的来（低于 1.55 也保留），没调过才落到跟随那档。
+  useEffect(() => {
+    if (wholeBoard) { overviewZoom.current = playerZoom.current; camera.reset(); }
+    else if (overviewZoom.current !== undefined) { camera.setZoom(overviewZoom.current); overviewZoom.current = undefined; }
+  }, [wholeBoard]);
   const { svg } = camera;
   // FB-071（真人 11-13 13:31）：编辑器取景的包围盒＝所有格子的中心点各外扩 60（34×34 的格子连同编号文字都装得下）。
   // 「适应整盘」就是把它框进画布：8 格小图因此能放大看，48 格大图也不会切掉边。
@@ -342,8 +357,18 @@ export function Board({ overlay, selectablePanels = [], choiceTag, cue, position
   const drawnFlashes = (flashes ?? []).filter(item => !isCameraFlashKind(item.flash.kind));
   useBoardCameraFx(camera, cameraFlashes ?? [], !!game && !cameraTools && !wholeBoard, flash => { const placed = flashPlacement(flash); return { x: placed.x, y: placed.y }; }, { x: layout.left + maxX / 2, y: layout.top + maxY / 2 });
   return <>{game && !cameraTools && <div className="board-camera" aria-label={t('room.ui.s217')}>
-    <button className="button secondary" disabled={wholeBoard} title={wholeBoard ? t('room.ui.overview_zoom_off') : undefined} onClick={() => camera.scale(1.4)}>{t('room.ui.jsx')}</button>
-    <button className="button secondary" disabled={wholeBoard} title={wholeBoard ? t('room.ui.overview_zoom_off') : undefined} onClick={() => camera.scale(1 / 1.4)}>{t('room.ui.jsx.2')}</button>
+    {/* DEV-169（真人 2026-12-09：对局内地图的缩放从放大／缩小两颗按钮改为滑条）：1 倍＝看得见整盘、
+        MAX_ZOOM 封顶，读数复用工坊那根 `.map-zoom-readout`。「全图」期间镜头钉在整盘上，
+        滑条变灰不可调（`disabled={wholeBoard}`，样式在 game-stage.css），退出全图回到玩家镜头时
+        恢复进全图前的倍率（上面 overviewZoom 那份记忆）。步进 0.01（真人第三轮：滚轮或跟随档的
+        倍率常落在 0.1 网格外，一碰滑条就被吸附弹一小档）；`--zoom-fill` 给自绘轨道画填色那截。 */}
+    <span className="zoom-slider" title={wholeBoard ? t('room.ui.overview_zoom_off') : t('room.ui.zoom_hint')}>
+      <input type="range" min={1} max={MAX_ZOOM} step={0.01} value={camera.zoom} disabled={wholeBoard}
+        aria-label={t('room.ui.zoom_slider')}
+        style={{ '--zoom-fill': `${((camera.zoom - 1) / (MAX_ZOOM - 1)) * 100}%` } as React.CSSProperties}
+        onChange={event => camera.setZoom(Number(event.target.value))} />
+      <output className="map-zoom-readout">{Math.round(camera.zoom * 100)}%</output>
+    </span>
     <button className="button secondary" aria-pressed={wholeBoard} title={wholeBoard ? t('room.ui.overview_off') : t('room.ui.overview_on')} onClick={() => { const next = !wholeBoard; setOverview(next); if (next) camera.reset(); else setAutoDismissed(true); }}>{t('room.ui.jsx.3')}</button>
     <button className="button secondary" onClick={() => { setOverview(false); setAutoDismissed(true); camera.recenter(); }}>{t('room.ui.jsx.4')}</button>
   </div>}{cameraTools && <div className="board-camera map-camera" aria-label={t('workshop.map.camera_group')}>

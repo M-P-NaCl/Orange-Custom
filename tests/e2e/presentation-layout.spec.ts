@@ -196,7 +196,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
     await page.screenshot({ path: `.cache/screenshots/board-hud-${viewport.width}.png`, fullPage: true, animations: 'disabled' });
     const map = page.locator('.game-board');
     const before = await map.getAttribute('viewBox');
-    await page.locator('.board-camera').getByRole('button', { name: '放大', exact: true }).click();
+    // DEV-169（真人 2026-12-09）：缩放按钮换成滑条——滑条推到 3 倍，视野跟着变。
+    await page.locator('.board-camera .zoom-slider input[type="range"]').fill('3');
     await expect(map).not.toHaveAttribute('viewBox', before!);
   });
 }
@@ -337,7 +338,7 @@ test('the camera keeps following the current seat across every step of its move 
 // FB-092：开局已启动的跟随定时器不能在全图 reset 后继续写入。保持严格整盘断言，
 // 推进首帧时钟但不发新快照，防止 followKey 变化替产品清理旧定时器、掩盖问题。
 test('the whole-map switch frames the entire board and stops the camera from following (FB-086)', async ({ page }) => {
-  const { view, emit } = await match(page);
+  const { view, emit, update } = await match(page);
   const board = page.locator('.game-board');
   const map = toCatalog(samplePack()).maps['seed-orbit'];
   const panelOf = (id: string) => map.panels.find(panel => panel.id === id)!;
@@ -359,19 +360,25 @@ test('the whole-map switch frames the entire board and stops the camera from fol
     view_box.forEach((value, index) => expect(value, `viewBox 第 ${index} 项`).toBeCloseTo(whole[index], 1));
   };
   const overview = page.getByRole('button', { name: '全图', exact: true });
+  const zoomSlider = page.locator('.board-camera .zoom-slider input[type="range"]');
   // FB-127: ordinary wheel scrolling passes through the board; Ctrl/pinch zoom remains.
   const beforeWheel = await board.getAttribute('viewBox');
   expect(await board.evaluate(node => !node.dispatchEvent(new WheelEvent('wheel', { deltaY: 38.5, bubbles: true, cancelable: true })))).toBe(false);
   await expect(board).toHaveAttribute('viewBox', beforeWheel!);
   await board.dispatchEvent('wheel', { deltaY: -100, ctrlKey: true });
   await expect(board).not.toHaveAttribute('viewBox', beforeWheel!);
+  // DEV-169（真人 2026-12-09：对局缩放从放大／缩小两颗按钮改为滑条）：滑条把倍率定在 3 倍，
+  // 视野跟着变——这个倍率就是退出全图时要保留的那一份。
+  await zoomSlider.fill('3');
+  await expect(board).not.toHaveAttribute('viewBox', beforeWheel!);
   await overview.click();
   await expect(overview).toHaveAttribute('aria-pressed', 'true');
   await fitsWholeBoard();
   await page.clock.runFor(25);
   await fitsWholeBoard();
-  // 锁住的样子也得看得见：这颗是选中态，放大/缩小那两颗点不动（不是坏了）。
-  await expect(page.getByRole('button', { name: '放大', exact: true })).toBeDisabled();
+  // 锁住的样子也得看得见：这颗是选中态，滑条变灰且钉在 1 倍整盘取景、拖不动（不是坏了）。
+  await expect(zoomSlider).toBeDisabled();
+  await expect(zoomSlider).toHaveValue('1');
   // 棋子照样走完整段（上面那条 FB-006 用的同一次移动），镜头一寸不让。
   const homeId = view.players[0].position;
   view.players[0].position = 'p3';
@@ -385,19 +392,27 @@ test('the whole-map switch frames the entire board and stops the camera from fol
   expect(Math.hypot(midway.x - ended.x, midway.y - ended.y)).toBeLessThan(1);
   await fitsWholeBoard();
   // 退出这颗开关：镜头回到棋子身上（视野比整盘小一圈），并且下一次移动重新开始跟随。
+  // DEV-169：放大倍率也回到进全图之前的 3 倍——滑条读数与视野都按原倍率回来，不是 1 倍整盘。
   const p3 = panelOf('p3');
   await overview.click();
   await expect(overview).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(() => centeredOn(p3)).toBe(true);
+  await expect(zoomSlider).toHaveValue('3');
   expect((await box())[2]).toBeLessThan(whole[2]);
   // 退出之后 FB-006 那条跟随照旧（这条改动没把它弄坏）：再走一段，镜头跟着挪到落脚的那一格。
-  await page.getByRole('button', { name: '放大', exact: true }).click();
   view.players[0].position = 'p1';
   emit({ type: 'move', actor: 'u0', path: ['p3', 'p2', 'p1'], method: 'walk' });
   const p1 = panelOf('p1');
   // 虚拟钟一小段一小段推：一次推太长会跑在 WebSocket 消息落地之前，那段演出根本没开始。
   for (let step = 0; step < 12 && !(await centeredOn(p1)); step++) await page.clock.runFor(500);
   await expect.poll(() => centeredOn(p1)).toBe(true);
+  // DEV-169 第二轮（真人 2026-12-09：「保留手动缩放的结果」）：补一席拨 turn，镜头锁回新玩家，
+  // 倍率仍是玩家自己调的 3 倍——不被 1.55 跟随档抬走，滑条读数与视野都保住。
+  view.players.push({ ...structuredClone(view.players[0]), id: 'u1', name: '第二席', seat: 1 });
+  view.turn = 1;
+  update();
+  await expect(zoomSlider).toHaveValue('3');
+  expect((await box())[2]).toBeLessThan(whole[2]);
 });
 
 test('the whole-map switch cancels an in-flight camera animation and unlocks at the current player (FB-092)', async ({ page }) => {

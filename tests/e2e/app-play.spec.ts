@@ -163,11 +163,12 @@ test('a planted banner rings its tile in the planter seat colour and lists itsel
     expect(mark!.x + mark!.width / 2).toBeLessThan(body!.x + body!.width / 2);
     expect(glyph!.y).toBeGreaterThan(mark!.y + mark!.height);
   }
-  // 取景：放大四档后截这一格附近那一块，浅色与纯深灰各一张（标记垫底在两种主题下都要读得出形状）。
+  // 取景：滑条推到 6 倍（原先是放大四颗按钮，1.55 档连按四档约 5.95）后截这一格附近那一块，
+  // 浅色与纯深灰各一张（标记垫底在两种主题下都要读得出形状）。
   // 用 page.screenshot + clip 而不是元素截图：元素截图会把指针留在格子上，那条原生 tooltip 正好盖住
   // 右下角那颗标记（本轮 1:1 那两张就被「棋盘插旗测试」那行字糊住了，等于什么都没核到）。
   mkdirSync('.cache/screenshots/第三十七波', { recursive: true });
-  for (let step = 0; step < 4; step++) await page.getByRole('button', { name: '放大', exact: true }).click();
+  await page.locator('.board-camera .zoom-slider input[type="range"]').fill('6');
   await tile.scrollIntoViewIfNeeded();
   // Functional verification has no presentation dwell; wait for readiness, not animation time.
   await expect(page.locator('.game-page')).toHaveAttribute('aria-busy', 'false');
@@ -193,14 +194,14 @@ test('a planted banner rings its tile in the planter seat colour and lists itsel
   await expect(page.locator('.board-legend i.legend-banner-ring')).toBeVisible();
   await page.locator('.board-legend summary').click();
   // 取景：34×34 的格子在「全图」下只有一二十像素，看不出这圈颜色读不读得清——先等演出播完（弹窗正压在棋盘中央），
-  // 再按棋盘自带的「放大」两档，截那一格的 1:1 与整盘两张。
+  // 再把滑条定在 4 倍（DEV-169：原先是连按棋盘自带的「放大」两档），截那一格的 1:1 与整盘两张。
   mkdirSync('.cache/screenshots/第三十二波', { recursive: true });
   // 取景一律显式点方案（不用 `colorScheme: null`）：实测在开过弹窗之后再清覆盖，页面还停在纯深灰那一套，
   // 出来的「浅色」图其实是暗的。主题默认「跟随系统」，显式 light / dark 才是可复现的取景口径（FB-035）。
   await expect(page.locator('.game-page')).toHaveAttribute('aria-busy', 'false');
   await page.emulateMedia({ colorScheme: 'light' });
-  const zoomIn = page.getByRole('button', { name: '放大', exact: true });
-  await zoomIn.click(); await zoomIn.click();
+  const zoomSlider = page.locator('.board-camera .zoom-slider input[type="range"]');
+  await zoomSlider.fill('4');
   await tile.screenshot({ path: '.cache/screenshots/第三十二波/light-01-插旗那格放大.png', scale: 'device' });
   await page.locator('.board-stage').screenshot({ path: '.cache/screenshots/第三十二波/light-03-整盘与图例.png' });
   // 纯深灰一套也要读得清：格子本体在两套主题下都是浅色面（theme-dark 没有覆盖 .panel-body 的填充），

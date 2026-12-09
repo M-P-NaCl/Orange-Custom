@@ -1,5 +1,38 @@
 # 项目进度与交接
 
+## 2026-12-09 · DEV-169 第三轮：滑条两端顶到；残余小幅倍率跳动排查
+
+- 基线：上一条目同一棵未提交工作树。真人追问：「滑条仍然划不到两端，会留下一小段距离。另外，虽然整体倍率能够保持，但是一部分场合下镜头仍会有小幅度的缩小放大，请检查。」
+- 滑条两端：探针实测 Chrome 原生 widget 的滑块中心在两端各内缩半个滑块（min 时滑块左缘贴边、max 时右侧还留约半个滑块的未填轨道），怎么拖都留一小段。改 `appearance:none` 自绘轨道＋滑块（game-stage.css）：滑块中心走满整条轨道、两端顶到；填色那截由 Board 实时写进去的 `--zoom-fill` 渐变画（未填色那截浅色 `#d5d9c9`、深色 `#4a4a4a`，theme-dark.css 各一条）；触屏滑块放大到 20px。两端复拍：min 贴左、max 贴右，全图变灰态与深色主题都正常（`.cache/screenshots/dev169/`）。
+- 小幅跳动排查：探针时间线（手动 2 倍）——换回合、当前玩家、全图进出、跟走全部停在 2 倍，一条没动；残余的跳动只剩**网格吸附**：0.1 的步进太粗，滚轮（1.15 倍递乘）或跟随档（1.55）的倍率常落在网格外，一碰滑条取值就被吸附到网格、镜头弹一小档（探针：滚轮到 2.3、按一次左箭头变 2.2）。step 改 0.01：拖动与方向键吸附至多 1%，残余跳动看不出来。其余会动倍率的都是**镜头特效节点**（推近特写／拉远全图等推近再归位）与**范围展示／全图锁定**——即真人第一轮点名的两条例外，按设计工作。
+- 一条探针产物记下来：探针夹具冻结虚拟钟，React 的 passive effect 会被冻结调度器推迟——探针里点完「全图 off」当场读不到倍率还原（真机与不冻结的分组即时生效，`app-sandbox` 那条 `toHaveValue('2')` 钉着），别误判成产品问题。
+- 判据：`tests/presentation.test.ts` 补自绘轨道三条钉（`appearance: none`、`--zoom-fill`、Board 写变量）；原有禁用钉不变。
+- 验证：五组批 58／60——两条红是 `presentation-frames` 既知负载抖动族（帧阈值判据），单跑该组 3／3 绿；单测 46 文件 711 项、tsc／词条／节点／构建全绿；FB-009 本轮没再红。
+- 文档：本页；CREATION／ARCHITECTURE 不动（纯观感与探针口径）。
+- 待办：无；未提交、未打包。
+
+## 2026-12-09 · DEV-169 第二轮：自动锁定保留手动缩放，滑条两端顶到且保住
+
+- 基线：上一条目同一棵未提交工作树。真人追问：「目前游戏进程中自动锁定玩家时，仍然会将倍率自动调整到对应数量。希望能够保留手动缩放的结果（特效节点以及范围节点所导致的镜头操作除外）。另外，目前缩放的最小和最大值不会顶到滑条两端，请修改。」
+- 探针（`.cache/dev169-shots/probe.spec.ts`，不入库）：修前把滑条推到 1 倍，换回合或按「当前玩家」都会抬回 1.55 档（滑条读数 1.6），8 倍那端保得住；修后两端在换回合、按「当前玩家」、来回换回合之后都保住，没手动过时开局跟随照旧自动到 1.55 档。
+- 修复：`useBoardCamera` 新增 `manualZoom` ref——`scale`（滚轮、捏合）与 `setZoom`（滑条拖动、全图退出还原）写它；自动锁定取玩家镜头的两处（`turn` 那段与 `recenter`，即「当前玩家」按钮）改成 `manualZoom.current ?? Math.max(…, 1.55)`：没有手动值照旧取 1.55 跟随档，调过就一直保留玩家自己的倍率。镜头特效四件（推近／拉远／平移）与范围展示的全图锁定照旧盖过手动倍率——真人点名的两条例外不动。滑条 min/max 本来与镜头夹取同一把尺（1 与 `MAX_ZOOM`），现在两端顶得到也保得住；读数与全图变灰口径不变。
+- 判据：`tests/presentation.test.ts` 补 `manualZoom` 三条接线钉；`presentation-layout` FB-086 走查末尾追加一段：滑条推到 3 倍 → 补一席拨 turn → 镜头锁回新玩家、滑条读数与视野仍是 3 倍。
+- 验证：`npm.cmd run verify -- --e2e=app-play,app-sandbox,presentation-layout,presentation-frames,presentation-data --keep-going` 全绿（tsc 0 错、词条 3486／22、节点 114／41、单测 46 文件 711 项、构建通过、五组浏览器 60 项 55.8 秒）；构建重出后探针复跑确认两端保住。**一条环境口径记下来**：单跑 Playwright 用的是上一次 `.cache/verify/client` 产物——修后第一遍探针仍打旧 bundle，要让 verify 的 build 层跑一遍再判浏览器结果。
+- 文档：`docs/CREATION.md` 棋盘那条补手动倍率保留一句；`docs/ARCHITECTURE.md` FB-086 那段追加一句。
+- 待办：无；未提交、未打包。
+
+## 2026-12-09 · DEV-169 对局镜头缩放改为滑条：全图期间变灰，退出保留倍率
+
+- 基线：`master` / `29acc43`；开工时工作树干净。真人要求：「将对局内地图的缩放情况从放大缩小按钮改为（或添加）滑条控制。全图期间滑条变灰无法操作，切回玩家镜头后要保留之前的放大倍率。」本轮采「改为」口径：对局工具条那两颗「放大」「缩小」下线，换成一根滑条加百分比读数；「全图」「当前玩家」两颗不动，工坊地图编辑器那排按钮也不动。
+- 控件：`Board.tsx` 对局工具条新增 `input[type=range]`（min 1＝看得见整盘、max `MAX_ZOOM` 8、step 0.1、`disabled={wholeBoard}`、aria-label 走词条），读数复用工坊那根 `.map-zoom-readout`（两套主题现成）；`useBoardCamera.ts` 新增 `setZoom`（只改倍率、不动镜头中心，夹在 zoomMin…MAX_ZOOM）并导出 `MAX_ZOOM` 给滑条的 max。滑条排布与禁用样式在 `game-stage.css`（禁用压淡 `.45` 与原两颗按钮同一档；styles.css 里那条 `.board-camera .button:disabled` 随按钮下线，FB-086 那段注释同步）。Ctrl＋滚轮与双指捏合缩放照旧。
+- 倍率记忆：`playerZoom` 在未锁定的每一次渲染里跟着玩家镜头的倍率（与 hook 里 lockedRef／cameraRef 同一写法）；进全图那一次提交里 zoom 已被按钮处理器与 effect 同批复位成 1，所以只有未锁定时写才留得住玩家自己调过的那一份——`wholeBoard` effect 进全图时把 `playerZoom` 快照进 `overviewZoom` 并 reset，退出时镜头那段 `locked` 变化先回到棋子（FB-086 口径），这一边排在它之后 `setZoom` 还原快照（低于跟随下限 1.55 也保留）。范围展示自动切全图（autoOverview）走同一条通道同样保留；换局清掉快照，这一局的镜头口味不带到下一局。**第一版曾在 effect 里直接读 `camera.zoom` 快照，被同批的 reset 盖成 1，三条浏览器当场红——改成未锁定时写才绿，这条记下来。**
+- 词条：删死 key `room.ui.jsx`「放大」与 `room.ui.jsx.2`「缩小」，新增 `room.ui.zoom_slider`「镜头缩放」与 `room.ui.zoom_hint`；游戏内指南「界面特殊操作」新增 `roomm.5313`（对局棋盘镜头滑条一句，`App.tsx` 多渲染一段）。字典 3486 条／22 域无死 key。
+- 顺带迁移：`29acc43` 把空白 Hyper 的名称／徽标文案改成「空白 Hyper · 」「空白 Hyper」，`engine.test.ts` 三条与 `app-sandbox` 浏览器一处仍按旧文案判——本波一并迁移（与本轮功能无关，随验证一起绿）。
+- 判据：`tests/presentation.test.ts` 把 `.button:disabled` 那钉换成滑条禁用那条与倍率记忆几句（`playerZoom` 写法、快照、还原），另钉 hook 的 `setZoom`；浏览器三组改钉滑条——`app-sandbox`（2 倍→全图变灰钉 1 倍→退出回 2 倍）、`presentation-layout` FB-086（3 倍→全图变灰钉 1 倍→退出滑条与视野都回 3 倍、跟随照旧）与 FB-092（退出后视野仍小于整盘）、HUD 四档布局与 `app-play` FB-069 取景改滑条 fill。
+- 验证：`verify:quick` 首轮红三条＝上述空白 Hyper 旧文案（迁移后绿）；倍率记忆第一版红三条浏览器（快照被同批 reset 盖掉，见上）；最终 `npm.cmd run verify -- --e2e=app-play,app-sandbox,presentation-layout,presentation-frames,presentation-data --keep-going` 全绿（tsc 0 错、词条 3486／22、节点 114／41、单测 46 文件 711 项、构建通过、五组浏览器 60 项 57.4 秒）。`rooms.test.ts` FB-009 那条既知抖动在中间一轮红一次，固定输入单跑 34 项与最终整批都绿。app-sandbox 28.8 秒、presentation-data 27.8 秒高于 20 秒预算，保留覆盖。受限沙箱 spawn EPERM 照旧，完整权限运行。实拍五张 `.cache/screenshots/dev169/`（浅色跟随 155%／300%、浅色全图变灰＋整盘、纯深灰全图变灰、退出还原 300%），脚本 `.cache/dev169-shots/`（一次性不入库）。
+- 文档：`docs/CREATION.md`（棋盘速查补滑条与全图口径；特效段「右上角那排镜头按钮」改「镜头控件」）、`docs/ARCHITECTURE.md`（FB-086 那段三处同步：滑条禁用、倍率记忆、判据）。下次打包把滑条一句带进 `试玩说明.md`「现在能做什么」。
+- 待办：无本次功能待办；未提交、未打包、未跑 full。
+
 ## 2026-12-08 · 游戏内指南补充界面特殊操作
 
 - 基线：`master` / `5b7da8d`；保留此前工坊图设置、子图模板与指南文档等未提交改动。本轮在现有游戏内「规则与指南」页面新增「界面特殊操作」章节，修改指南页面与对应词条及本交接记录。

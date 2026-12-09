@@ -161,11 +161,11 @@ test('the deck confirmation shows blank Hyper cards as their own special card (F
 
   const picker = page.locator('.card-choice');
   await expect(picker).toBeVisible();
-  // 空白 Hyper 那张走卡片弹窗（有卡面），名字带「空白 · 」前缀，跟角色的成品 Hyper 卡分得开。
+  // 空白 Hyper 那张走卡片弹窗（有卡面），名字带「空白 Hyper · 」前缀（措辞随 29acc43 的文本修改），跟角色的成品 Hyper 卡分得开。
   const blank = picker.locator('.hand-card.is-blank-hyper');
   await expect(blank.first()).toBeVisible();
-  await expect(blank.first().locator('h3')).toHaveText('空白 · 目标恢复');
-  await expect(blank.first().locator('.blank-hyper-badge')).toHaveText('空白');
+  await expect(blank.first().locator('h3')).toHaveText('空白 Hyper · 目标恢复');
+  await expect(blank.first().locator('.blank-hyper-badge')).toHaveText('空白 Hyper');
   await expect(blank.first().locator('.small-label')).toContainText('空白 Hyper · 增益');
   // 没有任何一项退化成实例 ID（这就是真人报的那条）。
   await expect(picker.locator('.hand-card h3', { hasText: /^h\d+$/ })).toHaveCount(0);
@@ -501,17 +501,19 @@ test('a draft can be inspected and played in an adjustable sandbox', { tag: '@sm
 
   const board = page.locator('.game-board');
   const focused = await board.getAttribute('viewBox');
-  await page.getByRole('button', { name: '放大', exact: true }).click();
+  // DEV-169（真人 2026-12-09）：缩放从「放大／缩小」两颗按钮换成滑条——把倍率推到 2 倍，视野跟着变。
+  const zoomSlider = page.locator('.board-camera .zoom-slider input[type="range"]');
+  await zoomSlider.fill('2');
   await expect(board).not.toHaveAttribute('viewBox', focused!);
   // FB-086（真人 2026-11-20 15:03：「选择“全图”时，镜头默认装下整个地图，且不能进行移动」）：
   // 「全图」不再是一次性取景，而是一颗会把镜头钉住的开关——点下去装下整张地图，此后拖不动、
-  // 滚轮缩放也不动（放大/缩小那两颗当场变灰），直到再点一次或点「当前玩家」。
+  // 滚轮缩放也不动（滑条当场变灰，DEV-169 起那两根缩放按钮换成了它），直到再点一次或点「当前玩家」。
   const overview = page.getByRole('button', { name: '全图', exact: true });
   await overview.click();
   await expect(overview).toHaveAttribute('aria-pressed', 'true');
   const full = await board.getAttribute('viewBox');
-  await expect(page.getByRole('button', { name: '放大', exact: true })).toBeDisabled();
-  await expect(page.getByRole('button', { name: '缩小', exact: true })).toBeDisabled();
+  await expect(zoomSlider).toBeDisabled();
+  await expect(zoomSlider).toHaveValue('1');
   const rect = (await board.boundingBox())!;
   await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
   await page.mouse.down();
@@ -521,12 +523,13 @@ test('a draft can be inspected and played in an adjustable sandbox', { tag: '@sm
   await page.mouse.wheel(0, -240);
   await expect(board).toHaveAttribute('viewBox', full!);
   await expect(details).toHaveCount(0);
-  // 退出这颗开关：缩放那两颗恢复可用，退出之后仍能自己取景（回到当前玩家那一段由
+  // 退出这颗开关：滑条恢复可用，并且**保留进全图之前调好的 2 倍**（真人 2026-12-09：「切回玩家
+  // 镜头后要保留之前的放大倍率」）——不是 1 倍整盘；退出之后仍能自己取景（回到当前玩家那一段由
   // tests/e2e/presentation.spec.ts 的 FB-086 那条按镜头落点钉死）。
   await overview.click();
   await expect(overview).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByRole('button', { name: '放大', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: '放大', exact: true }).click();
+  await expect(zoomSlider).toBeEnabled();
+  await expect(zoomSlider).toHaveValue('2');
   await expect(board).not.toHaveAttribute('viewBox', full!);
   await page.locator('.board-panel').first().click({ button: 'right' });
   await expect(details).toContainText('地图级事件');

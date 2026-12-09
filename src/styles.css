@@ -403,10 +403,10 @@
 @media(max-width:900px){.sidebar-collapse{display:none}}
 /* FB-086（真人 2026-11-20 15:03：「选择“全图”时，镜头默认装下整个地图，且不能进行移动」）：
    对局棋盘那排镜头按钮里「全图」现在是一颗会锁住镜头的开关——选中态沿用 FB-079「动画效果」
-   那三颗的绿底，一眼看得出镜头此刻是钉住的；锁住时「放大」「缩小」点不动，在原生 disabled
-   之上再压淡一档（这两颗此前没有任何禁用样式，灰掉才不像坏了）。 */
+   那三颗的绿底，一眼看得出镜头此刻是钉住的。DEV-169（真人 2026-12-09）起「放大」「缩小」那两颗
+   换成缩放滑条，它锁住时变灰的那条禁用样式跟着挪进 `components/game-stage.css` 的 `.zoom-slider`
+   那三条（这一档 .45 此前没有任何禁用样式，灰掉才不像坏了）。 */
 .game-page .board-camera .button[aria-pressed="true"]{border-color:#75927b;background:#e1ecdd;color:#23492d;font-weight:650}
-.game-page .board-camera .button:disabled{opacity:.45;cursor:default}
 /* FB-088（真人 2026-11-23 10:41）：等待室那块「卡组预设」排在携带卡组的张数与列表之间——它填的就是下面这份
    构筑，所以贴在构筑正上方，不另开一块面板；样式跟 FB-087 统一后的格子一档（标题在上、控件交回全局 select），
    虚线框是为了和「自己在下面逐张调」那块区分开。工坊与概览页那两处入口用的是同一份行样式（deck-preset-row）。 */

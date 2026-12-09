@@ -446,6 +446,7 @@ export const uiRoomTexts = {
   'roomm.5310': '工坊节点图：Ctrl+C / Ctrl+V 复制粘贴，Ctrl+Z 撤销，Ctrl+Shift+Z 或 Ctrl+Y 重做，Delete 删除选中节点。空白处右键添加节点，双击子图调用进入子图，双击连线插入节点。地图编辑器中 Shift 点格子加选或移出，开启框选后 Shift 拖框追加；按住空格或鼠标中键拖动画布，Ctrl+滚轮缩放。macOS 上 Ctrl 对应 ⌘ Command。',
   'roomm.5311': '自定义多边形区域：拖顶点改形状，拖边上的圆点插入顶点，双击空白处加顶点，右键顶点删除；选中顶点后用方向键微调，Delete 删除。按住 Shift 可反转网格吸附档位；空白处拖动、按住空格或鼠标中键可平移画布。',
   'roomm.5312': '对局和作品列表：长按格子、卡片、角色或作品条目，或右键查看明细；键盘聚焦后按 Shift+F10 也可打开。短按玩家面板展开状态详情；玩家选择的卡片弹窗先点卡面选中，再按「确认选择」。',
+  'roomm.5313': '对局棋盘镜头：右上角的滑条调整放大倍率（100%＝看得见整盘，最高 800%），Ctrl+滚轮或双指捏合同样能缩放；「全图」开着时镜头钉在整盘、滑条变灰不可调，关掉全图回到玩家镜头时会恢复之前的倍率。',
   'room.ui.s310': 'Orange Custom 首页',
   'room.ui.s309': '关闭消息',
   'room.ui.impact_damage': '伤害结算',
@@ -478,8 +479,9 @@ export const uiRoomTexts = {
   'roomx.5292': '已获得 {p0} 层',
   'roomx.5293': '被消耗',
   'roomx.5294': '被消耗 {p0} {p1}',
-  'room.ui.jsx': '放大',
-  'room.ui.jsx.2': '缩小',
+  // DEV-169（真人 2026-12-09：对局内地图的缩放从放大／缩小两颗按钮改为滑条）：旧的 room.ui.jsx「放大」
+  // 与 room.ui.jsx.2「缩小」随那两颗按钮一起下线（工坊地图编辑器那两根按钮读的是 workshop.map.zoom_in／
+  // zoom_out，与这一条无关；滑条自己的词条在 room.ui.zoom_slider／room.ui.zoom_hint）。
   'room.ui.jsx.3': '全图',
   'room.ui.jsx.4': '当前玩家',
   'room.ui.jsx.5': '确认选择',
@@ -603,6 +605,9 @@ export const uiRoomTexts = {
   'room.ui.overview_on': '开启全图：镜头装下整张地图并钉住，不再跟随玩家；再点一次恢复跟随。',
   'room.ui.overview_off': '关闭全图：镜头回到当前玩家，继续跟随。',
   'room.ui.overview_zoom_off': '全图开着时镜头钉在整盘上，不能缩放；先关掉全图。',
+  // DEV-169（真人 2026-12-09）：对局镜头工具条那根缩放滑条（取代放大／缩小两颗按钮）。
+  'room.ui.zoom_slider': '镜头缩放',
+  'room.ui.zoom_hint': '拖动滑条调整镜头放大倍率：100%＝看得见整盘，最高 800%；Ctrl＋滚轮或双指捏合同样能缩放。全图开着时镜头钉在整盘上，滑条不可调，先关掉全图。',
   // FB-085（真人 2026-11-20 14:58）：屏幕左侧菜单的收起/展开（那颗骑缝小圆钮，只有图标时用 aria-label）。
   'room.ui.nav_collapse': '收起左侧菜单',
   'room.ui.nav_expand': '展开左侧菜单',

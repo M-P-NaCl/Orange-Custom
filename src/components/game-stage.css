@@ -31,6 +31,27 @@
   max-width: 250px; padding: 10px; gap: 4px; background: #f7f7efe8;
 }
 .game-page .board-camera .button { min-height: 36px; padding: 6px 9px; }
+/* DEV-169（真人 2026-12-09：对局内地图的缩放从放大／缩小两颗按钮改为滑条）：滑条占满工具条一整行，
+   读数复用工坊那根 `.map-zoom-readout`（styles.css / theme-dark.css 已有两套配色）；「全图」期间
+   镜头钉在整盘上，滑条 disabled 变灰（与原来那两颗按钮同一档 .45，不像坏了）。
+   第三轮（真人：「滑条仍然划不到两端，会留下一小段距离」）：原生 widget 的滑块中心在两端各内缩
+   半个滑块，拖到头也留一小段；改 `appearance:none` 自绘轨道＋滑块，滑块中心走满整条轨道、两端顶到。
+   填色那截由 Board 实时写进去的 `--zoom-fill` 渐变画（未填色那截浅色／深色各走各的主题）。 */
+.game-page .board-stage > .board-camera .zoom-slider { display: flex; align-items: center; gap: 6px; width: 100%; }
+.game-page .board-stage > .board-camera .zoom-slider input[type="range"] {
+  -webkit-appearance: none; appearance: none;
+  flex: 1; min-width: 0; margin: 0; height: 24px; background: transparent;
+}
+.game-page .board-stage > .board-camera .zoom-slider input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 2px;
+  background: linear-gradient(to right, #d94c17 0, #d94c17 var(--zoom-fill, 0%), #d5d9c9 var(--zoom-fill, 0%), #d5d9c9 100%);
+}
+.game-page .board-stage > .board-camera .zoom-slider input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 16px; height: 16px; margin-top: -6px; border: none; border-radius: 50%;
+  background: #d94c17; box-shadow: 0 1px 2px #00000033;
+}
+.game-page .board-stage > .board-camera .zoom-slider input[type="range"]:disabled { opacity: .45; cursor: default; }
 .game-page .board-stage > .board-svg {
   grid-area: 2 / 1 / 4 / -1;
   contain: size; width: 100%; height: 100%; min-height: 0; padding: 0; align-self: stretch;
@@ -133,6 +154,8 @@
 }
 @media (max-width: 820px), (pointer: coarse) {
   .game-page .board-stage :is(.board-camera, .action-options, .hand-actions) .button { min-height: 44px; }
+  .game-page .board-stage > .board-camera .zoom-slider input[type="range"] { min-height: 32px; }
+  .game-page .board-stage > .board-camera .zoom-slider input[type="range"]::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8px; }
   .game-page .hand-actions .button { padding-inline: 10px; }
 }
 

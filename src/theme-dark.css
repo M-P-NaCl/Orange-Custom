@@ -126,6 +126,8 @@ html[data-theme="dark"] .game-page .pace-toggle .button[aria-pressed="true"]{bor
    与上面「动画效果」那三颗、工坊那两颗「框选 / 平移」互斥按钮同一档。
    FB-085（真人 2026-11-20 14:58）：侧栏右边缘那颗骑缝收起钮，深色下走深色那两套 .button.secondary 的料。 */
 html[data-theme="dark"] .game-page .board-camera .button[aria-pressed="true"]{border-color:#7d9d83;background:#334d3a;color:#e0f0df}
+/* DEV-169 第三轮：对局缩放滑条在纯深灰下未填色那截的底色（填色那截仍是席位橙，与浅色同一支）。 */
+html[data-theme="dark"] .game-page .board-stage > .board-camera .zoom-slider input[type="range"]::-webkit-slider-runnable-track{background:linear-gradient(to right,#d94c17 0,#d94c17 var(--zoom-fill,0%),#4a4a4a var(--zoom-fill,0%),#4a4a4a 100%)}
 html[data-theme="dark"] .sidebar-collapse{background:#2c2c2c;border-color:#4b4b4b;color:#c5c5c5}
 html[data-theme="dark"] .sidebar-collapse:hover{background:#363636;border-color:#606060;color:#d3d8cf}
 html[data-theme="dark"] .player-status:hover{background:#2c2c2c}

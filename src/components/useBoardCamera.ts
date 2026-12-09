@@ -5,8 +5,9 @@ import { FLASH_GLIDE_HOLD_SHARE, FLASH_GLIDE_IN_SHARE, FLASH_SHAKE_CYCLES } from
 
 type Point = { x: number; y: number };
 type Camera = Point & { zoom: number };
-/** 缩放下限：对局里 1 就是「看得见整盘」，所以下限一直是 1；FB-071 的地图编辑器要能退得更远一点。 */
-const MAX_ZOOM = 8;
+/** 缩放下限：对局里 1 就是「看得见整盘」，所以下限一直是 1；FB-071 的地图编辑器要能退得更远一点。
+ *  上限 8 对局与编辑器同一份；DEV-169（真人 2026-12-09）对局那根缩放滑条的 `max` 也读这里，导出共用。 */
+export const MAX_ZOOM = 8;
 
 export function useBoardCamera(
   width: number,
@@ -45,10 +46,15 @@ export function useBoardCamera(
   const dragged = useRef(false);
   const focus = useRef(target);
   focus.current = target;
+  // DEV-169 第二轮（真人 2026-12-09）：手动缩放（滑条、滚轮、捏合）的最新倍率记在这份 ref 里。
+  // 自动锁定玩家（换回合那段、以及「当前玩家」按钮）只在还没有手动调过时才取 1.55 那一档跟随倍率；
+  // 调过就一直保留玩家自己的倍率——滑条两端（1 倍整盘与 MAX_ZOOM 封顶）因此顶得到也保得住。
+  // 镜头特效（推近／拉远／平移）与范围展示（全图锁定）照旧盖过手动倍率，那两条不算「手动」。
+  const manualZoom = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     const point = focus.current;
-    if (turn && point && !locked) setCamera(previous => ({ ...point, zoom: Math.max(previous.zoom, 1.55) }));
+    if (turn && point && !locked) setCamera(previous => ({ ...point, zoom: manualZoom.current ?? Math.max(previous.zoom, 1.55) }));
   }, [turn, locked]);
 
   // FB-006：回合玩家移动期间（followKey 随落脚点变化）全程重新居中，
@@ -75,11 +81,22 @@ export function useBoardCamera(
   }, [followKey, followMs]);
 
   function scale(factor: number, anchor?: Point) {
+    // 滚轮与捏合都走这里——两条都是手动，倍率记进 manualZoom（夹进 [zoomMin, MAX_ZOOM] 与镜头同一把尺）。
+    manualZoom.current = Math.max(zoomMin, Math.min(MAX_ZOOM, cameraRef.current.zoom * factor));
     setCamera(previous => {
       const zoom = Math.max(zoomMin, Math.min(MAX_ZOOM, previous.zoom * factor));
       const ratio = previous.zoom / zoom;
       return anchor ? { zoom, x: anchor.x + (previous.x - anchor.x) * ratio, y: anchor.y + (previous.y - anchor.y) * ratio } : { ...previous, zoom };
     });
+  }
+
+  /** DEV-169（真人 2026-12-09）：只改缩放、不动镜头中心。对局那根缩放滑条与「全图」退出后的倍率
+   *  还原都走这里；夹在 `zoomMin`（对局＝1＝看得见整盘）与 MAX_ZOOM 之间，中心原样保留。
+   *  两条来源（滑条拖动、全图退出还原）记的都是玩家自己调过的那份，所以一并写进 manualZoom。 */
+  function setZoom(zoom: number) {
+    const next = Math.max(zoomMin, Math.min(MAX_ZOOM, zoom));
+    manualZoom.current = next;
+    setCamera(previous => ({ ...previous, zoom: next }));
   }
 
   /** FB-071：编辑器工具条那三颗按钮与「适应整盘」走这里，`zoom` 与对局那套同口径（1＝看得见整盘）。 */
@@ -197,13 +214,13 @@ export function useBoardCamera(
   // `viewCenter` 不叠——落点换算读的是镜头本位，特效画在用户坐标里，视图一偏它们自然跟着偏。
   const viewX = camera.x + fxOffset.x, viewY = camera.y + fxOffset.y;
   return {
-    svg, scale, dragged, pointerDown, pointerMove, setView, fitTo, zoom: camera.zoom,
+    svg, scale, setZoom, dragged, pointerDown, pointerMove, setView, fitTo, zoom: camera.zoom,
     // FB-121（DEV-141）：「画面中央」那一档的落点＝当前视野正中，正好就是 viewBox 的中心
     // （镜头跟着棋子时，那颗棋子也就在屏幕正中，所以这一档与中央弹窗看到的是同一个位置）。
     viewCenter: { x: camera.x, y: camera.y },
     pointerEnd: (event: PointerEvent<SVGSVGElement>) => points.current.delete(event.pointerId),
     reset: () => setCamera({ ...center, zoom: 1 }),
-    recenter: () => { if (target) setCamera(previous => ({ ...target, zoom: Math.max(1.55, previous.zoom) })); },
+    recenter: () => { if (target) setCamera(previous => ({ ...target, zoom: manualZoom.current ?? Math.max(1.55, previous.zoom) })); },
     // DEV-153：镜头特效那三个动作由 `useBoardCameraFx` 按事件驱动（驱动在那一边，量尺在 effectFlashes.ts）。
     shake, glide, cancelFx,
     viewBox: active ? `${viewX - w / 2} ${viewY - h / 2} ${w} ${h}` : `${origin.x} ${origin.y} ${width} ${height}`,

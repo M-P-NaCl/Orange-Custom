@@ -1235,7 +1235,8 @@ describe('blank Hyper cards are a special card of their own before entering hand
     const act = card(s, [{ op: 'choose', options: { op: 'literal', value: [ref('card', 'h-fb052')] }, name: '卡', label: '挑一张空白 Hyper' }]);
     const options = executeEffect(s, act).state.pending!.options;
     // 原来这里回落成实例 ID（真人看到的「h36」），现在必须是那张内置空白定义给的名字。
-    expect(options.map(option => option.label)).toEqual(['空白 · 目标恢复']);
+    // 名字与徽标的措辞随 29acc43 的「文本修改」统一成「空白 Hyper · 」（这几条用例跟着迁移）。
+    expect(options.map(option => option.label)).toEqual(['空白 Hyper · 目标恢复']);
     expect(options.some(option => /^h\d+$/.test(option.label))).toBe(false);
     expect(options.map(option => option.cardId)).toEqual([BLANK_HYPER_ID]);
     expect(options.map(option => option.cardZone)).toEqual(['deck']);
@@ -1250,25 +1251,25 @@ describe('blank Hyper cards are a special card of their own before entering hand
     expect(s.catalog.cards[BLANK_HYPER_ID]).toBeUndefined();
     const mine = getPlayerView(s, 'u0').catalog.cards[BLANK_HYPER_ID]!;
     const other = getPlayerView(s, 'u1').catalog.cards[BLANK_HYPER_ID]!;
-    expect(mine.name).toBe('空白 · 目标恢复');
+    expect(mine.name).toBe('空白 Hyper · 目标恢复');
     expect(mine.cardType).toBe(seedHyper.cardType);
     expect(mine.cost).toBe(seedHyper.cost);
     expect(mine.level).toBe(seedHyper.level);
     expect(mine.hyper).toBe(true);
     expect(mine.maxCopies).toBe(0);
-    expect(other.name).toBe('空白 · 另一张 Hyper');
+    expect(other.name).toBe('空白 Hyper · 另一张 Hyper');
     expect(other.cardType).toBe(altHyper.cardType);
     expect(other.cost).toBe(altHyper.cost);
     expect(other.tags).toEqual(altHyper.tags);
-    // 与成品 Hyper 卡在显示上必须分开：名称带「空白 · 」，种类标签另写一句，徽标另有一枚词条。
+    // 与成品 Hyper 卡在显示上必须分开：名称带「空白 Hyper · 」，种类标签另写一句，徽标另有一枚词条。
     expect(cardTypeLabel(mine)).toBe('空白 Hyper · 增益');
     expect(cardTypeLabel(other)).toBe('空白 Hyper · 陷阱');
     expect(cardTypeLabel(seedHyper)).toBe('Hyper · 增益');
-    expect(blankHyperBadge()).toBe('空白');
+    expect(blankHyperBadge()).toBe('空白 Hyper');
     // 观战这类没有自己角色的视角也给一份，界面不许又退回实例 ID。
     const watching = getPlayerView(s, 'spectator-1').catalog.cards[BLANK_HYPER_ID]!;
     expect(watching.id).toBe(BLANK_HYPER_ID);
-    expect(watching.name).toBe('空白 · 目标恢复');
+    expect(watching.name).toBe('空白 Hyper · 目标恢复');
   });
 
   it('lets the effect layer read a deck blank definition, tags and blank flag without errors', () => {
@@ -1279,7 +1280,7 @@ describe('blank Hyper cards are a special card of their own before entering hand
     const definition = objectProperty(s, instance, 'definition', asPlayer, false) as ObjectReference;
     expect(definition).toEqual({ $ref: 'cardDefinition', id: BLANK_HYPER_ID });
     // 这两处原来一个抛「对象不存在」、一个读成空列表。
-    expect(objectProperty(s, definition, 'name', asPlayer, false)).toBe('空白 · 目标恢复');
+    expect(objectProperty(s, definition, 'name', asPlayer, false)).toBe('空白 Hyper · 目标恢复');
     expect(objectProperty(s, definition, 'cost', asPlayer, false)).toBe(s.catalog.cards['seed-hyper']!.cost);
     expect(objectProperty(s, definition, 'hyper', asPlayer, false)).toBe(true);
     expect(objectProperty(s, instance, 'tags', asPlayer, false)).toEqual(s.catalog.cards['seed-hyper']!.tags ?? []);
