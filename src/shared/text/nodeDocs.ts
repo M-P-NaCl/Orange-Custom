@@ -606,7 +606,7 @@ export const nodeDocsTexts = {
   'node.node_definition_.18': '最多 16 个有效且不重复的分支',
   'node.graph_title_': '常驻生效',
   'convenience.target_target': '单位',
-  'convenience.reserve_notes_': '只统计该单位持有且定义匹配的实例；交叉型实例合并统计。',
+  'convenience.reserve_notes_': '只统计该单位持有且定义匹配的实例；独立存在的相同种类实例合并统计。',
   'convenience.reserve_notes_reserve_layers': '获取储备总层数',
   'convenience.reserve_notes_.2': '储备/查询与统计',
   'convenience.reserve_notes_.3': '合计单位持有的指定储备效果层数。',
