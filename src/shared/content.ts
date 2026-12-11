@@ -175,8 +175,8 @@ const base = { id, name, nameRuby, display, locked: z.boolean().optional(), pass
 export const hasValidEffectScripts = (scripts: unknown) => base.scripts.safeParse(scripts).success;
 const reserveSchema = z.object({ ...base, kind: z.literal('reserve'), music: musicSchema.optional(), stacking: z.enum(['cross', 'stack']), unit: durationUnit });
 // FB-054：卡内储备这个容器卡片与角色共用同一份口径——同名、同 16 项上限、同一条内层储备校验。
-const inlineReserveList = z.array(reserveSchema).max(16).optional();
-const storedInlineReserveList = z.array(reserveSchema.extend({ scripts: z.unknown() })).max(16).optional();
+const inlineReserveList = z.array(z.union([reserveSchema, reserveSchema.extend({ kind: z.literal('global') })])).max(16).optional();
+const storedInlineReserveList = z.array(z.union([reserveSchema.extend({ scripts: z.unknown() }), reserveSchema.extend({ kind: z.literal('global'), scripts: z.unknown() })])).max(16).optional();
 // 动态费用（真人 2026-11-19，复验后改成「一张自动生成、删不掉的专属费用子图」）：
 // `dynamicCost` 是那颗勾选框，`costGraphId` 是那张图的 ID——关掉勾选只把图藏起来，ID 与图本体都留在作品里，
 // 所以两条都是独立可选字段。图 ID 的形状照 subgraph 作品的 `entryGraphId`（由编辑器生成，不走作品 ID 那套字符限制）。
@@ -212,6 +212,7 @@ const backgroundSchema = z.object({
 export const definitionSchema = z.discriminatedUnion('kind', [
   z.object({ ...base, kind: z.literal('subgraph'), music: musicSchema.optional(), entryGraphId: z.string().min(1).max(100), effectGraph: graphDocumentSchema }),
   reserveSchema,
+  reserveSchema.extend({ kind: z.literal('global') }),
   cardSchema,
   characterSchema,
   z.object({ ...base, kind: z.literal('map'), music: musicSchema.optional(), panels: z.array(z.object({ id, x: mapX, y: mapY, type: z.enum(panelTypes), exits: z.array(id).min(1).max(8), label: z.string().max(40).optional(), warpGroup: z.number().int().min(0).max(3).optional(), multiplier: z.number().int().min(1).max(2).optional() })).min(4).max(256), spawns: z.record(z.array(id).min(4).max(8)), wildIds: z.array(id).min(1).max(16), bossId: id, events: z.array(z.enum(fieldEvents)).max(18), mineCardId: id.optional(), sporeCardIds: z.array(id).max(32).optional(),
@@ -228,7 +229,7 @@ const packLockSchema = z.object({ salt: z.string().min(8).max(64), hash: z.strin
 // FB-077：`CONTENT_VERSION` 从 2 升到 3（玩家角色不再带「开局星星」）。这里把 1 与 2 都继续认：
 // 1 是 FB-046 之前那批旧包（`tests/fixtures/legacy-seeds.json`），2 是 `0.1.1-preview.1…8` 那几版
 // 导出的包——它们照旧能导入，只是玩家角色里那条会在载入时被丢掉（见 validatePack 的 prepare）。
-const packSchema = z.object({ format: z.literal('orange-forge'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(CONTENT_VERSION)]), name, definitions: z.array(definitionSchema).min(1).max(512), lock: packLockSchema.optional() });
+const packSchema = z.object({ format: z.literal('orange-forge'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(CONTENT_VERSION)]), name, definitions: z.array(definitionSchema).min(1).max(512), lock: packLockSchema.optional() });
 const storedCardSchema = cardSchema.extend({
   scripts: z.unknown(),
   inlineReserves: storedInlineReserveList,

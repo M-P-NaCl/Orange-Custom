@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { CardText } from './CardText';
 import { X } from 'lucide-react';
 import type { CardDefinition, PendingChoice } from '../shared/types';
 import { CARD_ZONE_LABELS } from '../shared/labels';
@@ -51,7 +52,7 @@ export function CardChoice({ choice, cards, enabled, onInspect, onConfirm, onClo
     {peek && watchHint && <p className="card-choice-peek-hint">{watchHint}</p>}
     {/* 真人追加（不入库）：这里显示的是触发这次选择的作品描述（卡片 / 储备效果等的说明），
         作者没写描述就没有这段文字，不再放通用的操作说明。 */}
-    {choice.description ? <p className="card-choice-hint">{choice.description}</p> : null}
+    {choice.description ? <p className="card-choice-hint"><CardText text={choice.description} /></p> : null}
     <div className="card-choice-cards">
       {choice.options.map(option => {
         const card = option.cardId ? cards[option.cardId] : undefined;

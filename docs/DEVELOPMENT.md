@@ -1,5 +1,65 @@
 # 项目进度与交接
 
+## 2026-12-11 · DEV-186／FB-136 触屏焦点目标再次轻点即可选择
+
+- 基线：`master` / `f2831b1`，沿用 DEV-185 与 1.2.0 未提交工作树，已有改动全部保留。真人要求：Windows 触屏或移动端出现棋子焦点黑框后，再点相同目标应能选中。
+- 复现：app-play 新增桌面触屏与手机触屏两条浏览器模拟，实际发送触摸拖动，再切入地图选择、聚焦目标并轻点；旧代码两条均因未提交失败（71.1 秒），报告 `.cache/verify/fb136-touch-before.json`。确认两条路径：旧拖动标记因棋子停止冒泡／全图锁定未清理；格子触屏还可能只有 pointerdown／pointerup、不生成原生 click。已用临时事件记录确认后移除诊断代码。
+- 实现：Board 在新主指针按下的捕获阶段清理旧拖动／框选标记。触笔或触摸若按下前同一候选已有焦点，短按抬起时可提交当前候选，并拦截随后可能补发的 click，保证单次提交；正常轻点仍可直接选择。移动超过 8px、触摸取消、多指或长按达到 500ms 不走焦点兜底；键盘 Enter／空格、长按明细与当前拖动的防误选保留。不加永久双击要求，无规则、协议、版本或存档变化。
+- 判据：已有 app-play spec 新增两种触屏配置，分别覆盖玩家与格子；实际触摸拖动不提交、已聚焦目标取消触摸不提交、再次轻点准确提交原选项值且只发送一次。沿用已登记分组，没有新增 spec。CREATION／ARCHITECTURE 同步触屏操作及实现口径。此为 Chromium 触屏模拟，不代替 Windows／手机实机体验。
+- 验证：快速入口曾通过（16.9 秒，50 文件／758 单测）；仅清旧标记的首轮四分组 44／46 通过，剩余格子缺 click 导致两条新用例失败，报告 `.cache/verify/fb136-touch-groups-first.json`。补抬起兜底后两条触屏交互通过，类型检查指出 React ref 需显式 undefined 初值，修正后最终 `npm.cmd run verify -- --e2e=app-play,app-map,app-sandbox,presentation-choice --keep-going` 全绿（98.4 秒，758 单测、46 浏览器，含类型／词条／节点／构建）；全部失败项已复验通过。无关演出关闭，战斗选择分组沿用原生演出。未重复跑已通过范围之外的专项。
+- 耗时：保留 app-play 33.9 秒、app-sandbox 37.9 秒、presentation-choice 22.3 秒预算提醒；手机新用例 13.0 秒包含两类目标的原生触摸拖动／取消／轻点序列及上下文启动，按可观察结果等待，无固定延时，未缩覆盖。尝试 --no-build 曾因缺可信指纹被入口拒绝，随后按正常入口构建；未改验证器或缓存记录。
+- 产物与状态：Build `0766180e918c7926`；报告 `.cache/verify/latest.json`，归档 `.cache/verify/fb136-touch.json`。FB-136 修复标识追平本构建，仍待真人复验；之前「先点当前玩家／空白再点目标」的临时绕行不再需要。未跑默认 verify／full，未打包、未发布、未提交。
+
+## 2026-12-11 · DEV-185／FB-136 战斗中的地图选择暂时收起战斗窗口
+
+- 基线：`master` / `f2831b1`，接续 DEV-184 与 1.2.0 未提交工作树，所有既有改动保留。真人追加：战斗中触发玩家／格子地图选择时窗口遮挡，需暂时收起。
+- 实现：Play 在当前战斗的地图选择已经演出就绪且本席可操作时，默认暂时收起战斗窗口；棋盘右上保留「展开战斗窗口／收起战斗窗口」，可以随时查看双方信息再收起。展开状态只绑定当前 choice.id，新选择重新默认收起；选择完成即恢复正常战斗窗口及战斗操作。状态仅在本地 UI，不提交命令、不改战斗结算或演出队列，不改变规则、协议、内容及存档版本。
+- 判据：在已登记 presentation-choice 增加 FB-136 战斗链路，覆盖桌面玩家选择、390px 手机格子选择、默认收起、手动展开与再次收起、真实地图点击提交原选项值、回答后恢复战斗防御按钮；没有新增 spec。创作说明与架构说明同步 CREATION／ARCHITECTURE。
+- 验证：沙箱外 `npm.cmd run verify:quick` 通过（20.5 秒，50 文件／758 单测，3547 词条／22 域、119 节点／43 目录）。`npm.cmd run verify:presentation -- --keep-going` 全绿（90.9 秒，758 单测、5 分组／53 浏览器，含构建与闸门），新增链路 2.2 秒；presentation-data 28.0 秒、presentation-choice 22.6 秒保留分组预算提醒，未缩覆盖。Build `508f2a6027382867`。报告 `.cache/verify/latest.json`，归档 `.cache/verify/fb136-combat.json`。已检查 `.cache/screenshots/fb136/combat-player.png` 与 `combat-panel.png`，确认地图不再被战斗窗口挡住且展开入口可见。夹具使用隔离数据目录。
+- 状态：FB-136 保留原需求和追加记录，修复标识追平 `508f2a6027382867`，仍待真人复验。未跑默认 verify／full，未打包、未发布、未提交。
+
+## 2026-12-11 · DEV-184／FB-136 玩家与格子直接在地图上选择
+
+- 基线：`master` / `f2831b1`，接续 DEV-183 与 1.2.0 未提交工作树，全部已有改动保留。真人要求处理 FB-136：玩家选择及同通道节点的玩家／格子选项支持直接点地图。
+- 实现：共用 preparedChoices 为纯玩家／格子列表附加可选 boardTarget，支持玩家／单位对象引用、格子对象引用及既有 ID 文本；回答仍提交原选项 value，保留结果类型与引擎校验。Play 在可操作且演出就绪时开放候选，玩家点高亮棋子，格子点高亮格子，均支持 Enter／空格；选择期间自动全图，结束恢复镜头。同格棋子拉开并纳入取景。混合类型、无法解析或同目标对应多种选项回落通用按钮；卡片弹窗、公开列表旁观与「不选择」保持原有入口。无规则、版本或存档迁移变化。
+- 判据：已有 engine 单测新增同类引用／文本 ID、原值结果、混合与无效目标回落覆盖；已登记 app-sandbox 新增串联交互，覆盖同格两名候选、非候选不可点、真实棋子点击、手机深色格子选择、键盘提交、可选跳过与普通按钮恢复。没有新增 spec，无需改登记表。
+- 验证：沙箱内 quick 的类型／词条／节点通过，Vitest 遇到既有 realpath EPERM，改用沙箱外相同入口；修正新增单测的类型写法后 quick 全绿（21.6 秒，50 文件／758 单测，3545 词条／22 域、119 节点／43 目录）。首条 FB-136 浏览器链路通过；追加同格覆盖后 `npm.cmd run verify -- --e2e=app-sandbox,app-play,app-map,presentation-layout --keep-going` 43／44 通过（128.9 秒），唯一失败为新增用例使用精确隐式 label 定位下拉框。改用 combobox 可访问名称后 `npm.cmd run verify -- --e2e=app-sandbox --grep=FB-136 --keep-going` 通过（42.0 秒，1 浏览器／758 单测，含构建与闸门）；全部失败项已复验通过。四分组其余 43 条无需重复执行。普通功能关闭无关演出；布局分组沿用原生镜头判据。
+- 产物：Build `b247f4d8d7c59337`；报告 `.cache/verify/latest.json`，归档 `.cache/verify/fb136.json`、`.cache/verify/fb136-first.json` 与 `.cache/verify/fb136-groups-first.json`。已检查 `.cache/screenshots/fb136/players.png`（桌面同格候选）与 `panels-phone-dark.png`（390px 深色格子选择）。各浏览器 worker 使用夹具隔离目录，未使用玩家数据。创作用法与字段架构同步 CREATION／ARCHITECTURE。
+- 状态：FB-136 resolve 为待验证，修复标识 `b247f4d8d7c59337`。待真人体验玩家／格子地图点选、同格区分与手机手感；未跑默认 verify／full，未打包、未发布、未提交。
+
+## 2026-12-11 · DEV-183 所有作品说明支持注释，引用帮助移至说明栏
+
+- 基线：`master` / `f2831b1`，接续 1.2.0 与 DEV-182 的未提交工作树，全部已有改动保留。真人要求注释功能／帮助覆盖每一种作品类型，作品引用格式帮助从标签处移到注释帮助旁。
+- 实现：移除 CardText 的 annotations 类型开关，所有作品说明在列表、首页、角色卡面和选择提示中显示注释下划线标签，明细均可打开注释；作品引用仍正常显示并跳转。主作品与内置效果的说明字段共用同一颗帮助，包含注释格式及 card／character／map／reserve／global／subgraph 六类引用格式；标签帮助仅保留用途与数量／长度限制。兼容原注释语法，不改存档、规则或数据版本。
+- 判据：app-library 新增一条覆盖卡片／角色／地图／储备／全局五种现有作品的摘要注释、明细弹窗、引用跳转及返回；app-workshop 的创作者默认值链路增加五类创建入口的帮助位置及标签帮助分离判据，内置全局创建链路补内置说明帮助判据。沿用已登记分组，无新增 spec。
+- 验证：quick 通过（24.2 秒，50 文件／757 单测、3542 词条／22 域、119 节点／43 目录）；`npm.cmd run verify -- --e2e=app-workshop,app-library,app-play,app-sandbox --keep-going` 首轮 59／60 通过（98.0 秒）；唯一失败是新增帮助检查用精确 label 匹配 textarea 时受其原始内容影响，截图确认图标实际存在。改用文本框的可访问名称定位，`npm.cmd run verify -- --e2e=app-workshop --grep=author.name --keep-going` 通过（1 条浏览器覆盖五类创建入口，43.0 秒，含 757 单测、构建与闸门），全部失败项已复验通过。Build `6d5bfd783202c66a`；报告 `.cache/verify/latest.json`，首轮 `.cache/verify/dev183-first.json`、收尾 `.cache/verify/dev183.json`。已检查帮助截图 `.cache/screenshots/dev183-help.png`。未跑 full、未打包、未提交。
+- 反馈：FB-135 保留原始「只用在卡文」需求作为历史，追加真人本轮扩展到所有作品的范围说明，更新修复标识为 `6d5bfd783202c66a`，状态仍待验证。
+
+
+## 2026-12-11 · DEV-182 卡文作品链接统一为文字与下划线
+
+- 基线：`master` / `f2831b1`，沿用 FB-132～135 的 1.2.0 未提交工作树，已有改动全部保留。真人要求作品引用链接在卡面等文字显示处与注释一致，只显示文本部分并加下划线。
+- 实现：`CardText` 的默认作品链接渲染从纯字符串拼接改为带下划线的文本；卡面、组卡、作品列表、首页、卡片选择提示共用。角色卡面及非卡片作品说明也接入同一链接显示，`annotations=false` 保证非卡文不解析注释。明细仍使用可点击作品链接；目标暂不可解析时也显示带下划线的标签。编辑框继续保留原始格式，数据和跳转目标不变，无版本／存档／规则变化。
+- 判据：已有 app-play 的 FB-132～135 链路混排 note 与 global 引用，检查作品列表、手牌均仅显示带下划线的标签，并在明细跳至对应全局作品后返回、继续打开注释；app-lobby 的 DEV-177 链路补组卡引用；app-library 的全类型互链补角色卡面引用标签。
+- 验证：`npm.cmd run verify:quick` 通过（17.4 秒，50 文件／757 单测、3541 词条／22 域、119 节点／43 目录）；`npm.cmd run verify -- --e2e=app-library,app-lobby,app-play,app-sandbox --keep-going` 通过（50 浏览器／757 单测，99.5 秒，含构建与闸门）。Build `e70c4e34af8606a8`，报告 `.cache/verify/latest.json`，归档 `.cache/verify/dev182.json`。已检查 `.cache/screenshots/fb132-135/annotation.png`，作品链接与注释混排均显示文字及下划线。app-library 25.2 秒、app-sandbox 33.5 秒的分组预算提醒保留，不缩覆盖。未跑 full、未打包、未提交。
+
+
+## 2026-12-11 · 1.2.0 功能波：FB-132～135（DEV-178～181）
+
+- 基线：`master` / `f2831b1`（提交标题「1.1.0正式版」，接手时两个 package 的实际发行号仍为 0.1.1）；工作树干净。真人要求反馈表 FB-132～135 作为 1.2.0 功能，两个 package 已改为 1.2.0；本波不打包、不发布、不提交。
+- DEV-178／FB-132：对局与沙盒侧栏「地图生效中效果」列出旗帜实例，名称打开明细，格子按钮发本地镜头定位请求；支持从全图退出并重复定位。
+- DEV-179／FB-133：新增 global 作品类型（独立／卡片及角色内置），共用储备生命周期，以 `__global` 保留占位符表示无持有者，不把普通持有者类型改成可选。新增给予／查找／层数／消耗／结束五类节点，支持常驻、事件、实例记录、AI 往返、导入导出、分享与续局；global 的 turn 计时按每个回合结束消耗。CONTENT 5→6，继续读 1～5；存储兼容 APP／协议／规则版本不动，联机仍要求同 build。
+- DEV-180／FB-134：将既有 property 开放为正常目录节点「获取单个属性」，稳定 ID 与求值不变，保留完整获取属性节点。
+- DEV-181／FB-135：卡文 `[文字](note:说明)`，明细中点击／键盘使用现有 popover 展开；手卡、组卡、库、首页、选择提示只显示下划线文字；非卡文不解析。作品链接格式保留。工坊卡文问号有格式说明。
+- 判据：新增 `tests/global-effects.test.ts` 9 项覆盖全局叠层、查询／结束／消耗、四种到期、永久、常驻、事件占位符、包往返及注释解析；AI 与 rooms 原文件新增全局往返和隔离续局／双席位私有记录判据；浏览器在已有 app-play、node-catalog 与 app-workshop 分组新增三条交互链路，app-library 补全局作品互链（无新增 spec）。节点清单 119／43。
+- 初验：quick 全绿（50 文件／757 单测、3540 词条／22 域、119 节点／43 目录）；新增两条浏览器交互全绿（58.2 秒，含构建及单测）。首次沙箱内 Vitest realpath EPERM，改用沙箱外同一入口；首次浏览器仅新用例误用「关闭」而实际按钮为「关闭明细」，修正后通过。截图在 `.cache/screenshots/fb132-135/`；已检查注释与手机截图，追加去掉注释继承的问号圆底，并让手机截图滚动到效果列表。
+- 收尾验证：quick 通过（28.2 秒，50 文件／757 单测，3541 词条／22 域、119 节点／43 目录）。先后定向覆盖 `app-library,app-workshop,app-lobby,app-play,app-sandbox,app-network,node-catalog,graph-config,graph-files,room-share,ai,presentation-layout`；首轮 110 项中 107 通过、3 项失败均为新增 global 分支引起「新储备效果」误落旧种类查找，修成互斥的 else-if 后三个旧用例全部通过。追加紧凑布局后 5 分组 60 项中 59 通过，新全局保存用例先因隐式 label 精确匹配不命中、后因上一条成功提示导致 GET 抢在保存完成前而失败；补明确 aria-label 与等待真实保存响应，未改覆盖。最后 3 分组 43 项中 42 通过，剩余全局保存用例在最终 `npm.cmd run verify -- --e2e=app-workshop --grep=FB-133 --keep-going` 中通过（57.9 秒，含 757 单测、构建与闸门）。其余旧失败项均已复验通过；没有遗留失败。报告 `.cache/verify/latest.json`；前两波报告 `.cache/verify/fb132-135-first-regression.json`、`fb132-135-compact-regression.json`，三分组报告 `fb132-135-final-groups.json`。
+- 同波测试维护：既有 rooms FB-009 用例曾从 CPU 已移动过的当前回合继续 +1，随机绕回原接管回合，使断言不稳定。改为明确切到「记录中的接管回合 +1」，保留交还控制权与关闭计时全部断言；之后各轮 757 单测通过。不改产品计时逻辑，不放宽超时、不缩覆盖。
+- 双向 LAN：`node --import tsx .cache/verify-fb133-lan.mjs`，两个独立服务通过本机 LAN IPv4 互换 A 房主／B 参与者与 B 房主／A 参与者，开局实际授予全局效果；两方向均确认 owner 占位符、层数 2、其他人手牌不可见与实例 memory 不下发。隔离目录 `.cache/fb133-lan-Yg4LbZ/`，报告 `verification.json`，Build `a36342a26e686417` 与最终 dist 一致。此项是双本机桌面服务验收，不代表 Android 或异机实测。普通验证关闭无关演出／动画／音频；未跑默认 verify 或 full，未打包。
+- 真人追加排版：地图效果区移到玩家列表下方，原生 details 默认折叠，标题显示总数；紧凑行、定位小按钮、展开 160px 滚动上限。明细与定位功能保留。已有 FB-132 交互链路增加位置、默认折叠、展开／收起／重开、收起高度 <50px、390px 无横溢出与全图定位判据。已检查浅色／深色／手机展开与折叠截图：`.cache/screenshots/fb132-135/map-effects.png`、`map-effects-dark.png`、`phone.png`、`phone-collapsed.png`；注释截图 `annotation.png`。
+- 文档：CREATION（创作格式／全局目标与计时）、RULES（全局规则）、ARCHITECTURE（数据／镜头／显示）、NODES（自动清单）、README 与试玩说明（开发版范围）。状态：FB-132～135 已 resolve 为待验证，修复标识 `a36342a26e686417`；待真人复验。反馈表 check 的 6 条提醒属于既有 FB-101／110／114 缺字段，未改其它反馈。没有发布物，不标 publish；本波未提交。
+
+
 ## 2026-12-10 · 0.1.1 正式版：当前预览阶段完结
 
 - 最终结果：第四轮 `npm.cmd run package:all` 成功，0.1.1 预览阶段正式完结；Build `97fba3a083b33c88`。full 全绿：23 项验证器自检、类型／3524 词条／114 节点、49 文件 746 单测、23 浏览器分组 188 项，381.0 秒，`budgetWarning: false`。报告 `.cache/verify/latest.json`；日志 `.cache/package-0.1.1-r4.log`。

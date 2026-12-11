@@ -5,6 +5,7 @@ import { CHARACTER_ROLE_LABELS } from '../shared/labels';
 import { CardArt } from './CardArt';
 import { FlavorText } from './FlavorText';
 import { NameRuby } from './NameRuby';
+import { CardText } from './CardText';
 
 /** `withDescription` is off inside the details dialog, which renders the same text with jump links. */
 export function CharacterCard({ character, withDescription = true, showFlavor = false, showRuby = false }: {
@@ -18,7 +19,7 @@ export function CharacterCard({ character, withDescription = true, showFlavor = 
       <span className="small-label">{CHARACTER_ROLE_LABELS[character.role]}</span>
       <strong><NameRuby text={showRuby ? character.nameRuby : undefined} />{character.name}</strong>
       <span className="character-card-stats">HP {character.hp} · ATK {displayValue(character.atk)} · DEF {displayValue(character.def)} · EVD {displayValue(character.evd)} · REC {displayValue(character.rec)}{character.role === 'player' && <>{t('room.ui.jsxp.29', { p0: tp(character.handKeep), p1: tp(character.cardUses) })}</>}</span>
-      {withDescription && character.description && <p>{character.description}</p>}
+      {withDescription && character.description && <p><CardText text={character.description} /></p>}
       {showFlavor && <FlavorText text={character.flavorText} />}
     </div>
   </div>;

@@ -91,6 +91,9 @@ define('reroute', tx('node.define_reroute'), 'pure', [port('value', tx('node.def
 define('comment', tx('node.define_comment'), 'pure', [], [], { text: '' });
 
 const target = port('target', tx('node.target_target'), unit), amount = port('amount', tx('node.target_amount'), t.number, 1), count = port('count', tx('node.target_count'), t.finite, 1);
+define('action:grantGlobal', tx('global.grant'), 'action', [port('definition', tx('global.kind'), t.object('reserveDefinition')), port('duration', tx('node.actions_duration'), t.number, 1), port('layers', tx('node.object_properties_layers'), t.finite, 1)], [], {}, false, tx('global.node_help'));
+define('action:endGlobal', tx('global.end'), 'action', [port('definition', tx('global.kind'), t.object('reserveDefinition'))], [], {}, false, tx('global.node_help'));
+define('action:consumeGlobal', tx('global.consume'), 'action', [port('definition', tx('global.kind'), t.object('reserveDefinition')), amount], [], { mode: 'layers' }, false, tx('global.node_help'));
 const actions: [string, string, GraphPort[], Record<string, unknown>?][] = [
   ['damage', tx('node.actions_damage'), [target, amount]], ['heal', tx('node.actions_heal'), [target, amount]], ['change', tx('node.actions_change'), [target, amount], { stat: 'stars' }],
   // FB-066（真人 11-13 01:19）：泛用的限时属性调整。属性与计时单位写在节点属性里（就是「属性固定」那七项 +

@@ -1,10 +1,130 @@
-import { test, expect } from './fixtures';
+import { test, expect, localURL } from './fixtures';
+import { match } from './presentation.helpers';
 import { mkdirSync } from 'node:fs';
 
 
 import { playPage, fillDeck } from './app.helpers';
 // FB-120 图像档要走真图：拿 art-fixtures 那份 64×64 正方形 WebP（服务端 `validImage()` 认这一种）。
 import { SQUARE_WEBP } from './art-fixtures';
+import { CONTENT_VERSION } from '../../src/shared/types';
+import { createGraph, createNode } from '../../src/shared/graph/types';
+
+for (const mobile of [false, true]) test(`FB-136 focused map targets accept another touch after dragging (${mobile ? 'mobile' : 'Windows touch'})`, async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: localURL(), hasTouch: true, isMobile: mobile, viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 } });
+  try {
+    const page = await context.newPage();
+    const { view, update, commands } = await match(page, true, false);
+    const cdp = await context.newCDPSession(page);
+    const panelId = view.players[0].position;
+    for (const kind of ['player', 'panel'] as const) {
+      view.pending = { id: `drag-${kind}`, actor: 'u0', kind: 'path', label: '拖动不提交', options: [{ value: panelId, label: '目标格' }] };
+      update();
+      await expect(page.getByRole('button', { name: '全图', exact: true })).toHaveAttribute('aria-pressed', 'false');
+      const body = page.locator(`.board-panel[data-panel="${panelId}"] .panel-body`);
+      await body.scrollIntoViewIfNeeded();
+      await page.locator(`.board-panel[data-panel="${panelId}"]`).focus();
+      const box = (await body.boundingBox())!;
+      const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      const board = page.locator('.board-svg.game-board');
+      const before = await board.getAttribute('viewBox');
+      const count = commands.length;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...point, id: 1 }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: point.x + 45, y: point.y + 15, id: 1 }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect(board).not.toHaveAttribute('viewBox', before!);
+      expect(commands).toHaveLength(count);
+      const id = kind === 'player' ? view.players[1].id : panelId;
+      view.pending = { id: `focus-${kind}`, actor: 'u0', kind: 'effect', label: '再次点目标', options: [{ value: `answer-${kind}`, label: '选定', boardTarget: { kind, id } }] };
+      update();
+      await expect(page.getByRole('button', { name: '全图', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      const target = page.locator(kind === 'player' ? `.board-pawn[data-player="${id}"]` : `.board-panel[data-panel="${id}"]`);
+      await target.focus();
+      await expect(target).toBeFocused();
+      const bounds = (await target.boundingBox())!;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2, id: 1 }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+      expect(commands).toHaveLength(count);
+      await target.tap();
+      await expect.poll(() => commands.at(-1)?.choiceId).toBe(`focus-${kind}`);
+      expect(commands.at(-1)?.value).toBe(`answer-${kind}`);
+      expect(commands).toHaveLength(count + 1);
+    }
+  } finally { await context.close(); }
+});
+
+test('FB-132 FB-133 FB-135 show map effects, locate banners and open card annotations', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const weather = { kind: 'global', id: 'fb133-weather', name: '全场天气', author: '', revision: 1, stacking: 'stack', unit: 'chapter', description: '无持有者天气说明', scripts: [] };
+  const graph = createGraph('event', '插旗', 'onPlay'), grant = createNode('action:grantGlobal');
+  grant.values = { definition: { $ref: 'reserveDefinition', id: weather.id }, duration: 3, layers: 2 };
+  graph.nodes.push(grant);
+  graph.edges.push({ id: 'grant', source: graph.nodes[0].id, sourcePort: 'next', target: grant.id, targetPort: 'in', kind: 'exec' });
+  const flag = { kind: 'card', id: 'fb132-flag', name: '注释旗帜', author: '', revision: 1, description: '放置[天气](note:这是被收起的天气规则)，参阅[天气作品](global:fb133-weather)。', cardType: 'banner', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], inlineReserves: [weather], effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: '1.2.0', definitions: [flag] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  const libraryCopy = page.locator('.work-card').filter({ has: page.getByRole('heading', { name: flag.name, exact: true }) }).locator('.work-card-desc');
+  await expect(libraryCopy.locator('u')).toHaveText(['天气', '天气作品']);
+  await expect(libraryCopy).not.toContainText('(global:');
+  await page.getByRole('heading', { name: flag.name, exact: true }).click();
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  const hand = page.locator('.hand-card', { hasText: flag.name }).first();
+  await expect(hand.locator('u')).toHaveText(['天气', '天气作品']);
+  await expect(hand).not.toContainText('(global:');
+  await expect(hand).not.toContainText('这是被收起');
+  await hand.click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  const effects = page.locator('.map-active-effects');
+  await expect(effects).not.toHaveAttribute('open');
+  await expect.poll(async () => effects.evaluate(element => !!element.previousElementSibling?.classList.contains('game-side'))).toBe(true);
+  await effects.locator('summary').click();
+  await expect(effects).toHaveAttribute('open', '');
+  await expect(effects).toContainText(flag.name);
+  await expect(effects).toContainText('全场天气 ×2');
+  mkdirSync('.cache/screenshots/fb132-135', { recursive: true });
+  await page.screenshot({ path: '.cache/screenshots/fb132-135/map-effects.png' });
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await page.screenshot({ path: '.cache/screenshots/fb132-135/map-effects-dark.png' });
+  await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+  await effects.getByRole('button', { name: flag.name, exact: true }).click();
+  const details = page.locator('.content-details');
+  await details.locator('.description-text').getByRole('link', { name: '天气作品', exact: true }).click();
+  await expect(details).toContainText(weather.description);
+  await details.getByRole('button', { name: '返回上一项', exact: true }).click();
+  await expect(details.locator('.card-annotation')).toHaveText('天气');
+  await details.getByRole('button', { name: '天气', exact: true }).click();
+  await expect(page.getByRole('tooltip')).toHaveText('这是被收起的天气规则');
+  await page.screenshot({ path: '.cache/screenshots/fb132-135/annotation.png' });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await details.getByRole('button', { name: '关闭明细', exact: true }).click();
+  await effects.getByRole('button', { name: weather.name, exact: false }).click();
+  await expect(details).toContainText(weather.description);
+  await details.getByRole('button', { name: '关闭明细', exact: true }).click();
+  // Locating while in overview must leave overview and focus the actual tile.
+  await page.getByRole('button', { name: '全图', exact: true }).click();
+  await effects.getByRole('button', { name: `定位 ${flag.name}`, exact: true }).click();
+  await expect(page.getByRole('button', { name: '全图', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  const panelId = await effects.getByRole('button', { name: `定位 ${flag.name}`, exact: true }).getAttribute('data-panel-id');
+  const library = await (await request.get('/api/library')).json();
+  const panel = library.definitions.find((d: { id: string }) => d.id === 'seed-orbit').panels.find((p: { id: string }) => p.id === panelId);
+  await expect.poll(async () => page.locator('.game-board').evaluate(svg => {
+    const [x, y, width, height] = svg.getAttribute('viewBox')!.split(/\s+/).map(Number);
+    return [Math.round(x + width / 2), Math.round(y + height / 2)];
+  })).toEqual([panel.x, panel.y]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await effects.scrollIntoViewIfNeeded();
+  await expect(effects).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: '.cache/screenshots/fb132-135/phone.png' });
+  await effects.locator('summary').click();
+  await expect(effects.locator('.map-active-list')).not.toBeVisible();
+  expect(await effects.evaluate(element => element.getBoundingClientRect().height)).toBeLessThan(50);
+  await page.screenshot({ path: '.cache/screenshots/fb132-135/phone-collapsed.png' });
+  await effects.locator('summary').click();
+  await expect(effects.getByRole('button', { name: `定位 ${flag.name}`, exact: true })).toBeVisible();
+});
 
 test('the player panel displays held gift cards', { tag: '@smoke' }, async ({ page }) => {
   await page.goto('/');

@@ -12,6 +12,8 @@ export const convenienceNodes: NodeDefinition[] = [];
 function add(id: string, label: string, inputs: GraphPort[], outputs: GraphPort[], description: string, example: string, notes: string[], config: Record<string, unknown> = {}, mode: NodeDefinition['mode'] = 'pure', passive = mode === 'pure', options?: NodeDefinition['configOptions']) {
   convenienceNodes.push({ type: `kit:${id}`, label, ...nodeCategory(`kit:${id}`), inputs: mode === 'pure' ? inputs : [p('in', tx('engine.s106'), t.exec), ...inputs], outputs: mode === 'action' ? [next, ...outputs] : outputs, description, help: { example, notes }, config, mode, passive, configOptions: options });
 }
+add('globalInstances', tx('global.find'), [reserve], [out(t.list(t.object('reserve')))], tx('global.node_help'), tx('global.node_help'), [tx('global.help')]);
+add('globalLayers', tx('global.layers'), [reserve], [out(t.finite)], tx('global.node_help'), tx('global.node_help'), [tx('global.help')]);
 const reserveNotes = [tx('convenience.reserve_notes_')];
 add('reserveLayers', tx('convenience.reserve_notes_reserve_layers'), [target, reserve], [out(t.finite)], tx('convenience.reserve_notes_.3'), tx('convenience.reserve_notes_.4'), [...reserveNotes, tx('convenience.reserve_notes_.5')]);
 add('hasReserve', tx('convenience.reserve_notes_has_reserve'), [target, reserve, p('minimum', tx('convenience.reserve_notes_minimum'), t.finite, 1)], [out(t.boolean)], tx('convenience.reserve_notes_.6'), tx('convenience.reserve_notes_.7'), [...reserveNotes, tx('convenience.reserve_notes_.8')]);

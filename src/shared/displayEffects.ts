@@ -358,7 +358,7 @@ export function seatDisplayMarkers(input: SeatDisplayInput): DisplayMarker[] {
   const reserves = new Map<string, number>();
   for (const effect of input.reserves ?? []) {
     const definition = input.lookup(effect.definitionId);
-    if (!definition?.display || definition.kind !== 'reserve') continue;
+    if (!definition?.display || (definition.kind !== 'reserve' && definition.kind !== 'global')) continue;
     // 叠加型是一份实例带层数、交叉型是每份实例各自独立起算，两边都并成「这个作品在这位玩家身上一共几层／几份」。
     reserves.set(effect.definitionId, (reserves.get(effect.definitionId) ?? 0) + (definition.stacking === 'stack' ? effect.layers : 1));
   }
@@ -441,7 +441,7 @@ export function displayChipContent(definition: Definition | undefined): DisplayC
  */
 export function supportsDisplayEffect(definition: Definition | undefined): boolean {
   if (!definition) return false;
-  return definition.kind === 'reserve' || (definition.kind === 'card' && definition.cardType === 'gift');
+  return (definition.kind === 'reserve' || definition.kind === 'global') || (definition.kind === 'card' && definition.cardType === 'gift');
 }
 
 /**
@@ -483,7 +483,7 @@ export function withDisplayOwnerImage<D extends Definition>(
 ): (definitionId: string) => D | undefined {
   return definitionId => {
     const found = lookup(definitionId);
-    if (!found || found.kind !== 'reserve' || found.image) return found;
+    if (!found || (found.kind !== 'reserve' && found.kind !== 'global') || found.image) return found;
     const image = displayOwnerImage(catalog, definitionId);
     // 泛型参数保留调用处的窄类型（`findReserve` 那边回来的是 `ReserveDefinition`，侧栏还要读它的 `unit`），
     // 所以这里只补一个 `image` 再断言回去——运行时确实只多这一个键。

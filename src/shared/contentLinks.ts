@@ -11,10 +11,10 @@ export type ContentLinkPart = string | ContentLink;
 export type ContentReferences = Record<ContentLinkKind, Set<string>>;
 
 export function emptyContentReferences(): ContentReferences {
-  return { card: new Set(), character: new Set(), map: new Set(), reserve: new Set(), subgraph: new Set() };
+  return { card: new Set(), character: new Set(), map: new Set(), reserve: new Set(), global: new Set(), subgraph: new Set() };
 }
 
-const linkPattern = /\[([^\]\r\n]+)\]\((card|character|map|reserve|subgraph):([A-Za-z0-9_-]{1,80})\)/g;
+const linkPattern = /\[([^\]\r\n]+)\]\((card|character|map|reserve|global|subgraph):([A-Za-z0-9_-]{1,80})\)/g;
 
 /** Splits text into plain runs and `[label](card:id)` / `[label](character:id)` / `[label](map:id)` / `[label](reserve:id)` links. */
 export function authoredContentLinks(text: string): ContentLinkPart[] {

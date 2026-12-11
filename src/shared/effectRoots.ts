@@ -13,7 +13,7 @@ export function effectRoots(definition: Definition) {
     // FB-020（第三轮返工）：标准事件入口对所有作品开放。普通卡片的事件图只在手牌期间以「只读记录」模式
     // 执行（写卡片实例记录 / 设置标记 / 日志，不能改变游戏状态），GIFT / BANNER 与其余作品照常全功率。
     event: definition.kind !== 'subgraph',
-    passive: definition.kind === 'character' || definition.kind === 'reserve' || sustainedCard,
+    passive: definition.kind === 'character' || (definition.kind === 'reserve' || definition.kind === 'global') || sustainedCard,
   };
 }
 
@@ -46,7 +46,7 @@ export function cardActivationLabel(cardType?: CardType) {
 }
 
 export function hasOwnTurn(definition: Definition) {
-  return definition.kind !== 'map' && (definition.kind !== 'character' || definition.role === 'player');
+  return definition.kind !== 'global' && definition.kind !== 'map' && (definition.kind !== 'character' || definition.role === 'player');
 }
 
 export function acceptsEffectHook(definition: Definition, hook: Hook) {
@@ -57,7 +57,7 @@ export function acceptsEffectHook(definition: Definition, hook: Hook) {
   // DEV-133（真人 2026-11-30）：「获得此效果时」绑的是**刚被授予的那一份储备实例**（引擎派发时按实例 ID 筛，
   // 见 engine/effects.ts 的 listeners），所以只有储备效果本体能订阅。独立储备与卡内储备都是 `kind === 'reserve'`，
   // 两边同一条口径；卡片、角色与地图身上没有「这一份效果」，下拉里根本不列这一条。
-  if (hook === 'onReserveGain') return definition.kind === 'reserve';
+  if (hook === 'onReserveGain') return (definition.kind === 'reserve' || definition.kind === 'global');
   const roots = effectRoots(definition);
   return hook === 'onPlay' ? roots.activation : roots.event;
 }

@@ -13,7 +13,7 @@ export function ReferenceBrowser({ catalog, draft, notify }: { catalog: Catalog;
   // The work being edited is listed once, using its live draft rather than the stored copy.
   const others = <T extends Definition>(list: T[]) => list.filter(item => item.id !== draft.id);
   const cards: CardDefinition[] = [...others(Object.values(catalog.cards)), ...(draft.kind === 'card' ? [draft] : [])];
-  const reserves: ReserveDefinition[] = [...others(Object.values(catalog.reserves ?? {})), ...(draft.kind === 'reserve' ? [draft] : [])];
+  const reserves: ReserveDefinition[] = [...others(Object.values(catalog.reserves ?? {})), ...((draft.kind === 'reserve' || draft.kind === 'global') ? [draft] : [])];
   const characters: CharacterDefinition[] = [...others(Object.values(catalog.characters)), ...(draft.kind === 'character' ? [draft] : [])];
   const maps: MapDefinition[] = [...others(Object.values(catalog.maps)), ...(draft.kind === 'map' ? [draft] : [])];
   // FB-054：卡内储备这个容器卡片与角色都有，「查找作品 ID」清单两边都要列出来。
@@ -24,7 +24,7 @@ export function ReferenceBrowser({ catalog, draft, notify }: { catalog: Catalog;
     ...cards.map(item => ({ item, kind: CONTENT_KIND_LABELS.card, owner: '' })),
     ...characters.map(item => ({ item, kind: contentWorkLabel(item), owner: '' })),
     ...maps.map(item => ({ item, kind: CONTENT_KIND_LABELS.map, owner: '' })),
-    ...reserves.map(item => ({ item, kind: CONTENT_KIND_LABELS.reserve, owner: '' })),
+    ...reserves.map(item => ({ item, kind: contentWorkLabel(item), owner: '' })),
     ...cards.flatMap(inlineEntries),
     ...characters.flatMap(inlineEntries),
   ];

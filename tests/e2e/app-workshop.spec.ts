@@ -308,6 +308,31 @@ test('the workshop survives an unconfigured variable node and shows it in the ge
   await expect(page.getByLabel('对局日志，最新记录在前')).toHaveCount(0);
 });
 
+test('FB-133 creates independent and inline global works in the workshop', async ({ page, request }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新建全局效果', exact: true }).click();
+  await page.getByLabel('作品名称', { exact: true }).fill('工坊独立全局');
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/library') && response.request().method() === 'POST' && response.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByLabel('作品名称', { exact: true }).fill('工坊内置全局卡');
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await page.getByRole('button', { name: '新建卡内储备效果', exact: true }).click();
+  await page.getByLabel('储备效果名称').fill('工坊内置全局');
+  const inlineHelp = page.getByLabel('储备效果说明').locator('..').locator('.help-tip');
+  await expect(inlineHelp).toHaveAttribute('title', /note:/);
+  await expect(inlineHelp).toHaveAttribute('title', /card:/);
+  await page.getByLabel('效果类型', { exact: true }).selectOption('global');
+  await page.getByLabel('新建图').selectOption('onReserveGain');
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/library') && response.request().method() === 'POST' && response.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+  const library = await (await request.get('/api/library')).json();
+  expect(library.definitions.find((d: { name: string }) => d.name === '工坊独立全局')).toMatchObject({ kind: 'global', unit: 'chapter' });
+  expect(library.definitions.find((d: { name: string }) => d.name === '工坊内置全局卡').inlineReserves[0]).toMatchObject({ kind: 'global', name: '工坊内置全局' });
+});
+
 test('the workshop saves standalone and inline reserve node documents', async ({ page, request }) => {
   await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
   await page.getByRole('button', { name: '新储备效果', exact: true }).click();
@@ -446,11 +471,22 @@ test('an author name set in the settings page fills the creator field of every n
   await expect(page.getByLabel('作者名', { exact: true })).toHaveValue(author);   // 站点数据，刷新与重开都在
 
   await page.getByRole('button', { name: '内容工坊', exact: true }).click();
-  for (const button of ['新卡片', '新角色', '新储备效果', '新地图']) {
+  for (const button of ['新卡片', '新角色', '新储备效果', '新建全局效果', '新地图']) {
     await page.getByRole('button', { name: button, exact: true }).click();
     // 地图那份基本信息藏在「地图设置」那一页里（那一栏不是新建之后第一眼就看到的地方）。
     if (button === '新地图') await page.getByRole('button', { name: '地图设置', exact: true }).click();
     await expect(creatorField, `${button} 的「创作者」那一栏`).toHaveValue(author);
+    const descriptionHelp = page.getByRole('textbox', { name: '作者说明', exact: true }).locator('..').locator('.help-tip');
+    await expect(descriptionHelp, `${button} 应提供注释与作品引用帮助`).toHaveAttribute('title', /note:/);
+    await expect(descriptionHelp).toHaveAttribute('title', /card:.*character:.*map:.*reserve:.*global:.*subgraph:/);
+    const tagsHelp = page.locator('.tag-editor-title .help-tip');
+    await expect(tagsHelp).toHaveAttribute('title', /最多 16 个/);
+    await expect(tagsHelp).not.toHaveAttribute('title', /card:|note:/);
+    await descriptionHelp.click();
+    await expect(page.getByRole('tooltip')).toContainText('[显示文字](note:补充说明)');
+    await expect(page.getByRole('tooltip')).toContainText('[显示文字](global:全局效果ID)');
+    if (button === '新建全局效果') await page.screenshot({ path: '.cache/screenshots/dev183-help.png' });
+    await page.keyboard.press('Escape');
     // 这份草稿不保存：确认框里选「仍要返回」，回作品库点下一颗新建。
     page.once('dialog', dialog => dialog.accept());
     await page.getByRole('button', { name: '返回作品库', exact: true }).click();

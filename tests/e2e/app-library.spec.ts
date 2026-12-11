@@ -5,6 +5,38 @@ import { mkdirSync } from 'node:fs';
 import { playPage } from './app.helpers';
 // FB-104（真人 2026-11-25 01:09）：标签胶囊的颜色判据（对比度、色相）走 tests/e2e/art-fixtures.ts 那一份助手。
 import { contrastRatio, parseRgb, rgbToHsl } from './art-fixtures';
+import { CONTENT_VERSION } from '../../src/shared/types';
+
+test('DEV-183 every work description supports annotations and work links together', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const library = await (await request.get('/api/library')).json();
+  const description = '查看[注释](note:所有作品都能使用注释)和[恢复说明](card:seed-rest)。';
+  const base = { author: '', revision: 1, description, scripts: [] };
+  const kinds = ['card', 'character', 'map'] as const;
+  const definitions = [
+    ...kinds.map(kind => ({ ...structuredClone(library.definitions.find((d: { id: string }) => d.id === ({ card: 'seed-rest', character: 'seed-wanderer', map: 'seed-orbit' })[kind])), id: `dev183-${kind}`, name: `DEV183-${kind}`, description })),
+    ...(['reserve', 'global'] as const).map(kind => ({ ...base, id: `dev183-${kind}`, name: `DEV183-${kind}`, kind, unit: 'chapter', stacking: 'stack' })),
+  ];
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: '全作品注释', definitions } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  for (const work of definitions) {
+    const row = page.locator('.work-card').filter({ has: page.getByRole('heading', { name: work.name, exact: true }) });
+    await expect(row.locator('.work-card-desc u')).toHaveText(['注释', '恢复说明']);
+    await expect(row.locator('.work-card-desc')).toHaveText('查看注释和恢复说明。');
+    await row.getByRole('heading', { name: work.name, exact: true }).click({ button: 'right' });
+    const dialog = page.locator('.content-details');
+    await dialog.getByRole('button', { name: '注释', exact: true }).click();
+    await expect(page.getByRole('tooltip')).toHaveText('所有作品都能使用注释');
+    await page.keyboard.press('Escape');
+    await dialog.locator('.description-text').getByRole('link', { name: '恢复说明', exact: true }).click();
+    await expect(dialog.getByRole('heading', { name: '恢复', exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: '返回上一项', exact: true }).click();
+    await expect(dialog.getByRole('heading', { name: work.name, exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: '关闭明细', exact: true }).click();
+  }
+});
 
 test('the workshop copies and deletes selected works together with their references intact', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
@@ -135,15 +167,22 @@ test('every kind of work links to every other kind from its details', async ({ p
   const target = { ...base, kind: 'card', id: 'allk-target', name: '全链目标卡', description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false };
   const hyper = { ...base, kind: 'card', id: 'allk-hyper', name: '全链Hyper卡', description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 0, hyper: true };
   const hero = { ...base, kind: 'character', id: 'allk-hero', name: '全链角色', role: 'player', hp: 5, handKeep: 3, atk: 0, def: 0, evd: 0, rec: 5, stars: 0, hyperId: 'allk-hyper',
-    description: '参阅[目标卡](card:allk-target)、[野怪](character:seed-wild)与[地图](map:seed-orbit)。' };
-  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: '全类型互链', definitions: [target, hyper, hero] } });
+    description: '参阅[目标卡](card:allk-target)、[野怪](character:seed-wild)、[地图](map:seed-orbit)与[天气](global:allk-global)。' };
+  const global = { ...base, kind: 'global', id: 'allk-global', name: '全链天气', description: '全局说明', stacking: 'stack', unit: 'chapter' };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 6, name: '全类型互链', definitions: [target, hyper, hero, global] } });
   expect(saved.ok(), await saved.text()).toBe(true);
   await playPage(page);
   await page.getByRole('button', { name: '创建房间', exact: true }).click();
   await page.getByLabel('你的角色').selectOption(hero.id);
+  await expect(page.locator('.character-card-button u')).toHaveText(['目标卡', '野怪', '地图', '天气']);
+  await expect(page.locator('.character-card-button')).not.toContainText('(card:');
   await page.locator('.character-card-button').click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('heading', { name: hero.name })).toBeVisible();
+  await expect(dialog.getByRole('region', { name: '关联作品' }).getByRole('link', { name: global.name })).toBeVisible();
+  await dialog.locator('.description-text').getByRole('link', { name: '天气' }).click();
+  await expect(dialog.getByRole('heading', { name: global.name })).toBeVisible();
+  await dialog.getByRole('button', { name: '返回上一项' }).click();
   // A character's notes reach a card, another character and a map, each with a link back.
   await dialog.locator('.description-text').getByRole('link', { name: '目标卡' }).click();
   await expect(dialog.getByRole('heading', { name: target.name })).toBeVisible();

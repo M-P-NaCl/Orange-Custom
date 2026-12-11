@@ -1,4 +1,5 @@
 import type { EffectContext, GameState, Value } from '../shared/types';
+import { findReserve } from './reserves';
 import { t } from '../shared/text';
 import { isReference, type GraphNode } from '../shared/graph/types';
 import { asNumber, isInfinite, storeNumber } from '../shared/effectValues';
@@ -43,7 +44,10 @@ function matches(a: Value, b: Value, op: string): boolean {
 }
 
 export function runConvenience(node: GraphNode, input: Record<string, Value>, host: ConvenienceHost): { outputs: Record<string, Value>; branch?: string } {
-  const id = node.type.slice(4), cfg = node.config, state = host.state;
+  let id = node.type.slice(4);
+  const globalQuery = ({ globalInstances: 'reserveInstances', globalLayers: 'reserveLayers' } as Record<string, string>)[id];
+  if (globalQuery) { id = globalQuery; input = { ...input, target: { $ref: 'unit', id: '__global' } }; }
+  const cfg = node.config, state = host.state;
   const result = (value: Value) => ({ outputs: { value } });
   const branch = (yes: boolean, outputs: Record<string, Value> = {}) => ({ outputs, branch: yes ? 'then' : 'else' });
   const prop = (object: Value, field: string): Value => { host.tick(); return objectProperty(state, object, field, host.context, host.passive); };
@@ -52,7 +56,8 @@ export function runConvenience(node: GraphNode, input: Record<string, Value>, ho
   const list = () => items(input.list);
   const predicate = (value: Value): boolean => { host.tick(); const result = host.predicate(String(cfg.functionId), value); if (typeof result !== 'boolean') throw new Error(t('engine.predicate_must_return_boolean')); return result; };
   if (['reserveLayers', 'hasReserve', 'reserveInstances', 'reserveTime', 'reserveBonus'].includes(id)) {
-    const owner = validObject(input.target).id, definition = validObject(input.definition).id;
+    const owner = globalQuery ? '__global' : validObject(input.target).id, definition = validObject(input.definition).id;
+    if (globalQuery && findReserve(state.catalog, definition)?.kind !== 'global') throw new Error(t('global.node_help'));
     const reserves = (state.reserves ?? []).filter(r => { host.tick(); return r.owner === owner && r.definitionId === definition; });
     const layers = reserves.reduce((sum, r) => { host.tick(); return sum + r.layers; }, 0);
     if (id === 'reserveLayers') return result(layers);

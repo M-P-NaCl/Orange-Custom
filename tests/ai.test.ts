@@ -17,6 +17,13 @@ async function done(ai:AiService,id:string) { for(let i=0;i<400;i++){const job=a
 const request=(definition:Definition)=>({definition,referenceIds:[],messages:[{role:'user',content:'使用时获得3星星'}]});
 
 describe('AI effect authoring',()=>{
+  it('FB-133 keeps inline global effect kinds through AI exchange', () => {
+    const d = fixture();
+    if (d.kind !== 'card') throw new Error('expected card');
+    d.inlineReserves = [{ kind: 'global', id: 'inline-weather', name: '天气', description: '', author: '', revision: 1, stacking: 'stack', unit: 'chapter', scripts: [], effectGraph: { version: 2, graphs: [], variables: [], records: [] } }];
+    const result = decodeAiEffects(encodeAiEffects(d).effects, d, []);
+    expect(result.kind === 'card' && result.inlineReserves?.[0].kind).toBe('global');
+  });
   it('round trips compact IDs, keeps layout and rejects malformed responses and unauthorized references',()=>{
     const d=fixture(),{effects}=encodeAiEffects(d);
     expect(effects.effect.graphs[0].nodes[0].position).toBeUndefined();
@@ -113,7 +120,8 @@ describe('AI effect authoring',()=>{
     // 实测 66768 字符，预算提到 67000，仍然只是兜底。
     // 2026-12-09：「常驻属性修正」加「运算」与骰子数量合并——第 9 节那条补了运算口径与合并顺序，
     // 实测 67220 字符，预算提到 67500，仍然只是兜底。
-    expect(prompt.length).toBeLessThan(67500);
+    // FB-133 adds five nodes and global ownership guidance; retain the complete catalog.
+    expect(prompt.length).toBeLessThan(70500);
     expect(prompt).toContain('optional<');expect(prompt).toContain('action:change');expect(prompt).not.toContain('undefined');
     // DEV-141（FB-121）：这颗一次性特效节点要进目录，并且那条「端口会随 config 变」的口径得写在说明书里，
     // 否则 AI 会给「画面中央」那一档白接一条 target 数据线（实际端口里没有它）。

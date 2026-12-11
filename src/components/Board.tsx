@@ -55,9 +55,11 @@ import type { BoardFlash } from './useGamePresentation';
 // 由这个 hook 按镜头通道的事件驱动 useBoardCamera 的 shake／glide；这一层只画棋盘通道的十六件。
 import { useBoardCameraFx } from './useBoardCameraFx';
 // （图标与箭头的画法见 components/PanelGlyph.tsx）
-interface Props { overlay?: import('react').ReactNode; selectablePanels?: string[]; /** FB-031：候选格上写的字样（分叉口「可走」、虫洞节点「可传送」）。 */ choiceTag?: string; positions?: Record<string, string>; cue?: GameEvent; map: MapDefinition; game?: PlayerView; /** FB-030：实时快照。棋盘上的路线叠加层只认它仍然挂起的那条选择，见下方 overlayPending。 */ live?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void;
+interface Props { focusRequest?: { panel: string; serial: number }; overlay?: import('react').ReactNode; selectablePanels?: string[]; /** FB-031：候选格上写的字样（分叉口「可走」、虫洞节点「可传送」）。 */ choiceTag?: string; positions?: Record<string, string>; cue?: GameEvent; map: MapDefinition; game?: PlayerView; /** FB-030：实时快照。棋盘上的路线叠加层只认它仍然挂起的那条选择，见下方 overlayPending。 */ live?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void;
   /** FB-071（真人 11-13 13:31）：地图编辑器的自由镜头——打开滚轮缩放与拖动平移，并在画布上给「放大 / 缩小 / 适应整盘」三颗按钮。对局那边不传，镜头仍只跟回合玩家走。 */
   cameraTools?: boolean;
+  selectablePlayers?: string[];
+  onSelectPlayer?: (id: string) => void;
   /** FB-071（复验加要求，真人 11-13 15:05）：开着才在空白处拖框多选；关掉时拖空白＝平移画布。开关在地图编辑器工具条那两颗按钮上，默认是平移。Shift 点格子加选与这颗无关。 */
   marquee?: boolean;
   /** FB-071：框选出来的那批格子，与 `selected`（属性面板看的那一格）分开画。 */
@@ -80,15 +82,28 @@ interface Props { overlay?: import('react').ReactNode; selectablePanels?: string
    *  它们不画在这一层——`useBoardCameraFx` 拿它们驱动镜头（震屏／推近／拉远／平移）。 */
   cameraFlashes?: BoardFlash[];
 }
-export function Board({ overlay, selectablePanels = [], choiceTag, cue, positions, map, game, live, small, selected, onSelect, onMove, showIds, onInspect, cameraTools, marquee, multiSelected = [], onMarqueeSelect, onPanelToggle, spawnSeats, autoOverview, flashes, cameraFlashes }: Props) {
+export function Board({ focusRequest, overlay, selectablePanels = [], selectablePlayers = [], onSelectPlayer, choiceTag, cue, positions, map, game, live, small, selected, onSelect, onMove, showIds, onInspect, cameraTools, marquee, multiSelected = [], onMarqueeSelect, onPanelToggle, spawnSeats, autoOverview, flashes, cameraFlashes }: Props) {
   const [drag, setDrag] = useState<string>();
   // FB-071：编辑器里的橡皮筋框选（棋盘坐标，画在 svg 里所以跟着镜头一起缩放）与「按住空格平移」的按键状态。
   const [marqueeBox, setMarqueeBox] = useState<{ x0: number; y0: number; x1: number; y1: number; additive: boolean }>();
   const spaceDown = useRef(false);
   // 框选抬手后浏览器还会补一次 click（落点可能正好在一格上），不吃掉它就会把刚框好的多选清空。
   const marqueeDragged = useRef(false);
+  const focusedPress = useRef<{ target: Element; pointerId: number; x: number; y: number; started: number } | undefined>(undefined);
+  const submittedTouch = useRef<Element | undefined>(undefined);
   const press = useInspectPress<SVGGElement>();
   const layout = mapBoardLayout(map);
+  // 选择时同格棋子拉开，取景也要包含它们，避免边缘格子的候选被裁掉。
+  if (selectablePlayers.length && game) for (const player of game.players) {
+    const position = positions?.[player.id] ?? player.position;
+    const panel = map.panels.find(panel => panel.id === position);
+    if (!panel) continue;
+    const occupants = game.players.filter(unit => (positions?.[unit.id] ?? unit.position) === position);
+    const x = panel.x + (occupants.indexOf(player) - (occupants.length - 1) / 2) * 42;
+    layout.left = Math.min(layout.left, x - 55);
+    layout.right = Math.max(layout.right, x + 55);
+    layout.top = Math.min(layout.top, panel.y - 70);
+  }
   const maxX = layout.right - layout.left, maxY = layout.bottom - layout.top;
   const positionOf = (player: { id: string; position: string }) => positions?.[player.id] ?? player.position;
   const movement = cue?.presentation?.type === 'move' ? cue.presentation : undefined;
@@ -179,6 +194,17 @@ export function Board({ overlay, selectablePanels = [], choiceTag, cue, position
     active ? `${turn}:${positionOf(active)}` : undefined,
     movement ? movementStepMs(movement) : undefined,
     { origin: { x: layout.left, y: layout.top }, locked: wholeBoard, ...(cameraTools ? { freeLook: true, zoomMin: 0.6 } : {}) });
+  const focusedSerial = useRef<number>(undefined);
+  useEffect(() => {
+    if (!focusRequest || focusedSerial.current === focusRequest.serial) return;
+    const panel = map.panels.find(p => p.id === focusRequest.panel);
+    if (!panel) return;
+    setOverview(false); setAutoDismissed(true);
+    if (wholeBoard) return;
+    camera.cancelFx();
+    camera.setView(panel.x, panel.y, Math.max(1.55, camera.zoom));
+    focusedSerial.current = focusRequest.serial;
+  }, [focusRequest, wholeBoard]);
   // DEV-169：`playerZoom` 在未锁定的每一次渲染里都跟着玩家镜头的当前倍率（与 useBoardCamera 里
   // lockedRef／cameraRef 那几处同一写法）。进全图那一次提交里 zoom 已经被复位成 1（按钮处理器与下面
   // 那个 effect 都在同一批里 reset），所以只在未锁定时写——进全图那一刻这份 ref 里留着的才是
@@ -220,6 +246,31 @@ export function Board({ overlay, selectablePanels = [], choiceTag, cue, position
   function boardPoint(event: { clientX: number; clientY: number }) {
     const matrix = svg.current?.getScreenCTM();
     return matrix ? new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()) : undefined;
+  }
+  function capturePress(event: React.PointerEvent<SVGSVGElement>) {
+    if (!event.isPrimary || event.button !== 0) { focusedPress.current = undefined; return; }
+    // 棋子会停止冒泡，全图锁定也会让相机提前返回，故在捕获阶段清掉上次手势。
+    camera.dragged.current = false; marqueeDragged.current = false;
+    submittedTouch.current = undefined; focusedPress.current = undefined;
+    const target = (event.target as Element).closest('.board-pawn.pawn-choice,.board-panel.choice');
+    if (target && document.activeElement === target && ['touch', 'pen'].includes(event.pointerType)) {
+      focusedPress.current = { target, pointerId: event.pointerId, x: event.clientX, y: event.clientY, started: performance.now() };
+    }
+  }
+  function captureRelease(event: React.PointerEvent<SVGSVGElement>) {
+    const press = focusedPress.current;
+    focusedPress.current = undefined;
+    if (!press || press.pointerId !== event.pointerId || camera.dragged.current || marqueeDragged.current
+      || performance.now() - press.started >= 500 || Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8
+      || !press.target.contains(event.target as Node)) return;
+    const player = press.target.getAttribute('data-player'), panel = press.target.getAttribute('data-panel');
+    if (player && selectablePlayers.includes(player)) onSelectPlayer?.(player);
+    else if (panel && selectablePanels.includes(panel)) onSelect?.(panel);
+    else return;
+    // 部分触屏只产生 pointerup、不补 click；已聚焦目标的再次轻点在这里提交。
+    // 若浏览器随后补 click，捕获阶段吃掉同一手势的那次，避免重复发送。
+    submittedTouch.current = press.target;
+    event.preventDefault();
   }
   /** FB-071：画布上的按下分三种——按住空格或按着中键＝平移；鼠标在空白处拖＝橡皮筋框选；手机拖空白仍是平移。 */
   function canvasDown(event: React.PointerEvent<SVGSVGElement>) {
@@ -380,12 +431,16 @@ export function Board({ overlay, selectablePanels = [], choiceTag, cue, position
     <button className="button secondary" onClick={() => camera.scale(1 / 1.4)}>{t('workshop.map.zoom_out')}</button>
     <button className="button secondary" onClick={() => { if (fitBox) camera.fitTo(fitBox); }}>{t('workshop.map.zoom_fit')}</button>
     <span className="map-zoom-readout" title={t('workshop.map.zoom_hint')}>{Math.round(camera.zoom * 100)}%</span>
-  </div>}<svg ref={svg} className={`board-svg ${game ? 'game-board' : ''} ${small ? 'small' : ''} ${onMove ? 'editable' : ''}`} viewBox={camera.viewBox} onPointerDown={canvasDown}
+  </div>}<svg ref={svg} className={`board-svg ${game ? 'game-board' : ''} ${small ? 'small' : ''} ${onMove ? 'editable' : ''}`} viewBox={camera.viewBox} onPointerDownCapture={capturePress}
+    onPointerMoveCapture={event => { const press = focusedPress.current; if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 8) focusedPress.current = undefined; }}
+    onPointerUpCapture={captureRelease}
+    onPointerCancelCapture={() => { focusedPress.current = undefined; }}
+    onPointerDown={canvasDown}
     onPointerMove={canvasMove}
     onPointerUp={canvasUp}
     onPointerLeave={camera.pointerEnd}
     onPointerCancel={canvasUp}
-    onClickCapture={event => { if (marqueeDragged.current) { marqueeDragged.current = false; event.stopPropagation(); event.preventDefault(); return; } if ((game || marqueeBox || cameraTools) && camera.dragged.current && event.detail) event.stopPropagation(); }}
+    onClickCapture={event => { if (event.detail && submittedTouch.current?.contains(event.target as Node)) { submittedTouch.current = undefined; event.stopPropagation(); event.preventDefault(); return; } if (marqueeDragged.current) { marqueeDragged.current = false; event.stopPropagation(); event.preventDefault(); return; } if ((game || marqueeBox || cameraTools) && camera.dragged.current && event.detail) event.stopPropagation(); }}
     aria-label={t('roomx.5259', { p0: map.name })}>
     {/* DEV-176 追记（真人：「箭头的部分不是很好看，头儿可以更大一点」）：箭头三角加宽加长（底边占满
         viewBox 高度、尖头顶到底），整枚 marker 放大（5→7）；refX 按「尖头离顶点的距离不变」换算
@@ -539,7 +594,8 @@ export function Board({ overlay, selectablePanels = [], choiceTag, cue, position
       const panel = map.panels.find(p => p.id === position);
       if (!panel) return null;
       const occupants = game.players.filter(unit => positionOf(unit) === position);
-      const offset = (occupants.indexOf(player) - (occupants.length - 1) / 2) * 17;
+      const offset = (occupants.indexOf(player) - (occupants.length - 1) / 2) * (selectablePlayers.length ? 42 : 17);
+      const pickable = selectablePlayers.includes(player.id);
       const image = game.catalog.characters[player.characterId]?.image;
       // FB-120：这位玩家「持有中」的储备与 GIFT 该在棋子旁画哪几颗常驻徽标（作品没配展示就一颗都不画）。
       const displays = seatDisplayMarkers({
@@ -550,8 +606,8 @@ export function Board({ overlay, selectablePanels = [], choiceTag, cue, position
         // 席位号只用来把两人同格时的两圈环绕错开（`DISPLAY_SEAT_ANGLE_OFFSET`），不参与任何判定。
         seat: player.seat,
       });
-      return <g key={player.id} data-player={player.id} data-position={position} data-motion={movement?.actor === player.id ? movement.method : undefined} data-warp-phase={movement?.method === 'warp' && movement.actor === player.id ? position === movement.path[0] ? 'out' : 'in' : undefined} className={`board-pawn ${player.id === active?.id ? 'active-pawn' : ''} ${cue?.presentation?.actor === player.id ? `pawn-cue-${cue.presentation.type}` : ''} ${cue?.presentation?.type === 'resource' && cue.presentation.actor === player.id ? cue.presentation.delta < 0 ? 'pawn-loss' : 'pawn-gain' : ''}`} style={{ '--pawn-step': `${movement ? movementStepMs(movement) : 420}ms`, transform: `translate(${panel.x + offset}px, ${panel.y - 26}px)`, opacity: player.ko ? .45 : 1 } as React.CSSProperties}>
-        <circle className="pawn-halo" r="18" fill="none" stroke={SEAT_COLORS[player.seat]} strokeWidth="2" />
+      return <g role={pickable ? 'button' : undefined} tabIndex={pickable ? 0 : undefined} aria-label={pickable ? `${player.name} · ${t('room.ui.pick_target')}` : undefined} onPointerDown={pickable ? event => event.stopPropagation() : undefined} onClick={pickable ? event => { event.stopPropagation(); onSelectPlayer?.(player.id); } : undefined} onKeyDown={pickable ? event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); if (!event.repeat) onSelectPlayer?.(player.id); } } : undefined} key={player.id} data-player={player.id} data-position={position} data-motion={movement?.actor === player.id ? movement.method : undefined} data-warp-phase={movement?.method === 'warp' && movement.actor === player.id ? position === movement.path[0] ? 'out' : 'in' : undefined} className={`board-pawn ${pickable ? 'pawn-choice' : ''} ${player.id === active?.id ? 'active-pawn' : ''} ${cue?.presentation?.actor === player.id ? `pawn-cue-${cue.presentation.type}` : ''} ${cue?.presentation?.type === 'resource' && cue.presentation.actor === player.id ? cue.presentation.delta < 0 ? 'pawn-loss' : 'pawn-gain' : ''}`} style={{ '--pawn-step': `${movement ? movementStepMs(movement) : 420}ms`, transform: `translate(${panel.x + offset}px, ${panel.y - 26}px)`, opacity: player.ko ? .45 : 1 } as React.CSSProperties}>
+        {pickable && <><circle className="pawn-choice-ring" r="19" /><text className="pawn-choice-label" textAnchor="middle" y="-25">{player.name}</text></>}<circle className="pawn-halo" r="18" fill="none" stroke={SEAT_COLORS[player.seat]} strokeWidth="2" />
         <circle key={position} className="pawn-landing" cy="18" r="18" fill="none" stroke={SEAT_COLORS[player.seat]} strokeWidth="2" />
         <g key={`body:${position}`} className="pawn-body">
         <circle r="12" fill={SEAT_COLORS[player.seat]} stroke="#fff" strokeWidth="2.5" />

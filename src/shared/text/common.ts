@@ -8,6 +8,23 @@
 
 /** 事件参数名（引擎下发 `EventField` 代码，界面按这张表显示）。 */
 export const commonTexts = {
+  'global.locate_action': '定位',
+  'global.query_category': '全局效果/查询',
+  'global.action_category': '全局效果/操作',
+  'common.description_annotation_hint': '注释格式：[显示文字](note:补充说明)。所有作品的作者说明都可使用；明细中点文字查看，其它显示位置只显示下划线文字。',
+  'global.node_help': '操作无持有者的全局效果；定义可引用独立作品或本作品内置效果。实例可接获取属性、结束储备实例、消耗储备实例。',
+  'global.help': '无持有者的效果。使用全局占位符，不能作为玩家或单位操作；请显式指定实际目标。自身回合计时按每个回合消耗，其余计时与储备效果一致。',
+  'global.layers': '全局效果层数',
+  'global.find': '查找全局效果',
+  'global.consume': '消耗全局效果',
+  'global.end': '结束全局效果',
+  'global.grant': '给予全局效果',
+  'global.owner': '全局',
+  'global.locate': '定位 {name}',
+  'global.active': '地图生效中效果',
+  'global.effect_kind': '效果类型',
+  'global.new': '新全局效果',
+  'global.kind': '全局效果',
   'common.event_field.event_actor': '事件操作者',
   'common.event_field.event_target': '事件作用对象',
   'common.event_field.event_card': '事件卡片 ID',

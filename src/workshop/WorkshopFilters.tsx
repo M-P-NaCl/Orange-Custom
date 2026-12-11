@@ -32,7 +32,7 @@ import { tagChipStyle } from '../shared/tagPalette';
 
 interface Props {
   /** 当前的作品类型标签页：卡片类型 / 等级 / 星星这三组只在「卡片」下给出。 */
-  kind: 'all' | 'card' | 'character' | 'map' | 'reserve' | 'subgraph';
+  kind: 'all' | 'card' | 'character' | 'map' | 'reserve' | 'global' | 'subgraph';
   /** 现采条件：来自当前标签页 + 搜索框筛出来的那一份结果（不跟着已生效的筛选收缩）。 */
   options: WorkFilterOptions;
   sort: WorkSort | null;

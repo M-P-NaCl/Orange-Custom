@@ -173,7 +173,7 @@ export function acceptsEffectContext(key: ContextKey, definition: Definition, ho
   // 新式节点图本来就能读「上下文 → 攻击者 / 防御者」（任何作品都能读，见 shared/graph/registry.ts 的 battle），
   // 这里补的是旧式语句与旧图 lowering 这一条通道：不改卡片类型，只在 onPlay 这一个入口放行。
   const playedAsBattleCard = hook === 'onPlay' && definition.kind === 'card' && !!definition.battleUsable;
-  if (key === 'layers') return definition.kind === 'reserve';
+  if (key === 'layers') return (definition.kind === 'reserve' || definition.kind === 'global');
   // FB-020：卡片记录图 / onPlay 用「这张卡片实例」与事件参数（如被抽到的卡实例 ID）比对相关性。
   if (key === 'cardInstance') return definition.kind === 'card';
   if (key === 'battleOpponent') return allowsBattleOpponent(hook, cardType) || playedAsBattleCard;

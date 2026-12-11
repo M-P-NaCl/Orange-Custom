@@ -44,6 +44,6 @@ export function inlineReserveOwner(owners: readonly (CardDefinition | CharacterD
 export function inlineReserveScope(definition: Definition | undefined, owners: readonly (CardDefinition | CharacterDefinition)[]): ReserveDefinition[] {
   if (supportsInlineReserves(definition)) return definition.inlineReserves ?? [];
   // 内置储备自己也是一个执行源，手上只有那份储备定义，先反查所属作品再取整件作品的那一层。
-  if (definition?.kind !== 'reserve') return [];
+  if ((definition?.kind !== 'reserve' && definition?.kind !== 'global')) return [];
   return inlineReservesOf(inlineReserveOwner(owners, definition.id));
 }

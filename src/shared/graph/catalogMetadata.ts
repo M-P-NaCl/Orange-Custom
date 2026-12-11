@@ -37,6 +37,8 @@ export const nodeCategories = [
   { id: 'cards.handAction', label: tx('node.help.enrich_node_definition_.5') },
   { id: 'cards.deckQuery', label: tx('convenience.property_config_.6') },
   { id: 'cards.deckAction', label: tx('node.help.enrich_node_definition_.4') },
+  { id: 'globals.query', label: tx('global.query_category') },
+  { id: 'globals.action', label: tx('global.action_category') },
   { id: 'reserves.query', label: tx('convenience.reserve_notes_.2') },
   { id: 'reserves.action', label: tx('node.help.enrich_node_definition_.3') },
   { id: 'passive.stat', label: tx('node.help.enrich_node_definition_') },
@@ -88,6 +90,8 @@ const groupedTypes: Record<NodeCategoryId, readonly string[]> = {
   'cards.handAction': ['action:draw', 'action:discard', 'action:giveCard', 'action:transferCard', 'action:discardCard', 'action:setMarker', 'action:useCard'],
   'cards.deckQuery': ['kit:deckTop', 'kit:discardTop'],
   'cards.deckAction': ['action:deckToHand', 'action:deckToDiscard', 'action:addToDeck', 'action:shuffleDeck'],
+  'globals.query': ['kit:globalInstances', 'kit:globalLayers'],
+  'globals.action': ['action:grantGlobal', 'action:endGlobal', 'action:consumeGlobal'],
   'reserves.query': ['kit:reserveLayers', 'kit:hasReserve', 'kit:reserveInstances', 'kit:reserveTime', 'kit:reserveBonus'],
   'reserves.action': ['action:grantReserve', 'action:endReserve', 'action:consumeReserve', 'action:endReserveInstance', 'action:consumeReserveInstance'],
   'passive.stat': ['action:passiveModifier', 'action:fixStat'],
@@ -101,7 +105,7 @@ const groupedTypes: Record<NodeCategoryId, readonly string[]> = {
 };
 const passiveTypes = new Set(['action:passiveModifier', 'action:restrictDiceFaces', 'action:restrictCardUse', 'action:adjustCardCost', 'action:fixStat', 'action:adjustDamage']);
 export const nodeMetadata: NodeMetadata[] = nodeCategories.flatMap(category => groupedTypes[category.id].map(type => ({
-  type, categoryId: category.id, identity: type === 'entry' ? 'automatic' : type === 'property' ? 'compatibility' : type === 'return' ? 'return' : passiveTypes.has(type) ? 'passive' : 'node',
+  type, categoryId: category.id, identity: type === 'entry' ? 'automatic' : type === 'return' ? 'return' : passiveTypes.has(type) ? 'passive' : 'node',
 })));
 const byType = new Map(nodeMetadata.map(item => [item.type, item]));
 if (byType.size !== nodeMetadata.length) throw new Error('Duplicate node metadata type');

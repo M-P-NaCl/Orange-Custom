@@ -61,7 +61,7 @@ export function normalizeSavedResources(target: Player | Npc) {
 export function uid(s: GameState, prefix = 'i') { return `${prefix}${s.nextId++}`; }
 export function player(s: GameState, id: string): Player { const p = s.players.find(p => p.id === id); if (!p) throw new Error(t('engine.error.player_missing', { id })); return p; }
 export function unit(s: GameState, id: string): Player | Npc { const p = s.players.find(p => p.id === id) ?? s.npcs.find(p => p.id === id); if (!p) throw new Error(t('engine.error.unit_missing', { id })); return p; }
-export function unitName(s: GameState, id: string) { const p = unit(s, id); return 'name' in p ? p.name : s.catalog.characters[p.characterId].name; }
+export function unitName(s: GameState, id: string) { if (id === '__global') return t('global.owner'); const p = unit(s, id); return 'name' in p ? p.name : s.catalog.characters[p.characterId].name; }
 /**
  * 一个常驻来源：作品定义、它挂在谁身上（收件人口径要用）、生效层数与储备实例。
  * FB-056 起「属性修正」与「使用卡片限制 / 使用费用修正」两条查询共用这一份遍历，
@@ -540,7 +540,7 @@ export function expireReserves(s: GameState, scope: 'turn' | 'chapter' | 'battle
     const definition = findReserve(s.catalog, effect.definitionId);
     if (!definition) return false;
     if (effect.remaining === 'permanent' || definition.unit !== scope) return true;
-    if (scope === 'turn' && effect.owner !== id && !s.npcs.some(npc => npc.id === effect.owner)) return true;
+    if (scope === 'turn' && definition.kind !== 'global' && effect.owner !== id && !s.npcs.some(npc => npc.id === effect.owner)) return true;
     if (scope === 'chapter') {
       // 旧存档无法还原获得时机，从续局时的当前席位重新起算。
       effect.chapterTick ??= nextChapterReserveTick(s);

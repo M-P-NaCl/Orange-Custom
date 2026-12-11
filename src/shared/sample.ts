@@ -71,7 +71,7 @@ export function toCatalog(pack: ContentPack): Catalog {
     if (item.kind === 'card') catalog.cards[item.id] = item;
     if (item.kind === 'character') catalog.characters[item.id] = item;
     if (item.kind === 'map') catalog.maps[item.id] = item;
-    if (item.kind === 'reserve') (catalog.reserves ??= {})[item.id] = item;
+    if ((item.kind === 'reserve' || item.kind === 'global')) (catalog.reserves ??= {})[item.id] = item;
     if (item.kind === 'subgraph') (catalog.subgraphs ??= {})[item.id] = item;
   }
   return catalog;

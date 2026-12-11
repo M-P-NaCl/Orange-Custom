@@ -22,7 +22,7 @@ export function initialScene(catalog: Catalog, draft: Definition, mapId: string,
   }));
   const state = createGame(setupCatalog, mapId, players, 42, 'workshop-sandbox', true);
   state.catalog = catalog;
-  if (draft.kind === 'reserve') grantReserve(state, draft, state.players[0].id, 3, 1);
+  if ((draft.kind === 'reserve' || draft.kind === 'global')) grantReserve(state, draft, state.players[0].id, 3, 1);
   if (draft.kind !== 'card') state.players[0].turns = 0;
   if (draft.kind === 'card') {
     state.players[0].stars = Math.max(20, draft.cost);
@@ -81,7 +81,7 @@ export function GameSandbox({ draft, initial, close, onFault }: { draft: Definit
   const [phase, setPhase] = useState<Phase>(() => {
     if (draft.kind === 'map') return 'chapterStart';
     if (draft.kind === 'character') return draft.role === 'player' ? 'turnStart' : 'battle';
-    if (draft.kind === 'reserve') return 'turnStart';
+    if ((draft.kind === 'reserve' || draft.kind === 'global')) return 'turnStart';
     return draft.kind === 'card' && draft.cardType === 'battle' ? 'battle' : 'standby';
   });
   const [state, setState] = useState(() => startScene(scene, actor, phase, opponent));

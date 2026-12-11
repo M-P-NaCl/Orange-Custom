@@ -520,6 +520,7 @@ export const workshopTexts = {
   'workshop.jsx.138': '[显示文字](character:角色ID)',
   'workshop.jsx.139': '[显示文字](map:地图ID)',
   'workshop.jsx.140': '[显示文字](reserve:储备ID)',
+  'workshop.description_other_links': '[显示文字](global:全局效果ID)、[显示文字](subgraph:子图ID)',
   'workshop.jsx.141': ' 在明细里生成跳转链接；「查找作品 ID」面板可复制。',
   'workshop.jsx.142': '角色 Hyper 卡（从公共牌堆中的空白 Hyper 卡转换）',
   'workshop.jsx.143': '导入图片',
@@ -716,7 +717,7 @@ export const workshopTexts = {
   'workshop.jsx.195': '排序 · 筛选',
   // ② 标签那行说明里写的是 JSX 实体 `&nbsp;`（编译成 U+00A0），字典里直接把那个字符写成转义，
   //    渲染结果一字不差；句末那个空格原本就贴在后面的 <code> 前，照抄不 trim。
-  'workshop.jsx.196': '标签供效果节点判断（读取对象属性 → 包含）与作品库筛选使用，规则上没有额外含义；最多 16 个、每个 24 字。\u00A0可用 ',
+  'workshop.jsx.196': '标签供效果节点判断（读取对象属性 → 包含）与作品库筛选使用，规则上没有额外含义；最多 16 个、每个 24 字。',
   // FB-088（真人 2026-11-23 10:41）：「增加“卡组预设”功能……使玩家可以预先准备10张由自己制作的卡片准备的卡组，
   // 进入房间时可以一键设置好本局的卡组。入口在工坊与首页都提供一个。」这块面板就是那两处入口共用的管理器。
   'workshop.deck_presets': '卡组预设',

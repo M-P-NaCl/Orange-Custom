@@ -10,7 +10,7 @@ import { cardHueStyle } from '../shared/cardTypePalette';
 import { CardTags } from './CardTags';
 import { FlavorText } from './FlavorText';
 import { NameRuby } from './NameRuby';
-import { authoredReserveLinks } from '../shared/reserveLinks';
+import { CardText } from './CardText';
 // 动态费用（真人 2026-11-19）：卡面那枚星数由 shared/cardCost.ts 一处决定——局内有现算值就用它，
 // 局外（工坊实时预览、首页随机作品、卡片选择弹窗）读不到就写「不定」，不拿占位数字冒充费用。
 // 真人 2026-11-20 又加一条显示口径：只要这张卡开的是动态费用，这一枚数（不管是具体数字还是「不定」）
@@ -44,7 +44,7 @@ export function HandCard({ card, selected, marker, showFlavor = false, showRuby 
       {showTags && !hidden && <CardTags tags={card.tags} />}
     </span>
     <div>{!hidden && <span className="small-label">{cardTypeLabel(card)} · LV.{card.level}<b>✦ <span className={isDynamicCostCard(card) ? 'cost-dynamic' : undefined}>{cardCostText(card, resolvedCost)}</span></b></span>}
-      <h3><NameRuby text={showRuby && !hidden ? card.nameRuby : undefined} />{card.name}</h3><p>{authoredReserveLinks(card.description).map(part => typeof part === 'string' ? part : part.label).join('')}</p>
+      <h3><NameRuby text={showRuby && !hidden ? card.nameRuby : undefined} />{card.name}</h3><p><CardText text={card.description} /></p>
       {showFlavor && !hidden && <FlavorText text={card.flavorText} />}
       {marker && <span className="hand-card-marker" title={t('room.ui.s239')}>{marker}</span>}
       {blankHyper && <span className="blank-hyper-badge">{blankHyperBadge()}</span>}

@@ -1,3 +1,4 @@
+import { GLOBAL_EFFECT_OWNER } from '../shared/types';
 import type { Catalog, GameState, ReserveDefinition, ReserveInstance } from '../shared/types';
 // FB-066：「限时属性调整」那份引擎自带的储备不在 catalog 里，按 ID 现合成（清单与口径见 shared/statTuning.ts）。
 import { statTuneDefinition } from '../shared/statTuning';
@@ -26,6 +27,8 @@ export function findReserve(catalog: Catalog, id: string): ReserveDefinition | u
  * 交叉型（cross）每次都算 false，所以它名下的每份实例都会各自响一次「获得此效果时」。
  */
 export function grantReserve(state: GameState, definition: ReserveDefinition, owner: string, duration: ReserveInstance['remaining'], layers: number): { id: string; stacked: boolean } {
+  if (definition.kind === 'global') owner = GLOBAL_EFFECT_OWNER;
+  else if (owner === GLOBAL_EFFECT_OWNER) throw new Error(t('global.help'));
   const reserves = state.reserves ??= [];
   const existing = definition.stacking === 'stack' && reserves.find(effect => effect.owner === owner && effect.definitionId === definition.id);
   const chapterTick = definition.unit === 'chapter' ? nextChapterReserveTick(state) : undefined;

@@ -18,11 +18,12 @@ describe('node insertion catalog', () => {
     const guide = createNodeCatalog(document, graph, [], true);
     const library = createNodeCatalog(document, graph);
     const roots = [...new Set(guide.map(item => item.categoryId.split('.')[0]))];
-    expect(roots).toEqual(['flow', 'values', 'variables', 'lists', 'objects', 'subgraphs', 'random', 'game', 'cards', 'reserves', 'passive', 'presentation', 'debug', 'canvas']);
-    expect(library.some(item => item.key === 'entry' || item.key === 'property' || item.identity === 'passive')).toBe(false);
+    expect(roots).toEqual(['flow', 'values', 'variables', 'lists', 'objects', 'subgraphs', 'random', 'game', 'cards', 'globals', 'reserves', 'passive', 'presentation', 'debug', 'canvas']);
+    expect(library.some(item => item.key === 'entry' || item.identity === 'passive')).toBe(false);
     expect(library.find(item => item.key === 'return')).toEqual(guide.find(item => item.key === 'return'));
     expect(catalogIdentityText(guide.find(item => item.key === 'entry')!)).toContain('自动生成');
-    expect(catalogIdentityText(guide.find(item => item.key === 'property')!)).toContain('兼容');
+    expect(library.find(item => item.key === 'property')?.label).toBe('获取单个属性');
+    expect(catalogIdentityText(guide.find(item => item.key === 'property')!)).not.toContain('兼容');
     expect(catalogIdentityText(guide.find(item => item.key === 'preset:concat')!)).toContain('binary');
     expect(nodeCatalogProblems()).toEqual([]);
   });

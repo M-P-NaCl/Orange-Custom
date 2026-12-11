@@ -1,5 +1,15 @@
 # 架构与协议
 
+## 1.2.0 · FB-132～135 接入
+
+- `ContentKind` 新增 `global`，与 `reserve` 共用 `ReserveDefinition` 结构、`Catalog.reserves`、`inlineReserves` 容器及 `GameState.reserves` 生命周期。`CONTENT_VERSION` 6，继续读取 1～5；新 kind 不能被旧客户端完整理解，内容包请在新版使用。`APP_VERSION` 继续作为旧续局存储兼容标记保持 0.1.0，PROTOCOL 3／规则版本保持；联机仍由既有 build 一致性门禁拒绝混版，不允许旧构建加入新版房间。
+- `GLOBAL_EFFECT_OWNER` 为引擎保留的 `__global`，始终是必填字符串；不加入玩家／野怪名单。全局实例和监听器的 self 绑定该占位符，实例 owner 属性输出该占位符引用；普通储备／事件类型未改为 optional。真实单位操作继续由单位解析器拒绝占位符。全局 turn 计时在每回合结束消耗，其他计时共用现有到期路径。
+- 全局操作节点在 effectRunner 中检查定义种类，再映射到共享的授予／结束／消耗实现；授予仍检查整件作品的内置引用作用域。查询节点复用实例筛选。目录、AI exchange（内置条目新增可选 kind）、复制、导入导出、库筛选、分享、沙盒与明细解析支持 global。持久化保留实例私有 memory，PlayerView 沿用原剥离逻辑。
+- 旗帜定位通过 Play 的 focusRequest（panel／serial）请求 Board；Board 退出全图后调用现有镜头 setView，同一旗帜可重复定位，不发送游戏指令。地图列表在玩家列表下方，使用原生 details 默认折叠、标题显示数量；展开列表有 160px 滚动上限。它与玩家储备列表共享状态快照和明细组件。
+- `cardAnnotations.ts` 仅解析纯文本注释；`CardText` 统一所有作品说明显示，明细通过现有 HelpTip 原生 popover 打开，其余入口仅下划线。选择和公开列表的可选 descriptionKind 兼容元数据保留；DEV-183 后注释显示不再按 kind 限制。与已有作品链接解析独立，无 HTML 注入。DEV-182 将作品引用的默认渲染统一为下划线标签，角色卡面与所有作品摘要也共用 CardText，DEV-183 已统一开放注释解析；明细保留可点击跳转，暂不可解析的作品引用也保留下划线标签。
+- `property` 的序列化 ID、输入／输出和求值不变，仅移除 compatibility 目录身份并改名；节点清单生成到 `docs/NODES.md`（119 节点／43 末级目录）。
+
+
 ## Android 完整应用（2026-12-04，DEV-146）
 
 Android 与 Windows 共用完整 React 界面、RoomManager、规则引擎和 AI 创作任务；应用内具有独立房主服务，全部工坊与创作入口保留。原先 DEV-144／145 的运行时评估已落实为原生 Java 外壳 + WebView + 独立 :game 进程中的 Node 24。使用与发行见 [Android 说明](ANDROID.md)，验证边界见该文档末节。
@@ -479,3 +489,10 @@ DEV-177：`components/Play.tsx` 的构筑候选继续先排除 Hyper、携带上
 每行采用共用 `CardArt` 缩略图、卡名、类型／等级／费用、最多两行卡文及加减数量控件；费用沿用 `cardCostText`，动态费用在局外显示斜体「不定」。完整说明仍通过长按、右键或键盘明细入口读取。列表保留 440px 高度上限，窄屏类型按钮横向滚动，色彩跟随浅／深主题。
 
 正式版 0.1.1 原生验收补充：等待室网格的直接子项设 `min-width:0`，防止长卡名按最小内容宽度撑开手机页面；省略号与类型页签的横向滚动在面板内部生效。
+
+
+FB-136（DEV-184）：效果选项全为可解析的玩家或格子时，preparedChoices 为每项附加可选 boardTarget（kind 与对象 ID），Play 将棋盘对象映射回原 value 提交，原值／引用类型和引擎校验保持不变。玩家／单位引用只在实际玩家存在时标注，格子引用只认当前地图；兼容旧文本 ID。混合类型、同一目标对应多个不同选项与无法定位的选项回落通用按钮，卡片弹窗优先。Board 高亮并开放候选棋子点击与键盘操作，同格棋子拉开并纳入取景；借用 autoOverview 选择期间看全图，结束恢复原镜头。候选仅对当前可操作席位开放，等待演出／断线／观战不提交；公开列表旁观入口保留。boardTarget 随既有 pending 可选字段保存和下发，旧 pending 回落通用列表，无需迁移或升版本。
+
+FB-136 追加：Play 仅在当前战斗的地图选择已就绪且本席可操作时，向 GamePresentation 传本地 battleVisibility。默认收起，可按同一入口展开／收起；展开状态绑定 choice.id，下条地图选择重新默认收起，回答后恢复正常战斗窗口。按钮独立于窗口绘制并开启指针事件，收起不提交命令，不改变战斗、演出队列或存档。
+
+FB-136 触屏追加（DEV-186）：Board 在 SVG 的 pointerdown 捕获阶段，为新的主指针左键手势清除 camera.dragged 与 marqueeDragged，早于棋子停止冒泡与全图模式的相机提前返回。当前手势仍可在 pointermove 标为拖动并由 click 捕获阶段拦截，第二根触指不清标记；触笔／触摸在按下前目标已聚焦时，记录目标与触点；同目标短按抬起可直接提交，兼容浏览器未补发 click 的情况，并拦截可能补发的 click，确保只提交一次。超过 8px 移动、取消、多指或长按（500ms）不走此兜底；焦点本身不提交。已有焦点的玩家／格子再次轻点可正常提交，键盘 Enter／空格沿用原入口。

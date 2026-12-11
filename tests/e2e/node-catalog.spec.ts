@@ -1,6 +1,28 @@
 import { test, expect } from './fixtures';
 import { createGraph, createNode, type EffectGraphDocument } from '../../src/shared/graph/types';
 import { CONTENT_VERSION, type CardDefinition, type ContentPack } from '../../src/shared/types';
+import { connect } from './graph.helpers';
+
+test('FB-134 inserts the compact property node from the library and persists its selected field', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByLabel('作品名称', { exact: true }).fill('单属性节点测试');
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await page.getByLabel('搜索节点和属性').fill('获取单个属性');
+  await page.locator('.node-library').getByRole('button', { name: '获取单个属性', exact: true }).click();
+  const compact = page.locator('.react-flow__node').filter({ has: page.locator('header', { hasText: '单位 · 生命' }) });
+  await expect(compact).toHaveCount(1);
+  await expect(compact.locator('.react-flow__handle.source')).toHaveCount(1);
+  const compactId = (await compact.getAttribute('data-id'))!;
+  const entryId = (await page.locator('.react-flow__node').filter({ hasNot: page.locator('header', { hasText: '单位 · 生命' }) }).first().getAttribute('data-id'))!;
+  await compact.getByLabel('属性', { exact: true }).selectOption('stars');
+  await expect(compact).toHaveCount(0);
+  await expect(page.locator('.react-flow__node').filter({ has: page.locator('header', { hasText: '单位 · 星星' }) })).toHaveCount(1);
+  await connect(page, entryId, 'self', compactId, 'object');
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+});
 
 test('preset insertion keeps configuration through undo, redo, menus and saving; context limits explain disabled entries', async ({ page, request }) => {
   const event = createGraph('event', '完整事件', 'onPlay');
@@ -119,12 +141,13 @@ test('preset insertion keeps configuration through undo, redo, menus and saving;
   await expect(await choose('连接文本', '文本拼接')).toBeEnabled();
   await search.fill('');
   const folders = await library.locator(':scope > .node-folder > .node-folder-toggle > span').allTextContents();
-  expect(folders.map(name => name.slice(2).trim())).toEqual(['流程', '数值与逻辑', '变量与结构', '列表', '对象', '子图', '我的子图', '子图模板', '随机与选择', '游戏操作', '卡片', '储备', '演出与提示', '调试', '画布整理']);
+  expect(folders.map(name => name.slice(2).trim())).toEqual(['流程', '数值与逻辑', '变量与结构', '列表', '对象', '子图', '我的子图', '子图模板', '随机与选择', '游戏操作', '卡片', '全局效果', '储备', '演出与提示', '调试', '画布整理']);
   await page.getByRole('button', { name: '节点指南', exact: true }).click();
   const guide = page.getByRole('dialog', { name: '节点指南', exact: true });
   await expect(guide.getByText('当前图：只读计算', { exact: true })).toBeVisible();
   await expect(guide.locator('[data-key="entry"]')).toContainText('自动入口');
-  await expect(guide.locator('[data-key="property"]')).toContainText('兼容节点');
+  await expect(guide.locator('[data-key="property"]')).toContainText('获取单个属性');
+  await expect(guide.locator('[data-key="property"]')).not.toContainText('兼容节点');
   await expect(guide.locator('[data-key="return"]')).toContainText('仅计算子图与流程子图');
   const guideSearch = guide.getByLabel('搜索节点指南');
   await guideSearch.fill('连接文本');

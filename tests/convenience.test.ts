@@ -30,8 +30,8 @@ function setup() {
 const a = ref('player', 'a'), b = ref('player', 'b'), c = ref('player', 'c'), reserve = { target: a, definition: ref('reserveDefinition', 'r') };
 
 describe('convenience nodes', () => {
-  it('registers all 43 nodes with folders and actionable documentation', () => {
-    expect(convenienceNodes).toHaveLength(43);
+  it('registers all 45 nodes with folders and actionable documentation', () => {
+    expect(convenienceNodes).toHaveLength(45);
     for (const n of convenienceNodes) { expect(n.help?.example).toBeTruthy(); expect(n.help?.notes.length).toBeGreaterThan(0); }
     for (const n of nodeDefinitions) { expect(n.category.split('/').every(part => part.trim().length > 0)).toBe(true); expect(n.description.length).toBeGreaterThan(n.label.length); }
   });

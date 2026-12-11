@@ -35,6 +35,7 @@ export const WORK_KIND_HUES: Record<Exclude<ContentKind, 'card'>, number> = {
   character: 96,
   map: 84,
   reserve: 44,
+  global: 190,
   subgraph: 44,
 };
 

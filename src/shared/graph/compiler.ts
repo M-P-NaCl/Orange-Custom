@@ -58,7 +58,7 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
     unique(variable.id);
     if (definition.kind === 'subgraph' && variable.scope !== 'local') issue(tx('subgraph.scope'));
     if (variable.scope !== 'local' && transient(variable.type, document)) issue(tx('enginegraph.11111', { p0: variable.name }));
-    if (variable.scope === 'reserve' && definition.kind !== 'reserve') issue(tx('engine.compile_reserve_variable_scope'));
+    if (variable.scope === 'reserve' && (definition.kind !== 'reserve' && definition.kind !== 'global')) issue(tx('engine.compile_reserve_variable_scope'));
     // FB-020：卡片记录变量只在卡片作品里有效。
     if (variable.scope === 'card' && definition.kind !== 'card') issue(tx('engine.compile_card_variable_scope'));
     if (!validValue(variable.default, variable.type, document)) issue(tx('enginegraph.11109', { p0: variable.name }));

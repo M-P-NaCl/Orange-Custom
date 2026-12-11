@@ -21,7 +21,7 @@ export interface AiResult { kind: 'clarify' | 'unsupported' | 'candidate'; messa
 export interface AiJob { id: string; status: 'running' | 'done' | 'error' | 'cancelled'; phase?: 'validating' | 'layout'; result?: AiResult; error?: string }
 export const aiRequestSchema = z.object({ definition: z.unknown(), referenceIds: z.array(z.string().max(100)).max(128), messages: z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(1000000) })).min(1).max(40) });
 const documentSchema = graphDocumentSchema.extend({ graphs: z.array(graphDocumentSchema.shape.graphs.element.extend({ nodes: z.array(graphDocumentSchema.shape.graphs.element.shape.nodes.element.omit({ position: true }).extend({ position: z.object({ x: z.number(), y: z.number() }).optional() })).max(2048) })).max(128) });
-const exchangeSchema = z.object({ version: z.literal(1), effect: documentSchema, reserves: z.array(z.object({ id: z.string().min(1).max(100), name: z.string().min(1).max(80), description: z.string().max(4000), unit: z.enum(['turn','chapter','battle','eachTurn']), stacking: z.enum(['cross','stack']), effect: documentSchema })).max(16) });
+const exchangeSchema = z.object({ version: z.literal(1), effect: documentSchema, reserves: z.array(z.object({ kind: z.enum(['reserve', 'global']).optional(), id: z.string().min(1).max(100), name: z.string().min(1).max(80), description: z.string().max(4000), unit: z.enum(['turn','chapter','battle','eachTurn']), stacking: z.enum(['cross','stack']), effect: documentSchema })).max(16) });
 const responseSchema = z.discriminatedUnion('kind', [z.object({ kind: z.literal('clarify'), message: z.string().min(1).max(10000) }), z.object({ kind: z.literal('unsupported'), message: z.string().min(1).max(10000) }), z.object({ kind: z.literal('candidate'), message: z.string().max(10000), effects: exchangeSchema })]);
 export type AiExchange = z.infer<typeof exchangeSchema>;
 
@@ -56,7 +56,7 @@ export function encodeAiEffects(definition: Definition): { effects: AiExchange; 
   const docs = documents(definition).map(d => migrateLegacyEffects(d).document), ids = new Map<string,string>();
   docs.forEach(doc => graphIds(doc).forEach(id => { if (!ids.has(id)) ids.set(id, `a${ids.size + 1}`); }));
   const compact = (doc: EffectGraphDocument) => { const result = rewriteDocument(doc, ids); result.graphs.forEach(g => { delete g.viewport; g.nodes.forEach(n => { delete (n as Partial<typeof n>).position; }); }); return result; };
-  return { effects: { version: 1, effect: compact(docs[0]), reserves: inlineReservesOf(definition).map((r,i) => ({ id: r.id, name: r.name, description: r.description, unit: r.unit, stacking: r.stacking, effect: compact(docs[i+1]) })) }, ids };
+  return { effects: { version: 1, effect: compact(docs[0]), reserves: inlineReservesOf(definition).map((r,i) => ({ kind: r.kind, id: r.id, name: r.name, description: r.description, unit: r.unit, stacking: r.stacking, effect: compact(docs[i+1]) })) }, ids };
 }
 export function effectReferenceIds(definition: Definition): string[] {
   const found = new Set<string>();
@@ -67,7 +67,7 @@ export function effectReferenceIds(definition: Definition): string[] {
 // FB-054：给 AI 的引用摘要里，角色的卡内储备要和卡片一样列出来（没有时不带这个字段，输出形状不变）。
 // 动态费用（真人 2026-11-19）：开着动态费用的卡片多带一条 `dynamicCost`，模型才知道那张卡的 `cost`
 // 只是喂给那张专属费用图的基础值，不该据此判断它贵不贵（没开时不带这个字段，输出形状不变）。
-export function referenceSummary(d: Definition) { const inline = inlineReservesOf(d).map(r => ({ id: r.id, name: r.name, unit: r.unit, stacking: r.stacking })); return { id: d.id, kind: d.kind, name: d.name, description: d.description, ...(d.kind === 'card' ? { cardType: d.cardType, cost: d.cost, ...(isDynamicCostCard(d) ? { dynamicCost: true } : {}), level: d.level, hyper: d.hyper, inlineReserves: d.inlineReserves?.map(r => ({ id: r.id, name: r.name, unit: r.unit, stacking: r.stacking })) } : d.kind === 'character' ? { role: d.role, ...(inline.length ? { inlineReserves: inline } : {}) } : d.kind === 'reserve' ? { unit: d.unit, stacking: d.stacking } : {}) }; }
+export function referenceSummary(d: Definition) { const inline = inlineReservesOf(d).map(r => ({ kind: r.kind, id: r.id, name: r.name, unit: r.unit, stacking: r.stacking })); return { id: d.id, kind: d.kind, name: d.name, description: d.description, ...(d.kind === 'card' ? { cardType: d.cardType, cost: d.cost, ...(isDynamicCostCard(d) ? { dynamicCost: true } : {}), level: d.level, hyper: d.hyper, inlineReserves: d.inlineReserves?.map(r => ({ kind: r.kind, id: r.id, name: r.name, unit: r.unit, stacking: r.stacking })) } : d.kind === 'character' ? { role: d.role, ...(inline.length ? { inlineReserves: inline } : {}) } : (d.kind === 'reserve' || d.kind === 'global') ? { unit: d.unit, stacking: d.stacking } : {}) }; }
 export function parseAiResponse(text: string) {
   if (text.length > 2_000_000) throw new Error(t('ai.response_too_large'));
   const trimmed = text.trim(), fenced = /^```(?:json)?\s*\n([\s\S]*?)\n```$/.exec(trimmed);
@@ -80,7 +80,7 @@ export function decodeAiEffects(exchange: AiExchange, original: Definition, refe
   // FB-054：卡内储备不再限定卡片——角色也能带；「是不是这件作品自己的内层储备」这条判定收进 shared/inlineReserves.ts。
   if (!supportsInlineReserves(original) && parsed.reserves.length) throw new Error(t('ai.reserve_needs_card'));
   for (const r of parsed.reserves) { if (used.has(r.id)) throw new Error(t('ai.reserve_id_duplicated')); used.add(r.id); contentIds.set(r.id, isOwnInlineReserve(original, r.id) ? r.id : graphId('reserve')); }
-  const known = new Map<string,string>([...references, original].flatMap(d => [[d.id,d.kind] as const, ...(d.id !== original.id ? inlineReservesOf(d).map(r => [r.id, 'reserve'] as const) : [])]));
+  const known = new Map<string,string>([...references, original].flatMap(d => [[d.id,d.kind === 'global' ? 'reserve' : d.kind] as const, ...(d.id !== original.id ? inlineReservesOf(d).map(r => [r.id, 'reserve'] as const) : [])]));
   contentIds.forEach(id => known.set(id,'reserve'));
   const convert = (raw: z.infer<typeof documentSchema>, owner: Definition, shared?: EffectGraphDocument) => {
     graphIds(raw as EffectGraphDocument).forEach(id => { if (!reverse.has(id)) reverse.set(id, graphId('ai')); });
@@ -96,7 +96,7 @@ export function decodeAiEffects(exchange: AiExchange, original: Definition, refe
     return { ...owner, effectGraph: doc, scripts: compiled.scripts, passiveEffect: compiled.passiveEffect, passive: undefined, passiveTarget: undefined, workspace: undefined } as Definition;
   };
   const result = convert(parsed.effect, original);
-  if (supportsInlineReserves(result)) result.inlineReserves = parsed.reserves.map(r => convert(r.effect, { kind: 'reserve', author: original.author, revision: 1, ...(inlineReservesOf(original).find(old => old.id === r.id) ?? {}), id: contentIds.get(r.id)!, name:r.name, description:r.description, unit: r.unit, stacking: r.stacking, scripts: [] }, result.effectGraph) as ReserveDefinition);
+  if (supportsInlineReserves(result)) result.inlineReserves = parsed.reserves.map(r => convert(r.effect, { author: original.author, revision: 1, ...(inlineReservesOf(original).find(old => old.id === r.id) ?? {}), id: contentIds.get(r.id)!, kind: r.kind ?? inlineReservesOf(original).find(old => old.id === r.id)?.kind ?? 'reserve', name:r.name, description:r.description, unit: r.unit, stacking: r.stacking, scripts: [] }, result.effectGraph) as ReserveDefinition);
   return result;
 }
 export function compactAiMessages(messages: AiMessage[]): AiMessage[] {
@@ -142,6 +142,12 @@ const AUTHORING_GUIDE = `你是 Orange Custom 的效果节点作者。任务：�
 - 当前引擎确实做不到的机制返回 unsupported 并给出替代方案，不要用别的机制顶替掉原需求。
 - message 用简短中文写结果，不要复述规范、不要写推导过程。
 - 上传后游戏会依次做格式、引用、类型与流程校验；candidate 通过后用它整体替换当前效果，所以缺字段等于删除内容。
+
+## 全局效果（FB-133）
+- kind:global 是无持有者效果，与 reserve 共用叠层、计时、常驻和事件。内置 reserves 的条目用 kind:global 区分（未写仍为 reserve）；不要删除原有 kind。
+- global 的 self 是 __global 占位符，不是真实单位，不可对它扣血、抽牌或移动。目标要显式来自事件或游戏玩家列表；常驻作用全场可用 target:all。普通作品的 self 契约不变。
+- 给予、结束、消耗用 action:grantGlobal/endGlobal/consumeGlobal，定义端口仍是 reserveDefinition。查询用 kit:globalInstances/globalLayers；结果是 reserve 实例，可读属性、写实例记录、结束或消耗实例。给予内置全局仍限所属作品那一圈。
+- global 的 turn 按每回合结束消耗；chapter/battle/eachTurn 与储备一致。
 
 ## 2 effects 快照的结构
 

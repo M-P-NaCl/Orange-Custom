@@ -188,7 +188,7 @@ export class RoomManager {
     for (const definition of definitions(this.library)) {
       try {
         const upgraded = upgradePackGraphs({ format: 'orange-forge', version: CONTENT_VERSION, name: definition.name, definitions: [definition] }).definitions[0];
-        const group = definition.kind === 'card' ? this.library.cards : definition.kind === 'character' ? this.library.characters : definition.kind === 'map' ? this.library.maps : definition.kind === 'reserve' ? this.library.reserves ??= {} : this.library.subgraphs ??= {};
+        const group = definition.kind === 'card' ? this.library.cards : definition.kind === 'character' ? this.library.characters : definition.kind === 'map' ? this.library.maps : (definition.kind === 'reserve' || definition.kind === 'global') ? this.library.reserves ??= {} : this.library.subgraphs ??= {};
         (group as Record<string, Definition>)[definition.id] = upgraded;
       } catch (error) { this.migrationIssues.push({ id: definition.id, message: error instanceof Error ? error.message : t('server.save.migration_failed') }); }
     }

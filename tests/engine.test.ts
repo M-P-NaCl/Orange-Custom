@@ -976,6 +976,28 @@ describe('normal rules and deterministic games', () => {
     const waiting=executeEffect(s,act).state;const restored=JSON.parse(JSON.stringify(waiting)) as GameState;
     const next=choose(restored,'u0');expect(next.players[0].stars).toBe(10);expect(next.effect).toBeUndefined();
   });
+  it('marks homogeneous board choices and preserves typed answers (FB-136)', () => {
+    const s = game(2);
+    const panels = s.catalog.maps[s.mapId].panels.slice(0, 2);
+    for (const values of [s.players.map(p => ref('player', p.id)), s.players.map(p => ref('unit', p.id)),
+      s.players.map(p => p.id), panels.map(p => ref('panel', p.id)), panels.map(p => p.id)]) {
+      const activation = card(s, [{ op: 'choose', options: { op: 'literal', value: values }, name: 'picked', label: '选择目标' },
+        { op: 'remember', name: 'picked', value: { op: 'variable', name: 'picked' } }]);
+      const waiting = executeEffect(s, activation).state;
+      const options = waiting.pending!.options;
+      const kind = typeof values[0] === 'string' ? (s.players.some(p => p.id === values[0]) ? 'player' : 'panel')
+        : values[0].$ref === 'panel' ? 'panel' : 'player';
+      expect(options.map(option => option.boardTarget)).toEqual(values.map(value => ({ kind, id: typeof value === 'string' ? value : value.id })));
+      expect(executeEffect(s, activation, [options[1].value]).state.memory['test-effect:u0'].picked).toEqual(values[1]);
+    }
+    for (const values of [[ref('player', s.players[0].id), ref('panel', panels[0].id)],
+      [ref('player', s.players[0].id), '普通文本'], [ref('panel', 'missing')],
+      [ref('player', s.players[0].id), ref('unit', s.players[0].id)]]) {
+      const activation = card(s, [{ op: 'choose', options: { op: 'literal', value: values }, name: 'x', label: '混合选项' }]);
+      expect(executeEffect(s, activation).state.pending!.options.every(option => !option.boardTarget)).toBe(true);
+    }
+  });
+
   it('marks choose options that resolve to cards as card picks (FB-025)', () => {
     const s = game(1);
     const uids = s.players[0].hand.map(c => c.uid);

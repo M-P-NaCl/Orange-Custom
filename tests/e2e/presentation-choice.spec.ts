@@ -9,6 +9,38 @@ import { presentationFields, type PresentationSnapshot } from '../../src/shared/
 
 import { match } from './presentation.helpers';
 
+test('FB-136 temporarily collapses combat for map choices and restores combat afterwards', async ({ page }) => {
+  const { view, update, commands } = await match(page);
+  const defender = view.players[1].id;
+  view.battle = { attacker: 'u0', defender, choices: {}, revealed: true, strike: 0 };
+  for (const kind of ['player', 'panel'] as const) {
+    if (kind === 'panel') await page.setViewportSize({ width: 390, height: 844 });
+    const id = kind === 'player' ? defender : view.players[0].position;
+    view.pending = { id: `fb136-battle-${kind}`, actor: 'u0', kind: 'effect', label: '战斗中地图选择',
+      options: [{ value: `answer-${kind}`, label: '地图目标', boardTarget: { kind, id } }], optional: true };
+    update();
+    const expand = page.getByRole('button', { name: '展开战斗窗口', exact: true });
+    await expect(expand).toBeVisible();
+    await expect(page.locator('.battle-window')).toHaveCount(0);
+    await expand.click();
+    await expect(page.locator('.battle-window')).toBeVisible();
+    await page.clock.runFor(350);
+    await page.getByRole('button', { name: '收起战斗窗口', exact: true }).click();
+    await expect(page.locator('.battle-window')).toHaveCount(0);
+    const target = page.locator(kind === 'player' ? `.board-pawn[data-player="${id}"]` : `.board-panel[data-panel="${id}"]`);
+    await target.click();
+    await expect.poll(() => commands.at(-1)?.value).toBe(`answer-${kind}`);
+    expect(commands.at(-1)?.choiceId).toBe(view.pending.id);
+    mkdirSync('.cache/screenshots/fb136', { recursive: true });
+    await page.screenshot({ path: `.cache/screenshots/fb136/combat-${kind}.png` });
+    view.pending = { id: `fb136-defense-${kind}`, actor: 'u0', kind: 'defense', label: '恢复战斗选择', options: [{ value: 'def', label: '防御' }] };
+    update();
+    await expect(page.locator('.battle-window')).toBeVisible();
+    await expect(expand).toHaveCount(0);
+    await expect(page.locator('.battle-actions').getByRole('button', { name: '防御', exact: true })).toBeVisible();
+  }
+});
+
 test('effects alternate real executed segments with card and ordinary choices (FB-128)', async ({ page }) => {
   const catalog = toCatalog(samplePack());
   const card = { ...catalog.cards['seed-pocket'], id: 'fb128-sequence', name: '分段效果', cost: 3, scripts: [{ event: 'onPlay' as const, body: [

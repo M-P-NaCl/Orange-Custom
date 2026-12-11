@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Dices, Wrench } from 'lucide-react';
 import type { Definition, MapDefinition } from '../shared/types';
 import { contentWorkLabel } from '../shared/labels';
+import { CardText } from './CardText';
 import { Board } from './Board';
 import { CardArt } from './CardArt';
 import { CardTags } from './CardTags';
@@ -25,7 +26,7 @@ export function HomeShowcase({ works, onEdit, onInspect }: {
   const [salt] = useState(() => Math.floor(Math.random() * 1_000_000));
   const [draw, setDraw] = useState(0);
   // 储备效果是卡片内部的一层加成，没有独立卡面，不参与随机展示。
-  const pool = works.filter(work => work.kind !== 'reserve');
+  const pool = works.filter(work => (work.kind !== 'reserve' && work.kind !== 'global'));
   if (!pool.length) return null;
   const work = pool[(salt + draw * 7919) % pool.length];
   const map = work.kind === 'map' ? work as MapDefinition : undefined;
@@ -38,7 +39,7 @@ export function HomeShowcase({ works, onEdit, onInspect }: {
       <div className="home-showcase-copy">
         <span className="small-label">{t('room.ui.jsxp.8', { p0: tp(contentWorkLabel(work)), p1: tp(work.revision) })}</span>
         <h3><NameRuby text={work.nameRuby} />{work.name}</h3>
-        <p>{work.description || t('room.ui.s228')}</p>
+        <p><CardText text={work.description || t('room.ui.s228')} /></p>
         <FlavorText text={work.flavorText} />
         <div className="home-showcase-meta"><span>{work.author ? t('roomx.5280', { p0: work.author }) : t('room.ui.s229')}</span><span>{work.id}</span></div>
         <div className="inline-actions">

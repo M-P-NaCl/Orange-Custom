@@ -3,6 +3,11 @@
  * 措辞逐字照搬词条化之前 `src/shared/roomSharing.ts` 等文件里的写法。
  */
 export const roomTexts = {
+  'room.ui.battle_expand': '展开战斗窗口',
+  'room.ui.battle_collapse': '收起战斗窗口',
+  'room.ui.pick_player_map': '请在地图上点击高亮棋子选择玩家。',
+  'room.ui.pick_panel_map': '请在地图上点击高亮格子选择目标。',
+  'room.ui.pick_target': '可选择',
   // 改动摘要里的字段名（FB-047：告诉房主两个版本的顶层字段差在哪）
   'room.field_hint.name': '名称',
   'room.field_hint.description': '说明',

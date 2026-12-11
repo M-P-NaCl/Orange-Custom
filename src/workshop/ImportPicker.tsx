@@ -111,7 +111,7 @@ export function ImportPicker({ candidates, close, confirm, title = t('workshop.v
     <div className="section-heading"><h2>{title}<HelpTip text={pickerTip} /></h2><button className="icon-button" onClick={close} aria-label={closeLabel}><X size={16} /></button></div>
     <div className="import-pick-toolbar">
       <label className="search-box"><Search size={16} /><input placeholder={t('workshop.s157')} aria-label={t('workshop.s158')} value={query} onChange={event => setQuery(event.target.value)} /></label>
-      <div className="tabs import-pick-tabs">{(['all', 'card', 'character', 'map', 'reserve'] as const).map(key => <button type="button" key={key} className={kind === key ? 'active' : ''} onClick={() => setKind(key)}>{key === 'all' ? t('workshop.value_4.4') : CONTENT_KIND_LABELS[key]}<span>{candidates.filter(item => key === 'all' || item.definition.kind === key).length}</span></button>)}</div>
+      <div className="tabs import-pick-tabs">{(['all', 'card', 'character', 'map', 'reserve', 'global'] as const).map(key => <button type="button" key={key} className={kind === key ? 'active' : ''} onClick={() => setKind(key)}>{key === 'all' ? t('workshop.value_4.4') : CONTENT_KIND_LABELS[key]}<span>{candidates.filter(item => key === 'all' || item.definition.kind === key).length}</span></button>)}</div>
       <div className="inline-actions import-pick-bulk">
         <button type="button" className="button secondary" disabled={!visible.length} onClick={() => pickVisible(true)}>{t('workshop.jsx.101')}</button>
         <button type="button" className="button secondary" disabled={!visibleChecked} onClick={() => pickVisible(false)}>{t('workshop.jsx.102')}</button>

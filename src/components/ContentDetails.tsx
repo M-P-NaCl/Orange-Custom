@@ -19,6 +19,7 @@ import { supportsInlineReserves } from '../shared/inlineReserves';
 import { cardCostText } from '../shared/cardCost';
 import { CharacterCard } from './CharacterCard';
 import { FlavorText } from './FlavorText';
+import { CardText } from './CardText';
 import { NameRuby } from './NameRuby';
 
 /** FB-069（真人 11-13 10:30）：格子上插着的旗帜那份清单的类型与算法都在 `shared/bannerStatus.ts`，棋盘与这里同源。 */
@@ -37,10 +38,10 @@ export function inspectDefinition(definition: Definition): Inspection {
     t('roomx.5274', { p0: cardTypeLabel(definition), p1: definition.level, p2: tp(cardCostText(definition)), p3: definition.maxCopies }),
     definition.battleUsable && definition.cardType !== 'battle' ? t('room.card.battle_usable') : '',
   ].filter(Boolean).join(' · ');
-  if (definition.kind === 'reserve') facts = t('roomx.5284', { p0: definition.stacking === 'cross' ? t('roomx.5282') : t('roomx.5283'), p1: DURATION_LABELS[definition.unit] });
+  if ((definition.kind === 'reserve' || definition.kind === 'global')) facts = t('roomx.5284', { p0: definition.stacking === 'cross' ? t('roomx.5282') : t('roomx.5283'), p1: DURATION_LABELS[definition.unit] });
   if (definition.kind === 'subgraph') facts = contentWorkLabel(definition);
   const passive = Object.entries(definition.passive ?? {}).filter(([, value]) => value !== 0);
-  if (passive.length) facts = [facts, t('roomx.5288', { p0: definition.kind === 'reserve' ? t('room.ui.detail_layered') : t('roomx.5289'), p1: passiveTargetLabel(definition.passiveTarget), p2: passive.map(([key, value]) => `${STAT_LABELS[key]} ${value >= 0 ? '+' : ''}${value}`).join(' · ') })].filter(Boolean).join(' · ');
+  if (passive.length) facts = [facts, t('roomx.5288', { p0: (definition.kind === 'reserve' || definition.kind === 'global') ? t('room.ui.detail_layered') : t('roomx.5289'), p1: passiveTargetLabel(definition.passiveTarget), p2: passive.map(([key, value]) => `${STAT_LABELS[key]} ${value >= 0 ? '+' : ''}${value}`).join(' · ') })].filter(Boolean).join(' · ');
   return { title: definition.name, titleRuby: definition.nameRuby, description: definition.description, facts, scripts: definition.scripts, cardType: definition.kind === 'card' ? definition.cardType : undefined, character: definition.kind === 'character' ? definition : undefined, definition };
 }
 
@@ -96,13 +97,13 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
   const rootDefinition = item.definition;
   const resolve = useCallback((kind: ContentLinkKind, id: string): Definition | undefined => {
     // Card-internal reserves only exist inside the work being inspected（FB-054：卡片与角色都有这一层）。
-    if (kind === 'reserve' && supportsInlineReserves(rootDefinition) && id !== rootDefinition.id) {
+    if ((kind === 'reserve' || kind === 'global') && supportsInlineReserves(rootDefinition) && id !== rootDefinition.id) {
       const inline = rootDefinition.inlineReserves?.find(effect => effect.id === id);
       if (inline) return inline;
     }
     if (!catalog) return undefined;
     if (kind === 'subgraph') return catalog.subgraphs?.[id];
-    if (kind === 'reserve') {
+    if ((kind === 'reserve' || kind === 'global')) {
       const stored = catalog.reserves?.[id];
       if (stored) return stored;
       // Cross-work references to another card's inline reserve resolve through that owning card.
@@ -146,14 +147,14 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
     ? Object.values(catalog?.characters ?? {}).filter(character => character.hyperId === currentDefinition.id && !exclude.has(character.id)) : [];
   // Every other kind of work shares one list, each entry labelled with the kind its link opens.
   const relatedEntries = [...resolveList('card', references.card), ...hyperCards, ...hyperUsers,
-    ...resolveList('character', references.character), ...resolveList('map', references.map), ...resolveList('subgraph', references.subgraph)];
+    ...resolveList('character', references.character), ...resolveList('map', references.map), ...resolveList('subgraph', references.subgraph), ...resolveList('global', references.global)];
   const relatedWorks = [...new Map<string, Definition>(
     relatedEntries.map((definition): [string, Definition] => [`${definition.kind}:${definition.id}`, definition])).values()];
   function renderParts(parts: ContentLinkPart[], useDefinitionName = false) {
     return parts.map((part, index) => {
       if (typeof part === 'string') return part;
       const target = resolve(part.kind, part.id);
-      if (!target) return part.label;
+      if (!target) return <u key={index} className="card-annotation-label">{part.label}</u>;
       return <a key={index} className="reserve-link" href={`#${target.kind}-${target.id}`} onClick={event => { event.preventDefault(); open(target); }}>
         {useDefinitionName ? target.name : part.label}
       </a>;
@@ -196,7 +197,7 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
         ? <a className="reserve-link" href={`#card-${target.id}`} onClick={event => { event.preventDefault(); open(target); }}>{banner.name}</a>
         : <span>{banner.name}</span>}{target && <small>　{contentWorkLabel(target)}</small>}<small>　{t('room.ui.detail_banner_by', { name: banner.by })}</small></li>;
     })}</ul></section>}
-    <h3>{t('room.ui.text_0.3')}</h3><p className="description-text">{renderParts(authorParts)}</p>
+    <h3>{t('room.ui.text_0.3')}</h3><p className="description-text"><CardText text={current.description || t('room.ui.value_19')} interactive plain={text => renderParts(authoredContentLinks(text))} /></p>
     <FlavorText text={currentDefinition?.flavorText} />
     {relatedReserves.length > 0 && <section aria-label={t('room.arialabel.2')}><h3>{t('room.arialabel.2')}</h3><ul>{relatedReserves.map(effect =>
       <li key={effect.id}><a className="reserve-link" href={`#reserve-${effect.id}`} onClick={event => { event.preventDefault(); openReserve(effect); }}>{effect.name}</a></li>)}</ul></section>}

@@ -479,3 +479,23 @@ html[data-theme="dark"] .board-route-arrow-halo{fill:#20242a}
 
 /* 长卡名不能以网格项的最小内容宽度撑开手机等待室。 */
 .lobby-grid>*{min-width:0}
+.map-active-effects.panel { padding: 8px 12px; min-width: 0; }
+.map-active-effects > summary { cursor: pointer; font-size: 12px; font-weight: 600; line-height: 20px; }
+.map-active-effects > summary small { margin-left: 8px; font-weight: 400; color: var(--muted); }
+.map-active-list { display: grid; gap: 2px; max-height: 160px; overflow: auto; margin-top: 4px; }
+.map-effect-row { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.map-active-list .status-effect { flex: 1; min-width: 0; margin: 0; padding: 2px 4px; font-size: 12px; line-height: 18px; text-align: left; overflow-wrap: anywhere; }
+.map-effect-locate { flex: 0 0 auto; padding: 2px 4px; font-size: 11px; line-height: 18px; color: var(--green); border-radius: 4px; }
+.map-effect-locate:hover { background: var(--sage); }
+.card-annotation, .card-annotation-label { text-decoration: underline; text-underline-offset: 2px; }
+.help-tip.card-annotation { display: inline; width: auto; height: auto; margin: 0; border-radius: 0; background: none; color: inherit; font: inherit; vertical-align: baseline; cursor: pointer; }
+.card-annotation:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+/* FB-136：静态描边在关闭演出时也能识别；同格棋子独立选择。 */
+.board-svg .board-pawn.pawn-choice { pointer-events: auto; cursor: pointer; }
+.pawn-choice-ring { fill: var(--paper, #fff); stroke: var(--orange, #e67727); stroke-width: 3; }
+.pawn-choice:focus .pawn-choice-ring, .pawn-choice:hover .pawn-choice-ring { stroke-width: 5; }
+.pawn-choice-label { font-size: 10px; font-weight: 700; fill: var(--ink, #222); paint-order: stroke; stroke: var(--paper, #fff); stroke-width: 3px; }
+
+/* FB-136：地图选择时保留独立的战斗窗口展开入口。 */
+.game-presentation .battle-visibility-toggle { position: absolute; top: 8px; right: 12px; z-index: 2; pointer-events: auto; min-height: 40px; background: var(--paper); border: 1px solid var(--border); }

@@ -24,6 +24,7 @@ import { DURATION_LABELS, FLASH_KIND_LABELS, STAT_LABELS } from '../shared/label
 // shared/effectFlashes.ts 写一份，引擎与界面读的是同一个结果——那边只算数据，画法在 components/Board.tsx。
 import { resolveFlash } from '../shared/effectFlashes';
 // FB-066：「限时属性调整」内部那份合成储备的定义与「不弹储备窗」的口径集中在 shared/statTuning.ts。
+import { GLOBAL_EFFECT_OWNER } from '../shared/types';
 import { skipsReservePopup, statTuneDefinition, statTuneId } from '../shared/statTuning';
 import { findCard, objectId, ref } from './graphObjects';
 import { isReference } from '../shared/graph/types';
@@ -277,10 +278,20 @@ function effectRunner(
       if (!choices.length) throw new Error(t('engine.error_no_choices'));
       const picked = choices.map(choice => cardPickOf(choice.value));
       const allCards = choices.length > 0 && picked.every(card => card !== undefined);
+      // FB-136：只给同一种、可在棋盘定位的对象列表加标记；回答仍提交原选项值。
+      const targets = choices.map(({ value }) => {
+        const id = typeof value === 'string' ? value : isReference(value) ? value.id : '';
+        const kind = isReference(value) ? value.$ref : undefined;
+        if ((!kind || kind === 'player' || kind === 'unit') && s.players.some(player => player.id === id)) return { kind: 'player' as const, id };
+        if ((!kind || kind === 'panel') && s.catalog.maps[s.mapId].panels.some(panel => panel.id === id)) return { kind: 'panel' as const, id };
+        return undefined;
+      });
+      const allTargets = targets.every(target => target && target.kind === targets[0]?.kind)
+        && new Set(targets.map(target => target?.id)).size === choices.length;
       // FB-052：卡名按视角角色的定义现取，空白 Hyper 那份写「空白 · X」而不是实例 ID（原来是 h36 这种）。
       const marked = choices.map((choice, index) => allCards
         ? { ...choice.option, label: resolveCardDefinition(s.catalog, picked[index]!.definitionId, perspectiveCharacterId(s, ctx.self))?.name ?? choice.option.label, card: true, cardId: picked[index]!.definitionId, cardZone: picked[index]!.zone }
-        : choice.option);
+        : allTargets ? { ...choice.option, boardTarget: targets[index] } : choice.option);
       return { choices, marked };
     };
     const chosenOf = (choices: ReturnType<typeof effectChoices>, answer: string) => choices.find(choice => choice.option.value === answer)
@@ -405,7 +416,13 @@ function effectRunner(
                 }
                 return null;
               }
-              const statement: Record<string, unknown> = { ...config, op, id };
+              const globalOp = ({ grantGlobal: 'grantReserve', endGlobal: 'endReserve', consumeGlobal: 'consumeReserve' } as Record<string, string>)[op];
+              const statement: Record<string, unknown> = { ...config, op: globalOp ?? op, id };
+              if (globalOp) {
+                const definition = findReserve(s.catalog, objectId(inputs.definition));
+                if (definition?.kind !== 'global') throw new Error(t('global.node_help'));
+                statement.target = { op: 'literal', value: GLOBAL_EFFECT_OWNER };
+              }
               for (const [key, value] of Object.entries(inputs)) {
                 // DEV-67：「加入卡组」的两个端口都是可选的，只接「卡片列表」是常态（尤其接「获取弃牌堆顶 X 张」这类
                 // 现成实例的查询）。定义端口空着不该抛「需要游戏对象引用」，干脆不带 cardId，让语句那一条去判
@@ -531,12 +548,14 @@ function effectRunner(
           break;
         }
         case 'grantReserve': {
-          const target = unit(s, textId(ev(node.target)));
+          const targetId = textId(ev(node.target));
+          const target = targetId === GLOBAL_EFFECT_OWNER ? { id: GLOBAL_EFFECT_OWNER } : unit(s, targetId);
           // FB-054：与卡片同一条口径——独立储备谁都能授予，内置储备归所属那件作品那一圈。
           // 真人 2026-11-25：这一圈放开到整件作品，所以本体（那张卡片 / 那个角色）与它名下每一份
           // 内置储备互相都能授予；换一件作品照样授予不了。
           const definition = s.catalog.reserves?.[node.reserveId] ?? grantableReservesOf(s, currentSource).find(reserve => reserve.id === node.reserveId);
           if (!definition) throw new Error(t('engineconv.1041', { p0: node.reserveId }));
+          if ((definition.kind === 'global') !== (target.id === GLOBAL_EFFECT_OWNER)) throw new Error(t('global.node_help'));
           const time = ev(node.duration);
           const duration = isInfinite(time) && time.infinity === 1 ? 'permanent' : bounded(numeric(time), 1, 9999);
           const layers = bounded(numeric(ev(node.layers)), 1, 9999);
@@ -587,7 +606,8 @@ function effectRunner(
           break;
         }
         case 'endReserve': {
-          const target = unit(s, textId(ev(node.target)));
+          const targetId = textId(ev(node.target));
+          const target = targetId === GLOBAL_EFFECT_OWNER ? { id: GLOBAL_EFFECT_OWNER } : unit(s, targetId);
           if (!findReserve(s.catalog, node.reserveId)) throw new Error(t('engineconv.1042', { p0: node.reserveId }));
           const removed = (s.reserves ?? []).filter(effect => effect.owner === target.id && effect.definitionId === node.reserveId).length;
           endReserves(s, target.id, node.reserveId);
@@ -599,7 +619,8 @@ function effectRunner(
           break;
         }
         case 'consumeReserve': {
-          const target = unit(s, textId(ev(node.target)));
+          const targetId = textId(ev(node.target));
+          const target = targetId === GLOBAL_EFFECT_OWNER ? { id: GLOBAL_EFFECT_OWNER } : unit(s, targetId);
           const matching = (s.reserves ?? []).filter(effect => effect.owner === target.id && effect.definitionId === node.reserveId &&
             (node.mode === 'layers' || effect.remaining !== 'permanent'));
           const beforeTotal = matching.reduce((total, effect) => total + (node.mode === 'layers' ? effect.layers : Number(effect.remaining)), 0);
@@ -804,7 +825,7 @@ function effectRunner(
             vars[node.name] = '';
             log(s, t('engine.log.public_list_display', { name: unitName(s, ctx.self), items: marked.map(option => option.label).join(t('effect.statement.card_filter_separator')) }), 'info', {
               player: ctx.self, sourceId: currentSource,
-              presentation: { type: 'publicList', actor: ctx.self, title: node.label, description: findDefinition(s, currentSource)?.description?.trim() || undefined, items: marked },
+              presentation: { type: 'publicList', actor: ctx.self, title: node.label, descriptionKind: findDefinition(s, currentSource)?.kind, description: findDefinition(s, currentSource)?.description?.trim() || undefined, items: marked },
             });
             break;
           }
@@ -986,6 +1007,7 @@ export function evaluatePassiveModifier(s: GameState, sourceId: string, program:
 }
 
 export function executeEffect(base: GameState, activation: Activation, answers: string[] = [], traceEnabled = false): { state: GameState; trace: EffectTrace } {
+  if (findDefinition(base, activation.sourceId)?.kind === 'global') activation = { ...activation, context: { ...activation.context, self: GLOBAL_EFFECT_OWNER } };
   // FB-020：卡片实例激活（出牌/陷阱/横幅）时把实例 ID 绑进上下文，脚本可按卡片记录读写。
   if (activation.cardUid && !activation.context.cardInstanceId) activation = { ...activation, context: { ...activation.context, cardInstanceId: activation.cardUid } };
   const checkpoint = base.effect?.checkpoint;
@@ -1182,7 +1204,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       // 真人追加（不入库）：卡片选择窗口的说明改用「触发这次选择的效果」自己的描述
       // （作品说明，卡片 / 储备效果等），没有写描述就不显示这段文字。
       waiting.pending = { id: `effect-${base.revision}-${answers.length}`, actor: error.actor, kind: error.area ? 'area' : 'effect', ...(error.area ? {area:error.area,areaPositions:error.areaPositions} : {}), label: error.label,
-        description: findDefinition(base, error.sourceId ?? activation.sourceId)?.description?.trim() || undefined, options: error.options, ...(error.publicView ? { publicView: true } : {}), ...(error.optional ? { optional: true } : {}) };
+        descriptionKind: findDefinition(base, error.sourceId ?? activation.sourceId)?.kind, description: findDefinition(base, error.sourceId ?? activation.sourceId)?.description?.trim() || undefined, options: error.options, ...(error.publicView ? { publicView: true } : {}), ...(error.optional ? { optional: true } : {}) };
       waiting.areaDisplay = s.areaDisplay;
       trace.waiting = true; return { state: waiting, trace };
     }

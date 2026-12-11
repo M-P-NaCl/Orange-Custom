@@ -309,12 +309,15 @@ test('the two preset pickers line up with their titles at the twenty-card size (
 
 test('room deck shows compact card details and combines text search with type filters (DEV-177)', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
-  const longCard = { ...toCatalog(samplePack()).cards['seed-rest'], id: 'dev177-long-card', name: 'DEV177-LongCardName-1234567890' };
+  const longCard = { ...toCatalog(samplePack()).cards['seed-rest'], id: 'dev177-long-card', name: 'DEV177-LongCardName-1234567890', description: '参阅[恢复说明](card:seed-rest)。' };
   const posted = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: 'DEV177 long name', definitions: [longCard] } });
   expect(posted.ok(), await posted.text()).toBe(true);
   await playPage(page);
   await page.getByRole('button', { name: '创建房间', exact: true }).click();
   const rows = page.locator('.deck-row');
+  const linked = rows.filter({ has: page.getByText(longCard.name, { exact: true }) }).locator('.deck-card-description');
+  await expect(linked.locator('u')).toHaveText('恢复说明');
+  await expect(linked).toHaveText('参阅恢复说明。');
   const rest = rows.filter({ has: page.getByText('恢复', { exact: true }) });
   await expect(rest).toBeVisible();
   await expect(rest.locator('.card-art')).toBeVisible();

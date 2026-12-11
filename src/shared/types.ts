@@ -7,7 +7,7 @@ import type { DamageDirection, DamageOperator, DamageScope } from './damageRules
 // 2026-12-09：常驻「属性修正」的运算类型（判定与措辞在 shared/statRules.ts，这里只借类型）。
 import type { StatOperator } from './statRules';
 export const PROTOCOL_VERSION = 3;
-export const CONTENT_VERSION = 5;
+export const CONTENT_VERSION = 6;
 export const RULE_VERSION = 'oj-normal-3.30.1-forge-1';
 export const APP_VERSION = '0.1.0';
 declare const __BUILD_ID__: string;
@@ -19,7 +19,8 @@ export const DEFAULT_HAND_KEEP = 3;
 /** FB-020：角色每回合移动前可使用卡片的次数默认值。旧作品缺字段时按此结算；战斗内每窗口仍限一张，不受该属性影响。 */
 export const DEFAULT_CARD_USES = 1;
 
-export type ContentKind = 'card' | 'character' | 'map' | 'reserve' | 'subgraph';
+export const GLOBAL_EFFECT_OWNER = '__global';
+export type ContentKind = 'card' | 'character' | 'map' | 'reserve' | 'global' | 'subgraph';
 export type CardType = 'boost' | 'battle' | 'trap' | 'event' | 'gift' | 'banner';
 export type PanelType = 'neutral' | 'bonus' | 'drop' | 'draw' | 'warp' | 'encounter' | 'home' | 'boss' | 'move' | 'moveBonus' | 'moveDrop' | 'slide' | 'ice' | 'warpMove' | 'warpNode' | 'goo' | 'heal' | 'damage';
 // DEV-75（真人 11-19 02:18）：`onAcquire`「获得此卡时」是**只属于这一张卡片实例**的入口，
@@ -306,7 +307,7 @@ export interface ReserveDefinition extends ContentBase {
    * 可选，旧作品没有即「没有音乐」，四个版本号与 CONTENT_VERSION 一律不动。
    */
   music?: import('./music').Music;
-  kind: 'reserve'; stacking: 'cross' | 'stack'; unit: DurationUnit;
+  kind: 'reserve' | 'global'; stacking: 'cross' | 'stack'; unit: DurationUnit;
 }
 export interface SubgraphDefinition extends ContentBase {
   /**
@@ -416,13 +417,13 @@ export type PresentationData =
    *  但没人能选、流程直接走「然后」）。items 复用选项那套字段（含 cardId / cardZone），
    *  所以观众看到的窗口与「其他人那份只能看的窗口」长得一样。判别联合的新变体：旧客户端读到不认识的
    *  类型只是不弹这个窗（与 FB-032 / FB-053 同口径），四个版本号一律不动。 */
-  | { type: 'publicList'; actor: string; title: string; description?: string; items: { value: string; label: string; cardId?: string; cardZone?: CardZone }[] }
+  | { type: 'publicList'; actor: string; title: string; description?: string; descriptionKind?: ContentKind; items: { value: string; label: string; cardId?: string; cardZone?: CardZone }[] }
   | { type: 'turn' | 'ko' | 'revive' | 'norma' | 'victory' | 'boss'; actor: string; level?: number };
 export interface GameEvent { snapshot?: import('./presentationState').PresentationSnapshot; presentation?: PresentationData; seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'hp' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string; graphDefinitionId?: string; card?: { id: string; name: string }; visual?: 'attack' | 'defend' | 'evade'; die?: number; /** FB-078（真人 2026-11-13 22:15）：这条事件照旧随快照下发（棋盘演出、轨迹、镜头都要按步走），但不进对局日志——移动每一步一条太碎，整段只在走完时写一条。 */ logHidden?: boolean; /** FB-121（真人 2026-11-30，`DEV-141`）：「展示特效」节点要播的那一次特效（口径见上面 `EffectFlash` 那段）。可选字段：旧存档与旧包没有＝没有特效，四个版本号一律不动；旧版客户端读不到这个字段只是不播（不像新节点那样会判死）。 */ fx?: EffectFlash }
 export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: EffectNumber; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
 /** FB-027：卡片选项的来源区域代码（界面用 `CARD_ZONE_LABELS` 翻成「来源 · 卡组」这类标签）。 */
 export type CardZone = 'ownHand' | 'otherHand' | 'deck' | 'discard' | 'trap' | 'banner' | 'playing' | 'definition';
-export interface PendingChoice { id: string; actor: string; areaPositions?: Record<string,{position:string;ko:boolean}>; area?: import('./regions').Region; kind: 'area' | 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect'; label: string; /** 真人追加（不入库）：触发这次选择的作品说明（卡片 / 储备效果等），没有写说明就没有这个字段，界面不显示。 */ description?: string; options: { value: string; label: string; primary?: boolean; /** FB-025：该选项是一张卡片，界面改用卡片专用弹窗（显示卡面、长按查明细），卡片不一定在选择者手牌里。 */ card?: boolean; /** FB-025：卡面对应的卡片定义 ID（界面据此渲染卡面；隐藏信息时不下发）。 */ cardId?: string; /** FB-027：这张卡片的来源区域（隐藏信息时不下发）。 */ cardZone?: CardZone }[]; /** FB-057：「公开列表」——这份选项除选择者（actor）外对全部席位可见，别人只能看不能提交。旧客户端读不到这个字段，观众仍看不到选项、选择者照旧能提交，行为回落成从前（四个版本号都不动）。 */ publicView?: boolean; /** 「玩家选择」设为「可选」后这一次选择可以不选：界面给出一枚「不选择」，提交的就是 CHOICE_SKIP_VALUE。旧客户端读不到这个字段，没有这枚按钮、照旧必须选一项。 */ optional?: boolean }
+export interface PendingChoice { id: string; actor: string; areaPositions?: Record<string,{position:string;ko:boolean}>; area?: import('./regions').Region; kind: 'area' | 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect'; label: string; /** 真人追加（不入库）：触发这次选择的作品说明（卡片 / 储备效果等），没有写说明就没有这个字段，界面不显示。 */ description?: string; descriptionKind?: ContentKind; options: { value: string; label: string; primary?: boolean; /** FB-025：该选项是一张卡片，界面改用卡片专用弹窗（显示卡面、长按查明细），卡片不一定在选择者手牌里。 */ card?: boolean; /** FB-025：卡面对应的卡片定义 ID（界面据此渲染卡面；隐藏信息时不下发）。 */ cardId?: string; /** FB-027：这张卡片的来源区域（隐藏信息时不下发）。 */ cardZone?: CardZone; /** FB-136：同类玩家／格子列表在棋盘上选择，回答仍用 value。 */ boardTarget?: { kind: 'player' | 'panel'; id: string } }[]; /** FB-057：「公开列表」——这份选项除选择者（actor）外对全部席位可见，别人只能看不能提交。旧客户端读不到这个字段，观众仍看不到选项、选择者照旧能提交，行为回落成从前（四个版本号都不动）。 */ publicView?: boolean; /** 「玩家选择」设为「可选」后这一次选择可以不选：界面给出一枚「不选择」，提交的就是 CHOICE_SKIP_VALUE。旧客户端读不到这个字段，没有这枚按钮、照旧必须选一项。 */ optional?: boolean }
 export const EVENT_FIELD_DEFAULTS = {
   eventActor: '', eventTarget: '', eventCard: '', eventCardUid: '',
   eventFromPanel: '', eventWinner: '', eventMethod: '', eventTrapOwner: '',

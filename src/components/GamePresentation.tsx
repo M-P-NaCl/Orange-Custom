@@ -11,7 +11,8 @@ import { CardArt } from './CardArt';
 import { cardHueStyle } from '../shared/cardTypePalette';
 import { presentationBattleSides, PRESENTATION_ENTER_MS, PRESENTATION_EXIT_MS } from './presentationQueue';
 
-export function GamePresentation({ game, cue, reduced, onFinish, exiting = false, waitingForRoll = false, rolling = false, onRoll, onExitComplete, battleWindow, battleActions, onInspectCharacter }: {
+export function GamePresentation({ game, cue, reduced, onFinish, exiting = false, waitingForRoll = false, rolling = false, onRoll, onExitComplete, battleWindow, battleActions, battleVisibility, onInspectCharacter }: {
+  battleVisibility?: { collapsed: boolean; toggle: () => void };
   battleActions?: ReactNode;
   onInspectCharacter?: (characterId: string) => void;
   battleWindow?: { id: string; attacker: string; defender: string };
@@ -24,7 +25,7 @@ export function GamePresentation({ game, cue, reduced, onFinish, exiting = false
     : data?.type === 'resource' && data.resource === 'hp' && data.delta < 0 && battleWindow ? { target: data.actor, amount: -data.delta } : undefined;
   const press = useInspectPress<HTMLButtonElement>();
   const unit = (id: string) => game.players.find(p => p.id === id) ?? game.npcs.find(p => p.id === id);
-  const name = (id: string) => { const p = unit(id); return p && ('name' in p ? p.name : game.catalog.characters[p.characterId]?.name) || t('room.ui.value_0'); };
+  const name = (id: string) => { if (id === '__global') return t('global.owner'); const p = unit(id); return p && ('name' in p ? p.name : game.catalog.characters[p.characterId]?.name) || t('room.ui.value_0'); };
   const portrait = (id: string, side?: 'left' | 'right') => {
     const p = unit(id); const character = p && game.catalog.characters[p.characterId];
     // 战斗窗口显示的是当前属性，不是卡面原始数值：数值由服务端随视图下发，旧演出快照缺省时才退回卡面数值。
@@ -55,7 +56,8 @@ export function GamePresentation({ game, cue, reduced, onFinish, exiting = false
     : battle && data && 'raw' in data && data.raw !== undefined ? { raw: data.raw, total: data.total!, dice: 1 } : undefined;
   const winner = game.winner && game.ended;
   return <div className={`game-presentation ${reduced ? 'motion-reduced' : ''}`} style={{ '--cue-enter': `${PRESENTATION_ENTER_MS}ms`, '--cue-exit': `${PRESENTATION_EXIT_MS}ms` } as React.CSSProperties}>
-    {(cue || battleWindow) && (!isolatedKO || battleWindow) && data?.type !== 'move' && data?.type !== 'area' && <div key={battleWindow?.id ?? cue!.seq} className={`presentation-cue presentation-${isolatedKO ? 'battle' : type} ${battleWindow ? 'battle-window' : ''} ${exiting && !isolatedKO ? 'is-exiting' : ''} ${waitingForRoll || rolling ? 'awaiting-roll' : ''} ${sides && data?.actor === sides.defender ? 'actor-on-right' : ''} ${data?.type === 'resource' ? data.delta < 0 ? 'resource-loss' : 'resource-gain' : ''}`} onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === 'presentation-leave') onExitComplete(cue!.seq); }} role="status" aria-live="polite" data-phase={exiting ? 'exit' : waitingForRoll ? 'waiting' : rolling ? 'rolling' : 'playing'}>
+    {battleWindow && battleVisibility && <button type="button" className="button secondary battle-visibility-toggle" aria-expanded={!battleVisibility.collapsed} onClick={battleVisibility.toggle}>{t(battleVisibility.collapsed ? 'room.ui.battle_expand' : 'room.ui.battle_collapse')}</button>}
+    {!battleVisibility?.collapsed && (cue || battleWindow) && (!isolatedKO || battleWindow) && data?.type !== 'move' && data?.type !== 'area' && <div key={battleWindow?.id ?? cue!.seq} className={`presentation-cue presentation-${isolatedKO ? 'battle' : type} ${battleWindow ? 'battle-window' : ''} ${exiting && !isolatedKO ? 'is-exiting' : ''} ${waitingForRoll || rolling ? 'awaiting-roll' : ''} ${sides && data?.actor === sides.defender ? 'actor-on-right' : ''} ${data?.type === 'resource' ? data.delta < 0 ? 'resource-loss' : 'resource-gain' : ''}`} onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === 'presentation-leave') onExitComplete(cue!.seq); }} role="status" aria-live="polite" data-phase={exiting ? 'exit' : waitingForRoll ? 'waiting' : rolling ? 'rolling' : 'playing'}>
       {battleWindow && <div key="battle-header" className="cue-versus">{portrait(battleWindow.attacker, 'left')}<Icon key={`${cue?.seq}:${rolling ? 'rolling' : 'result'}`} className={`cue-impact ${waitingForRoll || rolling ? 'roll-pending' : ''}`} size={38} />{portrait(battleWindow.defender, 'right')}</div>}
       <div key={cue?.seq ?? 'idle'} className="cue-stage">{isolatedKO ? null : roll ? <><span className="cue-eyebrow">{t('room.ui.jsxp.3', { p0: tp(name(roll.actor)), p1: tp(roll.purpose) })}</span></>
         : card && data?.type === 'card' ? <><span className="cue-eyebrow">{name(data.actor)} {card.cardType === 'trap' ? t('room.ui.value_3') : t('room.ui.value_4')}</span><div className="cue-card-face" style={cardHueStyle(card)}><CardArt item={card} /><strong>{card.name}{data.cost ? <span className="cue-card-cost"><Star size={12} />{t('room.ui.body1.3', { p0: data.cost })}</span> : null}</strong></div></>

@@ -1,6 +1,6 @@
 import type { EffectContext, GameState, Value, Stat, CardInstance, CardDefinition, Player } from '../shared/types';
 import { t } from '../shared/text';
-import { EVENT_FIELD_DEFAULTS } from '../shared/types';
+import { EVENT_FIELD_DEFAULTS, GLOBAL_EFFECT_OWNER } from '../shared/types';
 import { isReference, type ObjectKind, type ObjectReference } from '../shared/graph/types';
 import { objectProperties } from '../shared/graph/registry';
 import { BLANK_HYPER_ID, blankHyperDefinition, resolveCardDefinition } from '../shared/blankHyper';
@@ -113,7 +113,7 @@ export function objectProperty(s: GameState, value: Value, key: string, ctx: Eff
     if (key === 'boss') return reference('character', object.bossId);
   }
   if (kind === 'reserve') {
-    if (key === 'owner') return reference('unit', object.owner);
+    if (key === 'owner') return object.owner === GLOBAL_EFFECT_OWNER ? ref('unit', GLOBAL_EFFECT_OWNER) : reference('unit', object.owner);
     if (key === 'definition') return reference('reserveDefinition', object.definitionId);
     if (key === 'permanent') return object.remaining === 'permanent';
     if (key === 'remaining') return object.remaining === 'permanent' ? { infinity: 1 } : Number(object.remaining);

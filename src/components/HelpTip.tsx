@@ -25,7 +25,7 @@ import { CircleHelp } from 'lucide-react';
  * `title` 同时作为原生悬停正文。触摸与键盘使用点按、Enter／Space 打开说明；Escape、点外或焦点离开关闭。
  * 弹出的正文通过 portal 移出 label，模态窗口内则挂到该 dialog 下，保留窗口内的可交互性。
  */
-export function HelpTip({ text, className }: { text?: string; className?: string }) {
+export function HelpTip({ text, className, label }: { text?: string; className?: string; label?: string }) {
   const [expanded, setExpanded] = useState(false);
   const anchor = useRef<HTMLSpanElement>(null);
   const popover = useRef<HTMLSpanElement>(null);
@@ -62,11 +62,11 @@ export function HelpTip({ text, className }: { text?: string; className?: string
   }, [expanded, text]);
   if (!text) return null;
   const toggle = (event: React.MouseEvent | React.KeyboardEvent) => { event.preventDefault(); event.stopPropagation(); setExpanded(value => !value); };
-  return <span ref={anchor} className={className ? `help-tip ${className}` : 'help-tip'} title={text} tabIndex={0} onClick={toggle} onKeyDown={event => {
+  return <span ref={anchor} className={className ? `help-tip ${className}` : 'help-tip'} title={text} role={label ? "button" : undefined} aria-label={label} tabIndex={0} onClick={toggle} onKeyDown={event => {
     if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) toggle(event);
     if (event.key === 'Escape' && expanded) { event.preventDefault(); event.stopPropagation(); setExpanded(false); }
   }} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget) && !popover.current?.contains(event.relatedTarget)) setExpanded(false); }}>
-    <CircleHelp size={12} aria-hidden="true" />
+    {label ?? <CircleHelp size={12} aria-hidden="true" />}
     {expanded && createPortal(<span ref={popover} className="help-tip-popover" role="tooltip" popover="auto" tabIndex={0}
       onClick={event => event.stopPropagation()} onToggle={() => { if (!popover.current?.matches(':popover-open')) setExpanded(false); }}>{text}</span>,
     anchor.current?.closest('dialog') ?? document.body)}

@@ -16,12 +16,35 @@ import { requireCompiledGraph } from '../src/shared/graph/compiler';
 import { newSubgraphWork } from '../src/shared/graph/subgraphEditing';
 import { subgraphReference } from '../src/shared/graph/sharedSubgraphs';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
+import { grantReserve } from '../src/engine/reserves';
+import type { ReserveDefinition } from '../src/shared/types';
 
 function manager(){mkdirSync('.cache',{recursive:true});return new RoomManager(mkdtempSync(join('.cache','room-test-')));}
 function client(m:RoomManager,name:string,admin=false,token?:string,guest=false){const messages:ServerMessage[]=[];const c:Connection={guest,hashes:new Set(),alive:true,send:msg=>messages.push(structuredClone(msg))};m.handle(c,{type:'hello',name,protocol:PROTOCOL_VERSION,rules:RULE_VERSION,build:BUILD_ID,hostKey:admin?m.hostKey:undefined,token});return {c,messages};}
 function roomId(messages:ServerMessage[]){return messages.filter(m=>m.type==='room').at(-1)!.room.id;}
 function create(m:RoomManager){const h=client(m,'房主',true);m.handle(h.c,{type:'create',name:'一起创作'});return h;}
 describe('host rooms, content sync and durable seats',()=>{
+  it('FB-133 persists global instances and sends them to both seats without private memory', () => {
+    const m = manager(), host = create(m), room = m.rooms.get(roomId(host.messages))!, guest = client(m, '客人');
+    m.handle(guest.c, { type: 'join', roomId: room.id });
+    for (const seat of [host, guest]) m.handle(seat.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
+    m.handle(host.c, { type: 'start' });
+    const global: ReserveDefinition = { kind: 'global', id: 'saved-weather', name: '存档天气', description: '', author: '', revision: 1, stacking: 'stack', unit: 'chapter', scripts: [] };
+    (room.catalog.reserves ??= {})[global.id] = global;
+    room.game!.catalog.reserves = room.catalog.reserves;
+    grantReserve(room.game!, global, host.c.session!.id, 3, 2);
+    room.game!.reserves![0].memory = { privateWeather: 99 };
+    m.broadcast(room); m.save();
+    for (const seat of [host, guest]) {
+      const view = seat.messages.filter(msg => msg.type === 'room').at(-1)!;
+      if (view.type !== 'room') throw new Error('expected room');
+      expect(view.room.game?.reserves?.[0]).toMatchObject({ owner: '__global', layers: 2 });
+      expect(view.room.game?.reserves?.[0]).not.toHaveProperty('memory');
+    }
+    const restored = new RoomManager(m.directory).rooms.get(room.id)!;
+    expect(restored.game?.reserves?.[0]).toMatchObject({ owner: '__global', layers: 2, memory: { privateWeather: 99 } });
+    expect(restored.catalog.reserves?.[global.id].kind).toBe('global');
+  });
   it('saves a published effect segment, resumes on another seat and deduplicates the answer (FB-128)', () => {
     const m = manager(), host = create(m), room = m.rooms.get(roomId(host.messages))!, guest = client(m, '选择玩家');
     m.handle(guest.c, { type: 'join', roomId: room.id });
@@ -352,7 +375,8 @@ describe('host rooms, content sync and durable seats',()=>{
       m.tick(); // CPU 代打一次操作
       expect(room.game!.revision).toBeGreaterThan(revisionBefore);
       // 回合指针移到别人后交还控制权，席位恢复正常（applyCommand 会整体克隆，必须重新查引用）。
-      room.game!.turn = (room.game!.turn + 1) % room.game!.players.length;
+      // Choose a turn distinct from the recorded takeover; the CPU may already have moved the live pointer.
+      room.game!.turn = (room.takeover!.turn + 1) % room.game!.players.length;
       m.tick();
       expect(room.takeover).toBeUndefined();
       expect(room.game!.players.find(player => player.id === me.id)!.cpu).toBe(false);
