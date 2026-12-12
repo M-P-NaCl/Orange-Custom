@@ -134,6 +134,8 @@ export const effectTexts = {
   // FB-057：「公开列表」在作品明细里的两种说法（接了选择者 / 没接）。
   'effect.statement.choose_public': '把 {options} 同时对所有玩家公开，由 {who} 在其中选一项写进变量「{name}」（弹窗标题 {label}）；其他玩家看得见同样的选项，但不能选。',
   'effect.statement.choose_public_no_chooser': '把 {options} 对所有玩家公开一次（弹窗标题 {label}）：没人被指定来选择，窗口只展示、流程不等待，变量「{name}」写入空值。',
+  // 「展示列表」（真人 2026-12-12）在作品明细里的说法：只给指定玩家看、只确认不选择。
+  'effect.statement.display_list': '把 {options} 展示给 {who} 看（只展示、不从中选择，弹窗标题 {label}）；对方按「确认」后流程继续。',
   'effect.statement.log': '显示日志 {text}。',
   'effect.statement.notice': '在画面上弹一次提示 {text}（只影响显示，不改变任何数值或事件顺序）。',
 

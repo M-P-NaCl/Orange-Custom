@@ -1,5 +1,6 @@
 import { RegionReferenceField } from './RegionReferenceField';
 import { RegionConfig } from './RegionConfig';
+import { WorkPicker } from '../components/WorkPicker';
 import { nodeConfigFields } from '../shared/graph/configuration';
 // FB-056：属性页里那句「空条件」提示要与引擎判定用同一个判据，别在这儿重写一遍「什么算填了」。
 import { cardUseFilterIsEmpty, type CardUseFilter } from '../shared/cardUseRules';
@@ -107,11 +108,23 @@ export function isContentType(type: TypeDescriptor): boolean {
   return inner.kind === 'object' && ['cardDefinition', 'character', 'map', 'reserveDefinition'].includes(inner.object);
 }
 export function ObjectConstant({ type, catalog, ownInlineReserves, label, value, change }: { type: TypeDescriptor; catalog: Catalog; ownInlineReserves: readonly ReserveDefinition[]; label: string; value: Value; change: (value: Value) => void }) {
+  // DEV-188：原先那颗「选择作品…」原生下拉换成触发按钮＋通用作品选择窗口（单选模式）。
+  // 候选池的构造一字不动（作品定义四种 kind；储备定义＝目录储备＋本作品卡内储备）；
+  // 当前值不在池里时，旧版是那颗禁用 option，新版由窗口钉一行禁用项保住它，触发按钮上写「作品已缺失」。
+  const [picking, setPicking] = useState(false);
   const inner = type.kind === 'optional' ? type.item : type;
   if (inner.kind !== 'object') return null;
   const definitions = inner.object === 'cardDefinition' ? Object.values(catalog.cards) : inner.object === 'character' ? Object.values(catalog.characters) : inner.object === 'map' ? Object.values(catalog.maps) : inner.object === 'reserveDefinition' ? [...Object.values(catalog.reserves ?? {}), ...ownInlineReserves] : null;
   if (!definitions) return <span>{tx('workshop.jsxp.6', { p0: tp(type.kind === 'optional' ? tx('workshop.value_8.2') : '') })}</span>;
-  return <select className="content-value nodrag nowheel nopan" aria-label={label} value={isReference(value) ? value.id : ''} onChange={e => change(e.target.value ? { $ref: inner.object, id: e.target.value } : null)}><option value="">{type.kind === 'optional' ? tx('workshop.value_9.2') : tx('workshop.value_10.2')}</option>{isReference(value) && !definitions.some(d => d.id === value.id) && <option value={value.id} disabled>{tx(inner.object === 'reserveDefinition' ? 'workshop.reserve_unavailable' : 'workshop.jsxp.7', { p0: tp(value.id) })}</option>}{definitions.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>;
+  const currentId = isReference(value) ? value.id : null;
+  const current = currentId ? definitions.find(definition => definition.id === currentId) : undefined;
+  const display = !currentId ? (type.kind === 'optional' ? tx('workshop.value_9.2') : tx('workshop.value_10.2'))
+    : current ? current.name
+    : tx(inner.object === 'reserveDefinition' ? 'workshop.reserve_unavailable' : 'workshop.jsxp.7', { p0: tp(currentId) });
+  return <>
+    <button type="button" className={`content-value work-picker-trigger nodrag nowheel nopan ${currentId && !current ? 'is-missing' : current ? 'is-filled' : ''}`} aria-haspopup="dialog" aria-label={label} disabled={!definitions.length && !currentId} onClick={() => setPicking(true)}>{display}</button>
+    {picking && <WorkPicker mode="single" title={label} entries={definitions.map(definition => ({ definition }))} catalog={catalog} initialSelection={currentId} allowClear onConfirm={next => change(next.length ? { $ref: inner.object, id: next[0].id } : null)} onClose={() => setPicking(false)} />}
+  </>;
 }
 
 function BranchFields({ kind, value, change }: { kind: 'ranges' | 'cases'; value: unknown[]; change: (value: unknown[]) => void }) {

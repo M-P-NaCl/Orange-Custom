@@ -27,6 +27,8 @@ const inputs: Record<string, PortNotes> = {
   random: { min: t('port.random_min'), max: t('port.random_max') },
   rollDie: { target: t('port.roll_die_target') },
   choose: { options: t('port.choose_options') },
+  // 「展示列表」（真人 2026-12-12）：只给「玩家」端口指定的那一个人看，对方只按「确认」不挑选。
+  displayList: { options: t('port.display_list_options'), target: t('port.display_list_target') },
   setVariable: { value: t('port.set_variable_value') },
   field: { record: t('port.field_record') },
   updateField: { record: t('port.update_field_record'), value: t('port.update_field_value') },

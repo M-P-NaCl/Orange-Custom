@@ -13,6 +13,11 @@
 .node-folder-content{padding-left:9px;display:flex;flex-direction:column;gap:3px;margin:4px 0 8px;border-left:1px solid #cbd7c4}.graph-editor .node-folder-toggle{width:100%;display:flex;justify-content:space-between;align-items:center;background:#edf2e7;font-weight:600;gap:4px}.node-folder-toggle small{font-weight:400;color:#6b7d66}.node-library-item{width:100%}.node-help-panel{background:#edf3e9;border:1px solid #d3dfcc;border-radius:6px;padding:10px}.node-help-panel>small{display:block;color:#71846d;margin:6px 0}.node-help-panel ul{padding-left:16px;font-size:11px;line-height:1.7}.node-help-panel summary{cursor:pointer;margin-top:8px}.branch-field{border:1px solid #d5dfcb;padding:6px;margin:4px 0;display:flex;flex-direction:column;gap:4px}
 
 .numeric-value{display:flex;align-items:center;gap:4px;min-width:0;width:100%}.numeric-value>.inline-value{min-width:0;flex:1;width:60px}.infinity-options{display:flex;gap:3px;flex-shrink:0}.graph-editor .infinity-options label{display:flex;flex-direction:row;align-items:center;gap:1px;margin:0;white-space:nowrap;font-size:10px}.graph-editor .infinity-options input{width:auto;margin:0}.node-port .numeric-value>.inline-value{width:36px;min-width:24px}.node-port .content-value{max-width:100%;font-size:10px;padding:3px}.effect-node>.numeric-value{margin:0 10px 10px;width:calc(100% - 20px)}
+/* DEV-188：节点里替掉旧「选择作品…」下拉的那颗触发按钮——保持旧下拉的紧凑样子：
+   小字号、窄内距、单行省略；按钮的全局内距与最小高度不能把它撑大。
+   方案 A 的虚线框与下箭头在这里相应收窄：右侧留出箭头的位置，箭头本身也缩小一号。 */
+.effect-node .node-port .content-value.work-picker-trigger{font-size:10px;padding:3px 19px 3px 6px;min-height:0;line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.effect-node .node-port .content-value.work-picker-trigger::after{right:7px;width:5px;height:5px;border-right-width:1.3px;border-bottom-width:1.3px}
 
 .node-config-selects{padding:4px 10px 6px;border-bottom:1px solid #dce5d7}.graph-editor .node-config-selects label{display:grid;grid-template-columns:65px minmax(0,1fr);align-items:center;gap:5px;margin:4px 0}.node-config-selects select{font-size:11px;padding:4px}.node-config-selects select:disabled{opacity:1;color:#61745e;background:#f0f3eb}
 

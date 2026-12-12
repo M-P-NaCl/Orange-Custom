@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CardText } from './CardText';
 import { X } from 'lucide-react';
 import type { CardDefinition, PendingChoice } from '../shared/types';
+import { CHOICE_SKIP_VALUE } from '../shared/types';
 import { CARD_ZONE_LABELS } from '../shared/labels';
 import { HandCard } from './HandCard';
 import { useInspectPress } from './useInspectPress';
@@ -20,7 +21,7 @@ import { t } from '../shared/text';
  * 而且它**不是模态**：观众席位自己正在走回合时不会被它挡住操作（真人 2026-11-12 05:1x 第四条）。
  * 选择者提交后 pending 消失，这份窗口自然收起；期间想关掉可以按「知道了」。
  */
-export function CardChoice({ choice, cards, enabled, onInspect, onConfirm, onClose, onSkip, peek, watchHint }: {
+export function CardChoice({ choice, cards, enabled, onInspect, onConfirm, onClose, onSkip, peek, watchHint, displayOnly }: {
   choice: PendingChoice;
   cards: Record<string, CardDefinition>;
   enabled: boolean;
@@ -32,6 +33,8 @@ export function CardChoice({ choice, cards, enabled, onInspect, onConfirm, onClo
   peek?: boolean;
   /** FB-057：只能看那份窗口顶上那句说明（「只有 X 能选」/「没人需要选，看完就行」），由调用方拼好下发。 */
   watchHint?: string;
+  /** 「展示列表」：只展示不挑选——卡面点不动、也没有「确认选择」，只留一枚「确认」提交跳过哨兵。 */
+  displayOnly?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const press = useInspectPress<HTMLButtonElement>();
@@ -61,16 +64,16 @@ export function CardChoice({ choice, cards, enabled, onInspect, onConfirm, onClo
         const source = zone && <span className="card-choice-source">{t('roomx.5279', { p0: zone })}</span>;
         if (!card) return <div key={option.value} className="card-choice-item">
           <button type="button" className={`button ${selected === option.value ? 'primary' : 'secondary'}`}
-            disabled={!enabled} onClick={() => setSelected(option.value)}>{option.label}</button>
+            disabled={!enabled || displayOnly} onClick={() => { if (!displayOnly) setSelected(option.value); }}>{option.label}</button>
           {source}
         </div>;
         return <div key={option.value} className="card-choice-item">
           <HandCard card={card} selected={selected === option.value}
-            aria-pressed={peek ? undefined : selected === option.value}
+            aria-pressed={peek || displayOnly ? undefined : selected === option.value}
             // FB-057：只能看那份不给 aria-disabled——它不是「 disabled 的选项」而是一份说明过的展示，
-            // 挂了 aria-disabled 会让整张卡变成点不动（长按明细也就跟着点不到了）。
-            aria-disabled={peek ? undefined : !enabled} title={t('room.ui.s226')}
-            {...press(() => onInspect(card))} onClick={() => { if (enabled) setSelected(option.value); }} />
+            // 挂了 aria-disabled 会让整张卡变成点不动（长按明细也就跟着点不到了）。「展示列表」同理。
+            aria-disabled={peek || displayOnly ? undefined : !enabled} title={t('room.ui.s226')}
+            {...press(() => onInspect(card))} onClick={() => { if (enabled && !displayOnly) setSelected(option.value); }} />
           {source}
         </div>;
       })}
@@ -79,10 +82,13 @@ export function CardChoice({ choice, cards, enabled, onInspect, onConfirm, onClo
       {peek
         // 只能看的那一份没有「确认选择」，只留「知道了」；选择者提交后这份窗口也会自己收掉。
         ? <button type="button" className="button secondary" onClick={onClose}>{t('room.ui.button_got_it')}</button>
-        : <><button type="button" className="button primary" disabled={!selected || !enabled}
-          onClick={() => { if (selected) onConfirm(selected); }}>{t('room.ui.jsx.5')}</button>
-          {/* 「可选」的玩家选择：不挑任何卡面也能完成这次选择（提交跳过哨兵，引擎走「未选择」出口）。 */}
-          {onSkip && <button type="button" className="button secondary choice-skip" disabled={!enabled} onClick={onSkip}>{t('room.ui.choice_skip')}</button>}</>}
+        : displayOnly
+          // 「展示列表」：没有「确认选择」也没有「不选择」，只留一枚「确认」——提交跳过哨兵，引擎据此继续。
+          ? <button type="button" className="button primary" disabled={!enabled} onClick={() => onConfirm(CHOICE_SKIP_VALUE)}>{t('room.ui.choice_confirm')}</button>
+          : <><button type="button" className="button primary" disabled={!selected || !enabled}
+            onClick={() => { if (selected) onConfirm(selected); }}>{t('room.ui.jsx.5')}</button>
+            {/* 「可选」的玩家选择：不挑任何卡面也能完成这次选择（提交跳过哨兵，引擎走「未选择」出口）。 */}
+            {onSkip && <button type="button" className="button secondary choice-skip" disabled={!enabled} onClick={onSkip}>{t('room.ui.choice_skip')}</button>}</>}
     </footer>
   </dialog>;
 }

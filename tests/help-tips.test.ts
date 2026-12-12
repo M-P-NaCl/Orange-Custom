@@ -57,7 +57,9 @@ const MOVED_SENTENCES: Record<string, string> = {
   'workshop.inline_reserve_hint_character': 'src/workshop/Workshop.tsx',
   'workshop.text_28': 'src/workshop/Workshop.tsx',
   'workshop.jsx.148': 'src/workshop/Workshop.tsx',
-  'workshop.jsx.113': 'src/workshop/ReferenceBrowser.tsx',
+  // DEV-188：引用清单与导入勾选面板并进了通用作品选择窗口，这三颗问号的落点跟着搬进 Workshop.tsx
+  // （「查找作品 ID」按钮旁那颗、导入窗口标题后那句清单说明）。
+  'workshop.jsx.113': 'src/workshop/Workshop.tsx',
   'workshop.jsx.3': 'src/workshop/AiComposer.tsx',
   'workshop.jsx.12': 'src/workshop/AiComposer.tsx',
   'workshop.display.hint': 'src/workshop/DisplayEffectEditor.tsx',
@@ -77,8 +79,8 @@ const MOVED_SENTENCES: Record<string, string> = {
   'region.help': 'src/components/RegionSelection.tsx',
   'region.preview_hint': 'src/components/RegionSelection.tsx',
   'workshop.deck_presets_intro': 'src/components/DeckPresets.tsx',
-  'room.ui.text_1.5': 'src/workshop/ImportPicker.tsx',
-  'workshopx.9313': 'src/workshop/ImportPicker.tsx',
+  'room.ui.text_1.5': 'src/workshop/Workshop.tsx',
+  'workshopx.9313': 'src/workshop/Workshop.tsx',
   'workshop.sandbox.pile_deck_hint': 'src/workshop/GameSandbox.tsx',
   'workshop.sandbox.pile_discard_hint': 'src/workshop/GameSandbox.tsx',
 };

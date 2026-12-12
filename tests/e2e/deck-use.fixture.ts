@@ -51,7 +51,12 @@ export async function useDeckCard(page: Page, request: APIRequestContext) {
   await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
   // The operation under test must use a known non-interactive deck card, not a
   // random card that can recursively invoke itself or pause for another choice.
-  await page.getByLabel('添加手牌').selectOption(target.id);
+  // DEV-188：「添加手牌」那颗下拉换成了触发按钮＋通用作品选择窗口（单选）：点开、点中、窗口自关。
+  await page.getByLabel('添加手牌').click();
+  const handDialog = page.getByRole('dialog', { name: '添加手牌', exact: true });
+  await expect(handDialog).toBeVisible();
+  await handDialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: target.name }) }).click();
+  await expect(handDialog).toHaveCount(0);
   await page.getByRole('button', { name: '放进卡组顶', exact: true }).click();
   await page.locator('.hand-card', { hasText: card.name }).first().click();
   await page.getByRole('button', { name: '使用卡片', exact: true }).click();

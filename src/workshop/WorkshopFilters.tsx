@@ -70,7 +70,12 @@ function FilterRow({ title, className, children }: { title: string; className?: 
   return <details className={`work-filter-group ${className ?? ''}`.trim()} open><summary><h3>{title}</h3></summary><div className="work-filter-body">{children}</div></details>;
 }
 
-export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter, close, clear }: Props) {
+/**
+ * DEV-188：面板本体拆成 `WorkFilterPanel`（面板自己，不带 scrim），工坊页继续走下面
+ * `WorkshopFilters` 那层 scrim 包裹；通用作品选择窗口（components/WorkPicker）把它叠在
+ * 自己那层 scrim 上用——两处共用同一份控件与口径（shared/workshopQuery），不会出现两套筛选。
+ */
+export function WorkFilterPanel({ kind, options, sort, filter, onSort, onFilter, close, clear }: Props) {
   const [tagQuery, setTagQuery] = useState('');
   const [authorQuery, setAuthorQuery] = useState('');
   const cardsOnly = kind === 'card';
@@ -85,7 +90,7 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
   const cardAttributeOn = !workFilterIsEmpty({ ...EMPTY_WORK_FILTER, cardTypes: filter.cardTypes, levels: filter.levels, stars: filter.stars });
   const toggle = <T extends string,>(list: T[], value: T, on: boolean): T[] => (on ? [...list, value] : list.filter(item => item !== value));
 
-  return <div className="import-lock-scrim"><div className="import-lock-panel work-filter-panel" role="dialog" aria-modal="true" aria-label={t('workshop.arialabel.10')}>
+  return <div className="import-lock-panel work-filter-panel" role="dialog" aria-modal="true" aria-label={t('workshop.arialabel.10')}>
     <div className="section-heading"><h2>{t('workshop.jsx.114')}</h2><button className="icon-button" onClick={close} aria-label={t('workshop.arialabel.11')}><X size={16} /></button></div>
     <div className="work-filter-rows">
       <FilterRow title={t('workshop.jsx.115')}>
@@ -183,5 +188,10 @@ export function WorkshopFilters({ kind, options, sort, filter, onSort, onFilter,
       <button type="button" className="button secondary" disabled={!conditionCount} onClick={clear}>{t('workshop.jsx.127')}</button>
       <button type="button" className="button primary" onClick={close}>{t('workshop.jsx.128')}</button>
     </div>
-  </div></div>;
+  </div>;
+}
+
+/** 工坊作品库那一处的用法：面板外面包一层 scrim（与「导出方式」「内容包密码」同一层同一款式）。 */
+export function WorkshopFilters(props: Props) {
+  return <div className="import-lock-scrim"><WorkFilterPanel {...props} /></div>;
 }

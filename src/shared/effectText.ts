@@ -201,6 +201,8 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
       case 'choosePublic': return [line(node.target
         ? se('effect.statement.choose_public', { options: e(node.options), who: e(node.target), name: node.name, label: JSON.stringify(node.label) })
         : se('effect.statement.choose_public_no_chooser', { options: e(node.options), name: node.name, label: JSON.stringify(node.label) }))];
+      // 「展示列表」（真人 2026-12-12）：只给指定玩家看、只确认不选择，明细里同样写明。
+      case 'displayList': return [line(se('effect.statement.display_list', { options: e(node.options), who: e(node.target), label: JSON.stringify(node.label) }))];
       case 'log': return [line(se('effect.statement.log', { text: JSON.stringify(node.text) }))];
       // FB-032：「弹窗提示」只出画面、不进结算，措辞里写明，免得作者以为它会改状态。
       case 'playMusic': return [[prefix, tx('music.action_help')]];

@@ -38,7 +38,8 @@ test('manual AI document and direct JSON upload validate without any conversatio
   expect(apiJobs).toBe(0);
 });
 
-// FB-043：AI 面板的引用清单里长按一项就能看这件作品的明细（右键与 Shift+F10 同一条路）。
+// FB-043：AI 面板里长按一项引用作品就能看它的明细（右键与 Shift+F10 同一条路）。
+// DEV-188：引用清单换成了通用作品选择窗口，长按通道跟着搬进窗口行（窗口行自带这条通道）。
 test('a referenced work in the AI panel can be long-pressed to open its details (FB-043)', async ({page}) => {
   await page.goto('/');
   await page.getByRole('button',{name:'内容工坊',exact:true}).click();
@@ -48,18 +49,21 @@ test('a referenced work in the AI panel can be long-pressed to open its details 
   const panel=page.getByRole('region',{name:'AI 编写',exact:true});
   await panel.getByRole('button',{name:'带入作品说明',exact:true}).click();
   const download=page.waitForEvent('download');await panel.getByRole('button',{name:'下载生成文档',exact:true}).click();await download;
+  // 引用挑选那颗按钮收在「本次参与的作品」那行折叠标题底下，先展开再点（旧清单也是这么露出来的）。
   await panel.getByText('本次参与的作品').click();
-  const rows=panel.locator('.ai-reference-row');
+  await panel.getByRole('button',{name:'选择引用作品…',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'选择引用作品…',exact:true});
+  await expect(dialog).toBeVisible();
+  const rows=dialog.locator('.work-picker-row-label');
   await expect(rows.first()).toBeVisible();
   const firstRow=rows.first();
-  const rowName=(await firstRow.innerText()).split(' · ')[0].trim();
+  const rowName=await firstRow.locator('strong').innerText();
   expect(rowName.length).toBeGreaterThan(0);
   // FB-045：清单里不露内部名——种类写中文（卡片 / 储备效果 / 玩家角色…），内部 ID 只在悬停提示里。
-  await expect(firstRow).toContainText(/ · (卡片|地图|储备效果|玩家角色|野怪|Boss)$/);
+  const anyId=(await firstRow.getAttribute('title'))??'';
+  expect(anyId).toContain('ID');
   const rowTexts=await rows.allInnerTexts();
   expect(rowTexts.some(text=>/ · (card|map|reserve|character)$/.test(text.trim()))).toBe(false);
-  const anyId=(await rows.first().getAttribute('title'))??'';
-  expect(anyId).toContain('ID');
   // 长按那一下不能顺带把勾选改掉：明细只是只读展示。
   const checkbox=firstRow.getByRole('checkbox');
   const before=await checkbox.isChecked();
@@ -70,13 +74,15 @@ test('a referenced work in the AI panel can be long-pressed to open its details 
   await page.getByRole('button',{name:'关闭明细',exact:true}).click();
   await expect(page.locator('dialog.content-details')).toHaveCount(0);
   await expect(checkbox).toBeChecked({checked:before});
-  // 键盘也能打开（Shift+F10 是可读屏的等价入口），面板不会被这次长按搞坏。
+  // 键盘也能打开（Shift+F10 是可读屏的等价入口），窗口不会被这次长按搞坏。
   await firstRow.press('Shift+F10');
   await expect(page.locator('dialog.content-details').locator('header h2')).toHaveText(rowName);
   await page.getByRole('button',{name:'关闭明细',exact:true}).click();
   await expect(page.locator('dialog.content-details')).toHaveCount(0);
-  // 重设计后需求留在输入框里（旧流程下载完会清空它，因为那段文字已进对话）；
+  // 窗口先收掉，回到面板本身；重设计后需求留在输入框里（旧流程下载完会清空它，因为那段文字已进对话）；
   // label 里嵌着控件、可及名会带上显示值，所以这里照 FB-059 的先例用角色＋模糊名。
+  await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+  await expect(dialog).toHaveCount(0);
   await panel.getByRole('textbox',{name:/效果描述或修改要求/}).fill('再获得 1 张卡片');
   await expect(panel.getByRole('button',{name:'下载生成文档',exact:true})).toBeEnabled();
 });

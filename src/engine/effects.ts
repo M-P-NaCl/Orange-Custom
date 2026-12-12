@@ -37,7 +37,8 @@ class NeedChoice extends Error {
   areaPositions?: Record<string,{position:string;ko:boolean}>;
   sourceId?: string;
   /** 「玩家选择」设为「可选」：这次选择可以不选，界面据此给出「不选择」按钮（提交 CHOICE_SKIP_VALUE）。 */
-  constructor(public actor: string, public options: ChoiceOption[], public label: string, public publicView?: boolean, public optional?: boolean) { super(label); }
+  /** 「展示列表」：只展示给 actor 看、只确认不挑选，界面只留一枚「确认」（同样提交 CHOICE_SKIP_VALUE）。 */
+  constructor(public actor: string, public options: ChoiceOption[], public label: string, public publicView?: boolean, public optional?: boolean, public displayOnly?: boolean) { super(label); }
 }
 class ScriptFault extends Error { constructor(message: string, public sourceId: string, public blockId?: string) { super(message); } }
 // FB-021：骰子点数限定的位掩码（1–6 对应 bit 0–5），非法项忽略。
@@ -838,6 +839,19 @@ function effectRunner(
           log(s, t('engine.log.public_choice', { name: unitName(s, chooser), label: chosen.option.label }), 'info', { player: chooser, sourceId: currentSource });
           break;
         }
+        case 'displayList': {
+          // 「展示列表」（真人 2026-12-12）：这份列表只给「玩家」端口指定的那一个人看，而且只是展示——
+          // 对方不从中挑选项，界面只留一枚「确认」，按下（提交跳过哨兵）才继续后续效果。
+          // 没有变量可写（没有结果），日志只留一条「谁确认了列表」。
+          const { marked } = preparedChoices(node.options);
+          const chooser = textId(ev(node.target));
+          if (!chooser) throw new Error(t('engine.error_player_missing'));
+          if (answerIndex >= 64) throw new Error(t('engine.error_choice_limit'));
+          const answer = answers[answerIndex++];
+          if (answer === undefined) throw new NeedChoice(chooser, marked, node.label, undefined, undefined, true);
+          log(s, t('engine.log.list_confirmed', { name: unitName(s, chooser) }), 'info', { player: chooser, sourceId: currentSource });
+          break;
+        }
         case 'log': log(s, node.text, 'card', { sourceId: currentSource }); break;
         // FB-032：「弹窗提示」——日志照 log 留一条，另外带一次纯文字演出（不进任何规则结算）。
         // 来源标签与星星 / 抽牌那套同源：引擎只下发格式化好的文字，界面原样显示。
@@ -1204,7 +1218,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       // 真人追加（不入库）：卡片选择窗口的说明改用「触发这次选择的效果」自己的描述
       // （作品说明，卡片 / 储备效果等），没有写描述就不显示这段文字。
       waiting.pending = { id: `effect-${base.revision}-${answers.length}`, actor: error.actor, kind: error.area ? 'area' : 'effect', ...(error.area ? {area:error.area,areaPositions:error.areaPositions} : {}), label: error.label,
-        descriptionKind: findDefinition(base, error.sourceId ?? activation.sourceId)?.kind, description: findDefinition(base, error.sourceId ?? activation.sourceId)?.description?.trim() || undefined, options: error.options, ...(error.publicView ? { publicView: true } : {}), ...(error.optional ? { optional: true } : {}) };
+        descriptionKind: findDefinition(base, error.sourceId ?? activation.sourceId)?.kind, description: findDefinition(base, error.sourceId ?? activation.sourceId)?.description?.trim() || undefined, options: error.options, ...(error.publicView ? { publicView: true } : {}), ...(error.optional ? { optional: true } : {}), ...(error.displayOnly ? { displayOnly: true } : {}) };
       waiting.areaDisplay = s.areaDisplay;
       trace.waiting = true; return { state: waiting, trace };
     }

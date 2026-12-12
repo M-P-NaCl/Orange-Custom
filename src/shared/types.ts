@@ -117,6 +117,12 @@ export type Statement =
   // FB-057：「公开列表」——列表对全部席位可见，其中由 target 指定的那个人选（不接＝没人能选、纯展示不阻塞）。
   // 选择者那条路径与 choose 完全一致（卡片选项照样走卡片专用弹窗），别人那份只能看不能选。
   | { op: 'choosePublic'; options: Expr; target?: Expr; name: string; label: string; id?: string }
+  /**
+   * 「展示列表」（真人 2026-12-12）：像「公开列表」，但这份列表**只展示给 target 指定的那一个人**，
+   * 而且只是展示——对方不从中挑选项，界面只留一枚「确认」，按下（提交 CHOICE_SKIP_VALUE）才继续后续效果。
+   * target 必填（节点图上没接「玩家」端口会在图检查里点名）；没有变量可写（没有结果）。
+   */
+  | { op: 'displayList'; options: Expr; target: Expr; label: string; id?: string }
   | { op: 'log'; text: string; id?: string }
   /** FB-032：「弹窗提示」——与 log 同样不改游戏状态，只是除了留一条日志外还在画面中央弹一次文字。 */
   | { op: 'playMusic'; music: Expr; id?: string }
@@ -423,7 +429,7 @@ export interface GameEvent { snapshot?: import('./presentationState').Presentati
 export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: EffectNumber; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
 /** FB-027：卡片选项的来源区域代码（界面用 `CARD_ZONE_LABELS` 翻成「来源 · 卡组」这类标签）。 */
 export type CardZone = 'ownHand' | 'otherHand' | 'deck' | 'discard' | 'trap' | 'banner' | 'playing' | 'definition';
-export interface PendingChoice { id: string; actor: string; areaPositions?: Record<string,{position:string;ko:boolean}>; area?: import('./regions').Region; kind: 'area' | 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect'; label: string; /** 真人追加（不入库）：触发这次选择的作品说明（卡片 / 储备效果等），没有写说明就没有这个字段，界面不显示。 */ description?: string; descriptionKind?: ContentKind; options: { value: string; label: string; primary?: boolean; /** FB-025：该选项是一张卡片，界面改用卡片专用弹窗（显示卡面、长按查明细），卡片不一定在选择者手牌里。 */ card?: boolean; /** FB-025：卡面对应的卡片定义 ID（界面据此渲染卡面；隐藏信息时不下发）。 */ cardId?: string; /** FB-027：这张卡片的来源区域（隐藏信息时不下发）。 */ cardZone?: CardZone; /** FB-136：同类玩家／格子列表在棋盘上选择，回答仍用 value。 */ boardTarget?: { kind: 'player' | 'panel'; id: string } }[]; /** FB-057：「公开列表」——这份选项除选择者（actor）外对全部席位可见，别人只能看不能提交。旧客户端读不到这个字段，观众仍看不到选项、选择者照旧能提交，行为回落成从前（四个版本号都不动）。 */ publicView?: boolean; /** 「玩家选择」设为「可选」后这一次选择可以不选：界面给出一枚「不选择」，提交的就是 CHOICE_SKIP_VALUE。旧客户端读不到这个字段，没有这枚按钮、照旧必须选一项。 */ optional?: boolean }
+export interface PendingChoice { id: string; actor: string; areaPositions?: Record<string,{position:string;ko:boolean}>; area?: import('./regions').Region; kind: 'area' | 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect'; label: string; /** 真人追加（不入库）：触发这次选择的作品说明（卡片 / 储备效果等），没有写说明就没有这个字段，界面不显示。 */ description?: string; descriptionKind?: ContentKind; options: { value: string; label: string; primary?: boolean; /** FB-025：该选项是一张卡片，界面改用卡片专用弹窗（显示卡面、长按查明细），卡片不一定在选择者手牌里。 */ card?: boolean; /** FB-025：卡面对应的卡片定义 ID（界面据此渲染卡面；隐藏信息时不下发）。 */ cardId?: string; /** FB-027：这张卡片的来源区域（隐藏信息时不下发）。 */ cardZone?: CardZone; /** FB-136：同类玩家／格子列表在棋盘上选择，回答仍用 value。 */ boardTarget?: { kind: 'player' | 'panel'; id: string } }[]; /** FB-057：「公开列表」——这份选项除选择者（actor）外对全部席位可见，别人只能看不能提交。旧客户端读不到这个字段，观众仍看不到选项、选择者照旧能提交，行为回落成从前（四个版本号都不动）。 */ publicView?: boolean; /** 「玩家选择」设为「可选」后这一次选择可以不选：界面给出一枚「不选择」，提交的就是 CHOICE_SKIP_VALUE。旧客户端读不到这个字段，没有这枚按钮、照旧必须选一项。 */ optional?: boolean; /** 「展示列表」：这份列表只给 actor 看、只展示不挑选，界面只留一枚「确认」，提交的就是 CHOICE_SKIP_VALUE。旧客户端读不到这个字段，会照「玩家选择」的样子把选项列出来（对方挑了也照样完成，只是没有「确认」那一档）。 */ displayOnly?: boolean }
 export const EVENT_FIELD_DEFAULTS = {
   eventActor: '', eventTarget: '', eventCard: '', eventCardUid: '',
   eventFromPanel: '', eventWinner: '', eventMethod: '', eventTrapOwner: '',

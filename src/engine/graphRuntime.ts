@@ -286,6 +286,12 @@ export function executeGraph(rootDocument: EffectGraphDocument, graphId: string,
               : literal(isReference(values.target) ? values.target.id : values.target);
             host.execute({ op: 'choosePublic', name: '__answer', label: String(node.config.label ?? t('engine.s102')), options: literal(values.options), ...(chooser ? { target: chooser } : {}), id: node.id }, temp);
             outputs = { value: temp.__answer };
+          } else if (node.type === 'displayList') {
+            // 「展示列表」（真人 2026-12-12）：这份列表只给「玩家」端口指定的那一个人看，只展示不挑选——
+            // 对方按「确认」（提交跳过哨兵）后才继续后续效果。没有「结果」数据口，也没有分支出口。
+            const temp = Object.create(null) as Record<string, Value>;
+            host.execute({ op: 'displayList', label: String(node.config.label ?? t('engine.s102')), options: literal(values.options), target: literal(isReference(values.target) ? values.target.id : values.target), id: node.id }, temp);
+            outputs = {};
           } else if (node.type === 'action:useCard') {
             tick(node, values);
             const success = host.operation('useCard', values, node.config, legacyVars, node.id);

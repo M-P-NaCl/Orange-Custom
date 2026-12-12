@@ -804,6 +804,31 @@ describe('typed graph compiler and runtime', () => {
     s.edge(optional, 'chosen', s.node('action:log', {}, { text: 'x' }), 'in', 'exec');
     expect(compileEffectGraph(s.document, s.definition).diagnostics.some(diagnostic => diagnostic.severity === 'error' && diagnostic.message.includes('不存在的端口'))).toBe(true);
   });
+  it('gives a 展示列表 one 然后 exit, names the missing 玩家 port and waits for the 确认 (展示列表)', () => {
+    // 「展示列表」（真人 2026-12-12）：节点只有「然后」一个出口，没有「结果」；
+    // 「玩家」端口必填——没接在图检查里按「缺少输入」当场点名。
+    const bare = setup();
+    const shape = bare.node('displayList', { label: '看看' }, {});
+    expect(nodeDefinition(shape, bare.graph, bare.document).outputs.map(port => port.id)).toEqual(['next']);
+    bare.edge(bare.graph.nodes[0], 'next', shape, 'in', 'exec');
+    expect(compileEffectGraph(bare.document, bare.definition).diagnostics.some(diagnostic => diagnostic.severity === 'error' && diagnostic.message.includes('缺少输入：玩家'))).toBe(true);
+    // 接好之后：挂起等指定的那一位按「确认」（跳过哨兵），确认后走「然后」，日志留一条。
+    const s = setup();
+    const list = s.node('displayList', { label: '看看' }, { options: ['甲', '乙'] });
+    const after = s.node('action:log', {}, { text: '确认后走到' });
+    s.edge(s.graph.nodes[0], 'next', list, 'in', 'exec');
+    s.edge(s.graph.nodes[0], 'self', list, 'target');
+    s.edge(list, 'next', after, 'in', 'exec');
+    const waiting = s.run();
+    expect(waiting.trace.waiting).toBe(true);
+    expect(waiting.state.pending?.displayOnly).toBe(true);
+    expect(waiting.state.pending?.actor).toBe('u0');
+    const done = applyCommand(waiting.state, 'u0', { id: 'dl-confirm', choiceId: waiting.state.pending!.id, value: CHOICE_SKIP_VALUE });
+    expect(done.pending).toBeUndefined();
+    const texts = done.events.map(event => event.text);
+    expect(texts).toContain('确认后走到');
+    expect(texts.some(text => text.includes('确认了展示列表'))).toBe(true);
+  });
   it('rejects incompatible types, control cycles, and data from unexecuted branches', () => {
     const s = setup(), action = s.node('action:damage'), text = s.node('literal', { valueType: 'text' }, { value: 'player' });
     s.edge(s.graph.nodes[0], 'next', action, 'in', 'exec'); s.edge(text, 'value', action, 'target');

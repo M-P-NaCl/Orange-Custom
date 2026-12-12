@@ -223,6 +223,22 @@ describe('portable, validated content',()=>{
     expect((saved?.body[0] as {op:string;optional?:boolean}).optional).toBe(true);
     expect(decodePack(encodePack(validated)).definitions.some(d=>d.id===card.id)).toBe(true);
   });
+  it('accepts a hand-written 展示列表 statement and round trips it (展示列表)',()=>{
+    // 「展示列表」（真人 2026-12-12）：手写语句过得了内容校验，也原样往返；「玩家」端口必填，
+    // 缺了它（或选项）在校验这一步就被拦下。
+    const pack=structuredClone(samplePack());
+    const card=pack.definitions.find(d=>d.kind==='card'&&(d as CardDefinition).cardType!=='gift'&&(d as CardDefinition).cardType!=='banner')! as CardDefinition;
+    card.effectGraph=undefined;
+    card.scripts=[{event:'onPlay',id:'dl-list',body:[{op:'displayList',options:{op:'list',items:[{op:'literal',value:'甲'},{op:'literal',value:'乙'}]},target:{op:'context',key:'self'},label:'看看'}]}];
+    const validated=validatePack(pack);
+    const saved=((validated.definitions.find(d=>d.id===card.id) as CardDefinition).scripts??[]).find(script=>script.id==='dl-list');
+    expect((saved?.body[0] as {op:string}).op).toBe('displayList');
+    expect(decodePack(encodePack(validated)).definitions.some(d=>d.id===card.id)).toBe(true);
+    const missing=structuredClone(pack);
+    const target=(missing.definitions.find(d=>d.id===card.id) as CardDefinition).scripts![0].body[0] as {op:string;target?:unknown};
+    delete target.target;
+    expect(()=>validatePack(missing)).toThrow();
+  });
   it('upgrades the legacy evade spelling and the missing hand cap before validating',()=>{
     const pack=structuredClone(samplePack());
     const hero=pack.definitions.find(d=>d.kind==='character'&&d.role==='player')! as unknown as Record<string,unknown>;

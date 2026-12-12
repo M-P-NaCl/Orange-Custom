@@ -26,8 +26,8 @@ test('two players connect, synchronize custom content, start and reconnect', { t
   const sharePicker = guest.getByRole('dialog', { name: '选择要提交给房间的作品' });
   await expect(sharePicker).toBeVisible();
   await sharePicker.getByRole('button', { name: '取消勾选当前结果', exact: true }).click();
-  await sharePicker.getByPlaceholder('搜索名称、作者或 ID').fill(title);
-  await sharePicker.getByRole('checkbox', { name: `导入 ${title}` }).check();
+  await sharePicker.getByPlaceholder('搜索名称、ID、作者、标签或说明').fill(title);
+  await sharePicker.getByRole('checkbox', { name: `选择 ${title}` }).check();
   await guest.getByRole('button', { name: /^提交所选（\d+ 项）$/ }).click();
   await expect(guest.getByRole('status')).toContainText('已提交');
   await expect(host.locator('.room-proposal').filter({ hasText: '朋友旅人' })).toBeVisible();
@@ -35,7 +35,7 @@ test('two players connect, synchronize custom content, start and reconnect', { t
   const hostPicker = host.getByRole('dialog', { name: '把这份提案的作品加入本局房间' });
   await expect(hostPicker).toBeVisible();
   // 这份提案只有一件作品，勾上它再接纳。
-  await hostPicker.getByRole('checkbox', { name: `导入 ${title}` }).check();
+  await hostPicker.getByRole('checkbox', { name: `选择 ${title}` }).check();
   await host.getByRole('button', { name: /^加入本局房间（\d+ 项）$/ }).click();
   await expect(host.getByRole('status')).toContainText('已加入本局房间');
   await expect(host.locator('.deck-row').filter({ hasText: title })).toBeVisible();
@@ -138,8 +138,11 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
       font: style.fontSize, padding: style.padding,
     };
   }));
-  const mapSkin = await host.locator('.lobby-map select').evaluate(node => {
-    const style = getComputedStyle(node); return { font: style.fontSize, padding: style.padding };
+  // DEV-188：「地图」那一格的旧下拉换成了触发按钮＋窗口，这块的参照改取面板里原本就有的那颗 select——
+  // 思考限时那一格自 FB-087 起就是全局皮肤的那一份；FB-089／FB-091 添进来的两格必须与它一字不差，
+  // 数字输入框也同在这一套全局皮肤里（改前就是拿地图下拉当参照比的同一件事）。
+  const referenceSelect = await host.getByLabel('思考限时').evaluate(node => {
+    const style = getComputedStyle(node as HTMLElement); return { font: style.fontSize, padding: style.padding };
   });
   expect(new Set(fieldShape.map(shape => shape.width)).size).toBe(1);
   // 这一栏的宽度排得下两列；FB-089／FB-091 添到六格之后是 2×3（再窄会自动收成一行，所以只钉「不超过三行」）。
@@ -159,8 +162,8 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
   }
   for (const shape of boxed) {
     expect(shape.controlWidth).toBe(shape.width);
-    expect(shape.font).toBe(mapSkin.font);
-    expect(shape.padding).toBe(mapSkin.padding);
+    expect(shape.font).toBe(referenceSelect.font);
+    expect(shape.padding).toBe(referenceSelect.padding);
   }
   // 真人 2026-11-20 20:43 第二条「内容量太多的设置（场景事件）改为可折叠（默认折叠）」：
   // 18 格复选网格默认收起，收起时点不到也看不见，那一行自己写明这一局发动几项、照不照地图。

@@ -363,7 +363,7 @@ html[data-theme="dark"] .import-lock-panel input{background:#1f1f1f;border-color
 html[data-theme="dark"] .work-filter-open>span{background:#333;color:#c8c8c8}
 html[data-theme="dark"] .work-filter-open.is-active{background:#2f322e;border-color:#4a5148;color:#d2d2d2}
 html[data-theme="dark"] .work-filter-group,
-html[data-theme="dark"] .import-pick-list{background:#222;border-color:#3a3a3a}
+html[data-theme="dark"] .work-picker-list{background:#222;border-color:#3a3a3a}
 html[data-theme="dark"] .work-filter-group h3{color:#d0d0d0}
 /* FB-106：面板改成一行一个可折叠的模块，行首那颗箭头、悬停与小标题都要跟着换深色（改前没有这几档）。 */
 html[data-theme="dark"] .work-filter-group>summary:hover{background:#333333}
@@ -374,9 +374,9 @@ html[data-theme="dark"] .work-filter-group p{color:#a8a8a8}
 html[data-theme="dark"] .work-filter-group>.checkbox-label{display:flex;flex-direction:row;align-items:center}
 html[data-theme="dark"] .work-filter-direction{border-top-color:#3a3a3a}
 html[data-theme="dark"] .work-filter-text-search,
-html[data-theme="dark"] .import-pick-toolbar .search-box{background:#1f1f1f;border-color:#3f3f3f}
+html[data-theme="dark"] .work-picker-toolbar .search-box{background:#1f1f1f;border-color:#3f3f3f}
 html[data-theme="dark"] .work-filter-text-search input,
-html[data-theme="dark"] .import-pick-toolbar .search-box input{background:transparent;color:#dedede}
+html[data-theme="dark"] .work-picker-toolbar .search-box input{background:transparent;color:#dedede}
 /* FB-044 返工的两块新控件在纯深灰下的配色（与第十八波那批同一口径）。 */
 html[data-theme="dark"] .work-filter-bound{color:#bcbcbc}
 html[data-theme="dark"] .work-filter-bound input{background:#1f1f1f;border-color:#3f3f3f;color:#dedede}
@@ -386,28 +386,43 @@ html[data-theme="dark"] .work-filter-range-warn{color:#e08a7d}
 html[data-theme="dark"] .work-filter-text-search{background:#1f1f1f;border-color:#3f3f3f}
 html[data-theme="dark"] .work-filter-text-search input{background:transparent;color:#dedede}
 
-html[data-theme="dark"] .import-pick-tabs>button{color:#b4b4b4}
-html[data-theme="dark"] .import-pick-tabs>button.active{background:#2f322e;border-color:#4a5148;color:#dedede}
-html[data-theme="dark"] .import-pick-row{border-bottom-color:#333}
-html[data-theme="dark"] .import-pick-row.is-overwrite{background:#2b2519}
-html[data-theme="dark"] .import-pick-row.is-same{background:#1e2428}
-html[data-theme="dark"] .import-pick-row.is-forced{background:#242b22}
-html[data-theme="dark"] .import-pick-row>label>small,
-html[data-theme="dark"] .import-pick-from{color:#9a9a9a!important}
-html[data-theme="dark"] .import-pick-badge.is-overwrite{background:#3a2c1a;border-color:#55401f;color:#e3b27a}
-html[data-theme="dark"] .import-pick-badge.is-same{background:#22303a;border-color:#3a4d59;color:#a8c3cf}
-html[data-theme="dark"] .import-pick-badge.is-readonly{background:#33322c;border-color:#4a4941;color:#bdbdbd}
-html[data-theme="dark"] .import-pick-note{background:#242b22;border-left-color:#5c6f55;color:#c2cfc0}
-html[data-theme="dark"] .import-pick-empty{color:#9a9a9a}
+/* DEV-188：通用作品选择窗口在纯深灰下的配色（与第十八波那批同一口径）。 */
+html[data-theme="dark"] .work-picker-tabs>button{border-color:#454545;color:#b4b4b4}
+html[data-theme="dark"] .work-picker-tabs>button[aria-pressed="true"]{background:#2f322e;border-color:#4a5148;color:#dedede}
+html[data-theme="dark"] .work-picker-row{border-bottom-color:#333}
+html[data-theme="dark"] .work-picker-row.is-overwrite{background:#2b2519}
+html[data-theme="dark"] .work-picker-row.is-same{background:#1e2428}
+html[data-theme="dark"] .work-picker-row.is-forced{background:#242b22}
+html[data-theme="dark"] .work-picker-row-copy small{color:#9a9a9a}
+html[data-theme="dark"] .work-picker-row-desc{color:#a8a8a8}
+html[data-theme="dark"] .work-picker-row-choice:hover{background:#2a2f28}
+html[data-theme="dark"] .work-picker-row-choice.is-selected{background:#2f322e}
+html[data-theme="dark"] .work-picker-check{color:#a8c3a0}
+html[data-theme="dark"] .work-picker-badge.is-overwrite{background:#3a2c1a;border-color:#55401f;color:#e3b27a}
+html[data-theme="dark"] .work-picker-badge.is-same{background:#22303a;border-color:#3a4d59;color:#a8c3cf}
+html[data-theme="dark"] .work-picker-badge.is-readonly{background:#33322c;border-color:#4a4941;color:#bdbdbd}
+html[data-theme="dark"] .work-picker-badge.is-locked{background:#2c332a;border-color:#414b3d;color:#b9c7b1}
+html[data-theme="dark"] .work-picker-row-id code{background:#2c2c2c;color:#b4b4b4}
+html[data-theme="dark"] .work-picker-forced{color:#c2cfc0!important}
+html[data-theme="dark"] .work-picker-conflict{background:#242b22;border-left-color:#5c6f55;color:#c2cfc0}
+html[data-theme="dark"] .work-picker-conflict-title{color:#c2cfc0}
+html[data-theme="dark"] .work-picker-conflict-note{color:#e8bb86}
+html[data-theme="dark"] .work-picker-empty,html[data-theme="dark"] .work-picker-empty-row{color:#9a9a9a}
+html[data-theme="dark"] .work-picker-field-label{color:#bcbcbc}
+/* DEV-188 方案 A 的深色档：虚线空槽／实边已填／暖红缺失三态都翻成纯深灰口径（表面色不带绿味，箭头随 currentColor）。 */
+html[data-theme="dark"] .work-picker-trigger{background:#242424;border-color:#4a5a44;color:#9db99e}
+html[data-theme="dark"] .work-picker-trigger:hover:not(:disabled){background:#2a2f28;border-color:#6f8a66}
+html[data-theme="dark"] .work-picker-trigger.is-filled{border-style:solid;border-color:#4a5a44;background:#2a2f28;color:#d8e2d2}
+html[data-theme="dark"] .work-picker-trigger.is-filled:hover:not(:disabled){background:#333a30;border-color:#6f8a66}
+html[data-theme="dark"] .work-picker-trigger.is-missing{border-color:#5f3a34;background:#33241f;color:#e08a7d}
+html[data-theme="dark"] .work-picker-trigger.is-missing:hover:not(:disabled){border-color:#7a4a3e;background:#3d2a24}
 /* FB-047 的分享面板与冲突控件在纯深灰下的配色（与第十八波那批同一口径）。 */
 html[data-theme="dark"] .room-proposal{background:#1f1f1f;border-color:#3f3f3f}
 html[data-theme="dark"] .room-proposal-head small,html[data-theme="dark"] .room-proposal-items small{color:#b4b4b4}
 html[data-theme="dark"] .room-proposal-items{border-top-color:#3a3a3a}
 html[data-theme="dark"] .room-proposal-conflict{background:#332718;color:#e8bb86;border-color:#5b452a}
 html[data-theme="dark"] .room-proposal-empty{color:#9a9a9a}
-html[data-theme="dark"] .import-pick-conflict{background:#241d17;border-left-color:#c2734b;grid-column:2}
-html[data-theme="dark"] .import-pick-conflict-title{color:#e8bb86}
-html[data-theme="dark"] .import-pick-both{color:#c8c8c8}
+html[data-theme="dark"] .work-picker-conflict label{color:#c8c8c8}
 /* 本轮三处新样式在纯深灰下的对应面（FB-050 / FB-055）。×2 角标不再在这里覆盖：
    FB-051 真人 2026-11-12 16:41 返工「直接显示为黑色即可（与深色模式无关）」。 */
 html[data-theme="dark"] .status-effect{border-left-color:#5f6f52}

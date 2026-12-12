@@ -1106,6 +1106,30 @@ describe('normal rules and deterministic games', () => {
     const cpuChoice = cpuCommand(s5);
     expect(['甲', '乙']).toContain(cpuChoice?.value);
   });
+  it('lets a 展示列表 wait for the designated player and finish on 确认 (展示列表)', () => {
+    // 「展示列表」（真人 2026-12-12）：只有 target 指定的那一个人看得见这份列表，而且只展示不挑选——
+    // 对方提交的是跳过哨兵（界面那枚「确认」），日志留一条「确认了展示列表」；别的席位看到的选项是空的。
+    const s = game(2);
+    const act = card(s, [{ op: 'displayList', options: { op: 'literal', value: ['甲', '乙'] }, target: literal('u1'), label: '看看' }]);
+    const waiting = executeEffect(s, act).state;
+    expect(waiting.pending?.kind).toBe('effect');
+    expect(waiting.pending?.displayOnly).toBe(true);
+    expect(waiting.pending?.actor).toBe('u1');
+    // 只有指定的那个人看得见列表；其它席位（含观战）那份视图里选项被清空。
+    expect(getPlayerView(waiting, 'u1').pending!.options.map(option => option.label)).toEqual(['甲', '乙']);
+    expect(getPlayerView(waiting, 'u0').pending!.options).toHaveLength(0);
+    // 按「确认」（跳过哨兵）完成：不报错、日志留一条；真实选项反而不是合法答案（没有东西可挑）。
+    const confirmed = choose(waiting, CHOICE_SKIP_VALUE);
+    expect(confirmed.pending).toBeUndefined();
+    expect(confirmed.events.some(event => event.text.includes('确认了展示列表'))).toBe(true);
+    const s2 = game(2);
+    const waiting2 = executeEffect(s2, card(s2, [{ op: 'displayList', options: { op: 'literal', value: ['甲', '乙'] }, target: literal('u1'), label: '看看' }])).state;
+    expect(() => applyCommand(waiting2, 'u1', { id: 'dl-real', choiceId: waiting2.pending!.id, value: '甲' })).toThrow('不是一个合法选项');
+    // CPU（与超时接管同一条）没有东西可挑：直接按「确认」。
+    const s3 = game(2, true, 42);
+    s3.pending = { id: 'q-dl', actor: 'u1', kind: 'effect', label: '看看', displayOnly: true, options: [{ value: '甲', label: '甲' }] };
+    expect(cpuCommand(s3)?.value).toBe(CHOICE_SKIP_VALUE);
+  });
 });
 
 describe('effect sandbox and transactional isolation', () => {

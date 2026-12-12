@@ -41,6 +41,8 @@ import { BUILD_ID, CHOICE_SKIP_VALUE, PROTOCOL_VERSION, RULE_VERSION } from '../
 import { Board } from './Board';
 // FB-047：等待室里的按作品分享（参与者提交、房主两种落点、房主从房间挑作品进工坊）。
 import { RoomProposalSection, RoomWorksSection } from './RoomSharing';
+// DEV-188：等待室「你的角色」与「地图」两颗原生下拉换成通用作品选择窗口的触发按钮。
+import { WorkPickerField } from './WorkPicker';
 import { MatchLog } from './MatchLog';
 import { GameChat } from './GameChat';
 import { GameActions } from './GameActions';
@@ -267,7 +269,7 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
     {room.game?.ended && <div className="winner-banner"><Flag size={24} /><span><strong>{t('room.ui.bodytail', { p0: room.game.players.find(p => p.id === room.game!.winner)?.name })}</strong></span></div>}
     {room.game?.ended && <MatchLog events={room.game.events} catalog={room.game.catalog} open={false} onInspectFault={onInspectFault} onInspectCard={id => { const card = room.game?.catalog.cards[id]; if (card) setInspection(inspectDefinition(card)); }} />}
     <div className="room-info-strip"><span className="live-dot" /><strong>{t('room.ui.jsxp.12', { p0: tp(room.id) })}</strong><button className="icon-button" aria-label={t('room.arialabel')} onClick={() => void copyRoomCode(room.id)}><Copy size={15} /></button><span className="strip-separator" /><span>{t('room.ui.bodytail.2', { p0: room.seats.length })}</span>{!room.running && <span>{t('room.ui.bodytail.6', { p0: Math.max(0, 4 - room.seats.length) })}</span>}{room.spectators?.length ? <><span className="strip-separator" /><span className="spectator-chip"><Eye size={13} />{t('room.ui.bodytail.7', { p0: room.spectators.length })}</span></> : null}{room.spectator ? <span className="spectator-flag">{t('room.ui.text_13')}</span> : null}{room.turnTimer ? <span className="timer-chip"><Timer size={13} />{t('room.ui.jsxp.13', { p0: tp(room.turnTimer) })}</span> : null}<span className="room-connection"><Wifi size={15} />{network.status}</span></div>
-    <div className="lobby-grid"><section className="panel lobby-setup"><div className="section-heading"><h2>{t('room.ui.text_14')}</h2></div><label>{t('room.ui.text_15')}<select value={me?.characterId ?? ''} onChange={e => update({ characterId: e.target.value })}>{Object.values(catalog.characters).filter(c => c.role === 'player').map(c => <option value={c.id} key={c.id}>{c.name}</option>)}</select></label>{character && <button className="character-card-button" onClick={() => setInspection(inspectDefinition(character))}><CharacterCard character={character} showRuby /></button>}
+    <div className="lobby-grid"><section className="panel lobby-setup"><div className="section-heading"><h2>{t('room.ui.text_14')}</h2></div><WorkPickerField label={t('room.ui.text_15')} mode="single" entries={Object.values(catalog.characters).filter(c => c.role === 'player').map(c => ({ definition: c }))} catalog={catalog} value={me?.characterId || null} onChange={ids => update({ characterId: ids[0] ?? '' })} />{character && <button className="character-card-button" onClick={() => setInspection(inspectDefinition(character))}><CharacterCard character={character} showRuby /></button>}
       {unavailableCards.length > 0 && <p className="subtle">{t('room.ui.jsxp.14', { p0: tp(unavailableCards.map(id => catalog.cards[id]?.name ?? id).join("、")) })}</p>}
       <div className="deck-heading"><h3>{t('room.deck_count_of_ten')}</h3>{me && me.deck.length > 0 && <button type="button" className="text-button" onClick={() => update({ deck: [] })}>{t('room.ui.jsx.30')}</button>}<span className={me?.deck.length === deckSize ? 'good' : ''}>{t('room.ui.jsxp.15', { p0: tp(me?.deck.length ?? 0), p1: tp(deckSize) })}</span></div>
       {/* FB-088（真人 2026-11-23 10:41）：卡组预设一键填入本局构筑，省得每次开局前逐张加减十次。
@@ -334,7 +336,7 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
           <button type="button" className="button secondary" disabled={!isHost || !eventOverridden} onClick={() => sendSettings({ fieldEvents: null })}>{t('room.ui.settings_reset_map')}</button>
         </details>
       </section>
-      <section className="panel lobby-map"><div className="section-heading"><h2>{t('room.ui.text_23')}</h2><span className="subtle">{isHost ? t('room.ui.s176') : t('room.ui.s177')}</span></div><select disabled={!isHost} value={room.mapId} onChange={e => send({ type: 'map', mapId: e.target.value })}>{Object.values(catalog.maps).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}</select></section>
+      <section className="panel lobby-map"><div className="section-heading"><h2>{t('room.ui.text_23')}</h2><span className="subtle">{isHost ? t('room.ui.s176') : t('room.ui.s177')}</span></div><WorkPickerField hideLabel label={t('room.ui.text_23')} mode="single" entries={Object.values(catalog.maps).map(m => ({ definition: m }))} catalog={catalog} value={room.mapId || null} onChange={ids => { if (ids[0]) send({ type: 'map', mapId: ids[0] }); }} disabled={!isHost} /></section>
       {isHost && config && <WebInvite roomId={room.id} port={config.roomPort} notify={notify} />}
       {/* FB-047：分享拆成两块——提案（参与者提交 / 房主两种落点）与房间作品（房主挑进工坊、下载）。
           只有未开局时可操作；手机访客页（guest）没有作品库，本来也不显示这两块。 */}
@@ -391,7 +393,8 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
   // FB-025（真人复验第三轮）：「玩家选择」的选项全是卡片时改用卡片专用弹窗——卡片可能在手牌、牌堆顶、
   // 弃牌堆、陷阱甚至别人的区域里，不该要求从手牌栏挑。待机出卡与战斗卡仍是手牌拾取。
   const cardChoiceDialog = !!myChoice && choice.kind === 'effect' && choice.options.length > 0 && choice.options.every(option => option.card);
-  const effectBoardKind = myChoice && choice.kind === 'effect' && choice.options.length > 0
+  // 「展示列表」只展示不挑选，棋盘上的玩家／格子点选对它没有意义——一律走普通窗口。
+  const effectBoardKind = myChoice && choice.kind === 'effect' && choice.displayOnly !== true && choice.options.length > 0
     && choice.options.every(option => option.boardTarget && option.boardTarget.kind === choice.options[0].boardTarget?.kind)
     ? choice.options[0].boardTarget?.kind : undefined;
   const [expandedBattleChoice, setExpandedBattleChoice] = useState<string>();
@@ -474,7 +477,10 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
     : battleDecided && battleChoice && !playback.ready ? t('room.ui.value_14.3')
     : !playback.ready || (battleChoice && !showBattleActions) ? t('room.ui.value_15.3')
     : myChoice && timerLeft !== undefined ? t('roomx.5245', { p0: choice.label, p1: timerLeft })
-    : myChoice ? choice.label : t('roomx.5281', { p0: game.players.find(p => p.id === choice?.actor)?.name ?? 'CPU' });
+    : myChoice ? choice.label : choice?.displayOnly === true
+      // 「展示列表」只等那一个人确认——别的席位看到的不是「正在选择」而是「正在确认列表」。
+      ? t('room.ui.display_list_waiting', { p0: game.players.find(p => p.id === choice.actor)?.name ?? 'CPU' })
+      : t('roomx.5281', { p0: game.players.find(p => p.id === choice?.actor)?.name ?? 'CPU' });
   const turnHint = game.ended ? t('room.ui.value_11.3') : spectator ? t('room.ui.value_17.2') : !online ? t('room.ui.value_18.2') : battleDecided ? t('room.ui.value_14.3') : !playback.ready ? t('room.ui.value_15.3')
     : myChoice ? t('room.ui.value_21.2') : t('room.ui.value_22.2');
   // 卡片专用选择（弹窗）时不在操作坞重复列选项；坞里只留「选择卡片」重新打开的入口。
@@ -505,7 +511,8 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
     confirmCard={canSelectCard ? confirmCard : undefined}
     openCardPicker={cardChoiceDialog && !cardChoiceOpen ? () => setCardChoiceDismissed(undefined) : undefined}
     hint={boardHint} sendChoice={sendChoice}
-    optional={myChoice && choice?.kind === 'effect' && choice.optional === true} />;
+    optional={myChoice && choice?.kind === 'effect' && choice.optional === true}
+    displayOnly={myChoice && choice?.kind === 'effect' && choice.displayOnly === true} />;
   const extraHolders = game.players.filter(player => (game.extraTurns?.[player.id] ?? 0) > 0);
   const showExtraTurns = game.extraTurn === true || extraHolders.length > 0;
   const extraTurnBanner = showExtraTurns && (
@@ -563,10 +570,11 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
     <aside className="game-sidebar"><section className="game-side panel"><h3 className="game-side-title">{t('room.ui.jsxp.20', { p0: tp(game.players.length) })}</h3><div className="player-list">{game.players.map(p => <button key={p.id} {...pressItem(() => inspectCharacter(p.characterId))} title={t('room.title.2')} className={`player-status ${p.id === current.id ? 'current' : ''} ${p.ko ? 'is-ko' : ''} ${cue?.presentation?.actor === p.id ? `status-cue-${cue.presentation.type}` : ''}`} onClick={() => setDetail(detail === p.id ? undefined : p.id)}><div className="player-status-top"><span className="seat-avatar" style={{ background: SEAT_COLORS[p.seat] }}>{p.seat + 1}</span><div><strong>{p.name}{p.id === me.id && <small>{t('room.ui.text_18')}</small>}</strong><span>{p.ko ? t('roomx.5290', { p0: recoveryTarget(p.recovery) }) : liveDropped.has(p.id) ? t('room.ui.s185') : liveCpu.has(p.id) || p.cpu || p.disconnected ? t('room.ui.s186') : game.catalog.characters[p.characterId]?.name}</span></div><span className="level-badge">LV.{p.level}</span></div>{(game.extraTurns?.[p.id] ?? 0) > 0 && <span className="player-extra-turn">{t('room.ui.extra_turn_count', { p0: tp(game.extraTurns?.[p.id] ?? 0) })}</span>}<div className="player-stats"><span><Heart size={13} />{displayValue(p.hp)}/{p.combat?.maxHp ?? (game.catalog.characters[p.characterId]?.hp ?? 0) + p.statuses.filter(s => s.stat === 'maxHp').reduce((n,s) => n+s.amount,0)}</span><span><Star size={13} />{displayValue(p.stars)}</span><span><Swords size={13} />{p.wins}</span><span>▤ {p.handCount}/{p.handKeep}</span><span title={t('room.title.3')}>🎴 {p.cardsPlayed}/{p.cardUses}</span></div><div className="norma-progress"><span style={{ width: `${Math.min(100, (p.norma === 'stars' ? asNumber(p.stars) / STAR_GOALS[p.level-1] : p.wins / WIN_GOALS[p.level-1]) * 100)}%`, background: SEAT_COLORS[p.seat] }} /></div><small className="norma-caption">{t('room.ui.jsxp.21', { p0: tp(p.norma === 'stars' ? t('engine.label.norma_stars', { target: STAR_GOALS[p.level - 1] }) : t('engine.label.norma_wins', { target: WIN_GOALS[p.level - 1] })) })}</small>{detail === p.id && <div className="status-details">{t('room.ui.jsxp.22', { p0: tp(displayValue(p.combat?.atk ?? game.catalog.characters[p.characterId]?.atk ?? 0)), p1: tp(displayValue(p.combat?.def ?? game.catalog.characters[p.characterId]?.def ?? 0)), p2: tp(displayValue(p.combat?.evd ?? game.catalog.characters[p.characterId]?.evd ?? 0)), p3: tp(displayValue(p.combat?.rec ?? game.catalog.characters[p.characterId]?.rec ?? 0)), p4: tp(p.handKeep) })}<br />家园 {p.home} · 位置 {p.position}{p.gifts.map(gift => { const card = game.catalog.cards[gift.definitionId]; return <button key={gift.definitionId} type="button" className="status-effect" title={t('room.title.gift_detail')} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); if (card) setInspection(inspectDefinition(card)); }}><DisplayChip definition={card} />GIFT · {card?.name ?? gift.definitionId}{gift.count > 1 ? ' ×' + gift.count : ''}</button>;})}{game.reserves?.filter(effect => effect.owner === p.id).map(effect => { const definition = reserveDefinition(effect.definitionId); return <button key={effect.id} type="button" className="status-effect" title={t('room.title.reserve_detail', { name: definition?.name ?? effect.definitionId })} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); if (definition) setInspection(inspectDefinition(definition)); }}><DisplayChip definition={definition} />{t('room.ui.jsxp.23', { p0: tp(definition?.name ?? effect.definitionId), p1: tp(effect.layers), p2: tp(effect.remaining === 'permanent' ? t('room.ui.s187') : t('room.ui.s188') + effect.remaining + ' ' + (definition ? DURATION_LABELS[definition.unit] : '')) })}</button>; })}{p.statuses.map(s => <p key={s.id}>{t('room.ui.jsxp.24', { p0: tp(s.stat), p1: tp(s.amount >= 0 ? '+' : ''), p2: tp(s.amount), p3: tp(s.remaining), p4: tp(s.unit) })}</p>)}</div>}</button>)}<div className="field-events"><h4>{t('room.ui.jsx.46')}</h4>{listedEvents.map(e => <span key={e} className={game.activeFieldEvents.includes(e) ? 'is-active' : undefined} title={game.activeFieldEvents.includes(e) ? t('room.ui.field_event_active_tip') : t('room.ui.field_event_idle_tip')}>{FIELD_LABELS[e]}</span>)}</div></div></section>{mapEffects}{onChat && <GameChat messages={chat ?? []} me={you?.id} canSend={online} onSend={onChat} />}<MatchLog events={playback.logEvents} catalog={game.catalog} onInspectFault={onInspectFault} onInspectCard={id => { const card = game.catalog.cards[id]; if (card) setInspection(inspectDefinition(card)); }} /></aside></div>
     <GameMusic music={game.music} allowed={(online || sandbox) && game.settings?.musicAllowed !== false} session={`${game.id}:${online}`} />
     {inspection && <ContentDetails item={inspection} catalog={game.catalog} close={() => setInspection(undefined)} />}
-    {/* FB-025：「玩家选择」的选项全是卡片时的卡片专用弹窗（卡面 + 长按明细 + 确认选择）。 */}
+    {/* FB-025：「玩家选择」的选项全是卡片时的卡片专用弹窗（卡面 + 长按明细 + 确认选择）；「展示列表」那份只展示不挑选，只留「确认」。 */}
     {cardChoiceOpen && choice && <CardChoice choice={choice} cards={game.catalog.cards} enabled={connected}
       onInspect={card => setInspection(inspectDefinition(card))} onConfirm={value => sendChoice(value)}
       onSkip={choice.optional === true ? () => sendChoice(CHOICE_SKIP_VALUE) : undefined}
+      displayOnly={choice.displayOnly === true}
       onClose={() => setCardChoiceDismissed(choice.id)} />}
     {/* FB-057：只能看的那一份（公开列表的观众侧 / 没指定选择者那次全员），非模态、只读。 */}
     {peekChoice && <CardChoice peek choice={peekChoice} cards={game.catalog.cards} enabled={false}

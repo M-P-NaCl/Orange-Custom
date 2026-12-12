@@ -24,6 +24,8 @@ const descriptions: Record<string, string> = {
   choose: t('node.help.descriptions_choose'),
   // FB-057：「公开列表」——列表全员可见、由指定的那个人选；不接选择者就是纯展示。
   choosePublic: t('node.help.desc_choose_public'),
+  // 「展示列表」（真人 2026-12-12）：只给指定玩家看、只确认不挑选。措辞同样压到最短。
+  displayList: t('node.help.desc_display_list'),
   record: t('node.help.descriptions_record'),
   field: t('node.help.descriptions_field'),
   updateField: t('node.help.descriptions_update_field'),

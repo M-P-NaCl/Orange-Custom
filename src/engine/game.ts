@@ -556,8 +556,8 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
   const choice = initial.pending;
   if (!choice || choice.id !== command.choiceId || choice.actor !== actor) throw new Error(t('engine.error_action_not_yours'));
   if (choice.kind === 'area' && choice.area) transformedRegion(choice.area, command.value);
-  // 「可选」的「玩家选择」允许提交跳过哨兵（玩家点了「不选择」）；其余选择照旧必须是清单里的一项。
-  else if (!(choice.optional === true && command.value === CHOICE_SKIP_VALUE) && !choice.options.some(o => o.value === command.value)) throw new Error(t('engine.error_option_invalid'));
+  // 「可选」的「玩家选择」允许提交跳过哨兵（玩家点了「不选择」）；「展示列表」只认这枚哨兵（没有东西可挑）；其余选择照旧必须是清单里的一项。
+  else if (choice.displayOnly === true ? command.value !== CHOICE_SKIP_VALUE : !(choice.optional === true && command.value === CHOICE_SKIP_VALUE) && !choice.options.some(o => o.value === command.value)) throw new Error(t('engine.error_option_invalid'));
   let s = structuredClone({ ...initial, events: initial.events.map(({ snapshot: _, ...event }) => event) }); delete s.pending; s.revision++;
   const p = s.players.find(p => p.id === actor); const value = command.value;
   switch (choice.kind) {
@@ -796,7 +796,8 @@ export function cpuCommand(s: GameState): PlayerCommand | undefined {
     // 改法：均匀随机（走引擎自己的种子流，续局、逐帧复现、观战补播都不受影响）。为什么不判好坏：这份选项是
     // 作者自己接的，可能是「选一个对手造成伤害」也可能是「选一个人回复」，CPU 没有立场替作者假定那个效果是正是负；
     // 要加倾向（优先不选自己／优先最弱的对手）说一声，那是一行判据的事。
-    value = pickUniform(s, choice.options)?.value ?? value;
+    // 「展示列表」例外：没有东西可挑，CPU（与超时接管）直接按「确认」走。
+    value = choice.displayOnly === true ? CHOICE_SKIP_VALUE : pickUniform(s, choice.options)?.value ?? value;
   }
   return { id: `cpu-${choice.id}`, choiceId: choice.id, value };
 }

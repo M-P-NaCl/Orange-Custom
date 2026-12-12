@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures';
 import { mkdirSync } from 'node:fs';
+import { createGraph } from '../../src/shared/graph/types';
 // FB-109（真人 2026-11-25 01:21）：这一份里的颜色量法（读数 → 色相／对比度）与 FB-103 那两条共用同一个助手文件。
 import { artAreas, artAreaProblems, contrastRatio, hueGap, hueInBand, parseRgb, rgbToHsl, SQUARE_WEBP } from './art-fixtures';
 
@@ -30,6 +31,31 @@ test('event graphs expose typed event ports and searchable object properties', a
   await expect(page.getByRole('status')).toContainText('作品已保存');
   const library = await (await request.get('/api/library')).json();
   expect(library.definitions.find((d: {id: string}) => d.id === card.id).effectGraph.version).toBe(2);
+});
+
+// DEV-190（真人 2026-12-13）：以前只要打开作品的效果节点界面就算「进行了编辑」并自动存草稿；
+// 改成作者真的改了图才标未保存、才自动存草稿。打开界面本身（含挂载时的迁移／签名同步回写）只同步草稿。
+test('opening the effect graph of a saved work stays saved until the author changes something', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const card = { kind: 'card', id: 'draft-clean-card', name: '草稿干净卡', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [createGraph('event', '使用', 'onPlay')], records: [], variables: [] } };
+  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(save.ok(), await save.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  const editor = page.getByLabel('能力节点编辑器');
+  await expect(editor.locator('.react-flow__node').first()).toBeVisible();
+  // 只打开：仍是「已保存」——不标未保存、不自动存草稿。
+  await expect(page.locator('.editor-state')).toHaveText('已保存');
+  // 返回时不弹「有尚未保存的修改」的确认，也证明此刻没有未保存改动。
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '内容工坊', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: `继续草稿 · ${card.name}`, exact: true })).toHaveCount(0);
+  // 再进去，作者真的改了图（自动布局挪节点位置）才变未保存并自动存草稿。
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await editor.getByRole('button', { name: '自动布局', exact: true }).click();
+  await expect(page.locator('.editor-state')).toHaveText('草稿已自动保存');
 });
 
 test('ordinary cards may add standard-event record graphs in the workshop (FB-020)', { tag: '@smoke' }, async ({ page, request }) => {
@@ -311,7 +337,7 @@ test('the workshop survives an unconfigured variable node and shows it in the ge
 test('FB-133 creates independent and inline global works in the workshop', async ({ page, request }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '内容工坊', exact: true }).click();
-  await page.getByRole('button', { name: '新建全局效果', exact: true }).click();
+  await page.getByRole('button', { name: '新全局效果', exact: true }).click();
   await page.getByLabel('作品名称', { exact: true }).fill('工坊独立全局');
   await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/library') && response.request().method() === 'POST' && response.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
   await expect(page.getByRole('status')).toContainText('作品已保存');
@@ -471,7 +497,7 @@ test('an author name set in the settings page fills the creator field of every n
   await expect(page.getByLabel('作者名', { exact: true })).toHaveValue(author);   // 站点数据，刷新与重开都在
 
   await page.getByRole('button', { name: '内容工坊', exact: true }).click();
-  for (const button of ['新卡片', '新角色', '新储备效果', '新建全局效果', '新地图']) {
+  for (const button of ['新卡片', '新角色', '新储备效果', '新全局效果', '新地图']) {
     await page.getByRole('button', { name: button, exact: true }).click();
     // 地图那份基本信息藏在「地图设置」那一页里（那一栏不是新建之后第一眼就看到的地方）。
     if (button === '新地图') await page.getByRole('button', { name: '地图设置', exact: true }).click();
@@ -485,7 +511,7 @@ test('an author name set in the settings page fills the creator field of every n
     await descriptionHelp.click();
     await expect(page.getByRole('tooltip')).toContainText('[显示文字](note:补充说明)');
     await expect(page.getByRole('tooltip')).toContainText('[显示文字](global:全局效果ID)');
-    if (button === '新建全局效果') await page.screenshot({ path: '.cache/screenshots/dev183-help.png' });
+    if (button === '新全局效果') await page.screenshot({ path: '.cache/screenshots/dev183-help.png' });
     await page.keyboard.press('Escape');
     // 这份草稿不保存：确认框里选「仍要返回」，回作品库点下一颗新建。
     page.once('dialog', dialog => dialog.accept());

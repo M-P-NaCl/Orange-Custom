@@ -146,7 +146,12 @@ test('card and character details cross-link hyper cards and referenced cards', a
   await dialog.getByRole('button', { name: '返回上一项' }).click();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
-  await page.getByLabel('你的角色').selectOption(owner.id);
+  // DEV-188：「你的角色」那颗下拉换成了触发按钮＋通用作品选择窗口（单选）：点开、点中、窗口自关。
+  await page.getByLabel('你的角色').click();
+  const roleDialog = page.getByRole('dialog', { name: '你的角色', exact: true });
+  await expect(roleDialog).toBeVisible();
+  await roleDialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: owner.name }) }).click();
+  await expect(roleDialog).toHaveCount(0);
   await page.locator('.character-card-button').click();
   await expect(dialog.getByRole('heading', { name: owner.name })).toBeVisible();
   // The character details keep showing its author notes, now with working links of its own.
@@ -173,7 +178,12 @@ test('every kind of work links to every other kind from its details', async ({ p
   expect(saved.ok(), await saved.text()).toBe(true);
   await playPage(page);
   await page.getByRole('button', { name: '创建房间', exact: true }).click();
-  await page.getByLabel('你的角色').selectOption(hero.id);
+  // DEV-188：「你的角色」同上，走触发按钮＋窗口。
+  await page.getByLabel('你的角色').click();
+  const roleDialog = page.getByRole('dialog', { name: '你的角色', exact: true });
+  await expect(roleDialog).toBeVisible();
+  await roleDialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: hero.name }) }).click();
+  await expect(roleDialog).toHaveCount(0);
   await expect(page.locator('.character-card-button u')).toHaveText(['目标卡', '野怪', '地图', '天气']);
   await expect(page.locator('.character-card-button')).not.toContainText('(card:');
   await page.locator('.character-card-button').click();
@@ -671,7 +681,7 @@ test('the work library filters works by card ranges, authors and tags (FB-044)',
   await page.getByRole('button', { name: /排序 · 筛选/ }).click();
   await expect(panel.getByRole('radio', { name: '卡片类型（卡片）' })).toBeDisabled();
   await expect(panel.getByRole('radio', { name: '星星（卡片）' })).toBeDisabled();
-  await expect(panel).toContainText('这个标签页没有卡片属性可筛');
+  await expect(panel).toContainText('这类作品没有卡片属性可筛');
   await expect(panel.getByRole('heading', { name: '作者' })).toBeVisible();
   await panel.getByRole('radio', { name: '名称' }).check();
   await page.getByRole('button', { name: '清除排序与筛选', exact: true }).click();
@@ -684,6 +694,7 @@ test('the work library filters works by card ranges, authors and tags (FB-044)',
 
 
 // FB-042：导入内容包现在可以一次选多份，并先弹「选择要导入的作品」。
+// DEV-188：那块勾选面板换成了通用作品选择窗口（work-picker.spec 钉窗口本身，这里钉导入这条落点）。
 test('importing several packs lets the player pick works, with references auto-checked and overwrites flagged (FB-042)', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '内容工坊', exact: true }).click();
@@ -704,34 +715,35 @@ test('importing several packs lets the player pick works, with references auto-c
   await expect(panel).toBeVisible();
   // FB-123（真人 2026-11-30）：「几项来自几个包」那句清单说明收在弹窗标题后的问号里，只在悬停时显示。
   await expect(panel.locator('.section-heading .help-tip')).toHaveAttribute('title', /4 项作品来自 2 个内容包/);
-  await expect(panel.locator('.import-pick-row')).toHaveCount(4);
+  await expect(panel.locator('.work-picker-row')).toHaveCount(4);
   // 会覆盖现有作品的那一项：标出来、默认不勾。
-  const overwrite = panel.locator('.import-pick-row').filter({ hasText: '攻击提升' });
-  await expect(overwrite.locator('.import-pick-badge.is-overwrite')).toContainText('会覆盖现有作品');
+  const overwrite = panel.locator('.work-picker-row').filter({ hasText: '攻击提升' });
+  await expect(overwrite.locator('.work-picker-badge.is-overwrite')).toContainText('会覆盖现有作品');
   await expect(overwrite.getByRole('checkbox')).not.toBeChecked();
   // 被引用而没有替身的那份：随引用作品自动勾选（复选框锁住），并写明是谁引用了它。
-  const referenced = panel.locator('.import-pick-row').filter({ hasText: '联动储备' });
+  const referenced = panel.locator('.work-picker-row').filter({ hasText: '联动储备' });
   await expect(referenced.getByRole('checkbox')).toBeChecked();
   await expect(referenced.getByRole('checkbox')).toBeDisabled();
-  await expect(referenced.locator('.import-pick-note')).toContainText('随引用作品自动勾选');
-  await expect(referenced.locator('.import-pick-note')).toContainText('联动卡片');
+  await expect(referenced.locator('.work-picker-forced')).toContainText('随引用作品自动勾选');
+  await expect(referenced.locator('.work-picker-forced')).toContainText('联动卡片');
   await expect(panel.getByRole('button', { name: /^导入所选（/ })).toHaveText('导入所选（3 项）');
 
-  // 搜索框与作品类型标签页：只影响列出来的那些行（勾选状态不变）。
-  const pickTab = (name: string) => panel.locator('.import-pick-tabs button').filter({ hasText: name }).first();
+  // 搜索框与作品种类页签：只影响列出来的那些行（勾选状态不变）。
+  // DEV-188：页签扁平化——卡片按六种种类各自成页（这里两件都是增益卡），不再单独列「卡片」。
+  const pickTab = (name: string) => panel.locator('.work-picker-tabs button').filter({ hasText: name }).first();
   const importButton = panel.getByRole('button', { name: /^导入所选（/ });
-  const row = (title: string) => panel.locator('.import-pick-row').filter({ has: page.locator('strong', { hasText: title }) });
-  await panel.getByLabel('按名称、作者或 ID 搜索').fill('顺手');
-  await expect(panel.locator('.import-pick-row')).toHaveCount(1);
-  await panel.getByLabel('按名称、作者或 ID 搜索').fill('');
-  await pickTab('卡片').click();
-  await expect(panel.locator('.import-pick-row')).toHaveCount(2);
+  const row = (title: string) => panel.locator('.work-picker-row').filter({ has: page.locator('strong', { hasText: title }) });
+  await panel.getByLabel('按名称、ID、作者、标签或说明搜索').fill('顺手');
+  await expect(panel.locator('.work-picker-row')).toHaveCount(1);
+  await panel.getByLabel('按名称、ID、作者、标签或说明搜索').fill('');
+  await pickTab('增益').click();
+  await expect(panel.locator('.work-picker-row')).toHaveCount(2);
   await expect(row('联动卡片').getByRole('checkbox')).toBeChecked();
   await expect(row('攻击提升').getByRole('checkbox')).not.toBeChecked();
   await expect(importButton).toHaveText('导入所选（3 项）');
   await pickTab('储备效果').click();
-  await expect(panel.locator('.import-pick-row')).toHaveCount(2);
-  await pickTab('全部').click();
+  await expect(panel.locator('.work-picker-row')).toHaveCount(2);
+  await pickTab('全部作品').click();
   // 取消勾选引用方 → 被引用的那项跟着松开（面板说明里写的就是这件事）。
   await row('联动卡片').getByRole('checkbox').uncheck();
   await expect(row('联动储备').getByRole('checkbox')).not.toBeChecked();
@@ -740,12 +752,12 @@ test('importing several packs lets the player pick works, with references auto-c
   await expect(importButton).toHaveText('导入所选（1 项）');
   await row('联动卡片').getByRole('checkbox').check();
   await expect(row('联动储备').getByRole('checkbox')).toBeDisabled();
-  await expect(panel.locator('.import-pick-summary')).toContainText('1 项因被引用自动勾选');
+  await expect(panel.locator('.work-picker-summary')).toContainText('1 项因被引用自动勾选');
   await expect(importButton).toHaveText('导入所选（3 项）');
   // 一键勾选：把默认放弃的「会覆盖」那项也带上，摘要里要写明会覆盖几项。
   await panel.getByRole('button', { name: '勾选当前结果', exact: true }).click();
   await expect(importButton).toHaveText('导入所选（4 项）');
-  await expect(panel.locator('.import-pick-summary')).toContainText('其中 1 项会覆盖现有作品');
+  await expect(panel.locator('.work-picker-summary')).toContainText('其中 1 项会覆盖现有作品');
   await row('攻击提升').getByRole('checkbox').uncheck();
   await expect(importButton).toHaveText('导入所选（3 项）');
   // 一键取消：当前结果全放开，被引用的那项也一起松开，这时确认按钮不可点。

@@ -5,7 +5,9 @@ import { t, tp } from '../shared/text';
 import { TagEditor } from './TagEditor';
 import { CardText } from '../components/CardText';
 import { HelpLabel, HelpTip, helpText } from '../components/HelpTip';
-import { ImportPicker, type ImportCandidate, type ImportSummary } from './ImportPicker';
+// DEV-188：导入清单、查找作品 ID 与属性表单里那些作品下拉统一换成通用作品选择窗口。
+import { WorkPicker, WorkPickerField, type WorkPickerEntry } from '../components/WorkPicker';
+import type { WorkPickerSummary } from '../shared/workPicker';
 import { WorkshopFilters } from './WorkshopFilters';
 import { collectWorkFilterOptions, EMPTY_WORK_FILTER, matchesWorkFilter, sortWorks, workFilterConditionCount, type WorkFilter, type WorkSort } from '../shared/workshopQuery';
 import { MusicEditor } from './MusicEditor';
@@ -51,7 +53,6 @@ import { cardActivationLabel, passiveProgram } from '../shared/effectRoots';
 // 动态费用（真人 2026-11-19）：那张专属图的生成与「关掉只隐藏」这一条口径都只在 shared/cardCost.ts 写一份。
 import { dynamicCostPatch, hasCostGraph } from '../shared/cardCost';
 import { walkEffectNodes } from '../shared/effectNodes';
-import { ReferenceBrowser } from './ReferenceBrowser';
 import { EffectLocationError, type EffectLocation } from '../shared/effectErrors';
 import { readGraphDraft, writeGraphDraft, listGraphDrafts } from '../client/graphDrafts';
 // 新建作品时「创作者」那一栏默认填谁：读「设置」里那一组作者名（没设置就用原来的默认名）。
@@ -84,8 +85,8 @@ function copyDefinitions(items: Definition[]): Definition[] {
 function download(bytes: Uint8Array, name: string) { downloadFile(bytes, name, 'application/zip'); }
 // FB-042：一次选多份文件时，同 ID 的作品只留后读到的那一份（服务端 mergePack 也是按 id 覆盖），
 // 免得面板里出现两行同名同 ID、勾了也不知道进哪份。
-function mergeImportCandidates(items: ImportCandidate[]) {
-  const byId = new Map<string, ImportCandidate>();
+function mergeImportCandidates(items: WorkPickerEntry[]) {
+  const byId = new Map<string, WorkPickerEntry>();
   for (const item of items) byId.set(item.definition.id, item);
   return [...byId.values()];
 }
@@ -98,7 +99,9 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   const [pendingExport, setPendingExport] = useState<{ pack: ContentPack; name: string; skipped: number; done: string; hasPassphrase: boolean }>();
   const [pendingImport, setPendingImport] = useState<{ pack: ContentPack; file: string }>();
   // FB-042：多份内容包 / 多件作品的导入先攒进这份候选，再交给「选择要导入的作品」面板挑。
-  const [importCandidates, setImportCandidates] = useState<ImportCandidate[]>();
+  const [importCandidates, setImportCandidates] = useState<WorkPickerEntry[]>();
+  // DEV-188：「查找作品 ID」从折叠清单改成打开通用作品选择窗口（复制模式）。
+  const [referenceOpen, setReferenceOpen] = useState(false);
   const [lockPassword, setLockPassword] = useState('');
   const [lockError, setLockError] = useState('');
   const [filter, setFilter] = useState<ContentKind | 'all'>('all'); const [query, setQuery] = useState(''); const [draft, setDraft] = useState<Definition>();
@@ -213,14 +216,17 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     try { await writeClipboard(reserveLinkMarkup(reserve.name, reserve.id)); notify(t('workshop.value_13')); }
     catch { notify(reserveLinkMarkup(reserve.name, reserve.id)); }
   }
-  function updateEffectPage(patch: Partial<Definition>) {
+  // DEV-190：`onChange(patch, user)` 的第二个参数标明这份回写是不是作者的实际改动。挂载同步
+  // （旧语句迁移、签名同步）只把草稿同步到最新形态，不标「未保存」也不触发草稿自动保存；
+  // 打开效果节点界面本身不再算「进行了编辑」。
+  function updateEffectPage(patch: Partial<Definition>, user = true) {
     editRequest.current++;
     setSaveLocation(undefined);
     setDraft(previous => {
       if (!previous) return previous;
       return patchEffectPage(previous, patch);
     });
-    setDirty(true);
+    if (user) setDirty(true);
   }
   function patchEffectPage(previous: Definition, patch: Partial<Definition>) {
     const next = !inline ? { ...previous, ...patch } as Definition : supportsInlineReserves(previous)
@@ -342,7 +348,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     await savePack(pack);
     notify(dropped.length ? `${message}${t('workshop.import_dropped_start_stars', { p0: dropped.join('、') })}` : message);
   }
-  async function candidateList(pack: ContentPack, file: string, readonly: boolean): Promise<ImportCandidate[]> {
+  async function candidateList(pack: ContentPack, file: string, readonly: boolean): Promise<WorkPickerEntry[]> {
     const migrated = migrateSubgraphWorks(pack);
     if (!migrated.pack.definitions.length && migrated.templates.length) {
       setTemplates(await updateSubgraphTemplates('POST', migrated.templates));
@@ -354,7 +360,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     const whole = pack.definitions.length === 1;
     return pack.definitions.map(definition => ({
       definition,
-      pack: file,
+      note: file,
       readonly,
       whole,
       // 库里已有同 ID 作品 → 这一项会覆盖它（面板据此标出来，并默认不勾）。
@@ -362,7 +368,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     }));
   }
   // FB-042：只有 1 项作品时不拦（保持 FB-040 那条单作品导入的老流程），2 项及以上才弹勾选面板。
-  async function applyImportCandidates(candidates: ImportCandidate[], message = '') {
+  async function applyImportCandidates(candidates: WorkPickerEntry[], message = '') {
     if (candidates.length > 1) { setImportCandidates(candidates); return; }
     const [only] = candidates;
     if (!only) { notify(t('workshop.value_20')); return; }
@@ -377,7 +383,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   async function importFiles(files?: FileList) {
     const chosen = [...(files ?? [])];
     if (!chosen.length) return;
-    const candidates: ImportCandidate[] = [];
+    const candidates: WorkPickerEntry[] = [];
     let failure = '';
     for (const file of chosen) {
       try {
@@ -420,7 +426,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     } catch (error) { notify(error instanceof Error ? error.message : String(error)); }
   }
   // FB-042：面板确认 → 把选中的作品合成一个包一次性入库（服务端 mergePack 按 id 覆盖）。
-  async function confirmImportSelection(definitions: Definition[], summary: ImportSummary) {
+  async function confirmImportSelection(definitions: Definition[], summary: WorkPickerSummary) {
     const candidates = importCandidates ?? [];
     setImportCandidates(undefined);
     const pack = { format: 'orange-forge' as const, version: CONTENT_VERSION, name: t('workshopx.9249', { p0: summary.total }), definitions };
@@ -533,6 +539,28 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   const filterConditionCount = workFilterConditionCount(sort, workFilter);
   const selectedWorks = library.definitions.filter(item => selection.has(item.id));
   const allVisibleSelected = filtered.length > 0 && filtered.every(item => selection.has(item.id));
+  // DEV-188：导入面板标题后那句说明里的内容包个数与名单，与旧 ImportPicker 同一口径现算。
+  const importPacks = importCandidates ? [...new Set(importCandidates.map(entry => entry.note ?? ''))] : [];
+  // DEV-188：「查找作品 ID」的候选池——与旧 ReferenceBrowser 同一口径：全部作品（当前草稿按活体列一次），
+  // 外加卡片与角色名下的卡内储备（带所属作品注记）。窗口在这个落点只给复制操作，不勾选不确认。
+  const referenceEntries: WorkPickerEntry[] = useMemo(() => {
+    if (!draft) return [];
+    const others = <T extends Definition>(list: T[]) => list.filter(item => item.id !== draft.id);
+    const cards = [...others(Object.values(catalog.cards)), ...(draft.kind === 'card' ? [draft] : [])];
+    const reserves = [...others(Object.values(catalog.reserves ?? {})), ...((draft.kind === 'reserve' || draft.kind === 'global') ? [draft] : [])];
+    const characters = [...others(Object.values(catalog.characters)), ...(draft.kind === 'character' ? [draft] : [])];
+    const maps = [...others(Object.values(catalog.maps)), ...(draft.kind === 'map' ? [draft] : [])];
+    const subgraphs = [...others(Object.values(catalog.subgraphs ?? {})), ...(draft.kind === 'subgraph' ? [draft] : [])];
+    return [
+      ...subgraphs.map(definition => ({ definition })),
+      ...cards.map(definition => ({ definition })),
+      ...characters.map(definition => ({ definition })),
+      ...maps.map(definition => ({ definition })),
+      ...reserves.map(definition => ({ definition })),
+      ...cards.flatMap(owner => (owner.inlineReserves ?? []).map(item => ({ definition: item, note: owner.name, kindLabel: t('workshop.s234') }))),
+      ...characters.flatMap(owner => (owner.inlineReserves ?? []).map(item => ({ definition: item, note: owner.name, kindLabel: t('workshop.s234') }))),
+    ];
+  }, [catalog, draft]);
   function toggleSelection(ids: string[], selected: boolean) {
     setSelection(previous => {
       const next = new Set(previous);
@@ -581,9 +609,9 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
         <label>{t('workshop.text_2')}<select value={draft.stacking} onChange={event => update({ stacking: event.target.value as ReserveDefinition['stacking'] })}><option value="cross">{t('workshop.text_3')}</option><option value="stack">{t('workshop.text_4')}</option></select></label>
         <label>{t('workshop.text_5')}<select value={draft.unit} onChange={event => update({ unit: event.target.value as DurationUnit })}>{Object.entries(DURATION_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
       </div>}
-      {draft.kind === 'character' && <><label>{t('workshop.text_6')}<select value={draft.role} onChange={e => update({ role: e.target.value as 'player' })}><option value="player">{t('workshop.text_7')}</option><option value="wild">{t('workshop.text_8')}</option><option value="boss">Boss</option></select></label><div className="form-columns character-attributes">{(['hp','handKeep','cardUses','atk','def','evd','rec','stars'] as const).filter(key => key !== 'stars' || draft.role !== 'player').map(key => key === 'hp' || key === 'stars' || key === 'handKeep' || key === 'cardUses' ? <NumberField key={key} label={key === 'stars' ? t('workshop.s143') : STAT_LABELS[key]} hint={key === 'stars' ? t('workshop.character.start_stars_hint') : key === 'cardUses' ? t('workshop.s144') : key === 'handKeep' ? t('workshop.s145') : undefined} value={key === 'stars' ? draft.stars ?? 0 : draft[key]} min={key === 'hp' || key === 'handKeep' || key === 'cardUses' ? 1 : 0} max={key === 'handKeep' ? 256 : key === 'cardUses' ? 64 : 1000000} onChange={value => update({ [key]: value })} /> : <CharacterAttributeField key={key} label={STAT_LABELS[key]} value={draft[key]} min={key === 'rec' ? 1 : -1000000} onChange={value => update({ [key]: value })} />)}</div>{draft.role === 'player' && <label>{t('workshop.text_9')}<select value={draft.hyperId ?? ''} onChange={e => update({ hyperId: e.target.value })}><option value="">{t('workshop.text_10')}</option>{Object.values(catalog.cards).filter(c => c.hyper).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}</>}
-      {draft.kind === 'map' && <><label>{t('workshop.text_11')}<select multiple value={draft.wildIds} onChange={e => update({ wildIds: [...e.target.selectedOptions].map(o => o.value) })}>{Object.values(catalog.characters).filter(c => c.role === 'wild').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Boss<select value={draft.bossId} onChange={e => update({ bossId: e.target.value })}>{Object.values(catalog.characters).filter(c => c.role === 'boss').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label><div className="section-heading"><h3>{t('workshop.text_12')}</h3></div><div className="event-checkboxes">{Object.entries(FIELD_LABELS).map(([id, name]) => <label className="checkbox-label" key={id}><input type="checkbox" checked={draft.events.includes(id as FieldEvent)} onChange={e => update({ events: e.target.checked ? [...draft.events, id as FieldEvent] : draft.events.filter(v => v !== id) })} />{name}</label>)}</div>{draft.events.includes('mineLayer') && <label>{t('workshop.text_13')}<select value={draft.mineCardId ?? ''} onChange={e => update({ mineCardId: e.target.value })}><option value="">{t('workshop.text_14')}</option>{Object.values(catalog.cards).filter(c => c.cardType === 'trap').map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}</>}
-      {draft.kind === 'map' && draft.events.includes('spores') && <label>{t('workshop.text_15')}<input value={draft.sporeCardIds?.join(',') ?? ''} onChange={e => update({ sporeCardIds: e.target.value.split(',').map(v => v.trim()).filter(Boolean) })} placeholder="seed-pocket,seed-rest" /></label>}<details className="effect-text-preview"><summary>{t('workshop.text_16')}</summary><pre className="generated-effect">{effectText(draft.scripts, draft.kind === 'card' ? draft.cardType : undefined, passiveProgram(draft), draft.effectGraph)}</pre></details><div className="image-control"><label className="button secondary"><ImagePlus size={16} />{t('workshop.jsx.143')}<input hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => void imageFile(e.target.files?.[0])} /></label><HelpTip text={t('workshop.jsxp.15', { p0: tp(draft.kind === 'card' || draft.kind === 'character' ? t('workshop.s146') : t('workshop.s147')) })} />{draft.image && <button className="text-button" onClick={() => update({ image: undefined })}>{t('workshop.jsx.144')}</button>}</div>
+      {draft.kind === 'character' && <><label>{t('workshop.text_6')}<select value={draft.role} onChange={e => update({ role: e.target.value as 'player' })}><option value="player">{t('workshop.text_7')}</option><option value="wild">{t('workshop.text_8')}</option><option value="boss">Boss</option></select></label><div className="form-columns character-attributes">{(['hp','handKeep','cardUses','atk','def','evd','rec','stars'] as const).filter(key => key !== 'stars' || draft.role !== 'player').map(key => key === 'hp' || key === 'stars' || key === 'handKeep' || key === 'cardUses' ? <NumberField key={key} label={key === 'stars' ? t('workshop.s143') : STAT_LABELS[key]} hint={key === 'stars' ? t('workshop.character.start_stars_hint') : key === 'cardUses' ? t('workshop.s144') : key === 'handKeep' ? t('workshop.s145') : undefined} value={key === 'stars' ? draft.stars ?? 0 : draft[key]} min={key === 'hp' || key === 'handKeep' || key === 'cardUses' ? 1 : 0} max={key === 'handKeep' ? 256 : key === 'cardUses' ? 64 : 1000000} onChange={value => update({ [key]: value })} /> : <CharacterAttributeField key={key} label={STAT_LABELS[key]} value={draft[key]} min={key === 'rec' ? 1 : -1000000} onChange={value => update({ [key]: value })} />)}</div>{draft.role === 'player' && <WorkPickerField label={t('workshop.text_9')} mode="single" entries={Object.values(catalog.cards).filter(c => c.hyper).map(c => ({ definition: c }))} catalog={catalog} value={draft.hyperId ?? null} onChange={ids => update({ hyperId: ids[0] ?? '' })} placeholder={t('workshop.text_10')} allowClear />}</>}
+      {draft.kind === 'map' && <><WorkPickerField label={t('workshop.text_11')} mode="multi" entries={Object.values(catalog.characters).filter(c => c.role === 'wild').map(c => ({ definition: c }))} catalog={catalog} value={draft.wildIds} onChange={ids => update({ wildIds: ids })} /><WorkPickerField label="Boss" mode="single" entries={Object.values(catalog.characters).filter(c => c.role === 'boss').map(c => ({ definition: c }))} catalog={catalog} value={draft.bossId || null} onChange={ids => update({ bossId: ids[0] ?? '' })} allowClear /><div className="section-heading"><h3>{t('workshop.text_12')}</h3></div><div className="event-checkboxes">{Object.entries(FIELD_LABELS).map(([id, name]) => <label className="checkbox-label" key={id}><input type="checkbox" checked={draft.events.includes(id as FieldEvent)} onChange={e => update({ events: e.target.checked ? [...draft.events, id as FieldEvent] : draft.events.filter(v => v !== id) })} />{name}</label>)}</div>{draft.events.includes('mineLayer') && <WorkPickerField label={t('workshop.text_13')} mode="single" entries={Object.values(catalog.cards).filter(c => c.cardType === 'trap').map(c => ({ definition: c }))} catalog={catalog} value={draft.mineCardId ?? null} onChange={ids => update({ mineCardId: ids[0] ?? '' })} placeholder={t('workshop.text_14')} allowClear />}</>}
+      {draft.kind === 'map' && draft.events.includes('spores') && <WorkPickerField label={t('workshop.text_15')} mode="multi" entries={Object.values(catalog.cards).filter(c => c.cardType === 'trap').map(c => ({ definition: c }))} catalog={catalog} value={draft.sporeCardIds ?? []} onChange={ids => update({ sporeCardIds: ids })} />}<details className="effect-text-preview"><summary>{t('workshop.text_16')}</summary><pre className="generated-effect">{effectText(draft.scripts, draft.kind === 'card' ? draft.cardType : undefined, passiveProgram(draft), draft.effectGraph)}</pre></details><div className="image-control"><label className="button secondary"><ImagePlus size={16} />{t('workshop.jsx.143')}<input hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => void imageFile(e.target.files?.[0])} /></label><HelpTip text={t('workshop.jsxp.15', { p0: tp(draft.kind === 'card' || draft.kind === 'character' ? t('workshop.s146') : t('workshop.s147')) })} />{draft.image && <button className="text-button" onClick={() => update({ image: undefined })}>{t('workshop.jsx.144')}</button>}</div>
       {/* FB-120（真人 2026-11-30，DEV-136）：「持有期间的展示」这一节排在「作品图像」之后（作者挑完图就在下面
           决定这颗徽标怎么画，不用翻到别的标签页）。只有储备效果与 GIFT 卡显示，判定与对局读取同一处。 */}
       {supportsDisplayEffect(draft) && <DisplayEffectEditor display={draft.display} owner={draft.id} readonly={draft.locked} change={next => update({ display: next })} />}</section>;
@@ -640,7 +668,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
           <div className="inline-actions"><code>{inline.id}</code><button className="button secondary" onClick={() => void copyReserveLink(inline)}>{t('workshop.jsx.111')}</button><button className="text-button danger" onClick={removeInlineReserve}>{t('workshop.jsx.146')}</button></div>
         </>}
       </section>}
-      <ReferenceBrowser catalog={catalog} draft={draft} notify={notify} /><EffectEditor key={aiEpoch} onGuideContext={setGuideContext} catalog={catalog} ref={editor} definition={activeDefinition!} readOnly={!!draft.locked} templates={templates} onSaveTemplates={saveTemplates} templateSourceName={draft.name} ownInlineReserves={inlineReserves} onValidateSnapshot={validateSnapshot} snapshotSharesLibrary={!!inlineReserves.length} onReference={(kind, id) => {
+      <div className="inline-actions"><button type="button" className="button secondary" onClick={() => setReferenceOpen(true)}>{t('workshop.jsx.108')}</button><HelpTip text={t('workshop.jsx.113')} /></div>{referenceOpen && <WorkPicker mode="copy" title={t('workshop.jsx.108')} entries={referenceEntries} onClose={() => setReferenceOpen(false)} notify={notify} />}<EffectEditor key={aiEpoch} onGuideContext={setGuideContext} catalog={catalog} ref={editor} definition={activeDefinition!} readOnly={!!draft.locked} templates={templates} onSaveTemplates={saveTemplates} templateSourceName={draft.name} ownInlineReserves={inlineReserves} onValidateSnapshot={validateSnapshot} snapshotSharesLibrary={!!inlineReserves.length} onReference={(kind, id) => {
       const work = kind === 'subgraph' ? catalog.subgraphs?.[id] : undefined;
       if (work) setInspection(inspectDefinition(work));
     }} onChange={updateEffectPage} saveLocation={saveLocation} errorMessage={compileError} onError={(message, blockId) => { setCompileError(message); setCompileBlockId(blockId); }} /><div className="effects-footer"><span>{t('workshop.jsxp.16', { p0: tp(activeDefinition!.scripts?.length ?? 0), p1: tp(JSON.stringify(activeDefinition!.scripts ?? []).length) })}</span><span>{t('workshop.jsx.149')}</span></div>{/* FB-105（真人 2026-11-25 01:11：「目前AI编写部分非常占地方且预览和上下折叠会反复改变界面布局。将其放到制作界面最底下（节点图的更下方）」）：
@@ -746,7 +774,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     <div className="inline-actions"><button className="button secondary" onClick={() => setPendingExport(undefined)}>{t('workshop.jsx.103')}</button></div>
   </div></div>}{filterOpen && <WorkshopFilters kind={filter} options={filterOptions} sort={sort} filter={workFilter}
     onSort={setSort} onFilter={setWorkFilter} close={() => setFilterOpen(false)}
-    clear={() => { setSort(null); setWorkFilter(EMPTY_WORK_FILTER); }} />}{importCandidates && <ImportPicker candidates={importCandidates} close={() => setImportCandidates(undefined)} confirm={(definitions, summary) => void confirmImportSelection(definitions, summary)} />}{inspection && <ContentDetails item={inspection} catalog={catalog} close={() => setInspection(undefined)} />}</div>;
+    clear={() => { setSort(null); setWorkFilter(EMPTY_WORK_FILTER); }} />}{importCandidates && <WorkPicker mode="multi" title={t('workshop.value_0.5')} entries={importCandidates} closeLabel={t('workshop.value_1.4')} confirmLabel={t('workshop.value_2.3')} intro={helpText(t('workshopx.9313', { p0: tp(importCandidates.length), p1: tp(importPacks.length), p2: tp(importPacks.length === 1 ? t('workshopx.9314', { p0: importPacks[0] }) : importPacks.length > 4 ? t('workshopx.9315', { p0: importPacks.slice(0, 4).join('、') }) : t('workshopx.9314', { p0: importPacks.slice(0, 4).join('、') })) }), t('room.ui.text_1.5'))} closure badgeTarget="workshop" onConfirm={(definitions, summary) => void confirmImportSelection(definitions, summary ?? { total: definitions.length, overwritten: 0, readonly: 0 })} onClose={() => setImportCandidates(undefined)} notify={notify} />}{inspection && <ContentDetails item={inspection} catalog={catalog} close={() => setInspection(undefined)} />}</div>;
 }
 function NumberField({ label, hint, value, min, max, onChange }: { label: string; hint?: string; value: number | null; min: number; max: number; onChange: (n: number) => void }) { return <label><HelpLabel label={label} tip={hint} /><input type="number" min={min} max={max} step={1} value={value ?? ''} disabled={value === null} onChange={e => { const n = Number(e.target.value); if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, Math.trunc(n)))); }} /></label>; }
 function CharacterAttributeField({ label, value, min, onChange }: {

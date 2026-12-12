@@ -34,6 +34,8 @@ export const engineGeneratedTexts = {
   'engine.log.public_list_display': '{name} 把一份列表公开给所有玩家：{items}',
   // 「可选」的玩家选择：玩家点了「不选择」时留一条，免得日志里这段看起来像什么都没发生。
   'engine.log.choice_skipped': '{name} 没有选择任何选项',
+  // 「展示列表」（真人 2026-12-12）：指定的那位玩家按了「确认」时留一条，同一口径。
+  'engine.log.list_confirmed': '{name} 确认了展示列表',
   'engine.log.revived': '{name} 复活',
   'engine.log.defend_roll': '{name} {kind}掷骰 {total}{unhurt}',
   'engine.log.unhurt': '，未受伤',

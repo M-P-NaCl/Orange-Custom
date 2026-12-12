@@ -10,6 +10,8 @@ export const GROUPS = {
   'graph-files': ['graph'], 'graph-edit': ['graph'], 'graph-config': ['graph'],
   'node-catalog': ['graph'], 'room-share': ['sharing'],
   ai: ['ai'], music: ['music'], sound: ['sound'],
+  // DEV-188：通用「浏览并选择作品」窗口本身的走查（页签扁平化、排序筛选、搜索、三种模式）。
+  'work-picker': ['workshop', 'library'],
 };
 export const fileOf = group => `tests/e2e/${group}.spec.ts`;
 export const ALIASES = {
@@ -52,10 +54,14 @@ export function areasFor(path) {
   if (/DeckPresets|deckPresets|MatchSettings|Lobby/.test(path)) return ['lobby'];
   if (/^src\/workshop\/GameSandbox/.test(path)) return ['sandbox'];
   if (/^src\/workshop\/Workshop\.tsx/.test(path)) return ['workshop', 'library', 'map', 'graph', 'sandbox'];
-  if (/^src\/workshop\/(?:WorkshopFilters|ImportPicker|copyWorks)|^src\/client\/importPlan|^src\/shared\/(?:importPlan|packLock|workshopQuery)/.test(path)) return ['library'];
+  if (/^src\/workshop\/(?:WorkshopFilters|copyWorks)|^src\/client\/importPlan|^src\/shared\/(?:importPlan|packLock|workshopQuery)/.test(path)) return ['library'];
   if (/^src\/workshop\//.test(path)) return ['workshop', 'library'];
   if (/presentation|Presentation|playbackSteps|useBoardCamera/.test(path)) return ['presentation', 'play'];
   if (/^src\/client\/useRoom|^src\/guest/.test(path)) return ['network', 'sharing', 'play'];
+  // DEV-188：通用作品选择窗口与它的口径文件。落点虽散布在工坊／房间／节点图／AI 几处，
+  // 窗口本身的行为由 work-picker.spec 钉住，落点集成各自由所在分组既有用例承接，
+  // 所以这里跟 work-picker 分组同一档、收窄到两个区域（与上面 tagPalette 那两条同一理由）。
+  if (/WorkPicker|workPicker/.test(path)) return ['workshop', 'library'];
   if (/^src\/components\//.test(path)) return ['play', 'lobby', 'sandbox'];
   // FB-104 / FB-109（真人 2026-11-25 01:09 与 01:21）：这两份只是「文字／种类 → 色相」的界面表，
   // 走 shared 那条兜底会把全部区域带上；实际落点在作品库、工坊、卡组与对局卡面这几处。

@@ -1,0 +1,133 @@
+import { test, expect, localURL } from './fixtures';
+
+import { createGraph, createNode } from '../../src/shared/graph/types';
+
+// DEV-188：通用「浏览并选择作品」窗口本身的走查。三种功能模式各钉一条：
+// ① 单选（效果节点里替掉旧下拉的那颗触发按钮，选中即生效、保存后读得回来）；
+// ② 特殊操作（「查找作品 ID」窗口：复制作品 ID 与卡文链接，没有勾选也没有确认）；
+// ③ 多选（导入清单那条路：页签扁平化——卡片六种种类与其它作品类型同级、不单独列「卡片」；
+//    排序筛选与工坊同一套；搜索叠加生效；390px 手机不横向溢出）。
+// 各落点的集成（房间提交、AI 引用、等待室、沙盒）由各自分组的既有用例承接，这里不重复。
+
+test('the work picker in single mode picks a work from an effect node and persists it', async ({ page, request }) => {
+  const graph = createGraph('event', '窗口单选验收', 'onPlay');
+  const literal = createNode('literal', { x: 300, y: 100 });
+  literal.config.valueType = 'cardDefinition';
+  graph.nodes.push(literal);
+  const owner = { id: 'wp-single-owner', kind: 'card', name: '窗口单选验收', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, maxCopies: 0, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [graph], records: [], variables: [] } };
+  const target = { id: 'wp-single-target', kind: 'card', name: '窗口单选目标卡', description: '在窗口里被挑中的那一件', author: '', revision: 1, cardType: 'battle', cost: 1, level: 1, maxCopies: 3, hyper: false, scripts: [] };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: owner.name, definitions: [owner, target] } });
+  expect(save.ok(), await save.text()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: owner.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  const node = page.locator(`.react-flow__node[data-id="${literal.id}"]`);
+  // 常量钉的是作品时，节点里是触发按钮（旧版是「选择作品…」下拉）。
+  const trigger = node.getByLabel('结果', { exact: true });
+  await expect(trigger).toHaveText('选择作品…');
+  await trigger.click();
+  const dialog = page.getByRole('dialog', { name: '结果', exact: true });
+  await expect(dialog).toBeVisible();
+  // 紧凑行：缩略图＋名称＋信息行；点一行即选中并关窗。
+  const row = dialog.locator('.work-picker-row-choice').filter({ hasText: target.name });
+  await expect(row.locator('.work-picker-row-art')).toBeVisible();
+  await expect(row).toContainText('战斗 · LV.1');
+  await row.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toHaveText(target.name);
+  // 保存后读得回来：值还是那颗 {$ref, id}。
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  const library = await (await request.get('/api/library')).json();
+  const stored = library.definitions.find((d: { id: string }) => d.id === owner.id).effectGraph.graphs[0].nodes.find((n: { id: string }) => n.id === literal.id);
+  expect(stored.values.value).toEqual({ $ref: 'cardDefinition', id: target.id });
+});
+
+test('the work picker in copy mode copies the work id and the card-text link', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: localURL() });
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByLabel('作品名称', { exact: true }).fill('查找引用验收');
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await page.getByRole('button', { name: '查找作品 ID', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '查找作品 ID', exact: true });
+  await expect(dialog).toBeVisible();
+  // 特殊操作模式：没有勾选、没有页签、没有确认钮；关闭有标题旁那颗 X 与底部那颗两个入口（同名，取底部那颗验）。
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+  await expect(dialog.locator('.work-picker-tabs')).toHaveCount(0);
+  const closeButton = dialog.getByRole('button', { name: '关闭', exact: true });
+  await expect(closeButton).toHaveCount(2);
+  await expect(closeButton.last()).toBeVisible();
+  const row = dialog.locator('.work-picker-row').filter({ hasText: '查找引用验收' });
+  await expect(row).toHaveCount(1);
+  const id = (await row.locator('code').textContent()) ?? '';
+  expect(id.length, '行里要看得出作品 ID').toBeGreaterThan(0);
+  await row.getByRole('button', { name: '复制 ID', exact: true }).click();
+  await expect(dialog.getByRole('status')).toContainText('已复制作品 ID');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(id);
+  await row.getByRole('button', { name: '复制卡文链接', exact: true }).click();
+  await expect(dialog.getByRole('status')).toContainText('已复制卡文链接');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`[查找引用验收](card:${id})`);
+});
+
+test('the work picker in multi mode flattens card tabs to the other kinds, keeps workshop filtering, and fits a phone', async ({ page }) => {
+  // 一件卡片引用一件储备：导入窗口里储备要随引用自动勾上（闭包口径与旧导入清单一致）。
+  const pack = {
+    format: 'orange-forge', version: 2, name: '窗口多验收',
+    definitions: [
+      { id: 'wp-multi-res', kind: 'reserve', name: '窗口多选储备', description: '被新卡片引用', author: '试玩者', revision: 1, stacking: 'cross', unit: 'turn', scripts: [] },
+      { id: 'wp-multi-card', kind: 'card', name: '窗口多选卡', description: '要一起带上被引用的储备', author: '试玩者', revision: 1, cardType: 'boost', cost: 1, level: 1, maxCopies: 3, hyper: false,
+        scripts: [{ event: 'onPlay', id: 's1', body: [{ op: 'grantReserve', target: { op: 'context', key: 'self' }, reserveId: 'wp-multi-res', duration: { op: 'literal', value: 2 }, layers: { op: 'literal', value: 1 } }] }] },
+    ],
+  };
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.locator('input[accept*=".ojpack"]').setInputFiles({ name: '窗口多验收.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(pack)) });
+  const dialog = page.getByRole('dialog', { name: '选择要导入的作品', exact: true });
+  await expect(dialog).toBeVisible();
+  // 页签扁平化：卡片按六种种类各自成页（页签写「增益」这类短名，与构筑卡组那一排同口径），
+  // 与其它作品类型同级；没有单独的「卡片」页签。
+  const tabs = dialog.locator('.work-picker-tabs button');
+  await expect(tabs.filter({ hasText: /^增益\d*$/ })).toHaveCount(1);
+  await expect(tabs.filter({ hasText: /^储备效果\d*$/ })).toHaveCount(1);
+  await expect(tabs.filter({ hasText: /^卡片\d*$/ })).toHaveCount(0);
+  // 闭包：被引用的储备自动勾上、复选框锁住、写明是谁引用了它。
+  const reserveRow = dialog.locator('.work-picker-row').filter({ hasText: '窗口多选储备' });
+  await expect(reserveRow.getByRole('checkbox')).toBeChecked();
+  await expect(reserveRow.getByRole('checkbox')).toBeDisabled();
+  await expect(reserveRow.locator('.work-picker-forced')).toContainText('随引用作品自动勾选');
+  // 页签切换只影响列出来的行：增益页只剩那张卡，储备效果页只剩那件储备。
+  await tabs.filter({ hasText: /^增益\d*$/ }).click();
+  await expect(dialog.locator('.work-picker-row')).toHaveCount(1);
+  await expect(dialog.locator('.work-picker-row')).toContainText('窗口多选卡');
+  await tabs.filter({ hasText: /^储备效果\d*$/ }).click();
+  await expect(dialog.locator('.work-picker-row')).toContainText('窗口多选储备');
+  await tabs.filter({ hasText: /^全部作品\d*$/ }).click();
+  await expect(dialog.locator('.work-picker-row')).toHaveCount(2);
+  // 搜索叠加在页签之上。
+  await dialog.getByLabel('按名称、ID、作者、标签或说明搜索').fill('多选储备');
+  await expect(dialog.locator('.work-picker-row')).toHaveCount(1);
+  await dialog.getByLabel('按名称、ID、作者、标签或说明搜索').fill('');
+  // 排序筛选：与工坊同一套控件（同一份面板），叠在上面那一层。
+  await dialog.getByRole('button', { name: /排序 · 筛选/ }).click();
+  const filterPanel = page.getByRole('dialog', { name: '排序与筛选', exact: true });
+  await expect(filterPanel).toBeVisible();
+  await expect(filterPanel).toContainText('作者');
+  await expect(filterPanel).toContainText('标签');
+  await filterPanel.getByRole('button', { name: '完成', exact: true }).click();
+  await expect(filterPanel).toHaveCount(0);
+  // 一键取消／勾选当前结果照旧管用。
+  await dialog.getByRole('button', { name: '取消勾选当前结果', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: /^导入所选（/ })).toBeDisabled();
+  await dialog.getByRole('button', { name: '勾选当前结果', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: /^导入所选（/ })).toHaveText('导入所选（2 项）');
+  // 390px 手机：窗口与页签都收得进视口，整页不横向溢出
+  // （作品库自己那排种类页签在窄屏也得收得住——那是本条走查顺手钉住的既有缺口，`.workshop-filter .tabs` 补了横向滚动）。
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await dialog.getByRole('button', { name: /^导入所选（/ }).click();
+  await expect(page.getByRole('status')).toContainText('已导入 2 项作品');
+});

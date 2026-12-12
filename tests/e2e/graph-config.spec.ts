@@ -2,6 +2,8 @@ import { test, expect } from './fixtures';
 
 import { createGraph, createNode, t, type EffectGraphDocument } from '../../src/shared/graph/types';
 
+import { connect } from './graph.helpers';
+
 
 
 import { CONTENT_VERSION, type CardDefinition, type ReserveDefinition } from '../../src/shared/types';
@@ -118,6 +120,62 @@ test('the 玩家选择 node gains 已选择 / 未选择 / 然后 exits when 可�
   expect(saved.effectGraph.graphs[0].nodes.find((n: { id: string }) => n.id === chooser.id).config.optional).toBe(true);
 });
 
+test('the 展示列表 node has one 然后 exit, needs the 玩家 port and saves its config (展示列表)', async ({ page, request }) => {
+  // 「展示列表」（真人 2026-12-12）：节点只有「然后」一个出口（没有「结果」，也没有「已选择 / 未选择」）；
+  // 「玩家」端口必填——没接的那颗在图检查里按「缺少输入：玩家」当场点名；节点库里搜得到；config 存得回来。
+  // 第一趟用**草稿**验诊断：带错图的作品过不了保存闸门（`/api/library` 当场拒），诊断本来也是编辑期看的。
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByLabel('作品名称', { exact: true }).fill('展示列表草稿');
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await page.getByLabel('搜索节点和属性').fill('展示列表');
+  await page.locator('.node-library').getByRole('button', { name: '展示列表', exact: true }).click();
+  const draftNode = page.locator('.react-flow__node').filter({ has: page.locator('header', { hasText: '展示列表' }) });
+  await expect(draftNode).toHaveCount(1);
+  // 出口形状：只有「然后」——没有「结果」，也没有「已选择 / 未选择」。
+  await expect(draftNode.locator('.node-port.output', { hasText: '然后' })).toHaveCount(1);
+  await expect(draftNode.locator('.node-port.output', { hasText: '结果' })).toHaveCount(0);
+  await expect(draftNode.locator('.node-port.output', { hasText: '已选择' })).toHaveCount(0);
+  await expect(draftNode.locator('.node-port.output', { hasText: '未选择' })).toHaveCount(0);
+  // 默认提示是「请确认」——不是「玩家选择」那颗共用的「请选择」（真人 2026-12-13 点的）。
+  await draftNode.locator('header').click();
+  await expect(page.locator('.graph-inspector').getByLabel('选择提示', { exact: true })).toHaveValue('请确认');
+  // 草稿自带一张示例卡（入口 → 恢复）；把「展示列表」接进执行链——没接到的节点只按「不参与执行」
+  // 出提示，必填端口也就点不了名，所以先接上再验诊断。
+  const draftId = (await draftNode.getAttribute('data-id'))!;
+  const middle = page.locator('.react-flow__node').filter({ hasNot: page.locator('header', { hasText: '展示列表' }) }).filter({ hasNot: page.locator('header', { hasText: '入口' }) });
+  const middleId = (await middle.first().getAttribute('data-id'))!;
+  await connect(page, middleId, 'next', draftId, 'in');
+  // 「玩家」端口必填：没接的两颗输入口都被图检查当场点名。
+  await expect(page.locator('.graph-diagnostics')).toContainText('缺少输入：玩家');
+  await expect(page.locator('.graph-diagnostics')).toContainText('缺少输入：选项');
+  // 第二趟用接好的存档卡验配置往返：检查器里改「选择提示」并保存，config.label 存得回来。
+  const graph = createGraph('event', '使用此卡时', 'onPlay');
+  const list = createNode('displayList', { x: 420, y: 80 }); list.config.label = '看看'; list.values.options = ['甲', '乙'];
+  graph.nodes.push(list);
+  graph.edges.push(
+    { id: 'dl-run', source: graph.nodes[0].id, sourcePort: 'next', target: list.id, targetPort: 'in', kind: 'exec' },
+    { id: 'dl-self', source: graph.nodes[0].id, sourcePort: 'self', target: list.id, targetPort: 'target', kind: 'data' },
+  );
+  const card = { kind: 'card', id: 'dl-card', name: '展示列表节点', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [graph], records: [], variables: [] } };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: card.name, definitions: [card] } });
+  expect(save.ok(), await save.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: card.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  const listNode = page.locator(`.react-flow__node[data-id="${list.id}"]`);
+  const inspector = page.locator('.graph-inspector');
+  await expect(listNode.locator('.node-port.output', { hasText: '然后' })).toHaveCount(1);
+  await expect(listNode.locator('.node-port.output', { hasText: '结果' })).toHaveCount(0);
+  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+  await listNode.locator('header').click();
+  const labelInput = inspector.getByLabel('选择提示', { exact: true });
+  await expect(labelInput).toHaveValue('看看');
+  await labelInput.fill('确认这份');
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  const saved = (await (await request.get('/api/library')).json()).definitions.find((d: { id: string }) => d.id === card.id);
+  expect(saved.effectGraph.graphs[0].nodes.find((n: { id: string }) => n.id === list.id).config.label).toBe('确认这份');
+});
+
 
 // 真人 2026-11-28（两条一起）：「常量」的属性里多了四种作品定义——以前它只能出数值／布尔／文本，
 // 所以一件作品定义没法当常量往下传；「创建列表」也加一颗同款的项目类型下拉，另加一项保持现状的「任意值」
@@ -148,14 +206,13 @@ test('the constant node picks a work definition while 创建列表 declares its 
   const listNode = page.locator(`.react-flow__node[data-id="${list.id}"]`);
   const inspector = page.locator('.graph-inspector'), diagnostics = page.locator('.graph-diagnostics');
 
-  // ① 常量：选作品类型以后，节点里直接下拉挑作品（与卡片定义端口那份控件同一份），存进来的引用读得回来。
+  // ① 常量：选作品类型以后，节点里是触发按钮，点开是通用作品选择窗口（单选模式）挑作品（DEV-188：替掉旧下拉），存进来的引用读得回来。
   const constantType = constantNode.getByLabel('常量类型', { exact: true });
   await expect(constantType.locator('option')).toHaveText(['请选择', '数值（支持 ∞）', '有限数值', '布尔', '文本', '卡片定义', '角色定义', '地图', '储备定义']);
   const constantPicker = constantNode.getByLabel('结果', { exact: true });
-  await expect(constantPicker).toHaveValue(picked.id);
-  await expect(constantPicker.locator(`option[value="${picked.id}"]`)).toHaveText(picked.name);
+  await expect(constantPicker).toHaveText(picked.name);
   await constantNode.locator('header').click();
-  await expect(inspector.getByLabel('结果', { exact: true })).toHaveValue(picked.id);
+  await expect(inspector.getByLabel('结果', { exact: true })).toHaveText(picked.name);
   // ② 换类型＝换那道控件，旧值清掉（文本里留着一条作品引用没有意义）。
   await inspector.getByLabel('常量类型', { exact: true }).selectOption('text');
   await expect(constantNode.getByLabel('结果', { exact: true })).toHaveCount(0);
@@ -163,9 +220,13 @@ test('the constant node picks a work definition while 创建列表 declares its 
   await expect(diagnostics).toContainText('端口类型不兼容');
   // ③ 换回作品类型却没挑作品：编辑期当场点名，不用等到跑一局才知道那条通道是空的。
   await inspector.getByLabel('常量类型', { exact: true }).selectOption('cardDefinition');
-  await expect(constantNode.getByLabel('结果', { exact: true })).toHaveValue('');
+  await expect(constantNode.getByLabel('结果', { exact: true })).toHaveText('选择作品…');
   await expect(diagnostics).toContainText('还没挑一件作品');
-  await constantNode.getByLabel('结果', { exact: true }).selectOption(picked.id);
+  await constantNode.getByLabel('结果', { exact: true }).click();
+  const constantDialog = page.getByRole('dialog', { name: '结果', exact: true });
+  await expect(constantDialog).toBeVisible();
+  await constantDialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: picked.name }) }).click();
+  await expect(constantDialog).toHaveCount(0);
   await expect(diagnostics).not.toContainText('还没挑一件作品');
 
   // ④ 创建列表：候选就是那张常量类型表多一项「任意值」（＝旧版行为），端口上显示的类型跟着变。
@@ -180,14 +241,21 @@ test('the constant node picks a work definition while 创建列表 declares its 
   await itemType.selectOption('cardDefinition');
   await expect(listNode.locator('.node-port .port-type')).toHaveText(['卡片定义', '卡片定义', '列表<卡片定义>']);
   await expect(listNode.locator('.content-value')).toHaveCount(2);
-  await expect(listNode.getByLabel('第 1 项', { exact: true }).locator(`option[value="${picked.id}"]`)).toHaveText(picked.name);
-  // 作品类的项目没有默认值：用到这颗节点时缺哪项就点名哪项。
+  // 作品类的项目没有默认值：用到这颗节点时缺哪项就点名哪项；挑作品走触发按钮＋窗口（DEV-188）。
   await expect(diagnostics).toContainText('缺少输入：第 1 项');
   await expect(diagnostics).toContainText('缺少输入：第 2 项');
   await listNode.locator('header').click();
   await expect(inspector.locator('.help-tip[title*="「任意值」＝不限类型"]')).toHaveCount(1);
-  await listNode.getByLabel('第 1 项', { exact: true }).selectOption(picked.id);
-  await listNode.getByLabel('第 2 项', { exact: true }).selectOption(owner.id);
+  await listNode.getByLabel('第 1 项', { exact: true }).click();
+  const itemDialog = page.getByRole('dialog', { name: '第 1 项', exact: true });
+  await expect(itemDialog).toBeVisible();
+  await itemDialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: picked.name }) }).click();
+  await expect(itemDialog).toHaveCount(0);
+  await listNode.getByLabel('第 2 项', { exact: true }).click();
+  const item2Dialog = page.getByRole('dialog', { name: '第 2 项', exact: true });
+  await expect(item2Dialog).toBeVisible();
+  await item2Dialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: owner.name }) }).click();
+  await expect(item2Dialog).toHaveCount(0);
   await expect(diagnostics).not.toContainText('缺少输入');
 
   await page.screenshot({ path: '.cache/screenshots/constant-item-types/light-01-常量选作品与列表项目类型.png', fullPage: true });
@@ -247,32 +315,60 @@ test('reserve selectors use standalone reserves and the current work draft', asy
   const onNode = mainNode.getByLabel('储备定义', { exact: true });
   await mainNode.locator('header').click();
   const inInspector = page.locator('.graph-inspector').getByLabel('储备定义', { exact: true });
+  // DEV-188：旧下拉的「不可用选项」机制换成了——触发按钮写明「储备效果不可选」，窗口里钉一行禁用项保住当前值；
+  // 候选范围内的作品在窗口里是点得到的行。
   for (const picker of [onNode, inInspector]) {
-    await expect(picker.locator(`option[value="${standalone.id}"]`)).toBeEnabled();
-    await expect(picker.locator(`option[value="${own.id}"]`)).toBeEnabled();
-    await expect(picker).toHaveValue(foreign.id);
-    await expect(picker.locator(`option[value="${foreign.id}"]`)).toBeDisabled();
+    await expect(picker).toHaveText(`储备效果不可选：${foreign.id}`);
+    await picker.click();
+    const dialog = page.getByRole('dialog', { name: '储备定义', exact: true });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.work-picker-row-missing')).toContainText(`作品已缺失：${foreign.id}`);
+    await expect(dialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: standalone.name }) })).toHaveCount(1);
+    await expect(dialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: own.name }) })).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
   }
-  await inInspector.selectOption(standalone.id);
-  await expect(onNode).toHaveValue(standalone.id);
-  await expect(onNode.locator(`option[value="${foreign.id}"]`)).toHaveCount(0);
+  // 挑独立储备：单选点中即生效，节点那颗触发按钮跟着写名字。
+  await inInspector.click();
+  const pickDialog = page.getByRole('dialog', { name: '储备定义', exact: true });
+  await expect(pickDialog).toBeVisible();
+  await pickDialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: standalone.name }) }).click();
+  await expect(pickDialog).toHaveCount(0);
+  await expect(onNode).toHaveText(standalone.name);
 
   const pages = page.getByLabel('节点页面');
   await pages.selectOption(own.id);
   await page.getByLabel('储备效果名称').fill('草稿内置储备');
   const onInlineNode = page.locator(`.react-flow__node[data-id="${inlineNode.id}"]`).getByLabel('储备定义', { exact: true });
-  await expect(onInlineNode.locator(`option[value="${own.id}"]`)).toHaveText('草稿内置储备');
-  await expect(onInlineNode.locator(`option[value="${standalone.id}"]`)).toBeEnabled();
-  await expect(onInlineNode.locator(`option[value="${foreign.id}"]`)).toHaveCount(0);
+  // 改名后的内置储备在候选里（名字跟着改），独立储备也在，其它作品的内置储备不在。
+  await onInlineNode.click();
+  const inlineDialog = page.getByRole('dialog', { name: '储备定义', exact: true });
+  await expect(inlineDialog).toBeVisible();
+  await expect(inlineDialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: '草稿内置储备' }) })).toHaveCount(1);
+  await expect(inlineDialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: standalone.name }) })).toHaveCount(1);
+  await expect(inlineDialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: foreign.name }) })).toHaveCount(0);
   // 真人 2026-11-25：在一份内置储备的页面上，同一件作品的另一份内置储备也在候选里（以前只有它自己）。
-  await expect(onInlineNode.locator(`option[value="${sibling.id}"]`)).toBeEnabled();
+  await expect(inlineDialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: sibling.name }) })).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(inlineDialog).toHaveCount(0);
   await pages.selectOption(sibling.id);
   const onSiblingNode = page.locator(`.react-flow__node[data-id="${siblingNode.id}"]`).getByLabel('储备定义', { exact: true });
-  await expect(onSiblingNode.locator(`option[value="${own.id}"]`)).toBeEnabled();
-  await expect(onSiblingNode.locator(`option[value="${standalone.id}"]`)).toBeEnabled();
-  await expect(onSiblingNode.locator(`option[value="${foreign.id}"]`)).toHaveCount(0);
+  await onSiblingNode.click();
+  const siblingDialog = page.getByRole('dialog', { name: '储备定义', exact: true });
+  await expect(siblingDialog).toBeVisible();
+  await expect(siblingDialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: '草稿内置储备' }) })).toHaveCount(1);
+  await expect(siblingDialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: standalone.name }) })).toHaveCount(1);
+  await expect(siblingDialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: foreign.name }) })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(siblingDialog).toHaveCount(0);
   await pages.selectOption('');
-  await expect(onNode.locator(`option[value="${own.id}"]`)).toHaveText('草稿内置储备');
+  // 回到主作品页：改名后的内置储备同样在主作品的候选里。
+  await onNode.click();
+  const backDialog = page.getByRole('dialog', { name: '储备定义', exact: true });
+  await expect(backDialog).toBeVisible();
+  await expect(backDialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: '草稿内置储备' }) })).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(backDialog).toHaveCount(0);
 });
 
 
@@ -289,11 +385,33 @@ test('inline content selectors and infinity controls persist, and deletion does 
   const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card, reserve] } }); expect(save.ok(), await save.text()).toBe(true);
   await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: card.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
   const recordNode = page.locator(`.react-flow__node[data-id="${record.id}"]`), damageNode = page.locator(`.react-flow__node[data-id="${damage.id}"]`), randomNode = page.locator(`.react-flow__node[data-id="${random.id}"]`), inspector = page.locator('.graph-inspector');
-  for (const object of ['cardDefinition', 'character', 'reserveDefinition', 'map']) await recordNode.getByLabel(object, { exact: true }).selectOption({ index: 1 });
-  const chosenCard = await recordNode.getByLabel('cardDefinition', { exact: true }).inputValue();
-  await recordNode.locator('header').click(); await expect(inspector.getByLabel('cardDefinition', { exact: true })).toHaveValue(chosenCard);
-  await inspector.getByLabel('cardDefinition', { exact: true }).selectOption(''); await expect(recordNode.getByLabel('cardDefinition', { exact: true })).toHaveValue('');
-  await recordNode.getByLabel('cardDefinition', { exact: true }).selectOption(chosenCard);
+  // DEV-188：作品定义字段换成了触发按钮＋窗口：逐个点开、点窗口里的行，窗口自关。
+  // cardDefinition 专门挑本测试那张卡（名字与 ID 都是现成的常量），保存之后好对照。
+  for (const object of ['cardDefinition', 'character', 'reserveDefinition', 'map']) {
+    await recordNode.getByLabel(object, { exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: object, exact: true });
+    await expect(dialog).toBeVisible();
+    const row = object === 'cardDefinition'
+      ? dialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: card.name }) })
+      : dialog.locator('.work-picker-row-choice').first();
+    await row.click();
+    await expect(dialog).toHaveCount(0);
+  }
+  const chosenCard = card.id, chosenName = card.name;
+  const cardPicker = recordNode.getByLabel('cardDefinition', { exact: true });
+  await recordNode.locator('header').click(); await expect(inspector.getByLabel('cardDefinition', { exact: true })).toHaveText(chosenName);
+  await inspector.getByLabel('cardDefinition', { exact: true }).click();
+  const clearDialog = page.getByRole('dialog', { name: 'cardDefinition', exact: true });
+  await expect(clearDialog).toBeVisible();
+  await clearDialog.getByRole('button', { name: '清除选择', exact: true }).click();
+  await expect(clearDialog).toHaveCount(0);
+  await expect(cardPicker).toHaveText('不限 / 空值');
+  await cardPicker.click();
+  const redoDialog = page.getByRole('dialog', { name: 'cardDefinition', exact: true });
+  await expect(redoDialog).toBeVisible();
+  await redoDialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: chosenName }) }).click();
+  await expect(redoDialog).toHaveCount(0);
+  await expect(cardPicker).toHaveText(chosenName);
   await damageNode.getByLabel('正无穷', { exact: true }).check(); await expect(damageNode.getByLabel('输入值', { exact: true })).toBeDisabled();
   await damageNode.getByLabel('负无穷', { exact: true }).check(); await expect(damageNode.getByLabel('正无穷', { exact: true })).not.toBeChecked();
   await damageNode.getByLabel('负无穷', { exact: true }).uncheck(); await expect(damageNode.getByLabel('输入值', { exact: true })).toHaveValue('7');
@@ -385,7 +503,7 @@ test('inline content selectors and infinity controls persist, and deletion does 
   await removeNode(recordNode, 'Delete');
   await damageNode.locator('header').click(); await expect(inspector.getByLabel('负无穷', { exact: true })).toBeChecked();
   await page.getByRole('button', { name: '撤销', exact: true }).click(); await expect(recordNode).toHaveCount(1);
-  await recordNode.locator('header').click(); await expect(inspector.getByLabel('cardDefinition', { exact: true })).toHaveValue(chosenCard);
+  await recordNode.locator('header').click(); await expect(inspector.getByLabel('cardDefinition', { exact: true })).toHaveText(chosenName);
   await page.screenshot({ path: '.cache/screenshots/inline-inputs.png', fullPage: true });
 });
 

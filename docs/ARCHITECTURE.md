@@ -380,6 +380,13 @@ DEV-162（真人 2026-12-07）给「玩家选择」加了「可选」属性—�
 - **CPU 不主动跳过**：`cpuCommand` 的 `kind:'effect'` 照旧在候选里均匀随机挑一项（FB-070 那条口径不动），「未选择」出口只有真人的「不选择」会走到；思考限时超时接管也走同一条 CPU 策略。
 - **兼容仍然只有「未知即忽略」**：`optional` 是语句、`PendingChoice` 与节点 config 上的新增可选字段，四个版本号、`CONTENT_VERSION`、存档格式、`.ojpack` 与协议消息都不动；旧客户端读不到 `pending.optional` 就不给「不选择」按钮（那次选择照旧必须选一项），新客户端读旧 pending 行为与从前一致。**旧版（preview.24 及更早）读到勾了「可选」并接了分支线的作品，会在 `validatePack` 的图检查上判无效（旧注册表里没有那两个端口）、整件作品被挡在对局外**（与 DEV-160 那条同一档，下次打包要带进 `试玩说明.md`）；没接分支线的作品旧版照常可玩，只是没有「可不选」的行为。
 
+DEV-189（真人 2026-12-12）新增「展示列表」节点——一份列表只展示给「玩家」端口指定的那一位，只展示不选择，那位玩家按「确认」才继续。口径写在这里防止将来出现「确认哨兵在多处各判各的、可见性各算各的」：
+
+- **与「玩家选择」「公开列表」同一条通道，只多一个标记**：语句 `displayList`（options / target 必填 / label）→ `NeedChoice` 带上 `displayOnly` → `PendingChoice.displayOnly`。`applyCommand` 对这一类**只认跳过哨兵**（没有东西可挑，真实选项反而不是合法答案）；可见性复用既有的「非 actor 清空选项」那条下发规则（不带 `publicView`），于是只有被指定的那一位看得见这份列表，别的席位（含观战）看到的是一行「某人正在确认列表…」。选项准备照旧走 `preparedChoices`（卡片标注、来源区域、空白 Hyper 那一路判据一字未动），所以选项全是卡片时照样是卡片专用弹窗——只是卡面点不动、底部只留一枚「确认」。
+- **确认答案复用跳过哨兵**：界面的「确认」提交 `CHOICE_SKIP_VALUE`；语句收到它留一条「某人确认了展示列表」的日志并继续，不写变量（没有「结果」端口），出口只有「然后」一条。`cpuCommand` 的 `kind:'effect'` 对 `displayOnly` 直接提交哨兵（思考限时超时接管同一条）。棋盘上的玩家／格子点选（FB-136）对它不开放——`Play` 的 `effectBoardKind` 先排掉 `displayOnly`。
+- **摆放与限制照 `choose` / `choosePublic`**：同一份 `recordBlocked`（在手记录图里不给出），`spec.passive` 为 false（常驻图与计算子图进不去）；「玩家」端口必填——没接时 `compiler.ts` 按既有必填端口口径报「缺少输入」，运行期另有「找不到玩家」兜底。旧语句迁移成 `legacy:displayList` 节点时，端口清单（options / target）与操作白名单都登记在 `registry.ts` 那两处。
+- **兼容**：新 op 与 `PendingChoice` 上的新增可选字段，四个版本号、`CONTENT_VERSION`、存档格式、`.ojpack` 与协议消息都不动；旧客户端读不到 `displayOnly` 会把那份 pending 当普通效果选择（把选项列出来）。**旧版读到带 `displayList` 语句的作品会按未知操作判无效、整件作品被挡在对局外**（与 DEV-162 那条分支线同一档，下次打包要带进 `试玩说明.md`）；没用这颗节点的旧作品照常可玩。
+
 2026-11-13 第三十波（FB-061 … FB-067，真人 11-12 22:49 – 11-13 01:26 连提七条）新定的几条基准：
 
 - **手牌里的卡片订阅标准事件时，「在哪个区域」是判据的一部分**（FB-062）。`effects.ts` 的 `listeners()` 里，手牌那一条循环是唯一带 `cardInstanceId` 的调用点，于是「是不是从手上挂上来的」不用新加字段就能判。口径：手牌里的 BANNER 只允许 `onPlay`（出牌那一刻这张卡还在手里，所以使用照样生效），其余标准事件要等它进了 `s.banners` 才算——已放置那份本来就是同一函数里遍历 `s.banners` 的另一个调用点，「插上地图才开始响应」是同一条遍历天然达成。GIFT 保持在手全功率（FB-020 第六波定的既有口径，本波不动），普通卡片与陷阱在手仍是只读记录（判定函数见下面 DEV-75 那条，已从 `isRecordOnlyCard` 换成 `isRecordOnlyEvent`）；BANNER 的**常驻**修正本来就只认已放置那份（`helpers.passiveSources` 只有 `s.banners` 那一条循环有 banner），所以这条只收紧了事件侧。
@@ -457,7 +464,7 @@ DEV-67 把只读的牌堆查询补成对称的两颗：「获取弃牌堆顶 X �
 
 已废弃的旧语句（`activate` / `status` / `effectRemaining` / `clearEffects`）由 `src/shared/content.ts` 的 `stripLegacyEffects` 在载入时移除，只保留还能结算的部分——旧内置「攻击提升」（修订 2）唯一的 `status` 语句就此被清空，成了一张没有效果的卡。`server/rooms.ts` 用规范哈希识别未编辑过的内置作品副本（当年发布的原始写法与迁移过的图副本都记录在文件内哈希表与 `src/shared/legacySeedHashes.ts`），载入内容库以及已保存房间的冻结目录时都替换为当前内置版本；按哈希判定，用户编辑过的副本与导入的同名作品不会被覆盖。
 
-首次持久化迁移结果前保存 `library.json.pre-nodes.bak`。转换失败作品保留原始数据，并通过 `migrationIssues` 提供修复信息。浏览器草稿存入单独 IndexedDB，不覆盖最后有效版本；草稿不能直接进入对局或导出。React Flow 的坐标、视口、注释与折叠变化不会触发语义重编译。ELK 只在用户请求时布局。
+首次持久化迁移结果前保存 `library.json.pre-nodes.bak`。转换失败作品保留原始数据，并通过 `migrationIssues` 提供修复信息。浏览器草稿存入单独 IndexedDB，不覆盖最后有效版本；草稿不能直接进入对局或导出。React Flow 的坐标、视口、注释与折叠变化不会触发语义重编译。ELK 只在用户请求时布局。DEV-190 给这条草稿口径补了一个方向：**`GraphEditor` 的 `onChange(patch, user)` 带第二个参数**，挂载时的迁移／签名同步回写与「没有手势的视口写入」（挂载那一次 fitView、`goTo` 的镜头移动）传 `false`，节点增删、配置、拖动、撤销重做、自动布局、导入快照传 `true`；`Workshop.updateEffectPage` 只按 `user` 标「未保存」并触发草稿自动存——打开效果节点界面本身因此不再算编辑。手势判定是画布容器上的一个 ref：指针按下／滚轮先记一笔，`onMoveEnd` 消费它。
 
 
 
@@ -496,3 +503,13 @@ FB-136（DEV-184）：效果选项全为可解析的玩家或格子时，prepare
 FB-136 追加：Play 仅在当前战斗的地图选择已就绪且本席可操作时，向 GamePresentation 传本地 battleVisibility。默认收起，可按同一入口展开／收起；展开状态绑定 choice.id，下条地图选择重新默认收起，回答后恢复正常战斗窗口。按钮独立于窗口绘制并开启指针事件，收起不提交命令，不改变战斗、演出队列或存档。
 
 FB-136 触屏追加（DEV-186）：Board 在 SVG 的 pointerdown 捕获阶段，为新的主指针左键手势清除 camera.dragged 与 marqueeDragged，早于棋子停止冒泡与全图模式的相机提前返回。当前手势仍可在 pointermove 标为拖动并由 click 捕获阶段拦截，第二根触指不清标记；触笔／触摸在按下前目标已聚焦时，记录目标与触点；同目标短按抬起可直接提交，兼容浏览器未补发 click 的情况，并拦截可能补发的 click，确保只提交一次。超过 8px 移动、取消、多指或长按（500ms）不走此兜底；焦点本身不提交。已有焦点的玩家／格子再次轻点可正常提交，键盘 Enter／空格沿用原入口。
+
+## 通用作品选择窗口（DEV-188）
+
+真人 2026-12-12 要求：游戏里多处要「浏览作品再挑一件／几件」的地方各自实现了一套（导入勾选面板、引用浏览框、AI 面板内嵌清单、各处种类受限的原生下拉），作品一多就难用；要一个通用的「浏览并选择作品」窗口取代它们，显示风格参考房间构筑卡组的紧凑行，排序筛选与工坊一致，种类页签参考房间构筑那一排、但**卡片的六种种类拆开来与其它作品类型同级并列**，另配快速搜索框。
+
+- **组件**：`src/components/WorkPicker.tsx` 一个窗口三种模式——`single`（字段里挑一件，点中即确认）、`multi`（勾几件再确认，带引用闭包与版本冲突）、`copy`（特殊操作：每行只给「复制 ID」「复制卡文链接」，不勾选不确认）。`WorkPickerField` 是「标签＋触发按钮＋窗口」的一体化字段，替掉各处种类受限的原生 `<select>`。窗口经 `createPortal` 挂到 `document.body`——React Flow 节点带 `transform`，`position:fixed` 的弹窗必须逃出那个层叠上下文。行的长按／右键／Shift+F10 明细沿用 `useInspectPress` 那一条通道（FB-043）。
+- **纯口径在 `src/shared/workPicker.ts`**：`workPickerTabs`（页签派生：「全部」永远在；六种卡片种类按 `CARD_LABELS` 顺序、其它种类按固定顺序，**只列候选池里实际存在的**，没有「卡片」一档）、`workPickerTabMatches`、`workPickerMatchesQuery`（名称／ID／作者／标签／说明，外加种类显示名与行注记）、`workPickerSummaryText`（确认摘要，从 ImportPicker 原样搬来）。判定类规则不搬：引用闭包与默认勾选策略仍在 `src/client/importPlan.ts`（`importReferenceClosure`、`pickPack`、`isImportPickExisting`、`importDefaultPicks`——后者是默认勾选口径从 ImportPicker 挪进来的唯一一份）。
+- **排序筛选复用工坊那一套**：`WorkshopFilters.tsx` 拆出 `WorkFilterPanel`（面板本体）与 `WorkshopFilters`（带遮罩的工坊入口），窗口里叠的是同一份面板与同一套 `workshopQuery` 判定，不另写一份。
+- **落点**：工坊导入（多选＋闭包＋冲突）、工坊「查找作品 ID」（复制模式，候选池＝当前草稿＋全库＋卡内储备）、AI 编写引用（多选，必需引用锁住）、节点常量／列表项的作品定义（单选）、属性表单的角色 Hyper 卡／野怪／Boss／地雷／孢子（`WorkPickerField`）、等待室角色与地图、沙盒的场景地图／玩家角色／添加手牌、房间提交与接纳三处（多选＋闭包）。`ImportPicker.tsx` 与 `ReferenceBrowser.tsx` 删除；`ai.css` 里内嵌清单的样式一并撤掉。
+- **判据**：单测 `tests/work-picker.test.ts` 钉页签派生／匹配／搜索／摘要；浏览器 `tests/e2e/work-picker.spec.ts`（登记分组 `work-picker`，区域 workshop＋library）钉三种模式各一条与 390px 不溢出；各落点的集成由所在分组既有用例承接（app-library FB-042、room-share、ai FB-043、graph-config、app-play、app-sandbox、app-network、app-mobile）。

@@ -611,7 +611,12 @@ test('shows the GIFT badge while the card is in hand and drops it the moment the
   // GIFT 的「持有期间」＝在手牌里（视图那份 gifts 就是从手牌统计的，没多下发任何东西）。
   const pawn = page.locator('.board-pawn[data-player="sandbox-0"]');
   const badge = pawn.locator('.pawn-display[data-display-definition="fb120-gift"]');
-  await page.getByLabel('添加手牌').selectOption(gift.id);
+  await page.getByLabel('添加手牌').click();
+  // DEV-188：「添加手牌」那颗下拉换成了触发按钮＋通用作品选择窗口（单选）：点开、点中那件、窗口自关。
+  const handDialog = page.getByRole('dialog', { name: '添加手牌', exact: true });
+  await expect(handDialog).toBeVisible();
+  await handDialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: gift.name }) }).click();
+  await expect(handDialog).toHaveCount(0);
   await page.getByRole('button', { name: '加入手牌', exact: true }).click();
   await applyScene();
   expect(await handRow.count(), '这一席手里至少看得见自己刚塞进去的那张').toBeGreaterThanOrEqual(1);

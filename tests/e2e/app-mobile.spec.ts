@@ -62,8 +62,8 @@ test('a phone opens a room invite, builds from room content, plays and rejoins',
   await expect(host.getByRole('button', { name: '提交本地工坊', exact: true })).toHaveCount(0);
   await host.getByRole('button', { name: '挑选作品提交…', exact: true }).click();
   const hostShare = host.getByRole('dialog', { name: '选择要提交给房间的作品' });
-  await hostShare.getByPlaceholder('搜索名称、作者或 ID').fill(cardTitle);
-  await hostShare.getByRole('checkbox', { name: `导入 ${cardTitle}` }).check();
+  await hostShare.getByPlaceholder('搜索名称、ID、作者、标签或说明').fill(cardTitle);
+  await hostShare.getByRole('checkbox', { name: `选择 ${cardTitle}` }).check();
   await host.getByRole('button', { name: /^提交所选（\d+ 项）$/ }).click();
   await expect(host.locator('.room-proposal').filter({ hasText: '你提交的' })).toBeVisible();
   // 自己的提案只给「加入本局房间」，不给「加入我的工坊」（再抄一遍会把自己的作品变只读）。
@@ -71,8 +71,8 @@ test('a phone opens a room invite, builds from room content, plays and rejoins',
   await expect(ownProposal.getByRole('button', { name: '挑选加入工坊…', exact: true })).toHaveCount(0);
   await ownProposal.getByRole('button', { name: '挑选加入房间…', exact: true }).click();
   const ownAdopt = host.getByRole('dialog', { name: '把这份提案的作品加入本局房间' });
-  await ownAdopt.getByPlaceholder('搜索名称、作者或 ID').fill(cardTitle);
-  await ownAdopt.getByRole('checkbox', { name: `导入 ${cardTitle}` }).check();
+  await ownAdopt.getByPlaceholder('搜索名称、ID、作者、标签或说明').fill(cardTitle);
+  await ownAdopt.getByRole('checkbox', { name: `选择 ${cardTitle}` }).check();
   await host.getByRole('button', { name: /^加入本局房间（\d+ 项）$/ }).click();
   await expect(host.getByRole('status')).toContainText('已加入本局房间');
   await expect(phone.getByLabel(`增加${cardTitle}`)).toBeVisible();

@@ -12,7 +12,8 @@ import { CARD_LABELS, contentWorkLabel } from '../shared/labels';
 import { cardCostText } from '../shared/cardCost';
 import { definitionReferenceIds } from '../client/importPlan';
 import { groupShareVersions, sharePickFlags } from '../shared/roomSharing';
-import { ImportPicker, type ImportCandidate, type ImportConflict } from '../workshop/ImportPicker';
+// DEV-188：三处「挑作品」统一打开通用作品选择窗口（多选模式，引用闭包与冲突采用照旧）。
+import { WorkPicker, type ImportConflict, type WorkPickerEntry } from './WorkPicker';
 
 // FB-047：等待室里的按作品分享。三条通道相互独立，全部只在未开局时开放：
 // ① 参与者挑自己工坊里的任意数量作品 → 提交给房间（RoomProposalSection 里的「提交作品」）。
@@ -146,25 +147,25 @@ export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, li
       </li>)}
       {!waiting && <li className="subtle room-proposal-empty">{isHost ? t('room.ui.value_10.2') : t('room.ui.value_11.2')}</li>}
     </ul>
-    {picking && <ImportPicker
-      candidates={library.definitions.map(definition => {
+    {picking && <WorkPicker
+      entries={library.definitions.map(definition => {
         // FB-047 返工：提交侧也按「房间内已有没有」判——房里已经有一字不差那份的默认不勾
         // （建房时整库已经进了房间，默认全勾等于让人再挑一遍重复项）。内容不同的那份仍然默认勾选，
         // 因为提交本身不改房间，房主接纳时才定用哪一版，所以这里只取 `same` 不取覆盖标记。
         const marks = pickMarks(sharePickFlags(roomById.get(definition.id), roomHashes.get(definition.id), libraryHashes.get(definition.id)), roomById.get(definition.id), 'room');
-        return { definition, pack: t('room.ui.value_12'), readonly: !!definition.locked, same: marks.same } satisfies ImportCandidate;
+        return { definition, note: t('room.ui.value_12'), readonly: !!definition.locked, same: marks.same } satisfies WorkPickerEntry;
       })}
-      title={t('room.ui_pick_title')} closeLabel={t('room.ui_pick_close')} confirmLabel={t('room.ui_pick_confirm')}
+      mode="multi" title={t('room.ui_pick_title')} closeLabel={t('room.ui_pick_close')} confirmLabel={t('room.ui_pick_confirm')}
       intro={t('roomx.5248', { p0: library.definitions.length })}
       note={t('room.ui_pick_note')}
-      target="room"
-      close={() => setPicking(false)}
-      confirm={works => submitWorks(works)} />}
+      badgeTarget="room" closure
+      onClose={() => setPicking(false)}
+      onConfirm={works => submitWorks(works)} />}
     {forProposal && (() => {
       const proposal = proposals.find(entry => entry.id === forProposal);
       if (!proposal) return null;
-      return <ImportPicker
-        candidates={proposal.items.map(item => {
+      return <WorkPicker
+        entries={proposal.items.map(item => {
           // FB-047 返工：判定基准跟着落点走——「加入本局房间」比房间内那份，「加入我的工坊」比本机库里那份。
           // 一字不差那份默认不勾（勾了不会改变任何东西），同 ID 内容不同那份也默认不勾并写明会覆盖谁。
           const base = target === 'room' ? roomById.get(item.definition.id) : libraryById.get(item.definition.id);
@@ -172,23 +173,23 @@ export function RoomProposalSection({ isHost, selfId, proposals, roomCatalog, li
           const marks = pickMarks(sharePickFlags(base, baseHash, item.hash), base, target);
           return {
             definition: item.definition,
-            pack: t('roomx.5249', { p0: proposal.authorName }),
+            note: t('roomx.5249', { p0: proposal.authorName }),
             readonly: false,
             same: marks.same,
             revision: marks.revision,
-          } satisfies ImportCandidate;
+          } satisfies WorkPickerEntry;
         })}
-        title={target === 'room' ? t('room.ui.value_13.2') : t('room.ui.value_14.2')}
-        closeLabel={t('room.ui_adopt_close')} confirmLabel={target === 'room' ? t('room.ui.s191') : t('room.ui_adopt_room_confirm')}
+        mode="multi" title={target === 'room' ? t('room.ui.value_13.2') : t('room.ui.value_14.2')} closeLabel={t('room.ui_adopt_close')} confirmLabel={target === 'room' ? t('room.ui.s191') : t('room.ui_adopt_room_confirm')}
         intro={target === 'workshop'
           ? t('roomx.5250', { p0: proposal.items.length })
           : t('roomx.5251', { p0: proposal.items.length })}
         note={target === 'workshop'
           ? t('room.ui.value_15.2')
           : t('room.ui.value_16.2')}
-        conflicts={conflictsFor(proposal)} adopt={adopt} onAdopt={setAdopt} target={target}
-        close={() => setForProposal(undefined)}
-        confirm={works => respond(proposal, works)} />;
+        badgeTarget={target} closure
+        conflicts={conflictsFor(proposal)} adopt={adopt} onAdopt={setAdopt}
+        onClose={() => setForProposal(undefined)}
+        onConfirm={works => respond(proposal, works)} />;
     })()}
   </section>;
 }
@@ -235,20 +236,20 @@ export function RoomWorksSection({ roomCatalog, library, running, send, notify }
       <button type="button" className="button secondary" onClick={() => void downloadRoomWorks()}><Download size={15} />{t('room.ui.jsx.52')}</button>
       <span className="subtle">{t('room.ui.jsxp.28', { p0: tp(roomWorks.length), p1: tp(broken.size ? t('roomx.5253', { p0: broken.size }) : '') })}</span>
     </div>
-    {picking && <ImportPicker
-      candidates={roomWorks.filter(definition => !broken.has(definition.id)).map(definition => {
+    {picking && <WorkPicker
+      entries={roomWorks.filter(definition => !broken.has(definition.id)).map(definition => {
         const current = libraryById.get(definition.id);
         // 与本机同 ID 且内容不同才叫「会覆盖」；本机那份原本可编辑的被覆盖后会变成只读，所以默认不勾。
         // FB-047 返工：一字不差那份在本机那份已经是只读的情况下才算真重复（默认不勾 + 「与工坊里已有内容一字不差」）；
         // 本机那份还可编辑时仍按「会覆盖」报，因为接纳会把它的可编辑性吃掉。
         const marks = pickMarks(sharePickFlags(current, libraryHashes.get(definition.id), roomHashes.get(definition.id)), current, 'workshop');
-        return { definition, pack: t('room.ui.text_0.4'), readonly: !!current?.locked, same: marks.same, revision: marks.revision } satisfies ImportCandidate;
+        return { definition, note: t('room.ui.text_0.4'), readonly: !!current?.locked, same: marks.same, revision: marks.revision } satisfies WorkPickerEntry;
       })}
-      title={t('room.ui_adopt_title')} closeLabel={t('room.ui_adopt_room_close')} confirmLabel={t('room.ui_adopt_room_confirm')}
+      mode="multi" title={t('room.ui_adopt_title')} closeLabel={t('room.ui_adopt_room_close')} confirmLabel={t('room.ui_adopt_room_confirm')}
       intro={t('roomx.5254', { p0: roomWorks.length - broken.size })}
       note={t('room.ui_adopt_note')}
-      target="workshop"
-      close={() => setPicking(false)}
-      confirm={works => { send({ type: 'roomToWorkshop', ids: works.map(definition => definition.id) }); setPicking(false); }} />}
+      badgeTarget="workshop" closure
+      onClose={() => setPicking(false)}
+      onConfirm={works => { send({ type: 'roomToWorkshop', ids: works.map(definition => definition.id) }); setPicking(false); }} />}
   </section>;
 }

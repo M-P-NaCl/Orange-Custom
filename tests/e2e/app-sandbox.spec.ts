@@ -350,10 +350,16 @@ test('the sandbox can arrange the deck and discard pile so deck-top effects are 
   await discardColumn.locator('summary').click();
   await expect(discardColumn).toHaveAttribute('open', '');
   await page.locator('.sandbox-setup').screenshot({ path: '.cache/screenshots/fb096/piles-expanded.png' });
-  // 挑一张不是本作的那张卡当道具，名字从下拉里读出来，后面每一步都拿它对答案。
-  await picker.selectOption({ index: 1 });
-  // `option:selected` 不是合法 CSS 选择器（Playwright 会原样丢给 querySelectorAll），所以直接读 selectedOptions。
-  const prop = (await picker.evaluate(element => (element as HTMLSelectElement).selectedOptions[0]?.textContent ?? '')).trim();
+  // 挑一张不是本作的那张卡当道具，名字从窗口行里读出来，后面每一步都拿它对答案
+  // （DEV-188：那颗下拉换成了触发按钮＋通用作品选择窗口，单选点中即生效）。
+  await picker.click();
+  const propDialog = page.getByRole('dialog', { name: '添加手牌', exact: true });
+  await expect(propDialog).toBeVisible();
+  const propRow = propDialog.locator('.work-picker-row-choice').filter({ hasNot: page.locator('strong', { hasText: card.name }) }).first();
+  // 名字先读出来再点——窗口一点就关，行跟着就不在文档里了。
+  const prop = (await propRow.locator('strong').innerText()).trim();
+  await propRow.click();
+  await expect(propDialog).toHaveCount(0);
   expect(prop.length, '道具卡的名字要读得出来').toBeTruthy();
   expect(prop).not.toBe(card.name);
 
@@ -505,6 +511,86 @@ test('the optional 玩家选择 also skips from the card popup (可选)', async 
   const log = page.getByLabel('对局日志，最新记录在前');
   await expect(log).toContainText('走了未选择');
   await expect(log).not.toContainText('走了已选择');
+});
+
+test('the 展示列表 waits for the designated player and finishes on 确认 (展示列表)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  // 「展示列表」：操作坞只列选项内容（点不动），另给一枚「确认」——按下才走「然后」。
+  const list = { id: 'dl-node', type: 'displayList', position: { x: 420, y: 80 }, config: { label: '看看' }, values: { options: ['甲', '乙'] } };
+  const after = { id: 'dl-after', type: 'action:log', position: { x: 760, y: 80 }, config: {}, values: { text: '确认后走到' } };
+  const graph = {
+    id: 'dl-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay',
+    nodes: [{ id: 'dl-entry', type: 'entry', position: { x: 80, y: 80 }, config: {}, values: {} }, list, after],
+    edges: [
+      { id: 'dl-e1', source: 'dl-entry', sourcePort: 'next', target: list.id, targetPort: 'in', kind: 'exec' },
+      { id: 'dl-e2', source: 'dl-entry', sourcePort: 'self', target: list.id, targetPort: 'target', kind: 'data' },
+      { id: 'dl-e3', source: list.id, sourcePort: 'next', target: after.id, targetPort: 'in', kind: 'exec' },
+    ],
+    inputs: [], outputs: [],
+  };
+  const card = { kind: 'card', id: 'dl-card', name: '展示列表测试', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
+    effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await page.locator('.hand-card', { hasText: card.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  // 操作坞列出两个选项的内容（点不动），外加一枚「确认」。
+  await expect(page.locator('.action-options button', { hasText: /^甲$/ })).toBeDisabled();
+  await expect(page.locator('.action-options button', { hasText: /^乙$/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '确认', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: '确认', exact: true }).click();
+  const log = page.getByLabel('对局日志，最新记录在前');
+  await expect(log).toContainText('确认后走到');
+  await expect(log).toContainText('确认了展示列表');
+});
+
+test('the 展示列表 also confirms from the card popup (展示列表)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  // 选项全是卡片（获取属性 → 手牌）→ 卡片弹窗照旧弹出，但只读：卡面点不动、没有「确认选择」，只留一枚「确认」。
+  const properties = { id: 'dl2-props', type: 'properties', position: { x: 380, y: 300 }, config: {}, values: {} };
+  const list = { id: 'dl2-node', type: 'displayList', position: { x: 720, y: 80 }, config: { label: '看看这叠牌' }, values: {} };
+  const after = { id: 'dl2-after', type: 'action:log', position: { x: 1040, y: 80 }, config: {}, values: { text: '确认后走到' } };
+  const graph = {
+    id: 'dl2-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay',
+    nodes: [{ id: 'dl2-entry', type: 'entry', position: { x: 60, y: 80 }, config: {}, values: {} }, properties, list, after],
+    edges: [
+      { id: 'dl2-e1', source: 'dl2-entry', sourcePort: 'next', target: list.id, targetPort: 'in', kind: 'exec' },
+      { id: 'dl2-e2', source: 'dl2-entry', sourcePort: 'self', target: properties.id, targetPort: 'object', kind: 'data' },
+      { id: 'dl2-e3', source: properties.id, sourcePort: 'hand', target: list.id, targetPort: 'options', kind: 'data' },
+      { id: 'dl2-e4', source: 'dl2-entry', sourcePort: 'self', target: list.id, targetPort: 'target', kind: 'data' },
+      { id: 'dl2-e5', source: list.id, sourcePort: 'next', target: after.id, targetPort: 'in', kind: 'exec' },
+    ],
+    inputs: [], outputs: [],
+  };
+  const card = { kind: 'card', id: 'dl2-card', name: '展示列表弹窗测试', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
+    effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await page.locator('.hand-card', { hasText: card.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  const picker = page.locator('.card-choice');
+  await expect(picker).toBeVisible();
+  await expect(picker.getByRole('button', { name: '确认选择', exact: true })).toHaveCount(0);
+  await expect(picker.getByRole('button', { name: '确认', exact: true })).toBeEnabled();
+  await picker.getByRole('button', { name: '确认', exact: true }).click();
+  await expect(picker).toHaveCount(0);
+  const log = page.getByLabel('对局日志，最新记录在前');
+  await expect(log).toContainText('确认后走到');
+  await expect(log).toContainText('确认了展示列表');
 });
 
 test('a draft can be inspected and played in an adjustable sandbox', { tag: '@smoke' }, async ({ page }) => {
@@ -1063,9 +1149,14 @@ test('the card condition subgraph gates a hand card in the sandbox (card conditi
   await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
   const setup = page.locator('.sandbox-setup');
   // 把两张要验的卡加进 u0 的手牌，起始阶段切到「待机出卡」再应用。
-  const addSelect = setup.locator('.sandbox-hand label', { hasText: '添加手牌' }).locator('select');
-  for (const id of [dear.id, cheap.id]) {
-    await addSelect.selectOption(id);
+  // DEV-188：「添加手牌」那颗下拉换成了触发按钮＋窗口：点开、点中那件、窗口自关。
+  const addPicker = setup.locator('.sandbox-hand .work-picker-trigger');
+  for (const item of [dear, cheap]) {
+    await addPicker.click();
+    const addDialog = page.getByRole('dialog', { name: '添加手牌', exact: true });
+    await expect(addDialog).toBeVisible();
+    await addDialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: item.name }) }).click();
+    await expect(addDialog).toHaveCount(0);
     await setup.getByRole('button', { name: '加入手牌', exact: true }).click();
   }
   await setup.locator('.sandbox-fields label', { hasText: '起始阶段' }).locator('select').selectOption('standby');

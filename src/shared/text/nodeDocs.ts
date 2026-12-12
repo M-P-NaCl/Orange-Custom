@@ -33,6 +33,9 @@ export const nodeDocsTexts = {
   'port.random_max': '可能生成的最大整数。',
   'port.roll_die_target': '进行本次掷骰的单位。',
   'port.choose_options': '供玩家选择的非空列表。',
+  // 「展示列表」（真人 2026-12-12）：两颗输入端口的说明。
+  'port.display_list_options': '只展示给「玩家」端口指定的那一个人的非空列表（对方不从中挑选，只按「确认」）。',
+  'port.display_list_target': '看到这份列表并按「确认」的那一位玩家（必填）。',
   'port.set_variable_value': '要写入所选变量的新值。',
   'port.field_record': '要从中读取字段的结构实例。',
   'port.update_field_record': '要复制并更新字段的结构实例。',
@@ -288,6 +291,12 @@ export const nodeDocsTexts = {
   'node.define_choose_public': '公开列表',
   'node.define_choose_public_target': '选择者',
   'node.help.desc_choose_public': '对全部席位公开这份列表，由「选择者」指定的那个人选一项；其他人同样弹出这份窗口，但只能看不能选。不接选择者＝纯展示：窗口照样全员弹一次，没人能选，流程不等答案直接走「然后」，结果输出长度为 0 的文本，并非可选值的空值。',
+  // 「展示列表」（真人 2026-12-12）：同一档措辞——节点名、端口名与一句话说明。
+  'node.define_display_list': '展示列表',
+  'node.define_display_list_target': '玩家',
+  // 默认提示：「玩家选择」那颗的默认值是「请选择」（共用 node.define_label），这颗默认写「请确认」。
+  'node.define_display_list_label': '请确认',
+  'node.help.desc_display_list': '只把这份列表展示给「玩家」端口指定的那一个人看：对方不从中挑选项，窗口里只有一枚「确认」，按下才继续后续效果。其他玩家（含观战）看不到这份列表。「玩家」端口必填；节点没有「结果」输出，也没有分支出口。CPU 没有东西可挑，直接按「确认」。',
   'node.help.descriptions_record': '根据所选结构构造值。字段可接线或在 values 中给值，省略时使用结构声明的字段默认值；接线优先。',
   'node.help.descriptions_field': '从结构值中读取指定字段，输出类型跟随结构定义。',
   'node.help.descriptions_update_field': '复制结构并替换一个字段，输出新结构，原结构保持原值。',

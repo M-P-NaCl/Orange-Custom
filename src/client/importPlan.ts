@@ -83,3 +83,24 @@ export function pickPack(packName: string, candidates: readonly Definition[], se
   if (!kept.length) return undefined;
   return validatePack({ format: 'orange-forge', version: CONTENT_VERSION, name: packName, definitions: kept.map(candidate => structuredClone(candidate)) });
 }
+
+/**
+ * DEV-188：导入／提交那几处的默认勾选策略（从 ImportPicker 原样搬来）——
+ * 除「目标里已经有这件」（内容一字不差 `same`，或同 ID 会覆盖 `revision`）之外的全部默认勾上；
+ * 会被别项引用带进来的那些一开始不进勾选集，好让它们由闭包补进来并标成「随引用作品自动勾选」。
+ * `existing` 的判定与 importReferenceClosure 用同一份：revision 或 same 任一成立即算已有。
+ */
+export function isImportPickExisting(item: { same?: boolean; revision?: number }): boolean {
+  return item.revision !== undefined || !!item.same;
+}
+
+/** 默认勾选集：排除「已有」与「会被引用带进来」的项（见 isImportPickExisting）。 */
+export function importDefaultPicks<T extends { definition: Definition; same?: boolean; revision?: number }>(candidates: readonly T[]): Set<string> {
+  const already = new Set(candidates.filter(isImportPickExisting).map(item => item.definition.id));
+  const referenced = new Set(candidates
+    .filter(item => !already.has(item.definition.id))
+    .flatMap(item => definitionReferenceIds(item.definition)));
+  return new Set(candidates
+    .filter(item => !already.has(item.definition.id) && !referenced.has(item.definition.id))
+    .map(item => item.definition.id));
+}

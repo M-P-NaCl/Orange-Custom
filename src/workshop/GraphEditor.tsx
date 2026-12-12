@@ -33,7 +33,9 @@ export interface GraphEditorHandle { highlight(id?: string): void }
 export interface GraphEditorProps {
   definition: Definition; catalog?: Catalog; readOnly?: boolean;
   onReference?: (kind: ContentLinkKind, id: string) => void;
-  onChange?: (patch: Partial<Definition>) => void;
+  // 第二个参数标明这份回写是不是作者的实际改动：编辑器挂载时的迁移／签名同步回写传 false，
+  // 节点增删、配置、拖动、撤销等传 true（缺省）。工坊只按 true 标「未保存」并自动存草稿。
+  onChange?: (patch: Partial<Definition>, user?: boolean) => void;
   onError?: (message: string, nodeId?: string) => void;
   templates?: SubgraphTemplate[];
   onSaveTemplates?: (templates: SubgraphTemplate[]) => Promise<void>;
@@ -128,6 +130,9 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(functio
   // 这里把画布自己测出来的尺寸收在一张本地表里挂回节点上：作品文档、导出格式与四个版本号一字不动。
   const [measuredSizes, setMeasuredSizes] = useState<Record<string, { width: number; height: number }>>({});
   const pendingPositions = useRef<Record<string, { x: number; y: number }>>({});
+  // DEV-190：画布上的手势（指针按下／滚轮）先记一笔；onMoveEnd 只在有这笔时才算作者改动了视图。
+  // 挂载时 fitView 那一轮视口写入不是作者动的，不算「未保存」。
+  const gesture = useRef(false);
   const [activeId, setActiveId] = useState(definition.kind === 'subgraph' ? definition.entryGraphId : document.graphs[0]?.id ?? '');
   const [selection, setSelection] = useState<string[]>([]), [search, setSearch] = useState(''), [highlight, setHighlight] = useState<string>();
   touchSelection.current = selection;
@@ -159,7 +164,7 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(functio
   // 动态费用：开关、绑的是哪一张图，都要重算一遍诊断（编译期那一段检查读的就是这两个字段）。
   const compiled = useMemo(() => compileDraft(document, definition, catalog), [semanticKey, catalog, definition.kind, definition.kind === 'card' ? `${definition.cardType}|${definition.dynamicCost ? 1 : 0}|${definition.costGraphId ?? ''}` : definition.kind === 'character' ? definition.role : definition.kind === 'subgraph' ? definition.entryGraphId : '']);
   useEffect(() => { if (readOnly) return; const error = compiled.diagnostics.find(d => d.severity === 'error'); callbacks.current.onError?.(error?.message ?? '', error?.nodeId); }, [compiled, readOnly]);
-  const publish = useCallback((input: EffectGraphDocument, semantic = true) => {
+  const publish = useCallback((input: EffectGraphDocument, semantic = true, user = true) => {
     const source = callbacks.current.definition;
     // 专属费用子图删不掉（真人 2026-11-19：「费用子图不能删除」）。图设置里那颗删除按钮对它已经是禁的，
     // 但「整图快照替换」「导入图文件」这类**整份换掉文档**的动作会把它一起换掉——这里把作品原来那张补回去，
@@ -169,11 +174,13 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(functio
     if (next !== input) setDocument(next);
     const result = semantic ? compileDraft(next, source, callbacks.current.catalog) : undefined;
     const error = result?.diagnostics.find(d => d.severity === 'error');
-    callbacks.current.onChange?.({ effectGraph: next, workspace: undefined, ...(result && !error ? { scripts: result.scripts, passiveEffect: result.passiveEffect, passive: undefined, passiveTarget: undefined } : {}) });
+    callbacks.current.onChange?.({ effectGraph: next, workspace: undefined, ...(result && !error ? { scripts: result.scripts, passiveEffect: result.passiveEffect, passive: undefined, passiveTarget: undefined } : {}) }, user);
     if (result) callbacks.current.onError?.(error?.message ?? '', error?.nodeId);
   }, []);
-  useEffect(() => { if (!readOnly && !migration.current?.error) publish(current.current); else if (migration.current?.error) callbacks.current.onError?.(migration.current.error); }, [publish, readOnly]);
-  const commit = useCallback((next: EffectGraphDocument, semantic: boolean, remember: boolean) => {
+  // 挂载这一轮只把迁移／刷新后的文档同步回作品草稿（user=false）：打开效果节点界面本身
+  // 不算作者改动，工坊不再因此标「未保存」、自动存草稿；作者真的动了图才标。
+  useEffect(() => { if (!readOnly && !migration.current?.error) publish(current.current, true, false); else if (migration.current?.error) callbacks.current.onError?.(migration.current.error); }, [publish, readOnly]);
+  const commit = useCallback((next: EffectGraphDocument, semantic: boolean, remember: boolean, user = true) => {
     if (remember) {
       history.current.past.push(current.current);
       if (history.current.past.length > 100) history.current.past.shift();
@@ -181,15 +188,15 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(functio
     }
     current.current = next;
     setDocument(next);
-    publish(next, semantic);
+    publish(next, semantic, user);
     setMessage('');
   }, [publish]);
-  const mutate = useCallback((edit: (document: EffectGraphDocument, graph: EffectGraph | undefined) => void, semantic = true, remember = true) => {
+  const mutate = useCallback((edit: (document: EffectGraphDocument, graph: EffectGraph | undefined) => void, semantic = true, remember = true, user = true) => {
     if (readOnly || shareInProgress.current) return;
     const previous = current.current, next = structuredClone(previous);
     try { edit(next, next.graphs.find(g => g.id === activeId) ?? next.graphs[0]); if (semantic) reconcilePropertyConnections(previous, next); }
     catch (error) { setMessage(error instanceof Error ? error.message : tx('workshop.value_0.4')); return; }
-    commit(next, semantic, remember);
+    commit(next, semantic, remember, user);
   }, [activeId, commit, readOnly]);
   const goTo = useCallback((id?: string) => {
     setHighlight(id); if (!id) return;
@@ -406,7 +413,7 @@ const GraphEditorInner = forwardRef<GraphEditorHandle, GraphEditorProps>(functio
       {!readOnly && <><div className="graph-nav-tabs">{(['nodes', 'variables', 'records', 'signature'] as const).map(p => <button key={p} className={panel === p ? 'active' : ''} onClick={() => setPanel(p)}>{{ nodes: tx('workshop.s202'), variables: tx('workshop.s203'), records: tx('workshop.s204'), signature: tx('workshop.s205') }[p]}</button>)}</div>{panel === 'nodes' ? <><input aria-label={tx('workshop.arialabel.25')} placeholder={tx('workshop.placeholder.7')} value={search} onChange={e => setSearch(e.target.value)} /><NodeLibrary items={filteredNodes} search={search} add={add} /></> : <SchemaPanel panel={panel} document={document} graph={graph} mutate={mutate} add={add} publicEntryId={definition.kind === 'subgraph' ? definition.entryGraphId : undefined} reserve={(definition.kind === 'reserve' || definition.kind === 'global')} card={definition.kind === 'card'} costGraphId={definition.kind === 'card' ? definition.costGraphId : undefined} />}</>}
       {!readOnly && rootTemplates.length > 0 && <details><summary>{tx('subgraph.root_templates')}</summary>{rootTemplates.map(template => <button key={template.id} onClick={() => applyRootTemplate(template)}>{templateDisplayName(template)}</button>)}</details>}
     </nav>
-    <div className="graph-canvas"><ReactFlow connectOnClick zoomOnScroll={false} preventScrolling={false} panOnDrag={!touchMulti} multiSelectionKeyCode={touchEditing ? null : 'Shift'} onNodeClick={(_, node) => { if (touchEditing && touchMulti && !readOnly) setSelection(touchSelection.current.includes(node.id) ? touchSelection.current.filter(id => id !== node.id) : [...touchSelection.current, node.id]); }} nodes={visibleNodes} edges={visibleEdges} nodeTypes={nodeTypes} onMoveEnd={(_, viewport) => mutate((_, g) => { if (g) g.viewport = viewport; }, false, false)} onNodesChange={onNodesChange} onEdgesChange={readOnly ? undefined : onEdgesChange} onConnect={connection => connect(connection)} onReconnect={(edge, connection) => { reconnecting.current = undefined; connect(connection, edge.id); }}
+    <div className="graph-canvas" onPointerDown={() => { gesture.current = true; }} onWheel={() => { gesture.current = true; }}><ReactFlow connectOnClick zoomOnScroll={false} preventScrolling={false} panOnDrag={!touchMulti} multiSelectionKeyCode={touchEditing ? null : 'Shift'} onNodeClick={(_, node) => { if (touchEditing && touchMulti && !readOnly) setSelection(touchSelection.current.includes(node.id) ? touchSelection.current.filter(id => id !== node.id) : [...touchSelection.current, node.id]); }} nodes={visibleNodes} edges={visibleEdges} nodeTypes={nodeTypes} onMoveEnd={(_, viewport) => { const user = gesture.current; gesture.current = false; mutate((_, g) => { if (g) g.viewport = viewport; }, false, false, user); }} onNodesChange={onNodesChange} onEdgesChange={readOnly ? undefined : onEdgesChange} onConnect={connection => connect(connection)} onReconnect={(edge, connection) => { reconnecting.current = undefined; connect(connection, edge.id); }}
  onReconnectStart={(event, edge, handleType) => { reconnecting.current = { id: edge.id, end: handleType, x: event.clientX, y: event.clientY }; }}
  onReconnectEnd={(event, edge, handleType, state) => {
    // FB-039：从已连接的输入端拖开、又落在没有端口的空白处，就把这条连线删掉（真人反馈的「取消不掉」）。

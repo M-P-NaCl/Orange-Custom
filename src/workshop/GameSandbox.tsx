@@ -9,6 +9,8 @@ import { PANEL_LABELS } from '../shared/labels';
 import type { CardInstance, Catalog, Definition, GameState, Player, Task } from '../shared/types';
 import { t, tp } from '../shared/text';
 import { HelpTip } from '../components/HelpTip';
+// DEV-188：沙盒里那几处「挑一件作品」的原生下拉（场景地图、玩家角色、添加手牌）换成通用作品选择窗口。
+import { WorkPickerField } from '../components/WorkPicker';
 
 export function initialScene(catalog: Catalog, draft: Definition, mapId: string, seats: number): GameState {
   const setupCatalog = structuredClone(catalog);
@@ -182,12 +184,10 @@ export function GameSandbox({ draft, initial, close, onFault }: { draft: Definit
       <summary>{t('workshop.jsx.25')}</summary>
       <p>{t('workshop.jsx.26')}</p>
       <div className="sandbox-fields">
-        <label>{t('workshop.value_2.4')}<select value={scene.mapId} onChange={event => {
-          const next = catalog.maps[event.target.value];
-          changeBoard(next.id, Number(Object.keys(next.spawns)[0]));
-        }}>
-          {maps.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select></label>
+        <WorkPickerField label={t('workshop.value_2.4')} mode="single" entries={maps.map(item => ({ definition: item }))} catalog={catalog} value={scene.mapId || null} onChange={ids => {
+          const next = ids[0] ? catalog.maps[ids[0]] : undefined;
+          if (next) changeBoard(next.id, Number(Object.keys(next.spawns)[0]));
+        }} />
         <label>{t('workshop.jsx.27')}<select value={scene.players.length} onChange={event => changeBoard(scene.mapId, Number(event.target.value))}>
           {Object.keys(map.spawns).map(count => <option key={count} value={count}>{t('workshop.jsxp.3', { p0: tp(count) })}</option>)}
         </select></label>
@@ -205,11 +205,11 @@ export function GameSandbox({ draft, initial, close, onFault }: { draft: Definit
         <label>{t('workshop.jsx.39')}<select value={player.position} onChange={event => updatePlayer(p => { p.position = event.target.value; })}>
           {map.panels.map(panel => <option key={panel.id} value={panel.id}>{panel.id} · {PANEL_LABELS[panel.type]}</option>)}
         </select></label>
-        <label>{t('workshop.value_1.5')}<select value={player.characterId} onChange={event => updatePlayer((p, draft) => {
-          p.characterId = event.target.value;
+        <WorkPickerField label={t('workshop.value_1.5')} mode="single" entries={Object.values(catalog.characters).filter(character => character.role === 'player').map(character => ({ definition: character }))} catalog={catalog} value={player.characterId || null} onChange={ids => updatePlayer((p, draft) => {
+          p.characterId = ids[0] ?? '';
           p.hp = Math.min(asNumber(p.hp), Number(stat(draft, p.id, 'maxHp')));
           p.recovery = stat(draft, p.id, 'rec');
-        })}>{Object.values(catalog.characters).filter(character => character.role === 'player').map(character => <option key={character.id} value={character.id}>{character.name}</option>)}</select></label>
+        })} />
         {(['hp', 'stars', 'wins', 'level'] as const).map(key => {
           const max = key === 'level' ? 5 : 1_000_000;
           const min = key === 'level' ? 1 : 0;
@@ -220,7 +220,7 @@ export function GameSandbox({ draft, initial, close, onFault }: { draft: Definit
         })}
       </div>
       <div className="inline-actions sandbox-hand">
-        <label>{t('workshop.jsx.40')}<select value={addCard} onChange={event => setAddCard(event.target.value)}>{Object.values(catalog.cards).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <WorkPickerField label={t('workshop.jsx.40')} mode="single" entries={Object.values(catalog.cards).map(item => ({ definition: item }))} catalog={catalog} value={addCard || null} onChange={ids => setAddCard(ids[0] ?? '')} />
         <button className="button secondary" disabled={player.hand.length >= 256} onClick={() => updatePlayer((p, draft) => p.hand.push({ uid: uid(draft, 'sandbox-card'), definitionId: addCard, generated: true }))}>{t('workshop.jsx.41')}</button>
       </div>
       <ul className="sandbox-hand-list">{player.hand.map(item => <li key={item.uid}>{catalog.cards[item.definitionId]?.name ?? item.definitionId} <button className="text-button" onClick={() => updatePlayer(p => { p.hand = p.hand.filter(c => c.uid !== item.uid); })}>{t('workshop.jsx.42')}</button></li>)}</ul>

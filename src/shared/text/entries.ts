@@ -25,8 +25,9 @@ import { workshopTexts } from './workshop';
 import { subgraphTexts } from './subgraph';
 import { musicTexts } from './music';
 import { soundTexts } from './sound';
+import { workPickerTexts } from './workPicker';
 
-const domains = [regionTexts, aiTexts, commonTexts, effectTexts, engineTexts, engineGeneratedTexts, engineGraphTexts, engineConvenienceTexts, engineInputTexts, graphTexts, graphNodeTexts, nodeDocsTexts, lobbyTexts, roomTexts, serverTexts, uiRoomTexts, validateTexts, workshopTexts, subgraphTexts];
+const domains = [regionTexts, aiTexts, commonTexts, effectTexts, engineTexts, engineGeneratedTexts, engineGraphTexts, engineConvenienceTexts, engineInputTexts, graphTexts, graphNodeTexts, nodeDocsTexts, lobbyTexts, roomTexts, serverTexts, uiRoomTexts, validateTexts, workshopTexts, subgraphTexts, workPickerTexts];
 
 function merge(): Record<string, string> {
   const out: Record<string, string> = {};
