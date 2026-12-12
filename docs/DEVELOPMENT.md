@@ -1,5 +1,17 @@
 # 项目进度与交接
 
+## 2026-12-13 · 1.2.0 正式版：联合打包发行
+
+- 基线：`master` / `9f46af7`（提交标题「展示节点&列表选择优化」），接手时工作树干净。真人要求：「将当前版本打包为正式版（1.2.0），并在这个会话中总结本次更新的主要功能与优化/修复」。
+- 版本面与文案：`package.json` 与 lock 自 `5753b38` 起已是 `1.2.0`，本波不动版本号；改 `README.md`（开头版本行、「直接开始」的正式版号与 ZIP／APK 名三处）与 `试玩说明.md`（版本行与发布日期 `2026-12-13`、「本版更新（0.1.1）」整段换成「本版更新（1.2.0）」九条加作者提醒、「现在能做什么」补全局效果／作品选择窗口／地图点选／展示列表并改写 AI 编写一条、节点计数 114→**120**／41→**43**、内容版本 5→**6**、「版本历史」表补 `1.2.0` 行）。APP `0.1.0`／PROTOCOL 3／CONTENT 6／RULE 与存档、`.ojpack` 一律不动。
+- 包含（`f2831b1`「1.1.0正式版」之后的三条提交）：`5753b38`＝FB-132～136／DEV-178～186（地图生效中效果列表与旗帜定位、全局效果类型与给予／查找／层数／消耗／结束节点、节点目录开放「获取单个属性」、卡文注释 `[文字](note:说明)`、作品链接统一文字＋下划线、全部作品说明注释、玩家与格子地图点选、战斗窗口自动收起、触屏焦点轻点选择）；`2b1ca7b`＝DEV-187（AI 编写效果重设计：去对话概念、JSON 直接上传）；`9f46af7`＝DEV-188～190（通用「浏览并选择作品」窗口与触发按钮样式、「展示列表」节点、效果节点页打开不算编辑／真改动才标未保存）。
+- 发行：按默认入口 `npm.cmd run package:all`（内部一次 `verify:full -- --keep-going`，同一构建打 Windows ZIP 与签名 arm64 APK，含 Windows 包内冒烟、Android 原生与双向 LAN 验收）。日志 `.cache/package-1.2.0.log`（第一轮）与 `.cache/package-1.2.0-r2.log`（最终重跑）。
+- 第一轮 full 1 红：`tests/e2e/music.spec.ts:151`「upgrade switches at its presentation after preceding cues」报 `clock.pauseAt: Cannot fast-forward to the past`——`clock.install()` 之后假时钟在跑，`new Date()` 取值与 `pauseAt` 派发之间的间隔里虚拟时钟走过取值那一瞬，高负载下偶发（单跑分组即绿，202/203）。加固该用例：冻结点留两秒余量 `pauseAt(new Date(Date.now() + 2000))`，口径同 `presentation.helpers.ts` 那条注释；不改产品行为、不缩覆盖。加固后 music 分组连跑两遍 10/10 全绿，再重跑发行入口。
+- 第二轮 full 全绿：23 项验证器自检、tsc 0 错、词条 3550 条／23 域、节点 120／43、51 文件 768 单测、构建通过、24 个浏览器分组 203 项全绿（348.8 秒），合计 402.9 秒；`budgetWarning: false`，五分组耗时提醒保留（app-play、app-sandbox、app-workshop、graph-config、presentation-data）。报告 `.cache/verify/latest.json`。
+- 产物：Build `4436687ccdfd52d5`。`release/OrangeCustom-1.2.0-win-x64.zip` 41,944,789 字节（40.0 MiB），SHA-256 `3c2d1b4c4b80c7d0857ad8158510833da0da9bf1f1c3e2a32e56bd1e424f3ac0`；`release/OrangeCustom-1.2.0-android-arm64-v8a.apk` 100,102,747 字节，versionCode `102009999`、非 debug、沿用长期签名 `a3b75c3c…282` 可覆盖安装，SHA-256 `35c9f3a044a2801ffd4ca95c293377e2f75c430ca7c834061dfe2ffb5013f7a2`。两份侧车与联合清单逐一复核一致；ZIP 内 VERSION.txt、解压目录 VERSION.txt、`dist/build-id.txt` 与 `OrangeCustom-1.2.0-release.json` 构建一致。
+- 原生与冒烟：Windows 包内独立启动冒烟通过（空 PATH、包内 node.exe 启动；网页、内容、离线图标、房主端口、权限与退出均正常）；APK 签名及 16 KB ZIP／ELF 对齐通过；专用 x86_64 模拟器 11 项全部 PASS（隔离测试应用与原生服务、WebView 工坊、原生桥文件往返、系统文档保存往返、离线开局、完整备份恢复、Android／Windows 双向 LAN 与私有状态、后台与 Activity 重建、同签名覆盖安装与续存），报告 `.cache/android/verification.json`（`hardwarePending: true`）。发行入口把 preview.25 的六份产物搬进 `release/previous/`；release/ 并排保留 1.2.0／0.1.1／preview.26，已解压交付目录未动。
+- 状态：1.2.0 正式版发布完成。本波四份改动未提交（`README.md`、`试玩说明.md`、`docs/DEVELOPMENT.md`、`tests/e2e/music.spec.ts`），其余既有改动保留。arm64 实机、最低 Android 版本、真实音视频与厂商后台策略仍待真人复验，模拟器通过不代替实机。包内交接文档为打包前记录，完整结果以仓库本条与联合清单为准。
+
 ## 2026-12-13 · DEV-190 打开效果节点界面不算编辑，真改动才标未保存与自动存草稿
 
 - 基线：`master` / `2b1ca7b`，沿用 DEV-188 与 DEV-189 的未提交工作树，全部已有改动保留。真人要求（原话）：「目前只要打开了作品的效果节点界面，游戏就会认为进行了编辑并保存草稿。请改为用户实际进行了改动才进行此操作」。

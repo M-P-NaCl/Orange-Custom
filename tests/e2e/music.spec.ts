@@ -150,7 +150,8 @@ test('available sources use native loops only and clean up previous SDK players'
 
 test('upgrade switches at its presentation after preceding cues', async ({ page }) => {
   const { setMusic, probe } = await match(page, true, soundcloud);
-  await page.clock.install(); await page.clock.pauseAt(await page.evaluate(() => new Date()));
+  // 冻结点留两秒余量：高负载下 evaluate→pauseAt 的间隔里虚拟时钟会走过取值那一瞬，pauseAt 就报「Cannot fast-forward to the past」（同 presentation.helpers 的口径）。
+  await page.clock.install(); await page.clock.pauseAt(await page.evaluate(() => new Date(Date.now() + 2000)));
   setMusic(soundcloud, { type: 'resource', actor: 'u0', resource: 'stars', delta: 1 });
   await expect(page.locator('.presentation-resource')).toBeVisible();
   setMusic(youtube, { type: 'norma', actor: 'u0', level: 2 });
