@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AiService } from '../server/ai';
-import { aiSystemPrompt, compactAiMessages, decodeAiEffects, effectReferenceIds, encodeAiEffects, parseAiResponse } from '../src/shared/aiEffects';
+import { aiSystemPrompt, decodeAiEffects, effectReferenceIds, encodeAiEffects, parseAiResponse } from '../src/shared/aiEffects';
 import { samplePack } from '../src/shared/sample';
 import { createGraph, createNode, t } from '../src/shared/graph/types';
 import type { Definition } from '../src/shared/types';
@@ -14,7 +14,7 @@ function fixture() {
 }
 const service = () => new AiService(() => samplePack().definitions);
 async function done(ai:AiService,id:string) { for(let i=0;i<400;i++){const job=ai.get(id);if(job.status!=='running')return job;await new Promise(r=>setTimeout(r,10));}throw new Error('test timed out'); }
-const request=(definition:Definition)=>({definition,referenceIds:[],messages:[{role:'user',content:'使用时获得3星星'}]});
+const request=(definition:Definition)=>({definition,referenceIds:[]});
 
 describe('AI effect authoring',()=>{
   it('FB-133 keeps inline global effect kinds through AI exchange', () => {
@@ -28,8 +28,10 @@ describe('AI effect authoring',()=>{
     const d=fixture(),{effects}=encodeAiEffects(d);
     expect(effects.effect.graphs[0].nodes[0].position).toBeUndefined();
     const restored=decodeAiEffects(effects,d,[]);expect(restored.effectGraph).toEqual(d.effectGraph);
-    expect(parseAiResponse('```json\n{"kind":"clarify","message":"持续几回合？"}\n```').kind).toBe('clarify');
-    expect(()=>parseAiResponse('说明 {"kind":"clarify"}')).toThrow();
+    // 响应就是效果快照本身：带围栏的裸快照照常解析；旧对话格式的回复（clarify / candidate 外壳）一律拒绝。
+    expect(parseAiResponse('```json\n' + JSON.stringify(effects) + '\n```')).toEqual(effects);
+    expect(()=>parseAiResponse('说明 {"version":1}')).toThrow();
+    expect(()=>parseAiResponse(JSON.stringify({kind:'candidate',message:'旧对话格式',effects}))).toThrow();
     effects.effect.graphs[0].nodes[1].values.target={$ref:'player',id:'fake-player'};
     expect(()=>decodeAiEffects(effects,d,[])).toThrow(/运行时实例/);
     effects.effect.graphs[0].nodes[1].values.target={$ref:'cardDefinition',id:'not-selected'};
@@ -94,7 +96,7 @@ describe('AI effect authoring',()=>{
     effects.reserves.push({id:'new-buff',name:'共享储备',description:'测试',unit:'turn',stacking:'stack',effect:{version:2,graphs:[inline],records:[],variables:[{id:'reserve-count',name:'储备计数',type:t.number,scope:'reserve',default:0}]}});
     const result=decodeAiEffects(effects,d,[]);if(result.kind!=='card')throw new Error();const reserve=result.inlineReserves![0];expect(result.effectGraph?.graphs).toHaveLength(4);expect(reserve.effectGraph?.graphs.some(g=>g.kind==='function')).toBe(true);expect(reserve.effectGraph?.records).toEqual(result.effectGraph?.records);expect(reserve.effectGraph?.variables.some(v=>v.name==='累计')).toBe(false);expect(reserve.effectGraph?.variables.some(v=>v.name==='储备计数')).toBe(true);
   });
-  it('compacts the catalog and candidate history without dropping user requirements',()=>{
+  it('keeps the catalog and authoring guide complete and within budget',()=>{
     const d=fixture(),prompt=aiSystemPrompt(d,[]);
     // 规范正文改成编号说明书后变长，上限只用来兜住节点目录与当前快照这些数据块膨胀（卡组节点、手牌标记、点数限定与卡片事件订阅词表并入后仍在 52000 内；
     // FB-054 又把「卡内储备也开放给角色」写进 reserves 那两行，余量提到 52400，仍然只是兜底、不是目标值；
@@ -149,30 +151,31 @@ describe('AI effect authoring',()=>{
     // FB-058：「属性固定」也要进节点目录与规范正文，AI 才知道有这颗节点、以及它不是加法。
     expect(prompt).toContain('action:fixStat');
     expect(prompt).toContain('config 与 values 的分工');expect(prompt).toContain('返回前自查');
-    const messages=[{role:'user' as const,content:'保持原条件'}, {role:'assistant' as const,content:JSON.stringify({kind:'candidate',message:'修改摘要',effects:encodeAiEffects(d).effects})}, {role:'assistant' as const,content:'目标是谁？'}];
-    const compact=compactAiMessages(messages);expect(compact[0]).toEqual(messages[0]);expect(compact[2]).toEqual(messages[2]);expect(compact[1].content).toContain('修改摘要');expect(compact[1].content).not.toContain('graphs');
+    // 重设计后没有对话：说明书按「需求」一节指路，响应契约只剩效果快照本身。
+    expect(prompt).toContain('## 1 响应格式');expect(prompt).not.toContain('创作对话');
   });
   it('uses direct node documents and rejects the withdrawn step protocol',()=>{
     const prompt=aiSystemPrompt(fixture(),[]);expect(prompt).toContain('sourcePort');expect(prompt).not.toContain('紧凑步骤协议');
     expect(()=>parseAiResponse(JSON.stringify({kind:'candidate',message:'旧协议',effects:{v:2,effect:{graphs:[]}}}))).toThrow();
   });
   it('exports and imports manually without API profiles or outgoing requests',async()=>{
-    const d=fixture(),ai=service(),req=request(d),document=ai.manualDocument(req).document;
-    expect(document).toContain('使用时获得3星星');expect(document).toContain('sourcePort');expect(document).toContain('### 允许外部引用');expect(document).toContain('创作者用法');expect(document).not.toContain('chat/completions');
-    const result=await done(ai,ai.importManual({request:req,response:JSON.stringify({kind:'candidate',message:'手动生成',effects:encodeAiEffects(d).effects})}).id);
+    const d=fixture(),ai=service(),req=request(d),document=ai.manualDocument({...req,requirement:'使用时获得3星星'}).document;
+    expect(document).toContain('使用时获得3星星');expect(document).toContain('sourcePort');expect(document).toContain('### 允许外部引用');expect(document).toContain('创作者用法');expect(document).toContain('## 需求');expect(document).not.toContain('创作对话');expect(document).not.toContain('chat/completions');
+    const result=await done(ai,ai.importManual({...req,response:JSON.stringify(encodeAiEffects(d).effects)}).id);
     expect(result.result?.candidate?.effectGraph).toBeDefined();expect(result.status).toBe('done');
-    const question=await done(ai,ai.importManual({request:req,response:'{"kind":"clarify","message":"持续多久？"}'}).id);expect(question.result?.kind).toBe('clarify');
+    // 旧的对话式回复不再被接受：clarify 直接按检查失败处理，问题清单给诊断。
+    const question=await done(ai,ai.importManual({...req,response:'{"kind":"clarify","message":"持续多久？"}'}).id);expect(question.result?.candidate).toBeUndefined();expect(question.result?.diagnostics?.length).toBeGreaterThan(0);
   });
   it('rejects malformed and unauthorized manual JSON without an applyable candidate',async()=>{
     const ai=service(),d=fixture(),req=request(d);
     for(const response of ['not json',JSON.stringify({kind:'candidate',message:'未知引用',effects:{...encodeAiEffects(d).effects,effect:{...encodeAiEffects(d).effects.effect,graphs:encodeAiEffects(d).effects.effect.graphs.map(g=>({...g,nodes:g.nodes.map(n=>n.type==='action:change'?{...n,values:{...n.values,target:{$ref:'cardDefinition',id:'invented'}}}:n)}))}}})]){
-      const result=await done(ai,ai.importManual({request:req,response}).id);expect(result.result?.candidate).toBeUndefined();expect(result.result?.diagnostics?.length).toBeGreaterThan(0);
+      const result=await done(ai,ai.importManual({...req,response}).id);expect(result.result?.candidate).toBeUndefined();expect(result.result?.diagnostics?.length).toBeGreaterThan(0);
     }
-    expect(()=>ai.importManual({request:req,response:'x'.repeat(2_000_001)})).toThrow();
-    expect(()=>ai.manualDocument({...req,referenceIds:['missing']})).toThrow(/引用作品不存在/);
+    expect(()=>ai.importManual({...req,response:'x'.repeat(2_000_001)})).toThrow();
+    expect(()=>ai.manualDocument({...req,referenceIds:['missing'],requirement:'x'})).toThrow(/引用作品不存在/);
   });
   it('cancels a running manual import without applying a candidate',()=>{
-    const ai=service(),d=fixture(),job=ai.importManual({request:request(d),response:JSON.stringify({kind:'candidate',message:'手动生成',effects:encodeAiEffects(d).effects})});
+    const ai=service(),d=fixture(),job=ai.importManual({...request(d),response:JSON.stringify(encodeAiEffects(d).effects)});
     expect(ai.cancel(job.id).status).toBe('cancelled');expect(ai.get(job.id).result).toBeUndefined();
     expect(()=>ai.get('missing-job')).toThrow(/任务不存在/);
   });

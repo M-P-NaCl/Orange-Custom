@@ -21,5 +21,4 @@ export const engineInputTexts = {
   'engine.plain_14': '此节点不能用于「常驻生效」',
   'engine.plain_15': '「常驻修正」节点只能用于「常驻生效」',
   'engine.plain_16': '此作品没有自己的回合，请选择「不限回合」',
-  'engine.plain_17': '历史候选已省略；以系统提示中的当前效果快照为准。',
 } as const;

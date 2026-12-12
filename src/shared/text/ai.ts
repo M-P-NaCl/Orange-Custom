@@ -13,7 +13,6 @@ export const aiTexts = {
   'ai.runtime_instance_not_literal': '不能写入固定运行时实例，请通过上下文或查询取得对象',
   'ai.job_missing_or_restarted': '生成任务不存在或服务已重启',
   'ai.job_missing': '生成任务不存在',
-  'ai.conversation_too_long': '会话过长，请新建会话',
   'ai.references_over_limit': '引用作品数量超过 128',
   'ai.too_many_jobs': '已有两个 AI 任务正在进行，请先完成或取消',
 } as const;

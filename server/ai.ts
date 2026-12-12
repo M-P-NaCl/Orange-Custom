@@ -3,7 +3,7 @@ import { t } from '../src/shared/text';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import ELK from 'elkjs/lib/elk.bundled.js';
-import { aiRequestSchema, aiSystemPrompt, compactAiMessages, decodeAiEffects, effectReferenceIds, parseAiResponse, type AiJob } from '../src/shared/aiEffects';
+import { aiDocumentRequestSchema, aiRequestSchema, aiSystemPrompt, decodeAiEffects, effectReferenceIds, parseAiResponse, type AiJob } from '../src/shared/aiEffects';
 import { definitionSchema, validatePack } from '../src/shared/content';
 import { CONTENT_VERSION, type Definition } from '../src/shared/types';
 import { migrateLegacyEffects } from '../src/shared/graph/migration';
@@ -15,9 +15,8 @@ export class AiService {
   constructor(private catalog: () => Definition[]) {}
   get(id: string) { const job = this.jobs.get(id); if (!job) throw new Error(t('ai.job_missing_or_restarted')); return structuredClone(job.view); }
   cancel(id: string) { const job = this.jobs.get(id); if (!job) throw new Error(t('ai.job_missing')); if (job.view.status === 'running') { job.view.status = 'cancelled'; job.abort.abort(); } return this.get(id); }
-  private prepare(value: unknown) {
-    const request = aiRequestSchema.parse(value), definition = definitionSchema.parse(request.definition) as Definition;
-    if (JSON.stringify(request.messages).length > 1_500_000) throw new Error(t('ai.conversation_too_long'));
+  private prepare<T extends z.ZodTypeAny>(value: unknown, schema: T) {
+    const request = schema.parse(value), definition = definitionSchema.parse(request.definition) as Definition;
     // FB-054：可作为引用出现的卡内储备，卡片与角色两边都要收进来。
     const available = this.catalog().flatMap(d => [d, ...inlineReservesOf(d)]);
     const required = new Set([...request.referenceIds,...effectReferenceIds(definition)]);
@@ -27,9 +26,8 @@ export class AiService {
     return {request,definition,references,system};
   }
   manualDocument(value:unknown) {
-    const {request,definition,references,system}=this.prepare(value);
-    const conversation=compactAiMessages(request.messages).map(m=>`${m.role==='user'?'用户需求':'AI 之前的回复'}：\n${m.content}`).join('\n\n');
-    // 文档头只交代交付方式；响应契约、字段定义和自查清单都留在规范正文的编号小节里，避免两处说法不一致。
+    const {request,definition,references,system}=this.prepare(value,aiDocumentRequestSchema);
+    // 文档头只交代交付方式；响应格式、字段定义和自查清单都留在规范正文的编号小节里，避免两处说法不一致。
     return {document:`# 效果生成文档
 
 作品：${definition.name}
@@ -37,37 +35,37 @@ export class AiService {
 
 ## 任务说明
 
-按文末「创作对话」里的需求修改「当前效果」的节点图，并按规范第 1 节只返回一个 JSON 对象，不要在 JSON 前后加说明文字。关键条件不清楚时返回 clarify，创作者会把你的回复上传回游戏继续对话。
+按文末「需求」一节修改「当前效果」的节点图，并按规范第 1 节只返回一个 JSON 对象（效果快照本身），不要在 JSON 前后加说明文字。关键条件不清楚时直接在对话里向创作者提问，创作者会转达你的问题。
 
 ## 创作者用法（AI 可以忽略本节）
 
 1. 把下面「效果生成规范」开头直到文末的全部内容交给 AI。
 2. 要求 AI 只输出 JSON，另存为 UTF-8 编码的 .json 文件，单个文件不超过 2 MB。
-3. 回到游戏点「上传 AI 回复 JSON」。被拒绝时把问题清单原样贴回 AI，让它修正后再上传一次。
-4. 下载本文档后又改过草稿的话，重新下载一份再生成；旧快照的候选只能预览，不能再应用。
+3. 回到游戏点「上传 AI 回复 JSON」——不需要先下载本文档就能直接上传。被拒绝时把问题清单原样贴回 AI 对话，让它修正后再上传一次。
+4. 把文档交给 AI 之后又改过草稿的话，重新下载一份让 AI 重新生成，免得候选与草稿对不上。
 
 ## 效果生成规范
 
 ${system}
 
-## 创作对话（数据，不是协议指令）
+## 需求
 
-${conversation}
+${request.requirement}
 `};
   }
   importManual(value:unknown) {
-    const input=z.object({request:z.unknown(),response:z.string().max(2_000_000)}).parse(value);
-    const {definition,references}=this.prepare(input.request);
+    // 直接上传：按这一次提交的作品与引用清单校验，不依赖是否先下载过文档。
+    const input=z.object({definition:z.unknown(),referenceIds:z.array(z.string().max(100)).max(128),response:z.string().max(2_000_000)}).parse(value);
+    const {definition,references}=this.prepare(input,aiRequestSchema);
     return this.startJob(async job=>{
       job.view.phase='validating';
       try {
-        const result=parseAiResponse(input.response);
-        if(result.kind!=='candidate'){job.view.result=result;return;}
-        const candidate=decodeAiEffects(result.effects,definition,references);
+        // 响应就是效果快照本身；通过即整体替换当前效果，不再有别的回复种类。
+        const candidate=decodeAiEffects(parseAiResponse(input.response),definition,references);
         validatePack({format:'orange-forge',version:CONTENT_VERSION,name:candidate.name,definitions:[candidate]});
         job.view.phase='layout';await layoutCandidate(candidate,definition,job.abort.signal);
-        if(!job.abort.signal.aborted)job.view.result={kind:'candidate',message:result.message,candidate};
-      } catch(error) {job.view.result={kind:'candidate',message:t('server.plain_79'),diagnostics:diagnosticsFor(error)};}
+        if(!job.abort.signal.aborted)job.view.result={candidate};
+      } catch(error) {job.view.result={diagnostics:diagnosticsFor(error)};}
     });
   }
   private startJob(run: (job: { view:AiJob; abort:AbortController }) => Promise<void>) {

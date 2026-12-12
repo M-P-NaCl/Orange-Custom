@@ -113,7 +113,6 @@ export const serverTexts = {
   'server.console.banner_room_port': '创建房间后，联机端口：{port}',
   'server.console.banner_data_dir': '数据目录：{path}',
   'server.console.banner_exit': '关闭此命令行窗口即可退出游戏。',
-  'server.plain_79': '上传的 JSON 未通过检查，请将问题反馈给 AI 后重新上传。',
   'server.plain_80': '导入任务失败，请重新上传 AI 回复',
   'server.plain_81': '候选格式无效',
   'server.http.not_found': '接口不存在',

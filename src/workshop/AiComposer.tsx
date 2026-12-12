@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { t, tp } from '../shared/text';
 import { HelpTip } from '../components/HelpTip';
 import { aiApi } from '../client/ai';
-import { effectReferenceIds, encodeAiEffects, type AiJob, type AiMessage, type AiResult } from '../shared/aiEffects';
+import { effectReferenceIds, type AiJob, type AiResult } from '../shared/aiEffects';
 import { canonical } from '../shared/content';
 import { migrateLegacyEffects } from '../shared/graph/migration';
 import type { Definition, Catalog } from '../shared/types';
@@ -19,11 +19,13 @@ import { useInspectPress } from '../components/useInspectPress';
 import '../components/ai.css';
 const Preview = lazy(() => import('./GraphEditor').then(m => ({default:m.GraphEditor})));
 export function aiFingerprint(d: Definition): string { const normalize = (v: Definition): unknown => ({ ...v, workspace:undefined,scripts:[],passive:undefined,passiveTarget:undefined,passiveEffect:undefined,effectGraph:migrateLegacyEffects(v).document,...(supportsInlineReserves(v) ? {inlineReserves:v.inlineReserves?.map(normalize)} : {}) }); return canonical(JSON.parse(JSON.stringify(normalize(d),(key,value)=>key === 'viewport' ? undefined : value))); }
-interface ManualExport { document:string; baseline:string; request:{definition:Definition;referenceIds:string[];messages:AiMessage[]} }
-interface Session { manual?:ManualExport; contextStart?:number; text: string; messages: AiMessage[]; selected: string[]; baseline?: string; job?: AiJob; history: AiResult[]; historyBaselines?: string[]; active: number; error?: string; base?: Definition }
+// 重设计（真人 2026-12-12）：游戏端只做「生成文档」与「校验上传的 JSON」，对话概念整个去掉——
+// 没有消息列表、没有候选历史；AI 返回的 JSON 直接上传校验，不需要先下载文档；
+// AI 侧的问题在它自己的对话里问，不再通过 JSON 的 clarify / unsupported 回复交互。
+interface Session { text: string; selected: string[]; document?: string; result?: AiResult; baseline?: string; job?: AiJob; error?: string }
 const sessions = new Map<string,Session>();
 export function AiComposer({ definition, catalog, open, close, openPanel, apply, extra }: { definition:Definition; catalog:Catalog; open:boolean; close:()=>void; openPanel?:()=>void; apply:(candidate:Definition,baseline:string)=>void; extra?:ReactNode }) {
-  const [session,update] = useState<Session>(() => sessions.get(definition.id) ?? {text:'',messages:[],selected:[],history:[],active:-1});
+  const [session,update] = useState<Session>(() => sessions.get(definition.id) ?? {text:'',selected:[]});
   const set = (patch: Partial<Session>) => update(old => { const next = {...old,...patch}; sessions.set(definition.id,next); return next; });
   const [search,setSearch] = useState(''), [previewId,setPreview] = useState(''), [submitting,setSubmitting] = useState(false);
   // FB-043：引用清单里长按一项 → 弹出这份作品的明细（与作品库卡面、卡片选择弹窗同一套长按通道：
@@ -31,37 +33,35 @@ export function AiComposer({ definition, catalog, open, close, openPanel, apply,
   const [referenceInspection,setReferenceInspection] = useState<Inspection>();
   const pressReference = useInspectPress<HTMLLabelElement>();
   useEffect(() => { if(session.job?.status !== 'running') return; const id = session.job.id, timer = setTimeout(() => { void aiApi<AiJob>(`jobs/${id}`).then(job => {
-    if(job.status === 'done' && job.result) { const history = [...session.history,job.result]; const result = job.result; const content = result.candidate ? JSON.stringify({kind:result.kind,message:result.message,effects:encodeAiEffects(result.candidate).effects}) : JSON.stringify(result); set({job,history,historyBaselines:[...(session.historyBaselines ?? []),session.baseline!],active:history.length-1,messages:[...session.messages,{role:'assistant',content}]}); }
+    if(job.status === 'done' && job.result) set({job,result:job.result,error:undefined});
     else set({job,error:job.error});
   }).catch(e => set({job:undefined,error:e.message})); },700); return () => clearTimeout(timer); },[session.job]);
-  const result = session.history[session.active], resultBaseline = session.historyBaselines?.[session.active] ?? session.baseline, currentFingerprint = aiFingerprint(definition), stale = !!resultBaseline && resultBaseline !== currentFingerprint, running = submitting || session.job?.status === 'running';
+  const result = session.result, candidate = result?.candidate, currentFingerprint = aiFingerprint(definition), stale = !!candidate && session.baseline !== currentFingerprint, running = submitting || session.job?.status === 'running';
   const available = definitions(catalog).flatMap(d => [d,...inlineReservesOf(d)]).filter(d => d.id !== definition.id && !inlineReservesOf(definition).some(r => r.id === d.id));
-  const required = [...new Set([...effectReferenceIds(definition),...(result?.candidate ? effectReferenceIds(result.candidate) : [])])];
+  const required = [...new Set([...effectReferenceIds(definition),...(candidate ? effectReferenceIds(candidate) : [])])];
   const selected = [...new Set([...required,...session.selected])];
   async function exportManual() {
     if(!session.text.trim())return;
-    const base=stale?definition:result?.candidate??session.base??definition;
-    const contextStart=stale?session.messages.length:session.contextStart??0;
-    const messages:AiMessage[]=[...session.messages,{role:'user',content:session.text}];
-    const request={definition:structuredClone(base),referenceIds:[...selected],messages:messages.slice(contextStart)};
     setSubmitting(true);
     try {
-      const {document}=await aiApi<{document:string}>('manual/document','POST',request);
-      const manual={document,request,baseline:currentFingerprint};
-      set({manual,messages,contextStart,base,baseline:currentFingerprint,text:'',error:undefined,job:undefined});downloadDocument(document);
+      // 文档按当前草稿与勾选的引用清单现生成；没有要保存的会话快照，上传校验也不依赖它。
+      const {document}=await aiApi<{document:string}>('manual/document','POST',{definition,referenceIds:selected,requirement:session.text});
+      set({document,error:undefined});downloadDocument(document);
     } catch(e){set({error:(e as Error).message});}finally{setSubmitting(false);}
   }
   function downloadDocument(content:string) {
     downloadFile(new TextEncoder().encode(content), t('workshop.s166'), 'text/plain;charset=utf-8');
   }
   async function importManual(file:File) {
-    const manual=session.manual;if(!manual)return;
+    // 直接上传：校验按这一次的作品与引用清单进行，不要求先下载过文档；基线记在这一刻，
+    // 校验通过之后又改了草稿，就拦下应用，免得旧候选盖掉新改动。
+    const baseline=aiFingerprint(definition);
     setSubmitting(true);
     try {
       if(file.size>2_000_000)throw new Error(t('workshop.value_0.2'));
       const response=await file.text();
-      const job=await aiApi<AiJob>('manual/import','POST',{request:manual.request,response});
-      set({job,baseline:manual.baseline,error:undefined});
+      const job=await aiApi<AiJob>('manual/import','POST',{definition,referenceIds:selected,response});
+      set({job,baseline,result:undefined,error:undefined});
     }catch(e){set({error:(e as Error).message});}finally{setSubmitting(false);}
   }
   // FB-105 返工（真人 2026-11-25 10:47：「由「AI编写」按钮展开，然后需要在展开的部分中再点击另外一个按钮来进行收起，
@@ -78,9 +78,9 @@ export function AiComposer({ definition, catalog, open, close, openPanel, apply,
     {extra}
   </div>;
   if (!open) return header;
-  const candidate = result?.candidate, previews = candidate ? [candidate,...inlineReservesOf(candidate)] : [], preview = previews.find(d => d.id === previewId) ?? previews[0];
+  const previews = candidate ? [candidate,...inlineReservesOf(candidate)] : [], preview = previews.find(d => d.id === previewId) ?? previews[0];
   return <> {header} <section className="ai-composer" aria-label={t('workshop.s167')} data-inspecting={referenceInspection ? 'true' : undefined}><details><summary>{t('workshop.jsxp', { p0: tp(definition.name), p1: tp(selected.length) })}</summary><ul>{selected.map(id => { const known = available.find(d => d.id === id) ?? definitions(catalog).find(d => d.id === id); return <li key={id} title={id}>{known ? `${known.name} · ${contentWorkLabel(known)}` : t('workshopx.9289', { p0: id })}{required.includes(id) ? t('workshop.s168') : ''}</li>; })}</ul><label>{t('workshop.jsx.4')}<input value={search} onChange={e => setSearch(e.target.value)} /></label><div className="ai-reference-list">{available.filter(d => `${d.name} ${d.id}`.includes(search)).map(d => <label key={d.id} className="ai-reference-row" title={t('workshopx.9279', { p0: contentWorkLabel(d), p1: d.id })} aria-label={`${d.name} · ${contentWorkLabel(d)}`} {...pressReference(() => setReferenceInspection(inspectDefinition(d)))}><input type="checkbox" checked={selected.includes(d.id)} disabled={running || required.includes(d.id)} onChange={e => set({selected:e.target.checked ? [...session.selected,d.id] : session.selected.filter(id => id !== d.id)})} />{d.name} · {contentWorkLabel(d)}
 {/* FB-036：勾不掉的引用要就地写明原因——这些 ID 来自当前作品效果里的引用（effectReferenceIds），
       取消导出会让 AI 看不懂效果中的引用，所以复选框是禁用的；短标签放得下，全长解释在 title 里。 */}
-{required.includes(d.id) && <small className="ai-reference-locked" title={t('workshop.s169')}>{t('workshop.jsx.5')}</small>}</label>)}</div></details><div className="ai-conversation">{session.messages.map((m,i) => <p key={i}><b>{m.role === 'user' ? t('workshop.value_30') : 'AI'}：</b>{m.role === 'user' ? m.content : (() => { try { return JSON.parse(m.content).message; } catch { return m.content; } })()}</p>)}</div><label>{t('workshop.jsx.6')}<textarea value={session.text} disabled={running} onChange={e => set({text:e.target.value})} placeholder={t('workshop.s170')} /></label><div className="inline-actions"><button className="button secondary" disabled={running} onClick={() => set({text:definition.description})}>{t('workshop.jsx.7')}</button><button className="button primary" disabled={running||!session.text.trim()} onClick={()=>void exportManual()}>{stale?t('workshop.s171'):t('workshop.s172')}</button><label className="button secondary">{t('workshop.jsx.8')}<input type="file" accept=".json,application/json,text/plain" disabled={running||!session.manual} onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void importManual(file);}} /></label>{session.job?.status === 'running' && <button className="button secondary" onClick={() => void aiApi<AiJob>(`jobs/${session.job!.id}`,'DELETE').then(job => set({job})).catch(e => set({error:e.message}))}>{t('workshop.jsx.9')}</button>}<button className="button secondary" disabled={running} onClick={() => set({messages:[],contextStart:0,history:[],historyBaselines:[],active:-1,baseline:undefined,base:undefined,error:undefined,job:undefined,manual:undefined})}>{t('workshop.jsx.10')}</button></div>{!session.manual?<p>{t('workshop.jsx.11')}</p>:<><HelpTip text={t('workshop.jsx.12')} />{session.manual.baseline!==currentFingerprint&&<p role="alert">{t('workshop.jsx.13')}</p>}<details><summary>{t('workshop.jsx.14')}</summary><textarea aria-label={t('workshop.s173')} readOnly value={session.manual.document} rows={12}/><button className="button secondary" onClick={()=>downloadDocument(session.manual!.document)}>{t('workshop.jsx.15')}</button></details></>}{running && <p role="status">{({validating:t('workshop.s174'),layout:t('workshop.s175')} as const)[session.job?.phase ?? 'validating']}</p>}{session.error && <p role="alert">{session.error}</p>}{session.job?.status === 'cancelled' && <p>{t('workshop.jsx.16')}</p>}{stale && <p role="alert">{t('workshop.jsx.17')}</p>}{session.history.length > 0 && <label>{t('workshop.jsx.18')}<select value={session.active} onChange={e => set({active:Number(e.target.value)})}>{session.history.map((r,i) => <option key={i} value={i}>{i+1} · {r.kind === 'candidate' ? t('workshop.s176') : r.kind === 'clarify' ? t('workshop.s177') : t('workshop.s178')}</option>)}</select></label>}{result && <article><h3>{result.kind === 'clarify' ? t('workshop.s179') : result.kind === 'unsupported' ? t('workshop.s180') : candidate ? t('workshop.s181') : t('workshop.s182')}</h3><p>{result.message}</p>{result.diagnostics?.map((d,i) => <p role="alert" key={i}>{d.message}{d.nodeId && t('workshopx.9290', { p0: d.nodeId })}{d.portId && t('workshopx.9291', { p0: d.portId })}{d.path && ` · ${d.path}`}</p>)}{candidate && <><p>{t('workshop.jsx.19')}</p><label>{t('workshop.jsx.20')}<select value={preview?.id} onChange={e => setPreview(e.target.value)}>{previews.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label><Suspense fallback={<p>{t('workshop.jsx.21')}</p>}><Preview key={`${session.active}:${preview.id}`} definition={preview} catalog={catalog} readOnly /></Suspense><button className="button primary" disabled={running || stale} onClick={() => apply(candidate,resultBaseline!)}>{t('workshop.jsx.22')}</button></>}</article>}{referenceInspection && <ContentDetails item={referenceInspection} catalog={catalog} close={() => setReferenceInspection(undefined)} />}</section></>;
+{required.includes(d.id) && <small className="ai-reference-locked" title={t('workshop.s169')}>{t('workshop.jsx.5')}</small>}</label>)}</div></details><label>{t('workshop.jsx.6')}<textarea value={session.text} disabled={running} onChange={e => set({text:e.target.value})} placeholder={t('workshop.s170')} /></label><div className="inline-actions"><button className="button secondary" disabled={running} onClick={() => set({text:definition.description})}>{t('workshop.jsx.7')}</button><button className="button primary" disabled={running||!session.text.trim()} onClick={()=>void exportManual()}>{t('workshop.s172')}</button><label className="button secondary">{t('workshop.jsx.8')}<input type="file" accept=".json,application/json,text/plain" disabled={running} onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void importManual(file);}} /></label>{session.job?.status === 'running' && <button className="button secondary" onClick={() => void aiApi<AiJob>(`jobs/${session.job!.id}`,'DELETE').then(job => set({job})).catch(e => set({error:e.message}))}>{t('workshop.jsx.9')}</button>}</div><p>{t('workshop.jsx.11')}</p><HelpTip text={t('workshop.jsx.12')} />{session.document && <details><summary>{t('workshop.jsx.14')}</summary><textarea aria-label={t('workshop.s173')} readOnly value={session.document} rows={12}/><button className="button secondary" onClick={()=>downloadDocument(session.document!)}>{t('workshop.jsx.15')}</button></details>}{running && <p role="status">{({validating:t('workshop.s174'),layout:t('workshop.s175')} as const)[session.job?.phase ?? 'validating']}</p>}{session.error && <p role="alert">{session.error}</p>}{session.job?.status === 'cancelled' && <p>{t('workshop.jsx.16')}</p>}{stale && <p role="alert">{t('workshop.jsx.17')}</p>}{result && <article><h3>{candidate ? t('workshop.s181') : t('workshop.s182')}</h3>{result.diagnostics?.map((d,i) => <p role="alert" key={i}>{d.message}{d.nodeId && t('workshopx.9290', { p0: d.nodeId })}{d.portId && t('workshopx.9291', { p0: d.portId })}{d.path && ` · ${d.path}`}</p>)}{candidate && <><p>{t('workshop.jsx.19')}</p><label>{t('workshop.jsx.20')}<select value={preview?.id} onChange={e => setPreview(e.target.value)}>{previews.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label><Suspense fallback={<p>{t('workshop.jsx.21')}</p>}><Preview key={`${session.job?.id ?? 'result'}:${preview.id}`} definition={preview} catalog={catalog} readOnly /></Suspense><button className="button primary" disabled={running || stale} onClick={() => apply(candidate,session.baseline!)}>{t('workshop.jsx.22')}</button></>}</article>}{referenceInspection && <ContentDetails item={referenceInspection} catalog={catalog} close={() => setReferenceInspection(undefined)} />}</section></>;
 }

@@ -1,6 +1,9 @@
 import { test, expect } from './fixtures';
 
-test('manual AI export and upload validate before applying and need no API service', async ({page,request}) => {
+// 重设计（真人 2026-12-12）：游戏端只做「生成文档」与「校验上传的 JSON」——对话概念整个去掉。
+// 这条钉住新契约：JSON 直接上传（不需要先下载文档）、响应就是效果快照本身（旧 clarify 回复被拒）、
+// 文档里不再有创作对话；校验通过后草稿又变，旧候选不能应用，重新上传即恢复。
+test('manual AI document and direct JSON upload validate without any conversation state', async ({page,request}) => {
   let apiJobs=0;page.on('request',req=>{if(req.method()==='POST'&&new URL(req.url()).pathname==='/api/ai/jobs')apiJobs++;});
   await expect((await request.get('/api/ai/settings')).status()).toBe(404);
   const cfg = await (await request.get('/api/config')).json() as {hostKey:string};
@@ -14,18 +17,25 @@ test('manual AI export and upload validate before applying and need no API servi
   await page.getByRole('button',{name:'内容工坊',exact:true}).click();await page.getByRole('button',{name:'新卡片',exact:true}).click();await page.getByRole('button',{name:/效果节点/}).click();await page.getByRole('button',{name:'AI 编写',exact:true}).click();
   const panel=page.getByRole('region',{name:'AI 编写',exact:true});
   await expect(panel.getByLabel('编写模式',{exact:true})).toHaveCount(0);await expect(panel.getByLabel('API 配置',{exact:true})).toHaveCount(0);
-  const upload=panel.getByLabel('上传 AI 回复 JSON');await expect(upload).toBeDisabled();
+  // 直接上传：没有下载过文档也能传；面板里也没有对话区。
+  const upload=panel.getByLabel('上传 AI 回复 JSON');await expect(upload).toBeEnabled();
+  await expect(panel.locator('.ai-conversation')).toHaveCount(0);
+  await upload.setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from('not json')});await expect(panel.getByRole('heading',{name:'候选检查失败',exact:true})).toBeVisible();await expect(panel.getByRole('button',{name:'应用到草稿',exact:true})).toHaveCount(0);
+  // 旧的对话式回复（clarify）不再被接受：AI 侧的问题在它自己的对话里问。
+  await upload.setInputFiles({name:'question.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({kind:'clarify',message:'目标是谁？'}))});await expect(panel.getByRole('heading',{name:'候选检查失败',exact:true})).toBeVisible();
+  // 下载文档仍然要求先填需求；文档里不再有「创作对话」一节。
+  await expect(panel.getByRole('button',{name:'下载生成文档',exact:true})).toBeDisabled();
   await panel.getByLabel('效果描述或修改要求',{exact:true}).fill('使用后获得 5 星星');
   const download=page.waitForEvent('download');await panel.getByRole('button',{name:'下载生成文档',exact:true}).click();expect((await download).suggestedFilename()).toBe('效果生成文档.txt');
-  await panel.getByText('查看生成文档',{exact:true}).click();await expect(panel.getByLabel('生成文档内容')).toContainText('使用后获得 5 星星');await expect(panel.getByLabel('生成文档内容')).toContainText('sourcePort');
-  await upload.setInputFiles({name:'bad.json',mimeType:'application/json',buffer:Buffer.from('not json')});await expect(panel.getByRole('heading',{name:'候选检查失败',exact:true})).toBeVisible();await expect(panel.getByRole('button',{name:'应用到草稿',exact:true})).toHaveCount(0);
-  await upload.setInputFiles({name:'question.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({kind:'clarify',message:'目标是谁？'}))});await expect(panel.getByRole('heading',{name:'请补充规则',exact:true})).toBeVisible();
-  await panel.getByLabel('效果描述或修改要求',{exact:true}).fill('效果拥有者');await panel.getByRole('button',{name:'下载生成文档',exact:true}).click();
+  await panel.getByText('查看生成文档',{exact:true}).click();await expect(panel.getByLabel('生成文档内容')).toContainText('使用后获得 5 星星');await expect(panel.getByLabel('生成文档内容')).toContainText('sourcePort');await expect(panel.getByLabel('生成文档内容')).not.toContainText('创作对话');
+  // 上传的就是效果快照本身，没有 kind / message 外壳。
   const effects={version:1,effect:{version:2,graphs:[{id:'g',name:'使用',kind:'event',hook:'onPlay',inputs:[],outputs:[],nodes:[{id:'e',type:'entry',config:{},values:{}},{id:'s',type:'action:change',config:{stat:'stars'},values:{amount:5}}],edges:[{id:'x',source:'e',sourcePort:'next',target:'s',targetPort:'in',kind:'exec'},{id:'y',source:'e',sourcePort:'self',target:'s',targetPort:'target',kind:'data'}]}],variables:[],records:[]},reserves:[]};
-  const good={name:'reply.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({kind:'candidate',message:'获得星星',effects}))};
-  await upload.setInputFiles(good);await expect(panel.getByRole('heading',{name:'候选已通过编译检查',exact:true})).toBeVisible();await panel.getByRole('button',{name:'应用到草稿',exact:true}).click();await expect(page.getByRole('button',{name:'撤销 AI 应用',exact:true})).toBeVisible();await page.getByRole('button',{name:'撤销 AI 应用',exact:true}).click();
+  await upload.setInputFiles({name:'reply.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(effects))});await expect(panel.getByRole('heading',{name:'候选已通过编译检查',exact:true})).toBeVisible();await panel.getByRole('button',{name:'应用到草稿',exact:true}).click();await expect(page.getByRole('button',{name:'撤销 AI 应用',exact:true})).toBeVisible();await page.getByRole('button',{name:'撤销 AI 应用',exact:true}).click();
   const editor=page.getByLabel('能力节点编辑器',{exact:true});await editor.getByLabel('搜索节点和属性').fill('保存值');await editor.getByRole('button',{name:'保存值',exact:true}).click();
-  await upload.setInputFiles(good);await expect(panel.getByRole('button',{name:'应用到草稿',exact:true})).toBeDisabled();await expect(panel).toContainText('导出后原草稿已变化');expect(apiJobs).toBe(0);
+  // 校验通过之后草稿又变了：旧候选只能看着，重新上传即可恢复可用。
+  await expect(panel.getByRole('button',{name:'应用到草稿',exact:true})).toBeDisabled();await expect(panel).toContainText('草稿在校验通过后又变化了');
+  await upload.setInputFiles({name:'reply2.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(effects))});await expect(panel.getByRole('heading',{name:'候选已通过编译检查',exact:true})).toBeVisible();await expect(panel.getByRole('button',{name:'应用到草稿',exact:true})).toBeEnabled();
+  expect(apiJobs).toBe(0);
 });
 
 // FB-043：AI 面板的引用清单里长按一项就能看这件作品的明细（右键与 Shift+F10 同一条路）。
@@ -38,7 +48,7 @@ test('a referenced work in the AI panel can be long-pressed to open its details 
   const panel=page.getByRole('region',{name:'AI 编写',exact:true});
   await panel.getByRole('button',{name:'带入作品说明',exact:true}).click();
   const download=page.waitForEvent('download');await panel.getByRole('button',{name:'下载生成文档',exact:true}).click();await download;
-  await panel.getByText('本次导出的作品').click();
+  await panel.getByText('本次参与的作品').click();
   const rows=panel.locator('.ai-reference-row');
   await expect(rows.first()).toBeVisible();
   const firstRow=rows.first();
@@ -65,7 +75,9 @@ test('a referenced work in the AI panel can be long-pressed to open its details 
   await expect(page.locator('dialog.content-details').locator('header h2')).toHaveText(rowName);
   await page.getByRole('button',{name:'关闭明细',exact:true}).click();
   await expect(page.locator('dialog.content-details')).toHaveCount(0);
-  await panel.getByLabel('效果描述或修改要求',{exact:true}).fill('再获得 1 张卡片');
+  // 重设计后需求留在输入框里（旧流程下载完会清空它，因为那段文字已进对话）；
+  // label 里嵌着控件、可及名会带上显示值，所以这里照 FB-059 的先例用角色＋模糊名。
+  await panel.getByRole('textbox',{name:/效果描述或修改要求/}).fill('再获得 1 张卡片');
   await expect(panel.getByRole('button',{name:'下载生成文档',exact:true})).toBeEnabled();
 });
 
@@ -74,7 +86,7 @@ test('a referenced work in the AI panel can be long-pressed to open its details 
 // FB-059（真人 2026-11-12 18:21：「收起那颗按钮在右上角，鼠标要跨过整块面板才点得到」）当年把它挪到标题左边；
 // FB-105 返工（真人 2026-11-25 10:47：「由「AI编写」按钮展开，然后需要在展开的部分中再点击另外一个按钮来进行收起，
 // 不符合直觉」）现在整块收成一行标题的折叠，那颗按钮不再是面板里的第二颗。这里钉住 FB-059 真正要保护的两件事：
-// **开关标记在标题左边**（不用跨过面板去找）与**收起不丢内容**（会话与已填的要求还在）。
+// **开关标记在标题左边**（不用跨过面板去找）与**收起不丢内容**（填过的要求还在）。
 test('the AI panel toggles from one row with the switch left of its title (FB-059)', async ({page}) => {
   await page.goto('/');
   await page.getByRole('button',{name:'内容工坊',exact:true}).click();
@@ -111,9 +123,9 @@ test('the AI panel toggles from one row with the switch left of its title (FB-05
 //    折叠着的时候那一行仍然在、标题要显眼（比正文大一号的粗体），不能缩成一句看不清的小字。
 test('the AI panel sits below the node graph and no longer moves it (FB-105)', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
-  await page.getByRole('button', { name: '新卡片', exact: true }).click();
-  await page.getByRole('button', { name: /效果节点/ }).click();
+  await page.getByRole('button',{name:'内容工坊',exact:true}).click();
+  await page.getByRole('button',{name:'新卡片',exact:true}).click();
+  await page.getByRole('button',{name:/效果节点/}).click();
   const editor = page.getByLabel('能力节点编辑器', { exact: true });
   await expect(editor).toBeVisible();
   const head = page.locator('.ai-collapse-toggle');
