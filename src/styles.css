@@ -451,6 +451,14 @@
 .deck-preset-heading{display:flex;align-items:center;gap:10px}
 .deck-preset-heading>span{font-size:11px;font-weight:650;color:#5f6f56}
 .deck-preset-apply{margin-left:auto;font-size:9px;padding:6px 10px;min-height:28px}
+/* DEV-194（真人 2026-12-14 22:41：「给『卡组预设』功能增加折叠展开功能」）：等待室那块「卡组预设」
+   换成原生 details、默认收起（与场地事件 FB-076、沙盒牌堆 FB-096 同一做法）。summary 那一行保留原来的
+   标题行（标题＋问号＋右侧「套用」）；箭头随开合转 90°，长相同 .match-settings-events 那档。
+   「套用」在 summary 里面，点它时 preventDefault 掉默认动作，套用不会顺手把这块收回去。 */
+.deck-preset-pick>summary{cursor:pointer}
+.deck-preset-pick>summary::-webkit-details-marker{display:none}
+.deck-preset-pick>summary>svg{flex:none;color:#93a08a;transition:transform .16s ease}
+.deck-preset-pick[open]>summary>svg{transform:rotate(90deg)}
 .deck-preset-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-top:2px}
 /* FB-099（dev 2026-11-23 18:19：「卡组20张时，两套卡组预设的选框与标题没有对齐」）：10 张那一档只有一格，
    看不出事；20 张那一档并排两格，全局那条 `label+label{margin-top:18px}` 就打在第二格上，于是第二格的
@@ -513,6 +521,29 @@ html[data-theme="dark"] .board-route-arrow-halo{fill:#20242a}
 .deck-list .deck-card-count{flex-shrink:0;min-width:18px}
 .deck-list .deck-card-count small{font-size:9px;margin-top:1px}
 .deck-empty{padding:20px 0;text-align:center}
+
+/* FB-139（真人 2026-12-14 20:51）＋追记（21:5x「让这一部分更紧凑，或者是安排到『你的角色』部分的右侧那片空白区域……
+   水平方向不用占那么大空间」）：等待室构筑「已携带一览」——已带卡片的紧凑清单，就地 −/＋ 调数量。
+   落点是「你的角色」角色卡右侧那片空白（`.lobby-character-row` 一行 flex＋wrap：面板窄到放不下
+   整块折到角色卡下面，不写媒体查询）。垫深与 .deck-preset-pick 同一档、描边走实线：这是清单不是空槽待填。
+   行本身只给缩略图＋卡名＋数量＋−/＋：缩略图 30px、行内边距 4px、−/＋ 收到 20px 一档。
+   清单自带 216px 滚动上限，卡再多也不把面板顶长。 */
+.lobby-character-row{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-start;margin:0 0 12px}
+.lobby-character-row .character-card-button{flex:0 1 250px;min-width:0;max-width:250px;margin:10px 0 0}
+.lobby-character-row .deck-picked{flex:1 1 190px;min-width:0;margin:10px 0 0}
+.deck-picked{margin:0 0 14px;padding:9px 10px;border:1px solid var(--border);border-radius:9px;background:#f7f8f1}
+.deck-picked-heading{display:flex;align-items:center;gap:8px}
+.deck-picked-heading>span{font-size:11px;font-weight:650;color:#5f6f56}
+.deck-picked-empty{margin:6px 0 0;font-size:10px}
+.deck-picked-list{display:flex;flex-direction:column;max-height:216px;overflow-y:auto;margin-top:2px}
+.deck-picked-row{display:flex;align-items:center;gap:6px;padding:4px 0;border-bottom:1px solid #efefe5}
+.deck-picked-row:last-child{border-bottom:0}
+.deck-picked-row>.card-art{flex:0 0 30px;width:30px;height:30px;border-radius:4px;overflow:hidden}
+.deck-picked-row .deck-card-copy{min-width:0;flex:1}
+.deck-picked-row .deck-card-copy strong{font-size:11px}
+.deck-picked-row .step-button{flex-shrink:0;width:20px;height:20px;font-size:11px}
+.deck-picked-count{flex-shrink:0;min-width:16px;font-size:11px;text-align:center}
+.deck-picked-count small{font-size:8px}
 
 /* 长卡名不能以网格项的最小内容宽度撑开手机等待室。 */
 .lobby-grid>*{min-width:0}

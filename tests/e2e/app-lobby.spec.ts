@@ -140,6 +140,9 @@ test('each seat picks deck presets from its own browser, never the host\'s list 
   await seat.getByLabel('房主地址').fill(new URL(roomURL()).host); await seat.getByLabel('房间码', { exact: true }).fill(code);
   await seat.getByRole('button', { name: '加入房间', exact: true }).click();
   await expect(seat.locator('.deck-heading')).toBeVisible();
+  // DEV-194（真人 2026-12-14 22:41）：这块现在默认收起，先点开再挑预设。
+  await seat.locator('.deck-preset-pick summary').click();
+  await host.locator('.deck-preset-pick summary').click();
 
   // ① 两边各自的下拉里只有自己那一份，看不见对方的名字；朋友那一份后面跟着「几张作品未上传」（12:23 那条）
   const optionsOf = async (page: Page) => (await page.getByLabel('预设 1').locator('option').allInnerTexts()).filter(text => text !== '（不用）');
@@ -201,6 +204,8 @@ test('the waiting room hides uncarryable works, gates the twenty-card size and f
   await expect(page.locator('.deck-heading')).toContainText('0 / 10 张');
   await expect(page.locator('.deck-row').filter({ hasText: uncarryable.name }), '上限 0 的作品不出现在房间构筑里').toHaveCount(0);
   await expect(page.locator('.deck-preset-pick')).toBeVisible();
+  // DEV-194：默认收起，先点开。
+  await page.locator('.deck-preset-pick summary').click();
   await page.getByLabel('预设 1').selectOption({ index: 1 });
   await page.getByRole('button', { name: '套用', exact: true }).click();
   await expect(page.locator('.deck-heading'), '一键套用之后构筑就是这 10 张').toContainText('10 / 10 张');
@@ -212,7 +217,7 @@ test('the waiting room hides uncarryable works, gates the twenty-card size and f
   //    判据就在构筑列表数量区的悬停说明里（每张写「最多携带 N 张」），于是这条在「只有内置内容」与
   //    「前面几条用例已经往本机库导过作品」两种跑法下都成立；凑不满那一档的报错文案另钉在
   //    tests/rooms.test.ts（那边按内置内容判，确定）。
-  const supply = await page.locator('.deck-card-count').evaluateAll(nodes => nodes.reduce(
+  const supply = await page.locator('.deck-list .deck-card-count').evaluateAll(nodes => nodes.reduce(
     (sum, node) => sum + Number(node.getAttribute('title')?.match(/最多携带 (\d+) 张/)?.[1] ?? 0), 0,
   ));
   await page.getByLabel('卡组数量').selectOption('20');
@@ -280,6 +285,9 @@ test('the two preset pickers line up with their titles at the twenty-card size (
   await expect(page.locator('.deck-preset-slots select')).toHaveCount(1);
   await page.getByLabel('卡组数量').selectOption('20');
   await expect(page.getByLabel('卡组数量'), '这套内容凑得满 20 张，档位收得下来').toHaveValue('20');
+  // DEV-194：默认收起，先点开再量两格。
+  await page.locator('.deck-preset-pick summary').click();
+  await expect(page.locator('.deck-preset-slots'), '展开之后两格都在').toBeVisible();
   await expect(page.locator('.deck-preset-slots select'), '20 张那一档要挑两份预设').toHaveCount(2);
 
   const boxes = await page.locator('.deck-preset-slot').evaluateAll(nodes => nodes.map(node => {
@@ -355,4 +363,94 @@ test('room deck shows compact card details and combines text search with type fi
   await rest.locator('.step-button').last().click();
   await expect(rest.locator('.deck-card-count')).toHaveText('2/3');
   await page.locator('.lobby-setup').screenshot({ path: '.cache/screenshots/dev177/deck-phone.png' });
+});
+
+
+// FB-139（真人 2026-12-14 20:51：「目前构筑卡组只能从列表中选取，卡片多了会很混乱，推荐添加一个新显示区域
+// 用于显示目前已经携带的卡片，且在里面可以调整携带数量」）：「已携带一览」的走查——空态提示、
+// 加入后逐行列出（顺序＝加入的先后）、两边数量同步、在一览里 −/＋ 调数量、右键开明细、窄屏不溢出。
+test('the waiting room shows a carried-cards summary and adjusts counts from it (FB-139)', async ({ page }) => {
+  await playPage(page);
+  await page.getByRole('button', { name: '创建房间', exact: true }).click();
+  await expect(page.locator('.deck-heading')).toContainText('0 / 10 张');
+  // ① 空态：这块常驻在「携带卡组」标题下方，一行灰字提示。
+  const picked = page.locator('.deck-picked');
+  await expect(picked).toBeVisible();
+  await expect(picked.locator('.deck-picked-heading>span')).toHaveText('已携带一览');
+  await expect(picked.locator('.deck-picked-empty')).toHaveText('还没有携带卡片');
+  await expect(picked.locator('.deck-picked-row')).toHaveCount(0);
+  // ② 从候选列表加两张：一览里逐行列出，顺序＝加入的先后（先「恢复」后「获得星星」）。
+  const rowOf = (name: string) => page.locator('.deck-list .deck-row').filter({ has: page.locator('strong').filter({ hasText: new RegExp(`^${name}$`) }) });
+  await rowOf('恢复').locator('.step-button').last().click();
+  await rowOf('获得星星').locator('.step-button').last().click();
+  const rows = picked.locator('.deck-picked-row');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0).locator('strong')).toHaveText('恢复');
+  await expect(rows.nth(1).locator('strong')).toHaveText('获得星星');
+  await expect(rows.nth(0).locator('.deck-picked-count')).toHaveText('1/3');
+  // ③ 两边同步：候选行那边的计数也当场变 1/3（同一份 deck，两条判据没有第二套）。
+  await expect(rowOf('恢复').locator('.deck-card-count')).toHaveText('1/3');
+  // ④ 在一览里调：− 把「恢复」减到 0，那一行从一览里消失；＋ 加回来时排在后面（deck 是追加序）。
+  await rows.nth(0).locator('.step-button').first().click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.nth(0).locator('strong')).toHaveText('获得星星');
+  await expect(rowOf('恢复').locator('.deck-card-count')).toHaveText('0/3');
+  await rowOf('恢复').locator('.step-button').last().click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0).locator('strong')).toHaveText('获得星星');
+  await expect(rows.nth(1).locator('strong')).toHaveText('恢复');
+  // ⑤ 一览里的 ＋ 也加得动，两边一起变。
+  await rows.nth(1).locator('.step-button').last().click();
+  await expect(rows.nth(1).locator('.deck-picked-count')).toHaveText('2/3');
+  await expect(rowOf('恢复').locator('.deck-card-count')).toHaveText('2/3');
+  // ⑥ 点行开明细照旧（长按／右键／Shift+F10 那条通道）。
+  await rows.nth(0).click({ button: 'right' });
+  await expect(page.locator('.content-details')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.content-details')).toHaveCount(0);
+  // ⑦ 手机那一档不撑开面板（长卡名那条既有口径，FB-103 原生验收也钉过 .lobby-grid 的 min-width）。
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.locator('.lobby-setup').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.locator('.lobby-setup').screenshot({ path: '.cache/screenshots/fb139/deck-picked-phone.png' });
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await page.locator('.lobby-setup').screenshot({ path: '.cache/screenshots/fb139/deck-picked.png' });
+});
+
+
+// DEV-194（真人 2026-12-14 22:41：「给『卡组预设』功能增加折叠展开功能」）：等待室那块「卡组预设」
+// 默认收起、点标题行展开；挑预设与套用在展开之后；点「套用」不会顺手把这块收回去（summary 里 preventDefault）。
+test('the lobby deck-preset block folds and unfolds (DEV-194)', async ({ page }) => {
+  const carryable = Object.values(toCatalog(samplePack()).cards).filter(card => !card.hyper && card.maxCopies > 0);
+  await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), ['forge-deck-presets', JSON.stringify([{ id: 'dev194-preset', name: 'DEV194 预设', cards: carryable.slice(0, 3).flatMap(card => [card.id, card.id]) }])]);
+  await playPage(page);
+  await page.getByRole('button', { name: '创建房间', exact: true }).click();
+  const block = page.locator('.deck-preset-pick');
+  await expect(block).toBeVisible();
+  // ① 默认收起：内容还在 DOM 里但整块不可见（收起的 details 这一档）。
+  await expect(block, '进房间默认收起').not.toHaveAttribute('open');
+  await expect(page.getByLabel('预设 1'), '收起时预设看不见').toBeHidden();
+  await expect(block.locator('.deck-preset-slots')).toBeHidden();
+  // ② 点标题行展开：标题与问号那一行还在，槽位出来。
+  await block.locator('summary').click();
+  await expect(block).toHaveAttribute('open');
+  await expect(page.getByLabel('预设 1')).toBeVisible();
+  await expect(block.locator('.deck-preset-slots')).toBeVisible();
+  await expect(block.locator('.deck-preset-heading>span')).toContainText('卡组预设');
+  // ③ 挑一份并套用：构筑填到 6/10，且这块不会顺手收回去。
+  await page.getByLabel('预设 1').selectOption({ index: 1 });
+  await block.getByRole('button', { name: '套用', exact: true }).click();
+  await expect(page.locator('.deck-heading')).toContainText('6 / 10 张');
+  await expect(block, '套用不会顺手把它收回去').toHaveAttribute('open');
+  // ④ 再点一次收起：槽位与预设都看不见了，标题行照旧在。
+  await block.locator('summary').click();
+  await expect(block).not.toHaveAttribute('open');
+  await expect(page.getByLabel('预设 1')).toBeHidden();
+  await expect(block.locator('.deck-preset-slots')).toBeHidden();
+  await expect(block.locator('.deck-preset-heading>span')).toContainText('卡组预设');
+  // 实拍：收起与展开各一张（浅色）。
+  await page.emulateMedia({ colorScheme: 'light' });
+  await block.screenshot({ path: '.cache/screenshots/dev194/folded.png' });
+  await block.locator('summary').click();
+  await block.screenshot({ path: '.cache/screenshots/dev194/unfolded.png' });
 });

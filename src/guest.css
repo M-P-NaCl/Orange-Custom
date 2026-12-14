@@ -10,14 +10,14 @@
   .guest-shell :is(.button, .step-button, .icon-button, .connect-form input, select) { min-height: 44px; }
   .guest-shell :is(.step-button, .icon-button) { min-width: 44px; }
   .guest-shell :is(input, select) { font-size: 16px; }
-  .guest-shell :is(.button, .deck-row, .action-panel, .hand-card) { font-size: 14px; }
+  .guest-shell :is(.button, .deck-row, .deck-picked-row, .action-panel, .hand-card) { font-size: 14px; }
   .guest-shell .deck-row { grid-template-columns: auto minmax(0, 1fr) 44px auto 44px; }
-  .guest-shell :is(.deck-row, .hand-card, .player-status, .board-panel) {
+  .guest-shell :is(.deck-row, .deck-picked-row, .hand-card, .player-status, .board-panel) {
     -webkit-touch-callout: none;
     user-select: none;
   }
   .guest-shell .board-area { min-height: 0; }
   .guest-shell .game-sidebar { order: 1; }
   .guest-shell .game-toolbar .status-pill { display: inline-flex; }
-  .guest-shell :is(.game-toolbar strong, .lobby-heading h1, .deck-row strong) { overflow-wrap: anywhere; }
+  .guest-shell :is(.game-toolbar strong, .lobby-heading h1, .deck-row strong, .deck-picked-row strong) { overflow-wrap: anywhere; }
 }

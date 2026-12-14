@@ -270,11 +270,35 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
   const query = deckSearch.trim().toLocaleLowerCase();
   const visibleDeckPool = deckPool.filter(card => (!deckType || card.cardType === deckType) &&
     (!query || `${card.name} ${authoredReserveLinks(cardAnnotationParts(card.description).map(part => typeof part === 'string' ? part : `${part.label} ${part.note}`).join('')).map(part => typeof part === 'string' ? part : part.label).join('')}`.toLocaleLowerCase().includes(query)));
+  // FB-139（真人 2026-12-14 20:51：「目前构筑卡组只能从列表中选取，卡片多了会很混乱，推荐添加一个新显示区域
+  // 用于显示目前已经携带的卡片，且在里面可以调整携带数量」）：「已携带一览」放在「携带卡组」标题下方、
+  // 预设与候选列表之上——只列已经在卡组里的卡，按 deck 数组的首次出现序（＝加入的先后）排；
+  // −/＋ 与候选行同一条 changeCard（携带上限与牌位判据一字不差），点行照旧长按／右键开明细。
+  // 这块常驻（空时一行灰字），且不按访客屏蔽——访客那边照旧逐张构筑，只是多了一眼能看到自己带了什么。
+  const pickedRows = (() => {
+    const deck = me?.deck ?? [];
+    const order: string[] = [];
+    for (const id of deck) if (!order.includes(id)) order.push(id);
+    return order.map(id => ({ card: catalog.cards[id], count: deck.filter(cardId => cardId === id).length })).filter(row => !!row.card);
+  })();
   return <div className="page-inner lobby-page"><div className="lobby-heading"><div><h1>{room.name}</h1></div><button className="button secondary" onClick={network.disconnect}><LogOut size={16} />{t('room.ui.jsx.29')}</button></div>
     {room.game?.ended && <div className="winner-banner"><Flag size={24} /><span><strong>{t('room.ui.bodytail', { p0: room.game.players.find(p => p.id === room.game!.winner)?.name })}</strong></span></div>}
     {room.game?.ended && <MatchLog events={room.game.events} catalog={room.game.catalog} open={false} onInspectFault={onInspectFault} onInspectCard={id => { const card = room.game?.catalog.cards[id]; if (card) setInspection(inspectDefinition(card)); }} />}
     <div className="room-info-strip"><span className="live-dot" /><strong>{t('room.ui.jsxp.12', { p0: tp(room.id) })}</strong><button className="icon-button" aria-label={t('room.arialabel')} onClick={() => void copyRoomCode(room.id)}><Copy size={15} /></button><span className="strip-separator" /><span>{t('room.ui.bodytail.2', { p0: room.seats.length })}</span>{!room.running && <span>{t('room.ui.bodytail.6', { p0: Math.max(0, 4 - room.seats.length) })}</span>}{room.spectators?.length ? <><span className="strip-separator" /><span className="spectator-chip"><Eye size={13} />{t('room.ui.bodytail.7', { p0: room.spectators.length })}</span></> : null}{room.spectator ? <span className="spectator-flag">{t('room.ui.text_13')}</span> : null}{room.turnTimer ? <span className="timer-chip"><Timer size={13} />{t('room.ui.jsxp.13', { p0: tp(room.turnTimer) })}</span> : null}<span className="room-connection"><Wifi size={15} />{network.status}</span></div>
-    <div className="lobby-grid"><section className="panel lobby-setup"><div className="section-heading"><h2>{t('room.ui.text_14')}</h2></div><WorkPickerField label={t('room.ui.text_15')} mode="single" entries={Object.values(catalog.characters).filter(c => c.role === 'player').map(c => ({ definition: c }))} catalog={catalog} value={me?.characterId || null} onChange={ids => update({ characterId: ids[0] ?? '' })} />{character && <button className="character-card-button" onClick={() => setInspection(inspectDefinition(character))}><CharacterCard character={character} showRuby /></button>}
+    <div className="lobby-grid"><section className="panel lobby-setup"><div className="section-heading"><h2>{t('room.ui.text_14')}</h2></div><WorkPickerField label={t('room.ui.text_15')} mode="single" entries={Object.values(catalog.characters).filter(c => c.role === 'player').map(c => ({ definition: c }))} catalog={catalog} value={me?.characterId || null} onChange={ids => update({ characterId: ids[0] ?? '' })} />
+      {/* FB-139 追记（真人 2026-12-14 21:5x：「让这一部分更紧凑，或者是安排到『你的角色』部分的右侧那片空白区域。
+          在只有缩略图＋卡名的前提下，水平方向不用占那么大空间」）：「已携带一览」从「携带卡组」标题下方
+          搬到这里——角色卡右侧那片空白正好用上，一行只有缩略图＋卡名＋数量＋−/＋、整体收紧一档；
+          面板窄到放不下时整块折到角色卡下面（flex-wrap，不写媒体查询）。 */}
+      <div className="lobby-character-row">
+        {character && <button className="character-card-button" onClick={() => setInspection(inspectDefinition(character))}><CharacterCard character={character} showRuby /></button>}
+        <div className="deck-picked">
+          <div className="deck-picked-heading"><span>{t('lobby.deck_picked')}</span></div>
+          {pickedRows.length === 0
+            ? <p className="subtle deck-picked-empty">{t('lobby.deck_picked_empty')}</p>
+            : <div className="deck-picked-list">{pickedRows.map(({ card, count }) => <div key={card.id} className="deck-picked-row" tabIndex={0} {...pressRow(() => setInspection(inspectDefinition(card)))}><CardArt item={card} /><div className="deck-card-copy"><strong>{card.name}</strong></div><button className="step-button" disabled={!count} onPointerDown={event => event.stopPropagation()} onClick={() => changeCard(card.id, -1)} aria-label={t('roomx.5271', { p0: card.name })}>−</button><span className="deck-picked-count" title={t('lobby.deck_limit', { count: card.maxCopies })}>{count}<small>/{card.maxCopies}</small></span><button className="step-button" disabled={count >= card.maxCopies || (me?.deck.length ?? 0) >= deckSize} onPointerDown={event => event.stopPropagation()} onClick={() => changeCard(card.id, 1)} aria-label={t('roomx.5272', { p0: card.name })}>+</button></div>)}</div>}
+        </div>
+      </div>
       {unavailableCards.length > 0 && <p className="subtle">{t('room.ui.jsxp.14', { p0: tp(unavailableCards.map(id => catalog.cards[id]?.name ?? id).join("、")) })}</p>}
       <div className="deck-heading"><h3>{t('room.deck_count_of_ten')}</h3>{me && me.deck.length > 0 && <button type="button" className="text-button" onClick={() => update({ deck: [] })}>{t('room.ui.jsx.30')}</button>}<span className={me?.deck.length === deckSize ? 'good' : ''}>{t('room.ui.jsxp.15', { p0: tp(me?.deck.length ?? 0), p1: tp(deckSize) })}</span></div>
       {/* FB-088（真人 2026-11-23 10:41）：卡组预设一键填入本局构筑，省得每次开局前逐张加减十次。
@@ -288,15 +312,19 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
           （`deckPresetCardState` 判成 missing），所以下面每一行预设自己标出「几张作品未上传」，
           挑中之后底下一句写是哪几件（名字优先从这台电脑的作品库取，房里查不到也能叫出名字），
           套用之后还按「未上传／这局用不了／超出携带上限」三种原因分开报（见 applyDeckPresetPicks）。*/}
-      {!guest && <div className="deck-preset-pick">
-        <div className="deck-preset-heading"><span>{t('room.ui.deck_presets')}<HelpTip text={t('room.ui.deck_presets_hint', { p0: tp(presetSlots) })} /></span>{deckPresets.length > 0 && <button type="button" className="button secondary deck-preset-apply" disabled={!chosenPresets.length} onClick={applyDeckPresetPicks}><Wand2 size={14} />{t('room.ui.deck_presets_apply')}</button>}</div>
+      {!guest && <details className="deck-preset-pick">
+        {/* DEV-194（真人 2026-12-14 22:41：「给『卡组预设』功能增加折叠展开功能」）：这块换成原生
+            details、**默认收起**（与场地事件 FB-076、沙盒牌堆 FB-096 同一做法），开合状态不记——每次进房间
+            都回到默认态。summary 那一行保留原来的标题行（标题＋问号＋右侧「套用」）；箭头随开合转 90°。
+            「套用」在 summary 里面，点它时 preventDefault 掉默认动作，套用不会顺手把这块收回去。 */}
+        <summary className="deck-preset-heading"><ChevronRight size={13} /><span>{t('room.ui.deck_presets')}<HelpTip text={t('room.ui.deck_presets_hint', { p0: tp(presetSlots) })} /></span>{deckPresets.length > 0 && <button type="button" className="button secondary deck-preset-apply" disabled={!chosenPresets.length} onClick={event => { event.preventDefault(); applyDeckPresetPicks(); }}><Wand2 size={14} />{t('room.ui.deck_presets_apply')}</button>}</summary>
         {deckPresets.length === 0
           ? <p className="subtle">{t('room.ui.deck_presets_none')}</p>
           : <>
             <div className="deck-preset-slots">{Array.from({ length: presetSlots }, (_, slot) => <label className="deck-preset-slot" key={slot}><span>{t('room.ui.deck_presets_slot', { p0: tp(slot + 1) })}</span><select value={presetPicks[slot] ?? ''} onChange={event => setPresetPicks(current => { const next = [...current]; next[slot] = event.target.value; return next; })}><option value="">{t('room.ui.deck_presets_slot_empty')}</option>{deckPresets.map(preset => { const issues = deckPresetIssueCounts(preset, catalog, unavailableCards); return <option key={preset.id} value={preset.id}>{t('room.ui.deck_presets_option', { p0: tp(preset.name), p1: tp(preset.cards.length) })}{issues.missing > 0 ? t('room.ui.deck_presets_option_missing', { p0: tp(issues.missing) }) : ''}</option>; })}</select></label>)}</div>
             {pickedMissingCards.length > 0 && <p className="subtle deck-preset-warn">{t('room.ui.deck_presets_missing_warn', { p0: tp(pickedMissingCards.length), p1: tp(pickedMissing.map(presetWorkName).join(t('room.ui.deck_presets_separator_list'))) })}</p>}
           </>}
-      </div>}
+      </details>}
       <div className="deck-filters">
         <input type="search" aria-label={t('lobby.deck_search')} placeholder={t('lobby.deck_search')} value={deckSearch} onChange={event => setDeckSearch(event.target.value)} />
         <div className="deck-type-tabs" role="group" aria-label={t('lobby.deck_type')}>

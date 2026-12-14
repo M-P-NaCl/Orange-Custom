@@ -458,12 +458,18 @@ html[data-theme="dark"] .hand-card.is-hidden-card{background:#282828;box-shadow:
 /* FB-088（真人 2026-11-23 10:41）：卡组预设在纯深灰下的对应面——虚线框与垫深一档同 .map-panel-inspector，
    那一行灰字与卡片清单同 .deck-row small 那一档（#959595），标题行同 FB-095 折叠 summary 那档（#bdbdbd）。 */
 html[data-theme="dark"] .deck-preset-pick{background:#232323;border-color:#3f3f3f}
+html[data-theme="dark"] .deck-preset-pick>summary>svg{color:#8f8f8f}
 html[data-theme="dark"] .deck-preset-heading>span{color:#bdbdbd}
 html[data-theme="dark"] .deck-preset-row{border-bottom-color:#373737}
 html[data-theme="dark"] .deck-preset-row-copy small{color:#959595}
 /* 「作品未上传」那句提醒（真人 2026-11-23 12:23）：深色下用与工坊锁徽、覆盖导入那两处同一档赭色，
    浅色那一条在 #8a4b3f（与 .map-edit-notice.warn 同档），都不涂红——那不是错误，是要房主补上传的一件事。 */
 html[data-theme="dark"] .deck-preset-warn{color:#c9a273}
+/* FB-139（真人 2026-12-14 20:51）：「已携带一览」在纯深灰下的对应面——垫深与描边同 .deck-preset-pick，
+   行分隔线同 .deck-preset-row，标题行同折叠 summary 那一档（#bdbdbd）。 */
+html[data-theme="dark"] .deck-picked{background:#232323;border-color:#3f3f3f}
+html[data-theme="dark"] .deck-picked-heading>span{color:#bdbdbd}
+html[data-theme="dark"] .deck-picked-row{border-bottom-color:#373737}
 
 /* 效果范围叠加层的深色档：画法与浅色同一套，只换三档色。深色棋盘底约 #272727，浅色那组 #468ade
    打到 18% 之后与点阵纹理混在一起、边界几乎看不见（调查专题 `.cache/region-style-lab` 实拍对照）。
