@@ -37,7 +37,7 @@ export const CONTENT_KIND_LABELS = {
   card: t('common.content_kind.card'), character: t('common.content_kind.character'), map: t('common.content_kind.map'), reserve: t('common.content_kind.reserve'), global: t('global.kind'), subgraph: t('subgraph.kind'),
 } satisfies Record<ContentKind, string>;
 export const CHARACTER_ROLE_LABELS = {
-  player: t('common.character_role.player'), wild: t('common.character_role.wild'), boss: t('common.character_role.boss'),
+  player: t('common.character_role.player'), wild: t('common.character_role.wild'), boss: t('common.character_role.boss'), follower: t('common.character_role.follower'),
 } satisfies Record<CharacterDefinition['role'], string>;
 /** Label used when a link or list entry names another work. */
 export function contentWorkLabel(definition: { kind: ContentKind; role?: CharacterDefinition['role']; entryGraphId?: string; effectGraph?: import('./graph/types').EffectGraphDocument }) {

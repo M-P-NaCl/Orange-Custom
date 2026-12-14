@@ -47,6 +47,8 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
     position: [['top', t('graph.option.position_top')], ['bottom', t('graph.option.position_bottom')]],
     // FB-066（真人 11-13 01:19）：「限时属性调整」的计时单位，沿用储备效果那四档（DURATION_LABELS 一份，不另写一套措辞）。
     unit: Object.entries(DURATION_LABELS),
+    // FB-138（真人 2026-12-14）：「获得随从」的「代替战斗」三档（否 / 可选 / 强制）——候选与注册表那份同源。
+    battleMode: node.type === 'action:grantFollower' ? [['none', t('graph.option.follower_battle_none')], ['optional', t('graph.option.follower_battle_optional')], ['forced', t('graph.option.follower_battle_forced')]] : [],
     // DEV-141（真人 2026-11-30 的 FB-121）：「展示特效」那几个下拉。候选与顺序就是 `shared/effectFlashes.ts`
     // 那几张清单配上 labels.ts 那几张中文表（与 FIXABLE_STATS 同一条口径：一份清单两边共用，不在此处另摆一套）。
     // 只在这颗节点上出现——别的节点没有这几个 config 键。
@@ -62,6 +64,8 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
     field: document.records.find(r => r.id === node.config.recordId)?.fields.map(f => [f.id, f.label]) ?? [],
   };
   const labels: Record<string, string> = { cardType: t('graph.field_label.card_type'), hyper: t('graph.field_label.hyper'), excludeKO: t('graph.field_label.exclude_ko'), excludeSelf: t('graph.field_label.exclude_self'), descending: t('graph.field_label.descending'), highest: t('graph.field_label.highest'), reset: t('graph.field_label.reset'), end: t('graph.field_label.end'), includeMin: t('graph.field_label.include_min'), includeMax: t('graph.field_label.include_max'), rounding: t('graph.field_label.rounding'), ranges: t('graph.field_label.ranges'), cases: t('graph.field_label.cases'), object: t('graph.field_label.object'), property: t('graph.field_label.property'), key: t('graph.field_label.key'), valueType: t('graph.field_label.value_type'), itemType: t('graph.field_label.item_type'), operator: t('graph.field_label.operator'), variableId: t('graph.field_label.variable_id'), recordId: t('graph.field_label.record_id'), graphId: t('graph.field_label.graph_id'), functionId: t('graph.field_label.function_id'), operation: t('graph.field_label.operation'), field: t('graph.field_label.field'), count: t('graph.field_label.count'), stat: t('graph.field_label.stat'), mode: t('graph.field_label.mode'), costMin: t('graph.field_label.cost_min'), costMax: t('graph.field_label.cost_max'), levelMin: t('graph.field_label.level_min'), levelMax: t('graph.field_label.level_max'), tags: t('graph.field_label.tags'), tagMode: t('graph.field_label.tag_mode'), conditionGraphId: t('graph.field_label.card_condition'), label: t('graph.field_label.label'), text: t('graph.field_label.text'), name: t('graph.field_label.name'), reserveId: t('graph.field_label.reserve_id'), cardId: t('graph.field_label.card_id'), panelType: t('graph.field_label.panel_type'), turnScope: t('graph.field_label.turn_scope'), unit: t('graph.field_label.duration_unit'),
+    // FB-138：「获得随从」那颗属性页上五个配置项的字段名（代替战斗下拉＋场合 / 共用 / 可交换 / 可复活四个勾选）。
+    battleMode: t('graph.field_label.follower_battle_mode'), scopeDef: t('graph.field_label.follower_scope_def'), scopeAtk: t('graph.field_label.follower_scope_atk'), share: t('graph.field_label.follower_share'), swap: t('graph.field_label.follower_swap'), revive: t('graph.field_label.follower_revive'),
     // 「伤害调整」的字段名；上下限数字框只供旧作品的已有配置使用。
     direction: t('graph.field_label.damage_direction'), min: t('graph.field_label.damage_min'), max: t('graph.field_label.damage_max'), scopes: t('graph.field_label.damage_scopes'),
     // DEV-141（FB-121）：「展示特效」那五个下拉的字段名（共用两个字在那儿看不出在选什么，与上面 fx_* 那几条词条一一对应）。

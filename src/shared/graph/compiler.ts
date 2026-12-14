@@ -21,7 +21,7 @@ import { assignable, t, valueType, type EffectGraphDocument, type EffectGraph, t
 const identifier = z.string().min(1).max(100).refine(v => !['__proto__', 'constructor', 'prototype'].includes(v));
 const typeSchema: z.ZodType<TypeDescriptor> = z.lazy(() => z.union([
   z.object({ kind: z.enum(['any', 'number', 'finite', 'boolean', 'text', 'exec', 'music']) }),
-  z.object({ kind: z.literal('object'), object: z.enum(['unit', 'player', 'npc', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle']), alternatives: z.array(z.enum(['unit', 'player', 'npc', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle'])).max(14).optional() }),
+  z.object({ kind: z.literal('object'), object: z.enum(['unit', 'player', 'npc', 'follower', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle']), alternatives: z.array(z.enum(['unit', 'player', 'npc', 'follower', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle'])).max(15).optional() }),
   z.object({ kind: z.enum(['list', 'optional']), item: typeSchema }), z.object({ kind: z.literal('record'), id: identifier }), z.object({ kind: z.literal('enum'), values: z.array(z.string().max(100)).max(64) }),
 ]));
 const graphPort = z.object({ id: identifier, label: z.string().max(100), type: typeSchema, default: z.unknown().optional() });
@@ -295,7 +295,7 @@ export function validValue(value: Value, type: TypeDescriptor, document: EffectG
     if (!value || typeof value !== 'object') return false;
     if ('$music' in value) return isMusicValue(value);
     if ('$record' in value) return validValue(value, { kind: 'record', id: value.$record }, document, depth + 1);
-    if ('$ref' in value) return typeof value.id === 'string' && identifier.safeParse(value.id).success && ['unit', 'player', 'npc', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle'].includes(value.$ref);
+    if ('$ref' in value) return typeof value.id === 'string' && identifier.safeParse(value.id).success && ['unit', 'player', 'npc', 'follower', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle'].includes(value.$ref);
     return 'infinity' in value && (value.infinity === 1 || value.infinity === -1) && Object.keys(value).length === 1;
   }
   if (!validValue(value, t.any, document, depth + 1)) return false;

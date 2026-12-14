@@ -37,6 +37,14 @@ export const engineGeneratedTexts = {
   // 「展示列表」（真人 2026-12-12）：指定的那位玩家按了「确认」时留一条，同一口径。
   'engine.log.list_confirmed': '{name} 确认了展示列表',
   'engine.log.revived': '{name} 复活',
+  // FB-138（真人 2026-12-14）：「随从」的获得 / 保留 / 失去 / 交换日志与两次选择的提示。
+  'engine.log.follower_gained': '{owner} 获得随从「{name}」',
+  'engine.log.follower_keep_current': '保留了原有的随从「{name}」',
+  'engine.log.follower_lost': '{owner} 失去了随从「{name}」',
+  'engine.log.follower_swapped': '{owner} 与随从「{name}」交换了角色',
+  'engine.prompt.follower_keep': '保留哪一份随从？',
+  'engine.prompt.follower_battle': '这场战斗谁来打？',
+  'engine.label.fight_self': '玩家本人',
   'engine.log.defend_roll': '{name} {kind}掷骰 {total}{unhurt}',
   'engine.log.unhurt': '，未受伤',
   'engine.log.end_turn_discard': '回合结束弃牌',
@@ -156,6 +164,10 @@ export const engineGeneratedTexts = {
   'engine.error_action_not_yours': '当前操作已失效，或还没有轮到你',
   'engine.error_option_invalid': '不是一个合法选项',
   'engine.error_effect_state_lost': '效果状态丢失',
+  // FB-138：「随从」三颗动作节点的报错。
+  'engine.error.follower_character_missing': '随从角色作品 {id} 不存在',
+  'engine.error.follower_missing': '{name} 没有随从',
+  'engine.error.follower_not_swappable': '{name} 不可交换——获得时没勾「可交换」',
   'engine.error_player_missing': '玩家不存在',
   'engine.error_card_uses_exhausted': '本回合移动前可用卡片次数已用完',
   'engine.error_battle_state_lost': '战斗状态丢失',

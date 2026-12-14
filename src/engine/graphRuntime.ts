@@ -166,6 +166,13 @@ export function executeGraph(rootDocument: EffectGraphDocument, graphId: string,
         case 'property': value = objectProperty(host.state, inputs.object, String(node.config.property), host.context, host.passive, locateCard); break;
         case 'lookup': value = lookupObject(host.state, node.config.object as ObjectKind, String(inputs.id), host.context, locateCard); break;
         case 'cast': value = isReference(inputs.object) ? lookupObject(host.state, node.config.object as ObjectKind, inputs.object.id, host.context) : null; break;
+        // FB-138：「获取随从」——取「目标」那一位玩家的随从对象；没有（或已失去）给空值。
+        case 'getFollower': {
+          const target = inputs.target;
+          const owner = isReference(target) && ['player', 'unit'].includes(target.$ref) ? host.state.players.find(p => p.id === target.id) : undefined;
+          value = owner?.follower && !owner.follower.removed ? ref('follower', owner.follower.id) : null;
+          break;
+        }
         case 'exists': value = inputs.value !== null && (!isReference(inputs.value) || !!lookupObject(host.state, inputs.value.$ref, inputs.value.id, host.context, locateCard)); break;
         case 'unwrap': if (inputs.value === null) { tick(node, inputs); throw new Error(t('engine.graph_optional_value_empty')); } value = inputs.value; break;
         case 'coalesce': value = inputs.value ?? inputs.fallback; break;

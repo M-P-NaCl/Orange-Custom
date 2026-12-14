@@ -12,7 +12,7 @@ import { createGraph, createNode, t as gt } from '../src/shared/graph/types';
 import type { EffectGraphDocument } from '../src/shared/graph/types';
 import { samplePack, toCatalog, definitions } from '../src/shared/sample';
 import { BLANK_HYPER_ID } from '../src/shared/blankHyper';
-import type { CardDefinition, CharacterDefinition, Definition, MapDefinition, ReserveDefinition, Script } from '../src/shared/types';
+import type { CardDefinition, CharacterDefinition, Definition, MapDefinition, ReserveDefinition, Script, Statement } from '../src/shared/types';
 
 describe('portable, validated content',()=>{
   it('carries the battle-usable flag through saving and leaves older works untouched',()=>{
@@ -33,6 +33,54 @@ describe('portable, validated content',()=>{
     const legacy=structuredClone(samplePack());
     (legacy.definitions as CardDefinition[]).forEach(item=>{ if(item.kind==='card') delete item.battleUsable; });
     expect(validatePack(legacy).definitions.every(item=>item.kind!=='card'||!('battleUsable' in item))).toBe(true);
+  });
+
+  it('carries the follower statements and the follower role through saving (FB-138)',()=>{
+    // FB-138（真人 2026-12-14「引入随从功能」）：随从是第三种单位——role 枚举多一档，
+    // 三颗随从语句（获得 / 交换 / 失去）走与其他语句同一条校验与字节往返。
+    const pack=structuredClone(samplePack());
+    const follower=pack.definitions.find(item=>item.kind==='character'&&item.id==='seed-wild') as CharacterDefinition;
+    // 把野怪那件改成随从角色（获得节点不限 role——这条正好钉「任何角色作品都能当随从」）。
+    follower.role='follower';
+    const card=pack.definitions.find(item=>item.kind==='card'&&item.cardType==='boost') as CardDefinition;
+    card.effectGraph=undefined;
+    card.scripts=[{event:'onPlay',body:[
+      {op:'grantFollower',target:{op:'context',key:'self'},characterId:'seed-wild',battleMode:'optional',scopeDef:true,scopeAtk:false,share:true,swap:true,revive:false},
+      {op:'swapFollower',target:{op:'context',key:'self'}},
+      {op:'loseFollower',target:{op:'context',key:'self'}},
+    ]}];
+    const validated=validatePack(pack);
+    expect((validated.definitions.find(item=>item.id==='seed-wild') as CharacterDefinition).role).toBe('follower');
+    const validatedCard=validated.definitions.find(item=>item.id===card.id) as CardDefinition;
+    expect(validatedCard.scripts[0].body.map(node=>node.op)).toEqual(['grantFollower','swapFollower','loseFollower']);
+    // 字节往返之后五份配置一字不改。
+    const round=decodePack(encodePack(validated));
+    const roundCard=round.definitions.find(item=>item.id===card.id) as CardDefinition;
+    const grant=roundCard.scripts[0].body[0] as Extract<Statement,{op:'grantFollower'}>;
+    expect([grant.characterId,grant.battleMode,grant.scopeDef,grant.scopeAtk,grant.share,grant.swap,grant.revive]).toEqual(['seed-wild','optional',true,false,true,true,false]);
+    // 两条文本通道都把配置摘要写出来：语句通道（作品明细里那份生成文本）与节点图通道。
+    const statementText=effectTextParts(validatedCard.scripts,validatedCard.cardType,undefined,undefined).map(part=>typeof part==='string'?part:part.label).join('');
+    expect(statementText).toContain('获得随从');
+    expect(statementText).toContain('可选代替');
+    expect(statementText).toContain('只代替进攻'); // scopeAtk 勾掉、scopeDef 留着＝只代替进攻
+    expect(statementText).toContain('共用玩家内容');
+    expect(statementText).toContain('倒下即移除');
+    const nodeGraph=createGraph('event','随从','onPlay');
+    const grantNode=createNode('action:grantFollower');
+    grantNode.config={battleMode:'optional',scopeDef:true,scopeAtk:false,share:true,swap:true,revive:false};
+    grantNode.values={target:{$ref:'player',id:'p1'},definition:{$ref:'character',id:'seed-wild'}};
+    nodeGraph.nodes.push(grantNode);
+    nodeGraph.edges.push({id:'run',source:nodeGraph.nodes[0].id,sourcePort:'next',target:grantNode.id,targetPort:'in',kind:'exec'});
+    const graphText=graphEffectText({version:2,graphs:[nodeGraph],variables:[],records:[]},nodeGraph.id);
+    expect(graphText).toContain('获得随从');
+    expect(graphText).toContain('可选代替');
+    expect(graphText).toContain('只代替进攻');
+    expect(graphText).toContain('倒下即移除');
+    // 旧包（版本号 6）照旧通得过：随从的 role 与语句只写在新作品里。
+    const legacy=structuredClone(samplePack());
+    legacy.version=6;
+    expect(validatePack(legacy).version).toBe(CONTENT_VERSION);
+    expect(validatePack(legacy).definitions.every(item=>item.kind!=='character'||item.role!=='follower')).toBe(true);
   });
 
   it('carries the held-work display badge through saving, holds its shape, and leaves older works untouched (FB-120)',()=>{

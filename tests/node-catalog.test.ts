@@ -18,7 +18,7 @@ describe('node insertion catalog', () => {
     const guide = createNodeCatalog(document, graph, [], true);
     const library = createNodeCatalog(document, graph);
     const roots = [...new Set(guide.map(item => item.categoryId.split('.')[0]))];
-    expect(roots).toEqual(['flow', 'values', 'variables', 'lists', 'objects', 'subgraphs', 'random', 'game', 'cards', 'globals', 'reserves', 'passive', 'presentation', 'debug', 'canvas']);
+    expect(roots).toEqual(['flow', 'values', 'variables', 'lists', 'objects', 'subgraphs', 'random', 'game', 'cards', 'globals', 'followers', 'reserves', 'passive', 'presentation', 'debug', 'canvas']);
     expect(library.some(item => item.key === 'entry' || item.identity === 'passive')).toBe(false);
     expect(library.find(item => item.key === 'return')).toEqual(guide.find(item => item.key === 'return'));
     expect(catalogIdentityText(guide.find(item => item.key === 'entry')!)).toContain('自动生成');
@@ -81,6 +81,24 @@ describe('node insertion catalog', () => {
     expect(recordNodeProblem('action:notice')).toBeUndefined();
     expect(recordNodeProblem('kit:randomItem')).toBeTruthy();
     expect(recordNodeProblem('kit:filterHand')).toBeUndefined();
+  });
+
+  it('places the follower nodes like their peers: three actions blocked in read-only graphs, the query stays pure (FB-138)', () => {
+    // FB-138（真人 2026-12-14）：随从的三颗操作节点是可执行节点——常驻图与函数字图照「获得储备效果」
+    // 那条口径拒收（只读图不能执行此操作）；「获取随从」查询是纯节点，常驻图照收。
+    const graph = createGraph('passive', '常驻');
+    const doc: EffectGraphDocument = { version: 2, graphs: [graph], variables: [], records: [] };
+    for (const type of ['action:grantFollower', 'action:swapFollower', 'action:loseFollower']) {
+      const node = createNode(type);
+      graph.nodes.push(node);
+      expect(nodePlacementProblems(node, nodeDefinition(node, graph, doc), graph, definition).join('\n')).toContain('只读图不能执行此操作');
+      expect(recordNodeProblem(type)).toBeTruthy();
+      graph.nodes.pop();
+    }
+    const query = createNode('getFollower');
+    graph.nodes.push(query);
+    expect(nodePlacementProblems(query, nodeDefinition(query, graph, doc), graph, definition)).toEqual([]);
+    expect(recordNodeProblem('getFollower')).toBeUndefined();
   });
 
   it('checks nested calls in record-only events without rejecting a safe logging procedure', () => {

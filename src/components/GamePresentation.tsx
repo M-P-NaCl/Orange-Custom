@@ -24,7 +24,8 @@ export function GamePresentation({ game, cue, reduced, onFinish, exiting = false
   const damage = !waitingForRoll && !rolling && data && 'damage' in data ? data.damage
     : data?.type === 'resource' && data.resource === 'hp' && data.delta < 0 && battleWindow ? { target: data.actor, amount: -data.delta } : undefined;
   const press = useInspectPress<HTMLButtonElement>();
-  const unit = (id: string) => game.players.find(p => p.id === id) ?? game.npcs.find(p => p.id === id);
+  // FB-138：随从替战的那几场，参战方是随从实例——第三种单位同样查得到（生命 / 实时属性都随视图下发）。
+  const unit = (id: string) => game.players.find(p => p.id === id) ?? game.npcs.find(p => p.id === id) ?? game.players.find(p => p.follower?.id === id)?.follower;
   const name = (id: string) => { if (id === '__global') return t('global.owner'); const p = unit(id); return p && ('name' in p ? p.name : game.catalog.characters[p.characterId]?.name) || t('room.ui.value_0'); };
   const portrait = (id: string, side?: 'left' | 'right') => {
     const p = unit(id); const character = p && game.catalog.characters[p.characterId];
@@ -76,6 +77,8 @@ export function GamePresentation({ game, cue, reduced, onFinish, exiting = false
         // 演出台这里不再重复弹一个空壳。
         : data?.type === 'publicList' ? null
         : data?.type === 'battleEnd' ? <strong>{t('room.ui.text_0')}</strong>
+        // FB-138：随从的获得 / 失去 / 交换三档各弹一条（「可复活」那一档走通用的 'revive' 演出）。
+        : data?.type === 'follower' ? <><span className="cue-eyebrow">{t('room.ui.follower_cue_eyebrow')}</span><strong className="cue-notice">{t(data.action === 'gain' ? 'room.ui.follower_cue_gain' : data.action === 'lose' ? 'room.ui.follower_cue_lose' : 'room.ui.follower_cue_swap', { name: data.name ?? '' })}</strong>{data.source && <small className="cue-resource-source">{data.source}</small>}</>
         : data ? <>{portrait(data.actor)}<strong className="cue-title">{data.type === 'turn' ? t('room.ui.s198') : data.type === 'ko' ? t('room.ui.s199') : data.type === 'revive' ? t('room.ui.s200') : data.type === 'boss' ? t('room.ui.s201') : data.type === 'norma' ? t('roomx.5276', { p0: data.level }) : t('room.ui.text_1')}</strong>{['norma', 'victory'].includes(type) && <><Icon size={40} /><div className="cue-confetti" aria-hidden="true">{Array.from({ length: 12 }, (_, i) => <i key={i} style={{ '--i': i } as React.CSSProperties} />)}</div></>}</>
         : battleWindow ? battleActions ? null : battleSettled ? null : <span className="battle-waiting">{t('room.ui.jsx.18')}</span> : <><Icon size={32} /><strong>{cue?.text}{cue?.card && ` ${cue.card.name}`}</strong></>}</div>
       <div key="dice-slot" className="dice-slot">{diceData && <PresentationDice rollId={cue?.seq} waiting={waitingForRoll} rolling={rolling} raw={diceData.raw} total={diceData.total} dice={diceData.dice} onRoll={onRoll} />}</div>

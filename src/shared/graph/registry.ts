@@ -39,7 +39,10 @@ export const objectProperties: Record<ObjectKind, ObjectProperty[]> = {
   unit: props(creatureProperties),
   player: props(creatureProperties),
   npc: props(creatureProperties),
-  character: props([...identity, ['music', tx('music.label'), t.optional(t.music)], ['role', tx('node.object_properties_role'), { kind: 'enum', values: ['player', 'wild', 'boss'] }], ['hp', tx('node.object_properties_hp'), t.finite], ['handKeep', STAT_LABELS.handKeep, t.finite], ...(['atk', 'def', 'evd', 'rec'] as const).map(key => [key, STAT_LABELS[key], t.number] as [string, string, TypeDescriptor]), ['hyper', tx('node.object_properties_hyper'), t.optional(t.object('cardDefinition'))], ['cardUses', tx('node.object_properties_card_uses'), t.finite], ['inlineReserves', tx('node.object_properties_inline_reserves'), t.list(t.object('reserveDefinition'))], ['tags', tx('node.object_properties_tags'), t.list(t.text)]]),
+  // FB-138：随从实例的属性面——角色信息＋生命＋四属性＋状态＋ko/恢复，外加主人、位置（跟随主人）与它自己的储备。
+  // 没有手牌 / 星星 / 等级 / 席位（那些是玩家本体的事；共用手牌那条口径读的是主人的手牌）。
+  follower: props([...identity, ['hp', tx('node.unit_properties_hp'), t.number], ['maxHp', tx('node.unit_properties_max_hp'), t.finite], ...(['atk', 'def', 'evd', 'rec'] as const).map(key => [key, STAT_LABELS[key], t.number] as [string, string, TypeDescriptor]), ['character', tx('node.unit_properties_character'), t.object('character')], ['reserves', tx('node.unit_properties_reserves'), t.list(t.object('reserve'))], ['ko', tx('node.creature_properties_ko'), t.boolean], ['recovery', tx('node.creature_properties_recovery'), t.number], ['owner', tx('node.object_properties_owner'), player], ['position', tx('node.creature_properties_position'), t.optional(t.object('panel'))]]),
+  character: props([...identity, ['music', tx('music.label'), t.optional(t.music)], ['role', tx('node.object_properties_role'), { kind: 'enum', values: ['player', 'wild', 'boss', 'follower'] }], ['hp', tx('node.object_properties_hp'), t.finite], ['handKeep', STAT_LABELS.handKeep, t.finite], ...(['atk', 'def', 'evd', 'rec'] as const).map(key => [key, STAT_LABELS[key], t.number] as [string, string, TypeDescriptor]), ['hyper', tx('node.object_properties_hyper'), t.optional(t.object('cardDefinition'))], ['cardUses', tx('node.object_properties_card_uses'), t.finite], ['inlineReserves', tx('node.object_properties_inline_reserves'), t.list(t.object('reserveDefinition'))], ['tags', tx('node.object_properties_tags'), t.list(t.text)]]),
   card: props([['id', tx('node.object_properties_id'), t.text], ['definition', tx('node.object_properties_definition'), t.object('cardDefinition')], ['cost', tx('node.object_properties_cost'), t.finite], ['owner', tx('node.object_properties_owner'), t.optional(player)], ['location', tx('node.object_properties_location'), { kind: 'enum', values: ['hand', 'deck', 'discard', 'trap', 'banner', 'playing'] }], ['panel', tx('node.creature_properties_position'), t.optional(t.object('panel'))], ['generated', tx('node.object_properties_generated'), t.boolean], ['blank', tx('node.object_properties_blank'), t.boolean], ['tags', tx('node.object_properties_tags.2'), t.list(t.text)]]),
   cardDefinition: props([...identity, ['music', tx('music.label'), t.optional(t.music)], ['cardType', tx('node.object_properties_card_type'), { kind: 'enum', values: ['boost', 'battle', 'trap', 'event', 'gift', 'banner'] }], ['battleUsable', tx('node.object_properties_battle_usable'), t.boolean], ['cost', tx('node.object_properties_cost'), t.finite], ['level', tx('node.creature_properties_level'), t.finite], ['hyper', tx('node.object_properties_hyper.2'), t.boolean], ['maxCopies', tx('node.object_properties_max_copies'), t.finite], ['inlineReserves', tx('node.object_properties_inline_reserves'), t.list(t.object('reserveDefinition'))], ['tags', tx('node.object_properties_tags'), t.list(t.text)]]),
   panel: props([['id', 'ID', t.text], ['label', tx('node.identity_name'), t.text], ['type', tx('node.object_properties_type'), t.text], ['baseType', tx('node.object_properties_base_type'), t.text], ['exits', tx('node.object_properties_exits'), t.list(t.object('panel'))], ['players', tx('node.object_properties_players'), t.list(player)], ['owners', tx('node.object_properties_owners'), t.list(player)], ['multiplier', tx('node.object_properties_multiplier'), t.finite], ['warpGroup', tx('node.object_properties_warp_group'), t.optional(t.finite)], ['x', tx('node.object_properties_x'), t.finite], ['y', tx('node.object_properties_y'), t.finite]]),
@@ -67,6 +70,9 @@ define('properties', tx('node.define_properties'), 'pure', [port('object', tx('n
 define('property', tx('node.define_property'), 'pure', [port('object', tx('node.define_.3'), unit)], [result(t.number)], { object: 'unit', property: 'hp' });
 define('lookup', tx('node.define_lookup'), 'pure', [port('id', 'ID', t.text, '')], [result(t.optional(unit))], { object: 'unit' });
 define('cast', tx('node.define_cast'), 'pure', [port('object', tx('node.define_.3'), unit)], [result(t.optional(player))], { object: 'player' });
+// FB-138（真人 2026-12-14）：「获取随从」——纯查询：取「玩家」端口那一位的随从对象，没有（或已失去）给空值。
+// 随从是第三种单位：拿到它之后，生命 / 属性 / 储备照旧走「获取属性」与单位端口那一条通道。
+define('getFollower', tx('node.define_get_follower'), 'pure', [port('target', tx('node.actions_target'), player)], [result(t.optional(t.object('follower')))], {});
 define('exists', tx('node.define_exists'), 'pure', [port('value', tx('node.define_value'), t.any)], [result(t.boolean)]);
 define('unwrap', tx('node.define_unwrap'), 'pure', [port('value', tx('node.define_value'), t.any)], [result()], {}, true, tx('node.define_.5'));
 define('coalesce', tx('node.define_coalesce'), 'pure', [port('value', tx('node.define_value'), t.any), port('fallback', tx('node.define_coalesce'), t.any, 0)], [result()]);
@@ -125,6 +131,12 @@ const actions: [string, string, GraphPort[], Record<string, unknown>?][] = [
   ['extraTurn', tx('node.actions_extra_turn'), [port('target', tx('node.actions_target'), player), count]],
   ['panel', tx('node.actions_panel.2'), [port('panel', tx('node.actions_panel.3'), t.object('panel'))], { panelType: 'neutral' }],
   ['grantReserve', tx('node.actions_grant_reserve'), [target, port('definition', tx('node.object_properties_definition.2'), t.object('reserveDefinition')), port('duration', tx('node.actions_duration'), t.number, 1), port('layers', tx('node.object_properties_layers'), t.finite, 1)]],
+  // FB-138（真人 2026-12-14「引入随从功能」）：「随从」三颗动作节点。代替战斗三档（否 / 可选 / 强制）、
+  // 两个场合勾选（防守时 / 进攻时，全不勾＝任何涉及他的战斗都算）、共用玩家内容（手牌 / 储备 / 状态全共用）、
+  // 可交换、可复活都写在节点属性里——「获得随从」那一刻复制进随从实例，交换不改变它们。
+  ['grantFollower', tx('node.actions_grant_follower'), [port('target', tx('node.actions_target'), player), port('definition', tx('node.object_properties_definition.2'), t.object('character'))], { battleMode: 'none', scopeDef: true, scopeAtk: true, share: false, swap: false, revive: true }],
+  ['swapFollower', tx('node.actions_swap_follower'), [port('target', tx('node.actions_target'), player)]],
+  ['loseFollower', tx('node.actions_lose_follower'), [port('target', tx('node.actions_target'), player)]],
   ['endReserve', tx('node.actions_end_reserve'), [target, port('definition', tx('node.object_properties_definition.2'), t.object('reserveDefinition'))]],
   ['consumeReserve', tx('node.actions_consume_reserve'), [target, port('definition', tx('node.object_properties_definition.2'), t.object('reserveDefinition')), port('amount', tx('node.target_count'), t.finite, 1)], { mode: 'layers' }],
   ['endReserveInstance', tx('node.actions_end_reserve_instance'), [port('reserve', tx('node.unit_properties_reserves'), t.object('reserve'))]],
@@ -179,7 +191,8 @@ export const nodeDefinitions = nodes;
 
 // Old expressions stay explicit, editable nodes. Their evaluation order is preserved by the migration compiler.
 const legacyInputs: Record<string, string[]> = { read: ['target'], reserveLayers: ['target'], random: ['min', 'max'], rollDie: ['target'], binary: ['left', 'right'], not: ['value'], length: ['list'], at: ['list', 'index'], set: ['value'], remember: ['value'], if: ['condition'], repeat: ['count'], while: ['condition'], forEach: ['list'], choose: ['options'], displayList: ['options', 'target'], grantReserve: ['target', 'duration', 'layers'], consumeReserve: ['target', 'amount'], endReserve: ['target'], revive: ['target', 'hp'], knockOut: ['target'], battle: ['target'], transferCard: ['target', 'card'], change: ['target', 'amount'], heal: ['target', 'amount'], damage: ['target', 'amount'], draw: ['target', 'count'], giveCard: ['target'], discard: ['target', 'count'], move: ['target', 'panel'], panel: ['panel'], passiveModifier: ['target', 'amount'], // DEV-141（FB-121）：旧版语句里的「展示特效」三个表达式端口（种类／强度／配色／落点是普通字段，不走端口）。
-  showEffect: ['target', 'panel', 'text'] };
+  showEffect: ['target', 'panel', 'text'], // FB-138（真人 2026-12-14）：「随从」三颗语句的「目标」端口（其余字段是普通 config，不走端口）。
+  grantFollower: ['target'], swapFollower: ['target'], loseFollower: ['target'] };
 export const legacyExpressions = new Set(['literal', 'variable', 'memory', 'context', 'read', 'reserveLayers', 'random', 'rollDie', 'binary', 'not', 'list', 'length', 'at']);
 export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: EffectGraphDocument): NodeDefinition {
   if (node.type.startsWith('legacy:')) {
@@ -230,6 +243,8 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
     collection: ['operation', ['length', 'at', 'contains', 'unique', 'filter', 'map', 'find', 'count', 'sum', 'sort']],
     'action:draw': ['mode', ['draw', 'take']], 'action:consumeReserve': ['mode', ['layers', 'duration']],
     'action:consumeReserveInstance': ['mode', ['layers', 'duration']], 'action:panel': ['panelType', Object.keys(PANEL_LABELS)],
+    // FB-138：「获得随从」的「代替战斗」三档（否 / 可选 / 强制）——候选与措辞在 graphNode.ts 同源。
+    'action:grantFollower': ['battleMode', ['none', 'optional', 'forced']],
   };
   const choice = choices[node.type];
   if (choice && node.config[choice[0]] !== undefined && !choice[1].includes(String(node.config[choice[0]]))) throw new Error(tx('node.node_definition_'));
@@ -256,6 +271,13 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
     if (!['atk', 'def', 'evd', 'rec', 'move', 'handKeep', 'cardUses', 'diceCount', 'diceMultiply'].includes(String(config.stat))
       || !STAT_OPERATORS.includes(String(config.operator ?? '+') as StatOperator)) throw new Error(tx('node.node_definition_'));
     definition.configOptions = { operator: operatorOptions() };
+  }
+  // FB-138：「获得随从」的「代替战斗」下拉与场合 / 共用 / 可交换 / 可复活四个勾选——
+  // 候选与措辞同源（graph.option.follower_battle_* 那组词条），布尔档不对当场点名（与 kit: 那批同一句报错）。
+  if (node.type === 'action:grantFollower') {
+    const config = { ...definition.config, ...node.config };
+    for (const key of ['scopeDef', 'scopeAtk', 'share', 'swap', 'revive']) if (typeof config[key] !== 'boolean') throw new Error(tx('node.node_definition_.11'));
+    definition.configOptions = { battleMode: [['none', tx('graph.option.follower_battle_none')], ['optional', tx('graph.option.follower_battle_optional')], ['forced', tx('graph.option.follower_battle_forced')]] };
   }
 
   if (node.type === 'properties') { const type = propertyInputType(node, graph, document); definition.outputs = propertyPorts(type, document); definition.label = type.kind === 'object' ? tx('enginegraph.11152', { p0: objectLabels[type.object] }) : type.kind === 'record' ? tx('enginegraph.11152', { p0: document.records.find(r => r.id === type.id)?.name ?? tx('engine.s90') }) : tx('node.define_properties'); }

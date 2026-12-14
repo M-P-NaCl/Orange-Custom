@@ -203,6 +203,21 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
         : se('effect.statement.choose_public_no_chooser', { options: e(node.options), name: node.name, label: JSON.stringify(node.label) }))];
       // 「展示列表」（真人 2026-12-12）：只给指定玩家看、只确认不选择，明细里同样写明。
       case 'displayList': return [line(se('effect.statement.display_list', { options: e(node.options), who: e(node.target), label: JSON.stringify(node.label) }))];
+      // FB-138（真人 2026-12-14）：「随从」三颗语句——明细写明目标与作品；「获得随从」把节点上配的
+      // 代替战斗 / 场合 / 共用 / 可交换 / 可复活也摘要出来（与节点图生成文本同一套措辞）。
+      case 'grantFollower': {
+        const notes: string[] = [];
+        const mode = node.battleMode ?? 'none';
+        if (mode !== 'none') notes.push(mode === 'optional' ? tx('effect.follower_battle_optional') : tx('effect.follower_battle_forced'));
+        if (node.scopeDef === false && node.scopeAtk !== false) notes.push(tx('effect.follower_scope_def_only'));
+        else if (node.scopeAtk === false && node.scopeDef !== false) notes.push(tx('effect.follower_scope_atk_only'));
+        if (node.share === true) notes.push(tx('effect.follower_share_note'));
+        if (node.swap === true) notes.push(tx('effect.follower_swap_note'));
+        if (node.revive === false) notes.push(tx('effect.follower_no_revive_note'));
+        return [line(se('effect.statement.grant_follower', { who: e(node.target), work: workLink('character', node.characterId), note: notes.length ? tx('effect.follower_note_prefix', { notes: notes.join(tx('effect.follower_note_separator')) }) : '' }))];
+      }
+      case 'swapFollower': return [line(se('effect.statement.swap_follower', { who: e(node.target) }))];
+      case 'loseFollower': return [line(se('effect.statement.lose_follower', { who: e(node.target) }))];
       case 'log': return [line(se('effect.statement.log', { text: JSON.stringify(node.text) }))];
       // FB-032：「弹窗提示」只出画面、不进结算，措辞里写明，免得作者以为它会改状态。
       case 'playMusic': return [[prefix, tx('music.action_help')]];

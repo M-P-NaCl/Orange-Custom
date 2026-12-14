@@ -142,6 +142,14 @@ const AUTHORING_GUIDE = `你是 Orange Custom 的效果节点作者。任务：�
 - 给予、结束、消耗用 action:grantGlobal/endGlobal/consumeGlobal，定义端口仍是 reserveDefinition。查询用 kit:globalInstances/globalLayers；结果是 reserve 实例，可读属性、写实例记录、结束或消耗实例。给予内置全局仍限所属作品那一圈。
 - global 的 turn 按每回合结束消耗；chapter/battle/eachTurn 与储备一致。
 
+## 随从（FB-138）
+- 随从是第三种单位（玩家与野怪 / Boss 之外），挂在玩家身上：每人最多一份。action:grantFollower 的 definition 端口接任意角色作品（不限于随从角色），target 接玩家。已有时问「保留哪一份」，落选那份丢弃（状态随实例清空）。
+- 获得那一刻把 config 复制进实例：battleMode（none 不代替 / optional 每场问 / forced 直接替）、scopeDef 与 scopeAtk（场合勾选，全不勾＝任何涉及他的战斗都算）、share（共用主人的手牌 / 储备 / 状态）、swap（可交换）、revive（可复活）。之后交换不改变这些配置。
+- 战斗：涉及主人的战斗可由随从代替——参战方换成随从，攻防与承伤都算随从的；不共用时随从不选战斗卡（同野怪），共用时从主人手牌里选（星与等级按主人判）。星星与胜利数仍转移给主人。
+- action:swapFollower 把玩家的角色与随从的角色互换：生命各得对方当前的数值（夹在新身体上限内），手牌 / 储备 / 星星留在原玩家，状态各自留在各自身体；可再交换换回。action:loseFollower 移除；getFollower 查询（没有给空值）。
+- 随从的生命 / 属性 / 储备照玩家与野怪那条单位通道读写：properties、伤害、治疗与常驻修正都能作用在它身上；action:battle 的对手也可以是随从；kit:unitKind 多一档 isFollower 与 follower 输出。
+- 随从没有手牌 / 星星 / 等级，位置跟着主人。勾了「可复活」时倒下走恢复掷骰那套系统（失败不移除）；没勾时倒下即移除——**可交换的随从例外**（它保持倒下状态，不移出，照样能被「复活」节点救回、再交换）。CPU 的可选代替固定选随从，重复获得固定保留新的。
+
 ## 2 effects 快照的结构
 
 effects = {"version":1,"effect":节点文档,"reserves":[卡内储备,…]}
@@ -206,7 +214,7 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 
 - {"kind":"music"} 音乐：从地图、角色、卡片或储备效果的 music 属性获取，可传递／存储，只能由 action:playMusic 播放；空值停止，不构造音乐常量、不转换文本或数值。作品自带音乐由对局自动播放：储备＝获得时、礼物＝获得时、其余卡片＝使用时、陷阱＝触发时；没配置就不改变当前音乐，不回退地图。
 - {"kind":"number"} 数值，可为 ±∞｜{"kind":"finite"} 有限数值｜{"kind":"boolean"}｜{"kind":"text"}｜{"kind":"any"}
-- {"kind":"object","object":对象类型}，对象类型取 unit｜player｜npc｜character｜card｜cardDefinition｜panel｜map｜reserve｜reserveDefinition｜game｜event｜battle
+- {"kind":"object","object":对象类型}，对象类型取 unit｜player｜npc｜follower｜character｜card｜cardDefinition｜panel｜map｜reserve｜reserveDefinition｜game｜event｜battle
 - {"kind":"list","item":类型}｜{"kind":"optional","item":类型}｜{"kind":"record","id":"结构id"}｜{"kind":"enum","values":["a","b"]}
 
 ## 6 常量的合法写法
@@ -242,6 +250,7 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 - action:showEffect：执行节点（in / next）。config={effect:<种类>, power:"small"|"normal"|"large", tone:"seat"|"gold"|"white"|"red"|"blue"|"green"|"purple", anchor:"unit"|"panel"|"center"}。种类按三种范围分组（范围由种类派生、config 里不存范围）：棋盘十件 burst／ring／rise／text／doubleRing／tileGlow／starRain／starBurst／vortex／beam（锚在单位／格子／画面中央）；全屏八件 screenFlash／shockwave／sweep／starStorm／edgeGlow／vignette／impactLines／banner（罩住整块显示区域——svg 视口，宽屏下连棋盘边界外的留白一起罩住；锚点钉死画面中央，anchor 写了也不起作用）；镜头四件 shake／punchIn／zoomOut／panTo（动镜头本身、画面上什么都不出现；镜头特效同屏只有一颗，新来的替换旧的，到期镜头归位）。端口随 config 变：anchor=unit 才有 target（可选玩家引用，空＝效果拥有者），anchor=panel 才有 panel（可选格子引用，空＝效果拥有者所在格），effect 为 text 或 banner 才有 text（一行短文本，最多 12 字，超出截断）；全屏各件与 shake／zoomOut 没有落点端口。纯展示：不改数值、不动流程、也不产生等待；落点解析不到就退让（挂在单位→效果拥有者→画面中央，落在格子→所在格→画面中央），文字留空退成 burst（banner 留空退成 screenFlash）。
 - choose（玩家选择）：config.optional=true（可选）时玩家可以在不选择任何选项的状态下完成这次选择，出口变为 chosen（已选择）／skipped（未选择）／next（然后）三条执行线，没选时 value 数据口是空值；没设这一项（缺省 false）时照旧必须选一项、答完直接走 next。CPU 不主动跳过，照旧必挑一项。
 - displayList（展示列表）：config 只有名称（label）。options 与 target 两个端口都必填：这份列表只展示给 target 指定的那一个人看，对方不从中挑选项——界面只留一枚「确认」，按下才走 next；没有 value 数据口，也没有分支出口，选项为空照旧报错。与 choose 一样不能进常驻图、计算子图与在手记录。CPU 没有东西可挑，直接按「确认」。
+- action:grantFollower（获得随从）：config={battleMode:"none"|"optional"|"forced", scopeDef:true, scopeAtk:true, share:false, swap:false, revive:true}；target（玩家）与 definition（角色作品）两个端口都必填。整份口径见「随从（FB-138）」一节。
 - legacy:scope 是旧版的「回合范围」门，原样保留，不要新建。
 
 ## 8 执行语义与数据流

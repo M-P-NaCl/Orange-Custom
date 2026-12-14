@@ -12,7 +12,7 @@ import { inlineReservesOf } from '../src/shared/inlineReserves';
 import { t } from '../src/shared/text';
 import { defaultDeck, definitions, samplePack, toCatalog } from '../src/shared/sample';
 import { advance, applyCommand, cpuCommand, createGame, getPlayerView, validateDeck } from '../src/engine/game';
-import { log, normalizeSavedResources, reconcileMaxHp, removeDisabled, stat } from '../src/engine/helpers';
+import { log, normalizeSavedResources, reconcileMaxHp, removeDisabled, stat, followersOf, followerOwnerById, type Unit } from '../src/engine/helpers';
 // FB-076（真人 2026-11-13 22:13）：等待室那块「对局设置」的收口与回显都走这一份（越界夹边界、认不出退回默认）。
 import { matchDeckSize, normalizeMatchSettings, roomMatchSettings, type MatchSettings } from '../src/shared/matchSettings';
 
@@ -117,7 +117,8 @@ export class RoomManager {
             }
             if (room.game) {
               delete (room.game as GameState & { activeEffects?: unknown }).activeEffects;
-              for (const unit of [...room.game.players, ...room.game.npcs]) {
+              // FB-138：随从实例也走同一条续局清理（状态迁移、失效状态过滤、生命上限与无穷档归一）。
+              for (const unit of [...room.game.players, ...room.game.npcs, ...followersOf(room.game)] as Unit[]) {
                 // 旧房间的闪避修正仍写作 eva，续局前统一到 evd。
                 unit.statuses = unit.statuses.map(status => status.stat === LEGACY_EVASION_STAT ? { ...status, stat: EVASION_STAT } : status);
                 const previousMax = Number(stat(room.game, unit.id, 'maxHp'));
@@ -135,7 +136,9 @@ export class RoomManager {
               const pending = room.game.pending;
               if (pending?.kind === 'defense') pending.options = pending.options.map(option => option.value === LEGACY_EVASION_STAT ? { ...option, value: EVASION_STAT } : option);
               if (pending && ['standby', 'battleCard', 'discard'].includes(pending.kind)) {
-                const hand = room.game.players.find(p => p.id === pending.actor)?.hand ?? [];
+                // FB-138：随从替战那次选卡的主人就是它的拥有者——选项按主人手牌过滤。
+                const holder = room.game.players.find(p => p.id === pending.actor) ?? followerOwnerById(room.game, pending.actor);
+                const hand = holder?.hand ?? [];
                 pending.options = pending.options.filter(option => option.value === 'move' || option.value === 'skip' || hand.some(card => card.uid === option.value));
                 if (pending.kind === 'discard' && !pending.options.length) { delete room.game.pending; room.game = advance(room.game); }
               }
@@ -569,7 +572,8 @@ export class RoomManager {
     }
     const empty: Catalog = { cards: {}, characters: {}, maps: {} };
     const pending = room.game?.pending;
-    const pendingActor = pending ? room.game!.players.find(p => p.id === pending.actor) : undefined;
+    // FB-138：随从实例 ID 当 actor 的那几条 pending，计时按它的主人那一席判。
+    const pendingActor = pending ? room.game!.players.find(p => p.id === pending.actor) ?? followerOwnerById(room.game!, pending.actor) : undefined;
     const timedPending = !!room.turnTimer && !!pending && !!pendingActor && !pendingActor.cpu && !pendingActor.disconnected;
     for (const { connection, viewer, seat } of audience) {
       const missing = defs.map((definition, i) => ({ hash: hashes[i], definition })).filter(e => !connection.hashes.has(e.hash));
@@ -633,7 +637,8 @@ export class RoomManager {
       }
       const pending = game.pending;
       if (!pending) { delete room.pendingTimer; delete room.timerPresentationWait; continue; }
-      const actor = game.players.find(p => p.id === pending.actor);
+      // FB-138：随从代战 / 随从选卡那几条 pending 的 actor 是随从实例 ID——计时与接管按它的主人那一席判。
+      const actor = game.players.find(p => p.id === pending.actor) ?? followerOwnerById(game, pending.actor);
       if (room.turnTimer && actor && !actor.cpu && !actor.disconnected) {
         if (room.pendingTimer?.choiceId !== pending.id) {
           const now = Date.now();
@@ -679,7 +684,9 @@ export class RoomManager {
         if (!hold || hold.choiceId !== pending.id) log(game, t('server.room.presentation_hold_released'), 'info');
       } else if (room.presentationHold) room.presentationHold = undefined;
       const cmd = cpuCommand(game); if (!cmd) continue;
-      try { room.game = applyCommand(game, game.pending!.actor, cmd); this.broadcast(room); this.save(); }
+      // FB-138：随从实例 ID 当 actor 的那几条，命令落给它的主人那一席（applyCommand 的关卡按主人对）。
+      const commandSeat = game.players.find(p => p.id === game.pending!.actor) ?? followerOwnerById(game, game.pending!.actor);
+      try { room.game = applyCommand(game, commandSeat ? commandSeat.id : game.pending!.actor, cmd); this.broadcast(room); this.save(); }
       catch (error) { console.error(t('server.room.cpu_failure_prefix'), error); }
     }
   }

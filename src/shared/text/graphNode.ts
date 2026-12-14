@@ -11,6 +11,27 @@ export const graphNodeTexts = {
   'graph.fallback.description': '请检查节点配置。',
   'graph.fallback.issue': '配置无效',
 
+  // FB-138（真人 2026-12-14）：「随从」对象标签与「获得随从」那颗属性页的控件文案。
+  'graph.object_label.follower': '随从',
+  'graph.option.follower_battle_none': '不代替',
+  'graph.option.follower_battle_optional': '可选代替',
+  'graph.option.follower_battle_forced': '强制代替',
+  'graph.field_label.follower_battle_mode': '代替战斗',
+  'graph.field_label.follower_scope_def': '防守时',
+  'graph.field_label.follower_scope_atk': '进攻时',
+  'graph.field_label.follower_share': '共用玩家内容',
+  'graph.field_label.follower_swap': '可交换',
+  'graph.field_label.follower_revive': '倒下后可复活',
+  // FB-138：「获得随从」生成文本的配置摘要（节点图那侧的生成文本读这几条）。
+  'graph.follower_battle_optional': '可选代替：涉及他的战斗由本人在与随从之间选一边',
+  'graph.follower_battle_forced': '强制代替：涉及他的战斗随从直接上场',
+  'graph.follower_scope_def_only': '只代替防守',
+  'graph.follower_scope_atk_only': '只代替进攻',
+  'graph.follower_share_note': '共用玩家内容（手牌 / 储备 / 状态）',
+  'graph.follower_swap_note': '可交换',
+  'graph.follower_no_revive_note': '倒下即移除',
+  'graph.follower_note_separator': '；',
+
   // 上下文节点的下拉项
   'graph.option.context_self': '效果拥有者',
   'graph.option.context_game': '对局',

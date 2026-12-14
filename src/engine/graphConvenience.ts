@@ -24,7 +24,7 @@ function saved(n: number): Value { if (Number.isNaN(n)) throw new Error(t('engin
 function integer(v: Value, max = Number.MAX_SAFE_INTEGER): number { const n = num(v); if (!Number.isSafeInteger(n) || n < 0 || n > max) throw new Error(t('enginegraph.11119', { p0: max })); return n; }
 function items(v: Value): Value[] { if (!Array.isArray(v) || v.length > 256) throw new Error(t('engine.list_over_256')); return v; }
 function key(v: Value): string {
-  if (isReference(v)) return `${['unit', 'player', 'npc'].includes(v.$ref) ? 'unit' : v.$ref}:${v.id}`;
+  if (isReference(v)) return `${['unit', 'player', 'npc', 'follower'].includes(v.$ref) ? 'unit' : v.$ref}:${v.id}`;
   if (Array.isArray(v)) return `[${v.map(key).join(',')}]`;
   if (v && typeof v === 'object' && '$record' in v) return `${v.$record}:{${Object.keys(v.fields).sort().map(k => `${JSON.stringify(k)}:${key(v.fields[k])}`).join(',')}}`;
   return JSON.stringify(v);
@@ -84,8 +84,9 @@ export function runConvenience(node: GraphNode, input: Record<string, Value>, ho
   }
   switch (id) {
     case 'unitKind': {
-      const who = validObject(input.target).id, player = state.players.find(p => p.id === who), npc = state.npcs.find(p => p.id === who);
-      return { outputs: { isPlayer: !!player, isWild: !!npc && !npc.boss, isBoss: !!npc?.boss, player: player ? ref('player', who) : null, wild: npc && !npc.boss ? ref('npc', who) : null, boss: npc?.boss ? ref('npc', who) : null } };
+      // FB-138：随从是第三种单位——「判断单位类型」多一档 isFollower 与 follower 引用。
+      const who = validObject(input.target).id, player = state.players.find(p => p.id === who), npc = state.npcs.find(p => p.id === who), follower = state.players.find(p => p.follower?.id === who)?.follower;
+      return { outputs: { isPlayer: !!player, isWild: !!npc && !npc.boss, isBoss: !!npc?.boss, isFollower: !!follower, player: player ? ref('player', who) : null, wild: npc && !npc.boss ? ref('npc', who) : null, boss: npc?.boss ? ref('npc', who) : null, follower: follower ? ref('follower', who) : null } };
     }
     case 'otherPlayers': { const who = validObject(input.player).id; return result(state.players.filter(p => { host.tick(); return p.id !== who && (!cfg.excludeKO || !p.ko); }).map(p => ref('player', p.id))); }
     case 'samePanel': {

@@ -11,6 +11,9 @@ export const commonTexts = {
   'global.locate_action': '定位',
   'global.query_category': '全局效果/查询',
   'global.action_category': '全局效果/操作',
+  // FB-138（真人 2026-12-14）：「随从」大类的两个末级目录（照「全局效果」那族的先例）。
+  'follower.query_category': '随从/查询',
+  'follower.action_category': '随从/操作',
   'common.description_annotation_hint': '注释格式：[显示文字](note:补充说明)。所有作品的作者说明都可使用；明细中点文字查看，其它显示位置只显示下划线文字。',
   'global.node_help': '操作无持有者的全局效果；定义可引用独立作品或本作品内置效果。实例可接获取属性、结束储备实例、消耗储备实例。',
   'global.help': '无持有者的效果。使用全局占位符，不能作为玩家或单位操作；请显式指定实际目标。自身回合计时按每个回合消耗，其余计时与储备效果一致。',
@@ -66,6 +69,8 @@ export const commonTexts = {
 
   // 角色阵营。
   'common.character_role.player': '玩家角色',
+  // FB-138（真人 2026-12-14）：第四种角色 role——「随从」。
+  'common.character_role.follower': '随从角色',
   'common.character_role.wild': '野怪',
   'common.character_role.boss': 'Boss',
 

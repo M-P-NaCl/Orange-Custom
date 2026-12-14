@@ -1,6 +1,6 @@
 import { capturePresentation } from '../shared/presentationState';
 import { integer, shuffle } from '../shared/random';
-import type { CardInstance, Definition, EffectContext, EffectNumber, EventData, GameState, Hook, Npc, PassiveStat, Player, ReserveInstance, Stat, UnitCombat } from '../shared/types';
+import type { CardInstance, Definition, EffectContext, EffectNumber, EventData, FollowerInstance, GameState, Hook, Npc, PassiveStat, Player, ReserveInstance, Stat, UnitCombat } from '../shared/types';
 import { DEFAULT_CARD_USES, DEFAULT_HAND_KEEP } from '../shared/types';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { contentWorkLabel } from '../shared/labels';
@@ -30,7 +30,9 @@ function storeResource(result: number, label: string): EffectNumber {
   if (!ALLOW_INFINITE_HP_AND_STARS) throw new Error(t('engine.error.resource_infinite', { label }));
   return storeNumber(result);
 }
-export function changeStars(target: Player | Npc, amount: number, state?: GameState, origin?: string) {
+export function changeStars(target: Player | Npc | FollowerInstance, amount: number, state?: GameState, origin?: string) {
+  // FB-138：随从没有星星——这一笔对它什么都不做（星星与胜利数的转移都落在它主人身上）。
+  if (!('stars' in target)) return;
   const before = asNumber(target.stars);
   target.stars = storeResource(addNumbers(asNumber(target.stars), amount), t('common.stat.stars'));
   const delta = asNumber(target.stars) - before;
@@ -50,17 +52,34 @@ export function moveUnit(s: GameState, target: Player, destination: string, meth
     ...(method === 'walk' ? { logHidden: true } : {}),
   });
 }
-export function normalizeSavedResources(target: Player | Npc) {
+export function normalizeSavedResources(target: Player | Npc | FollowerInstance) {
   // FB-020：旧存档的玩家只有 usedCard 布尔，续局前换算成新版每回合计数字段。
   const legacy = target as Player & { usedCard?: boolean; cardsPlayed?: number };
-  if (typeof legacy.cardsPlayed !== 'number') legacy.cardsPlayed = legacy.usedCard ? 1 : 0;
+  if ('hand' in target && typeof legacy.cardsPlayed !== 'number') legacy.cardsPlayed = legacy.usedCard ? 1 : 0;
   if (ALLOW_INFINITE_HP_AND_STARS) return;
   if (isInfinite(target.hp)) target.hp = bounded(asNumber(target.hp));
-  if (isInfinite(target.stars)) target.stars = bounded(asNumber(target.stars));
+  if ('stars' in target && isInfinite(target.stars)) target.stars = bounded(asNumber(target.stars));
 }
 export function uid(s: GameState, prefix = 'i') { return `${prefix}${s.nextId++}`; }
 export function player(s: GameState, id: string): Player { const p = s.players.find(p => p.id === id); if (!p) throw new Error(t('engine.error.player_missing', { id })); return p; }
-export function unit(s: GameState, id: string): Player | Npc { const p = s.players.find(p => p.id === id) ?? s.npcs.find(p => p.id === id); if (!p) throw new Error(t('engine.error.unit_missing', { id })); return p; }
+/** FB-138：随从是第三种单位——unit() 的查找面从「玩家＋NPC」扩到「玩家＋NPC＋随从」。 */
+export type Unit = Player | Npc | FollowerInstance;
+/** FB-138：随从实例的类型守卫（battleMode 是它独有的字段，玩家与野怪 / Boss 都没有）。 */
+export function isFollowerInstance(value: Unit): value is FollowerInstance { return 'battleMode' in value; }
+/** FB-138：状态里全部随从实例（按主人遍历；已移除的那份也列出来——清理点之前它还可能被按 ID 查到）。 */
+export function followersOf(s: GameState): FollowerInstance[] { return s.players.flatMap(p => p.follower ? [p.follower] : []); }
+/** FB-138：随从实例 → 它的主人；不是随从就返回 undefined。 */
+export function followerOwnerById(s: GameState, id: string): Player | undefined { return s.players.find(p => p.follower?.id === id); }
+/** FB-138：这份收件人若是「共用」随从，返回它的主人（共用＝手牌 / 储备 / 状态全共用的那条口径）；其余返回 undefined。 */
+export function sharedFollowerOwner(s: GameState, recipient: Unit): Player | undefined {
+  if (!isFollowerInstance(recipient) || !recipient.share || recipient.removed) return undefined;
+  return s.players.find(p => p.follower?.id === recipient.id);
+}
+/** FB-138：手牌与星星的判据持有人——随从（共用）读主人的手牌，其余读自己。 */
+export function handHolder(s: GameState, id: string): Player | undefined {
+  return s.players.find(p => p.id === id) ?? followerOwnerById(s, id);
+}
+export function unit(s: GameState, id: string): Unit { const p = s.players.find(p => p.id === id) ?? s.npcs.find(n => n.id === id) ?? followersOf(s).find(f => f.id === id); if (!p) throw new Error(t('engine.error.unit_missing', { id })); return p; }
 export function unitName(s: GameState, id: string) { if (id === '__global') return t('global.owner'); const p = unit(s, id); return 'name' in p ? p.name : s.catalog.characters[p.characterId].name; }
 /**
  * 一个常驻来源：作品定义、它挂在谁身上（收件人口径要用）、生效层数与储备实例。
@@ -69,7 +88,7 @@ export function unitName(s: GameState, id: string) { if (id === '__global') retu
  * 「以最后结算到的一个为准」这类口径才不会随重构漂移。
  */
 interface PassiveSource { source: Definition | undefined; owner: string; layers: number; reserveInstanceId?: string }
-function passiveSources(s: GameState, recipient: Player | Npc): PassiveSource[] {
+function passiveSources(s: GameState, recipient: Unit): PassiveSource[] {
   const found: PassiveSource[] = [];
   for (const owner of s.players) {
     found.push({ source: s.catalog.characters[owner.characterId], owner: owner.id, layers: 1 });
@@ -77,6 +96,8 @@ function passiveSources(s: GameState, recipient: Player | Npc): PassiveSource[] 
       const card = s.catalog.cards[item.definitionId];
       if (card?.cardType === 'gift') found.push({ source: card, owner: owner.id, layers: 1 });
     }
+    // FB-138：随从自己那份角色也是一条常驻来源（owner＝随从实例）——「收件人是它自己」那条判定才接得住。
+    if (owner.follower && !owner.follower.removed) found.push({ source: s.catalog.characters[owner.follower.characterId], owner: owner.follower.id, layers: 1 });
   }
   for (const npc of s.npcs) {
     if (npc.id === recipient.id || s.battle?.attacker === npc.id || s.battle?.defender === npc.id) {
@@ -87,25 +108,38 @@ function passiveSources(s: GameState, recipient: Player | Npc): PassiveSource[] 
   for (const effect of s.reserves ?? []) found.push({ source: findReserve(s.catalog, effect.definitionId), owner: effect.owner, layers: effect.layers, reserveInstanceId: effect.id });
   return found;
 }
+/**
+ * FB-138：这份收件人若是「共用」随从，来源的收件人判定多看一眼它的主人——
+ * 「self」那条（`owner === recipient.id`）对主人的角色 / GIFT / 储备也成立，
+ * 「all / seat」那两条按主人的席位判。不共用的随从只认指向它自己的来源。
+ */
+function passiveApplies(s: GameState, recipient: Unit, source: PassiveSource, target: import('../shared/types').PassiveTarget | undefined): boolean {
+  if (!target || target.kind === 'self') {
+    if (source.owner === recipient.id) return true;
+    const shared = sharedFollowerOwner(s, recipient);
+    return !!shared && source.owner === shared.id;
+  }
+  const seat = 'seat' in recipient ? recipient.seat : sharedFollowerOwner(s, recipient)?.seat;
+  return seat !== undefined && (target.kind === 'all' || target.seat === seat + 1);
+}
 
 /**
  * 2026-12-09 起「骰子数量」走运算合并（statRules.passiveAdjustments + effectiveStat），
  * 这条只留给骰子点数限定（diceFaces）——它的口径本来就是「最后结算到的一个为准」的掩码，不参与四则。
  */
-function passiveModifier(s: GameState, recipient: Player | Npc, key: PassiveStat, purpose?: string) {
+function passiveModifier(s: GameState, recipient: Unit, key: PassiveStat, purpose?: string) {
   let total = 0;
-  for (const { source, owner, layers, reserveInstanceId } of passiveSources(s, recipient)) {
+  const shared = sharedFollowerOwner(s, recipient)?.id;
+  for (const entry of passiveSources(s, recipient)) {
+    const { source, owner, layers, reserveInstanceId } = entry;
     if (!source || (!source.passiveEffect && !source.passive?.[key]) || s.disabled.includes(source.id)) continue;
     if (source.passiveEffect) {
       const value = evaluatePassiveModifier(s, source.id, source.passiveEffect,
-        { ...context(s, owner), reserveInstanceId }, key, recipient.id, 'seat' in recipient, purpose);
+        { ...context(s, owner), reserveInstanceId }, key, recipient.id, 'seat' in recipient, purpose, shared);
       if (value > 0) total = value;
       continue;
     }
-    const target = source.passiveTarget;
-    const applies = !target || target.kind === 'self' ? owner === recipient.id
-      : 'seat' in recipient && (target.kind === 'all' || target.seat === recipient.seat + 1);
-    if (applies) {
+    if (passiveApplies(s, recipient, entry, source.passiveTarget)) {
       const value = source.passive?.[key] ?? 0;
       if (value > 0) total = value;
     }
@@ -121,9 +155,11 @@ function passiveModifier(s: GameState, recipient: Player | Npc, key: PassiveStat
  * 层数一致）。简单通道（`source.passive`）没有运算字段：骰子数量查询同时收旧「倍率」字段
  *（diceMultiply 按「×」读，否则只写了倍率的旧作品会丢），其余按「＋」读。
  */
-export function passiveAdjustments(s: GameState, recipient: Player | Npc, key: PassiveStat, purpose?: string): StatAdjustment[] {
+export function passiveAdjustments(s: GameState, recipient: Unit, key: PassiveStat, purpose?: string): StatAdjustment[] {
   const all: StatAdjustment[] = [];
-  for (const { source, owner, layers, reserveInstanceId } of passiveSources(s, recipient)) {
+  const shared = sharedFollowerOwner(s, recipient)?.id;
+  for (const entry of passiveSources(s, recipient)) {
+    const { source, owner, layers, reserveInstanceId } = entry;
     if (!source || s.disabled.includes(source.id)) continue;
     const simple = source.passive ?? {};
     const hasSimple = key === 'diceCount' ? simple.diceCount !== undefined || simple.diceMultiply !== undefined
@@ -132,17 +168,14 @@ export function passiveAdjustments(s: GameState, recipient: Player | Npc, key: P
     if (!source.passiveEffect && !hasSimple) continue;
     if (source.passiveEffect) {
       for (const item of evaluatePassiveStatAdjustments(s, source.id, source.passiveEffect,
-        { ...context(s, owner), reserveInstanceId }, key, recipient.id, 'seat' in recipient, purpose)) {
+        { ...context(s, owner), reserveInstanceId }, key, recipient.id, 'seat' in recipient, purpose, shared)) {
         if (!item.sourceName) { item.sourceName = source.name; item.sourceId = source.id; }
         if (item.operator === '+' || item.operator === '-') item.amount *= layers;
         all.push(item);
       }
       continue;
     }
-    const target = source.passiveTarget;
-    const applies = !target || target.kind === 'self' ? owner === recipient.id
-      : 'seat' in recipient && (target.kind === 'all' || target.seat === recipient.seat + 1);
-    if (!applies) continue;
+    if (!passiveApplies(s, recipient, entry, source.passiveTarget)) continue;
     const stamp = { sourceId: source.id, sourceName: source.name };
     if (key === 'diceCount') {
       if (simple.diceCount !== undefined) all.push({ operator: '+', amount: simple.diceCount * layers, ...stamp });
@@ -165,9 +198,10 @@ export function passiveAdjustments(s: GameState, recipient: Player | Npc, key: P
 export function cardPassiveRules(s: GameState, target: string): CardPassiveRules {
   const recipient = unit(s, target);
   const all = emptyCardPassiveRules();
+  const shared = sharedFollowerOwner(s, recipient)?.id;
   for (const { source, owner } of passiveSources(s, recipient)) {
     if (!source?.passiveEffect || s.disabled.includes(source.id)) continue;
-    const rules = evaluatePassiveCardRules(s, source.id, source.passiveEffect, { ...context(s, owner) }, recipient.id, 'seat' in recipient);
+    const rules = evaluatePassiveCardRules(s, source.id, source.passiveEffect, { ...context(s, owner) }, recipient.id, 'seat' in recipient, shared);
     for (const rule of rules.restrictions) if (!rule.sourceName) { rule.sourceName = source.name; rule.sourceId = source.id; }
     for (const item of rules.adjustments) if (!item.sourceName) { item.sourceName = source.name; item.sourceId = source.id; }
     all.restrictions.push(...rules.restrictions);
@@ -189,6 +223,7 @@ export function cardPassiveRules(s: GameState, target: string): CardPassiveRules
 export function damageAdjustments(s: GameState, unitId: string, combat: boolean, direction: DamageDirection): DamageAdjustment[] {
   const recipient = unit(s, unitId);
   const all: DamageAdjustment[] = [];
+  const shared = sharedFollowerOwner(s, recipient)?.id;
   for (const { source, owner } of passiveSources(s, recipient)) {
     if (!source?.passiveEffect || s.disabled.includes(source.id)) continue;
     let found = false;
@@ -198,7 +233,7 @@ export function damageAdjustments(s: GameState, unitId: string, combat: boolean,
       else if (node.op === 'graph' && source.effectGraph?.graphs.find(graph => graph.id === node.graphId)?.nodes.some(entry => entry.type === 'action:adjustDamage')) found = true;
     });
     if (!found) continue;
-    const items = evaluatePassiveDamageRules(s, source.id, source.passiveEffect, { ...context(s, owner) }, recipient.id, 'seat' in recipient, combat, direction);
+    const items = evaluatePassiveDamageRules(s, source.id, source.passiveEffect, { ...context(s, owner) }, recipient.id, 'seat' in recipient, combat, direction, shared);
     for (const item of items) if (!item.sourceName) { item.sourceName = source.name; item.sourceId = source.id; }
     all.push(...items);
   }
@@ -215,9 +250,10 @@ type CombatStat = 'atk' | 'def' | 'evd' | 'rec';
 export function passiveStatFixes(s: GameState, target: string): StatFixes {
   const recipient = unit(s, target);
   const all = emptyStatFixes();
+  const shared = sharedFollowerOwner(s, recipient)?.id;
   for (const { source, owner } of passiveSources(s, recipient)) {
     if (!source?.passiveEffect || s.disabled.includes(source.id)) continue;
-    Object.assign(all, evaluatePassiveStatFixes(s, source.id, source.passiveEffect, { ...context(s, owner) }, recipient.id, 'seat' in recipient));
+    Object.assign(all, evaluatePassiveStatFixes(s, source.id, source.passiveEffect, { ...context(s, owner) }, recipient.id, 'seat' in recipient, shared));
   }
   return all;
 }
@@ -237,6 +273,9 @@ export function stat(s: GameState, id: string, key: Stat, includePassive = true)
   if (key === 'cardUses') base = typeof c.cardUses === 'number' ? c.cardUses : DEFAULT_CARD_USES;
   if (key === 'move') base = 0;
   let modifier = p.statuses.filter(v => v.stat === key && !s.disabled.includes(v.sourceId)).reduce((n, v) => n + v.amount, 0);
+  // FB-138：共用随从还收主人身上的状态修正（手牌 / 储备 / 状态全共用的那条口径）。
+  const sharedOwner = sharedFollowerOwner(s, p);
+  if (sharedOwner) modifier += sharedOwner.statuses.filter(v => v.stat === key && !s.disabled.includes(v.sourceId)).reduce((n, v) => n + v.amount, 0);
   if (includePassive && fixable) {
     // 2026-12-09：常驻属性修正带「运算」——先把整笔读数（角色基础＋临时状态修正）按
     // 「加减→乘除→下限→上限」合并（statRules.effectiveStat，与获得顺序无关、中途不取整），
@@ -258,10 +297,12 @@ export function stat(s: GameState, id: string, key: Stat, includePassive = true)
   }
   if (key === 'move') return modifier;
   if (key === 'handSize') return 'hand' in p ? p.hand.length : 0;
-  if (key === 'position') return 'position' in p ? p.position : '';
+  if (key === 'position') return 'position' in p ? p.position : s.players.find(owner => owner.follower?.id === p.id)?.position ?? '';
   if (key === 'level') return 'level' in p ? p.level : 1;
   if (key === 'wins') return 'wins' in p ? p.wins : 0;
-  return p[key as 'hp' | 'stars'];
+  // FB-138：随从没有星星——读出来按 0。
+  if (key === 'stars') return 'stars' in p ? p.stars : 0;
+  return p[key as 'hp'];
 }
 export function log(s: GameState, text: string, kind: import('../shared/types').GameEvent['kind'] = 'info', extra: Partial<import('../shared/types').GameEvent> = {}) {
   s.events.push({ seq: s.nextId++, chapter: s.chapter, text, kind, ...extra, ...(s.capturePresentation && { snapshot: capturePresentation(s, id => combatDisplay(s, id)) }) });
@@ -269,7 +310,7 @@ export function log(s: GameState, text: string, kind: import('../shared/types').
 }
 export function context(s: GameState, id: string, target = id, amount: EffectNumber = 0, event?: EventData): EffectContext {
   return {
-    self: id, target, eventPlayer: id, amount, panel: s.players.find(p => p.id === id)?.position ?? '',
+    self: id, target, eventPlayer: id, amount, panel: s.players.find(p => p.id === id)?.position ?? s.players.find(p => p.follower?.id === id)?.position ?? '',
     ...(event && { event }), ...(s.battle && { battleParticipants: [s.battle.attacker, s.battle.defender] }),
   };
 }
@@ -389,7 +430,9 @@ export function drawCards(s: GameState, id: string, count: number, mode: 'draw' 
     // FB-064：正常情况下卡组不会在这里还是空的（见底那一刻已经刷过），留这一句兜「两边都空」与旧存档续局。
     refreshIfNeeded();
     const card = s.deck.shift(); if (!card) { report(); logRefreshes(); return; }
-    if (card.definitionId === BLANK_HYPER_ID) card.definitionId = s.catalog.characters[p.characterId].hyperId!;
+    // FB-138：角色没有 hyperId 时（交换后玩家可能换成没有 Hyper 的随从角色）空白 Hyper 保持空白身份，
+    // 不再把 undefined 写进 definitionId——「抽到的 hyper 卡保持空白、不能正常使用」就是这一条。
+    if (card.definitionId === BLANK_HYPER_ID) { const hyperId = s.catalog.characters[p.characterId].hyperId; if (hyperId) card.definitionId = hyperId; }
     if (s.disabled.includes(card.definitionId)) continue;
     p.hand.push(card);
     drawn++;
@@ -454,7 +497,7 @@ function damageAdjusted(s: GameState, id: string, source: string, amount: number
   // 来源那侧：没有来源（或来源已不在状态里）的那笔不参与调整——damageHp 的旧口径本来也只在 KO 分支才读来源，
   // 这里照同样的容忍，免得一笔来源为空的伤害（比如手牌触发记录里那种）被带崩。承受那侧照旧要读
   // （adjustHp 自己也要用它），收件人口径与现成常驻规则一致。
-  if (source && (s.players.some(p => p.id === source) || s.npcs.some(n => n.id === source))) items.push(...damageAdjustments(s, source, combat, 'dealt'));
+  if (source && (s.players.some(p => p.id === source) || s.npcs.some(n => n.id === source) || followersOf(s).some(f => f.id === source))) items.push(...damageAdjustments(s, source, combat, 'dealt'));
   items.push(...damageAdjustments(s, id, combat, 'received'));
   return items.length ? effectiveDamage(amount, items) : amount;
 }
@@ -479,13 +522,20 @@ function adjustHp(s: GameState, id: string, amount: number, source: string, hook
   }
   if (after > 0) return;
   if ('ko' in p) { p.ko = true; p.recovery = stat(s, id, 'rec'); }
+  // FB-138：没勾「可复活」的随从倒下即移除——实例标 removed（徽标隐藏、「获取随从」不再返回它），
+  // 本体留到章节结束或下一次获得时再清：战斗收尾与日志里可能还按它的 ID 查名字，当场删掉会把那些读点打空。
+  // 真人 2026-12-14 追加：**可交换**的随从是例外——它即使没勾可复活也不移出，保持倒下的状态
+  // （交换是扇双向门：移除了就再也换不回来；倒下的它照旧可被「复活」节点救回、也可再交换）。
+  if (isFollowerInstance(p) && !p.revive && !p.swap && !p.removed) p.removed = true;
   log(s, t('engine.log.knocked_out', { unit: unitName(s, id) }), 'battle', { presentation: { type: 'ko', actor: id } });
   if (combat && source !== id) {
-    const winner = unit(s, source);
-    const stars = asNumber(p.stars);
-    const stolen = 'ko' in p ? Math.floor(stars / 2) : stars;
-    changeStars(p, -stolen, s);
-    changeStars(winner, stolen, s);
+    const winnerUnit = unit(s, source);
+    // FB-138：胜者是随从——星星与胜利数转移给它的主人（随从自己没有星星、没有胜利数）。
+    const winner = isFollowerInstance(winnerUnit) ? s.players.find(p => p.follower?.id === winnerUnit.id) ?? winnerUnit : winnerUnit;
+    const stars = 'stars' in p ? asNumber(p.stars) : 0;
+    const stolen = 'ko' in p && 'stars' in p ? Math.floor(stars / 2) : stars;
+    if ('stars' in p) changeStars(p, -stolen, s);
+    if (stolen) changeStars(winner, stolen, s);
     const wins = 'ko' in p ? 2 : p.boss ? 3 : s.battle?.bonusWin ? 2 : 1;
     if ('wins' in winner) winner.wins = bounded(winner.wins + wins);
     log(s, t('engine.log.won_stars_and_wins', { unit: unitName(s, source), stars: displayValue(storeNumber(stolen)), wins }), 'battle');
@@ -493,7 +543,7 @@ function adjustHp(s: GameState, id: string, amount: number, source: string, hook
   if (!('ko' in p) && p.boss) { s.bossActive = false; s.bossDefeated = true; log(s, t('engine.log.boss_cleared_panel_restored')); }
   hooks.push({ hook: 'onKO', context: context(s, id, source, 0, { eventActor: source, eventTarget: id, eventHp: p.hp }) });
 }
-export function reconcileMaxHp(s: GameState, target: Player | Npc, previousMax: number) {
+export function reconcileMaxHp(s: GameState, target: Unit, previousMax: number) {
   const currentMax = Number(stat(s, target.id, 'maxHp'));
   const hp = asNumber(target.hp);
   if (currentMax < previousMax && hp !== Infinity) {
@@ -503,7 +553,7 @@ export function reconcileMaxHp(s: GameState, target: Player | Npc, previousMax: 
 }
 
 export function removeDisabled(s: GameState, sourceId: string) {
-  const units = [...s.players, ...s.npcs];
+  const units: Unit[] = [...s.players, ...s.npcs, ...followersOf(s)];
   const previousMax = units.map(p => Number(stat(s, p.id, 'maxHp')));
   if (!s.disabled.includes(sourceId)) s.disabled.push(sourceId);
   s.deck = s.deck.filter(c => c.definitionId !== sourceId);
@@ -522,7 +572,7 @@ export function removeDisabled(s: GameState, sourceId: string) {
   }
 }
 export function expire(s: GameState, scope: 'turn' | 'chapter' | 'battle', id?: string) {
-  for (const p of [...s.players, ...s.npcs]) {
+  for (const p of [...s.players, ...s.npcs, ...followersOf(s)] as Unit[]) {
     const previousMax = Number(stat(s, p.id, 'maxHp'));
     p.statuses = p.statuses.filter(v => v.unit !== scope || (scope === 'turn' && p.id !== id) || --v.remaining > 0);
     reconcileMaxHp(s, p, previousMax);

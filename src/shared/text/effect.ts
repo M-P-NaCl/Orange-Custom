@@ -136,6 +136,19 @@ export const effectTexts = {
   'effect.statement.choose_public_no_chooser': '把 {options} 对所有玩家公开一次（弹窗标题 {label}）：没人被指定来选择，窗口只展示、流程不等待，变量「{name}」写入空值。',
   // 「展示列表」（真人 2026-12-12）在作品明细里的说法：只给指定玩家看、只确认不选择。
   'effect.statement.display_list': '把 {options} 展示给 {who} 看（只展示、不从中选择，弹窗标题 {label}）；对方按「确认」后流程继续。',
+  // FB-138（真人 2026-12-14）：「随从」三颗语句的明细行与「获得随从」的配置摘要。
+  'effect.statement.grant_follower': '{who} 获得随从「{work}」{note}',
+  'effect.statement.swap_follower': '{who} 与自己的随从交换角色',
+  'effect.statement.lose_follower': '{who} 失去自己的随从',
+  'effect.follower_note_prefix': '（{notes}）',
+  'effect.follower_note_separator': '；',
+  'effect.follower_battle_optional': '可选代替：涉及他的战斗由本人在与随从之间选一边',
+  'effect.follower_battle_forced': '强制代替：涉及他的战斗随从直接上场',
+  'effect.follower_scope_def_only': '只代替防守',
+  'effect.follower_scope_atk_only': '只代替进攻',
+  'effect.follower_share_note': '共用玩家内容（手牌 / 储备 / 状态）',
+  'effect.follower_swap_note': '可交换',
+  'effect.follower_no_revive_note': '倒下即移除',
   'effect.statement.log': '显示日志 {text}。',
   'effect.statement.notice': '在画面上弹一次提示 {text}（只影响显示，不改变任何数值或事件顺序）。',
 

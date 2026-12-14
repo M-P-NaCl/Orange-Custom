@@ -7,7 +7,8 @@ import type { DamageDirection, DamageOperator, DamageScope } from './damageRules
 // 2026-12-09：常驻「属性修正」的运算类型（判定与措辞在 shared/statRules.ts，这里只借类型）。
 import type { StatOperator } from './statRules';
 export const PROTOCOL_VERSION = 3;
-export const CONTENT_VERSION = 6;
+/** FB-138（真人 2026-12-14「引入随从功能」）：新角色 role 与四颗「随从」节点在旧客户端会被判无效，升 7 并继续读 1～6。 */
+export const CONTENT_VERSION = 7;
 export const RULE_VERSION = 'oj-normal-3.30.1-forge-1';
 export const APP_VERSION = '0.1.0';
 declare const __BUILD_ID__: string;
@@ -123,6 +124,11 @@ export type Statement =
    * target 必填（节点图上没接「玩家」端口会在图检查里点名）；没有变量可写（没有结果）。
    */
   | { op: 'displayList'; options: Expr; target: Expr; label: string; id?: string }
+  // FB-138（真人 2026-12-14）：「随从」三颗动作节点。获得时把节点上的配置复制进随从实例；
+  // 交换与失去只认实例上的标记（交换没勾「可交换」时报错点名）。
+  | { op: 'grantFollower'; target: Expr; characterId: string; battleMode?: FollowerBattleMode; scopeDef?: boolean; scopeAtk?: boolean; share?: boolean; swap?: boolean; revive?: boolean; id?: string }
+  | { op: 'swapFollower'; target: Expr; id?: string }
+  | { op: 'loseFollower'; target: Expr; id?: string }
   | { op: 'log'; text: string; id?: string }
   /** FB-032：「弹窗提示」——与 log 同样不改游戏状态，只是除了留一条日志外还在画面中央弹一次文字。 */
   | { op: 'playMusic'; music: Expr; id?: string }
@@ -248,7 +254,7 @@ export interface CharacterDefinition extends ContentBase {
    * 那份照常读，玩家角色那份被丢掉之后也不留一个「 undefined 但其实曾经有」的坑。
    */
   music?: import('./music').Music;
-  kind: 'character'; role: 'player' | 'wild' | 'boss'; hp: number; handKeep: number; cardUses: number; atk: EffectNumber; def: EffectNumber; evd: EffectNumber; rec: EffectNumber; hyperId?: string; stars?: number;
+  kind: 'character'; role: 'player' | 'wild' | 'boss' | 'follower'; hp: number; handKeep: number; cardUses: number; atk: EffectNumber; def: EffectNumber; evd: EffectNumber; rec: EffectNumber; hyperId?: string; stars?: number;
   /**
    * FB-054：角色也能拥有卡内储备，字段名、16 项上限与「ID 全局唯一」判定与卡片一字不差。
    * 只有该角色那一圈能授予它——本体与它名下每一份内置储备共用这一圈，互相都能授予（别的作品只能查询 / 消耗 / 结束），随角色本体存储与导出，
@@ -336,10 +342,28 @@ export interface ContentPack { format: 'orange-forge'; version: number; name: st
 export interface Catalog { cards: Record<string, CardDefinition>; characters: Record<string, CharacterDefinition>; maps: Record<string, MapDefinition>; reserves?: Record<string, ReserveDefinition>; subgraphs?: Record<string, SubgraphDefinition> }
 export interface CardInstance { uid: string; definitionId: string; blank?: boolean; generated?: boolean; originId?: string; /** FB-020 触发系统：卡片实例随牌堆流转的内部记录（含 __marker 手牌标记），仅宿主与拥有者可见。 */ memory?: Record<string, Value> }
 export interface Status { id: string; sourceId: string; sourcePlayer: string; stat: string; amount: number; remaining: number; unit: 'turn' | 'chapter' | 'battle' }
+/**
+ * FB-138（真人 2026-12-14「引入随从功能」，DEV-191）：**代替玩家进入战斗、与玩家角色交换**的那一种单位。
+ * - 挂在玩家身上（`Player.follower`，每人最多一份）；重复获得时弹选择「保留谁」，落选那份丢弃。
+ * - 实例只有角色信息＋生命＋四属性＋状态＋ko/恢复字段——没有手牌、星星、等级、位置（跟随主人）。
+ * - 五个配置标记（`battleMode`／`scopeDef`／`scopeAtk`／`share`／`swap`／`revive`）在「获得随从」那一刻
+ *   从节点 config 复制进来，**交换不改变它们**（换的是角色身体，不是这份随从的配置）。
+ * - `share`＝与主人共用一套手牌、储备与状态修正：随从参战时从主人手牌选战斗卡（星／等级／用卡限制按主人判），
+ *   主人的储备效果与状态修正都作用在随从身上；不共用＝随从只有自己的状态与明确指向它的修正。
+ * - `revive` 没勾时随从倒下＝移除：置 `removed` 后界面不再显示、查询不返回它；实例本体留到章节结束或
+ *   下一次获得时再清（战斗收尾与日志里可能还按它的 ID 查名字，当场删掉会把那些读点打空）。
+ */
+export type FollowerBattleMode = 'none' | 'optional' | 'forced';
+export interface FollowerInstance {
+  id: string; characterId: string; hp: EffectNumber; statuses: Status[]; ko: boolean; recovery: EffectNumber;
+  battleMode: FollowerBattleMode; scopeDef: boolean; scopeAtk: boolean; share: boolean; swap: boolean; revive: boolean;
+  removed?: boolean;
+}
 export interface Player {
   id: string; name: string; characterId: string; seat: number; cpu: boolean; disconnected: boolean;
   hp: EffectNumber; stars: EffectNumber; wins: number; level: number; norma: 'stars' | 'wins'; position: string; home: string;
   hand: CardInstance[]; statuses: Status[]; ko: boolean; recovery: EffectNumber; cardsPlayed: number; turns: number;
+  /** FB-138：这份随从（可选字段——旧存档与旧包没有＝没有，「获取随从」查不到它）。 */ follower?: FollowerInstance;
 }
 export interface Npc { id: string; characterId: string; hp: EffectNumber; stars: EffectNumber; statuses: Status[]; boss: boolean; defeats: number }
 export interface Trap { card: CardInstance; owner: string; panel: string; hidden: boolean }
@@ -410,6 +434,8 @@ export type PresentationData =
   | { type: 'draw'; actor: string; count: number; source?: string }
   /** 弃牌与抽牌同为暗牌：只显示张数，不公开是哪张卡（视图里也只有弃牌堆张数，没有堆内容）。 */
   | { type: 'discard'; actor: string; count: number; source?: string }
+  /** FB-138：随从的获得／失去／交换／复活弹窗。name 为结算时快照的随从角色名；actor 是随从实例 ID（界面按主人解析位置）。旧客户端读到不认识的类型只是不弹这个窗（同 FB-032／FB-053 口径）。 */
+  | { type: 'follower'; actor: string; action: 'gain' | 'lose' | 'swap' | 'revive'; name?: string; source?: string }
   /** FB-022：储备效果的获得 / 结束 / 消耗 / 到期弹窗；name 为结算时快照的展示名。 */
   | { type: 'reserve'; actor: string; reserveId: string; name: string; action: 'gain' | 'end' | 'consume' | 'expire'; amount?: number; detail?: string; source?: string }
   /** FB-032：「弹窗提示」节点的演出——作者指定的文字原样显示一次，不影响任何规则结算。
@@ -429,7 +455,7 @@ export interface GameEvent { snapshot?: import('./presentationState').Presentati
 export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: EffectNumber; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
 /** FB-027：卡片选项的来源区域代码（界面用 `CARD_ZONE_LABELS` 翻成「来源 · 卡组」这类标签）。 */
 export type CardZone = 'ownHand' | 'otherHand' | 'deck' | 'discard' | 'trap' | 'banner' | 'playing' | 'definition';
-export interface PendingChoice { id: string; actor: string; areaPositions?: Record<string,{position:string;ko:boolean}>; area?: import('./regions').Region; kind: 'area' | 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect'; label: string; /** 真人追加（不入库）：触发这次选择的作品说明（卡片 / 储备效果等），没有写说明就没有这个字段，界面不显示。 */ description?: string; descriptionKind?: ContentKind; options: { value: string; label: string; primary?: boolean; /** FB-025：该选项是一张卡片，界面改用卡片专用弹窗（显示卡面、长按查明细），卡片不一定在选择者手牌里。 */ card?: boolean; /** FB-025：卡面对应的卡片定义 ID（界面据此渲染卡面；隐藏信息时不下发）。 */ cardId?: string; /** FB-027：这张卡片的来源区域（隐藏信息时不下发）。 */ cardZone?: CardZone; /** FB-136：同类玩家／格子列表在棋盘上选择，回答仍用 value。 */ boardTarget?: { kind: 'player' | 'panel'; id: string } }[]; /** FB-057：「公开列表」——这份选项除选择者（actor）外对全部席位可见，别人只能看不能提交。旧客户端读不到这个字段，观众仍看不到选项、选择者照旧能提交，行为回落成从前（四个版本号都不动）。 */ publicView?: boolean; /** 「玩家选择」设为「可选」后这一次选择可以不选：界面给出一枚「不选择」，提交的就是 CHOICE_SKIP_VALUE。旧客户端读不到这个字段，没有这枚按钮、照旧必须选一项。 */ optional?: boolean; /** 「展示列表」：这份列表只给 actor 看、只展示不挑选，界面只留一枚「确认」，提交的就是 CHOICE_SKIP_VALUE。旧客户端读不到这个字段，会照「玩家选择」的样子把选项列出来（对方挑了也照样完成，只是没有「确认」那一档）。 */ displayOnly?: boolean }
+export interface PendingChoice { id: string; actor: string; areaPositions?: Record<string,{position:string;ko:boolean}>; area?: import('./regions').Region; kind: 'area' | 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect' | 'battleSide'; label: string; /** FB-138：「可选代替」那次选择自带的战斗上下文——答完照这份上下文开战斗（side＝当时要定夺的那一边）。 */ battle?: { attacker: string; defender: string; side: 'attacker' | 'defender'; followerId: string }; /** 真人追加（不入库）：触发这次选择的作品说明（卡片 / 储备效果等），没有写说明就没有这个字段，界面不显示。 */ description?: string; descriptionKind?: ContentKind; options: { value: string; label: string; primary?: boolean; /** FB-025：该选项是一张卡片，界面改用卡片专用弹窗（显示卡面、长按查明细），卡片不一定在选择者手牌里。 */ card?: boolean; /** FB-025：卡面对应的卡片定义 ID（界面据此渲染卡面；隐藏信息时不下发）。 */ cardId?: string; /** FB-027：这张卡片的来源区域（隐藏信息时不下发）。 */ cardZone?: CardZone; /** FB-136：同类玩家／格子列表在棋盘上选择，回答仍用 value。 */ boardTarget?: { kind: 'player' | 'panel'; id: string } }[]; /** FB-057：「公开列表」——这份选项除选择者（actor）外对全部席位可见，别人只能看不能提交。旧客户端读不到这个字段，观众仍看不到选项、选择者照旧能提交，行为回落成从前（四个版本号都不动）。 */ publicView?: boolean; /** 「玩家选择」设为「可选」后这一次选择可以不选：界面给出一枚「不选择」，提交的就是 CHOICE_SKIP_VALUE。旧客户端读不到这个字段，没有这枚按钮、照旧必须选一项。 */ optional?: boolean; /** 「展示列表」：这份列表只给 actor 看、只展示不挑选，界面只留一枚「确认」，提交的就是 CHOICE_SKIP_VALUE。旧客户端读不到这个字段，会照「玩家选择」的样子把选项列出来（对方挑了也照样完成，只是没有「确认」那一档）。 */ displayOnly?: boolean }
 export const EVENT_FIELD_DEFAULTS = {
   eventActor: '', eventTarget: '', eventCard: '', eventCardUid: '',
   eventFromPanel: '', eventWinner: '', eventMethod: '', eventTrapOwner: '',
@@ -501,7 +527,7 @@ export interface PlayerCommand { id: string; choiceId: string; value: string }
 export const CHOICE_SKIP_VALUE = '__choice_skip__';
 export interface PlayerView extends Omit<GameState, 'capturePresentation' | 'rng' | 'deck' | 'discard' | 'players' | 'tasks' | 'effect' | 'nextId' | 'traps' | 'battle' | 'memory' | 'chainSteps' | 'reserves'> {
   reserves?: Omit<ReserveInstance, 'memory'>[];
-  players: (Omit<Player, 'hand'> & { hand: CardInstance[]; handCount: number; handKeep: number; cardUses: number; gifts: { definitionId: string; count: number }[]; combat?: UnitCombat; /**
+  players: (Omit<Player, 'hand' | 'follower'> & { hand: CardInstance[]; handCount: number; handKeep: number; cardUses: number; gifts: { definitionId: string; count: number }[]; combat?: UnitCombat; /** FB-138：这份随从的实时战斗显示（与玩家、野怪同一条通道）；被移除的不下发。 */ follower?: FollowerInstance & { combat?: UnitCombat }; /**
    * 手牌卡面那一枚星星与悬停说明的数据（FB-056）。`cost` 是**修正之后**的实付费用。
    * `dynamic` ＝ 这张卡的费用由它自己的计算子图现算（动态费用，真人 2026-11-19），界面据此换一句悬停说明；
    * `adjusted` ＝ 这份费用另外被常驻的「使用费用修正」改过，`from` 才是改动来源。

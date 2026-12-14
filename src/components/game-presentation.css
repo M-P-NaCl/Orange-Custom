@@ -135,6 +135,12 @@
 .pawn-display-glyph { paint-order: stroke; stroke: #2b2b26; stroke-width: .5px; stroke-linejoin: round; font-weight: 700; fill: #241f1a; }
 .pawn-display-count { paint-order: stroke; stroke: #fffdf5; stroke-width: 1.2px; stroke-linejoin: round; font-weight: 750; fill: #3b4238; }
 .pawn-display-ring { stroke-width: 1.4; opacity: .8; }
+/* FB-138（真人 2026-12-14「引入随从功能」）：棋盘上那颗随从徽标——挂在主人棋子的右上方，
+   照 FB-120 那一族同一套「白底垫底＋内容带深描边」画法；点它打开随从明细（Play 的弹窗）。
+   倒下还没移除的随从我按 45% 透明度画（内联 style），这里不加动画——克制是前提。 */
+.board-follower { cursor: pointer; }
+.board-follower-bed { fill: #ffffff; fill-opacity: .92; stroke: #141410; stroke-width: .9; }
+.board-follower-glyph { paint-order: stroke; stroke: #2b2b26; stroke-width: .5px; stroke-linejoin: round; font-weight: 700; fill: #241f1a; }
 /* 第二轮（真人 2026-11-30 14:0x：「把图标本身作为粒子特效使用」）：环绕与飘落两档的粒子**就是图标本身**
    （作品图／作者那行字／作品名第一个字，那张脸由 `Board.tsx` 的 `particleFace` 出），这里只补一层可读性描边，
    仍然不在这一族里做颜色文章。 */

@@ -55,7 +55,7 @@ const infinite = z.object({ infinity: z.union([z.literal(1), z.literal(-1)]) }).
 const combatAttribute = z.union([number, infinite]);
 const value: z.ZodType<Value> = z.lazy(() => z.union([
   z.null(), musicValueSchema,
-  z.object({ $ref: z.enum(['unit', 'player', 'npc', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle']), id: z.string().max(100) }),
+  z.object({ $ref: z.enum(['unit', 'player', 'npc', 'follower', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle']), id: z.string().max(100) }),
   z.object({ $record: z.string().max(100), fields: z.record(value) }),
   number, z.string().max(300), z.boolean(),
   infinite,
@@ -127,6 +127,11 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', 
   z.object({ op: z.literal('choosePublic'), options: expression, target: expression.optional(), name: safeVariable, label: z.string().max(160), id: nodeId }),
   // 「展示列表」（真人 2026-12-12）：只展示给 target 指定的那一个人，只确认不挑选；target 必填。
   z.object({ op: z.literal('displayList'), options: expression, target: expression, label: z.string().max(160), id: nodeId }),
+  // FB-138（真人 2026-12-14）：「随从」三颗动作节点。代替战斗的三档与场合／共用／可交换／可复活都是
+  // 节点属性（获得时复制进实例），语句这份收集用的记录与节点 config 同形。
+  z.object({ op: z.literal('grantFollower'), target: expression, characterId: id, battleMode: z.enum(['none', 'optional', 'forced']).optional(), scopeDef: z.boolean().optional(), scopeAtk: z.boolean().optional(), share: z.boolean().optional(), swap: z.boolean().optional(), revive: z.boolean().optional(), id: nodeId }),
+  z.object({ op: z.literal('swapFollower'), target: expression, id: nodeId }),
+  z.object({ op: z.literal('loseFollower'), target: expression, id: nodeId }),
   z.object({ op: z.literal('log'), text: z.string().max(300), id: nodeId }),
   // FB-032：「弹窗提示」——同样只往外发布信息、不改游戏状态，区别是画面中央会弹一次这行字。
   z.object({ op: z.literal('playMusic'), music: expression, id: nodeId }),
@@ -189,7 +194,7 @@ const cardSchema = z.object({ ...base, kind: z.literal('card'), music: musicSche
 // 「起始持有星星」**——玩家角色那一份在载入时被丢掉（见 validatePack 里的 prepare），真人席位开局几颗星
 // 改由等待室的「对局设置」给（FB-076，src/shared/matchSettings.ts）。字段留着且可选，是为了旧包与旧作品库
 // 里野怪 / Boss 那份照常读，不需要给三类作品各写一套 schema。
-const characterSchema = z.object({ ...base, kind: z.literal('character'), music: musicSchema.optional(), role: z.enum(['player', 'wild', 'boss']), hp: number.min(1), handKeep: number.min(1).max(256).default(DEFAULT_HAND_KEEP), cardUses: number.min(1).max(64).default(DEFAULT_CARD_USES), atk: combatAttribute, def: combatAttribute, evd: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0).optional(), inlineReserves: inlineReserveList });
+const characterSchema = z.object({ ...base, kind: z.literal('character'), music: musicSchema.optional(), role: z.enum(['player', 'wild', 'boss', 'follower']), hp: number.min(1), handKeep: number.min(1).max(256).default(DEFAULT_HAND_KEEP), cardUses: number.min(1).max(64).default(DEFAULT_CARD_USES), atk: combatAttribute, def: combatAttribute, evd: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0).optional(), inlineReserves: inlineReserveList });
 const mapX = z.number().finite().min(MAP_COORDINATE_LIMITS.left).max(MAP_COORDINATE_LIMITS.right);
 const mapY = z.number().finite().min(MAP_COORDINATE_LIMITS.top).max(MAP_COORDINATE_LIMITS.bottom);
 // DEV-173：地图「背景图片」。作品文件不保存图片本身，只存这条配置——图片是一条网络连接（`url`），
@@ -231,7 +236,8 @@ const packLockSchema = z.object({ salt: z.string().min(8).max(64), hash: z.strin
 // FB-077：`CONTENT_VERSION` 从 2 升到 3（玩家角色不再带「开局星星」）。这里把 1 与 2 都继续认：
 // 1 是 FB-046 之前那批旧包（`tests/fixtures/legacy-seeds.json`），2 是 `0.1.1-preview.1…8` 那几版
 // 导出的包——它们照旧能导入，只是玩家角色里那条会在载入时被丢掉（见 validatePack 的 prepare）。
-const packSchema = z.object({ format: z.literal('orange-forge'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(CONTENT_VERSION)]), name, definitions: z.array(definitionSchema).min(1).max(512), lock: packLockSchema.optional() });
+// FB-138：`CONTENT_VERSION` 升到 7（随从角色 role 与四颗随从节点），6 继续认——只是不认随从的作品。
+const packSchema = z.object({ format: z.literal('orange-forge'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(CONTENT_VERSION)]), name, definitions: z.array(definitionSchema).min(1).max(512), lock: packLockSchema.optional() });
 const storedCardSchema = cardSchema.extend({
   scripts: z.unknown(),
   inlineReserves: storedInlineReserveList,

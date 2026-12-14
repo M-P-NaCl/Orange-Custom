@@ -19,7 +19,7 @@ import { HIDDEN_CARD_DEFINITION_ID } from '../shared/hiddenCard';
 import { DEFAULT_MATCH_SETTINGS, blankHyperCount, matchDeckSize, tempoBossLevel, tempoDrawCount, tempoNextLevel, tempoStarGain, type MatchSettings } from '../shared/matchSettings';
 import { executeEffect } from './effects';
 import { chapterEvents } from './fields';
-import { bounded, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeStars, combatDisplay, context, damageHp, discardCard, drawCards, expire, expireReserves, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
+import { bounded, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeStars, combatDisplay, context, damageHp, discardCard, drawCards, expire, expireReserves, followerOwnerById, handHolder, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
 import { findReserve } from './reserves';
 import { cardCostSources, cardUseRestriction, effectiveCardCost, usableInBattle } from '../shared/cardUseRules';
 // 动态费用（真人 2026-11-19）：取一张卡**此刻**的基础费用，再过 FB-056 那笔修正。
@@ -157,7 +157,8 @@ export function panelType(s: GameState, panelId: string) {
   return base;
 }
 function usableCards(s: GameState, id: string, battle = false) {
-  const p = player(s, id);
+  // FB-138：随从替战且共用手牌时候选读主人的手牌（星 / 等级 / 用卡限制全按主人判）。
+  const p = handHolder(s, id); if (!p) return [];
   // FB-056：「使用卡片限制」与「使用费用修正」都判在这一个函数里——三个调用点（待机候选、战斗卡候选、
   // 执行前复查）跟着一起生效，界面能不能点也由这份候选列表决定，不会「列表里有、点下去才发现扣不起星」。
   // 「可以在战斗中使用」也判在这里：战斗这一头不再只认 cardType === 'battle'，勾了那条的非战斗卡一起进候选
@@ -178,19 +179,70 @@ function usableCards(s: GameState, id: string, battle = false) {
   });
 }
 function activation(s: GameState, id: string, cardUid: string): Activation {
-  const p = player(s, id); const card = p.hand.find(c => c.uid === cardUid)!; const def = s.catalog.cards[card.definitionId];
+  // FB-138：手牌与费用读「持有人」——随从替战且共用手牌时打的是主人手里的那张
+  // （扣星 / 等级 / 用卡限制都按主人判），而效果的 context.self 仍是随从（战斗参战方）。
+  const holder = handHolder(s, id);
+  const card = holder?.hand.find(c => c.uid === cardUid);
+  const def = card ? s.catalog.cards[card.definitionId] : undefined;
+  if (!card || !def || !holder) throw new Error(t('engine.error_card_not_in_hand_now'));
   // FB-056：实付费用与候选判据同源（effectiveCardCost），扣星在这儿走的就是修正后的数。
   // 动态费用：基础值在这张卡**还没离开手牌**的那一刻算（所以「这张卡」那个参数读得到这一份实例），
   // 之后扣的就是这份数——同一次出牌里不会再变（真人 2026-11-19：算不出来按 0，别把出牌卡死）。
   // 「卡片条件」照同一份实例逐卡评估：条件不满足的那条修正不参与这次扣星。
-  return { sourceId: def.id, hook: 'onPlay', context: context(s, id, s.battle ? (s.battle.attacker === id ? s.battle.defender : s.battle.attacker) : id), cost: effectiveCardCost(cardBaseCost(s, def, id, cardUid), cardRulesFor(s, cardPassiveRules(s, id), card, id)), cardUid, discard: true, place: def.cardType === 'trap' ? 'trap' : def.cardType === 'banner' ? 'banner' : undefined };
+  return { sourceId: def.id, hook: 'onPlay', context: context(s, id, s.battle ? (s.battle.attacker === id ? s.battle.defender : s.battle.attacker) : id), cost: effectiveCardCost(cardBaseCost(s, def, holder.id, cardUid), cardRulesFor(s, cardPassiveRules(s, holder.id), card, holder.id)), cardUid, discard: true, place: def.cardType === 'trap' ? 'trap' : def.cardType === 'banner' ? 'banner' : undefined };
 }
 function startBattle(s: GameState, attacker: string, defender: string) {
-  const resumeMovement = ['ice','slide'].includes(panelType(s, player(s, attacker).position)) ? s.movement : undefined;
+  // FB-138：进攻方可能是随从实例——移动暂停的恢复读「它主人那一格」（随从自己不占格）。
+  const attackerSeat = s.players.find(p => p.id === attacker) ?? s.players.find(p => p.follower?.id === attacker);
+  const resumeMovement = attackerSeat && ['ice','slide'].includes(panelType(s, attackerSeat.position)) ? s.movement : undefined;
   s.movement = 0;
-  s.battle = { attacker, defender, choices: {}, revealed: false, strike: 0, resumeMovement, bonusWin: s.activeFieldEvents.includes('miracle') && !s.players.some(p=>p.id===defender) && !s.npcs.find(n=>n.id===defender)?.boss };
+  // FB-138：随从防守方视同玩家侧——miracle 那笔加成不给「玩家拿随从替战」这一边。
+  s.battle = { attacker, defender, choices: {}, revealed: false, strike: 0, resumeMovement, bonusWin: s.activeFieldEvents.includes('miracle') && !s.players.some(p=>p.id===defender) && !s.npcs.find(n=>n.id===defender)?.boss && !followerOwnerById(s, defender) };
   log(s, t('engine.log.battle_start', { attacker: unitName(s, attacker), defender: unitName(s, defender) }), 'battle', { presentation: { type: 'battle', actor: attacker, target: defender, battle: { attacker, defender } } });
   prepend(s, hookTask('beforeBattle', attacker, defender), { type: 'battleCard', player: attacker }, { type: 'battleCard', player: defender }, { type: 'revealCards' }, { type: 'attack' });
+}
+/**
+ * FB-138（真人 2026-12-14「代替玩家进入战斗」）：开战前定夺每一边由谁上场——
+ * 玩家那一边的随从「活着、没被移除、配置不是『不代替』、场合勾选命中」才可能替战：
+ * 「强制」＝随从直接上；「可选」＝挂一次「本人／随从」给主人选（pending kind 'battleSide'；
+ * CPU 与超时接管固定选随从）。两边各自定夺；一边答完另一边若也要问，再问一轮。
+ */
+function followerSubstitution(s: GameState, sideId: string, role: 'attacker' | 'defender', decided?: { side: 'attacker' | 'defender'; value: string }): string | 'ask' {
+  const owner = s.players.find(p => p.id === sideId);
+  if (!owner) return sideId;
+  const follower = owner.follower;
+  if (!follower || follower.removed || follower.ko || asNumber(follower.hp) <= 0) return sideId;
+  const mode = follower.battleMode ?? 'none';
+  if (mode === 'none') return sideId;
+  // 全不勾＝任何涉及他的战斗都算；勾了只看对应的那一边（防守边看「防守时」、进攻边看「进攻时」）。
+  const inScope = (!follower.scopeDef && !follower.scopeAtk) || (role === 'attacker' ? follower.scopeAtk : follower.scopeDef);
+  if (!inScope) return sideId;
+  if (mode === 'forced') return follower.id;
+  if (decided && decided.side === role) return decided.value === follower.id && !follower.ko && asNumber(follower.hp) > 0 ? follower.id : sideId;
+  return 'ask';
+}
+function askBattleSide(s: GameState, attacker: string, defender: string, side: 'attacker' | 'defender') {
+  // side 是「边」——挂在这条边上的那一位才是随从的主人。
+  const sideId = side === 'attacker' ? attacker : defender;
+  const owner = s.players.find(p => p.id === sideId);
+  const follower = owner?.follower;
+  if (!owner || !follower) return;
+  choose(s, owner.id, 'battleSide', t('engine.prompt.follower_battle'), [
+    { value: 'self', label: t('engine.label.fight_self'), primary: true },
+    { value: follower.id, label: unitName(s, follower.id) },
+  ]);
+  if (s.pending) s.pending.battle = { attacker, defender, side, followerId: follower.id };
+}
+function beginBattleWithFollowers(s: GameState, attacker: string, defender: string, decided?: { side: 'attacker' | 'defender'; value: string }) {
+  const a = followerSubstitution(s, attacker, 'attacker', decided);
+  if (a === 'ask') { askBattleSide(s, attacker, defender, 'attacker'); return; }
+  const d = followerSubstitution(s, defender, 'defender', decided);
+  if (d === 'ask') { askBattleSide(s, attacker, defender, 'defender'); return; }
+  startBattle(s, a, d);
+}
+/** FB-138：这条 pending 属于哪一席——随从实例 ID 映射到它的主人那一席；其余照旧是它自己。 */
+function pendingSeat(s: GameState, actorId: string): string {
+  return s.players.find(p => p.id === actorId)?.id ?? followerOwnerById(s, actorId)?.id ?? actorId;
 }
 /**
  * DEV-73：「结束战斗」中止一场战斗时要整批作废的流程任务。
@@ -269,7 +321,7 @@ export function advance(initial: GameState): GameState {
         if (task.triggeredTrap) act.triggeredTrap = task.triggeredTrap;
         s = executeEffect(s, act).state; break;
       }
-      case 'beginBattle': startBattle(s, id, task.target!); break;
+      case 'beginBattle': beginBattleWithFollowers(s, id, task.target!); break;
       case 'abortBattle': {
         // DEV-73：「结束战斗」节点登记的请求，走到这里时排它的效果已经结算完了。
         // 此刻没有正在进行的战斗就什么都不做（同一效果里「发起战斗」排在后面才开的那场不受影响）。
@@ -303,7 +355,24 @@ export function advance(initial: GameState): GameState {
         if (!s.extraTurn) expireReserves(s, 'chapter', current.id);
         current.cardsPlayed = 0; current.turns++; s.movement = 0; s.movementSteps = 0; delete s.movementOrigin; s.chainSteps=0;
         log(s, t('enginegraph.11143', { p0: current.name }), 'info', { player: current.id, presentation: { type: 'turn', actor: current.id } });
-        prepend(s, hookTask('turnStart', current.id), { type: current.ko ? 'recover' : 'standby' }); break;
+        prepend(s, hookTask('turnStart', current.id), { type: current.ko ? 'recover' : 'standby' });
+        // FB-138：随从的自动恢复——与玩家同一时机（主人回合开始）但走引擎自己掷：
+        // 不弹选择、不占主人的回合流程；成功满血并触发 onRecover，失败恢复目标 −1 下回合再试。
+        const follower = current.follower;
+        if (follower && !follower.removed && follower.ko && follower.revive) {
+          const hooks: HookEvent[] = [];
+          const r = roll(s, follower.id, 'none', hooks, 1, follower.id, 'recover');
+          log(s, t('engine.log.recover_roll', { name: unitName(s, follower.id), raw: r.raw, target: recoveryTarget(follower.recovery) }), 'roll', { presentation: { type: 'roll', actor: follower.id, purpose: t('engine.s104'), raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
+          if (r.raw >= recoveryTarget(follower.recovery)) {
+            follower.ko = false; follower.hp = Number(stat(s, follower.id, 'maxHp'));
+            log(s, t('engine.log.revived', { name: unitName(s, follower.id) }), 'info', { presentation: { type: 'revive', actor: follower.id } });
+            prepend(s, eventTask('onRecover', context(s, follower.id, follower.id, 0, { eventHp: follower.hp, eventMethod: 'recover' })));
+          } else {
+            follower.recovery = storeNumber(Math.max(1, asNumber(follower.recovery) - 1));
+          }
+          queueHooks(s, hooks);
+        }
+        break;
       }
       case 'recover': choose(s, current.id, 'recover', t('engine.prompt.recover'), [{ value: 'roll', label: t('engine.label.recovery_roll', { target: recoveryTarget(current.recovery) }), primary: true }]); break;
       case 'standby': {
@@ -459,7 +528,7 @@ export function advance(initial: GameState): GameState {
         }
         if (type === 'encounter' || type === 'boss') {
           const n = type === 'boss' ? s.npcs.find(n => n.boss)! : s.npcs.filter(n => !n.boss)[integer(s, 0, s.npcs.filter(n => !n.boss).length - 1)];
-          if (asNumber(n.hp) > 0) { startBattle(s, current.id, n.id); if (!n.boss && miracle) s.battle!.bonusWin = true; }
+          if (asNumber(n.hp) > 0) { beginBattleWithFollowers(s, current.id, n.id); if (!n.boss && miracle && s.battle) s.battle!.bonusWin = true; }
         }
         queueHooks(s, hooks); break;
       }
@@ -477,6 +546,15 @@ export function advance(initial: GameState): GameState {
         // 这一倒地是效果造成的、不是战斗击杀，所以星星与胜利数都不转移（RULES.md 那条口径没动，helpers.ts 里的 combat 门控一字未改）；
         // 战斗类储备到期与「战斗结束时」监听仍由 finishBattle 照排，也照常给一条战斗结束的演出。
         if (asNumber(unit(s, s.battle.attacker).hp) <= 0 || asNumber(unit(s, s.battle.defender).hp) <= 0) { finishBattle(s); break; }
+        // FB-138：随从替战的那一边——共用手牌时随从从主人手牌里选战斗卡（pending 的 actor 是随从实例 ID，
+        // applyCommand 把选择记在那一边；星 / 等级 / 用卡限制都按主人判）；不共用时随从不选卡（同野怪 / Boss）。
+        const followerOwner = followerOwnerById(s, id);
+        if (followerOwner) {
+          const follower = followerOwner.follower!;
+          if (!follower.share || follower.ko || followerOwner.ko || asNumber(follower.hp) <= 0) { s.battle.choices[id] = null; break; }
+          choose(s, id, 'battleCard', t('engine.prompt.battle_card'), [{ value: 'skip', label: t('engine.label.no_battle_card') }, ...usableCards(s, followerOwner.id, true).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name }))]);
+          break;
+        }
         const p = s.players.find(p => p.id === id);
         if (!p || p.ko) { s.battle.choices[id] = null; break; }
         choose(s, id, 'battleCard', t('engine.prompt.battle_card'), [{ value: 'skip', label: t('engine.label.no_battle_card') }, ...usableCards(s, id, true).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name }))]); break;
@@ -488,8 +566,9 @@ export function advance(initial: GameState): GameState {
         prepend(s, ...tasks); break;
       }
       case 'playBattleCard': {
-        const p = player(s, id);
-        if (p.hand.some(c => c.uid === task.cardUid) && usableCards(s, id, true).some(c => c.uid === task.cardUid)) s = executeEffect(s, activation(s, id, task.cardUid!)).state;
+        // FB-138：随从那一边打的是主人手牌里的那张（共用手牌）——从主人手里移除、按主人判可用。
+        const holder = handHolder(s, id);
+        if (holder && holder.hand.some(c => c.uid === task.cardUid) && usableCards(s, id, true).some(c => c.uid === task.cardUid)) s = executeEffect(s, activation(s, id, task.cardUid!)).state;
         break;
       }
       case 'attack': {
@@ -546,7 +625,8 @@ export function advance(initial: GameState): GameState {
         else { s.turn = turnSeatAt(s, position + 1); prepend(s, { type: 'turnStart' }); }
         break;
       }
-      case 'nextChapter': expire(s, 'chapter'); s.turn = turnSeatAt(s, 0); s.chapter++; prepend(s, { type: 'chapterStart' }, { type: 'turnStart' }); break;
+      // FB-138：章节结束清掉被移除的随从（徽标早已隐藏；这一刀之后它们的 ID 不再被任何读点碰到）。
+      case 'nextChapter': expire(s, 'chapter'); for (const p of s.players) if (p.follower?.removed) delete p.follower; s.turn = turnSeatAt(s, 0); s.chapter++; prepend(s, { type: 'chapterStart' }, { type: 'turnStart' }); break;
     }
   }
   return s;
@@ -554,7 +634,10 @@ export function advance(initial: GameState): GameState {
 export function applyCommand(initial: GameState, actor: string, command: PlayerCommand): GameState {
   if (initial.ended) throw new Error(t('engine.error_game_ended'));
   const choice = initial.pending;
-  if (!choice || choice.id !== command.choiceId || choice.actor !== actor) throw new Error(t('engine.error_action_not_yours'));
+  // FB-138：随从实例 ID 当 actor 的那几条（随从替战的选卡 / 防御、以及「本人／随从」那次定夺）——
+  // 关卡认两种提交者：随从没改过的那条原样 actor（沙盒与测试里就有直接拿 `pending.actor` 提交的），
+  // 以及它的主人那一席（联机 tick 与房间快照按 `pendingSeat` 收口）。两者其一命中即可。
+  if (!choice || choice.id !== command.choiceId || (choice.actor !== actor && pendingSeat(initial, choice.actor) !== actor)) throw new Error(t('engine.error_action_not_yours'));
   if (choice.kind === 'area' && choice.area) transformedRegion(choice.area, command.value);
   // 「可选」的「玩家选择」允许提交跳过哨兵（玩家点了「不选择」）；「展示列表」只认这枚哨兵（没有东西可挑）；其余选择照旧必须是清单里的一项。
   else if (choice.displayOnly === true ? command.value !== CHOICE_SKIP_VALUE : !(choice.optional === true && command.value === CHOICE_SKIP_VALUE) && !choice.options.some(o => o.value === command.value)) throw new Error(t('engine.error_option_invalid'));
@@ -591,7 +674,7 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
     // FB-118（真人 2026-11-28 04:05）：这一格还没交手过的人照原样带进 `challengeRound`，排在停格效果与回合结束之前、
     // 这场战斗的流程之后（`startBattle` 会把战斗那几条压到更前），于是一场打完会自动再问一轮。
     // 名单直接取自这次弹出的选项（去掉「继续移动」与刚挑中的那位），不再另存一份状态，也就不怕中途有人倒下或离场。
-    case 'challenge': if (value !== 'pass') { if (!p || !['ice','slide'].includes(panelType(s,p.position))) {s.tasks = s.tasks.filter(t => t.type !== 'homeCheck'); prepend(s, { type: 'land' }, { type: 'endTurn' });} const untouched = choice.options.map(option => option.value).filter(option => option !== 'pass' && option !== value); if (untouched.length) prepend(s, { type: 'challengeRound', player: actor, pool: untouched }); startBattle(s, actor, value); } break;
+    case 'challenge': if (value !== 'pass') { if (!p || !['ice','slide'].includes(panelType(s,p.position))) {s.tasks = s.tasks.filter(t => t.type !== 'homeCheck'); prepend(s, { type: 'land' }, { type: 'endTurn' });} const untouched = choice.options.map(option => option.value).filter(option => option !== 'pass' && option !== value); if (untouched.length) prepend(s, { type: 'challengeRound', player: actor, pool: untouched }); beginBattleWithFollowers(s, actor, value); } break;
     case 'home': if (value === 'stop') s.movement = 0; break;
     case 'norma': if (p) p.norma = value as 'stars' | 'wins'; break;
     case 'discard': if (p) {
@@ -601,14 +684,24 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
       logDiscard(s, p.id, 1, t('engine.log.end_turn_discard'));
       prepend(s, eventTask('onDiscard', context(s, p.id, p.id, 0, cardEvent(card))));
     } break;
-    case 'battleCard': if (s.battle) s.battle.choices[actor] = value === 'skip' ? null : value; break;
+    case 'battleCard': if (s.battle) s.battle.choices[choice.actor] = value === 'skip' ? null : value; break;
+    // FB-138：「可选代替」那次定夺——照它自带的上下文开战斗（答的是随从那一边就换随从上场；
+    // 另一边若也有「可选代替」的随从，beginBattleWithFollowers 会再问一轮）。
+    case 'battleSide': {
+      const battle = choice.battle;
+      if (!battle) break;
+      beginBattleWithFollowers(s, battle.attacker, battle.defender, { side: battle.side, value });
+      break;
+    }
     case 'defense': {
       const b = s.battle; if (!b) throw new Error(t('engine.error_battle_state_lost'));
+      // FB-138：防御掷骰落在战斗那一边上——随从他打的那场，actor 就是随从实例 ID（玩家打的那场两者相同）。
+      const side = choice.actor;
       const hooks: HookEvent[] = [];
-      const r = roll(s, actor, value as 'def' | 'evd', hooks, 1, b.currentAttacker); const attack = asNumber(b.attackRoll!);
+      const r = roll(s, side, value as 'def' | 'evd', hooks, 1, b.currentAttacker); const attack = asNumber(b.attackRoll!);
       const damage = combatDamage(attack, r.result, value === 'def');
-      log(s, t('engine.log.defend_roll', { name: unitName(s, actor), kind: t(value === 'def' ? 'common.stat.def' : 'common.stat.evd'), total: displayValue(storeNumber(r.result)), unhurt: damage === 0 ? t('engine.log.unhurt') : '' }), 'battle', { visual: value === 'def' ? 'defend' : 'evade', presentation: { type: value === 'def' ? 'defend' : 'evade', actor, target: b.currentAttacker!, battle: { attacker: b.attacker, defender: b.defender }, raw: r.raw, total: storeNumber(r.result) } });
-      damageHp(s, actor, damage, b.currentAttacker!, hooks, true); b.strike++;
+      log(s, t('engine.log.defend_roll', { name: unitName(s, side), kind: t(value === 'def' ? 'common.stat.def' : 'common.stat.evd'), total: displayValue(storeNumber(r.result)), unhurt: damage === 0 ? t('engine.log.unhurt') : '' }), 'battle', { visual: value === 'def' ? 'defend' : 'evade', presentation: { type: value === 'def' ? 'defend' : 'evade', actor: side, target: b.currentAttacker!, battle: { attacker: b.attacker, defender: b.defender }, raw: r.raw, total: storeNumber(r.result) } });
+      damageHp(s, side, damage, b.currentAttacker!, hooks, true); b.strike++;
       prepend(s, { type: 'attack' }); queueHooks(s, hooks); break;
     }
   }
@@ -618,9 +711,10 @@ export function getPlayerView(s: GameState, viewer: string): PlayerView {
   const { capturePresentation: _capture, rng: _rng, deck, discard, tasks: _tasks, effect: _effect, nextId: _nextId, memory: _memory, chainSteps: _chainSteps, movementOrigin: _movementOrigin, traps, players, npcs, battle, reserves, ...publicState } = structuredClone(s);
   // FB-057：「公开列表」这份等待中的选择标了 publicView，就不再对别人清空选项——所有人看见同一份列表，
   // 只有 actor 提交得动（`applyCommand` 那句 actor 校验就是关卡）。旧客户端读不到这个字段，行为照旧。
-  if (publicState.pending && publicState.pending.actor !== viewer && !publicState.pending.publicView) { publicState.pending.options = []; delete publicState.pending.area; delete publicState.pending.areaPositions; }
+  // FB-138：随从实例 ID 当 actor 的那几条，按它的主人那一席判「是不是你的」。
+  if (publicState.pending && pendingSeat(s, publicState.pending.actor) !== viewer && !publicState.pending.publicView) { publicState.pending.options = []; delete publicState.pending.area; delete publicState.pending.areaPositions; }
   const confused = s.activeFieldEvents.includes('confusion');
-  if (confused && publicState.pending?.actor === viewer) publicState.pending.options = publicState.pending.options.map(o => players.find(p=>p.id===viewer)?.hand.some(c=>c.uid===o.value) ? { ...o, label: t('engine.plain_29'), card: undefined, cardId: undefined, cardZone: undefined } : o);
+  if (confused && publicState.pending && pendingSeat(s, publicState.pending.actor) === viewer) publicState.pending.options = publicState.pending.options.map(o => players.find(p=>p.id===viewer)?.hand.some(c=>c.uid===o.value) ? { ...o, label: t('engine.plain_29'), card: undefined, cardId: undefined, cardZone: undefined } : o);
   // FB-052：给这个席位注入内置「空白 Hyper 卡」的定义，按查看者角色的 Hyper 卡合成。
   // 卡片选择弹窗、明细、日志都按 `catalog.cards[definitionId]` 渲染，注入之后卡组里那两张不再显示成 `h36` 这种实例 ID。
   // 只写在这份按席位下发的视图目录里：对局状态、存档、房间内容、作品库都不带这件「作品」，版本号一律不动。
@@ -649,6 +743,9 @@ export function getPlayerView(s: GameState, viewer: string): PlayerView {
       }
       return {
         ...p, handCount: p.hand.length, handKeep: Number(stat(s, p.id, 'handKeep')), cardUses: Number(stat(s, p.id, 'cardUses')), combat: combatDisplay(s, p.id),
+        // FB-138：随从的实时战斗显示（与玩家、野怪同一条通道）。随从自己没有手牌——
+        // 共用的手牌读的是主人的，那份手牌的可见性规则跟着主人走。被移除的不下发。
+        ...(p.follower && !p.follower.removed ? { follower: { ...p.follower, combat: combatDisplay(s, p.follower.id) } } : {}),
         hand: p.id === viewer ? p.hand.map(card => confused ? { uid: card.uid, definitionId: HIDDEN_CARD_DEFINITION_ID } : card) : [],
         gifts: [...gifts].map(([definitionId, count]) => ({ definitionId, count })),
         // FB-056：只给看自己手牌的那一位下发「修正后的使用费用」和「被谁限制」，
@@ -741,10 +838,13 @@ function logMovementRun(s: GameState, current: Player) {
 }
 export function cpuCommand(s: GameState): PlayerCommand | undefined {
   const choice = s.pending; if (!choice) return;
-  const actor = s.players.find(p => p.id === choice.actor);
+  // FB-138：随从实例 ID 当 actor 的那几条（随从替战的选卡 / 防御、「本人／随从」定夺）——
+  // 按它的主人那一席判 CPU / 断线，策略视图也按那一席取。
+  const seatId = pendingSeat(s, choice.actor);
+  const actor = s.players.find(p => p.id === seatId);
   if (actor && !actor.cpu && !actor.disconnected) return;
   // All policy inputs come from this seat's projected information; no deck or opponent hands are consulted.
-  const view = getPlayerView(s, choice.actor); const me = view.players.find(p => p.id === choice.actor);
+  const view = getPlayerView(s, seatId); const me = view.players.find(p => p.id === seatId);
   let value = choice.options[0]?.value;
   if (value === undefined) return;
   if (choice.kind === 'defense' && view.battle?.attackRoll !== undefined) {
@@ -752,6 +852,8 @@ export function cpuCommand(s: GameState): PlayerCommand | undefined {
     value = damage.evd < damage.def ? 'evd' : 'def';
   }
   if (choice.kind === 'home') value = 'stop';
+  // FB-138：「本人／随从」那次定夺——CPU 固定选随从（获了随从就是为了打；随从不在选项里就本人）。
+  if (choice.kind === 'battleSide') value = choice.battle && choice.options.some(option => option.value === choice.battle!.followerId) ? choice.battle!.followerId : 'self';
   // FB-070（真人 2026-11-13 12:12）：分叉路线与虫洞目的地没有好坏信号可判，原来一律取候选第一项
   // （于是 CPU 在同一个分叉口永远往同一个方向拐、也从来不钻虫洞），现在改成在候选里均匀随机。
   if (choice.kind === 'path' || choice.kind === 'warpNode') value = pickUniform(s, choice.options)?.value ?? value;
@@ -797,7 +899,9 @@ export function cpuCommand(s: GameState): PlayerCommand | undefined {
     // 作者自己接的，可能是「选一个对手造成伤害」也可能是「选一个人回复」，CPU 没有立场替作者假定那个效果是正是负；
     // 要加倾向（优先不选自己／优先最弱的对手）说一声，那是一行判据的事。
     // 「展示列表」例外：没有东西可挑，CPU（与超时接管）直接按「确认」走。
-    value = choice.displayOnly === true ? CHOICE_SKIP_VALUE : pickUniform(s, choice.options)?.value ?? value;
+    // FB-138：「重复获得——保留哪一份随从」也是固定档——CPU 一律保留新获得的那份（两个选项的 value 是它的标记）。
+    if (choice.options.length === 2 && choice.options[0]?.value === 'follower-current' && choice.options[1]?.value === 'follower-new') value = 'follower-new';
+    else value = choice.displayOnly === true ? CHOICE_SKIP_VALUE : pickUniform(s, choice.options)?.value ?? value;
   }
   return { id: `cpu-${choice.id}`, choiceId: choice.id, value };
 }

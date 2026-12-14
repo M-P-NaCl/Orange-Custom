@@ -620,6 +620,30 @@ export const uiRoomTexts = {
   // FB-085（真人 2026-11-20 14:58）：屏幕左侧菜单的收起/展开（那颗骑缝小圆钮，只有图标时用 aria-label）。
   'room.ui.nav_collapse': '收起左侧菜单',
   'room.ui.nav_expand': '展开左侧菜单',
+  // FB-138（真人 2026-12-14「引入随从功能」）：棋盘随从徽标、侧栏随从行与随从明细弹窗那几行。
+  'room.ui.follower_inspect': '随从「{name}」· 点开看明细',
+  'room.ui.follower_details': '随从「{name}」',
+  'room.ui.follower_owner': '主人：{name}',
+  'room.ui.follower_ko': ' · 已倒下',
+  'room.ui.follower_stat': '{stat} {value}',
+  'room.ui.follower_statuses': '状态',
+  'room.ui.follower_settings': '配置',
+  'room.ui.follower_battle_optional': '可选代替',
+  'room.ui.follower_battle_forced': '强制代替',
+  'room.ui.follower_scope_all': '涉及他的任何战斗',
+  'room.ui.follower_scope_def': '只代替防守',
+  'room.ui.follower_scope_atk': '只代替进攻',
+  'room.ui.follower_share_note': '共用玩家内容（手牌 / 储备 / 状态）',
+  'room.ui.follower_swap_note': '可交换',
+  'room.ui.follower_revive_note': '可复活',
+  'room.ui.follower_no_revive_note': '倒下即移除',
+  'room.ui.follower_note_separator': '；',
+  'room.ui.follower_row': '随从 · {name} · 生命 {hp}/{maxHp}',
+  // FB-138：随从获得 / 失去 / 交换那三条演出弹窗。
+  'room.ui.follower_cue_eyebrow': '随从',
+  'room.ui.follower_cue_gain': '「{name}」加入了',
+  'room.ui.follower_cue_lose': '「{name}」离开了',
+  'room.ui.follower_cue_swap': '「{name}」与玩家交换了',
 } as const;
 
 

@@ -14,6 +14,11 @@ const descriptions: Record<string, string> = {
   property: t('node.help.descriptions_property'),
   lookup: t('node.help.descriptions_lookup'),
   cast: t('node.help.descriptions_cast'),
+  // FB-138（真人 2026-12-14）：「随从」四颗节点。措辞照同一条教训压到最短——这份目录要整份塞进 AI 提示词，有体积上限。
+  getFollower: t('node.help.desc_get_follower'),
+  'action:grantFollower': t('node.help.desc_grant_follower'),
+  'action:swapFollower': t('node.help.desc_swap_follower'),
+  'action:loseFollower': t('node.help.desc_lose_follower'),
   exists: t('node.help.descriptions_exists'),
   coalesce: t('node.help.descriptions_coalesce'),
   binary: t('node.help.descriptions_binary'),

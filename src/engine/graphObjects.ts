@@ -19,9 +19,11 @@ export function findCard(s: GameState, id: string): { card: CardInstance; owner?
 }
 export function resolveObject(s: GameState, kind: ObjectKind, id: string, ctx: EffectContext, locateCard = findCard): unknown {
   switch (kind) {
-    case 'unit': return s.players.find(p => p.id === id) ?? s.npcs.find(p => p.id === id);
+    // FB-138：随从是第三种单位——unit 档的查找面与 player / npc 一样广，随从档只认随从实例。
+    case 'unit': return s.players.find(p => p.id === id) ?? s.npcs.find(p => p.id === id) ?? s.players.find(p => p.follower?.id === id)?.follower;
     case 'player': return s.players.find(p => p.id === id);
     case 'npc': return s.npcs.find(p => p.id === id);
+    case 'follower': return s.players.find(p => p.follower?.id === id)?.follower;
     case 'character': return s.catalog.characters[id];
     case 'card': return locateCard(s, id);
     // FB-052：牌堆里那张空白 Hyper 卡（ID `__hyper`）在目录里没有作品，按视角角色现取合成定义，
@@ -50,7 +52,7 @@ export function objectProperty(s: GameState, value: Value, key: string, ctx: Eff
   const object = resolveObject(s, kind, id, ctx, locateCard) as Record<string, unknown> | undefined;
   if (!object) throw new Error(t('engine.plain_40'));
   const reference = (type: ObjectKind, target: unknown) => typeof target === 'string' ? lookupObject(s, type, target, ctx, locateCard) : null;
-  if (['unit', 'player', 'npc'].includes(kind)) {
+  if (['unit', 'player', 'npc', 'follower'].includes(kind)) {
     if (['hp', 'maxHp', 'stars', 'atk', 'def', 'evd', 'rec', 'handKeep', 'cardUses', 'move'].includes(key)) return stat(s, id, key as Stat, !passive);
     // FB-020：usedCard 保留为「是否已用卡」派生值，新口径读 cardsPlayed / cardUses。
     if (key === 'usedCard') return Number((object as { cardsPlayed?: number }).cardsPlayed ?? 0) > 0;
@@ -61,8 +63,13 @@ export function objectProperty(s: GameState, value: Value, key: string, ctx: Eff
     if (key === 'reserves') return (s.reserves ?? []).filter(r => r.owner === id).map(r => ref('reserve', r.id));
     if (key === 'isPlayer') return s.players.some(p => p.id === id);
     if (key === 'isWild' || key === 'boss') { const npc = s.npcs.find(n => n.id === id); return key === 'isWild' ? !!npc && !npc.boss : !!npc?.boss; }
+    // FB-138：随从的「主人」与「位置」——主人永远是玩家；位置跟着主人走（随从自己不占格）。
+    if (kind === 'follower' && key === 'owner') return reference('player', s.players.find(p => p.follower?.id === id)?.id);
     if (key === 'hand') return Array.isArray(object.hand) ? (object.hand as CardInstance[]).map(c => ref('card', c.uid)) : null;
-    if (key === 'position' || key === 'home') return reference('panel', object[key]);
+    if (key === 'position' || key === 'home') {
+      const position = typeof object[key] === 'string' ? String(object[key]) : key === 'position' && kind === 'follower' ? s.players.find(p => p.follower?.id === id)?.position : undefined;
+      return reference('panel', position);
+    }
   }
   // 本波：音乐属性从角色／地图放开到卡片与储备效果的定义（子图没有运行时对象，读不到是常态）。
   if (['character', 'map', 'cardDefinition', 'reserveDefinition'].includes(kind) && key === 'music') return object.music ? { $music: structuredClone(object.music) as import('../shared/music').Music } : null;

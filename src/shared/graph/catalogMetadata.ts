@@ -39,6 +39,9 @@ export const nodeCategories = [
   { id: 'cards.deckAction', label: tx('node.help.enrich_node_definition_.4') },
   { id: 'globals.query', label: tx('global.query_category') },
   { id: 'globals.action', label: tx('global.action_category') },
+  // FB-138（真人 2026-12-14）：「随从」单独一个大类——查询与操作两档，照「全局效果」那族的先例。
+  { id: 'followers.query', label: tx('follower.query_category') },
+  { id: 'followers.action', label: tx('follower.action_category') },
   { id: 'reserves.query', label: tx('convenience.reserve_notes_.2') },
   { id: 'reserves.action', label: tx('node.help.enrich_node_definition_.3') },
   { id: 'passive.stat', label: tx('node.help.enrich_node_definition_') },
@@ -92,6 +95,8 @@ const groupedTypes: Record<NodeCategoryId, readonly string[]> = {
   'cards.deckAction': ['action:deckToHand', 'action:deckToDiscard', 'action:addToDeck', 'action:shuffleDeck'],
   'globals.query': ['kit:globalInstances', 'kit:globalLayers'],
   'globals.action': ['action:grantGlobal', 'action:endGlobal', 'action:consumeGlobal'],
+  'followers.query': ['getFollower'],
+  'followers.action': ['action:grantFollower', 'action:swapFollower', 'action:loseFollower'],
   'reserves.query': ['kit:reserveLayers', 'kit:hasReserve', 'kit:reserveInstances', 'kit:reserveTime', 'kit:reserveBonus'],
   'reserves.action': ['action:grantReserve', 'action:endReserve', 'action:consumeReserve', 'action:endReserveInstance', 'action:consumeReserveInstance'],
   'passive.stat': ['action:passiveModifier', 'action:fixStat'],

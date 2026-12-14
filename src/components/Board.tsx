@@ -45,6 +45,8 @@ function particleFace(marker: DisplayMarker, particle: DisplayMarker['particles'
   return <text className="pawn-display-particle-glyph" textAnchor="middle" y={fontSize * 0.36} fontSize={fontSize}>{face}</text>;
 }
 import { findReserve } from '../engine/reserves';
+// FB-138（真人 2026-12-14）：随从徽标读生命用同一份 asNumber（无穷档按它的数值读）。
+import { asNumber } from '../shared/effectValues';
 // FB-121（真人 2026-11-30 的 FB-121，`DEV-141`）：「展示特效」节点诱发的**一次性**特效——与上面那颗常驻徽标
 // 是同一对需求的另一半（那条是持有期间一直在场，这条是由节点播一次就没了）。分工也照同一套：
 // 落点、档位、时长、几何全在 `shared/effectFlashes.ts`（那边只出数据，连席位色怎么取都算好了），
@@ -81,8 +83,10 @@ interface Props { focusRequest?: { panel: string; serial: number }; overlay?: im
   /** DEV-153（真人 2026-12-05，结构 A2）：镜头通道那几颗（同屏至多一颗、替换式）。
    *  它们不画在这一层——`useBoardCameraFx` 拿它们驱动镜头（震屏／推近／拉远／平移）。 */
   cameraFlashes?: BoardFlash[];
+  /** FB-138（真人 2026-12-14）：点棋盘上那颗随从徽标时打开随从明细（对局那边传；地图预览与工坊画布不传）。 */
+  onInspectFollower?: (followerId: string) => void;
 }
-export function Board({ focusRequest, overlay, selectablePanels = [], selectablePlayers = [], onSelectPlayer, choiceTag, cue, positions, map, game, live, small, selected, onSelect, onMove, showIds, onInspect, cameraTools, marquee, multiSelected = [], onMarqueeSelect, onPanelToggle, spawnSeats, autoOverview, flashes, cameraFlashes }: Props) {
+export function Board({ focusRequest, overlay, selectablePanels = [], selectablePlayers = [], onSelectPlayer, choiceTag, cue, positions, map, game, live, small, selected, onSelect, onMove, showIds, onInspect, cameraTools, marquee, multiSelected = [], onMarqueeSelect, onPanelToggle, spawnSeats, autoOverview, flashes, cameraFlashes, onInspectFollower }: Props) {
   const [drag, setDrag] = useState<string>();
   // FB-071：编辑器里的橡皮筋框选（棋盘坐标，画在 svg 里所以跟着镜头一起缩放）与「按住空格平移」的按键状态。
   const [marqueeBox, setMarqueeBox] = useState<{ x0: number; y0: number; x1: number; y1: number; additive: boolean }>();
@@ -672,6 +676,27 @@ export function Board({ focusRequest, overlay, selectablePanels = [], selectable
             <g className="pawn-display-particle" style={{ '--display-fall-delay': `${particle.delay}s` } as React.CSSProperties}>{particleFace(marker, particle)}</g>
           </g>)}</g>}
         </g>)}
+        {/* FB-138（真人 2026-12-14「引入随从功能」）：随从徽标——挂在主人棋子的右上方，
+            照 FB-120 那颗常驻徽标同一族画法（白圆垫底＋作品图或作品名首字），跟随棋子移动、
+            不单独占格；点它打开随从明细（对局那边 `Play.tsx` 的弹窗）。被移除的随从视图不下发；
+            倒下还没移除的按 45% 透明度画（与倒下棋子同一档）。 */}
+        {player.follower && !player.follower.removed && (() => {
+          const follower = player.follower;
+          const character = game.catalog.characters[follower.characterId];
+          const image = character?.image;
+          const maxHp = follower.combat?.maxHp ?? character?.hp ?? 1;
+          return <g className="board-follower" data-follower={follower.id} transform="translate(15,-15)"
+            role="button" tabIndex={0} aria-label={t('room.ui.follower_inspect', { name: character?.name ?? follower.characterId })}
+            style={{ opacity: follower.ko ? .45 : 1 }}
+            onPointerDown={event => event.stopPropagation()}
+            onClick={event => { event.stopPropagation(); onInspectFollower?.(follower.id); }}
+            onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); if (!event.repeat) onInspectFollower?.(follower.id); } }}>
+            <title>{character?.name ?? follower.characterId} · HP {asNumber(follower.hp)}/{maxHp}</title>
+            <circle className="board-follower-bed" r="8" />
+            {image ? <image className="board-follower-image" href={image} x="-6" y="-6" width="12" height="12" preserveAspectRatio="xMidYMid slice" />
+              : <text className="board-follower-glyph" textAnchor="middle" y="3" fontSize="8.5">{character?.name?.[0] ?? '?'}</text>}
+          </g>;
+        })()}
         {cue?.presentation?.type === 'resource' && cue.presentation.actor === player.id && <text key={cue.seq} className={`pawn-float ${cue.presentation.delta < 0 ? 'negative' : ''}`} textAnchor="middle" y="-30">{cue.presentation.delta > 0 ? '+' : ''}{cue.presentation.delta}{cue.presentation.resource === 'hp' ? ' HP' : ' ✦'}</text>}
       </g>;
     })}

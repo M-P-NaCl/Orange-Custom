@@ -31,6 +31,18 @@ function constantMarkup(value: Value): string {
   }
   return displayValue(value);
 }
+/** FB-138：「获得随从」节点属性的摘要行——只写非缺省的那几档（缺省＝不代替 / 全场合 / 不共用 / 不可交换 / 可复活）。 */
+function followerGrantNote(config: Record<string, unknown>): string {
+  const notes: string[] = [];
+  const mode = String(config.battleMode ?? 'none');
+  if (mode !== 'none') notes.push(mode === 'optional' ? t('graph.follower_battle_optional') : t('graph.follower_battle_forced'));
+  if (config.scopeDef === false && config.scopeAtk !== false) notes.push(t('graph.follower_scope_def_only'));
+  else if (config.scopeAtk === false && config.scopeDef !== false) notes.push(t('graph.follower_scope_atk_only'));
+  if (config.share === true) notes.push(t('graph.follower_share_note'));
+  if (config.swap === true) notes.push(t('graph.follower_swap_note'));
+  if (config.revive === false) notes.push(t('graph.follower_no_revive_note'));
+  return notes.join(t('graph.follower_note_separator'));
+}
 
 export function graphEffectText(document: EffectGraphDocument, graphId: string): string {
   const graph = document.graphs.find(g => g.id === graphId); if (!graph) return t('engine.plain_74');
@@ -103,7 +115,10 @@ export function graphEffectText(document: EffectGraphDocument, graphId: string):
           })}` : '')
           // 「可选」的玩家选择：开没开「可选」写在节点属性里（不是端口），生成文本要点出来——
           // 不然读者在作品明细里只看到「玩家选择（选项：…）」，不知道这颗可以不选。
-          : node.type === 'choose' && node.config.optional === true ? t('effect.statement.choose_optional_note') : '';
+          : node.type === 'choose' && node.config.optional === true ? t('effect.statement.choose_optional_note')
+          // FB-138：「获得随从」——代替战斗三档 / 场合勾选 / 共用 / 可交换 / 可复活都写在节点属性里，
+          // 生成文本同样把配了的部分点出来（缺省＝不代替 / 全场合 / 不共用 / 不可交换 / 可复活，不写）。
+          : node.type === 'action:grantFollower' ? followerGrantNote(node.config) : '';
       if (node.type !== 'entry') lines.push(`${prefix}${node.label ?? spec?.label ?? node.type}${inputs ? `（${inputs}${ruleNote ? `；${ruleNote}` : ''}）` : ruleNote ? `（${ruleNote}）` : ''}`);
       for (const port of (spec?.outputs ?? []).filter(p => p.type.kind === 'exec' && p.id !== 'next')) {
         if (!next(node.id, port.id)) continue;
