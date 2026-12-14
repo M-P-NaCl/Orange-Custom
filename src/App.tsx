@@ -112,6 +112,7 @@ function Help() {
     <article><h2>{t('roomm.5288')}</h2><p>{t('roomm.5289')}</p><p>{t('roomm.5290')}</p><p>{t('roomm.5291')}</p></article>
     <article><h2>{t('roomm.5292')}</h2><p>{t('roomm.5293')}</p><p>{t('roomm.5294')}</p><p>{t('roomm.5295')}</p></article>
     <article><h2>{t('roomm.5296')}</h2><p>{t('roomm.5297')}</p><p>{t('roomm.5298')}</p><p>{t('roomm.5299')}</p></article>
+    <article><h2>{t('roomm.5317')}</h2><p>{t('roomm.5318')}</p><p>{t('roomm.5319')}</p><p>{t('roomm.5320')}</p><p>{t('roomm.5321')}</p></article>
     <article><h2>{t('roomm.5300')}</h2><p>{t('roomm.5301')}</p><p>{t('roomm.5302')}</p></article>
     <article><h2>{t('roomm.5303')}</h2><p>{t('roomm.5304')}</p><p>{t('roomm.5305')}</p></article>
     <article><h2>{t('roomm.5306')}</h2><p>{t('roomm.5307')}</p><p>{t('roomm.5308')}</p></article>

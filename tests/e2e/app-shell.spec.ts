@@ -308,3 +308,21 @@ test('every explanation marker rides the same line as the title it follows (FB-1
   await expect(page.locator('.display-effect-editor .help-tip')).toHaveCount(3);
   await inlineOn('工坊「持有期间的展示」');
 });
+
+test('the guide page lists the follower rules right after the battle rules (FB-138)', async ({ page }) => {
+  // FB-138（真人 2026-12-14）：指南页面新增「随从」一篇——位置钉在「战斗与恢复」之后、「制作与分享」之前，四段正文都渲染。
+  await page.goto('/');
+  await page.getByRole('button', { name: '规则与指南', exact: true }).click();
+  await page.waitForSelector('.help-page');
+  const titles = await page.locator('.help-grid article h2').allTextContents();
+  const follower = titles.indexOf('随从');
+  expect(follower).toBeGreaterThan(titles.indexOf('战斗与恢复'));
+  expect(follower).toBeLessThan(titles.indexOf('制作与分享'));
+  const article = page.locator('.help-grid article').filter({ has: page.getByRole('heading', { name: '随从', exact: true }) });
+  await expect(article).toContainText('「获得随从」节点可接任意角色作品');
+  await expect(article).toContainText('进攻时');
+  await expect(article).toContainText('防守时');
+  await expect(article).toContainText('不损失星星');
+  await expect(article).toContainText('随从交换');
+  await expect(article).toContainText('可复活');
+});
