@@ -176,6 +176,32 @@ export type WorkDisplayStyle = WorkDisplayCarrier | WorkDisplayLegacyCarrier;
 export type WorkDisplayMotion = 'float' | 'sway' | 'breathe' | 'blink' | 'tremble' | 'wipe' | 'spin';
 export type WorkDisplaySource = 'image' | 'text';
 export interface WorkDisplay { style: WorkDisplayStyle; motion?: WorkDisplayMotion; source: WorkDisplaySource; text?: string }
+/**
+ * FB-137（真人 2026-12-14「给全局效果增加场地特效」，`DEV-192`）：**场地特效**——全局效果
+ * （`kind:'global'`）单独的一版全新展示系统：不再复用储备效果那节「持有期间的展示」（那节的粒子
+ * 都挂在玩家棋子上，而全局实例的持有者是 `__global` 占位符、棋盘上一颗也画不出来），而是
+ * **作用整张地图**、突出「环境／氛围」感的常驻特效（天气那一族）。真人两轮拍板的口径：
+ * - **八种**：雨／雪／雾／星夜／萤火五件矢量 ＋ 图文三件「图标飘落」「图标上浮」「横幅文本」
+ *   （图文三件的内容来源与退让梯子照 FB-120 那套：文本档留空→作品图像→作品名首字）；
+ * - 追记拍板 2026-12-14（同日看完实机视图）：**删「落叶」**那一种；图标飘落／图标上浮两件把
+ *   图标／文本放大到约两倍（边长 9–12 → 18–24）；横幅文本那一帧**层级调低**——画在格子下方、
+ *   地图背景图片上方（单独一组，不再压棋子）；
+ * - **配色七档全留**（`EffectFlashTone`）：席位色那一档解析为**当前回合玩家**的席位色（全局没有持有者），
+ *   颜色随回合切换——真人明确选的就是这一档；
+ * - **不设强度档**：密度每类固定调好；**同种多份合并成一帧**、密度随总层数增强、封顶三档
+ *   （1×／1.5×／2×）；**异种上限三类**——只画最新获得的三类，超出当场不画；
+ * - **罩住整块显示区域**（svg 视口，含棋盘外留白、随镜头走，DEV-153 那把尺）、画在**棋子上方**（半透明）；
+ * - **节奏闸门不压**：与 FB-120 徽标三条循环动画同一口径，CSS 里点名豁免（节奏「无」／系统减动效／
+ *   验证夹具都压不住），照画且循环照转。
+ * 层序按种类固定（与获得顺序无关）：雾（氛围蒙版）在最底 → 雨／雪／图标飘落／图标上浮 →
+ * 萤火／星夜最上；横幅文本例外（追记拍板见上）单独一组画在**格子下方、地图背景图片上方**。
+ * 数据与几何在 `shared/fieldFx.ts`，画法在 `components/Board.tsx`。
+ * **只对 `kind:'global'` 生效**：储备作品带着这一条不画（与卡片带 display 的惰性口径一致，不报错不迁移）。
+ * 可选字段：旧作品与旧内容包没有照常通过校验，四个版本号与 `CONTENT_VERSION` 一律不动。
+ */
+export type FieldFxKind = 'rain' | 'snow' | 'fog' | 'stars' | 'firefly' | 'iconFall' | 'iconRise' | 'iconBanner';
+export type FieldFxSource = 'image' | 'text';
+export interface FieldFx { kind: FieldFxKind; tone: EffectFlashTone; source: FieldFxSource; text?: string }
 export interface ContentBase {
   effectGraph?: import('./graph/types').EffectGraphDocument;
   id: string; kind: ContentKind; name: string; description: string; author: string; revision: number;
@@ -319,6 +345,14 @@ export interface ReserveDefinition extends ContentBase {
    * 可选，旧作品没有即「没有音乐」，四个版本号与 CONTENT_VERSION 一律不动。
    */
   music?: import('./music').Music;
+  /**
+   * FB-137（DEV-192）：这件作品生效期间给**整张地图**施加的场地特效（口径见上面 `FieldFx` 那段）。
+   * **只有 `kind:'global'` 读它**：独立全局与卡内全局（`inlineReserves` 里 kind 为 global 的那份）都算；
+   * 储备作品带着这一条不画、不报错、工坊也不给控件。缺省＝没有，棋盘上一颗不画——「作者配了才有」。
+   * 实例生效的判定照旧是引擎那条：`owner:'__global'` 的储备实例存在即生效（到期／结束／消耗即撤），
+   * 这一族只画不判，引擎、协议与存档一字不动。
+   */
+  fieldFx?: FieldFx;
   kind: 'reserve' | 'global'; stacking: 'cross' | 'stack'; unit: DurationUnit;
 }
 export interface SubgraphDefinition extends ContentBase {

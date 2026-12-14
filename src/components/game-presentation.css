@@ -454,3 +454,60 @@
   .battle-window .fixed-dice .cue-roll-button { display: grid; grid-template-rows: 40px 16px; justify-items: center; width: 104px; height: 70px; gap: 2px; padding: 4px; }
   .battle-window .fixed-dice .cue-roll-button strong { white-space: nowrap; font-size: 12px; }
 }
+/* FB-137（真人 2026-12-14「给全局效果增加场地特效」，DEV-192）：场地特效——整张地图的常驻氛围层
+   （天气那一族）。哪几帧在场（同种合并／异种封顶三类／固定层序）、粒子几何与相位全在
+   `shared/fieldFx.ts`，这里只有画法与七条 keyframes；颜色只有一个出口 `--field-fx-color`
+   （七档查表＋席位色由 Board 按**当前回合玩家**现取）——与 FB-120 那颗徽标、FB-121 那十六件同一条口径，
+   深浅两档都读得出，theme-dark 不用补这一族。
+   **豁免闸门**：真人拍板「照画且循环照转」——与 FB-120 那三条循环动画同一口径：每条都带 !important
+   并把选择器写到 `.board-svg .field-fx-layer` 四级，三处全局闸门（`.motion-reduced *` 0,1,0、
+   `prefers-reduced-motion` 那条 0,2,0、本机验证夹具注入的 `*{animation:none!important}` 0,0,0）都比它低；
+   时长与相位一律走自定义属性（shorthand 上的 !important 会把内联 delay 抹平，FB-120 那次实测）。 */
+/* 两组共用这一套：顶层（压棋子上方）与横幅层（格子下方、地图背景图片上方，追记拍板 2026-12-14）；
+   pointer-events 都不吃点击，棋盘该拖该点的照旧。横幅那几条选择器按类名命中两组。 */
+.field-fx-layer { pointer-events: none; }
+/* 相位未到的那一小段里整颗不可见（各通道的 keyframes 自带明暗，基址 opacity 归 0 才没有「先站一颗」）。 */
+.field-fx-motion { opacity: 0; }
+.field-fx-streak { stroke: var(--field-fx-color); stroke-width: 1.1; stroke-linecap: round; }
+.field-fx-dot { fill: var(--field-fx-color); }
+.field-fx-glow { fill: var(--field-fx-color); opacity: .16; }
+.field-fx-star { fill: var(--field-fx-color); }
+.field-fx-band { opacity: .35; } /* 填充是 Board 挂的那条横向渐变（两端透明），这里不写 fill 才盖不掉它。 */
+.field-fx-icon { opacity: .9; }
+.field-fx-glyph { paint-order: stroke; stroke: #2b2b26; stroke-width: .5px; stroke-linejoin: round; font-weight: 700; fill: var(--field-fx-color); }
+.field-fx-banner-word { paint-order: stroke; stroke: #fffdf5; stroke-width: 2.4px; stroke-linejoin: round; font-weight: 750; fill: var(--field-fx-color); }
+/* 图文粒子那一转要绕**自己**的中心：不写 fill-box 就按 view-box 中心转、会甩出去（FB-120 实测那条；
+   「落叶」按追记拍板 2026-12-14 删了，这条留给图文飘落／上浮）。 */
+.field-fx-spin { transform-box: fill-box; transform-origin: center; }
+/* 八条运动通道：下落（图标飘落）／雨斜落／雪下落／雪飘摆／上浮（萤火／图标上浮）／雾带漂移／星光闪烁／横幅横扫。
+   每条都是长手＋!important＋delay 走自定义属性；外层走通道，旋转与明灭挂内层（一个元素只许一条动画）。
+   雨斜落是追记（真人 2026-12-14）那条：雨终点带恒定横向斜移（--field-fx-sway 就是斜移量，雨丝形状
+   照同一角度倾斜；追记三 19:0x 方向反向、倾斜量不变）。雪是追记三（19:0x）修过的那条：下落走直线
+   匀速，飘摆挂在内层 `field-fx-sway` 那条独立通道上（左右往复、周期与下落那一程解耦、幅度 12–26px）
+   ——原先把摆塞进下落通道里、周期跟着 3–5 秒走，横向每秒才两三个像素看不出摆（探针 .cache/probe-flake.mjs 实测）。 */
+.board-svg .field-fx-layer .field-fx-drop .field-fx-motion { animation-name: field-fx-drop !important; animation-duration: var(--field-fx-duration, 2400ms) !important; animation-timing-function: linear !important; animation-iteration-count: infinite !important; animation-delay: var(--field-fx-delay, 0s) !important; }
+.board-svg .field-fx-layer .field-fx-rise .field-fx-motion { animation-name: field-fx-rise !important; animation-duration: var(--field-fx-duration, 4600ms) !important; animation-timing-function: linear !important; animation-iteration-count: infinite !important; animation-delay: var(--field-fx-delay, 0s) !important; }
+.board-svg .field-fx-layer .field-fx-drift .field-fx-motion { animation-name: field-fx-drift !important; animation-duration: var(--field-fx-duration, 11000ms) !important; animation-timing-function: ease-in-out !important; animation-iteration-count: infinite !important; animation-delay: var(--field-fx-delay, 0s) !important; }
+.board-svg .field-fx-layer .field-fx-twinkle .field-fx-motion { animation-name: field-fx-twinkle !important; animation-duration: var(--field-fx-duration, 2600ms) !important; animation-timing-function: ease-in-out !important; animation-iteration-count: infinite !important; animation-delay: var(--field-fx-delay, 0s) !important; }
+.board-svg .field-fx-layer .field-fx-banner .field-fx-motion { animation-name: field-fx-banner !important; animation-duration: var(--field-fx-duration, 20000ms) !important; animation-timing-function: linear !important; animation-iteration-count: infinite !important; animation-delay: var(--field-fx-delay, 0s) !important; }
+.board-svg .field-fx-layer .field-fx-spin { animation-name: field-fx-spin !important; animation-duration: calc(var(--field-fx-duration, 2400ms) * .8) !important; animation-timing-function: linear !important; animation-iteration-count: infinite !important; animation-delay: var(--field-fx-delay, 0s) !important; }
+.board-svg .field-fx-layer .field-fx-flicker { animation-name: field-fx-flicker !important; animation-duration: 1300ms !important; animation-timing-function: ease-in-out !important; animation-iteration-count: infinite !important; }
+.board-svg .field-fx-layer .field-fx-rain .field-fx-motion { animation-name: field-fx-rain !important; animation-duration: var(--field-fx-duration, 1800ms) !important; animation-timing-function: linear !important; animation-iteration-count: infinite !important; animation-delay: var(--field-fx-delay, 0s) !important; }
+.board-svg .field-fx-layer .field-fx-flake .field-fx-motion { animation-name: field-fx-flake !important; animation-duration: var(--field-fx-duration, 4000ms) !important; animation-timing-function: linear !important; animation-iteration-count: infinite !important; animation-delay: var(--field-fx-delay, 0s) !important; }
+/* 雪飘摆（追记三／四 19:0x）：挂在最内层那一组上，左右往复、alternate 折返；周期固定 1200ms、
+   与下落那一程解耦（追记四：2200ms 太慢、横向每秒才几个像素读不出摆），相位照 --field-fx-delay
+   错开（每颗雪花各摆各的）；摆幅是 --field-fx-sway 那 20–44px 的峰值到峰值。 */
+.board-svg .field-fx-layer .field-fx-sway { animation-name: field-fx-sway !important; animation-duration: 1200ms !important; animation-timing-function: ease-in-out !important; animation-iteration-count: infinite !important; animation-direction: alternate !important; animation-delay: var(--field-fx-delay, 0s) !important; }
+@keyframes field-fx-drop { from { transform: translate(0, 0); opacity: .85; } 50% { transform: translate(var(--field-fx-sway, 0px), calc(var(--field-fx-travel, 100px) * .5)); opacity: .7; } to { transform: translate(0, var(--field-fx-travel, 100px)); opacity: 0; } }
+@keyframes field-fx-rise { from { transform: translate(0, 0); opacity: 0; } 14% { opacity: .9; } 78% { opacity: .65; } to { transform: translate(var(--field-fx-sway, 0px), var(--field-fx-travel, -80px)); opacity: 0; } }
+@keyframes field-fx-drift { from { transform: translate(0, 0); opacity: .22; } 50% { transform: translate(var(--field-fx-travel, 60px), 0); opacity: .48; } to { transform: translate(0, 0); opacity: .22; } }
+@keyframes field-fx-twinkle { 0%, 100% { opacity: .22; } 50% { opacity: .95; } }
+@keyframes field-fx-spin { to { transform: rotate(var(--field-fx-rotate, 180deg)); } }
+@keyframes field-fx-flicker { 0%, 100% { opacity: .95; } 45% { opacity: .3; } }
+@keyframes field-fx-banner { from { transform: translate(0, 0); opacity: 0; } 12% { opacity: .95; } 88% { opacity: .95; } to { transform: translate(var(--field-fx-travel, 300px), 0); opacity: 0; } }
+/* 雨斜落：一路斜着下（终点横向偏移＝--field-fx-sway 那一份恒定斜移），中途淡一点、到地淡出。 */
+@keyframes field-fx-rain { 0% { transform: translate(0, 0); opacity: .85; } 60% { opacity: .7; } 100% { transform: translate(var(--field-fx-sway, 60px), var(--field-fx-travel, 100px)); opacity: 0; } }
+/* 雪下落：一路直线匀速下（摆不在这一层，挂在内层 field-fx-sway）。 */
+@keyframes field-fx-flake { 0% { transform: translate(0, 0); opacity: .9; } 60% { opacity: .8; } 100% { transform: translate(0, var(--field-fx-travel, 100px)); opacity: 0; } }
+/* 雪飘摆：从 −半幅 摆到 ＋半幅、alternate 折返——峰值到峰值就是 --field-fx-sway 那 12–26px。 */
+@keyframes field-fx-sway { from { transform: translateX(calc(var(--field-fx-sway, 14px) * -.5)); } to { transform: translateX(calc(var(--field-fx-sway, 14px) * .5)); } }

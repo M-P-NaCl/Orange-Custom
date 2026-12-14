@@ -92,6 +92,9 @@ function areaDisplayOwner(view: PlayerView): string | undefined {
  * 点开明细那条按钮的行为一字未改，也没有新增点击层级。
  */
 function DisplayChip({ definition }: { definition: Definition | undefined }) {
+  // FB-137（DEV-192）：全局效果的小徽随「场地特效」替换一并消失——它那一节已经从工坊撤掉，
+  // 棋盘上的表现改由整张地图的场地图层承担（存量全局作品那条 display 数据不迁移，只是不再读）。
+  if (!definition || definition.kind === 'global') return null;
   const chip = displayChipContent(definition);
   if (!chip) return null;
   return <span className="status-effect-chip" aria-hidden="true">{chip.image ? <img src={chip.image} alt="" /> : chip.text ?? chip.glyph}</span>;

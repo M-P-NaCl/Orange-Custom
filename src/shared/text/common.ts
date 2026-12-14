@@ -212,6 +212,19 @@ export const commonTexts = {
   'common.display_motion.wipe': '擦除高光',
   'common.display_motion.spin': '自身旋转',
 
+  // FB-137（DEV-192）：全局效果「场地特效」九件的显示名。表在 labels.ts 的 `FIELD_FX_KIND_LABELS`
+  // （书写顺序＝下拉顺序＝shared/fieldFx.ts 的 FIELD_FX_KINDS）；场地图层上每帧的
+  // `data-field-fx-kind` 也写这几个代码。配色复用上面 `common.fx_tone.*` 那七档（席位色解析为
+  // 当前回合玩家的席位色——全局没有持有者，真人拍板跟当前回合走）。
+  'common.field_fx_kind.rain': '雨',
+  'common.field_fx_kind.snow': '雪',
+  'common.field_fx_kind.fog': '雾',
+  'common.field_fx_kind.stars': '星夜',
+  'common.field_fx_kind.firefly': '萤火',
+  'common.field_fx_kind.icon_fall': '图标飘落',
+  'common.field_fx_kind.icon_rise': '图标上浮',
+  'common.field_fx_kind.icon_banner': '横幅文本',
+
   // 上面那些表拼不出来的短句（带参数的组装句子）。
   'common.passive_target.seat_numbered': '第 {seat} 席玩家',
   'common.card_type.hyper_prefix': 'Hyper · {label}',

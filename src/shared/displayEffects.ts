@@ -438,10 +438,15 @@ export function displayChipContent(definition: Definition | undefined): DisplayC
  * 哪些作品种类能配「持有期间的展示」：只有**储备效果**与**卡片类型＝GIFT**（2026-11-30 拍板）。
  * 工坊那两处控件的显示与界面读取都走这一条，两边同源，不会出现「工坊放得进去、对局里不显示」。
  * 别的种类带着这一条也不生效——工坊不给它这一节，也不报错（跨种类复制作品时不必为一条展示字段判死存量包）。
+ *
+ * FB-137（DEV-192）起**全局效果不在这一族里**：它那一节被场地特效替换（`shared/fieldFx.ts` 的
+ * `fieldFx` ＋ 工坊 `FieldFxEditor`）——全局实例的持有者是 `__global` 占位符，棋盘徽标那一族
+ * 本来就挂不上去，侧栏小徽也随替换一并消失（行内名称／层数／剩余时间照旧）。存量全局作品那条
+ * `display` 数据不迁移、不判死，只是不再可编辑也不再绘制。
  */
 export function supportsDisplayEffect(definition: Definition | undefined): boolean {
   if (!definition) return false;
-  return (definition.kind === 'reserve' || definition.kind === 'global') || (definition.kind === 'card' && definition.cardType === 'gift');
+  return definition.kind === 'reserve' || (definition.kind === 'card' && definition.cardType === 'gift');
 }
 
 /**

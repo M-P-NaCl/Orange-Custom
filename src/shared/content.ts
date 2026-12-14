@@ -21,6 +21,8 @@ import { STAT_OPERATORS } from './statRules';
 // DEV-141（FB-121）：「展示特效」那四个档位代码的合法取值同样只写一处（shared/effectFlashes.ts），
 // zod 校验、节点属性页与引擎那条退让梯子读的都是那一份。
 import { EFFECT_FLASH_ANCHORS, EFFECT_FLASH_KINDS, EFFECT_FLASH_POWERS, EFFECT_FLASH_TONES } from './effectFlashes';
+// FB-137（DEV-192）：场地特效那九件的合法取值同样只写一处（shared/fieldFx.ts），zod 校验与工坊下拉读的是那一份。
+import { FIELD_FX_KINDS } from './fieldFx';
 import type { EffectGraphDocument } from './graph/types';
 import { t, tp } from './text';
 import { MAP_COORDINATE_LIMITS, withinMapBounds } from './mapLayout';
@@ -172,15 +174,22 @@ const nameRuby = z.string().max(80).optional();
 // `text` 只在选「自定义文本」时有意义（选「作品图像」时工坊会把那行清掉；真读到带 text 的图像档也照图像走）。
 // 长度按**码点**数而不是 UTF-16 长度限，一个 emoji（一对代理）算一个字——与棋盘上那行怎么缩字号是同一把尺。
 const displayText = z.string().refine(value => { const points = Array.from(value).length; return points >= 1 && points <= 24; }, t('validate.display_text_length'));
+// FB-137（DEV-192）：场地特效那行文本同一把尺（码点数、1–24），报哪一节用哪句。
+const fieldFxText = z.string().refine(value => { const points = Array.from(value).length; return points >= 1 && points <= 24; }, t('validate.field_fx_text_length'));
 // FB-120 第二轮（真人 2026-11-30 14:0x）：形态拆成**载体 × 动作**两层。`style` 是载体，多出来的
 // `orbit` 环绕／`drift` 飘落是「把图标本身当粒子」那两档。旧值 `float`（第一轮的漂浮）与 `sparkle`
 // （第一轮的星点，真人 14:5x 要求把这一档去掉）仍留在枚举里——**旧包读到不判死**，由
 // `shared/displayEffects.ts` 的 `displayCarrierOf` 分别读成「徽标＋上下漂浮」与「普通徽标」，不迁移存量数据。
 // `motion` 可选、不写＝静止，所以旧作品一字不动也照旧。
 const display = z.object({ style: z.enum(['badge', 'aura', 'orbit', 'drift', 'sparkle', 'float']), motion: z.enum(['float', 'sway', 'breathe', 'blink', 'tremble', 'wipe', 'spin']).optional(), source: z.enum(['image', 'text']), text: displayText.optional() }).strict().optional();
+// FB-137（DEV-192）：全局效果的「场地特效」。与 display 同类的可选字段——只 `kind:'global'` 读它，
+// 缺省＝没有（棋盘上一颗不画）；旧作品与旧内容包没有这一条照常通过校验，四个版本号与 CONTENT_VERSION 一律不动。
+// 九件取值在 shared/fieldFx.ts 只写一处；配色七档照用「展示特效」那族（EFFECT_FLASH_TONES，席位色解析为
+// 当前回合玩家的席位色）；内容来源二选一照 display 那套，文本同样按码点数上限 24（复用同一条校验）。
+const fieldFx = z.object({ kind: z.enum(FIELD_FX_KINDS), tone: z.enum(EFFECT_FLASH_TONES), source: z.enum(['image', 'text']), text: fieldFxText.optional() }).strict().optional();
 const base = { id, name, nameRuby, display, locked: z.boolean().optional(), passive, passiveTarget, passiveEffect, description: z.string().max(2000), flavorText: z.string().max(2000).optional(), author: z.string().max(80), revision: z.number().int().min(1).max(1_000_000), image, tags: z.array(z.string().min(1).max(24)).max(16).optional(), scripts: z.array(z.object({ event: z.enum(hookNames), body: statements, turnScope: z.enum(['all', 'others', 'self']).optional(), id: nodeId })).max(32).default([]), workspace: z.record(z.unknown()).optional(), effectGraph: graphDocumentSchema.optional() };
 export const hasValidEffectScripts = (scripts: unknown) => base.scripts.safeParse(scripts).success;
-const reserveSchema = z.object({ ...base, kind: z.literal('reserve'), music: musicSchema.optional(), stacking: z.enum(['cross', 'stack']), unit: durationUnit });
+const reserveSchema = z.object({ ...base, kind: z.literal('reserve'), music: musicSchema.optional(), fieldFx, stacking: z.enum(['cross', 'stack']), unit: durationUnit });
 // FB-054：卡内储备这个容器卡片与角色共用同一份口径——同名、同 16 项上限、同一条内层储备校验。
 const inlineReserveList = z.array(z.union([reserveSchema, reserveSchema.extend({ kind: z.literal('global') })])).max(16).optional();
 const storedInlineReserveList = z.array(z.union([reserveSchema.extend({ scripts: z.unknown() }), reserveSchema.extend({ kind: z.literal('global'), scripts: z.unknown() })])).max(16).optional();

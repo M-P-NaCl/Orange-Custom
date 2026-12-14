@@ -82,6 +82,10 @@ test('FB-132 FB-133 FB-135 show map effects, locate banners and open card annota
   await expect(effects).toHaveAttribute('open', '');
   await expect(effects).toContainText(flag.name);
   await expect(effects).toContainText('全场天气 ×2');
+  // FB-137（DEV-192）：weather 是全局但没配 fieldFx → 棋盘上没有场地层（「配了才有」那条退让）；
+  // 侧栏行照旧只写名称 × 层数，全局行的小徽已经随场地特效替换消失。
+  await expect(page.locator('.field-fx-layer')).toHaveCount(0);
+  await expect(effects.getByRole('button', { name: /全场天气/ }).locator('.status-effect-chip')).toHaveCount(0);
   mkdirSync('.cache/screenshots/fb132-135', { recursive: true });
   await page.screenshot({ path: '.cache/screenshots/fb132-135/map-effects.png' });
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });

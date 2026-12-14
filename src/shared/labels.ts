@@ -1,4 +1,4 @@
-import type { CardDefinition, CardType, CharacterDefinition, ContentKind, EffectFlashAnchor, EffectFlashKind, EffectFlashPower, EffectFlashScope, EffectFlashTone, EventField, FieldEvent, Hook, PanelType, PassiveTarget, WorkDisplayCarrier, WorkDisplayMotion } from './types';
+import type { CardDefinition, CardType, CharacterDefinition, ContentKind, EffectFlashAnchor, EffectFlashKind, EffectFlashPower, EffectFlashScope, EffectFlashTone, EventField, FieldEvent, FieldFxKind, Hook, PanelType, PassiveTarget, WorkDisplayCarrier, WorkDisplayMotion } from './types';
 import { isBlankHyperId } from './blankHyper';
 import { t } from './text';
 
@@ -126,6 +126,14 @@ export const DISPLAY_MOTION_LABELS = {
   tremble: t('common.display_motion.tremble'), wipe: t('common.display_motion.wipe'),
   spin: t('common.display_motion.spin'),
 } satisfies Record<WorkDisplayMotion, string>;
+// FB-137（真人 2026-12-14「给全局效果增加场地特效」，DEV-192）：全局作品「场地特效」那颗下拉的八个候选名
+//（追记拍板同日删「落叶」）。与上面两张表同一口径：书写顺序＝下拉顺序＝`shared/fieldFx.ts` 的 FIELD_FX_KINDS（先五件矢量、再三件图文），
+// 场地图层上每帧的 `data-field-fx-kind` 也写这几个代码。配色那颗下拉复用 `FLASH_TONE_LABELS`（七档全留）。
+export const FIELD_FX_KIND_LABELS = {
+  rain: t('common.field_fx_kind.rain'), snow: t('common.field_fx_kind.snow'), fog: t('common.field_fx_kind.fog'),
+  stars: t('common.field_fx_kind.stars'), firefly: t('common.field_fx_kind.firefly'),
+  iconFall: t('common.field_fx_kind.icon_fall'), iconRise: t('common.field_fx_kind.icon_rise'), iconBanner: t('common.field_fx_kind.icon_banner'),
+} satisfies Record<FieldFxKind, string>;
 // DEV-141（真人 2026-11-30 的 FB-121）：「展示特效」节点那五个下拉的候选名。
 // 与上面两张表同一口径：书写顺序就是工坊下拉的顺序，棋盘上那颗特效的 `data-fx-*` 也写这几个代码。
 // 取值清单本身在 `shared/effectFlashes.ts`（那边是几何与档位的一份来源），这里只出中文名。

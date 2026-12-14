@@ -27,8 +27,15 @@ import { DOUBLE_MARK_PILL, DOUBLE_MARK_POSITION, MARKER_BED_RADIUS, MARKER_FONT_
 // 在棋子旁边常驻那一两行小徽。判定一律不参与，颗数／合并／排布／字号全部在 `shared/displayEffects.ts`
 // （与 FB-080 那套格子标记同一类分工），这边只负责画。卡内储备那份定义不在 `catalog.reserves` 里，
 // 所以反查走 `engine/reserves.ts` 的 `findReserve`（对局那边 `Play.tsx` 早就用这一份）。
-import { DISPLAY_BED_RADIUS, DISPLAY_COUNT_FONT, DISPLAY_WIPE_RATIO, seatDisplayMarkers, withDisplayOwnerImage } from '../shared/displayEffects';
+import { DISPLAY_BED_RADIUS, DISPLAY_COUNT_FONT, DISPLAY_WIPE_RATIO, seatDisplayMarkers, withDisplayOwnerImage, displayCodePoints, displayTextWidth } from '../shared/displayEffects';
 import type { DisplayMarker } from '../shared/displayEffects';
+// FB-137（真人 2026-12-14「给全局效果增加场地特效」，DEV-192）：全局效果的场地特效——整张地图的
+// 常驻氛围层（天气那一族）。分工照上面两族同一条：哪几帧在场（同种合并／异种封顶三类／固定层序）、
+// 粒子几何与相位全在 `shared/fieldFx.ts`，这边只画；颜色出口与 FB-121 同一条（`--field-fx-color`，
+// 七档查表、席位色这里按**当前回合玩家**现取——全局没有持有者）。只有对局视图（对局与沙盒）才画。
+import { GLOBAL_EFFECT_OWNER } from '../shared/types';
+import { fieldFxLayers, fieldFxParticles } from '../shared/fieldFx';
+import type { FieldFxLayer, FieldFxParticle, FieldFxRect } from '../shared/fieldFx';
 
 /**
  * FB-120 第二轮（真人 2026-11-30 14:0x）：环绕与飘落那两档的**粒子就是图标本身**——
@@ -43,6 +50,101 @@ function particleFace(marker: DisplayMarker, particle: DisplayMarker['particles'
   const face = marker.text ?? marker.glyph ?? '';
   const fontSize = particle.font || particle.size * 0.8;
   return <text className="pawn-display-particle-glyph" textAnchor="middle" y={fontSize * 0.36} fontSize={fontSize}>{face}</text>;
+}
+
+/**
+ * FB-137（DEV-192）：图文三件（图标飘落／图标上浮／横幅文本）的「小脸」——与上面那颗三选一同一套：
+ * 有作品图（卡内全局套主作品那张图，`withDisplayOwnerImage` 现合成）就用作品图；作者写了那行短文本
+ * 就用那行字（字号按粒子宽度现缩，仍然全画不裁）；两样都没有就用作品名第一个字。横幅是同一张脸、
+ * 只是字号按整块显示区域的宽度比放大（`fieldFxBannerText`）。
+ */
+function fieldFxParticleFace(layer: FieldFxLayer, particle: FieldFxParticle) {
+  const content = layer.content;
+  if (!content) return null;
+  if (content.image) {
+    return <image className="field-fx-icon" href={content.image} x={-particle.size / 2} y={-particle.size / 2} width={particle.size} height={particle.size} preserveAspectRatio="xMidYMid slice" />;
+  }
+  const face = content.text ?? content.glyph ?? '';
+  const units = displayCodePoints(face).reduce((total, ch) => total + (displayTextWidth(ch, 1) || 1), 0);
+  const fontSize = units ? Math.max(2, Math.min(particle.size, particle.size / units)) : particle.size * 0.8;
+  return <text className="field-fx-glyph" textAnchor="middle" y={fontSize * 0.36} fontSize={fontSize}>{face}</text>;
+}
+
+/** 横幅那一帧的字号与占宽：上限整块显示区域高一成六、一行最多占盘宽 82%（与 DEV-153 大字横幅同一把尺）。 */
+function fieldFxBannerText(layer: FieldFxLayer, rect: FieldFxRect) {
+  const content = layer.content;
+  const face = content?.text ?? content?.glyph ?? '';
+  const units = displayCodePoints(face).reduce((total, ch) => total + (displayTextWidth(ch, 1) || 1), 0);
+  const font = units ? Math.max(6, Math.min(rect.height * 0.16, (rect.width * 0.82) / units)) : rect.height * 0.16;
+  return { face, font, width: units * font };
+}
+
+/** 一帧场地特效按种类分进七条运动通道（下落／雨斜落／雪飘落／上浮／雾带漂移／星光闪烁／横幅横扫），旋转与明灭再挂内层。 */
+function fieldFxMotionOf(kind: FieldFxLayer['kind']): string {
+  if (kind === 'iconBanner') return 'field-fx-banner';
+  if (kind === 'fog') return 'field-fx-drift';
+  if (kind === 'stars') return 'field-fx-twinkle';
+  if (kind === 'firefly' || kind === 'iconRise') return 'field-fx-rise';
+  // 追记（真人 2026-12-14）：雨走斜落那条（终点带恒定横向斜移）、雪走飘摆那条（多停点左右摆）。
+  if (kind === 'rain') return 'field-fx-rain';
+  if (kind === 'snow') return 'field-fx-flake';
+  return 'field-fx-drop';
+}
+
+/** 一颗粒子画成什么形状（五件矢量按种类各走各的；图文三件走上面那张脸——「落叶」按追记拍板 2026-12-14 删了）。 */
+function fieldFxShape(layer: FieldFxLayer, particle: FieldFxParticle) {
+  switch (layer.kind) {
+    // 追记（真人 2026-12-14）：雨丝照下落方向倾斜——斜率取那一颗的横向斜移与行程之比
+    // （`shared/fieldFx.ts` 的 rain 一档，sway 就是斜移量），丝身与落点同一个风。
+    case 'rain': {
+      const angle = Math.atan2(particle.sway, particle.travel || 1);
+      return <line className="field-fx-streak" x1="0" y1="0" x2={particle.size * Math.sin(angle)} y2={particle.size * Math.cos(angle)} />;
+    }
+    case 'snow': return <circle className="field-fx-dot" r={particle.size} />;
+    case 'fog': return <rect className="field-fx-band" x="0" y={-particle.size * 0.11} width={particle.size} height={particle.size * 0.22} rx={particle.size * 0.11} fill={`url(#field-fx-fog-${layer.definitionId})`} />;
+    case 'stars': return <path className="field-fx-star" d={flashStarPath(particle.size)} />;
+    case 'firefly': return <><circle className="field-fx-glow" r={particle.size * 2.4} /><circle className="field-fx-dot" r={particle.size} /></>;
+    default: return fieldFxParticleFace(layer, particle);
+  }
+}
+
+/**
+ * 一帧场地特效的全部画法。几何与相位是 `shared/fieldFx.ts` 现给的确定性那份（LAN 两端同一份），
+ * 位置钉在传入的 `rect`（整块显示区域）上——镜头缩放平移时随视口重新铺开、次序不变。
+ * 颜色只有一个出口：这一组的 `--field-fx-color`（七档查表，席位色由调用处按当前回合玩家现取）。
+ */
+function FieldFxLayerView({ layer, rect, color }: { layer: FieldFxLayer; rect: FieldFxRect; color: string }) {
+  const particles = fieldFxParticles(layer, rect);
+  return <g className={`field-fx field-fx-${layer.kind}`} data-field-fx-kind={layer.kind} data-field-fx-tone={layer.tone}
+    data-field-fx-definition={layer.definitionId} data-field-fx-count={layer.count}
+    style={{ '--field-fx-color': color } as React.CSSProperties}>
+    {layer.kind === 'fog' && <defs><linearGradient id={`field-fx-fog-${layer.definitionId}`} x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stopColor={color} stopOpacity="0" /><stop offset=".5" stopColor={color} stopOpacity=".55" /><stop offset="1" stopColor={color} stopOpacity="0" />
+    </linearGradient></defs>}
+    {layer.kind === 'iconBanner' ? (() => {
+      // 横幅恒一颗：那行字（或作品图）从左侧屏外横越整块显示区域、到右侧屏外淡出，一程极缓、循环。
+      const particle = particles[0];
+      const { face, font, width } = fieldFxBannerText(layer, rect);
+      const travel = rect.width + width + 24;
+      return <g className="field-fx-particle field-fx-banner" transform={`translate(${rect.x - width},${particle.y})`}
+        style={{ '--field-fx-travel': `${travel}px`, '--field-fx-duration': `${particle.duration}ms`, '--field-fx-delay': `${particle.delay}s` } as React.CSSProperties}>
+        <g className="field-fx-motion">
+          {layer.content?.image
+            ? <image className="field-fx-icon" href={layer.content.image} x="0" y={-font / 2} width={font} height={font} preserveAspectRatio="xMidYMid slice" />
+            : <text className="field-fx-banner-word" textAnchor="start" y={font * 0.36} fontSize={font}>{face}</text>}
+        </g>
+      </g>;
+    })() : particles.map((particle, index) => <g key={`${layer.kind}-${index}`} className={`field-fx-particle ${fieldFxMotionOf(layer.kind)}`}
+      transform={`translate(${particle.x},${particle.y})`}
+      style={{ '--field-fx-travel': `${particle.travel}px`, '--field-fx-sway': `${particle.sway}px`, '--field-fx-rotate': `${particle.rotate}deg`, '--field-fx-duration': `${particle.duration}ms`, '--field-fx-delay': `${particle.delay}s` } as React.CSSProperties}>
+      {/* 旋转与明灭挂内层、下落上浮挂外层：一个元素上只许有一条动画（FB-120 载体×动作同一条口径）。 */}
+      <g className={`field-fx-motion ${particle.rotate ? 'field-fx-spin' : ''} ${layer.kind === 'firefly' ? 'field-fx-flicker' : ''}`}>
+        {/* 追记三（真人 2026-12-14 19:0x）：雪那层的飘摆挂在这**最内层**独立通道上（左右往复、
+            周期与下落那一程解耦）——外层走直线匀速下落、中间层走下落通道、摆再套一层，三层
+            各有各的 transform 才互不顶掉（一个元素只许一条动画那条老口径）。 */}
+        {layer.kind === 'snow' ? <g className="field-fx-sway">{fieldFxShape(layer, particle)}</g> : fieldFxShape(layer, particle)}
+      </g>
+    </g>)}</g>;
 }
 import { findReserve } from '../engine/reserves';
 // FB-138（真人 2026-12-14）：随从徽标读生命用同一份 asNumber（无穷档按它的数值读）。
@@ -414,6 +516,19 @@ export function Board({ focusRequest, overlay, selectablePanels = [], selectable
     return () => observer.disconnect();
   }, [svg, measureViewRect]);
   const drawnFlashes = (flashes ?? []).filter(item => !isCameraFlashKind(item.flash.kind));
+  // FB-137（DEV-192）：此刻地图上正在场的场地特效——全局实例里配了 fieldFx 的那几帧。
+  // 持有者过滤在这里做（`owner === '__global'`），合并／封顶三类／固定层序全在 `fieldFxLayers`；
+  // 席位色这一档按**当前回合玩家**现取（全局没有持有者，真人拍板跟当前回合走）。
+  const fieldFxSeatColor = active ? SEAT_COLORS[active.seat] : undefined;
+  const fieldFxActive = game ? fieldFxLayers({
+    reserves: game.reserves?.filter(effect => effect.owner === GLOBAL_EFFECT_OWNER),
+    lookup: withDisplayOwnerImage(id => findReserve(game.catalog, id) ?? game.catalog.cards[id], game.catalog),
+  }) : [];
+  // 追记拍板 2026-12-14：横幅文本那一帧单独画在低层（格子下方、地图背景图片上方，见 svg 里那组
+  // `field-fx-banner-layer`）；其余几种照旧压棋子上方（下面那组 `field-fx-layer`）。
+  // 封顶三类／合并／密度不变，仍全在 `fieldFxLayers` 里定。
+  const fieldFxTopLayers = fieldFxActive.filter(layer => layer.kind !== 'iconBanner');
+  const fieldFxBannerLayers = fieldFxActive.filter(layer => layer.kind === 'iconBanner');
   useBoardCameraFx(camera, cameraFlashes ?? [], !!game && !cameraTools && !wholeBoard, flash => { const placed = flashPlacement(flash); return { x: placed.x, y: placed.y }; }, { x: layout.left + maxX / 2, y: layout.top + maxY / 2 });
   return <>{game && !cameraTools && <div className="board-camera" aria-label={t('room.ui.s217')}>
     {/* DEV-169（真人 2026-12-09：对局内地图的缩放从放大／缩小两颗按钮改为滑条）：1 倍＝看得见整盘、
@@ -460,6 +575,12 @@ export function Board({ focusRequest, overlay, selectablePanels = [], selectable
         （mapBoardLayout），平铺／单张的几何都在 shared/mapBackground.ts 一处算。 */}
     <MapBackgroundLayer background={map.background} layout={layout} />
     <rect x={layout.left} y={layout.top} width={maxX} height={maxY} fill="url(#board-dots)" opacity=".6" />
+    {/* FB-137 追记（真人 2026-12-14「横幅文字的显示层级调低」）：横幅文本那一帧例外——**格子下方、
+        地图背景图片上方**，单独一组：连线、格子、棋子都压得住它，沉进氛围层；其余几种照旧压
+        棋子上方（见下面那组 `field-fx-layer`）。画法与豁免闸门与顶层共用同一套。 */}
+    {!!fieldFxBannerLayers.length && <g className="field-fx-layer field-fx-banner-layer" aria-hidden="true">
+      {fieldFxBannerLayers.map(layer => <FieldFxLayerView key={layer.kind} layer={layer} rect={viewRect} color={flashColor(layer.tone, fieldFxSeatColor)} />)}
+    </g>}
     {/* DEV-176：连线压得住背景图——每条路线先垫一圈白色晕圈（board-route-halo，只比线身宽一圈多一点），
         线身走深色（board-route-line），箭头黑实心＋白描边（board-route-arrow）。样式在 styles.css 一处，
         深色档与编辑器画布（workshop/MapCanvas.tsx）共用。 */}
@@ -700,6 +821,16 @@ export function Board({ focusRequest, overlay, selectablePanels = [], selectable
         {cue?.presentation?.type === 'resource' && cue.presentation.actor === player.id && <text key={cue.seq} className={`pawn-float ${cue.presentation.delta < 0 ? 'negative' : ''}`} textAnchor="middle" y="-30">{cue.presentation.delta > 0 ? '+' : ''}{cue.presentation.delta}{cue.presentation.resource === 'hp' ? ' HP' : ' ✦'}</text>}
       </g>;
     })}
+    {/* FB-137（真人 2026-12-14「给全局效果增加场地特效」，DEV-192）：场地特效——整张地图的常驻
+        氛围层（天气那一族）。画在**棋子上方、overlay 之下**：棋子压得住（半透明），弹窗与行动面板
+        在 svg 之外、照旧压在这一层上面（FB-121 那条层级口径）。横幅文本例外（同日追记拍板）：
+        它沉到 svg 里那组 `field-fx-banner-layer`（格子下方、地图背景图片上方），这一组只画其余几种。
+        只有对局视图（对局与沙盒）才走到这里，工坊画布、地图预览与首页小盘没有 game、一颗不画。
+        循环动画在 game-presentation.css 里点名豁免三道闸门（节奏「无」／系统减动效／
+        验证夹具都压不住）——照画且照转。 */}
+    {!!fieldFxTopLayers.length && <g className="field-fx-layer" aria-hidden="true">
+      {fieldFxTopLayers.map(layer => <FieldFxLayerView key={layer.kind} layer={layer} rect={viewRect} color={flashColor(layer.tone, fieldFxSeatColor)} />)}
+    </g>}
     {overlay}
   </svg>
     {/* FB-121（真人 2026-11-30 的 FB-121，`DEV-141`）：「展示特效」节点诱发的**一次性**特效层，画在**棋盘之上单独一层**（见下面那段层级），全是这里几行 SVG ＋ CSS keyframes，

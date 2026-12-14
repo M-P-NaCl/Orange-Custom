@@ -1203,3 +1203,108 @@ test('the match board draws the map background image from its link (DEV-173)', a
   // DEV-176：对局棋盘上连线同样带晕圈（起手图 8 条路线＝8 圈）——与编辑器画布同一套样式。
   await expect(page.locator('.game-board .board-route-halo')).toHaveCount(8);
 });
+
+// FB-137（真人 2026-12-14「给全局效果增加场地特效」，DEV-192）：场地特效——整张地图的常驻氛围层。
+// 这两条钉沙盒里的数据面：① 异种上限三类（只留最新获得的三类、按固定层序绘制）；② 同种合并成一帧、
+// 按总层数变浓（封顶三档）；③ 全局作品的「持有期间的展示」被「场地特效」替换（侧栏小徽消失）。
+// 画法与豁免闸门（节奏「无」也照画照转）由 verify:presentation 那边的实机面与人工复验兜。
+test('FB-137 field effects cover the whole map and keep only the three newest kinds', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const kinds = ['rain', 'snow', 'fog', 'stars'] as const;
+  const globals = kinds.map(kind => ({
+    kind: 'global', id: `fb137-${kind}`, name: `场地 ${kind}`, author: '', revision: 1, description: '场地特效走查',
+    stacking: 'cross', unit: 'turn', scripts: [],
+    fieldFx: { kind, tone: kind === 'stars' ? 'seat' : kind === 'fog' ? 'white' : 'blue', source: 'image' },
+    // rain 额外带一条存量「持有期间的展示」——替换之后它既不可编辑也不绘制（侧栏没有小徽）。
+    ...(kind === 'rain' ? { display: { style: 'badge', source: 'image' } } : {}),
+  }));
+  const graph = createGraph('event', '给予场地', 'onPlay');
+  const grants = kinds.map(kind => {
+    const node = createNode('action:grantGlobal');
+    node.values = { definition: { $ref: 'reserveDefinition', id: `fb137-${kind}` }, duration: 3, layers: 1 };
+    return node;
+  });
+  const chain = [graph.nodes[0], ...grants];
+  graph.nodes.push(...grants);
+  for (let i = 1; i < chain.length; i++) graph.edges.push({ id: `fb137-e${i}`, source: chain[i - 1].id, sourcePort: 'next', target: chain[i].id, targetPort: 'in', kind: 'exec' });
+  const card = { kind: 'card', id: 'fb137-card', name: '场地特效测试', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: 'FB-137', definitions: [...globals, card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  // 工坊：全局作品那一节已经是「场地特效」，旧的「持有期间的展示」被替换掉。
+  await page.getByRole('heading', { name: '场地 rain', exact: true }).click();
+  await expect(page.locator('.field-fx-editor')).toHaveCount(1);
+  await expect(page.locator('.field-fx-editor').locator('select').first()).toHaveValue('rain');
+  // 旧的「持有期间的展示」那一节没了（场地节复用它的排版类名，所以拿 :not 把那份排他开）。
+  await expect(page.locator('.display-effect-editor:not(.field-fx-editor)')).toHaveCount(0);
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  // 沙盒：打一次，按序给四类（rain 最早 → 该被上限挤掉）。
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await page.locator('.hand-card', { hasText: card.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  const layer = page.locator('.field-fx-layer');
+  await expect(layer).toHaveCount(1);
+  // 异种上限三类：最新三类（stars／fog／snow）留在场上，最早的 rain 当场不画。
+  await expect(layer.locator('.field-fx')).toHaveCount(3);
+  // 三帧按固定层序绘制（雾在最底、星夜在最上），与获得顺序无关。
+  await expect(layer.locator('.field-fx').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-field-fx-kind')))).resolves.toEqual(['fog', 'snow', 'stars']);
+  await expect(layer.locator('[data-field-fx-kind="snow"]')).toHaveAttribute('data-field-fx-tone', 'blue');
+  await expect(layer.locator('[data-field-fx-kind="rain"]')).toHaveCount(0);
+  // 席位色解析为当前回合玩家（沙盒受检玩家是第 1 席）：stars 那帧的出口色就是它的席位色。
+  const seatColor = await layer.locator('[data-field-fx-kind="stars"]').evaluate(node => getComputedStyle(node as Element).getPropertyValue('--field-fx-color').trim());
+  expect(seatColor).toBe('#e98349');
+  // 单份实例不增不减：雪那一帧就是基数那一档的粒子数（20 颗，见 shared/fieldFx.ts）。
+  await expect(layer.locator('[data-field-fx-kind="snow"] .field-fx-particle')).toHaveCount(20);
+  // 侧栏：全局行照旧列名称／层数／剩余时间，但小徽随替换消失（带存量 display 的 rain 也不再有）。
+  const effects = page.locator('.map-active-effects');
+  await expect(effects).not.toHaveAttribute('open');
+  await effects.locator('summary').click();
+  await expect(effects).toContainText('场地 stars');
+  await expect(effects.locator('.map-active-list .status-effect-chip')).toHaveCount(0);
+  mkdirSync('.cache/screenshots/fb137', { recursive: true });
+  await page.locator('.board-area').screenshot({ path: '.cache/screenshots/fb137/board.png' });
+});
+
+test('FB-137 merges same-kind instances into one denser layer', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const storm = { kind: 'global', id: 'fb137-storm', name: '场地 暴雨', author: '', revision: 1, description: '同种合并走查', stacking: 'stack', unit: 'turn', scripts: [], fieldFx: { kind: 'rain', tone: 'blue', source: 'image' } };
+  // 追记拍板（真人 2026-12-14「横幅文字的显示层级调低」）：顺带给一帧横幅，钉它的层级（格子下方、地图背景图片上方）。
+  const banner = { kind: 'global', id: 'fb137-banner', name: '场地 横幅', author: '', revision: 1, description: '横幅层级走查', stacking: 'cross', unit: 'turn', scripts: [], fieldFx: { kind: 'iconBanner', tone: 'gold', source: 'text', text: '风暴将至' } };
+  const graph = createGraph('event', '给予暴雨', 'onPlay');
+  const grant = createNode('action:grantGlobal');
+  grant.values = { definition: { $ref: 'reserveDefinition', id: storm.id }, duration: 3, layers: 3 };
+  const bannerGrant = createNode('action:grantGlobal');
+  bannerGrant.values = { definition: { $ref: 'reserveDefinition', id: banner.id }, duration: 3, layers: 1 };
+  graph.nodes.push(grant, bannerGrant);
+  graph.edges.push({ id: 'fb137-stack-e1', source: graph.nodes[0].id, sourcePort: 'next', target: grant.id, targetPort: 'in', kind: 'exec' });
+  graph.edges.push({ id: 'fb137-stack-e2', source: grant.id, sourcePort: 'next', target: bannerGrant.id, targetPort: 'in', kind: 'exec' });
+  const card = { kind: 'card', id: 'fb137-stack-card', name: '暴雨合并测试', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: 'FB-137 合并', definitions: [storm, banner, card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await page.locator('.hand-card', { hasText: card.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  const rain = page.locator('[data-field-fx-kind="rain"]');
+  // 同种合并成一帧：总层数写进 data-field-fx-count，侧栏那份也是同一份实例（×3）。
+  await expect(rain).toHaveAttribute('data-field-fx-count', '3');
+  // 密度三档封顶：3 层落在封顶那一档，雨粒子 26×2＝52（封顶 52，见 shared/fieldFx.ts）。
+  await expect(rain.locator('.field-fx-particle')).toHaveCount(52);
+  // 追记拍板（真人 2026-12-14）：横幅那一帧单独一组，DOM 顺序在点阵（背景图之上）之后、格子组之前——格子下方、背景上方。
+  const order = await page.locator('.board-svg > *').evaluateAll(nodes => nodes.map(node => node.getAttribute('class') ?? node.getAttribute('fill') ?? ''));
+  const dotsIndex = order.findIndex(name => name === 'url(#board-dots)');
+  const bannerIndex = order.findIndex(name => name.includes('field-fx-banner-layer'));
+  const panelIndex = order.findIndex(name => name.includes('board-panel'));
+  expect(dotsIndex).toBeGreaterThanOrEqual(0);
+  expect(bannerIndex).toBeGreaterThan(dotsIndex);
+  expect(bannerIndex).toBeLessThan(panelIndex);
+  await expect(page.locator('.field-fx-banner-layer [data-field-fx-kind="iconBanner"]')).toHaveCount(1);
+  const effects = page.locator('.map-active-effects');
+  await effects.locator('summary').click();
+  await expect(effects).toContainText('场地 暴雨 ×3');
+});

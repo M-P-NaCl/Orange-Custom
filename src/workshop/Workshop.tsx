@@ -15,6 +15,9 @@ import { MusicEditor } from './MusicEditor';
 // 哪些种类显示它由 shared/displayEffects.ts 的 `supportsDisplayEffect` 判——与对局里读不读这条同源。
 import { DisplayEffectEditor } from './DisplayEffectEditor';
 import { supportsDisplayEffect } from '../shared/displayEffects';
+// FB-137（真人 2026-12-14「给全局效果增加场地特效」，DEV-192）：全局作品「场地特效」那一节控件
+// （独立全局属性页与卡内全局页共用同一份）。只有 kind:'global' 显示它——与对局里 fieldFx 读不读同源。
+import { FieldFxEditor } from './FieldFxEditor';
 import { asNumber, displayValue, isInfinite } from '../shared/effectValues';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, CheckSquare, Copy, Download, FlaskConical, CircleHelp, ImagePlus, Link2, MousePointer2, Play, Plus, Save, Search, SkipForward, Square, Trash2, Upload, Wand2, X } from 'lucide-react';
@@ -613,8 +616,9 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       {draft.kind === 'map' && <><WorkPickerField label={t('workshop.text_11')} mode="multi" entries={Object.values(catalog.characters).filter(c => c.role === 'wild').map(c => ({ definition: c }))} catalog={catalog} value={draft.wildIds} onChange={ids => update({ wildIds: ids })} /><WorkPickerField label="Boss" mode="single" entries={Object.values(catalog.characters).filter(c => c.role === 'boss').map(c => ({ definition: c }))} catalog={catalog} value={draft.bossId || null} onChange={ids => update({ bossId: ids[0] ?? '' })} allowClear /><div className="section-heading"><h3>{t('workshop.text_12')}</h3></div><div className="event-checkboxes">{Object.entries(FIELD_LABELS).map(([id, name]) => <label className="checkbox-label" key={id}><input type="checkbox" checked={draft.events.includes(id as FieldEvent)} onChange={e => update({ events: e.target.checked ? [...draft.events, id as FieldEvent] : draft.events.filter(v => v !== id) })} />{name}</label>)}</div>{draft.events.includes('mineLayer') && <WorkPickerField label={t('workshop.text_13')} mode="single" entries={Object.values(catalog.cards).filter(c => c.cardType === 'trap').map(c => ({ definition: c }))} catalog={catalog} value={draft.mineCardId ?? null} onChange={ids => update({ mineCardId: ids[0] ?? '' })} placeholder={t('workshop.text_14')} allowClear />}</>}
       {draft.kind === 'map' && draft.events.includes('spores') && <WorkPickerField label={t('workshop.text_15')} mode="multi" entries={Object.values(catalog.cards).filter(c => c.cardType === 'trap').map(c => ({ definition: c }))} catalog={catalog} value={draft.sporeCardIds ?? []} onChange={ids => update({ sporeCardIds: ids })} />}<details className="effect-text-preview"><summary>{t('workshop.text_16')}</summary><pre className="generated-effect">{effectText(draft.scripts, draft.kind === 'card' ? draft.cardType : undefined, passiveProgram(draft), draft.effectGraph)}</pre></details><div className="image-control"><label className="button secondary"><ImagePlus size={16} />{t('workshop.jsx.143')}<input hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={e => void imageFile(e.target.files?.[0])} /></label><HelpTip text={t('workshop.jsxp.15', { p0: tp(draft.kind === 'card' || draft.kind === 'character' ? t('workshop.s146') : t('workshop.s147')) })} />{draft.image && <button className="text-button" onClick={() => update({ image: undefined })}>{t('workshop.jsx.144')}</button>}</div>
       {/* FB-120（真人 2026-11-30，DEV-136）：「持有期间的展示」这一节排在「作品图像」之后（作者挑完图就在下面
-          决定这颗徽标怎么画，不用翻到别的标签页）。只有储备效果与 GIFT 卡显示，判定与对局读取同一处。 */}
-      {supportsDisplayEffect(draft) && <DisplayEffectEditor display={draft.display} owner={draft.id} readonly={draft.locked} change={next => update({ display: next })} />}</section>;
+          决定这颗徽标怎么画，不用翻到别的标签页）。只有储备效果与 GIFT 卡显示，判定与对局读取同一处。
+          FB-137（DEV-192）：全局效果那一节换成「场地特效」——它没有真实持有者，棋盘徽标那一族挂不上去。 */}
+      {supportsDisplayEffect(draft) && <DisplayEffectEditor display={draft.display} owner={draft.id} readonly={draft.locked} change={next => update({ display: next })} />}{draft.kind === 'global' && <FieldFxEditor fieldFx={draft.fieldFx} owner={draft.id} readonly={draft.locked} change={next => update({ fieldFx: next })} />}</section>;
   const sandboxView = sandbox && <GameSandbox draft={sandbox.draft} initial={sandbox.scene} close={() => setSandbox(undefined)} onFault={(sourceId, blockId) => {
     // FB-026：沙盒里点「查看出错节点」→ 返回编辑、切到效果页，并把位置交给节点图去选中。
     // 走 saveLocation 而不是定时器：节点图是懒加载的，挂载时机不固定，等 ref 会偶发抓空。
@@ -663,8 +667,12 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
           {/* FB-120（DEV-136）：卡内储备这一页也带一节「持有期间的展示」——与主属性页那份是同一个组件，
               控件一字不差（真人 2026-11-30 要求两类储备都能配）。
               第三轮（真人 16:2x）：卡内储备那一层没有「导入图片」的入口，所以这里把**主作品**的名字与有没有图
-              递给控件，让它把「作品图像」那一档写清楚是套主作品那张图（对局里也是这么现算的，两边同源）。 */}
-          <DisplayEffectEditor display={inline.display} owner={inline.id} imageOwner={{ name: draft.name, hasImage: !!draft.image }} readonly={draft.locked} change={next => updateEffectPage({ display: next })} />
+              递给控件，让它把「作品图像」那一档写清楚是套主作品那张图（对局里也是这么现算的，两边同源）。
+              FB-137（DEV-192）：这一页按内层效果的种类分流——储备效果照旧是展示节，
+              **全局效果**换成场地特效节（同一份控件、同样把主作品递给它的 imageOwner）。 */}
+          {inline.kind === 'reserve'
+            ? <DisplayEffectEditor display={inline.display} owner={inline.id} imageOwner={{ name: draft.name, hasImage: !!draft.image }} readonly={draft.locked} change={next => updateEffectPage({ display: next })} />
+            : <FieldFxEditor fieldFx={inline.fieldFx} owner={inline.id} imageOwner={{ name: draft.name, hasImage: !!draft.image }} readonly={draft.locked} change={next => updateEffectPage({ fieldFx: next })} />}
           <div className="inline-actions"><code>{inline.id}</code><button className="button secondary" onClick={() => void copyReserveLink(inline)}>{t('workshop.jsx.111')}</button><button className="text-button danger" onClick={removeInlineReserve}>{t('workshop.jsx.146')}</button></div>
         </>}
       </section>}

@@ -127,6 +127,42 @@ describe('portable, validated content',()=>{
     expect(samplePack().definitions.filter(item => item.kind === 'reserve' || item.kind === 'map' || item.kind === 'character').every(item => !('display' in item))).toBe(true);
   });
 
+  it('carries the global field effect through saving, holds its shape, and leaves older works untouched (FB-137)', () => {
+    // FB-137（真人 2026-12-14，DEV-192）：全局效果的「场地特效」也是可选展示字段，与 display 同一条口径——
+    // 配了才随作品与内容包一起走，旧作品没这一条照常过校验也不被补写，四个版本号与 CONTENT_VERSION 一律不动。
+    const base = (id: string, kind: 'reserve' | 'global', extra: Record<string, unknown>): Definition => ({
+      id, kind, name: `场地 ${id}`, author: '', revision: 1, description: '', stacking: 'stack', unit: 'turn', scripts: [], ...extra,
+    } as ReserveDefinition);
+    const pack = { format: 'orange-forge' as const, version: CONTENT_VERSION, name: 'FB-137', definitions: [
+      base('fb137-rain', 'global', { fieldFx: { kind: 'rain', tone: 'blue', source: 'image' } }),
+      base('fb137-banner', 'global', { fieldFx: { kind: 'iconBanner', tone: 'seat', source: 'text', text: '风暴' } }),
+      base('fb137-bare', 'global', {}),
+      // 储备作品带着这一条也收得下（只是对局里不画——与卡片带 display 的惰性口径一致）。
+      base('fb137-reserve', 'reserve', { fieldFx: { kind: 'snow', tone: 'white', source: 'image' } }),
+    ] };
+    const validated = validatePack(pack);
+    const rain = validated.definitions.find(item => item.id === 'fb137-rain') as ReserveDefinition;
+    expect(rain.fieldFx).toEqual({ kind: 'rain', tone: 'blue', source: 'image' });
+    // 「配了才有」：没配的这件不会凭空被补一条（界面据此一颗都不画）。
+    expect('fieldFx' in validated.definitions.find(item => item.id === 'fb137-bare')!).toBe(false);
+    // 导出 → 导入这一趟往返仍然带着（同一个校验通道）。
+    const round = decodePack(encodePack(validated));
+    expect((round.definitions.find(item => item.id === 'fb137-banner') as ReserveDefinition).fieldFx?.text).toBe('风暴');
+    // 形状闸门：种类／配色／来源都是必填的代码，`.strict()` 拒掉多写的那一栏（比如自定义颜色——这一族不做）。
+    expect(() => validatePack({ ...pack, definitions: [base('fb137-bad', 'global', { fieldFx: { kind: 'rain', tone: 'blue', source: 'image', color: '#ff0000' } })] })).toThrow();
+    expect(() => validatePack({ ...pack, definitions: [base('fb137-bad', 'global', { fieldFx: { tone: 'blue', source: 'image' } })] })).toThrow();
+    expect(() => validatePack({ ...pack, definitions: [base('fb137-bad', 'global', { fieldFx: { kind: 'rain', tone: 'blue' } })] })).toThrow();
+    expect(() => validatePack({ ...pack, definitions: [base('fb137-bad', 'global', { fieldFx: { kind: 'sun', tone: 'blue', source: 'image' } })] })).toThrow();
+    // 文本同样按**码点**限到 24（与展示节同一把尺）：12 个 emoji 通得过；25 个方块字被拒。
+    expect(() => validatePack({ ...pack, definitions: [base('fb137-emoji', 'global', { fieldFx: { kind: 'iconBanner', tone: 'seat', source: 'text', text: '🔥'.repeat(12) } })] })).not.toThrow();
+    expect(() => validatePack({ ...pack, definitions: [base('fb137-long', 'global', { fieldFx: { kind: 'iconBanner', tone: 'seat', source: 'text', text: '字'.repeat(25) } })] })).toThrow();
+    // 旧包（版本号 6）照旧通得过：场地特效只写在新作品里。
+    const legacy = structuredClone(samplePack());
+    legacy.version = 6;
+    expect(validatePack(legacy).version).toBe(CONTENT_VERSION);
+    expect(validatePack(legacy).definitions.every(item => !('fieldFx' in item))).toBe(true);
+  });
+
   /** 一张形状对得上的专属费用子图：零入参、第一个输出是数值、直接返回 2。 */
   function costGraph() {
     const graph = createGraph('function', '费用算法');
