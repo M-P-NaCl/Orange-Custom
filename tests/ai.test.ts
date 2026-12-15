@@ -125,7 +125,9 @@ describe('AI effect authoring',()=>{
     // FB-133 adds five nodes and global ownership guidance; retain the complete catalog.
     // FB-138（真人 2026-12-14）：再加「随从」四颗节点与一节随从口径（第 7 节那条 config 形状也进目录），
     // 实测 72663 字符，预算提到 73000，仍然只是兜底。
-    expect(prompt.length).toBeLessThan(73000);
+    // 真人 2026-12-15（操作者）：choose 与 kit:chooseOrOnly 的「操作者」端口进目录、节点说明加一段，
+    // 实测 73082 字符，预算提到 73500，仍然只是兜底。
+    expect(prompt.length).toBeLessThan(73500);
     expect(prompt).toContain('optional<');expect(prompt).toContain('action:change');expect(prompt).not.toContain('undefined');
     // FB-138：随那一节与「获得随从」那颗节点的口径要都在（AI 才会把代替战斗 / 共用 / 交换写对）。
     expect(prompt).toContain('随从（FB-138）');expect(prompt).toContain('action:grantFollower');

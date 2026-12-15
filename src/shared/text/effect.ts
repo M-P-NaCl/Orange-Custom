@@ -129,6 +129,9 @@ export const effectTexts = {
   'effect.statement.choose': '让效果拥有者从 {options} 中选择一项，存入变量「{name}」。提示：{label}。',
   // 「可选」的玩家选择在作品明细里的说法：可以不选、不选时变量写空值。
   'effect.statement.choose_optional': '让效果拥有者从 {options} 中选择一项，也可以不选择任何选项完成这次选择（不选时存入变量「{name}」的是空值）。提示：{label}。',
+  // 真人 2026-12-15：「操作者」输入接了人时的两种说法——由那位玩家来选择（选项只下发给他）。
+  'effect.statement.choose_operator': '让 {who} 从 {options} 中选择一项，存入变量「{name}」（选项只下发给他看）。提示：{label}。',
+  'effect.statement.choose_optional_operator': '让 {who} 从 {options} 中选择一项，也可以不选择任何选项完成这次选择（不选时存入变量「{name}」的是空值；选项只下发给他看）。提示：{label}。',
   // 节点图上那行生成文本的摘要：这颗节点开了「可选」。
   'effect.statement.choose_optional_note': '可跳过',
   // FB-057：「公开列表」在作品明细里的两种说法（接了选择者 / 没接）。

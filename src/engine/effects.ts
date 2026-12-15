@@ -261,12 +261,15 @@ function effectRunner(
     const ev = (expr: Expr) => evaluate(expr, ctx, vars);
     // FB-057：「玩家选择」与「公开列表」共用这一份选项准备——选项全是卡片时要标出卡片定义与来源区域，
     // 界面才画得出卡面与「来源 · 卡组」那类标签（FB-025 / 027 / 052 一路口径，这里只是搬出来共用，判据一字未改）。
-    const cardPickOf = (value: Exclude<Value, Value[]>): { definitionId: string; zone: CardZone } | undefined => {
+    // 真人 2026-12-15：「玩家选择」多了一颗「操作者」输入——选项的视角（卡片在谁手里算 ownHand、
+    // 空白 Hyper 按谁的视角命名）改按**进行选择的这位玩家**算；缺省仍是效果拥有者（ctx.self），
+    // 「公开列表」「展示列表」与没接操作者的旧作品一字不变。
+    const cardPickOf = (value: Exclude<Value, Value[]>, perspective: string): { definitionId: string; zone: CardZone } | undefined => {
       const id = typeof value === 'string' ? value : isReference(value) ? value.id : '';
       if (!id) return undefined;
       const found = find(s, id);
       if (found) {
-        const zone: CardZone = found.owner ? (found.owner.id === ctx.self ? 'ownHand' : 'otherHand')
+        const zone: CardZone = found.owner ? (found.owner.id === perspective ? 'ownHand' : 'otherHand')
           : found.location === 'deck' ? 'deck'
           : found.location === 'discard' ? 'discard'
           : found.location === 'trap' ? 'trap'
@@ -275,11 +278,11 @@ function effectRunner(
       }
       return isReference(value) && value.$ref === 'cardDefinition' && s.catalog.cards[id] ? { definitionId: id, zone: 'definition' } : undefined;
     };
-    const preparedChoices = (options: Expr) => {
+    const preparedChoices = (options: Expr, perspective = ctx.self) => {
       const values = list(ev(options)).map(value => { if (Array.isArray(value)) throw new Error(t('engine.error_choice_value_type')); return value; });
-      const choices = effectChoices(s, values, perspectiveCharacterId(s, ctx.self));
+      const choices = effectChoices(s, values, perspectiveCharacterId(s, perspective));
       if (!choices.length) throw new Error(t('engine.error_no_choices'));
-      const picked = choices.map(choice => cardPickOf(choice.value));
+      const picked = choices.map(choice => cardPickOf(choice.value, perspective));
       const allCards = choices.length > 0 && picked.every(card => card !== undefined);
       // FB-136：只给同一种、可在棋盘定位的对象列表加标记；回答仍提交原选项值。
       const targets = choices.map(({ value }) => {
@@ -293,7 +296,7 @@ function effectRunner(
         && new Set(targets.map(target => target?.id)).size === choices.length;
       // FB-052：卡名按视角角色的定义现取，空白 Hyper 那份写「空白 · X」而不是实例 ID（原来是 h36 这种）。
       const marked = choices.map((choice, index) => allCards
-        ? { ...choice.option, label: resolveCardDefinition(s.catalog, picked[index]!.definitionId, perspectiveCharacterId(s, ctx.self))?.name ?? choice.option.label, card: true, cardId: picked[index]!.definitionId, cardZone: picked[index]!.zone }
+        ? { ...choice.option, label: resolveCardDefinition(s.catalog, picked[index]!.definitionId, perspectiveCharacterId(s, perspective))?.name ?? choice.option.label, card: true, cardId: picked[index]!.definitionId, cardZone: picked[index]!.zone }
         : allTargets ? { ...choice.option, boardTarget: targets[index] } : choice.option);
       return { choices, marked };
     };
@@ -809,16 +812,21 @@ function effectRunner(
         case 'while': while (ev(node.condition)) { tick(node); run(node.body, ctx, vars, depth + 1); } break;
         case 'forEach': for (const item of list(ev(node.list))) { tick(node); vars[node.name] = item; run(node.body, ctx, vars, depth + 1); } break;
         case 'choose': {
-          const { choices, marked } = preparedChoices(node.options);
+          // 真人 2026-12-15：「操作者」输入——由这位玩家来进行选择。没接（或接出来是空值 / 不是文本与
+          // 对象引用）就照旧由效果拥有者选择：pending 挂 ctx.self，选项视角也按他算，旧作品全是这一档。
+          const operatorValue: Value = node.operator === undefined ? null : ev(node.operator);
+          const operator = typeof operatorValue === 'string' && operatorValue ? operatorValue
+            : isReference(operatorValue) && operatorValue.id ? operatorValue.id : ctx.self;
+          const { choices, marked } = preparedChoices(node.options, operator);
           if (answerIndex >= 64) throw new Error(t('engine.error_choice_limit'));
           const answer = answers[answerIndex++];
-          if (answer === undefined) throw new NeedChoice(ctx.self, marked, node.label, undefined, node.optional === true);
+          if (answer === undefined) throw new NeedChoice(operator, marked, node.label, undefined, node.optional === true);
           // 「可选」（节点上新增的属性）：玩家能在不选择任何选项的状态下完成这次选择——界面提交的是
           // CHOICE_SKIP_VALUE。变量写哨兵本身，节点图那侧据此走「未选择」出口（graphRuntime 把哨兵
           // 归一成空值再交给「结果」端口）。CPU 不主动跳过、照旧必挑一项（cpuCommand 那条口径没变）。
           if (node.optional === true && answer === CHOICE_SKIP_VALUE) {
             vars[node.name] = CHOICE_SKIP_VALUE;
-            log(s, t('engine.log.choice_skipped', { name: unitName(s, ctx.self) }), 'info', { player: ctx.self, sourceId: currentSource });
+            log(s, t('engine.log.choice_skipped', { name: unitName(s, operator) }), 'info', { player: operator, sourceId: currentSource });
             break;
           }
           const chosen = chosenOf(choices, answer);

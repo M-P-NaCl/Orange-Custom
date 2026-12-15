@@ -1106,6 +1106,35 @@ describe('normal rules and deterministic games', () => {
     const cpuChoice = cpuCommand(s5);
     expect(['甲', '乙']).toContain(cpuChoice?.value);
   });
+  it('hands a 玩家选择 to the operator player instead of the effect holder (操作者)', () => {
+    // 真人 2026-12-15：「操作者」输入——由这位玩家来选择：pending 挂在他身上、选项只下发给他
+    // （效果拥有者的视图里选项是空的，只看到「某人正在选择」）；他提交得动，效果拥有者提交被拦。
+    // 注意 game(2) 会补足到四席（另两席是 CPU），所以「全部玩家」那份选项是 4 项。
+    const s = game(2);
+    const act = card(s, [{ op: 'choose', options: { op: 'context', key: 'players' }, name: 'x', label: '选一个', operator: literal('u1') }]);
+    const waiting = executeEffect(s, act).state;
+    expect(waiting.pending?.actor).toBe('u1');
+    expect(getPlayerView(waiting, 'u1').pending!.options).toHaveLength(4);
+    expect(getPlayerView(waiting, 'u0').pending!.options).toHaveLength(0);
+    expect(() => applyCommand(waiting, 'u0', { id: 'op-u0', choiceId: waiting.pending!.id, value: waiting.pending!.options[0].value })).toThrow('还没有轮到你');
+    const done = applyCommand(waiting, 'u1', { id: 'op-u1', choiceId: waiting.pending!.id, value: waiting.pending!.options[0].value });
+    expect(done.pending).toBeUndefined();
+    // 「可选」＋操作者：跳过日志写的是操作者，不是效果拥有者。
+    const s2 = game(2);
+    const waiting2 = executeEffect(s2, card(s2, [{ op: 'choose', options: { op: 'literal', value: ['甲', '乙'] }, name: 'x', label: '选一个', optional: true, operator: literal('u1') }])).state;
+    const skipped = applyCommand(waiting2, 'u1', { id: 'op-skip', choiceId: waiting2.pending!.id, value: CHOICE_SKIP_VALUE });
+    expect(skipped.pending).toBeUndefined();
+    expect(skipped.events.some(event => event.text.includes('没有选择任何选项') && event.player === 'u1')).toBe(true);
+    // 没接操作者＝效果拥有者（旧口径）；接出来是空值也回落效果拥有者。
+    const s3 = game(2);
+    expect(executeEffect(s3, card(s3, [{ op: 'choose', options: { op: 'context', key: 'players' }, name: 'x', label: '选一个' }])).state.pending?.actor).toBe('u0');
+    expect(executeEffect(s3, card(s3, [{ op: 'choose', options: { op: 'context', key: 'players' }, name: 'x', label: '选一个', operator: { op: 'literal', value: null } }])).state.pending?.actor).toBe('u0');
+    // 选项视角按操作者算：u0 手牌里的卡片在 u1 那份选项里标「其它玩家手牌」，不再标「手牌」。
+    const s4 = game(2);
+    const uids = s4.players[0].hand.map(c => c.uid);
+    const waiting4 = executeEffect(s4, card(s4, [{ op: 'choose', options: { op: 'literal', value: uids }, name: '卡', label: '挑一张', operator: literal('u1') }])).state;
+    expect(waiting4.pending!.options.every(option => option.cardZone === 'otherHand')).toBe(true);
+  });
   it('lets a 展示列表 wait for the designated player and finish on 确认 (展示列表)', () => {
     // 「展示列表」（真人 2026-12-12）：只有 target 指定的那一个人看得见这份列表，而且只展示不挑选——
     // 对方提交的是跳过哨兵（界面那枚「确认」），日志留一条「确认了展示列表」；别的席位看到的选项是空的。

@@ -30,9 +30,12 @@ import { lookupObject, objectProperty, ref } from '../src/engine/graphObjects';
 import { BLANK_HYPER_ID } from '../src/shared/blankHyper';
 import { CONTENT_VERSION, CHOICE_SKIP_VALUE, type CardDefinition, type CharacterDefinition, type Definition, type Hook, type ReserveDefinition, type Statement, type Value } from '../src/shared/types';
 
-function setup() {
+function setup(seatCount = 1) {
   const catalog = toCatalog(samplePack());
-  const state = createGame(catalog, 'seed-orbit', [{ id: 'u0', name: '玩家', characterId: 'seed-wanderer', deck: defaultDeck(catalog), cpu: false }], 42);
+  // 真人 2026-12-15：「操作者」用例要两个席位（效果拥有者与操作者不是同一个人）；缺省照旧一席。
+  const seats = [{ id: 'u0', name: '玩家', characterId: 'seed-wanderer', deck: defaultDeck(catalog), cpu: false },
+    ...Array.from({ length: Math.max(0, seatCount - 1) }, (_, i) => ({ id: `u${i + 1}`, name: `玩家${i + 1}`, characterId: 'seed-wanderer', deck: defaultDeck(catalog), cpu: false }))];
+  const state = createGame(catalog, 'seed-orbit', seats, 42);
   const definition: CardDefinition = { ...catalog.cards['seed-pocket'], id: 'test-graph', name: '节点测试', scripts: [] };
   const graph = createGraph('event', '使用此卡时', 'onPlay');
   const document: EffectGraphDocument = { version: 2, graphs: [graph], records: [], variables: [] };
@@ -803,6 +806,46 @@ describe('typed graph compiler and runtime', () => {
     s.edge(s.graph.nodes[0], 'next', plain, 'in', 'exec');
     s.edge(optional, 'chosen', s.node('action:log', {}, { text: 'x' }), 'in', 'exec');
     expect(compileEffectGraph(s.document, s.definition).diagnostics.some(diagnostic => diagnostic.severity === 'error' && diagnostic.message.includes('不存在的端口'))).toBe(true);
+  });
+  it('gives the 玩家选择 and 选择唯一或询问玩家 an optional 操作者 port and hands the choice to that player (操作者)', () => {
+    // 真人 2026-12-15：两颗节点都带可选的「操作者」输入——接了就把选择交给那位玩家
+    // （pending 挂在他身上、只有他提交得动）；没接＝效果拥有者（旧作品全是这一档）。
+    const chooser = nodeDefinitions.find(node => node.type === 'choose');
+    expect(chooser?.inputs.map(port => port.id)).toEqual(['in', 'options', 'operator']);
+    const kit = nodeDefinitions.find(node => node.type === 'kit:chooseOrOnly');
+    expect(kit?.inputs.map(port => port.id)).toEqual(['in', 'list', 'operator']);
+    // 端口是可选玩家：没接线时默认空值，旧作品照读。
+    expect(chooser?.inputs.find(port => port.id === 'operator')?.type).toEqual(t.optional(t.object('player')));
+    expect(kit?.inputs.find(port => port.id === 'operator')?.type).toEqual(t.optional(t.object('player')));
+
+    const s = setup(2);
+    const operator = s.node('lookup', { object: 'player' }, { id: 'u1' });
+    const pick = s.node('choose', { label: '选一个' }, { options: ['甲', '乙'] });
+    s.edge(s.graph.nodes[0], 'next', pick, 'in', 'exec');
+    s.edge(operator, 'value', pick, 'operator');
+    const waiting = s.run();
+    expect(waiting.trace.waiting).toBe(true);
+    expect(waiting.state.pending?.actor).toBe('u1');
+    // 效果拥有者提交被拦，操作者提交得动。
+    expect(() => applyCommand(waiting.state, 'u0', { id: 'op-g-u0', choiceId: waiting.state.pending!.id, value: '甲' })).toThrow('还没有轮到你');
+    const done = applyCommand(waiting.state, 'u1', { id: 'op-g-u1', choiceId: waiting.state.pending!.id, value: waiting.state.pending!.options[0].value });
+    expect(done.pending).toBeUndefined();
+    // 没接操作者＝效果拥有者（旧口径）。
+    const s2 = setup(2);
+    const plain = s2.node('choose', {}, { options: ['甲'] });
+    s2.edge(s2.graph.nodes[0], 'next', plain, 'in', 'exec');
+    expect(s2.run().state.pending?.actor).toBe('u0');
+    // 「选择唯一或询问玩家」多项那一路同样把操作者交下去（单项那一路不问人，操作者无关）。
+    const s3 = setup(2);
+    const kitNode = s3.node('kit:chooseOrOnly', { label: '选一个' }, { list: ['甲', '乙'] });
+    const kitOperator = s3.node('lookup', { object: 'player' }, { id: 'u1' });
+    s3.edge(s3.graph.nodes[0], 'next', kitNode, 'in', 'exec');
+    s3.edge(kitOperator, 'value', kitNode, 'operator');
+    const kitWaiting = s3.run();
+    expect(kitWaiting.trace.waiting).toBe(true);
+    expect(kitWaiting.state.pending?.actor).toBe('u1');
+    const kitDone = applyCommand(kitWaiting.state, 'u1', { id: 'op-g-kit', choiceId: kitWaiting.state.pending!.id, value: kitWaiting.state.pending!.options[0].value });
+    expect(kitDone.pending).toBeUndefined();
   });
   it('gives a 展示列表 one 然后 exit, names the missing 玩家 port and waits for the 确认 (展示列表)', () => {
     // 「展示列表」（真人 2026-12-12）：节点只有「然后」一个出口，没有「结果」；

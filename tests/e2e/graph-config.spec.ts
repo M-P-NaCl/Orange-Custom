@@ -96,6 +96,8 @@ test('the 玩家选择 node gains 已选择 / 未选择 / 然后 exits when 可�
   const chooserNode = page.locator(`.react-flow__node[data-id="${chooser.id}"]`);
   const inspector = page.locator('.graph-inspector');
   await chooserNode.locator('header').click();
+  // 真人 2026-12-15：「操作者」输入端口就在节点上（可选——没接＝效果拥有者自己选，旧作品照旧）。
+  await expect(chooserNode.locator('.node-port', { hasText: '操作者' })).toHaveCount(1);
   // 没勾「可选」：节点只有「然后」与「结果」两个出口，检查器里那颗勾选框没勾上。
   await expect(chooserNode.locator('.node-port.output', { hasText: '然后' })).toHaveCount(1);
   await expect(chooserNode.locator('.node-port.output', { hasText: '已选择' })).toHaveCount(0);

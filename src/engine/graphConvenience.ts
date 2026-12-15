@@ -13,7 +13,8 @@ export interface ConvenienceHost {
   tick(): void;
   random(min: number, max: number): number;
   roll(target: Value): Value;
-  choose(options: Value[], label: string): Value;
+  /** 真人 2026-12-15：operator＝「操作者」端口的值（可选玩家；空值＝效果拥有者），只有多项那一路用得上。 */
+  choose(options: Value[], label: string, operator?: Value): Value;
   predicate(functionId: string, value: Value): Value;
   readVariable(id: string): Value;
   writeVariable(id: string, value: Value): void;
@@ -150,7 +151,9 @@ export function runConvenience(node: GraphNode, input: Record<string, Value>, ho
     case 'shortfall': { const current = num(input.current), target = num(input.target); return result(current === target ? 0 : saved(Math.max(0, target - current))); }
     case 'nonempty': { const count = list().length; return branch(count > 0, { count }); }
     case 'whenPresent': return branch(alive(input.value), { value: alive(input.value) ? input.value : null });
-    case 'chooseOrOnly': { const options = list(); return options.length ? branch(true, { value: options.length === 1 ? options[0] : host.choose(options, String(cfg.label)) }) : branch(false, { value: null }); }
+    // 真人 2026-12-15：「操作者」输入——多项那一路由这位玩家来选择（input.operator 为空值时语句
+    // 照旧挂效果拥有者）；单项那一路本来就不问人，操作者无关。
+    case 'chooseOrOnly': { const options = list(); return options.length ? branch(true, { value: options.length === 1 ? options[0] : host.choose(options, String(cfg.label), input.operator ?? undefined) }) : branch(false, { value: null }); }
     case 'rangeSwitch': {
       const value = num(input.value), ranges = cfg.ranges as { min: number; max: number }[];
       const index = ranges.findIndex(r => { host.tick(); return value >= r.min && value <= r.max; }); return { outputs: {}, branch: index < 0 ? 'otherwise' : `case${index}` };

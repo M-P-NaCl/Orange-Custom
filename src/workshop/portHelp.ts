@@ -26,7 +26,8 @@ const inputs: Record<string, PortNotes> = {
   capture: { value: t('port.capture_value') },
   random: { min: t('port.random_min'), max: t('port.random_max') },
   rollDie: { target: t('port.roll_die_target') },
-  choose: { options: t('port.choose_options') },
+  // 真人 2026-12-15：「操作者」输入——由这位玩家来选择（没接＝效果拥有者）。
+  choose: { options: t('port.choose_options'), operator: t('port.choose_operator') },
   // 「展示列表」（真人 2026-12-12）：只给「玩家」端口指定的那一个人看，对方只按「确认」不挑选。
   displayList: { options: t('port.display_list_options'), target: t('port.display_list_target') },
   setVariable: { value: t('port.set_variable_value') },
@@ -89,7 +90,8 @@ const inputs: Record<string, PortNotes> = {
   'kit:safeDivide': { numerator: t('port.reroute_numerator'), denominator: t('port.reroute_denominator'), fallback: t('port.reroute_fallback') },
   'kit:nonempty': { list: t('port.reroute_list.7') },
   'kit:whenPresent': { value: t('port.reroute_value.4') },
-  'kit:chooseOrOnly': { list: t('port.reroute_list.8') },
+  // 真人 2026-12-15：与「玩家选择」共用「操作者」端口的说明。
+  'kit:chooseOrOnly': { list: t('port.reroute_list.8'), operator: t('port.choose_operator') },
   'kit:inRange': { value: t('port.reroute_value.5'), ...bounds },
   'kit:rangeSwitch': { value: t('port.reroute_value.6') },
   'kit:enumSwitch': { value: t('port.reroute_value.7') },

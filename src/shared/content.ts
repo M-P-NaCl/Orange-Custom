@@ -124,7 +124,8 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', 
   z.object({ op: z.literal('while'), condition: expression, body: statements, id: nodeId }),
   z.object({ op: z.literal('forEach'), list: expression, name: safeVariable, body: statements, id: nodeId }),
   // 「可选」的玩家选择多一个 optional 标记（玩家可以不选、语句收到跳过哨兵写空值）；旧语句没有它＝必须选一项。
-  z.object({ op: z.literal('choose'), options: expression, name: safeVariable, label: z.string().max(160), optional: z.boolean().optional(), id: nodeId }),
+  // 「操作者」（真人 2026-12-15）多一个可选的 operator（由这位玩家来选择；没接＝效果拥有者，旧语句没有它）。
+  z.object({ op: z.literal('choose'), options: expression, name: safeVariable, label: z.string().max(160), optional: z.boolean().optional(), operator: expression.optional(), id: nodeId }),
   // FB-057：「公开列表」。target 是可选的「选择者」（不接＝纯展示、不阻塞流程），其余与 choose 同形。
   z.object({ op: z.literal('choosePublic'), options: expression, target: expression.optional(), name: safeVariable, label: z.string().max(160), id: nodeId }),
   // 「展示列表」（真人 2026-12-12）：只展示给 target 指定的那一个人，只确认不挑选；target 必填。

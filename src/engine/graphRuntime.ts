@@ -107,7 +107,9 @@ export function executeGraph(rootDocument: EffectGraphDocument, graphId: string,
         state: host.state, context: host.context, passive: host.passive, tick: () => tick(node),
         random: (min, max) => number(host.evaluate({ op: 'random', min: literal(min), max: literal(max) }, legacyVars)),
         roll: target => host.evaluate({ op: 'rollDie', target: literal(isReference(target) ? target.id : target) }, legacyVars),
-        choose: (options, label) => { const temp: Record<string, Value> = {}; host.execute({ op: 'choose', name: '__answer', label, options: literal(options), id: node.id }, temp); return temp.__answer; },
+        // 真人 2026-12-15：「选择唯一或询问玩家」也带「操作者」输入——多项那一路把这位玩家交给
+        // choose 语句当选择者；没接（空值）照旧由效果拥有者选择。
+        choose: (options, label, operator) => { const temp: Record<string, Value> = {}; host.execute({ op: 'choose', name: '__answer', label, options: literal(options), ...(operator === null || operator === undefined ? {} : { operator: literal(isReference(operator) ? operator.id : operator) }), id: node.id }, temp); return temp.__answer; },
         predicate: (id, value) => evaluateCallback(node, id, value),
         readVariable: id => { const { store, variable } = memory(id); return structuredClone(Object.hasOwn(store, id) ? store[id] : variable.default); },
         writeVariable: (id, value) => { const { store, variable } = memory(id, true); if ((host.passive || currentGraph.kind === 'function') && variable.scope !== 'local') throw new Error(t('engine.graph_readonly_write_denied')); if (variable.scope === 'card' && !Object.hasOwn(store, id) && Object.keys(store).length >= 64) throw new Error(t('engine.graph_card_memory_too_many')); if (!validValue(value, variable.type, document)) throw new Error(t('engine.graph_variable_type_mismatch')); store[id] = structuredClone(value); },
@@ -275,7 +277,11 @@ export function executeGraph(rootDocument: EffectGraphDocument, graphId: string,
             // 选了就走「已选择」。两条分支结束后都接回「然后」（与「使用卡片」「进入战斗」同一口径）。
             // 没设这一档时照旧：必须选一项，答完直接走「然后」。
             const optional = node.config.optional === true;
-            host.execute({ op: 'choose', name: '__answer', label: String(node.config.label ?? t('engine.s102')), options: literal(values.options), ...(optional ? { optional: true } : {}), id: node.id }, temp);
+            // 真人 2026-12-15：「操作者」输入（可选玩家端口）——接了就把这位玩家交给语句当选择者，
+            // 选项只下发给他；没接（端口默认空值）不传 operator，语句照旧挂效果拥有者。
+            const operator = values.operator === null || values.operator === undefined ? undefined
+              : literal(isReference(values.operator) ? values.operator.id : values.operator);
+            host.execute({ op: 'choose', name: '__answer', label: String(node.config.label ?? t('engine.s102')), options: literal(values.options), ...(optional ? { optional: true } : {}), ...(operator ? { operator } : {}), id: node.id }, temp);
             const skipped = optional && temp.__answer === CHOICE_SKIP_VALUE;
             outputs = { value: skipped ? null : temp.__answer };
             if (optional) {

@@ -113,8 +113,11 @@ export type Statement =
    * 状态下完成这次选择（节点图上多出「已选择 / 未选择 / 然后」三个执行出口，见 graphRuntime 与 compiler），
    * 不选时变量拿到 CHOICE_SKIP_VALUE（节点图在「结果」端口处归一成空值）。旧语句没有这个字段，
    * 读出来就是 false＝必须选一项（与从前一致）。
+   * `operator`（真人 2026-12-15，缺省＝效果拥有者）＝「操作者」：由这位玩家来进行选择——pending 挂在
+   * 他身上、选项只下发给他（效果拥有者与其他席位看不到选项，只看到「某人正在选择」）。没接这个端口
+   * （或接出来是空值）就照旧由效果拥有者选择，旧语句与旧作品都没有这个字段，行为与从前一致。
    */
-  | { op: 'choose'; options: Expr; name: string; label: string; optional?: boolean; id?: string }
+  | { op: 'choose'; options: Expr; name: string; label: string; optional?: boolean; operator?: Expr; id?: string }
   // FB-057：「公开列表」——列表对全部席位可见，其中由 target 指定的那个人选（不接＝没人能选、纯展示不阻塞）。
   // 选择者那条路径与 choose 完全一致（卡片选项照样走卡片专用弹窗），别人那份只能看不能选。
   | { op: 'choosePublic'; options: Expr; target?: Expr; name: string; label: string; id?: string }

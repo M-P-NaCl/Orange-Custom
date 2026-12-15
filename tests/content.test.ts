@@ -307,6 +307,18 @@ describe('portable, validated content',()=>{
     expect((saved?.body[0] as {op:string;optional?:boolean}).optional).toBe(true);
     expect(decodePack(encodePack(validated)).definitions.some(d=>d.id===card.id)).toBe(true);
   });
+  it('accepts the operator expression on a hand-written 玩家选择 statement and round trips it (操作者)',()=>{
+    // 真人 2026-12-15：「操作者」是语句上的可选表达式字段——过得了内容校验、原样往返；
+    // 旧语句没有这个字段，照旧通得过（上一条用例就是那一档）。
+    const pack=structuredClone(samplePack());
+    const card=pack.definitions.find(d=>d.kind==='card'&&(d as CardDefinition).cardType!=='gift'&&(d as CardDefinition).cardType!=='banner')! as CardDefinition;
+    card.effectGraph=undefined;
+    card.scripts=[{event:'onPlay',id:'op-choose',body:[{op:'choose',options:{op:'list',items:[{op:'literal',value:'甲'},{op:'literal',value:'乙'}]},name:'x',label:'选一个',operator:{op:'context',key:'self'}}]}];
+    const validated=validatePack(pack);
+    const saved=((validated.definitions.find(d=>d.id===card.id) as CardDefinition).scripts??[]).find(script=>script.id==='op-choose');
+    expect((saved?.body[0] as {op:string;operator?:{op:string}}).operator).toEqual({op:'context',key:'self'});
+    expect(decodePack(encodePack(validated)).definitions.some(d=>d.id===card.id)).toBe(true);
+  });
   it('accepts a hand-written 展示列表 statement and round trips it (展示列表)',()=>{
     // 「展示列表」（真人 2026-12-12）：手写语句过得了内容校验，也原样往返；「玩家」端口必填，
     // 缺了它（或选项）在校验这一步就被拦下。
