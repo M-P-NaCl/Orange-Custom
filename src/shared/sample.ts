@@ -45,6 +45,10 @@ export function samplePack(): ContentPack {
       const game=g.node('game','properties',330,340),choice=g.node('choose','choose',650,100,{}, {label:'选择一名玩家'}),heal=g.node('heal','action:heal',1000,100,{amount:2}),stars=g.node('stars','action:change',1350,100,{amount:8},{stat:'stars'});
       g.edge(g.entry,'game',game,'object');g.edge(game,'players',choice,'options');g.edge(g.entry,'next',choice,'in','exec');g.edge(choice,'next',heal,'in','exec');g.edge(choice,'value',heal,'target');g.edge(heal,'next',stars,'in','exec');g.edge(g.entry,'self',stars,'target');
     },{hyper:true,cost:10,level:2,maxCopies:0}),
+    // DEV-205（真人 2026-12-15）：示例里的「起步卡」——与 Hyper 互斥的特殊卡：占独立起步槽（每副只能投 1 张）、
+    // 开局必进对应玩家的起手手牌、进入弃牌堆时从游戏中移除。携带上限写 0（它不进普通构筑池，
+    // defaultDeck 与预设候选都按这一条排除；引擎那侧 validateDeck / validateStarter 还有一道硬校验）。
+    card('seed-starter','起步之力','获得 3 颗星星。',g=>{const n=g.node('stars','action:change',400,100,{amount:3},{stat:'stars'});g.edge(g.entry,'next',n,'in','exec');g.edge(g.entry,'self',n,'target');},{cost:2,maxCopies:0,starter:true}),
   ];
   const characters: CharacterDefinition[] = [
     // FB-077（真人 2026-11-13 22:14）：玩家角色不再有「开局星星」这条属性（写了也会在载入时被丢掉），
@@ -100,7 +104,8 @@ export function starterMap(): MapDefinition {
  * 这套内容本身凑不满时交回实际张数（少于 size），由 `validateDeck` 当场点名，不静默少给。
  */
 export function defaultDeck(catalog: Catalog, unavailable: readonly string[] = [], size = 10): string[] {
-  const cards = Object.values(catalog.cards).filter(c => !c.hyper && c.maxCopies > 0 && !unavailable.includes(c.id));
+  // DEV-205：起步卡不进普通构筑池（它占独立起步槽，每副只能投 1 张，与卡组张数无关）。
+  const cards = Object.values(catalog.cards).filter(c => !c.hyper && !c.starter && c.maxCopies > 0 && !unavailable.includes(c.id));
   const result: string[] = [];
   for (let copy = 0; copy < size; copy++) for (const c of cards) if (copy < c.maxCopies && result.length < size) result.push(c.id);
   return result;

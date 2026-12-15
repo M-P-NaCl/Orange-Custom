@@ -34,6 +34,8 @@ export const validateTexts = {
   'validate.list_separator': '、',
   'validate.map_spawn_unreachable': '从出生点 {start} 无法到达其他出生点',
   'validate.character_needs_hyper_card': '{name} 需要一张有效的 Hyper 卡',
+  // DEV-205（真人 2026-12-15）：起步卡与 Hyper 卡互斥（工坊那两颗勾选框联动清掉，这里兜住手写的包）。
+  'validate.card_starter_hyper_conflict': '「{name}」不能同时是 Hyper 卡与起步卡',
   'validate.map_boss_invalid': '{name} 的 Boss 无效',
   'validate.map_wild_invalid': '{name} 的野怪无效',
   'validate.map_mine_needs_trap_card': '地雷事件需要指定陷阱卡',

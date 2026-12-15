@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CARD_TYPE_HUES, HYPER_HUE, NEUTRAL_HUE, cardHueStyle, workHue } from '../src/shared/cardTypePalette';
+import { CARD_TYPE_HUES, HYPER_HUE, NEUTRAL_HUE, STARTER_HUE, cardHueStyle, workHue } from '../src/shared/cardTypePalette';
 import { blankHyperDefinition } from '../src/shared/blankHyper';
 import type { CardType, Catalog } from '../src/shared/types';
 
@@ -14,8 +14,8 @@ import type { CardType, Catalog } from '../src/shared/types';
 const styles = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
 const presentation = readFileSync(new URL('../src/components/game-presentation.css', import.meta.url), 'utf8');
 
-/** 真人点名的七档名字各自落在哪一段色相（红那一档跨 0）。 */
-const BANDS: Record<CardType | 'hyper', [number, number, string]> = {
+/** 真人点名的七档名字各自落在哪一段色相（红那一档跨 0）；DEV-205 的起步卡青色也钉一段。 */
+const BANDS: Record<CardType | 'hyper' | 'starter', [number, number, string]> = {
   boost: [90, 170, '绿'],
   event: [190, 250, '蓝'],
   trap: [250, 300, '紫'],
@@ -23,6 +23,7 @@ const BANDS: Record<CardType | 'hyper', [number, number, string]> = {
   battle: [45, 70, '黄'],
   banner: [345, 15, '红'],
   hyper: [15, 45, '橙'],
+  starter: [150, 200, '青'],
 };
 
 function inBand(hue: number, from: number, to: number) {
@@ -36,7 +37,7 @@ function hueDistance(left: number, right: number) {
 }
 
 const TYPES = Object.keys(CARD_TYPE_HUES) as CardType[];
-const card = (cardType: CardType, hyper = false) => ({ kind: 'card' as const, cardType, hyper });
+const card = (cardType: CardType, hyper = false, starter = false) => ({ kind: 'card' as const, cardType, hyper, starter });
 
 describe('card kinds get hues the reporter named (FB-109)', () => {
   it('puts every kind in the colour band the reporter named', () => {
@@ -46,10 +47,12 @@ describe('card kinds get hues the reporter named (FB-109)', () => {
     }
     const [from, to, name] = BANDS.hyper;
     expect(inBand(HYPER_HUE, from, to), `hyper 应该是${name}`).toBe(true);
+    const [starterFrom, starterTo, starterName] = BANDS.starter;
+    expect(inBand(STARTER_HUE, starterFrom, starterTo), `starter 应该是${starterName}`).toBe(true);
   });
 
-  it('keeps the seven hues far enough apart to tell at a glance', () => {
-    const entries = [...TYPES.map(type => [type, CARD_TYPE_HUES[type]] as const), ['hyper', HYPER_HUE] as const];
+  it('keeps the eight hues far enough apart to tell at a glance', () => {
+    const entries = [...TYPES.map(type => [type, CARD_TYPE_HUES[type]] as const), ['hyper', HYPER_HUE] as const, ['starter', STARTER_HUE] as const];
     for (let left = 0; left < entries.length; left++) {
       for (let right = left + 1; right < entries.length; right++) {
         const [nameLeft, hueLeft] = entries[left];
@@ -68,6 +71,16 @@ describe('card kinds get hues the reporter named (FB-109)', () => {
       expect(workHue(card(type, false))).toBe(CARD_TYPE_HUES[type]);
       expect(workHue(card(type))).toBe(CARD_TYPE_HUES[type]);
     }
+  });
+
+  it('paints a starter card cyan whatever its card type is (DEV-205)', () => {
+    for (const type of TYPES) {
+      expect(workHue(card(type, false, true))).toBe(STARTER_HUE);
+      // 起步卡与 Hyper 互斥（内容校验挡着），色相表这边 starter 优先读，两者不会同时为真。
+      expect(workHue(card(type, true, true))).toBe(STARTER_HUE);
+      expect(workHue(card(type, false, false))).toBe(CARD_TYPE_HUES[type]);
+    }
+    expect(cardHueStyle(card('trap', false, true))).toEqual({ '--card-h': String(STARTER_HUE) });
   });
 
   it('colours the built-in blank hyper card like the real one (FB-052 stays distinguishable by badge)', () => {

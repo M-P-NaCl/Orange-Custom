@@ -161,6 +161,13 @@ export function runConvenience(node: GraphNode, input: Record<string, Value>, ho
     case 'enumSwitch': { const index = (cfg.cases as string[]).findIndex(v => { host.tick(); return v === input.value; }); return { outputs: {}, branch: index < 0 ? 'otherwise' : `case${index}` }; }
     case 'exclude': return result(list().filter(v => { host.tick(); return key(v) !== key(input.excluded); }));
     case 'slice': { const values = list(), count = integer(input.count); return result(count === 0 ? [] : cfg.end ? values.slice(-count) : values.slice(0, count)); }
+    // DEV-209：「插入列表」——新元素插在「索引」那个位置（从 0 开始）；不接（空值）＝加入尾部；
+    // 越界的位置夹取到首尾（负数按 0、超出长度按尾部）。输出插入后的新列表，原列表不变。
+    case 'insert': {
+      const values = list();
+      const index = input.index === null || input.index === undefined ? values.length : Math.max(0, Math.min(values.length, Math.round(num(input.index))));
+      return result([...values.slice(0, index), input.item, ...values.slice(index)]);
+    }
     case 'quantify': { const matches = list().map(predicate); return { outputs: { any: matches.some(Boolean), all: matches.every(Boolean) } }; }
     case 'partition': { const matching: Value[] = [], remaining: Value[] = []; for (const v of list()) (predicate(v) ? matching : remaining).push(v); return { outputs: { matching, remaining } }; }
     default: throw new Error(t('enginegraph.11147', { p0: id }));

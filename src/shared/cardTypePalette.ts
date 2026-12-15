@@ -30,6 +30,9 @@ export const CARD_TYPE_HUES: Record<CardType, number> = {
 /** Hyper 卡不看种类，一律橙色（真人："hyper-与具体类型无关一律橙色"）。空白 Hyper 也算 Hyper 卡。 */
 export const HYPER_HUE = 30;
 
+/** DEV-205（真人 2026-12-15）：起步卡也不看种类，一律青色（真人点名「青色（蓝与绿之间）」，取 176）。 */
+export const STARTER_HUE = 176;
+
 /** 卡片以外的作品沿用改之前那两个绿灰底就近的色相；储备与计算子图留在原来那档暖色相。 */
 export const WORK_KIND_HUES: Record<Exclude<ContentKind, 'card'>, number> = {
   character: 96,
@@ -42,13 +45,14 @@ export const WORK_KIND_HUES: Record<Exclude<ContentKind, 'card'>, number> = {
 /** 没有种类可认时（缺定义、只读到一件作品的片段）用的底色相，就是改之前 `.card-art` 那格暖色。 */
 export const NEUTRAL_HUE = 44;
 
-/** 读色相要的信息只有种类标签这一格：卡片作品给 cardType / hyper，别的作品只给 kind 就够。 */
-export type HueSource = { kind: ContentKind; cardType?: CardType; hyper?: boolean };
+/** 读色相要的信息只有种类标签这一格：卡片作品给 cardType / hyper / starter，别的作品只给 kind 就够。 */
+export type HueSource = { kind: ContentKind; cardType?: CardType; hyper?: boolean; starter?: boolean };
 
-/** 一件作品该用哪个色相：卡片看种类，Hyper 优先；别的作品看种类标签；读不到走中性那一格。 */
+/** 一件作品该用哪个色相：卡片看种类，起步卡与 Hyper 优先（两者互斥，先后无所谓）；别的作品看种类标签；读不到走中性那一格。 */
 export function workHue(definition?: HueSource | null): number {
   if (!definition) return NEUTRAL_HUE;
   if (definition.kind !== 'card') return WORK_KIND_HUES[definition.kind as Exclude<ContentKind, 'card'>] ?? NEUTRAL_HUE;
+  if (definition.starter) return STARTER_HUE;
   if (definition.hyper) return HYPER_HUE;
   return CARD_TYPE_HUES[definition.cardType as CardType] ?? NEUTRAL_HUE;
 }

@@ -217,6 +217,7 @@ html[data-theme="dark"] .search-box input{background:transparent}
 html[data-theme="dark"] .tabs button{background:#2c2c2c;border-color:#454545;color:#ababab}
 html[data-theme="dark"] .tabs button.active{background:#343434;border-color:#606060;color:#d0d8cc}
 html[data-theme="dark"] .editor-state{background:#313131;color:#a2a2a2}
+html[data-theme="dark"] .editor-header .editor-template-source{color:#a2a2a2}
 html[data-theme="dark"] .editor-tabs>button{color:#ababab}
 html[data-theme="dark"] .editor-tabs>button.active{background:#343434;color:#d0d8cc}
 html[data-theme="dark"] .editor-tabs>button span{background:#363636}

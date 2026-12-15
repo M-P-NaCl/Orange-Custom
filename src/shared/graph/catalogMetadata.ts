@@ -73,7 +73,7 @@ const groupedTypes: Record<NodeCategoryId, readonly string[]> = {
   'lists.query': ['collection'],
   'lists.property': ['kit:filterProperty', 'kit:sortProperty', 'kit:extremeProperty', 'kit:aggregateProperty', 'kit:uniqueProperty'],
   'lists.callback': ['kit:quantify', 'kit:partition'],
-  'lists.organize': ['kit:exclude', 'kit:slice'],
+  'lists.organize': ['kit:exclude', 'kit:slice', 'kit:insert'],
   'objects.context': ['context', 'lookup'],
   'objects.property': ['properties', 'property'],
   'objects.type': ['cast'],

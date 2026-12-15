@@ -150,6 +150,9 @@ export const uiRoomTexts = {
   'room.ui.settings_hint': '只有房主能改；开局之后锁死，要改请重开一局',
   'room.ui.settings_start_stars': '开局星星数量',
   'room.ui.settings_start_hand': '开局手卡数量',
+  // DEV-205（真人 2026-12-15）：「允许使用起步卡」——关闭（或开局手卡数量为 0）时席位不能投起步卡。
+  'room.ui.settings_starter_allowed': '允许使用起步卡',
+  'room.ui.settings_starter_allowed_hint': '关闭后本局不能投入起步卡（开局手卡数量为 0 时同样不能）；已经投入的会被清掉并退回「没准备」。',
   'room.ui.settings_field_events': '场地事件',
   'room.ui.settings_field_events_hint': '默认与这张地图带的项一致。勾掉的这一局不发动；地图没带的勾上也会发动。',
   'room.ui.settings_reset_map': '与地图一致',
@@ -651,7 +654,6 @@ export const uiRoomTexts = {
   'room.ui.follower_cue_lose': '「{name}」离开了',
   'room.ui.follower_cue_swap': '「{name}」与玩家交换了',
 } as const;
-
 
 
 

@@ -30,8 +30,8 @@ function setup() {
 const a = ref('player', 'a'), b = ref('player', 'b'), c = ref('player', 'c'), reserve = { target: a, definition: ref('reserveDefinition', 'r') };
 
 describe('convenience nodes', () => {
-  it('registers all 45 nodes with folders and actionable documentation', () => {
-    expect(convenienceNodes).toHaveLength(45);
+  it('registers all 46 nodes with folders and actionable documentation', () => {
+    expect(convenienceNodes).toHaveLength(46);
     for (const n of convenienceNodes) { expect(n.help?.example).toBeTruthy(); expect(n.help?.notes.length).toBeGreaterThan(0); }
     for (const n of nodeDefinitions) { expect(n.category.split('/').every(part => part.trim().length > 0)).toBe(true); expect(n.description.length).toBeGreaterThan(n.label.length); }
   });
@@ -130,6 +130,11 @@ describe('convenience nodes', () => {
     expect(run('exclude', { list, excluded: ref('unit', 'a') }).outputs.value).toEqual([c, b]);
     expect(run('slice', { list, count: 2 }, { end: true }).outputs.value).toEqual([a, b]);
     expect(run('slice', { list, count: 0 }, { end: true }).outputs.value).toEqual([]);
+    // DEV-209：「插入列表」——指定位置插入、不接「索引」＝加入尾部、越界夹取到首尾。
+    expect(run('insert', { list, item: a, index: 1 }).outputs.value).toEqual([c, a, a, b]);
+    expect(run('insert', { list, item: a }).outputs.value).toEqual([c, a, b, a]);
+    expect(run('insert', { list: [], item: a, index: 4 }).outputs.value).toEqual([a]);
+    expect(run('insert', { list, item: a, index: -2 }).outputs.value).toEqual([a, c, a, b]);
     expect(run('quantify', { list: [0, 2] }).outputs).toEqual({ any: true, all: false });
     expect(run('quantify', { list: [] }).outputs).toEqual({ any: false, all: true });
     expect(run('partition', { list: [0, 2, 1, 3] }).outputs).toEqual({ matching: [2, 3], remaining: [0, 1] });

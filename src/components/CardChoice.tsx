@@ -14,6 +14,8 @@ import { t } from '../shared/text';
  * 这里按选项里的卡片定义直接渲染卡面，长按卡面查看明细，选中后按「确认选择」提交。
  * FB-027：每个卡面下面标注这张卡的来源区域（引擎下发区域代码，文案在 `CARD_ZONE_LABELS`），
  * 玩家确认时才知道自己在挑卡组顶的那张还是别人手里的那张。
+ * DEV-211（真人 2026-12-16）：卡面与手牌「展开」档同一份完整卡面——卡图正下方那颗标签列
+ * （`showTags`）在这里也排上；注音与风味文本照旧不进弹窗（口径见 CardTags）。
  */
 /**
  * FB-057：`peek` 是「只能看」那一份窗口——公开列表里不是选择者的那些席位（以及没指定选择者时的全员）
@@ -68,7 +70,7 @@ export function CardChoice({ choice, cards, enabled, onInspect, onConfirm, onClo
           {source}
         </div>;
         return <div key={option.value} className="card-choice-item">
-          <HandCard card={card} selected={selected === option.value}
+          <HandCard card={card} selected={selected === option.value} showTags
             aria-pressed={peek || displayOnly ? undefined : selected === option.value}
             // FB-057：只能看那份不给 aria-disabled——它不是「 disabled 的选项」而是一份说明过的展示，
             // 挂了 aria-disabled 会让整张卡变成点不动（长按明细也就跟着点不到了）。「展示列表」同理。

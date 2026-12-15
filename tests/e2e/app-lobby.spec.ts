@@ -256,6 +256,57 @@ test('the waiting room hides uncarryable works, gates the twenty-card size and f
 });
 
 
+// DEV-205（真人 2026-12-15）：起步卡槽在浏览器那一侧的走查——独立于卡组的单独位置（每副只能投 1 张，
+// 与卡组张数无关）、构筑列表里没有它、房主关掉「允许使用起步卡」或开局手卡 0 张时禁用并清掉、
+// 开局必进起手手牌（占 1 个起始手卡位，起手张数照旧）。挑选走 DEV-188 的通用作品选择窗口（与「你的角色」
+// 同一份）。引擎那侧的弃牌移除与校验钉在 tests/engine.test.ts。
+test('the starter slot is independent of the deck, gated by the room setting and dealt into the opening hand (DEV-205)', async ({ page, request }) => {
+  await playPage(page);
+  await page.getByLabel('玩家昵称').fill('房主旅人');
+  await page.getByRole('button', { name: '创建房间', exact: true }).click();
+  await expect(page.locator('.deck-heading')).toContainText('0 / 10 张');
+  // ① 起步卡槽是通用作品选择窗口的触发按钮，空着时写「（不投入）」。
+  const starterTrigger = page.getByRole('button', { name: /^起步卡/ });
+  await expect(starterTrigger).toBeVisible();
+  await expect(starterTrigger).toHaveText('（不投入）');
+  // ② 构筑列表里看不到起步卡（它不占卡组牌位，单独一个字段挑）。
+  await expect(page.locator('.deck-row').filter({ hasText: '起步之力' })).toHaveCount(0);
+  // ③ 投一张：选满 10 张普通卡 ＋ 在窗口里挑「起步之力」（单选点一行即选中并关窗），照样准备得了。
+  await fillDeck(page);
+  await starterTrigger.click();
+  const starterDialog = page.getByRole('dialog', { name: '起步卡', exact: true });
+  await expect(starterDialog).toBeVisible();
+  const starterRow = starterDialog.locator('.work-picker-row-choice').filter({ hasText: '起步之力' });
+  await expect(starterRow).toHaveCount(1);
+  await starterRow.click();
+  await expect(starterDialog).toHaveCount(0);
+  await expect(starterTrigger).toHaveText('起步之力');
+  await page.getByRole('button', { name: '我准备好了', exact: true }).click();
+  await expect(page.getByRole('button', { name: '已准备 · 点击取消', exact: true })).toBeVisible();
+  // ④ 房主关掉「允许使用起步卡」：起步槽当场禁用、已投的那张被清掉，席位退回「没准备」。
+  //    这颗复选框是受控的（checked 读房间设置），点完之后要等服务端广播回来才落定，
+  //    所以用 click ＋ toBeChecked 轮询，不用 uncheck／check 那一下的瞬时状态判定。
+  const allowStarter = page.getByLabel('允许使用起步卡');
+  await allowStarter.click();
+  await expect(allowStarter).not.toBeChecked();
+  await expect(starterTrigger).toBeDisabled();
+  await expect(starterTrigger).toHaveText('（不投入）');
+  await expect(page.getByRole('button', { name: '我准备好了', exact: true })).toBeVisible();
+  // ⑤ 开回去再投一次并准备，开局：起手手牌里有它、起手张数照旧 3（占 1 个起始手卡位）。
+  await allowStarter.click();
+  await expect(allowStarter).toBeChecked();
+  await expect(starterTrigger).toBeEnabled();
+  await starterTrigger.click();
+  await page.getByRole('dialog', { name: '起步卡', exact: true }).locator('.work-picker-row-choice').filter({ hasText: '起步之力' }).click();
+  await expect(starterTrigger).toHaveText('起步之力');
+  await page.getByRole('button', { name: '我准备好了', exact: true }).click();
+  await page.getByRole('button', { name: /开始对局/ }).click();
+  await expect(page.locator('.game-page')).toBeVisible();
+  await expect(page.locator('.hand-card').filter({ hasText: '起步之力' })).toHaveCount(1);
+  await expect(page.locator('.hand-card')).toHaveCount(3);
+});
+
+
 test('the two preset pickers line up with their titles at the twenty-card size (FB-099)', async ({ page, request }) => {
   // 真人 2026-11-23 18:19：「卡组20张时，两套卡组预设的选框与标题没有对齐」。
   // 根因不在这块自己的样式，在全局那条 `label+label{margin-top:18px}`：10 张那一档只有一格，碰不到它；

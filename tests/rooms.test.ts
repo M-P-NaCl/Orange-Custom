@@ -520,13 +520,13 @@ describe('host rooms, content sync and durable seats',()=>{
     expect(() => m.handle(other.c, { type: 'matchSettings', settings: { startStars: 9, startHand: 8, fieldEvents: null } })).toThrow('只有房主可以执行此操作');
     // ② 等待室快照连房主没动过也带一份默认值（0 星 / 3 张 / 照地图 / 10 张 / 正常），界面不必再判 undefined。
     // FB-089（真人 2026-11-23 10:43）与 FB-091（同日 10:51）各添一条可选面，默认就是这两条之前的行为。
-    expect(host.messages.filter(msg => msg.type === 'room').at(-1)!.room!.settings).toEqual({ musicAllowed: true, startStars: 0, startHand: 3, fieldEvents: null, deckSize: 10, tempo: 'normal' });
+    expect(host.messages.filter(msg => msg.type === 'room').at(-1)!.room!.settings).toEqual({ musicAllowed: true, startStars: 0, startHand: 3, fieldEvents: null, deckSize: 10, tempo: 'normal', starterAllowed: true });
     // ③ 越界的数字夹到边界而不是拒收；认不出的场景事件名报错，且不留下改了一半的设置。
     // 星星上限 999 是真人 2026-11-14 00:03 抬的（原先是我自己定的 20）。
     m.handle(host.c, { type: 'matchSettings', settings: { musicAllowed: false, startStars: 1200, startHand: -3, fieldEvents: ['sprint'] } });
-    expect(room.settings).toEqual({ musicAllowed: false, startStars: 999, startHand: 0, fieldEvents: ['sprint'], deckSize: 10, tempo: 'normal' });
+    expect(room.settings).toEqual({ musicAllowed: false, startStars: 999, startHand: 0, fieldEvents: ['sprint'], deckSize: 10, tempo: 'normal', starterAllowed: true });
     expect(() => m.handle(host.c, { type: 'matchSettings', settings: { startStars: 1, startHand: 3, fieldEvents: ['nonsense'] as unknown as FieldEvent[] } })).toThrow(/不认/);
-    expect(room.settings).toEqual({ musicAllowed: false, startStars: 999, startHand: 0, fieldEvents: ['sprint'], deckSize: 10, tempo: 'normal' });
+    expect(room.settings).toEqual({ musicAllowed: false, startStars: 999, startHand: 0, fieldEvents: ['sprint'], deckSize: 10, tempo: 'normal', starterAllowed: true });
     m.handle(host.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
     m.handle(other.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
     m.handle(host.c, { type: 'start' });
@@ -538,7 +538,7 @@ describe('host rooms, content sync and durable seats',()=>{
     expect(() => m.handle(host.c, { type: 'matchSettings', settings: { startStars: 3, startHand: 3, fieldEvents: null } })).toThrow(/下一局/);
     // 随房间存档写回，服务端重启续局还是这一份（旧存档没这个键时读回默认）。
     m.save();
-    expect(new RoomManager(directory).rooms.get(id)!.settings).toEqual({ musicAllowed: false, startStars: 999, startHand: 0, fieldEvents: ['sprint'], deckSize: 10, tempo: 'normal' });
+    expect(new RoomManager(directory).rooms.get(id)!.settings).toEqual({ musicAllowed: false, startStars: 999, startHand: 0, fieldEvents: ['sprint'], deckSize: 10, tempo: 'normal', starterAllowed: true });
   });
 
   // FB-089（真人 2026-11-23 10:43：「给房间增加“卡组数量”的设置，可以决定每一个玩家给卡组投入10张还是20张卡片」）
@@ -569,7 +569,7 @@ describe('host rooms, content sync and durable seats',()=>{
     // ③ 房主把牌位抬到 20：两个还带着 10 张的席位当场退回「没准备」（与 FB-047 内容变化那条同一做法），
     //    免得房主点「开始」才撞在「每位玩家需要携带恰好 20 张」那句上。
     m.handle(h.c, { type: 'matchSettings', settings: { startStars: 0, startHand: 3, fieldEvents: null, deckSize: 20, tempo: 'fast' } });
-    expect(room.settings).toEqual({ musicAllowed: true, startStars: 0, startHand: 3, fieldEvents: null, deckSize: 20, tempo: 'fast' });
+    expect(room.settings).toEqual({ musicAllowed: true, startStars: 0, startHand: 3, fieldEvents: null, deckSize: 20, tempo: 'fast', starterAllowed: true });
     expect(room.seats.every(seat => !seat.ready)).toBe(true);
     // ④ 各自补到 20 张之后开局：引擎里带的是房主那一份；公共牌堆按每席 20 张＋4 张空白 Hyper 算，
     //    开局发牌再从里面抽走 4 席各 3 张（FB-089 那句「空白hyper卡会变为每个玩家投入4张」就钉在这里）。
@@ -580,13 +580,46 @@ describe('host rooms, content sync and durable seats',()=>{
     expect(room.game!.players.every(player => player.hand.length === 3)).toBe(true);
     // ⑤ 随房间存档写回，服务端重启续局还是这一份（旧存档没这两条时读回 10 张／正常，见上一条 FB-076 那测）。
     m.save();
-    expect(new RoomManager(directory).rooms.get(id)!.settings).toEqual({ musicAllowed: true, startStars: 0, startHand: 3, fieldEvents: null, deckSize: 20, tempo: 'fast' });
+    expect(new RoomManager(directory).rooms.get(id)!.settings).toEqual({ musicAllowed: true, startStars: 0, startHand: 3, fieldEvents: null, deckSize: 20, tempo: 'fast', starterAllowed: true });
+  });
+
+  // DEV-205（真人 2026-12-15）：起步卡槽在服务端那侧的闸门——configure 校验、设置关掉或开局手卡
+  // 0 张时清掉已投的那张并退回「没准备」、与卡组一样只对本人下发、开局进引擎（进起手、不进公共牌堆）。
+  it('gates the starter slot: validates, clears it when the setting closes, and keeps it private (DEV-205)', () => {
+    const { directory } = manager(); const m = new RoomManager(directory); const host = create(m);
+    const id = roomId(host.messages); const room = m.rooms.get(id)!;
+    const other = client(m, '另一席'); m.handle(other.c, { type: 'join', roomId: id });
+    // ① 起步卡是卡组之外那一张：10 张满编 ＋ 1 张起步卡仍然「已准备」（不占牌位）。
+    m.handle(host.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true, starter: 'seed-starter' });
+    m.handle(other.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
+    expect(room.seats.find(s => s.id === host.c.session!.id)!.starter).toBe('seed-starter');
+    // ② 起步槽校验：不是起步卡（Hyper 卡）当场拒。
+    expect(() => m.handle(host.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true, starter: 'seed-hyper' })).toThrow(/不是起步卡/);
+    // ③ 房主关掉「允许使用起步卡」：已投的那张当场清掉并退回「没准备」（与牌位一改的口径同一个做法）。
+    m.handle(host.c, { type: 'matchSettings', settings: { startStars: 0, startHand: 3, fieldEvents: null, starterAllowed: false } });
+    expect(room.seats.find(s => s.id === host.c.session!.id)!.starter).toBeUndefined();
+    expect(room.seats.find(s => s.id === host.c.session!.id)!.ready).toBe(false);
+    // ④ 开局手卡 0 张同样不能投（matchStarterAllowed 把这两条并在一起）。
+    m.handle(host.c, { type: 'matchSettings', settings: { startStars: 0, startHand: 0, fieldEvents: null } });
+    expect(() => m.handle(host.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true, starter: 'seed-starter' })).toThrow(/不能投入起步卡/);
+    // ⑤ 恢复设置后再投，开局进引擎：那张席位的起手手牌里有它、公共牌堆里没有它、起手张数照旧 3。
+    m.handle(host.c, { type: 'matchSettings', settings: { startStars: 0, startHand: 3, fieldEvents: null } });
+    m.handle(host.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true, starter: 'seed-starter' });
+    m.handle(other.c, { type: 'configure', characterId: 'seed-wanderer', deck: defaultDeck(room.catalog), ready: true });
+    m.handle(host.c, { type: 'start' });
+    expect(room.game!.players.find(p => p.id === host.c.session!.id)!.hand.some(card => card.definitionId === 'seed-starter')).toBe(true);
+    expect(room.game!.deck.some(card => card.definitionId === 'seed-starter')).toBe(false);
+    expect(room.game!.players.every(player => player.hand.length === 3)).toBe(true);
+    // ⑥ 起步卡与卡组一样只对本人下发（别人的席位视图里看不到）。
+    const view = other.messages.filter(msg => msg.type === 'room').at(-1)!.room!;
+    expect(view.seats.find(s => s.id === host.c.session!.id)!.starter).toBeUndefined();
   });
 
   it('rejects incompatible clients and remote room creation',()=>{const m=manager();const guest=client(m,'朋友');expect(()=>m.handle(guest.c,{type:'create',name:'越权'})).toThrow(/本机/);const c:Connection={alive:true,hashes:new Set(),send:()=>{}};expect(()=>m.handle(c,{type:'hello',name:'旧端',protocol:0,rules:RULE_VERSION,build:BUILD_ID})).toThrow(/版本/);});
   it('syncs only missing definitions and keeps others decks private',()=>{
     const m=manager();const h=create(m);const g=client(m,'朋友');m.handle(g.c,{type:'join',roomId:roomId(h.messages)});
-    expect(g.messages.filter(m=>m.type==='content').flatMap(m=>m.entries)).toHaveLength(10);
+    // DEV-205：示例内容多了一张起步卡（seed-starter），同步清单从 10 件变成 11 件。
+    expect(g.messages.filter(m=>m.type==='content').flatMap(m=>m.entries)).toHaveLength(11);
     const room=m.rooms.get(roomId(h.messages))!;m.broadcast(room);expect(g.messages.filter(m=>m.type==='content')).toHaveLength(1);
     // FB-028：席位进门是空卡组，所以这里两人各自构筑一副，再验证「只有自己的席位看得到卡组明细」。
     for(const connection of [h.c,g.c]) m.handle(connection,{type:'configure',characterId:'seed-wanderer',deck:defaultDeck(room.catalog),ready:false});

@@ -139,6 +139,8 @@ export const effectTexts = {
   'effect.statement.choose_public_no_chooser': '把 {options} 对所有玩家公开一次（弹窗标题 {label}）：没人被指定来选择，窗口只展示、流程不等待，变量「{name}」写入空值。',
   // 「展示列表」（真人 2026-12-12）在作品明细里的说法：只给指定玩家看、只确认不选择。
   'effect.statement.display_list': '把 {options} 展示给 {who} 看（只展示、不从中选择，弹窗标题 {label}）；对方按「确认」后流程继续。',
+  // DEV-212（真人 2026-12-16）：「玩家」没接（默认＝效果拥有者）时的说法。
+  'effect.statement.display_list_self': '把 {options} 展示给效果拥有者本人看（只展示、不从中选择，弹窗标题 {label}）；本人按「确认」后流程继续。',
   // FB-138（真人 2026-12-14）：「随从」三颗语句的明细行与「获得随从」的配置摘要。
   'effect.statement.grant_follower': '{who} 获得随从「{work}」{note}',
   'effect.statement.swap_follower': '{who} 与自己的随从交换角色',

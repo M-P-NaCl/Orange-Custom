@@ -299,10 +299,10 @@ html:not([data-theme="dark"]) .app-shell:has(.game-page) .board-area { backgroun
 /* FB-103：这两处的 1:1 与 min-height 由 src/styles.css 里 `.card-art` 那一条基础规则给（以前这里另写一份
    aspect-ratio，手牌与等待室就方了、首页与战斗席位仍歪着——同一条判据两份作者，正是那条反馈说的「随场合变化」）。 */
 /* 卡面上的标签（真人 2026-11-19 01:46：「在卡面里显示卡片持有的标签，位置放在卡图下方」）。
-   手牌「展开」档与工坊实时预览那两处，卡图是左边一条 44–72px 宽的竖条（`.hand-card-media`），
-   所以标签在那里一颗一行、长了打省略号；首页「随机作品」那张卡图有 300px 宽，那一列改成横排换行。
-   胶囊本身沿用作品库列表与明细那一份配色（styles.css 里 FB-019 的 `.tag-chips`），深色档也不另写——
-   那两处同样是这枚浅绿胶囊。超过 4 颗收成「+N」，上限在 components/CardTags.tsx。 */
+   手牌「展开」档、工坊实时预览与卡片选择弹窗（DEV-211 起）那几处，卡图是左边一条 44–75px 宽的竖条
+   （`.hand-card-media`），所以标签在那里一颗一行、长了打省略号；首页「随机作品」那张卡图有 300px 宽，
+   那一列改成横排换行。胶囊本身沿用作品库列表与明细那一份配色（styles.css 里 FB-019 的 `.tag-chips`），
+   深色档也不另写——那几处同样是这枚浅绿胶囊。超过 4 颗收成「+N」，上限在 components/CardTags.tsx。 */
 .hand-card > .hand-card-media {
   display: flex;
   flex-direction: column;

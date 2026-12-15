@@ -122,9 +122,10 @@ test('the 玩家选择 node gains 已选择 / 未选择 / 然后 exits when 可�
   expect(saved.effectGraph.graphs[0].nodes.find((n: { id: string }) => n.id === chooser.id).config.optional).toBe(true);
 });
 
-test('the 展示列表 node has one 然后 exit, needs the 玩家 port and saves its config (展示列表)', async ({ page, request }) => {
+test('the 展示列表 node has one 然后 exit, names only the 选项 port and saves its config (展示列表)', async ({ page, request }) => {
   // 「展示列表」（真人 2026-12-12）：节点只有「然后」一个出口（没有「结果」，也没有「已选择 / 未选择」）；
-  // 「玩家」端口必填——没接的那颗在图检查里按「缺少输入：玩家」当场点名；节点库里搜得到；config 存得回来。
+  // DEV-212（真人 2026-12-16）：「玩家」端口改可选——没接的两颗输入口里只有「选项」还被图检查点名；
+  // 节点库里搜得到；config 存得回来。
   // 第一趟用**草稿**验诊断：带错图的作品过不了保存闸门（`/api/library` 当场拒），诊断本来也是编辑期看的。
   await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
   await page.getByRole('button', { name: '新卡片', exact: true }).click();
@@ -148,9 +149,10 @@ test('the 展示列表 node has one 然后 exit, needs the 玩家 port and saves
   const middle = page.locator('.react-flow__node').filter({ hasNot: page.locator('header', { hasText: '展示列表' }) }).filter({ hasNot: page.locator('header', { hasText: '入口' }) });
   const middleId = (await middle.first().getAttribute('data-id'))!;
   await connect(page, middleId, 'next', draftId, 'in');
-  // 「玩家」端口必填：没接的两颗输入口都被图检查当场点名。
-  await expect(page.locator('.graph-diagnostics')).toContainText('缺少输入：玩家');
+  // DEV-212（真人 2026-12-16）：「玩家」端口改可选——没接的两颗输入口里只有「选项」还被图检查点名，
+  // 「玩家」不再点名（没接＝默认效果拥有者来看并按「确认」）。
   await expect(page.locator('.graph-diagnostics')).toContainText('缺少输入：选项');
+  await expect(page.locator('.graph-diagnostics')).not.toContainText('缺少输入：玩家');
   // 第二趟用接好的存档卡验配置往返：检查器里改「选择提示」并保存，config.label 存得回来。
   const graph = createGraph('event', '使用此卡时', 'onPlay');
   const list = createNode('displayList', { x: 420, y: 80 }); list.config.label = '看看'; list.values.options = ['甲', '乙'];
@@ -1179,4 +1181,37 @@ test('the damage adjustment node configures direction, seven operators and scope
   expect(stored.config).not.toHaveProperty('max');
   expect(stored.values.amount).toBe(2);
   expect(errors).toEqual([]);
+});
+
+// FB-140（真人 2026-12-15：「子图过多时，节点部分的显示空间会被过度压缩。需要限制子图部分的最大显示范围，并添加必要的滚动功能」）：
+// 图列表自己限高＋内部滚动（「新建图」与页签、节点库留在原处）；「收起图列表」把图列表连同「新建图」整段收起。
+test('the graph navigation list scrolls on its own and collapses as a whole (FB-140)', async ({ page, request }) => {
+  const graph = createGraph('passive', '常驻生效');
+  const reserve = { id: 'fb140-nav-test', kind: 'reserve', name: '图列表限高走查', description: '', author: '', revision: 1, unit: 'turn', stacking: 'stack', scripts: [], effectGraph: { version: 2, graphs: [graph], records: [], variables: [] } };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: reserve.name, definitions: [reserve] } }); expect(save.ok(), await save.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click(); await page.getByRole('heading', { name: reserve.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  const editor = page.getByLabel('能力节点编辑器');
+  const nav = editor.locator('.graph-navigation'), list = nav.locator('.graph-nav-list'), section = nav.locator('.graph-nav-section');
+  // 一颗图也有这颗开关（展开档）；列表自带滚动。
+  await expect(nav.getByRole('button', { name: '收起图列表', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await expect(list).toHaveCSS('overflow-y', 'auto');
+  // 再建十三颗计算子图——列表超出限高时内部滚动，「新建图」下拉与页签、节点库都留在原处可见。
+  const newGraph = editor.getByLabel('新建图');
+  for (let index = 0; index < 13; index++) await newGraph.selectOption('function');
+  await expect(list.locator('button')).toHaveCount(14);
+  await expect.poll(async () => list.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+  await expect(newGraph).toBeVisible();
+  await expect(nav.getByRole('button', { name: '节点', exact: true })).toBeVisible();
+  await expect(nav.getByLabel('搜索节点和属性')).toBeVisible();
+  // 整段收起：图列表与「新建图」一起隐藏，页签与节点库上移照旧可见；开关翻成「展开图列表」。
+  await nav.getByRole('button', { name: '收起图列表', exact: true }).click();
+  await expect(section).toBeHidden();
+  await expect(nav.getByRole('button', { name: '展开图列表', exact: true })).toHaveAttribute('aria-expanded', 'false');
+  await expect(nav.getByRole('button', { name: '节点', exact: true })).toBeVisible();
+  await expect(nav.getByLabel('搜索节点和属性')).toBeVisible();
+  // 展开回去：十四颗一颗不少。
+  await nav.getByRole('button', { name: '展开图列表', exact: true }).click();
+  await expect(section).toBeVisible();
+  await expect(list.locator('button')).toHaveCount(14);
 });

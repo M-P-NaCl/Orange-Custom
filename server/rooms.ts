@@ -11,10 +11,10 @@ import { EVASION_STAT, LEGACY_EVASION_STAT } from '../src/shared/legacyStats';
 import { inlineReservesOf } from '../src/shared/inlineReserves';
 import { t } from '../src/shared/text';
 import { defaultDeck, definitions, samplePack, toCatalog } from '../src/shared/sample';
-import { advance, applyCommand, cpuCommand, createGame, getPlayerView, validateDeck } from '../src/engine/game';
+import { advance, applyCommand, cpuCommand, createGame, getPlayerView, validateDeck, validateStarter } from '../src/engine/game';
 import { log, normalizeSavedResources, reconcileMaxHp, removeDisabled, stat, followersOf, followerOwnerById, type Unit } from '../src/engine/helpers';
 // FB-076（真人 2026-11-13 22:13）：等待室那块「对局设置」的收口与回显都走这一份（越界夹边界、认不出退回默认）。
-import { matchDeckSize, normalizeMatchSettings, roomMatchSettings, type MatchSettings } from '../src/shared/matchSettings';
+import { matchDeckSize, matchStarterAllowed, normalizeMatchSettings, roomMatchSettings, type MatchSettings } from '../src/shared/matchSettings';
 
 interface Session { token: string; id: string; name: string; roomId?: string; admin: boolean; guest?: boolean; recentCommands: string[]; recentChats: number[] }
 /** FB-029：每个房间只保留最近这么多条局内聊天（服务端与随包存档都是这个上限）。 */
@@ -390,8 +390,13 @@ export class RoomManager {
       // 牌位一改，凑不满新档位的席位当场退回「没准备」（与 FB-047 内容变化时 `checkRoomCards` 那一条同一个做法）：
       // 不然席位会带着 10 / 20 的卡组挂着「已准备」，房主点开始才撞在硬校验上。
       const deckSizeChanged = matchDeckSize(room.settings) !== next.deckSize;
+      // DEV-205（真人 2026-12-15）：「允许使用起步卡」关掉、或开局手卡数量改成 0 之后，起步槽这一局
+      // 就不能用了——席位上已经投的那张当场清掉并退回「没准备」（与牌位一改的口径同一个做法），
+      // 不然席位会带着一张界面禁用了却删不掉的起步卡挂着「已准备」。
+      const starterAllowedChanged = matchStarterAllowed(room.settings) !== matchStarterAllowed(next);
       room.settings = next;
       if (deckSizeChanged) for (const seat of room.seats) if (seat.deck.length !== next.deckSize) seat.ready = false;
+      if (starterAllowedChanged) for (const seat of room.seats) if (seat.starter) { seat.starter = undefined; seat.ready = false; }
       this.broadcast(room); this.save(); return;
     }
     if (message.type === 'chat') {
@@ -420,7 +425,9 @@ export class RoomManager {
       if (!Object.hasOwn(room.catalog.characters, message.characterId) || room.catalog.characters[message.characterId].role !== 'player') throw new Error(t('server.room.character_unavailable'));
       // FB-089：要凑满几张由房主的「卡组数量」决定（默认 10，与这条之前的行为一致）。
       validateDeck(room.catalog, message.deck, message.ready, room.unavailableCards, matchDeckSize(room.settings));
-      const seat = room.seats.find(p => p.id === session.id)!; seat.characterId = message.characterId; seat.deck = message.deck; seat.ready = message.ready;
+      // DEV-205：起步槽与卡组相独立——这一张只要「存在、是起步卡、本局允许投」，不占卡组牌位。
+      validateStarter(room.catalog, message.starter, room.unavailableCards ?? [], matchStarterAllowed(room.settings));
+      const seat = room.seats.find(p => p.id === session.id)!; seat.characterId = message.characterId; seat.deck = message.deck; seat.starter = message.starter; seat.ready = message.ready;
     }
     if (message.type === 'map') { this.requireHost(session, room); if (!Object.hasOwn(room.catalog.maps,message.mapId)) throw new Error(t('server.room.map_not_found')); room.mapId = message.mapId; room.seats.forEach(s => s.ready = false); }
     // FB-047 ①：参与者挑自己工坊里的任意数量作品提交给房间（房主本轮没有提交入口）。
@@ -534,7 +541,7 @@ export class RoomManager {
       const seed = randomBytes(4).readUInt32LE();
       // FB-076：开局星星数量、开局手牌数量与场地事件覆盖从这里进引擎（房主没改过就是默认那份，
       // 与这条之前的行为一致）。野怪与 Boss 的星星不看这份，它们读自己作品里的「起始持有星星」。
-      room.game = createGame(room.catalog, room.mapId, room.seats.map(s => ({ id: s.id, name: s.name, characterId: s.characterId, deck: s.deck })), seed, room.id, true, roomMatchSettings(room.settings));
+      room.game = createGame(room.catalog, room.mapId, room.seats.map(s => ({ id: s.id, name: s.name, characterId: s.characterId, deck: s.deck, starter: s.starter })), seed, room.id, true, roomMatchSettings(room.settings));
       room.suspended = false;
     }
     this.broadcast(room); this.save();
@@ -546,6 +553,8 @@ export class RoomManager {
     for (const seat of room.seats) {
       const deck = seat.deck.filter(id => !unavailable.includes(id));
       if (deck.length !== seat.deck.length) { seat.deck = deck; seat.ready = false; }
+      // DEV-205：起步卡也按同一份失效清单清（清掉就退回「没准备」，与卡组同一条口径）。
+      if (seat.starter && unavailable.includes(seat.starter)) { seat.starter = undefined; seat.ready = false; }
     }
   }
   private join(session: Session, room: Room) {
@@ -581,7 +590,8 @@ export class RoomManager {
       const game = room.game ? getPlayerView(room.game, viewer) : undefined; if (game) game.catalog = empty;
       const view: RoomView = {
         id: room.id, name: room.name, hostId: room.hostId,
-        seats: room.seats.map(s => ({ ...s, deck: s.id === seat?.id ? s.deck : [] })),
+        // DEV-205：起步卡与卡组一样是席位私有——只对本人下发。
+        seats: room.seats.map(s => ({ ...s, deck: s.id === seat?.id ? s.deck : [], starter: s.id === seat?.id ? s.starter : undefined })),
         mapId: room.mapId, catalog: empty, unavailableCards: room.unavailableCards,
         // FB-047：待处理提案只发给席位（房主要挑作品与看冲突，提交者要看自己那份的状态）；
         // 每项都带完整定义与内容哈希——房内作品本来就要明文下发给每个客户端，这不额外泄密。

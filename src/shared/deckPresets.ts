@@ -82,7 +82,7 @@ export function saveDeckPresets(presets: readonly DeckPreset[], storage: MaybeSt
  * - `ready`：能投，最多几份看 `deckPresetLimitOf`。
  * - `missing`：房间目录里压根查不到这件作品——参加者本机攒的预设引用了一件**还没上传到房间**的作品
  *   （真人 2026-11-23 12:23：「多人局参加者的预设里包含房间内暂时没有的作品时需要提醒“作品未上传”」）。
- * - `blocked`：房里有这件作品，但这局用不了（脚本失效被禁用、是 Hyper、或「卡组携带上限」写 0）。
+ * - `blocked`：房里有这件作品，但这局用不了（脚本失效被禁用、是 Hyper、是起步卡、或「卡组携带上限」写 0）。
  * `unavailable` 不传时按这份目录现算一遍禁用清单（与等待室构筑同一判据）。
  */
 export type DeckPresetCardState = 'ready' | 'missing' | 'blocked';
@@ -90,7 +90,8 @@ export function deckPresetCardState(catalog: Catalog, cardId: string, unavailabl
   const card = catalog.cards[cardId];
   if (!card) return 'missing';
   const blocked = unavailable ?? unavailableCardIds(catalog);
-  if (blocked.includes(cardId) || card.hyper || card.maxCopies <= 0) return 'blocked';
+  // DEV-205：起步卡也进不了预设——它占独立起步槽，不与卡组里的普通卡混投。
+  if (blocked.includes(cardId) || card.hyper || card.starter || card.maxCopies <= 0) return 'blocked';
   return 'ready';
 }
 

@@ -7,7 +7,7 @@
 //   ③ 玩家角色的开局星星不再来自角色属性，但野怪与 Boss 的「起始持有星星」照旧来自它们自己的作品。
 import { describe, expect, it } from 'vitest';
 import { createGame } from '../src/engine/game';
-import { DEFAULT_MATCH_SETTINGS, START_HAND_LIMIT, START_STARS_LIMIT, matchSettingsFieldEvents, normalizeMatchSettings, roomMatchSettings } from '../src/shared/matchSettings';
+import { DEFAULT_MATCH_SETTINGS, START_HAND_LIMIT, START_STARS_LIMIT, matchSettingsFieldEvents, matchStarterAllowed, normalizeMatchSettings, roomMatchSettings } from '../src/shared/matchSettings';
 import { defaultDeck, samplePack, toCatalog } from '../src/shared/sample';
 
 const catalog = toCatalog(samplePack());
@@ -69,10 +69,18 @@ describe('FB-076 那份设置的收口', () => {
   it('clamps out-of-range numbers and falls back for anything it cannot read', () => {
     // 星星上限 999 是真人 2026-11-14 00:03 抬的（「把开局星星数量的上限提升到999」，原先是我自己定的 20）。
     // FB-089 / FB-091 之后这份还带 deckSize 与 tempo 两条：认不出的一律退回 10 张／正常（＝改之前的行为）。
-    expect(normalizeMatchSettings({ startStars: 1000, startHand: -5 })).toEqual({ musicAllowed: true, startStars: START_STARS_LIMIT.max, startHand: 0, fieldEvents: null, deckSize: 10, tempo: 'normal' });
-    expect(normalizeMatchSettings({ startStars: 1.7, startHand: 'x' })).toEqual({ musicAllowed: true, startStars: 1, startHand: DEFAULT_MATCH_SETTINGS.startHand, fieldEvents: null, deckSize: 10, tempo: 'normal' });
+    expect(normalizeMatchSettings({ startStars: 1000, startHand: -5 })).toEqual({ musicAllowed: true, startStars: START_STARS_LIMIT.max, startHand: 0, fieldEvents: null, deckSize: 10, tempo: 'normal', starterAllowed: true });
+    expect(normalizeMatchSettings({ startStars: 1.7, startHand: 'x' })).toEqual({ musicAllowed: true, startStars: 1, startHand: DEFAULT_MATCH_SETTINGS.startHand, fieldEvents: null, deckSize: 10, tempo: 'normal', starterAllowed: true });
     expect(normalizeMatchSettings(undefined)).toEqual(DEFAULT_MATCH_SETTINGS);
     expect(normalizeMatchSettings('nope')).toEqual(DEFAULT_MATCH_SETTINGS);
+    // DEV-205：「允许使用起步卡」只认这一颗开关；关掉、或开局手卡 0 张都不能投（matchStarterAllowed 同源）。
+    expect(normalizeMatchSettings({ starterAllowed: false }).starterAllowed).toBe(false);
+    expect(matchStarterAllowed({ starterAllowed: false, startHand: 3 })).toBe(false);
+    expect(matchStarterAllowed({ starterAllowed: true, startHand: 0 })).toBe(false);
+    expect(matchStarterAllowed({ starterAllowed: true, startHand: 3 })).toBe(true);
+    // 旧存档与旧客户端不带这两条 → 一律「允许」（＝这条之前的行为）。
+    expect(matchStarterAllowed(undefined)).toBe(true);
+    expect(matchStarterAllowed({ startHand: 3 })).toBe(true);
     // 名单去重但**不拦陌生名字**：认不出的那一项由服务端按场景事件枚举报错，不在这里静默吞掉。
     expect(normalizeMatchSettings({ fieldEvents: ['sprint', 'sprint', 'whatever'] }).fieldEvents).toEqual(['sprint', 'whatever']);
   });

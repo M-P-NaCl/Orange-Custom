@@ -101,6 +101,17 @@ describe('node insertion catalog', () => {
     expect(recordNodeProblem('getFollower')).toBeUndefined();
   });
 
+  it('names the use-card port after any-region cards while its hand-only peers keep the old name (DEV-210)', () => {
+    // 真人 2026-12-16：「使用卡片」那颗输入本来就收任意区域的卡片实例，名字改成「卡片实例」；
+    // 「转交指定手牌」「丢弃指定手牌」两颗仍只认手牌，照旧叫「手牌实例」（只改这一颗节点）。
+    const graph = createGraph('event', '出卡', 'onPlay');
+    const document: EffectGraphDocument = { version: 2, graphs: [graph], variables: [], records: [] };
+    const label = (type: string) => nodeDefinition(createNode(type), graph, document).inputs.find(port => port.id === 'card')?.label;
+    expect(label('action:useCard')).toBe('卡片实例');
+    expect(label('action:transferCard')).toBe('手牌实例');
+    expect(label('action:discardCard')).toBe('手牌实例');
+  });
+
   it('checks nested calls in record-only events without rejecting a safe logging procedure', () => {
     const outer = createGraph('procedure', '外层'), inner = createGraph('procedure', '内层');
     const call = { ...createNode('call'), config: { graphId: inner.id } };

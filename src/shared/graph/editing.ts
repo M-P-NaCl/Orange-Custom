@@ -5,6 +5,25 @@ import { nodeDefinition, propertyInputType, propertyPorts } from './registry';
 import { sharedSubgraphId } from './sharedSubgraphs';
 import { t } from '../text';
 
+/**
+ * FB-141：给一份图文档里**每一个 ID**（图／节点／连线／端口／变量／结构／字段）各发一个新 ID。
+ * `cloneGraphDocument` 用它当种子表时，种子命中的一律沿用种子里的新 ID——复制一件带卡内储备的
+ * 作品时，主图与各储备页共用同一张种子表，共享子图／记录／局部变量就能在每一页里落到**同一个**新 ID
+ * （「各页函数同 ID」是 `shareGraphLibrary` 同步的不变量），各页独有的根图与专属变量才各自拿新 ID。
+ */
+export function graphDocumentIds(document: EffectGraphDocument, stablePortGraphId?: string): Map<string, string> {
+  const ids = new Map<string, string>();
+  for (const graph of document.graphs) {
+    ids.set(graph.id, graphId('g'));
+    graph.nodes.forEach(n => ids.set(n.id, graphId()));
+    graph.edges.forEach(e => ids.set(e.id, graphId('e')));
+    if (graph.id !== stablePortGraphId) for (const p of [...graph.inputs, ...graph.outputs]) ids.set(p.id, graphId('p'));
+  }
+  document.variables.forEach(v => ids.set(v.id, graphId('v')));
+  document.records.forEach(r => { ids.set(r.id, graphId('r')); r.fields.forEach(f => ids.set(f.id, graphId('f'))); });
+  return ids;
+}
+
 /** One edit/undo transaction for a connection, including automatic optional-value and finite-value adapters. */
 export function connectGraphPorts(document: EffectGraphDocument, graph: EffectGraph, sourceId: string, sourcePort: string, targetId: string, targetPort: string, replacedEdgeId?: string): string[] {
   const source = graph.nodes.find(n => n.id === sourceId), target = graph.nodes.find(n => n.id === targetId);
@@ -61,21 +80,28 @@ export function reconcilePropertyConnections(previous: EffectGraphDocument, next
   }
 }
 
-export function cloneGraphDocument(document: EffectGraphDocument, stablePortGraphId?: string): EffectGraphDocument {
-  const ids = new Map<string, string>();
+/**
+ * `seed`（FB-141）：预先发好的 ID 表——种子命中的 ID 一律沿用种子里的新 ID，没命中的照旧现场发。
+ * 复制带卡内储备的作品时，主图与每一页都用同一张种子表，共享子图才不会各页错位。
+ */
+export function cloneGraphDocument(document: EffectGraphDocument, stablePortGraphId?: string, seed?: ReadonlyMap<string, string>): EffectGraphDocument {
+  const ids = new Map<string, string>(seed);
+  const fresh = (key: string, make: () => string) => { if (!ids.has(key)) ids.set(key, make()); };
   for (const graph of document.graphs) {
-    ids.set(graph.id, graphId('g')); graph.nodes.forEach(n => ids.set(n.id, graphId())); graph.edges.forEach(e => ids.set(e.id, graphId('e')));
-    if (graph.id !== stablePortGraphId) for (const p of [...graph.inputs, ...graph.outputs]) ids.set(p.id, graphId('p'));
+    fresh(graph.id, () => graphId('g'));
+    graph.nodes.forEach(n => fresh(n.id, () => graphId()));
+    graph.edges.forEach(e => fresh(e.id, () => graphId('e')));
+    if (graph.id !== stablePortGraphId) for (const p of [...graph.inputs, ...graph.outputs]) fresh(p.id, () => graphId('p'));
   }
-  document.variables.forEach(v => ids.set(v.id, graphId('v')));
-  document.records.forEach(r => { ids.set(r.id, graphId('r')); r.fields.forEach(f => ids.set(f.id, graphId('f'))); });
+  document.variables.forEach(v => fresh(v.id, () => graphId('v')));
+  document.records.forEach(r => { fresh(r.id, () => graphId('r')); r.fields.forEach(f => fresh(f.id, () => graphId('f'))); });
   const replace = (value: unknown, key = ''): unknown => {
     if (Array.isArray(value)) return value.map(v => replace(v));
     if (value && typeof value === 'object') {
       if ('$ref' in value || key === 'subgraphSignature') return structuredClone(value);
       return Object.fromEntries(Object.entries(value).map(([k, v]) => [ids.get(k) ?? k, replace(v, k)]));
     }
-    return typeof value === 'string' && ['id', 'source', 'target', 'sourcePort', 'targetPort', 'group', 'graphId', 'functionId', 'variableId', 'recordId', '$record', 'field'].includes(key) ? ids.get(value) ?? value : value;
+    return typeof value === 'string' && ['id', 'source', 'target', 'sourcePort', 'targetPort', 'group', 'graphId', 'functionId', 'conditionGraphId', 'variableId', 'recordId', '$record', 'field'].includes(key) ? ids.get(value) ?? value : value;
   };
   const copy = replace(document) as EffectGraphDocument;
   document.graphs.forEach((graph, graphIndex) => {

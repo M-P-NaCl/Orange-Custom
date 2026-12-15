@@ -447,6 +447,30 @@ test('keeps the opening-stars attribute off player characters but on wild and bo
   await page.emulateMedia({ colorScheme: null });
 });
 
+// DEV-205（真人 2026-12-15）：工坊卡片表单里的「起步卡」勾选框——与 Hyper 互斥（勾一颗清另一颗、
+// 携带上限联动写 0），卡片类型下拉照它换「起步 · …」前缀。内容校验那侧的互斥与字节往返钉在
+// tests/content.test.ts，起步槽与房间设置的走查在 tests/e2e/app-lobby.spec.ts。
+test('the workshop starter checkbox is exclusive with hyper and relabels the card type (DEV-205)', async ({ page }) => {
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  // 这颗下拉用位置定位（`.form-columns` 里第一颗 select 就是「卡片类型」；NumberField 那几格是数字框不是 select）。
+  const typeSelect = page.locator('.form-columns select').first();
+  const hyperBox = page.getByLabel('角色 Hyper 卡（从公共牌堆中的空白 Hyper 卡转换）', { exact: true });
+  const starterBox = page.getByLabel(/起步卡/);
+  const copiesField = page.getByLabel('卡组携带上限', { exact: true });
+  // 勾上起步卡：Hyper 那颗当场清掉、携带上限写 0，类型下拉换成「起步 · …」前缀。
+  await starterBox.check();
+  await expect(hyperBox).not.toBeChecked();
+  await expect(copiesField).toHaveValue('0');
+  await expect(typeSelect.locator('option:checked')).toHaveText('起步 · 增益');
+  // 问号说明挂在字段名后面那颗问号上（title 通道，FB-123 同一档）。
+  await expect(page.locator('.checkbox-label').filter({ hasText: '起步卡' }).locator('.help-tip')).toHaveAttribute('title', /与 Hyper 卡互斥/);
+  // 勾上 Hyper：起步那颗反过来被清掉（两者互斥）。
+  await hyperBox.check();
+  await expect(starterBox).not.toBeChecked();
+  await expect(typeSelect.locator('option:checked')).toHaveText('Hyper · 增益');
+});
+
 test('home, node editor, simulation, draft recovery and persistent save work offline', { tag: '@smoke' }, async ({ page }) => {
   const title = `自动化节点测试-${Date.now()}`, errors: string[] = [], external: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -667,4 +691,32 @@ test('the workshop configures the resident display badge for reserves and GIFT c
   library = await (await request.get('/api/library')).json();
   const cleared = library.definitions.find((item: { name: string }) => item.name === '常驻徽标储备甲');
   expect('display' in cleared).toBe(false);
+});
+
+// FB-142（真人 2026-12-15：「增加可以直接创建/编辑子图模板的功能」）：模板库直接新建一颗计算子图模板
+// （不再只能从实际作品导出）→ 编辑面打开（与作品同一套节点图编辑器，「新建图」只给计算／执行子图）→
+// 保存同 ID 原地覆盖 → 回库后那一行带「编辑」，点开照旧进编辑面。
+test('the template library creates and edits a subgraph template directly (FB-142)', async ({ page }) => {
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  const aside = page.locator('.workshop-templates');
+  await aside.getByRole('button', { name: '新建子图模板', exact: true }).click();
+  await aside.getByLabel('模板种类').selectOption('function');
+  await aside.getByRole('button', { name: '创建模板', exact: true }).click();
+  // 编辑面：标题＝模板图名（默认「新计算子图」）；与作品同一套节点图编辑器。
+  await expect(page.locator('.editor-header h1')).toContainText('新计算子图');
+  const editor = page.getByLabel('能力节点编辑器');
+  await expect(editor).toBeVisible();
+  // 模板库编辑档：「新建图」只给计算／执行子图（占位＋两项）；「事件与常驻图模板」那一节不出现。
+  await expect(editor.getByLabel('新建图').locator('option')).toHaveCount(3);
+  await expect(editor.locator('.graph-navigation details')).toHaveCount(0);
+  // 保存：同 ID 原地覆盖，提示「已保存子图模板」。
+  await page.getByRole('button', { name: '保存模板', exact: true }).click();
+  await expect(page.locator('.toast')).toContainText('已保存子图模板');
+  // 回库（不脏，不问）：模板行进库，行首就是「编辑」。
+  await page.getByRole('button', { name: '返回作品库', exact: true }).click();
+  const row = aside.locator('li').filter({ hasText: '新计算子图' });
+  await expect(row).toHaveCount(1);
+  await row.getByRole('button', { name: '编辑', exact: true }).click();
+  await expect(page.locator('.editor-header h1')).toContainText('新计算子图');
+  await expect(editor).toBeVisible();
 });

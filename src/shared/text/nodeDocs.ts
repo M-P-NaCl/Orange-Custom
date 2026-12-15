@@ -35,9 +35,9 @@ export const nodeDocsTexts = {
   'port.choose_options': '供玩家选择的非空列表。',
   // 真人 2026-12-15：「玩家选择」与「选择唯一或询问玩家」的「操作者」输入端口说明。
   'port.choose_operator': '进行这次选择的玩家（可选）。接了别的玩家时，选项只下发给他——他看得到选项并提交，效果拥有者与其他席位只看到「某人正在选择」；没接或接出空值＝效果拥有者自己选（旧作品都是这一档）。',
-  // 「展示列表」（真人 2026-12-12）：两颗输入端口的说明。
-  'port.display_list_options': '只展示给「玩家」端口指定的那一个人的非空列表（对方不从中挑选，只按「确认」）。',
-  'port.display_list_target': '看到这份列表并按「确认」的那一位玩家（必填）。',
+  // 「展示列表」（真人 2026-12-12）：两颗输入端口的说明；DEV-212（真人 2026-12-16）「玩家」改可选。
+  'port.display_list_options': '只展示给「玩家」端口指定的那一个人的非空列表（没接＝效果拥有者）；对方不从中挑选，只按「确认」。',
+  'port.display_list_target': '看到这份列表并按「确认」的那一位玩家（可选）。接了别的玩家时这份列表只展示给他；没接或接出空值＝效果拥有者自己看（旧作品都接了这一颗）。',
   'port.set_variable_value': '要写入所选变量的新值。',
   'port.field_record': '要从中读取字段的结构实例。',
   'port.update_field_record': '要复制并更新字段的结构实例。',
@@ -144,6 +144,10 @@ export const nodeDocsTexts = {
   'port.reroute_target.26': '失去随从的那一位玩家。',
   'port.reroute_list.14': '要计算项数的列表。',
   'port.reroute_list.15': '要从中读取一项的列表。',
+  // DEV-209：「插入列表」的三颗输入与「结果」端口说明。
+  'port.reroute_list.16': '要插入新元素的列表。',
+  'port.reroute_insert_item': '要插入的新元素。',
+  'port.reroute_insert_index': '插入的位置，从 0 开始；不接＝加入列表尾部，越界夹取到首尾。',
   'port.reroute_value.8': '要写入本次效果局部变量的值。',
   'port.reroute_value.9': '要写入持久存储的值。',
   'port.reroute_condition': '每轮循环开始前检查，为真则执行循环体。',
@@ -261,6 +265,7 @@ export const nodeDocsTexts = {
   'port.reroute_value.42': '从持久存储读取的值。',
   'port.reroute_value.43': '本次效果提供的所选上下文值。',
   'port.reroute_value.44': '那位玩家身上的随从实例；没有或已被移除时为空。',
+  'port.reroute_value.45': '插入新元素后的新列表（原列表保持不变）。',
   'port.collection_results_at': '指定索引的项目，索引越界时为空。',
   'port.collection_results_contains': '列表包含与查找值相等的项目时为真。',
   'port.collection_results_unique': '去掉重复项后保留的列表。',
@@ -307,7 +312,7 @@ export const nodeDocsTexts = {
   'node.define_display_list_target': '玩家',
   // 默认提示：「玩家选择」那颗的默认值是「请选择」（共用 node.define_label），这颗默认写「请确认」。
   'node.define_display_list_label': '请确认',
-  'node.help.desc_display_list': '只把这份列表展示给「玩家」端口指定的那一个人看：对方不从中挑选项，窗口里只有一枚「确认」，按下才继续后续效果。其他玩家（含观战）看不到这份列表。「玩家」端口必填；节点没有「结果」输出，也没有分支出口。CPU 没有东西可挑，直接按「确认」。',
+  'node.help.desc_display_list': '只把这份列表展示给「玩家」端口指定的那一个人看：对方不从中挑选项，窗口里只有一枚「确认」，按下才继续后续效果。其他玩家（含观战）看不到这份列表。「玩家」端口可选，没接（或空值）默认效果拥有者来看并按「确认」。节点没有「结果」输出，也没有分支出口。CPU 没有东西可挑，直接按「确认」。',
   // FB-138（真人 2026-12-14）：「随从」四颗节点的名字、端口与一句话说明（同样压到最短）。
   'node.define_get_follower': '获取随从',
   'node.help.desc_get_follower': '取「目标」端口那一位玩家的随从对象；没有（或已失去）时空值。随从是第三种单位：拿到它之后，生命、属性与储备照旧走「获取属性」与单位端口那条通道。',
@@ -431,6 +436,7 @@ export const nodeDocsTexts = {
   'node.object_properties_battle_usable': '可在战斗中使用',
   'node.object_properties_cost': '费用',
   'node.object_properties_hyper.2': '是 Hyper',
+  'node.object_properties_starter': '是起步卡',
   'node.object_properties_max_copies': '携带上限',
   'node.object_properties_inline_reserves': '卡内储备定义',
   'node.object_properties_type': '当前类型',
@@ -559,6 +565,9 @@ export const nodeDocsTexts = {
   'node.actions_use_card_success': '使用成功',
   'node.actions_use_card_failure': '使用失败',
   'node.actions_use_card_help': '由效果拥有者使用指定的卡片实例。默认检查等级并支付费用。战斗卡只能在战斗中使用，已有陷阱的格子无法再次设置陷阱。结算后先执行对应的结果分支，再执行「然后」。',
+  // DEV-210：「使用卡片」的「卡片」端口改名——它本来就收任意区域的卡片实例（手牌、卡组、弃牌堆、陷阱、旗帜、别的玩家手牌…），
+  // 名字跟着实情走。只改这一颗：「转交指定手牌」「丢弃指定手牌」两颗仍只认手牌，照旧用 node.actions_card（手牌实例）。
+  'node.actions_use_card_card': '卡片实例',
   'node.actions_deck_to_hand': '将卡组卡片加入手牌',
   'node.actions_cards': '卡组卡片列表',
   'node.actions_deck_to_discard': '将卡组卡片丢弃',
@@ -885,6 +894,12 @@ export const nodeDocsTexts = {
   'convenience.property_config_.82': '取得列表开头或结尾的指定数量项目。',
   'convenience.property_config_.83': '排序后取生命最低的两个玩家。',
   'convenience.property_config_.84': '数量须为非负整数；超过长度时返回整个列表，0 返回空列表。',
+  // DEV-209：「插入列表」——新元素插在指定位置；不接「索引」＝加入尾部，越界夹取到首尾。
+  'convenience.property_config_insert': '插入列表',
+  'convenience.property_config_insert_item': '新元素',
+  'convenience.property_config_insert_desc': '将一个新元素插入列表的指定位置，输出插入后的新列表；原列表保持不变。',
+  'convenience.property_config_insert_example': '在名单第 2 位插入一张卡。',
+  'convenience.property_config_insert_notes': '索引从 0 开始；不接「索引」＝加入列表尾部；越界的位置夹取到首尾（负数按 0，超出长度按尾部）。列表最多 256 项。',
   'convenience.property_config_quantify': '判断任一／全部满足条件',
   'convenience.property_config_any': '至少一个满足',
   'convenience.property_config_all': '全部满足',

@@ -48,6 +48,8 @@ import { HandCard } from '../components/HandCard';
 import { CharacterCard } from '../components/CharacterCard';
 import { effectText } from '../shared/effectText';
 import { EffectEditor, type EditorHandle } from './EffectEditor';
+// FB-142：模板编辑面直接挂 GraphEditor（与作品同一套节点图编辑器，不带属性页与 AI 编写）。
+import { GraphEditor } from './GraphEditor';
 import { GraphGuide } from './GraphGuide';
 import type { GraphGuideContext } from './nodeCatalog';
 import { reserveLinkMarkup } from '../shared/reserveLinks';
@@ -62,7 +64,7 @@ import { readGraphDraft, writeGraphDraft, listGraphDrafts } from '../client/grap
 import { defaultAuthorName } from '../client/authorName';
 import { synchronizeCardLibrary } from '../shared/graph/library';
 import { inlineReservesOf, supportsInlineReserves } from '../shared/inlineReserves';
-import { legacyTemplateCatalog, migrateSubgraphWorks, subgraphTemplateNameLimit, templateDisplayName, type SubgraphTemplate } from '../shared/graph/subgraphTemplates';
+import { legacyTemplateCatalog, migrateSubgraphWorks, newSubgraphTemplate, subgraphTemplateNameLimit, templateDefinition, templateDisplayName, type SubgraphTemplate, type SubgraphTemplateKind } from '../shared/graph/subgraphTemplates';
 import { sharedSubgraphDependencies } from '../shared/graph/sharedSubgraphs';
 import { compileEffectGraph } from '../shared/graph/compiler';
 import { chooseFileTemplates, downloadGraphFile, fileGraphChoices, readGraphFile } from './graphFiles';
@@ -153,6 +155,12 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   const [templates, setTemplates] = useState<SubgraphTemplate[]>([]);
   const [templateRename, setTemplateRename] = useState<{ id: string; displayName: string }>();
   const [renamingTemplate, setRenamingTemplate] = useState(false);
+  // FB-142（真人 2026-12-15：「增加可以直接创建/编辑子图模板的功能」）：模板编辑面与「新建模板」选择。
+  // 编辑＝打开与作品同一套节点图编辑面，保存＝同 ID 原地覆盖模板；引用过它的作品照旧用自己那份副本。
+  // 开合状态不记，每次回工坊都回到库页。
+  const [templateEdit, setTemplateEdit] = useState<{ template: SubgraphTemplate; dirty: boolean }>();
+  const [templateSaving, setTemplateSaving] = useState(false);
+  const [templateNew, setTemplateNew] = useState<{ kind: SubgraphTemplateKind; hook: Hook }>();
   const [templateFile, setTemplateFile] = useState<GraphFile>();
   useEffect(() => {
     let active = true;
@@ -272,6 +280,31 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       setTemplateRename(undefined);
     } catch (error) { notify(error instanceof Error ? error.message : String(error)); }
     finally { setRenamingTemplate(false); }
+  }
+
+  // FB-142：直接新建一颗模板——先落库（中途放弃编辑也不丢），再打开编辑面。
+  async function createTemplate() {
+    if (!templateNew) return;
+    try {
+      const template = newSubgraphTemplate(templateNew.kind, templateNew.kind === 'event' ? templateNew.hook : undefined);
+      const saved = await updateSubgraphTemplates('POST', [template]);
+      setTemplates(saved);
+      setTemplateNew(undefined);
+      setTemplateEdit({ template: saved.find(item => item.id === template.id) ?? template, dirty: false });
+    } catch (error) { notify(error instanceof Error ? error.message : String(error)); }
+  }
+
+  // FB-142：模板编辑面保存——同 ID 原地覆盖（服务端按 ID 合并）；引用过它的作品照旧用副本，不跟着变。
+  async function saveTemplateEdit() {
+    if (!templateEdit || templateSaving) return;
+    setTemplateSaving(true);
+    try {
+      const current = templateEdit.template;
+      setTemplates(await updateSubgraphTemplates('POST', [{ ...current, entryGraphId: current.entryGraphId, document: current.document }]));
+      setTemplateEdit(previous => previous ? { ...previous, dirty: false } : previous);
+      notify(t('subgraph.template_saved', { name: templateDisplayName(current) }));
+    } catch (error) { notify(error instanceof Error ? error.message : String(error)); }
+    finally { setTemplateSaving(false); }
   }
 
   async function migrateDraft(definition: Definition) {
@@ -602,7 +635,11 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   }
   const propertyForm = draft && <section className="panel property-form"><div className="section-heading"><h2>{t('workshop.jsx.133')}</h2></div><label>{t('workshop.jsx.134')}<input value={draft.name} maxLength={80} onChange={e => update({ name: e.target.value })} /></label><label><HelpLabel label={t('workshop.name_ruby')} tip={t('workshop.name_ruby_hint')} /><input value={draft.nameRuby ?? ''} maxLength={80} onChange={e => update({ nameRuby: e.target.value || undefined })} /></label><label>{t('workshop.jsx.135')}<input value={draft.author} maxLength={80} onChange={e => update({ author: e.target.value })} /></label><label><HelpLabel label={t('workshop.jsx.136')} tip={descriptionHint} /><textarea rows={3} value={draft.description} maxLength={2000} onChange={e => update({ description: e.target.value })} /></label>
     <label>{t('workshop.flavor_text')}<textarea rows={3} value={draft.flavorText ?? ''} maxLength={2000} onChange={e => update({ flavorText: e.target.value || undefined })} /></label>{tab === 'properties' && <MusicEditor key={draft.id} music={draft.music} readonly={draft.locked} change={music => update({ music } as Partial<typeof draft>)} />}<TagEditor tags={draft.tags ?? []} onChange={tags => update({ tags })} hint={t('workshop.jsx.196')} />
-      {draft.kind === 'card' && <><div className="form-columns"><label>{t('workshop.text_1')}<select value={draft.cardType} onChange={e => update({ cardType: e.target.value as 'boost' })}>{Object.keys(CARD_LABELS).map(id => <option key={id} value={id}>{cardTypeLabel({ cardType: id as keyof typeof CARD_LABELS, hyper: draft.hyper })}</option>)}</select></label><NumberField label={t('workshop.label')} hint={t('workshop.cost.base_hint')} value={draft.cost} min={0} max={1000000} onChange={cost => update({ cost })} /><NumberField label={t('workshop.label.2')} value={draft.level} min={1} max={5} onChange={level => update({ level })} /><NumberField label={t('workshop.label.3')} value={draft.maxCopies} min={0} max={10} onChange={maxCopies => update({ maxCopies })} /></div><label className="checkbox-label"><input type="checkbox" checked={draft.hyper} onChange={e => update({ hyper: e.target.checked, maxCopies: e.target.checked ? 0 : 3 })} />{t('workshop.jsx.142')}</label><label className="checkbox-label"><input type="checkbox" checked={!!draft.battleUsable} onChange={e => update({ battleUsable: e.target.checked || undefined })} />{t('workshop.battle_usable')}<HelpTip text={t('workshop.battle_usable_hint')} /></label>
+      {draft.kind === 'card' && <><div className="form-columns"><label>{t('workshop.text_1')}<select value={draft.cardType} onChange={e => update({ cardType: e.target.value as 'boost' })}>{Object.keys(CARD_LABELS).map(id => <option key={id} value={id}>{cardTypeLabel({ cardType: id as keyof typeof CARD_LABELS, hyper: draft.hyper, starter: draft.starter })}</option>)}</select></label><NumberField label={t('workshop.label')} hint={t('workshop.cost.base_hint')} value={draft.cost} min={0} max={1000000} onChange={cost => update({ cost })} /><NumberField label={t('workshop.label.2')} value={draft.level} min={1} max={5} onChange={level => update({ level })} /><NumberField label={t('workshop.label.3')} value={draft.maxCopies} min={0} max={10} onChange={maxCopies => update({ maxCopies })} /></div><label className="checkbox-label"><input type="checkbox" checked={draft.hyper} onChange={e => update({ hyper: e.target.checked, maxCopies: e.target.checked ? 0 : 3, starter: e.target.checked ? false : draft.starter })} />{t('workshop.jsx.142')}</label>
+      {/* DEV-205（真人 2026-12-15）：「起步卡」勾选框——与 Hyper 互斥（勾上这颗就清掉 Hyper 那颗，
+          反之亦然，内容校验也挡着两者同时为真）。起步卡占独立起步槽（每副只能投 1 张）、开局必进
+          起手手牌、弃牌即移除；携带上限写 0（它不进普通构筑池），与 Hyper 那颗同一联动。 */}
+      <label className="checkbox-label"><input type="checkbox" checked={!!draft.starter} onChange={e => update(e.target.checked ? { starter: true, hyper: false, maxCopies: 0 } : { starter: false, maxCopies: 3 })} />{t('workshop.starter')}<HelpTip text={t('workshop.starter_hint')} /></label><label className="checkbox-label"><input type="checkbox" checked={!!draft.battleUsable} onChange={e => update({ battleUsable: e.target.checked || undefined })} />{t('workshop.battle_usable')}<HelpTip text={t('workshop.battle_usable_hint')} /></label>
         {/* 动态费用（真人 2026-11-19 复验改的口）：只有这一颗勾选框，不给挑图。
             勾上＝沿用已有那张专属「费用计算」子图，没有就当场生成一张（参数与输出都备好）；
             关掉＝只把那张图藏起来，图本体与绑定都留在作品里。图本体在「效果图」标签里编。 */}
@@ -636,6 +673,10 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     else if (inlineOwner || sourceId === draft?.id) notify(t('workshopx.9287', { p0: blockId }));
     else notify(t('workshopx.9255', { p0: blockId, p1: other?.name ?? sourceId }));
   }} />;
+  // FB-142：模板编辑面——与作品同一套节点图编辑器（不带属性页与 AI 编写）。保存＝同 ID 原地覆盖；
+  // 「新建图」只给计算／执行子图、「事件与常驻图模板」那一节收起（subgraphLibrary 档）。
+  // 挂载回写（user=false）只把迁移／签名同步后的文档收进来，不标「未保存」；作者真动了才标。
+  if (templateEdit) return <>{inspection && <ContentDetails item={inspection} catalog={catalog} close={() => setInspection(undefined)} />}<div className="workshop-editor"><div className="editor-header"><div><button className="icon-button" onClick={() => { if (templateEdit.dirty && !confirm(t('workshop.s133'))) return; setTemplateEdit(undefined); }} aria-label={t('workshop.arialabel')}><ArrowLeft size={20} /></button><div><h1>{templateDisplayName(templateEdit.template)}<span className="editor-state">{templateEdit.dirty ? t('workshop.s135') : t('workshop.s136')}</span></h1>{templateEdit.template.sourceName && <small className="editor-template-source">{t('subgraph.template_source', { source: templateEdit.template.sourceName })}</small>}</div></div><div className="inline-actions"><button className="button primary" disabled={templateSaving} onClick={() => void saveTemplateEdit()}><Save size={16} />{t('subgraph.template_save')}</button></div></div><GraphEditor key={templateEdit.template.id} definition={templateDefinition(templateEdit.template)} catalog={catalog} templates={templates} onSaveTemplates={saveTemplates} templateSourceName={templateEdit.template.sourceName} entryGraphId={templateEdit.template.entryGraphId} subgraphLibrary onChange={(patch, user) => { if (!patch.effectGraph) return; setTemplateEdit(previous => previous ? { template: { ...previous.template, document: patch.effectGraph! }, dirty: previous.dirty || !!user } : previous); }} /></div></>;
   if (sandbox && draft?.kind !== 'map') return sandboxView;
   if (draft) return <>{sandboxView}{inspection && <ContentDetails item={inspection} catalog={catalog} close={() => setInspection(undefined)} />}<div hidden={!!sandbox} className={`workshop-editor ${draft.locked ? 'is-locked' : ''} `}><div className="editor-header"><div><button className="icon-button" onClick={() => { if (dirty && !confirm(t('workshop.s133'))) return; setDraft(undefined); }} aria-label={t('workshop.arialabel')}><ArrowLeft size={20} /></button><div><h1>{draft.name}<span className="editor-state">{draft.locked ? t('workshop.s134') : dirty ? (draftStatus || t('workshop.s135')) : t('workshop.s136')}</span></h1></div></div><div className="inline-actions"><button className="button secondary" disabled={!!draft.locked} title={draft.locked ? t('workshop.s137') : undefined} onClick={() => { edit(copyDefinitions([draft])[0]); setDirty(true); }}><Copy size={16} />{t('workshopx.9298')}</button><button hidden={draft.kind === 'subgraph'} className="button secondary" onClick={() => test()} disabled={!!compileError}><FlaskConical size={16} />{t('workshop.jsx.129')}</button><button hidden={draft.kind === 'subgraph'} className="button secondary" onClick={openSandbox} disabled={!!compileError}>{t('workshop.jsx.130')}</button><button className="button primary" disabled={saving || !!draft.locked} title={draft.locked ? t('workshop.s138') : undefined} onClick={save}><Save size={16} />{saving ? t('workshop.s139') : t('workshop.s140')}</button></div></div>
     {draft.locked && <p className="lock-notice" role="status">{t('workshop.text_0')}<button className="text-button" onClick={() => { setDraft(undefined); }}>{t('workshop.jsx.131')}</button></p>}<div className="editor-tabs"><button className={tab === 'properties' ? 'active' : ''} onClick={() => setTab('properties')}>{draft.kind === 'map' ? t('workshop.s141') : t('workshop.s142')}</button><button className={tab === 'effects' ? 'active' : ''} onClick={() => setTab('effects')}>{t('workshop.jsx.132')}<span>{draft.scripts?.length ?? 0}</span></button><span className="subtle">{draft.id} · r{draft.revision}</span><button type="button" className="block-guide-button" onClick={() => setGuideOpen(true)} aria-label={t('workshop.arialabel.2')} title={helpText(t('workshop.arialabel.2'), t('workshop.jsx.148'))}><CircleHelp size={18} /></button></div>{guideOpen && <GraphGuide definition={activeDefinition ?? draft} context={guideContext} templates={templates} catalog={catalog} close={() => setGuideOpen(false)} />}
@@ -738,9 +779,24 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     })}{!filtered.length && <div className="empty-state"><p>{t('room.ui.text_1.4')}</p></div>}</div></div>
     <aside className="panel workshop-templates" aria-label={t('subgraph.template_library')}>
       <h2>{t('subgraph.template_library')} ({templates.length})</h2>
-      <label className="button secondary">{t('subgraph.template_file_import')}<input type="file" accept=".ojgraph,application/json" hidden onChange={event => {
+      {/* FB-142：直接新建一颗模板（不再只能从实际作品导出）——先选种类（事件根再选触发时机），
+          创建即落库并打开编辑面。导入文件那颗原位不动。 */}
+      <div className="inline-actions"><button className="button secondary" onClick={() => setTemplateNew(previous => previous ? undefined : { kind: 'function', hook: 'onPlay' })}>{t('subgraph.template_new')}</button><label className="button secondary">{t('subgraph.template_file_import')}<input type="file" accept=".ojgraph,application/json" hidden onChange={event => {
         const file = event.target.files?.[0]; event.target.value = ''; if (file) void importTemplateFile(file);
-      }} /></label>
+      }} /></label></div>
+      {templateNew && <form className="template-rename" onSubmit={event => { event.preventDefault(); void createTemplate(); }}>
+        <label>{t('subgraph.template_new_kind')}<select value={templateNew.kind} onChange={event => setTemplateNew({ kind: event.target.value as SubgraphTemplateKind, hook: 'onPlay' })}>
+          <option value="function">{t('subgraph.function')}</option>
+          <option value="procedure">{t('subgraph.procedure')}</option>
+          <option value="event">{t('subgraph.event_kind')}</option>
+          <option value="passive">{t('subgraph.passive_kind')}</option>
+        </select></label>
+        {templateNew.kind === 'event' && <label>{t('subgraph.template_new_hook')}<select value={templateNew.hook} onChange={event => setTemplateNew(previous => previous ? { ...previous, hook: event.target.value as Hook } : previous)}>{Object.entries(HOOK_LABELS).map(([hook, label]) => <option key={hook} value={hook}>{label}</option>)}</select></label>}
+        <div className="inline-actions">
+          <button type="submit" className="button primary">{t('subgraph.template_new_create')}</button>
+          <button type="button" className="text-button" onClick={() => setTemplateNew(undefined)}>{t('workshop.jsx.103')}</button>
+        </div>
+      </form>}
       {!!templates.length && <ul>{templates.map(template => <li key={template.id}>
         <strong>{templateDisplayName(template)}</strong>
         {template.sourceName && <small className="template-source">{t('subgraph.template_source', { source: template.sourceName })}</small>}
@@ -760,6 +816,8 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
             <button type="button" className="text-button" disabled={renamingTemplate} onClick={() => setTemplateRename(undefined)}>{t('workshop.jsx.103')}</button>
           </div>
         </form> : <div className="inline-actions">
+          {/* FB-142：编辑已有模板——打开与作品同一套节点图编辑面，保存同 ID 原地覆盖。 */}
+          <button className="text-button" onClick={() => { setTemplateNew(undefined); setTemplateEdit({ template, dirty: false }); }}>{t('subgraph.template_edit')}</button>
           <button className="text-button" disabled={renamingTemplate} onClick={() => setTemplateRename({ id: template.id, displayName: template.displayName ?? template.name })}>{t('subgraph.template_rename')}</button>
           <button className="text-button" onClick={() => downloadGraphFile({ kind: 'subgraph', template })}>{t('subgraph.template_export')}</button>
           <button className="text-button" disabled={renamingTemplate} onClick={() => void deleteTemplate(template)}>{t('subgraph.template_delete')}</button>

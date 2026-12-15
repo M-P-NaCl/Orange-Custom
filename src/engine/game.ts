@@ -4,7 +4,7 @@ import { projectPresentation } from '../shared/presentationState';
 // shared/turnOrder.ts 一处，实时视图与演出快照两边共用，不再各写一遍（各写一遍就会演完才换顺序）。
 import { nextChapterReserveTick, orderedRoster, turnOrderOf } from '../shared/turnOrder';
 import { t } from '../shared/text';
-import { RULE_VERSION, CHOICE_SKIP_VALUE, type Activation, type EffectContext, type EffectNumber, type Catalog, type GameState, type Hook, type Player, type PlayerCommand, type PlayerSetup, type PlayerView, type Task } from '../shared/types';
+import { RULE_VERSION, CHOICE_SKIP_VALUE, type Activation, type CardInstance, type EffectContext, type EffectNumber, type Catalog, type GameState, type Hook, type Player, type PlayerCommand, type PlayerSetup, type PlayerView, type Task } from '../shared/types';
 import { addNumbers, asNumber, displayValue, storeNumber } from '../shared/effectValues';
 import { defaultDeck } from '../shared/sample';
 import { unavailableCardIds, validateReferences } from '../shared/content';
@@ -16,7 +16,7 @@ import { BLANK_HYPER_ID, blankHyperDefinition } from '../shared/blankHyper';
 import { HIDDEN_CARD_DEFINITION_ID } from '../shared/hiddenCard';
 // FB-076（真人 2026-11-13 22:13）：开局星星数量、开局手牌数量与场地事件覆盖都来自这份「对局设置」，
 // 默认值就是这条之前的行为（0 星 / 3 张 / 照地图作品的 events），单人沙盒与测试不传即照默认。
-import { DEFAULT_MATCH_SETTINGS, blankHyperCount, matchDeckSize, tempoBossLevel, tempoDrawCount, tempoNextLevel, tempoStarGain, type MatchSettings } from '../shared/matchSettings';
+import { DEFAULT_MATCH_SETTINGS, blankHyperCount, matchDeckSize, matchStarterAllowed, tempoBossLevel, tempoDrawCount, tempoNextLevel, tempoStarGain, type MatchSettings } from '../shared/matchSettings';
 import { executeEffect } from './effects';
 import { chapterEvents } from './fields';
 import { bounded, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeStars, combatDisplay, context, damageHp, discardCard, drawCards, expire, expireReserves, followerOwnerById, handHolder, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
@@ -45,12 +45,26 @@ export function validateDeck(catalog: Catalog, deck: string[], complete = true, 
   const counts = new Map<string, number>();
   for (const id of deck) {
     if (unavailable.includes(id)) throw new Error(t('roomx.5267', { p0: catalog.cards[id].name }));
-    if (!Object.hasOwn(catalog.cards, id) || catalog.cards[id].hyper) throw new Error(t('engine.error_deck_invalid_card'));
+    // DEV-205：起步卡也进不了普通卡组——它占独立起步槽（validateStarter 单独校验那一张）。
+    if (!Object.hasOwn(catalog.cards, id) || catalog.cards[id].hyper || catalog.cards[id].starter) throw new Error(t('engine.error_deck_invalid_card'));
     const c = catalog.cards[id];
     const count = (counts.get(id) ?? 0) + 1;
     if (count > c.maxCopies) throw new Error(t('enginegraph.11142', { p0: c.name, p1: c.maxCopies }));
     counts.set(id, count);
   }
+}
+/**
+ * DEV-205（真人 2026-12-15）：起步槽里那一张的校验（`server/rooms.ts` 的 configure 与这里的 createGame 共用）。
+ * 必须存在、必须是勾选了「起步卡」的卡、不能同时是 Hyper、不能是本局失效的作品，并且这一局得真的
+ * 允许投（`matchStarterAllowed`：房主没关「允许使用起步卡」且开局手卡数量 > 0）。
+ * 没投（undefined）直接过——起步槽是可选的，与卡组牌位无关。
+ */
+export function validateStarter(catalog: Catalog, starter: string | undefined, unavailable: readonly string[], allowed: boolean) {
+  if (!starter) return;
+  const card = catalog.cards[starter];
+  if (!card || !card.starter || card.hyper) throw new Error(t('engine.error_starter_invalid'));
+  if (unavailable.includes(starter)) throw new Error(t('roomx.5267', { p0: card.name }));
+  if (!allowed) throw new Error(t('engine.error_starter_not_allowed'));
 }
 /**
  * FB-070（真人 2026-11-13 12:12）：补位 CPU 的角色清单。
@@ -80,6 +94,8 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
   const roster = cpuCharacterRoster(catalog, seats.map(p => p.characterId), Math.max(0, 4 - seats.length), seed);
   // FB-089：补位 CPU 也按房主这一档凑卡组（20 张那一档凑不满是这套内容本身份数不够，下面硬校验会当场点名）。
   const deckSize = matchDeckSize(settings);
+  // DEV-205：这一局能不能投起步卡（房主关了设置、或开局手卡 0 张都不能），下面校验与发牌都读这一份。
+  const starterAllowed = matchStarterAllowed(settings);
   let filled = 0;
   while (seats.length < 4) {
     seats.push({ id: `cpu-${seats.length + 1}`, name: `CPU ${seats.length + 1}`, characterId: roster[filled] ?? starter.id, deck: defaultDeck(catalog, unavailable, deckSize), cpu: true });
@@ -87,7 +103,7 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
   }
   const map = catalog.maps[mapId];
   if (!map || !map.spawns[seats.length]) throw new Error(t('enginegraph.11110', { p0: seats.length }));
-  for (const setup of seats) { validateDeck(catalog, setup.deck, true, unavailable, deckSize); if (catalog.characters[setup.characterId]?.role !== 'player') throw new Error(t('engine.error_player_role_missing')); }
+  for (const setup of seats) { validateDeck(catalog, setup.deck, true, unavailable, deckSize); validateStarter(catalog, setup.starter, unavailable, starterAllowed); if (catalog.characters[setup.characterId]?.role !== 'player') throw new Error(t('engine.error_player_role_missing')); }
   const s: GameState = {
     music: map.music ?? null, capturePresentation, id: gameId, rules: RULE_VERSION, catalog: structuredClone(catalog), mapId, rng: seed >>> 0, chapter: 1, turn: 0,
     players: [], deck: [], discard: [], traps: [], banners: [], npcs: [], disabled: unavailable.flatMap(id => [id, ...inlineReservesOf(catalog.cards[id] ?? catalog.characters[id]).map(reserve => reserve.id)]), memory: {}, events: [], nextId: 1, revision: 0,
@@ -113,7 +129,19 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
   s.deck = shuffle(s, s.deck);
   // FB-076：开局发几张也进「对局设置」（默认仍是 3 张）。发 0 张就不调用 drawCards，
   // 免得日志里冒出一条「获得 0 张卡片」。
-  const hooks: HookEvent[] = []; for (const p of s.players) if (settings.startHand > 0) drawCards(s, p.id, settings.startHand, 'draw', hooks);
+  // DEV-205：带起步卡的席位先把起步卡放进起手（占 1 个起始手卡位），其余照旧抽 startHand − 1 张；
+  // 没带起步卡的席位一字不动（同一颗种子下的抽牌结果逐点不变）。`seats` 与 `s.players` 同序，下标对得上。
+  const hooks: HookEvent[] = [];
+  seats.forEach((setup, seat) => {
+    const p = s.players[seat];
+    if (!setup.starter) { if (settings.startHand > 0) drawCards(s, p.id, settings.startHand, 'draw', hooks); return; }
+    const card: CardInstance = { uid: uid(s, 'c'), definitionId: setup.starter };
+    p.hand.push(card);
+    // DEV-75 同一口径：起步卡进手也是「获得此卡时」的一条途径（礼物卡的音乐也在这条漏斗里换）。
+    hooks.push(...cardAcquireHookEvents(s, context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: p.id, eventTarget: p.id, eventMethod: 'draw' })));
+    if (settings.startHand > 1) drawCards(s, p.id, settings.startHand - 1, 'draw', hooks);
+    log(s, t('engine.log.starter_placed', { name: p.name, card: s.catalog.cards[setup.starter].name }), 'card', { player: p.id, card: { id: setup.starter, name: s.catalog.cards[setup.starter].name } });
+  });
   // FB-095（真人 2026-11-23 14:01：「现在游戏开始时玩家顺序与房间中的顺序一致，应当进行打乱」）：
   // 两个讲究：① 抽排在发牌**之后**，同一颗种子下发给每席的牌一张不变，变的只是谁先动手；
   // ② 走一份**独立**的种子流（不占 `s.rng`），所以之后每一次掷骰、抽卡、分叉与虫洞那些随机数逐点不变，

@@ -22,7 +22,7 @@ export function HandCard({ card, selected, marker, showFlavor = false, showRuby 
   card: CardDefinition; selected?: boolean; marker?: string; showFlavor?: boolean;
   /** 作品名注音只在完整卡面上显示（缩略卡面与卡片选择弹窗都不给，口径见 shared/types.ts）。 */
   showRuby?: boolean;
-  /** 卡片标签排在卡图正下方，也只有完整卡面给（手牌「展开」档与工坊实时预览），口径见 CardTags。 */
+  /** 卡片标签排在卡图正下方，完整卡面都给（手牌「展开」档、工坊实时预览与卡片选择弹窗，DEV-211 起），口径见 CardTags。 */
   showTags?: boolean;
   /**
    * 引擎随视图下发的**此刻费用**（动态费用作品必须由它顶上，见 shared/cardCost.ts 的 cardCostText）。

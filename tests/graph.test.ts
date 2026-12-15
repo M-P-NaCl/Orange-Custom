@@ -847,14 +847,19 @@ describe('typed graph compiler and runtime', () => {
     const kitDone = applyCommand(kitWaiting.state, 'u1', { id: 'op-g-kit', choiceId: kitWaiting.state.pending!.id, value: kitWaiting.state.pending!.options[0].value });
     expect(kitDone.pending).toBeUndefined();
   });
-  it('gives a 展示列表 one 然后 exit, names the missing 玩家 port and waits for the 确认 (展示列表)', () => {
+  it('gives a 展示列表 one 然后 exit, only names the missing 选项 port and waits for the 确认 (展示列表)', () => {
     // 「展示列表」（真人 2026-12-12）：节点只有「然后」一个出口，没有「结果」；
-    // 「玩家」端口必填——没接在图检查里按「缺少输入」当场点名。
+    // 「选项」端口照旧必填——没接在图检查里按「缺少输入」当场点名；
+    // DEV-212（真人 2026-12-16）：「玩家」端口改可选（可选玩家、默认空值，与「操作者」同档），
+    // 没接不再点名——默认效果拥有者来看。
     const bare = setup();
     const shape = bare.node('displayList', { label: '看看' }, {});
     expect(nodeDefinition(shape, bare.graph, bare.document).outputs.map(port => port.id)).toEqual(['next']);
+    const targetPort = nodeDefinitions.find(node => node.type === 'displayList')?.inputs.find(port => port.id === 'target');
+    expect(targetPort?.type).toEqual(t.optional(t.object('player')));
     bare.edge(bare.graph.nodes[0], 'next', shape, 'in', 'exec');
-    expect(compileEffectGraph(bare.document, bare.definition).diagnostics.some(diagnostic => diagnostic.severity === 'error' && diagnostic.message.includes('缺少输入：玩家'))).toBe(true);
+    expect(compileEffectGraph(bare.document, bare.definition).diagnostics.some(diagnostic => diagnostic.severity === 'error' && diagnostic.message.includes('缺少输入：选项'))).toBe(true);
+    expect(compileEffectGraph(bare.document, bare.definition).diagnostics.some(diagnostic => diagnostic.severity === 'error' && diagnostic.message.includes('缺少输入：玩家'))).toBe(false);
     // 接好之后：挂起等指定的那一位按「确认」（跳过哨兵），确认后走「然后」，日志留一条。
     const s = setup();
     const list = s.node('displayList', { label: '看看' }, { options: ['甲', '乙'] });
@@ -871,6 +876,19 @@ describe('typed graph compiler and runtime', () => {
     const texts = done.events.map(event => event.text);
     expect(texts).toContain('确认后走到');
     expect(texts.some(text => text.includes('确认了展示列表'))).toBe(true);
+    // DEV-212：「玩家」没接——默认效果拥有者来看并按「确认」（pending 挂 ctx.self），照旧只认跳过哨兵。
+    const s2 = setup();
+    const list2 = s2.node('displayList', { label: '看看' }, { options: ['甲', '乙'] });
+    const after2 = s2.node('action:log', {}, { text: '确认后走到' });
+    s2.edge(s2.graph.nodes[0], 'next', list2, 'in', 'exec');
+    s2.edge(list2, 'next', after2, 'in', 'exec');
+    const waiting2 = s2.run();
+    expect(waiting2.trace.waiting).toBe(true);
+    expect(waiting2.state.pending?.displayOnly).toBe(true);
+    expect(waiting2.state.pending?.actor).toBe('u0');
+    const done2 = applyCommand(waiting2.state, 'u0', { id: 'dl-confirm-self', choiceId: waiting2.state.pending!.id, value: CHOICE_SKIP_VALUE });
+    expect(done2.pending).toBeUndefined();
+    expect(done2.events.map(event => event.text)).toContain('确认后走到');
   });
   it('rejects incompatible types, control cycles, and data from unexecuted branches', () => {
     const s = setup(), action = s.node('action:damage'), text = s.node('literal', { valueType: 'text' }, { value: 'player' });
@@ -1135,6 +1153,33 @@ describe('convenience graph integration', () => {
     s.edge(s.graph.nodes[0], 'next', capture, 'in', 'exec'); s.edge(partition, 'matching', capture, 'value'); expect(s.run().trace.error).toBeUndefined();
     const recursion = createNode('kit:quantify'); recursion.config.functionId = fn.id; recursion.values.list = [1]; fn.nodes.push(recursion);
     expect(() => s.run()).toThrow(/递归/);
+  });
+  it('inserts a new element at the given position, appending by default (DEV-209 kit:insert)', () => {
+    const s = setup();
+    const spec = nodeDefinitions.find(node => node.type === 'kit:insert');
+    expect(spec?.category).toBe('列表/整理');
+    expect(spec?.inputs.map(port => port.id)).toEqual(['list', 'item', 'index']);
+    const index = spec?.inputs.find(port => port.id === 'index');
+    expect(index?.type).toEqual(t.optional(t.finite)); expect(index?.default).toBeNull();
+    expect(spec?.outputs.map(port => port.id)).toEqual(['value']);
+    // 一颗探针接一段执行链（entry 的 next 只能进一条线），逐档核对「结果」里的新列表。
+    let cursor = s.graph.nodes[0];
+    const inserted = (values: Record<string, Value>) => {
+      const node = s.node('kit:insert', {}, values), capture = s.node('capture');
+      s.edge(node, 'value', capture, 'value'); s.edge(cursor, 'next', capture, 'in', 'exec'); cursor = capture;
+      const result = s.run(); expect(result.trace.error).toBeUndefined();
+      return result.trace.steps.find(step => step.graph?.nodeId === node.id && step.graph.outputs)?.graph?.outputs?.value;
+    };
+    expect(inserted({ list: ['a', 'b', 'c'], item: 'x', index: 1 })).toEqual(['a', 'x', 'b', 'c']);
+    expect(inserted({ list: ['a', 'b', 'c'], item: 'x' })).toEqual(['a', 'b', 'c', 'x']); // 不接「索引」＝加入尾部
+    expect(inserted({ list: [], item: 'x' })).toEqual(['x']); // 空列表＝新列表只有它
+    expect(inserted({ list: ['a'], item: 'x', index: 99 })).toEqual(['a', 'x']); // 越界夹取到尾部
+    expect(inserted({ list: ['a'], item: 'x', index: -3 })).toEqual(['x', 'a']); // 负数夹取到首部
+    // 输出列表的类型跟着输入走（接得到的下游端口按原项目类型算）。
+    const typed = setup(), game = typed.node('context', { key: 'game' }), players = typed.node('property', { object: 'game', property: 'players' });
+    const insert = typed.node('kit:insert', {}, { item: ref('card', 'seed-pocket') });
+    typed.edge(game, 'value', players, 'object'); typed.edge(players, 'value', insert, 'list');
+    expect(outputType(insert, 'value', typed.graph, typed.document)).toEqual(t.list(t.object('player')));
   });
   it('pops a notice from a native graph and keeps it legal inside in-hand record graphs (FB-032)', () => {
     const s = setup();

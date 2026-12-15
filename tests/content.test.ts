@@ -231,6 +231,26 @@ describe('portable, validated content',()=>{
     expect(decodePack(encodePack(samplePack())).definitions.some(definition=>definition.id===BLANK_HYPER_ID)).toBe(false);
   });
 
+  it('keeps the starter flag on round trip and refuses starter-and-Hyper at once (DEV-205)', () => {
+    const pack = structuredClone(samplePack());
+    // 示例里那张起步卡照常过校验、原样带回（可选字段，旧包没有它也不判死）。
+    const starter = pack.definitions.find(d => d.id === 'seed-starter') as CardDefinition;
+    expect(starter.starter).toBe(true);
+    expect(starter.hyper).toBe(false);
+    const validated = validatePack(pack);
+    expect((validated.definitions.find(d => d.id === 'seed-starter') as CardDefinition).starter).toBe(true);
+    // 旧作品没有这个字段：校验照过、也不被补写出来。
+    const legacy = structuredClone(samplePack());
+    (legacy.definitions as CardDefinition[]).forEach(item => { if (item.kind === 'card') delete item.starter; });
+    expect(validatePack(legacy).definitions.every(item => item.kind !== 'card' || !('starter' in item))).toBe(true);
+    // 起步卡与 Hyper 卡互斥：两者同时为真当场拒（工坊那两颗勾选框是联动的，这里兜住手写的包）。
+    const both = structuredClone(samplePack());
+    (both.definitions.find(d => d.id === 'seed-starter') as CardDefinition).hyper = true;
+    expect(() => validatePack(both)).toThrow(/不能同时是 Hyper 卡与起步卡/);
+    // 字节往返照旧（.ojpack 里带着这一条）。
+    expect(decodePack(encodePack(pack)).definitions.find(d => d.id === 'seed-starter')).toMatchObject({ starter: true });
+  });
+
   it('keeps optional work tags on round trip and accepts works without them (FB-019)',()=>{
     const pack=structuredClone(samplePack());
     const card=pack.definitions.find(d=>d.kind==='card')! as CardDefinition;
@@ -320,8 +340,8 @@ describe('portable, validated content',()=>{
     expect(decodePack(encodePack(validated)).definitions.some(d=>d.id===card.id)).toBe(true);
   });
   it('accepts a hand-written 展示列表 statement and round trips it (展示列表)',()=>{
-    // 「展示列表」（真人 2026-12-12）：手写语句过得了内容校验，也原样往返；「玩家」端口必填，
-    // 缺了它（或选项）在校验这一步就被拦下。
+    // 「展示列表」（真人 2026-12-12）：手写语句过得了内容校验，也原样往返；选项缺了在校验这一步就被拦下。
+    // DEV-212（真人 2026-12-16）：「玩家」改可选——没带 target 的语句照样过校验、照样往返（运行时默认效果拥有者）。
     const pack=structuredClone(samplePack());
     const card=pack.definitions.find(d=>d.kind==='card'&&(d as CardDefinition).cardType!=='gift'&&(d as CardDefinition).cardType!=='banner')! as CardDefinition;
     card.effectGraph=undefined;
@@ -333,7 +353,8 @@ describe('portable, validated content',()=>{
     const missing=structuredClone(pack);
     const target=(missing.definitions.find(d=>d.id===card.id) as CardDefinition).scripts![0].body[0] as {op:string;target?:unknown};
     delete target.target;
-    expect(()=>validatePack(missing)).toThrow();
+    const validatedMissing=validatePack(missing);
+    expect(decodePack(encodePack(validatedMissing)).definitions.some(d=>d.id===card.id)).toBe(true);
   });
   it('upgrades the legacy evade spelling and the missing hand cap before validating',()=>{
     const pack=structuredClone(samplePack());

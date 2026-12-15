@@ -121,8 +121,9 @@ test('the name reading rides the full card face and the details title only', asy
 
 
 // FB-019 的标签从此多一处显示位置：贴在卡面卡图的正下方（真人 2026-11-19 01:46）。
-// 与注音、风味文本同一档：手牌「展开」档那张完整卡面有，「紧凑」档那份缩略卡面没有，
-// 卡片选择弹窗里那份也没有；超过四颗的收成一颗「+N」（口径写在 components/CardTags.tsx）。
+// 手牌「展开」档那张完整卡面有，「紧凑」档那份缩略卡面没有；超过四颗的收成一颗「+N」
+// （口径写在 components/CardTags.tsx）。DEV-211（真人 2026-12-16）：卡片选择弹窗里的卡面
+// 也与手牌「展开」档同一份完整卡面，标签跟着排上；注音与风味文本仍不进弹窗（上一条用例钉住）。
 test('the full card face lists its tags in the strip under the artwork', async ({ page }) => {
   const catalog = toCatalog(samplePack());
   catalog.cards['seed-pocket'].tags = ['近战', '范围', '突袭', '守护', '连击', '远击'];
@@ -150,11 +151,20 @@ test('the full card face lists its tags in the strip under the artwork', async (
   expect(strip!.width).toBeLessThanOrEqual(art!.width + 1);
   mkdirSync('.cache/screenshots', { recursive: true });
   await page.locator('.board-stage .hand-section').screenshot({ path: '.cache/screenshots/dev74-hand-expanded.png' });
-  // 手牌仍停在「展开」档，但弹窗里那份是缩略卡面，标签不跟着过去。
+  // DEV-211：卡片选择弹窗里那份卡面也排标签——同样落在卡图正下方那条竖条里、同样只排前四颗收成「+N」。
   view.pending = { id: 'ui-tag-picker', actor: 'u0', kind: 'effect', label: '挑一张牌', options: [{ value: 'ui-tag-card', label: '卡片', card: true, cardId: 'seed-pocket', cardZone: 'ownHand' }] }; update();
   const picker = page.locator('.card-choice');
   await expect(picker.locator('.hand-card')).toHaveCount(1);
-  await expect(picker.locator('.card-face-tags')).toHaveCount(0);
+  const pickerChips = picker.locator('.card-face-tags em');
+  await expect(pickerChips).toHaveText(['#近战', '#范围', '#突袭', '#守护', '+2']);
+  await expect(pickerChips.last()).toHaveAttribute('title', '还有 2 个标签：#连击 #远击');
+  const pickerMedia = picker.locator('.hand-card-media');
+  const pickerArt = await pickerMedia.locator('.card-art').boundingBox();
+  const pickerStrip = await pickerMedia.locator('.card-face-tags').boundingBox();
+  expect(pickerArt && pickerStrip).toBeTruthy();
+  expect(pickerStrip!.y).toBeGreaterThan(pickerArt!.y + pickerArt!.height - 1);
+  expect(pickerStrip!.x).toBeGreaterThanOrEqual(pickerArt!.x - 1);
+  expect(pickerStrip!.width).toBeLessThanOrEqual(pickerArt!.width + 1);
 });
 
 

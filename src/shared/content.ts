@@ -128,8 +128,9 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', 
   z.object({ op: z.literal('choose'), options: expression, name: safeVariable, label: z.string().max(160), optional: z.boolean().optional(), operator: expression.optional(), id: nodeId }),
   // FB-057：「公开列表」。target 是可选的「选择者」（不接＝纯展示、不阻塞流程），其余与 choose 同形。
   z.object({ op: z.literal('choosePublic'), options: expression, target: expression.optional(), name: safeVariable, label: z.string().max(160), id: nodeId }),
-  // 「展示列表」（真人 2026-12-12）：只展示给 target 指定的那一个人，只确认不挑选；target 必填。
-  z.object({ op: z.literal('displayList'), options: expression, target: expression, label: z.string().max(160), id: nodeId }),
+  // 「展示列表」（真人 2026-12-12）：只展示给 target 指定的那一个人，只确认不挑选；
+  // DEV-212（真人 2026-12-16）：target 可选——没接＝效果拥有者（与 choose 的 operator 同一条口径；旧语句都带着这个字段）。
+  z.object({ op: z.literal('displayList'), options: expression, target: expression.optional(), label: z.string().max(160), id: nodeId }),
   // FB-138（真人 2026-12-14）：「随从」三颗动作节点。代替战斗的三档与场合／共用／可交换／可复活都是
   // 节点属性（获得时复制进实例），语句这份收集用的记录与节点 config 同形。
   z.object({ op: z.literal('grantFollower'), target: expression, characterId: id, battleMode: z.enum(['none', 'optional', 'forced']).optional(), scopeDef: z.boolean().optional(), scopeAtk: z.boolean().optional(), share: z.boolean().optional(), swap: z.boolean().optional(), revive: z.boolean().optional(), id: nodeId }),
@@ -199,7 +200,7 @@ const storedInlineReserveList = z.array(z.union([reserveSchema.extend({ scripts:
 // 所以两条都是独立可选字段。图 ID 的形状照 subgraph 作品的 `entryGraphId`（由编辑器生成，不走作品 ID 那套字符限制）。
 // 旧作品与旧内容包没有这两条 ＝ 固定费用，四个版本号与 CONTENT_VERSION 一律不动（旧版读到只会把这两条剥掉）。
 const costGraphRef = z.string().min(1).max(100);
-const cardSchema = z.object({ ...base, kind: z.literal('card'), music: musicSchema.optional(), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), battleUsable: z.boolean().optional(), dynamicCost: z.boolean().optional(), costGraphId: costGraphRef.optional(), inlineReserves: inlineReserveList });
+const cardSchema = z.object({ ...base, kind: z.literal('card'), music: musicSchema.optional(), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), starter: z.boolean().optional(), battleUsable: z.boolean().optional(), dynamicCost: z.boolean().optional(), costGraphId: costGraphRef.optional(), inlineReserves: inlineReserveList });
 // FB-077（真人 2026-11-13 22:14）：`stars` 从「所有角色都有的开局星星」改成**只有野怪与 Boss 用的
 // 「起始持有星星」**——玩家角色那一份在载入时被丢掉（见 validatePack 里的 prepare），真人席位开局几颗星
 // 改由等待室的「对局设置」给（FB-076，src/shared/matchSettings.ts）。字段留着且可选，是为了旧包与旧作品库
@@ -358,6 +359,8 @@ export function validatePack(input: unknown, allowStoredCardScripts = false): Co
   for (const definition of pack.definitions) {
     if (!allowStoredCardScripts) validateEffectRoots(definition);
     if (definition.kind === 'map') validateMap(definition);
+    // DEV-205：起步卡与 Hyper 卡互斥（工坊那两颗勾选框也是联动清掉的，这里兜住手写的包）。
+    if (definition.kind === 'card' && definition.starter && definition.hyper) throw new Error(t('validate.card_starter_hyper_conflict', { name: definition.name }));
   }
   return pack;
 }

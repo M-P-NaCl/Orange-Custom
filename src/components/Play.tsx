@@ -16,7 +16,7 @@ import { definitions, toCatalog } from '../shared/sample';
 import { unavailableCardIds, fieldEvents } from '../shared/content';
 // FB-076（真人 2026-11-13 22:13）：等待室那块「对局设置」的默认值、边界与「场地事件照地图」那份算法。
 // FB-089（真人 2026-11-23 10:43）：同一块里再添「卡组数量」；FB-091（同时 10:51）：再添「游戏节奏」。
-import { DECK_SIZE_OPTIONS, START_HAND_LIMIT, START_STARS_LIMIT, TEMPO_OPTIONS, matchDeckSize, matchSettingsFieldEvents, matchTempo, roomMatchSettings, type MatchSettings, type MatchTempo } from '../shared/matchSettings';
+import { DECK_SIZE_OPTIONS, START_HAND_LIMIT, START_STARS_LIMIT, TEMPO_OPTIONS, matchDeckSize, matchSettingsFieldEvents, matchStarterAllowed, matchTempo, roomMatchSettings, type MatchSettings, type MatchTempo } from '../shared/matchSettings';
 // FB-088（真人 2026-11-23 10:41）：卡组预设——进房间一键把本局构筑填好，20 张那一档挑两份预设拼。
 import { deckPresetCardState, deckPresetIssueCounts, deckPresetLimitOf, deckPresetShortfall, loadDeckPresets } from '../shared/deckPresets';
 import { CARD_LABELS, DURATION_LABELS, FIELD_LABELS, PANEL_LABELS, SEAT_COLORS } from '../shared/labels';
@@ -216,6 +216,11 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
   // FB-089（真人 2026-11-23 10:43）：这一局每位玩家往公共牌堆投几张普通卡片（10 张还是 20 张）。
   // 构筑那几处「凑满了没有」的判据一律读这一份，不再写死 10——房主中途改档位，别人那边当场跟着变。
   const deckSize = matchDeckSize(room.settings);
+  // DEV-205（真人 2026-12-15）：起步槽的「这一局能不能投」与候选清单。判据与服务端 validateStarter 同源：
+  // 房里勾了「起步卡」且本局可用的作品才进候选；房主关掉「允许使用起步卡」或开局手卡 0 张时整格禁用
+  // （服务端同刻清掉席位上那张并退回「没准备」）。
+  const starterAllowed = matchStarterAllowed(room.settings);
+  const starterCards = Object.values(catalog.cards).filter(card => card.starter && !unavailableCards.includes(card.id));
   // FB-091（同时 10:51）：本局节奏。等待室只摊控件，真正的影响在 `shared/matchSettings.ts` 那几条 tempo* 函数
   // 与引擎的落点上（星星、抽卡、升级跳档、Boss 出现那一档），界面这边只负责「房主能改、别人看得见」。
   const tempo = matchTempo(room.settings);
@@ -255,7 +260,10 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
   };
   // FB-047：房主不再有「提交自己的工坊」这个入口（他的库本来就是房间内容的来源）；
   // 参与者改挑着提交，房主的两种落点（加入本局 / 加入自己工坊）都在 RoomSharing 面板里。
-  const update = (patch: Partial<NonNullable<typeof me>>) => { if (me) send({ type: 'configure', characterId: patch.characterId ?? me.characterId, deck: patch.deck ?? me.deck, ready: patch.ready ?? false }); };
+  // DEV-205：configure 顺带把起步槽那一张带上。这里不能用 `??`——挑「（不投入）」发的就是
+  // `starter: undefined`（＝清掉），`??` 会把它兜回原值；按「patch 里有没有这一键」判才分得开
+  // 「这次没动起步槽」与「这次要清掉它」。
+  const update = (patch: Partial<NonNullable<typeof me>>) => { if (me) send({ type: 'configure', characterId: patch.characterId ?? me.characterId, deck: patch.deck ?? me.deck, starter: Object.hasOwn(patch, 'starter') ? patch.starter : me.starter, ready: patch.ready ?? false }); };
   const character = me && catalog.characters[me.characterId];
   const changeCard = (id: string, amount: number) => {
     if (!me) return; const deck = [...me.deck]; const index = deck.indexOf(id);
@@ -266,7 +274,8 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
   // FB-090（真人 2026-11-23 10:47）：构筑这份候选剔掉「投入量 0」的卡片。那些卡只能靠效果进手
   // （例如某些礼物卡、陷阱卡，作者在工坊把「卡组携带上限」写成 0 就是这个意思），留在列表里只会
   // 出现「点 ＋ 点不动」的死控件。判据与 `validateDeck`、`defaultDeck` 完全同源：0 ＝ 不能正常编入卡组。
-  const deckPool = Object.values(catalog.cards).filter(card => !card.hyper && card.maxCopies > 0 && !unavailableCards.includes(card.id));
+  // DEV-205：起步卡不进普通构筑池（它占独立起步槽，单独一行挑，见下面那块「起步卡」）。
+  const deckPool = Object.values(catalog.cards).filter(card => !card.hyper && !card.starter && card.maxCopies > 0 && !unavailableCards.includes(card.id));
   const query = deckSearch.trim().toLocaleLowerCase();
   const visibleDeckPool = deckPool.filter(card => (!deckType || card.cardType === deckType) &&
     (!query || `${card.name} ${authoredReserveLinks(cardAnnotationParts(card.description).map(part => typeof part === 'string' ? part : `${part.label} ${part.note}`).join('')).map(part => typeof part === 'string' ? part : part.label).join('')}`.toLocaleLowerCase().includes(query)));
@@ -300,6 +309,12 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
         </div>
       </div>
       {unavailableCards.length > 0 && <p className="subtle">{t('room.ui.jsxp.14', { p0: tp(unavailableCards.map(id => catalog.cards[id]?.name ?? id).join("、")) })}</p>}
+      {/* DEV-205（真人 2026-12-15）：起步卡槽——与卡组相独立的单独位置（每副只能投 1 张，
+          不管卡组规定 10 还是 20 张）。开局必进对应玩家的起手手牌、占 1 个起始手卡位；
+          进入弃牌堆时从游戏中移除。房主关掉「允许使用起步卡」或开局手卡数量为 0 时整格禁用。
+          挑选走 DEV-188 的通用作品选择窗口（与「你的角色」「地图」同一份）：候选＝房里勾了
+          「起步卡」且本局可用的作品，窗口里那颗「清除选择」就是「不投入」。 */}
+      <WorkPickerField label={t('lobby.deck_starter')} intro={t('lobby.deck_starter_hint')} mode="single" entries={starterCards.map(card => ({ definition: card }))} catalog={catalog} value={me?.starter ?? null} onChange={ids => update({ starter: ids[0] })} placeholder={t('lobby.deck_starter_none')} allowClear disabled={!starterAllowed} />
       <div className="deck-heading"><h3>{t('room.deck_count_of_ten')}</h3>{me && me.deck.length > 0 && <button type="button" className="text-button" onClick={() => update({ deck: [] })}>{t('room.ui.jsx.30')}</button>}<span className={me?.deck.length === deckSize ? 'good' : ''}>{t('room.ui.jsxp.15', { p0: tp(me?.deck.length ?? 0), p1: tp(deckSize) })}</span></div>
       {/* FB-088（真人 2026-11-23 10:41）：卡组预设一键填入本局构筑，省得每次开局前逐张加减十次。
           10 张那一档挑一份、20 张那一档挑两份（FB-089 的口径：只挑一份就是 10 / 20，两份里撞携带上限的
@@ -354,6 +369,9 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
           <label className="match-field"><span>{t('room.ui.text_21')}</span><select disabled={!isHost} value={room.turnTimer ?? 0} onChange={e => send({ type: 'timer', seconds: Number(e.target.value) })}><option value="0">{t('room.ui.text_22')}</option>{[15, 30, 45, 60, 90, 120].map(v => <option key={v} value={v}>{t('room.ui.bodytail.3', { p0: v })}</option>)}</select></label>
           <label className="match-field"><span>{t('room.ui.settings_start_stars')}</span><input type="number" disabled={!isHost} min={START_STARS_LIMIT.min} max={START_STARS_LIMIT.max} value={settings.startStars} onChange={event => sendSettings({ startStars: Number(event.target.value) })} /></label>
           <label className="match-field"><span>{t('room.ui.settings_start_hand')}</span><input type="number" disabled={!isHost} min={START_HAND_LIMIT.min} max={START_HAND_LIMIT.max} value={settings.startHand} onChange={event => sendSettings({ startHand: Number(event.target.value) })} /></label>
+          {/* DEV-205（真人 2026-12-15）：「允许使用起步卡」——关闭（或开局手卡数量为 0）时
+              席位不能投起步卡；服务端同刻清掉已投的那张并退回「没准备」。 */}
+          <label className="match-field"><span>{t('room.ui.settings_starter_allowed')}<HelpTip text={t('room.ui.settings_starter_allowed_hint')} /></span><input type="checkbox" disabled={!isHost} checked={settings.starterAllowed !== false} onChange={event => sendSettings({ starterAllowed: event.target.checked })} /></label>
           {/* FB-089（真人 2026-11-23 10:43）：每位玩家投入 10 张还是 20 张。档位只有这两档——他要的就是
               「10 或 20」这个开关形状，不是自由数字；20 那一档还牵动空白 Hyper 的份数，见 blankHyperCount）。
               FB-091（同时 10:51）：本局节奏 正常／高速。两条都沿用 FB-087 定下的那一格样式（标题在上、

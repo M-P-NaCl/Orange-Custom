@@ -762,7 +762,9 @@ function effectRunner(
             const index = s.deck.findIndex(card => card.uid === objectId(item));
             if (index < 0) throw new Error(t('engine.error_card_not_in_deck'));
             const [card] = s.deck.splice(index, 1);
-            s.discard.push(card);
+            // DEV-205：起步卡从卡组进弃牌堆也照「弃牌即移除」（起步卡本来不进公共牌堆，
+            // 这一条兜住「加入卡组」塞进去的起步卡实例与手改的存档）。
+            if (!s.catalog.cards[card.definitionId]?.starter) s.discard.push(card);
             discarded++;
             hooks.push({ hook: 'onDiscard', context: context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self }) });
           }
@@ -864,9 +866,12 @@ function effectRunner(
           // 「展示列表」（真人 2026-12-12）：这份列表只给「玩家」端口指定的那一个人看，而且只是展示——
           // 对方不从中挑选项，界面只留一枚「确认」，按下（提交跳过哨兵）才继续后续效果。
           // 没有变量可写（没有结果），日志只留一条「谁确认了列表」。
+          // DEV-212（真人 2026-12-16）：「玩家」端口可选——没接（或接出来是空值）默认由效果拥有者
+          // 来看，与「玩家选择」的「操作者」同一条口径。
+          const targetValue: Value = node.target === undefined ? null : ev(node.target);
+          const chooser = typeof targetValue === 'string' && targetValue ? targetValue
+            : isReference(targetValue) && targetValue.id ? targetValue.id : ctx.self;
           const { marked } = preparedChoices(node.options);
-          const chooser = textId(ev(node.target));
-          if (!chooser) throw new Error(t('engine.error_player_missing'));
           if (answerIndex >= 64) throw new Error(t('engine.error_choice_limit'));
           const answer = answers[answerIndex++];
           if (answer === undefined) throw new NeedChoice(chooser, marked, node.label, undefined, undefined, true);

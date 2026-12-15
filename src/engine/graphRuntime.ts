@@ -302,8 +302,12 @@ export function executeGraph(rootDocument: EffectGraphDocument, graphId: string,
           } else if (node.type === 'displayList') {
             // 「展示列表」（真人 2026-12-12）：这份列表只给「玩家」端口指定的那一个人看，只展示不挑选——
             // 对方按「确认」（提交跳过哨兵）后才继续后续效果。没有「结果」数据口，也没有分支出口。
+            // DEV-212（真人 2026-12-16）：「玩家」端口可选——没接（端口默认空值）不传 target，
+            // 语句默认效果拥有者（与「玩家选择」的「操作者」同一条通道）。
             const temp = Object.create(null) as Record<string, Value>;
-            host.execute({ op: 'displayList', label: String(node.config.label ?? t('engine.s102')), options: literal(values.options), target: literal(isReference(values.target) ? values.target.id : values.target), id: node.id }, temp);
+            const viewer = values.target === null || values.target === undefined ? undefined
+              : literal(isReference(values.target) ? values.target.id : values.target);
+            host.execute({ op: 'displayList', label: String(node.config.label ?? t('engine.s102')), options: literal(values.options), ...(viewer ? { target: viewer } : {}), id: node.id }, temp);
             outputs = {};
           } else if (node.type === 'action:useCard') {
             tick(node, values);

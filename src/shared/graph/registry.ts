@@ -44,7 +44,7 @@ export const objectProperties: Record<ObjectKind, ObjectProperty[]> = {
   follower: props([...identity, ['hp', tx('node.unit_properties_hp'), t.number], ['maxHp', tx('node.unit_properties_max_hp'), t.finite], ...(['atk', 'def', 'evd', 'rec'] as const).map(key => [key, STAT_LABELS[key], t.number] as [string, string, TypeDescriptor]), ['character', tx('node.unit_properties_character'), t.object('character')], ['reserves', tx('node.unit_properties_reserves'), t.list(t.object('reserve'))], ['ko', tx('node.creature_properties_ko'), t.boolean], ['recovery', tx('node.creature_properties_recovery'), t.number], ['owner', tx('node.object_properties_owner'), player], ['position', tx('node.creature_properties_position'), t.optional(t.object('panel'))]]),
   character: props([...identity, ['music', tx('music.label'), t.optional(t.music)], ['role', tx('node.object_properties_role'), { kind: 'enum', values: ['player', 'wild', 'boss', 'follower'] }], ['hp', tx('node.object_properties_hp'), t.finite], ['handKeep', STAT_LABELS.handKeep, t.finite], ...(['atk', 'def', 'evd', 'rec'] as const).map(key => [key, STAT_LABELS[key], t.number] as [string, string, TypeDescriptor]), ['hyper', tx('node.object_properties_hyper'), t.optional(t.object('cardDefinition'))], ['cardUses', tx('node.object_properties_card_uses'), t.finite], ['inlineReserves', tx('node.object_properties_inline_reserves'), t.list(t.object('reserveDefinition'))], ['tags', tx('node.object_properties_tags'), t.list(t.text)]]),
   card: props([['id', tx('node.object_properties_id'), t.text], ['definition', tx('node.object_properties_definition'), t.object('cardDefinition')], ['cost', tx('node.object_properties_cost'), t.finite], ['owner', tx('node.object_properties_owner'), t.optional(player)], ['location', tx('node.object_properties_location'), { kind: 'enum', values: ['hand', 'deck', 'discard', 'trap', 'banner', 'playing'] }], ['panel', tx('node.creature_properties_position'), t.optional(t.object('panel'))], ['generated', tx('node.object_properties_generated'), t.boolean], ['blank', tx('node.object_properties_blank'), t.boolean], ['tags', tx('node.object_properties_tags.2'), t.list(t.text)]]),
-  cardDefinition: props([...identity, ['music', tx('music.label'), t.optional(t.music)], ['cardType', tx('node.object_properties_card_type'), { kind: 'enum', values: ['boost', 'battle', 'trap', 'event', 'gift', 'banner'] }], ['battleUsable', tx('node.object_properties_battle_usable'), t.boolean], ['cost', tx('node.object_properties_cost'), t.finite], ['level', tx('node.creature_properties_level'), t.finite], ['hyper', tx('node.object_properties_hyper.2'), t.boolean], ['maxCopies', tx('node.object_properties_max_copies'), t.finite], ['inlineReserves', tx('node.object_properties_inline_reserves'), t.list(t.object('reserveDefinition'))], ['tags', tx('node.object_properties_tags'), t.list(t.text)]]),
+  cardDefinition: props([...identity, ['music', tx('music.label'), t.optional(t.music)], ['cardType', tx('node.object_properties_card_type'), { kind: 'enum', values: ['boost', 'battle', 'trap', 'event', 'gift', 'banner'] }], ['battleUsable', tx('node.object_properties_battle_usable'), t.boolean], ['cost', tx('node.object_properties_cost'), t.finite], ['level', tx('node.creature_properties_level'), t.finite], ['hyper', tx('node.object_properties_hyper.2'), t.boolean], ['starter', tx('node.object_properties_starter'), t.boolean], ['maxCopies', tx('node.object_properties_max_copies'), t.finite], ['inlineReserves', tx('node.object_properties_inline_reserves'), t.list(t.object('reserveDefinition'))], ['tags', tx('node.object_properties_tags'), t.list(t.text)]]),
   panel: props([['id', 'ID', t.text], ['label', tx('node.identity_name'), t.text], ['type', tx('node.object_properties_type'), t.text], ['baseType', tx('node.object_properties_base_type'), t.text], ['exits', tx('node.object_properties_exits'), t.list(t.object('panel'))], ['players', tx('node.object_properties_players'), t.list(player)], ['owners', tx('node.object_properties_owners'), t.list(player)], ['multiplier', tx('node.object_properties_multiplier'), t.finite], ['warpGroup', tx('node.object_properties_warp_group'), t.optional(t.finite)], ['x', tx('node.object_properties_x'), t.finite], ['y', tx('node.object_properties_y'), t.finite]]),
   map: props([...identity, ['music', tx('music.label'), t.optional(t.music)], ['panels', tx('node.object_properties_panels'), t.list(t.object('panel'))], ['wilds', tx('node.object_properties_wilds'), t.list(t.object('character'))], ['boss', tx('node.object_properties_boss'), t.object('character')]]),
   reserve: props([['id', tx('node.object_properties_id'), t.text], ['owner', tx('node.object_properties_owner.2'), unit], ['definition', tx('node.object_properties_definition.2'), t.object('reserveDefinition')], ['layers', tx('node.object_properties_layers'), t.finite], ['remaining', tx('node.object_properties_remaining'), t.number], ['permanent', tx('node.object_properties_permanent'), t.boolean]]),
@@ -88,10 +88,11 @@ define('choose', tx('node.define_choose'), 'action', [port('options', tx('node.d
 // 不阻塞流程）。选择者一侧的表现与「玩家选择」完全一致（卡片选项照样走卡片专用弹窗），别人那份只能看不能选。
 define('choosePublic', tx('node.define_choose_public'), 'action', [port('options', tx('node.define_options'), t.list(t.any)), port('target', tx('node.define_choose_public_target'), t.optional(player), null)], [result()], { label: tx('node.define_label') });
 // 「展示列表」（真人 2026-12-12）：像「公开列表」，但这份列表只展示给「玩家」端口指定的那一个人，
-// 而且只是展示——对方不从中挑选项，按「确认」就继续后续效果。「玩家」端口必填：没接的话
-// 图检查按「缺少输入」当场点名（与其它必填数据口同一条口径）。没有「结果」数据口，也没有分支出口。
+// 而且只是展示——对方不从中挑选项，按「确认」就继续后续效果。DEV-212（真人 2026-12-16）：
+// 「玩家」端口改可选——没接（端口默认空值）默认由效果拥有者来看，与「玩家选择」的「操作者」
+// 和「公开列表」的「选择者」统一。没有「结果」数据口，也没有分支出口。
 // 默认提示写「请确认」（与「玩家选择」那颗共用的「请选择」分开，真人 2026-12-13 点的）。
-define('displayList', tx('node.define_display_list'), 'action', [port('options', tx('node.define_options'), t.list(t.any)), port('target', tx('node.define_display_list_target'), player)], [], { label: tx('node.define_display_list_label') });
+define('displayList', tx('node.define_display_list'), 'action', [port('options', tx('node.define_options'), t.list(t.any)), port('target', tx('node.define_display_list_target'), t.optional(player), null)], [], { label: tx('node.define_display_list_label') });
 define('variable', tx('node.define_variable'), 'pure', [], [result()], { variableId: '' }, true, tx('node.define_.8'));
 define('setVariable', tx('node.define_set_variable'), 'action', [port('value', tx('node.define_value.2'), t.any, 0)], [], { variableId: '' }, true, tx('node.define_.9'));
 define('record', tx('node.define_record'), 'pure', [], [result()], { recordId: '' });
@@ -155,8 +156,10 @@ for (const [op, label, inputs, config] of actions) {
     : [];
   define(`action:${op}`, label, op === 'battle' ? 'control' : 'action', inputs, outputs, config, op === 'passiveModifier', tx('roomx.5255', { p0: label }));
 }
+// DEV-210（真人 2026-12-16）：「使用卡片」的这颗输入改名「卡片实例」——它本来就收任意区域的卡片实例；
+// 「转交指定手牌」「丢弃指定手牌」两颗仍只认手牌，照旧用 node.actions_card（手牌实例）。
 define('action:useCard', tx('node.actions_use_card'), 'control',
-  [port('card', tx('node.actions_card'), t.optional(t.object('card')), null)],
+  [port('card', tx('node.actions_use_card_card'), t.optional(t.object('card')), null)],
   [port('success', tx('node.actions_use_card_success'), t.exec), port('failure', tx('node.actions_use_card_failure'), t.exec), next],
   { requireLevel: true, payCost: true }, false, tx('node.actions_use_card_help'));
 // DEV-141（真人 2026-11-30 的 FB-121）：「展示特效」——一次性纯展示的执行节点，与「弹窗提示」「播放音乐」同一个目录。
@@ -406,7 +409,7 @@ export function outputType(node: GraphNode, output: string, graph: EffectGraph, 
   };
   if (node.type === 'kit:whenPresent' && output === 'value') return requiredType(inputType('value'));
   if (['kit:randomItem','kit:weightedChoice','kit:chooseOrOnly'].includes(node.type) && output === 'value') { const list = inputType('list'); const item = list.kind === 'list' ? list.item : t.any; return node.type === 'kit:chooseOrOnly' ? item : t.optional(item); }
-  if (['kit:filterProperty','kit:sortProperty','kit:extremeProperty','kit:exclude','kit:slice','kit:partition','kit:uniqueProperty'].includes(node.type) && ['value','items','matching','remaining'].includes(output)) return inputType('list');
+  if (['kit:filterProperty','kit:sortProperty','kit:extremeProperty','kit:exclude','kit:slice','kit:insert','kit:partition','kit:uniqueProperty'].includes(node.type) && ['value','items','matching','remaining'].includes(output)) return inputType('list');
   if (node.type === 'properties') { const type = propertyInputType(node, graph, document, visited); return propertyPorts(type, document).find(p => p.id === output)?.type ?? t.any; }
   if (['capture', 'reroute'].includes(node.type)) return inputType('value');
   if (node.type === 'unwrap' || node.type === 'coalesce') { const type = inputType('value'); return type.kind === 'optional' ? type.item : type; }

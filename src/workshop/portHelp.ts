@@ -98,6 +98,8 @@ const inputs: Record<string, PortNotes> = {
   'kit:scale': { base: t('port.reroute_base'), percent: t('port.reroute_percent.2') },
   'kit:exclude': { list: t('port.reroute_list.9'), excluded: t('port.reroute_excluded') },
   'kit:slice': { list: t('port.reroute_list.10'), count: t('port.reroute_count.4') },
+  // DEV-209：「插入列表」——「索引」不接（空值）＝加入尾部，这条口径要写在端口说明里。
+  'kit:insert': { list: t('port.reroute_list.16'), item: t('port.reroute_insert_item'), index: t('port.reroute_insert_index') },
   'kit:quantify': { list: t('port.reroute_list.11') },
   'kit:partition': { list: t('port.reroute_list.12') },
   'kit:uniqueProperty': { list: t('port.reroute_list.13') },
@@ -175,6 +177,7 @@ const outputs: Record<string, PortNotes> = {
   'kit:scale': { value: t('port.reroute_value.32') },
   'kit:exclude': { value: t('port.reroute_value.33') },
   'kit:slice': { value: t('port.reroute_value.34') },
+  'kit:insert': { value: t('port.reroute_value.45') },
   'kit:quantify': { any: t('port.reroute_any'), all: t('port.reroute_all') },
   'kit:partition': { matching: t('port.reroute_matching'), remaining: t('port.reroute_remaining') },
   'kit:uniqueProperty': { value: t('port.reroute_value.35') },

@@ -374,6 +374,9 @@ export function perspectiveCharacterId(s: GameState, unitId: string | null | und
 }
 export function discardCard(s: GameState, card: CardInstance) {
   if (s.disabled.includes(card.definitionId) || card.generated) return;
+  // DEV-205：起步卡进弃牌堆即从游戏中移除——不进弃牌堆（调用方的日志、演出与 onDiscard 钩子照旧触发，
+  // 只是这张卡不再回来：不计弃牌堆张数、不可查询、不随 refreshDeck 洗回）。
+  if (s.catalog.cards[card.definitionId]?.starter) return;
   s.discard.push(card);
 }
 /**

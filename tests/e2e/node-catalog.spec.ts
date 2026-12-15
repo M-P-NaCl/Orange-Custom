@@ -204,3 +204,20 @@ test('preset insertion keeps configuration through undo, redo, menus and saving;
   await guide.getByRole('button', { name: '关闭指南', exact: true }).click();
   expect(errors).toEqual([]);
 });
+
+test('DEV-209 inserts the list-insert node from the library with its three data ports', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByLabel('作品名称', { exact: true }).fill('插入列表走查');
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await page.getByLabel('搜索节点和属性').fill('插入列表');
+  await page.locator('.node-library').getByRole('button', { name: '插入列表', exact: true }).click();
+  const node = page.locator('.react-flow__node').filter({ has: page.locator('header', { hasText: '插入列表' }) });
+  await expect(node).toHaveCount(1);
+  // 纯数据节点：列表 / 新元素 / 索引三颗输入（「索引」可选，不接＝加入尾部），一颗「结果」输出。
+  await expect(node.locator('.react-flow__handle.target')).toHaveCount(3);
+  await expect(node.locator('.react-flow__handle.source')).toHaveCount(1);
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+});

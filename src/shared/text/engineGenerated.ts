@@ -156,7 +156,10 @@ export const engineGeneratedTexts = {
   'engine.error_card_not_in_hand_now': '卡片不在手中',
   // FB-089（真人 2026-11-23 10:43）：那个 10 改由房间「卡组数量」填（10 或 20），默认那一档一字不变。
   'engine.error_deck_size': '每位玩家需要携带恰好 {p0} 张普通卡片',
-  'engine.error_deck_invalid_card': '卡组中存在无效卡片或 Hyper 卡',
+  'engine.error_deck_invalid_card': '卡组中存在无效卡片、Hyper 卡或起步卡',
+  // DEV-205（真人 2026-12-15）：起步槽那一张的校验（server/rooms.ts 的 configure 与 engine/game.ts 共用）。
+  'engine.error_starter_invalid': '起步槽里的卡片不是起步卡',
+  'engine.error_starter_not_allowed': '这一局不能投入起步卡（房间设置关闭了「允许使用起步卡」，或开局手卡数量为 0）',
   'engine.error_seats_count': '需要 1–8 名真人或指定 CPU',
   'engine.error_player_id_duplicated': '玩家 ID 不能重复',
   'engine.error_player_role_missing': '需要可用的玩家角色',
@@ -171,6 +174,8 @@ export const engineGeneratedTexts = {
   'engine.error_player_missing': '玩家不存在',
   'engine.error_card_uses_exhausted': '本回合移动前可用卡片次数已用完',
   'engine.error_battle_state_lost': '战斗状态丢失',
+  // DEV-205：开局把起步卡放进起手的那一行日志（对局事件表里看得见谁带了哪张起步卡）。
+  'engine.log.starter_placed': '{name} 的起步卡「{card}」进入起手手牌',
 // DEV-141（FB-121）：「展示特效」节点那条隐藏日志（不进对局面板，见 MatchLog 的 logHidden 闸门）。
   'engine.log.show_effect': '播放一次展示特效：{name}',
 } as const;

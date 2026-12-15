@@ -21,9 +21,10 @@ import {
 export function DeckPresetManager({ catalog, notify, close }: { catalog: Catalog; notify: (message: string) => void; close: () => void }) {
   const [presets, setPresets] = useState<DeckPreset[]>(() => loadDeckPresets());
   const [draft, setDraft] = useState<DeckPreset>();
-  // 候选与等待室构筑同源：非 Hyper、携带上限 > 0（上限 0 的那些只能靠效果进手，摆在这里点不动只会误导）。
-  const pool = useMemo(() => Object.values(catalog.cards).filter(card => !card.hyper && card.maxCopies > 0), [catalog]);
-  const limitOf = (id: string) => { const card = catalog.cards[id]; return card && !card.hyper ? card.maxCopies : 0; };
+  // 候选与等待室构筑同源：非 Hyper、非起步卡（DEV-205：起步卡占独立起步槽）、携带上限 > 0
+  // （上限 0 的那些只能靠效果进手，摆在这里点不动只会误导）。
+  const pool = useMemo(() => Object.values(catalog.cards).filter(card => !card.hyper && !card.starter && card.maxCopies > 0), [catalog]);
+  const limitOf = (id: string) => { const card = catalog.cards[id]; return card && !card.hyper && !card.starter ? card.maxCopies : 0; };
   const commit = (next: DeckPreset[]) => {
     if (!saveDeckPresets(next)) { notify(t('workshop.deck_presets_save_failed')); return false; }
     setPresets(next); return true;

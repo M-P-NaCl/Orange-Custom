@@ -124,9 +124,11 @@ export type Statement =
   /**
    * 「展示列表」（真人 2026-12-12）：像「公开列表」，但这份列表**只展示给 target 指定的那一个人**，
    * 而且只是展示——对方不从中挑选项，界面只留一枚「确认」，按下（提交 CHOICE_SKIP_VALUE）才继续后续效果。
-   * target 必填（节点图上没接「玩家」端口会在图检查里点名）；没有变量可写（没有结果）。
+   * 没有变量可写（没有结果）。
+   * `target`（DEV-212，真人 2026-12-16，缺省＝效果拥有者）＝「玩家」：接了由那位玩家来看并按「确认」；
+   * 没接（或接出来是空值）默认由效果拥有者来看，与「玩家选择」的「操作者」统一。旧语句都带着这个字段。
    */
-  | { op: 'displayList'; options: Expr; target: Expr; label: string; id?: string }
+  | { op: 'displayList'; options: Expr; target?: Expr; label: string; id?: string }
   // FB-138（真人 2026-12-14）：「随从」三颗动作节点。获得时把节点上的配置复制进随从实例；
   // 交换与失去只认实例上的标记（交换没勾「可交换」时报错点名）。
   | { op: 'grantFollower'; target: Expr; characterId: string; battleMode?: FollowerBattleMode; scopeDef?: boolean; scopeAtk?: boolean; share?: boolean; swap?: boolean; revive?: boolean; id?: string }
@@ -245,6 +247,14 @@ export interface CardDefinition extends ContentBase {
    */
   music?: import('./music').Music;
   kind: 'card'; cardType: CardType; cost: number; level: number; maxCopies: number; hyper: boolean;
+  /**
+   * DEV-205（真人 2026-12-15）：「起步卡」——与 Hyper 同类的特殊卡片（**互斥**：勾上起步卡就不再是 Hyper 卡）。
+   * 它不占卡组牌位：每副卡组只能投入 **1 张**，放在与卡组相独立的起步槽里（卡组规定 10 还是 20 张都一样）；
+   * 投入的起步卡开局**必进对应玩家的起手手牌**，占 1 个起始手卡位（房间设置「开局手卡数量」为 0 时不能投，
+   * 「允许使用起步卡」关闭时同理）。进入弃牌堆时**从游戏中移除**：不进弃牌堆、不计弃牌堆张数、不洗回卡组。
+   * 可选字段：旧作品与旧内容包没有 ＝ 不是起步卡，四个版本号与 CONTENT_VERSION 一律不动。
+   */
+  starter?: boolean;
   /**
    * 「可以在战斗中使用」：勾上的**非战斗卡**会进战斗那张秘密选卡窗口的候选，在战斗里当战斗卡打出去。
    * 它只是多开一个使用场合，**不会因此变成战斗卡**——卡片类型、明细里的类型标签、陷阱与旗帜的落点、
@@ -553,7 +563,7 @@ export interface GameState {
   chainSteps: number;
   bossActive: boolean; bossDefeated: boolean; bossScheduled: boolean; winner?: string; ended: boolean;
 }
-export interface PlayerSetup { id: string; name: string; characterId: string; deck: string[]; cpu?: boolean }
+export interface PlayerSetup { id: string; name: string; characterId: string; deck: string[]; cpu?: boolean; /** DEV-205：这一席投入的起步卡（卡片定义 ID，可选；缺省＝不投）。 */ starter?: string }
 export interface PlayerCommand { id: string; choiceId: string; value: string }
 /**
  * 「玩家选择」设为「可选」后，玩家点「不选择」时提交的答案值。它同时是引擎内部「这次没选」的标记：
@@ -574,7 +584,7 @@ export interface PlayerView extends Omit<GameState, 'capturePresentation' | 'rng
   battle?: Omit<Battle, 'choices'> & { choices: Record<string, string | null> };
   you: string;
 }
-export interface LobbySeat { id: string; name: string; characterId: string; deck: string[]; connected: boolean; ready: boolean }
+export interface LobbySeat { id: string; name: string; characterId: string; deck: string[]; connected: boolean; ready: boolean; /** DEV-205：这一席投入的起步卡（卡片定义 ID，可选；与卡组一样只对本人下发）。 */ starter?: string }
 /** 被房主踢出或被清空房间时下发给当事人的提示，客户端据此退出房间界面。 */
 export const KICKED_MESSAGE = t('engine.s98');
 export const ROOM_CLEARED_MESSAGE = t('engine.s99');
@@ -629,7 +639,7 @@ export type ClientMessage =
   | { type: 'create'; name: string }
   | { type: 'join'; roomId: string }
   | { type: 'watch'; roomId: string }
-  | { type: 'configure'; characterId: string; deck: string[]; ready: boolean }
+  | { type: 'configure'; characterId: string; deck: string[]; ready: boolean; starter?: string }
   | { type: 'map'; mapId: string }
   /**
    * FB-076（真人 2026-11-13 22:13）：房主在等待室那块「对局设置」里改开局星星数量、开局手牌数量与

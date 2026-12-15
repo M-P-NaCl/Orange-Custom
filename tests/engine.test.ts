@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { asNumber } from '../src/shared/effectValues';
-import { applyCommand, cpuCommand, cpuCharacterRoster, createGame, getPlayerView, advance, STAR_GOALS, WIN_GOALS } from '../src/engine/game';
+import { applyCommand, cpuCommand, cpuCharacterRoster, createGame, getPlayerView, advance, validateDeck, validateStarter, STAR_GOALS, WIN_GOALS } from '../src/engine/game';
+import { DEFAULT_MATCH_SETTINGS } from '../src/shared/matchSettings';
 import { executeEffect, evaluatePassiveModifier } from '../src/engine/effects';
 import { damageHp, context, drawCards, discardCard, refreshDeck, expire, expireReserves, roll, stat, log, type HookEvent } from '../src/engine/helpers';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
@@ -921,6 +922,36 @@ describe('normal rules and deterministic games', () => {
     expect(s.players.flatMap(p => p.hand).length + s.deck.length + s.discard.length).toBe(12*seats);
     expect(s.players.every(p => p.hand.length === 3)).toBe(true);
   });
+  // DEV-205（真人 2026-12-15）：起步卡槽——独立于卡组的单独位置（每副只能投 1 张），
+  // 开局必进对应玩家的起手手牌（占 1 个起始手卡位），进入弃牌堆时从游戏中移除。
+  it('deals the starter card into the opening hand and removes it from the game when discarded (DEV-205)', () => {
+    const catalog = toCatalog(samplePack());
+    const seats: PlayerSetup[] = [
+      { id: 'u0', name: '玩家0', characterId: 'seed-wanderer', deck: defaultDeck(catalog), starter: 'seed-starter' },
+      { id: 'u1', name: '玩家1', characterId: 'seed-wanderer', deck: defaultDeck(catalog) },
+    ];
+    const s = createGame(catalog, 'seed-orbit', seats, 42);
+    // ① 起手手牌里有它、占 1 个起始手卡位（起手张数照旧 3）；公共牌堆里没有它；日志里看得见。
+    expect(s.players[0].hand.some(card => card.definitionId === 'seed-starter')).toBe(true);
+    expect(s.players[0].hand).toHaveLength(3);
+    expect(s.players[1].hand).toHaveLength(3);
+    expect(s.deck.some(card => card.definitionId === 'seed-starter')).toBe(false);
+    expect(s.events.some(event => event.text.includes('起步卡'))).toBe(true);
+    // ② 弃牌即移除：discardCard 之后不进弃牌堆（张数不变、查不到、也不会随 refreshDeck 洗回）。
+    const starterCard = s.players[0].hand.find(card => card.definitionId === 'seed-starter')!;
+    s.players[0].hand = s.players[0].hand.filter(card => card.uid !== starterCard.uid);
+    const discardBefore = s.discard.length;
+    discardCard(s, starterCard);
+    expect(s.discard).toHaveLength(discardBefore);
+    expect(s.discard.some(card => card.uid === starterCard.uid)).toBe(false);
+    // ③ 校验：不是起步卡、本局不允许（关设置 / 手卡 0 张）都当场拒。
+    expect(() => validateStarter(catalog, 'seed-hyper', [], true)).toThrow(/不是起步卡/);
+    expect(() => validateStarter(catalog, 'seed-starter', [], false)).toThrow(/不能投入起步卡/);
+    expect(() => createGame(catalog, 'seed-orbit', [{ id: 'u0', name: '玩家0', characterId: 'seed-wanderer', deck: defaultDeck(catalog), starter: 'seed-hyper' }], 42)).toThrow(/不是起步卡/);
+    expect(() => createGame(catalog, 'seed-orbit', [{ id: 'u0', name: '玩家0', characterId: 'seed-wanderer', deck: defaultDeck(catalog), starter: 'seed-starter' }], 42, 'local', false, { ...DEFAULT_MATCH_SETTINGS, startHand: 0 })).toThrow(/不能投入起步卡/);
+    // ④ 普通卡组里也塞不进起步卡（validateDeck 与 Hyper 卡同一条拒法）。
+    expect(() => validateDeck(catalog, [...defaultDeck(catalog).slice(0, 9), 'seed-starter'], true, [], 10)).toThrow(/无效卡片/);
+  });
   it('replays identical commands with identical random outcomes', () => {
     const a = game(4,true,2026); const b = game(4,true,2026); let left = a; let right = b;
     // FB-070 之后 CPU 的「打谁 / 往哪走」也走引擎的种子随机流，这份消耗必须在两边对称发生：
@@ -1135,9 +1166,10 @@ describe('normal rules and deterministic games', () => {
     const waiting4 = executeEffect(s4, card(s4, [{ op: 'choose', options: { op: 'literal', value: uids }, name: '卡', label: '挑一张', operator: literal('u1') }])).state;
     expect(waiting4.pending!.options.every(option => option.cardZone === 'otherHand')).toBe(true);
   });
-  it('lets a 展示列表 wait for the designated player and finish on 确认 (展示列表)', () => {
+  it('lets a 展示列表 wait for the designated player and finish on 确认, defaulting to the effect holder (展示列表)', () => {
     // 「展示列表」（真人 2026-12-12）：只有 target 指定的那一个人看得见这份列表，而且只展示不挑选——
     // 对方提交的是跳过哨兵（界面那枚「确认」），日志留一条「确认了展示列表」；别的席位看到的选项是空的。
+    // DEV-212（真人 2026-12-16）：target 可选——没接（或接出来是空值）默认效果拥有者来看。
     const s = game(2);
     const act = card(s, [{ op: 'displayList', options: { op: 'literal', value: ['甲', '乙'] }, target: literal('u1'), label: '看看' }]);
     const waiting = executeEffect(s, act).state;
@@ -1158,6 +1190,14 @@ describe('normal rules and deterministic games', () => {
     const s3 = game(2, true, 42);
     s3.pending = { id: 'q-dl', actor: 'u1', kind: 'effect', label: '看看', displayOnly: true, options: [{ value: '甲', label: '甲' }] };
     expect(cpuCommand(s3)?.value).toBe(CHOICE_SKIP_VALUE);
+    // DEV-212：没接 target（或接出空值）＝效果拥有者（ctx.self）来看并按「确认」。
+    const s4 = game(2);
+    const waiting4 = executeEffect(s4, card(s4, [{ op: 'displayList', options: { op: 'literal', value: ['甲', '乙'] }, label: '看看' }])).state;
+    expect(waiting4.pending?.actor).toBe('u0');
+    expect(waiting4.pending?.displayOnly).toBe(true);
+    expect(choose(waiting4, CHOICE_SKIP_VALUE).events.some(event => event.text.includes('确认了展示列表'))).toBe(true);
+    const waiting5 = executeEffect(s4, card(s4, [{ op: 'displayList', options: { op: 'literal', value: ['甲', '乙'] }, target: { op: 'literal', value: null }, label: '看看' }])).state;
+    expect(waiting5.pending?.actor).toBe('u0');
   });
 });
 

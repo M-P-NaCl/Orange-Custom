@@ -1,7 +1,7 @@
 import type { Definition } from '../shared/types';
 import { authoredContentLinks, contentLinkMarkup } from '../shared/contentLinks';
 import { walkEffectNodes } from '../shared/effectNodes';
-import { cloneGraphDocument } from '../shared/graph/editing';
+import { cloneGraphDocument, graphDocumentIds } from '../shared/graph/editing';
 import { remapGraphReferences } from '../shared/graph/migration';
 import { supportsInlineReserves } from '../shared/inlineReserves';
 import { t } from '../shared/text';
@@ -19,7 +19,12 @@ export function copyDefinitions(items: Definition[], nameSuffix = t('workshop.s2
     if (supportsInlineReserves(item)) for (const reserve of item.inlineReserves ?? []) ids.set(reserve.id, newId('reserve'));
   }
   const remap = (id: string) => ids.get(id) ?? id;
-  function rewrite(definition: Definition) {
+  // FB-141（真人 2026-12-15：「复制卡片了之后，我的子图有的是消失了……提示使用不存在的端口」）：
+  // 带卡内储备的作品里，主图与每一页储备共用同一套子图／记录／局部变量 ID（`shareGraphLibrary` 的不变量）。
+  // 逐页各克隆一份会让共享子图在每一页拿到**不同**的新 ID——打开副本那一刻 `synchronizeCardLibrary`
+  // 把各页的函数库统一成主图那份，储备页里的调用节点就指向一张已不存在的图（「请选择子图」／坏端口）。
+  // 所以主图与每一页共用同一张 ID 表：命中的（共享子图等）落到同一个新 ID，各页独有的才各自拿新 ID。
+  function rewrite(definition: Definition, sharedIds?: ReadonlyMap<string, string>) {
     definition.id = remap(definition.id);
     delete definition.workspace;
     if (definition.kind === 'subgraph') {
@@ -28,7 +33,9 @@ export function copyDefinitions(items: Definition[], nameSuffix = t('workshop.s2
       definition.entryGraphId = definition.effectGraph.graphs[entry].id;
       remapGraphReferences(definition.effectGraph, ids);
     } else if (definition.effectGraph) {
-      definition.effectGraph = cloneGraphDocument(definition.effectGraph);
+      // FB-141：「费用计算」子图的入参端口按 ID 绑定（引擎按 user／card／base／game 同名喂参数）——
+      // 主图重编号时那张图的端口要稳住（stablePortGraphId），否则副本的费用图四个入参全成了「不认识的端口」。
+      definition.effectGraph = cloneGraphDocument(definition.effectGraph, definition.kind === 'card' ? definition.costGraphId : undefined, sharedIds);
       remapGraphReferences(definition.effectGraph, ids);
     }
     definition.description = authoredContentLinks(definition.description).map(part => typeof part === 'string'
@@ -42,8 +49,12 @@ export function copyDefinitions(items: Definition[], nameSuffix = t('workshop.s2
     const copy = structuredClone(item);
     copy.name = `${item.name.slice(0, 75)}${nameSuffix}`;
     copy.revision = 1;
-    rewrite(copy);
-    if (supportsInlineReserves(copy)) for (const reserve of copy.inlineReserves ?? []) rewrite(reserve);
+    const sharedIds = supportsInlineReserves(copy) && copy.effectGraph ? graphDocumentIds(copy.effectGraph, copy.kind === 'card' ? copy.costGraphId : undefined) : undefined;
+    rewrite(copy, sharedIds);
+    // FB-141：「费用来自动态计算」绑的那张专属子图在主图里（`costGraphId` 指向图 ID）——
+    // 主图重编号之后这条绑定也要跟着重映射，否则副本的动态费用当场报「找不到费用计算子图」。
+    if (sharedIds && copy.kind === 'card' && copy.costGraphId) copy.costGraphId = sharedIds.get(copy.costGraphId) ?? copy.costGraphId;
+    if (supportsInlineReserves(copy)) for (const reserve of copy.inlineReserves ?? []) rewrite(reserve, sharedIds ? new Map(sharedIds) : undefined);
     if (copy.kind === 'character' && copy.hyperId) copy.hyperId = remap(copy.hyperId);
     if (copy.kind === 'map') {
       copy.bossId = remap(copy.bossId);

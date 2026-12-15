@@ -228,6 +228,8 @@ export const commonTexts = {
   // 上面那些表拼不出来的短句（带参数的组装句子）。
   'common.passive_target.seat_numbered': '第 {seat} 席玩家',
   'common.card_type.hyper_prefix': 'Hyper · {label}',
+  // DEV-205（真人 2026-12-15）：起步卡同样另起一句（与 Hyper 卡互斥，见 labels.ts 的 cardTypeLabel）。
+  'common.card_type.starter_prefix': '起步 · {label}',
   // FB-052：公共牌堆里的空白 Hyper 卡（内置合成定义，见 src/shared/blankHyper.ts）。
   // 名称与种类标签都要跟那张成品 Hyper 卡区分开，所以另写三条，不复用上面那条 hyper_prefix。
   'common.card_type.blank_hyper_prefix': '空白 Hyper · {label}',

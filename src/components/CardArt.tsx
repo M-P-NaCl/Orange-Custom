@@ -7,10 +7,10 @@ import { Sparkles, Leaf, Swords, Footprints, Gift, Flag, Heart, Orbit, Sun } fro
 // 正是那条反馈说的"区分度不是很高"。
 import { cardHueStyle } from '../shared/cardTypePalette';
 
-/** 卡图那一块的身份标记：Hyper 一律 hyper（真人："hyper-与具体类型无关一律橙色"），其余按种类／作品类型。 */
+/** 卡图那一块的身份标记：起步卡一律 starter（DEV-205，青色）、Hyper 一律 hyper（真人："hyper-与具体类型无关一律橙色"），其余按种类／作品类型。 */
 function artIdentity(item?: Definition) {
   if (!item) return 'boost';
-  return item.kind === 'card' ? (item.hyper ? 'hyper' : item.cardType) : item.kind;
+  return item.kind === 'card' ? (item.starter ? 'starter' : item.hyper ? 'hyper' : item.cardType) : item.kind;
 }
 
 export function CardArt({ item, large = false }: { item?: Definition; large?: boolean }) {

@@ -513,9 +513,11 @@ test('the optional 玩家选择 also skips from the card popup (可选)', async 
   await expect(log).not.toContainText('走了已选择');
 });
 
-test('the 展示列表 waits for the designated player and finishes on 确认 (展示列表)', async ({ page, request }) => {
+test('the 展示列表 waits in the action dock and finishes on 确认, defaulting to the effect holder when 玩家 is not connected (展示列表)', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
   // 「展示列表」：操作坞只列选项内容（点不动），另给一枚「确认」——按下才走「然后」。
+  // DEV-212（真人 2026-12-16）：「玩家」端口不接（可选）——默认由效果拥有者（沙盒里就是本机这位）
+  // 来看并按「确认」；图检查也不该再按「缺少输入：玩家」点名。
   const list = { id: 'dl-node', type: 'displayList', position: { x: 420, y: 80 }, config: { label: '看看' }, values: { options: ['甲', '乙'] } };
   const after = { id: 'dl-after', type: 'action:log', position: { x: 760, y: 80 }, config: {}, values: { text: '确认后走到' } };
   const graph = {
@@ -523,7 +525,6 @@ test('the 展示列表 waits for the designated player and finishes on 确认 (�
     nodes: [{ id: 'dl-entry', type: 'entry', position: { x: 80, y: 80 }, config: {}, values: {} }, list, after],
     edges: [
       { id: 'dl-e1', source: 'dl-entry', sourcePort: 'next', target: list.id, targetPort: 'in', kind: 'exec' },
-      { id: 'dl-e2', source: 'dl-entry', sourcePort: 'self', target: list.id, targetPort: 'target', kind: 'data' },
       { id: 'dl-e3', source: list.id, sourcePort: 'next', target: after.id, targetPort: 'in', kind: 'exec' },
     ],
     inputs: [], outputs: [],

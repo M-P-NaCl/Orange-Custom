@@ -33,6 +33,8 @@ export interface MatchSettings {
   deckSize?: DeckSizeOption;
   /** FB-091：本局节奏（缺省＝正常）。高速：非战斗、非卡片／角色效果的星星与抽卡翻倍，跳过 2 级与 4 级。 */
   tempo?: MatchTempo;
+  /** DEV-205（真人 2026-12-15）：本局是否允许投入起步卡（缺省＝允许）。关闭、或开局手卡数量为 0 时，席位不能带起步卡。 */
+  starterAllowed?: boolean;
 }
 
 // FB-076 复验加要求（真人 2026-11-14 00:03：「把开局星星数量的上限提升到999」）：上限从我自己定的 20
@@ -41,7 +43,7 @@ export interface MatchSettings {
 export const START_STARS_LIMIT = { min: 0, max: 999 };
 export const START_HAND_LIMIT = { min: 0, max: 10 };
 
-export const DEFAULT_MATCH_SETTINGS: MatchSettings = { startStars: 0, startHand: 3, fieldEvents: null, musicAllowed: true, deckSize: 10, tempo: 'normal' };
+export const DEFAULT_MATCH_SETTINGS: MatchSettings = { startStars: 0, startHand: 3, fieldEvents: null, musicAllowed: true, deckSize: 10, tempo: 'normal', starterAllowed: true };
 
 const clampTo = (value: unknown, limit: { min: number; max: number }, fallback: number) => {
   const n = typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : NaN;
@@ -59,6 +61,15 @@ export function matchTempo(settings: Pick<MatchSettings, 'tempo'> | undefined): 
 }
 
 export function isFastTempo(settings: Pick<MatchSettings, 'tempo'> | undefined) { return matchTempo(settings) === 'fast'; }
+
+/**
+ * DEV-205：这一局能不能投入起步卡。房主关了「允许使用起步卡」、或开局手卡数量为 0，都不能
+ * （起步卡要占 1 个起始手卡位，0 张起手就没有它的位置）；读不出来（旧存档、旧客户端）＝能，
+ * 也就是这条之前的行为。引擎、服务端与界面三处都读这一份，不再各写一遍。
+ */
+export function matchStarterAllowed(settings: Pick<MatchSettings, 'starterAllowed' | 'startHand'> | undefined): boolean {
+  return settings?.starterAllowed !== false && (settings?.startHand ?? DEFAULT_MATCH_SETTINGS.startHand) > 0;
+}
 
 /**
  * FB-089：每席往公共牌堆塞几张空白 Hyper（`engine/game.ts` 那两处都读这一份）。
@@ -108,6 +119,8 @@ export function normalizeMatchSettings(input: unknown): MatchSettings {
     // 判据与引擎、界面读的那两处同源（matchDeckSize / matchTempo）。
     deckSize: matchDeckSize(raw),
     tempo: matchTempo(raw),
+    // DEV-205：只认这一颗开关；旧存档与旧客户端不带（＝允许），判据与 matchStarterAllowed 同源。
+    starterAllowed: raw.starterAllowed !== false,
   };
 }
 

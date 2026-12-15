@@ -205,7 +205,10 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
         ? se('effect.statement.choose_public', { options: e(node.options), who: e(node.target), name: node.name, label: JSON.stringify(node.label) })
         : se('effect.statement.choose_public_no_chooser', { options: e(node.options), name: node.name, label: JSON.stringify(node.label) }))];
       // 「展示列表」（真人 2026-12-12）：只给指定玩家看、只确认不选择，明细里同样写明。
-      case 'displayList': return [line(se('effect.statement.display_list', { options: e(node.options), who: e(node.target), label: JSON.stringify(node.label) }))];
+      // DEV-212（真人 2026-12-16）：「玩家」没接时默认效果拥有者——明细里用那一档的说法。
+      case 'displayList': return [line(node.target
+        ? se('effect.statement.display_list', { options: e(node.options), who: e(node.target), label: JSON.stringify(node.label) })
+        : se('effect.statement.display_list_self', { options: e(node.options), label: JSON.stringify(node.label) }))];
       // FB-138（真人 2026-12-14）：「随从」三颗语句——明细写明目标与作品；「获得随从」把节点上配的
       // 代替战斗 / 场合 / 共用 / 可交换 / 可复活也摘要出来（与节点图生成文本同一套措辞）。
       case 'grantFollower': {

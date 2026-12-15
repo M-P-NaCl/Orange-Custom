@@ -320,7 +320,11 @@ test('hand modes retain inspection and confirmation, reopen on a new choice and 
 // 点卡面不会选中、没有「确认选择」，而且它不是模态窗口（观众正在走自己回合时不被挡住）。
 // 没指定选择者那次由一条公告级演出驱动，弹同样这份窗口、读完自动收，也不挂 pending。
 test('the public list opens a watch-only window for seats that are not the chooser (FB-057)', async ({ page }) => {
-  const { view, update, emit } = await match(page);
+  // DEV-211（真人 2026-12-16）：弹窗卡面也排标签——这份目录给 seed-pocket 打一颗标签，钉住
+  // 只能看那侧（观众）的窗口同样带着它；选择者那侧与「展示列表」走同一份组件，由既有用例承接。
+  const catalog = toCatalog(samplePack());
+  catalog.cards['seed-pocket'].tags = ['公开'];
+  const { view, update, emit } = await match(page, true, true, catalog);
   view.players[0].hand = [{ uid: 'pub-own', definitionId: 'seed-rest' }];
   view.players[0].handCount = 1;
   // 被指定选的人取视图里另一位席位（补位 CPU 的 ID 不是 u1 这种），本机这位（u0）只是「其他玩家」。
@@ -338,6 +342,9 @@ test('the public list opens a watch-only window for seats that are not the choos
   await expect(peek).toBeVisible();
   await expect(peek.locator('.hand-card')).toHaveCount(2);
   await expect(peek.locator('.card-choice-source')).toHaveText(['来源 · 卡组', '来源 · 手牌']);
+  // DEV-211：第二张卡面（seed-pocket）的标签排进卡图正下方，只能看那侧照排不误。
+  await expect(peek.locator('.hand-card').nth(1).locator('.card-face-tags em')).toHaveText(['#公开']);
+  await expect(peek.locator('.hand-card').first().locator('.card-face-tags')).toHaveCount(0);
   await expect(peek.locator('.card-choice-hint')).toHaveText('给大家看一眼再让一个人挑。');
   await expect(peek.locator('.card-choice-peek-hint')).toContainText('这份列表所有玩家都能看到，目前只有');
   // 只能看：没有「确认选择」，点卡面也不会选中。

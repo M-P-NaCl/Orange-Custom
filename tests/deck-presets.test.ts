@@ -72,6 +72,10 @@ describe('FB-090 一张卡能不能编进卡组', () => {
     expect(deckPresetLimitOf(catalog, hyper.id)).toBe(0);
     expect(deckPresetLimitOf(catalog, 'no-such-card')).toBe(0);
     expect(deckPresetLimitOf(catalog, normal[1].id, [normal[1].id])).toBe(0);
+    // DEV-205：起步卡占独立起步槽（每副只能投 1 张），也进不了预设——与 Hyper 卡同一条 blocked。
+    const starter = Object.values(catalog.cards).find(card => card.starter)!;
+    expect(deckPresetLimitOf(catalog, starter.id)).toBe(0);
+    expect(deckPresetCardState(catalog, starter.id)).toBe('blocked');
     // 作者在工坊把「卡组携带上限」写成 0（只能靠效果进手的那种）＝ 不能编入卡组，与等待室隐藏它同一条判据。
     const zeroCopy = { ...catalog, cards: { ...catalog.cards, [normal[0].id]: { ...normal[0], maxCopies: 0 } } };
     expect(deckPresetLimitOf(zeroCopy, normal[0].id)).toBe(0);

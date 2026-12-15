@@ -58,4 +58,12 @@ export const subgraphTexts = {
   'subgraph.snapshot_shared_hint': '本体与卡内储备共用子图、结构及局部变量，替换可能影响其他页。',
   'subgraph.snapshot_replace': '替换当前页',
   'subgraph.snapshot_affects_page': '替换后「{name}」将出现错误。{message}',
+  // FB-142（真人 2026-12-15：「希望能够直接创建模板，并且能够编辑已有的模板」）：模板库直接新建＋模板编辑面。
+  'subgraph.template_new': '新建子图模板',
+  'subgraph.template_new_name': '新{p0}',
+  'subgraph.template_new_kind': '模板种类',
+  'subgraph.template_new_hook': '触发时机',
+  'subgraph.template_new_create': '创建模板',
+  'subgraph.template_edit': '编辑',
+  'subgraph.template_save': '保存模板',
 };
