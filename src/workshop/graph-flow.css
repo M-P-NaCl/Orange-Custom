@@ -1,0 +1,70 @@
+/* 流程视图（DEV-195）：几何画布之外的第二套编写界面。全程点按与下拉，零拖线；
+   按钮与输入框继承 .graph-editor 的既有控件样式，这里只定布局、行卡、小节、芯片与弹层。 */
+.graph-flow{position:relative;height:100%;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:6px;align-items:stretch}
+
+.flow-row{border:1px solid #d5dfce;border-left:4px solid #82a99c;border-radius:7px;background:#fffef9;padding:6px 8px;display:flex;flex-direction:column;gap:5px;min-width:0;cursor:pointer}
+/* DEV-198：整行可点选中；行内的控件保留各自的指针／文本光标。 */
+.flow-row button,.flow-row .flow-chip{cursor:pointer}
+.flow-row input,.flow-row select,.flow-row textarea{cursor:text}
+.flow-row select,.flow-row input[type="checkbox"]{cursor:pointer}
+.flow-row.action,.flow-row.control{border-left-color:#c49a6b}
+.flow-row.entry{border-left-color:#9a819f}
+.flow-row.selected{background:#eef5e9;border-color:#a5b99d;box-shadow:0 0 0 1px #a5b99d}
+.flow-row.invalid{border-color:#c98a6b}
+.flow-row.duplicate{opacity:.72}
+.flow-row.traced{box-shadow:0 0 0 2px #d9b544}
+
+.flow-row-head{display:flex;align-items:center;gap:6px;min-width:0}
+.flow-row-title{flex:1;display:flex;align-items:center;gap:7px;min-width:0;border:0;background:transparent;padding:6px 2px;font:inherit;color:inherit;cursor:pointer;text-align:left}
+.flow-row-title strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flow-glyph{flex-shrink:0;color:#5f7b52}
+.flow-duplicate{flex-shrink:0;color:#965031;background:#fff4df;border-radius:999px;padding:1px 7px;font-size:10px;white-space:nowrap}
+
+.flow-row-actions{display:flex;gap:4px;flex-shrink:0}
+.flow-row-actions button{min-width:34px;min-height:34px;padding:4px 7px;text-align:center;line-height:1}
+
+.flow-ports{display:flex;flex-direction:column;gap:4px}
+.flow-port,.flow-port-group{display:flex;align-items:center;flex-wrap:wrap;gap:5px;min-height:30px}
+.flow-port.output{border-top:1px dashed #e0e7da;padding-top:4px}
+.flow-port-label{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#3f5f4d;flex-shrink:0}
+.flow-connected{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0}
+.flow-connected button{min-height:30px;padding:3px 8px;font-size:11px}
+.flow-chip{display:inline-block;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:999px;padding:2px 9px;font-size:11px;background:#e2efed;border:1px solid #bcd6d2;color:#33615d}
+/* DEV-196：来源／供往／接自芯片是可点按钮——点一下选中并高亮那一行；未接的输出口写「未接」（虚线灰档）。 */
+button.flow-chip{cursor:pointer;font:inherit;line-height:1.5}
+button.flow-chip:hover{filter:brightness(.95);border-color:#8fb3ad}
+.flow-chip.idle{background:transparent;border-style:dashed;color:#7d8b80}
+.flow-chip.exec{background:#f6e8d8;border-color:#ddc19d;color:#7c5327}
+
+.flow-section{margin:2px 0 2px 14px;border-left:2px solid #cbd7c4;padding-left:10px;display:flex;flex-direction:column;gap:5px}
+.flow-section.empty{border-left-style:dashed}
+.flow-section-head{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 10px;font-size:11px;font-weight:600}
+.flow-section-head small{font-weight:400;color:#6b7d66}
+.flow-section-body{display:flex;flex-direction:column;gap:5px}
+.flow-fill{align-self:flex-start;min-height:34px;padding:4px 10px;font-size:11px;border-style:dashed}
+/* DEV-200：游离执行节点的「接入流程」按钮——比符号按钮宽一点，写清它干什么。 */
+.flow-row-actions .flow-attach{white-space:nowrap;padding:4px 9px;font-size:11px}
+
+.flow-details{border-top:1px dashed #e0e7da;padding-top:4px;display:flex;flex-direction:column}
+.flow-details label{margin:6px 0}
+
+.flow-loose{margin-top:10px;border-top:1px solid #d7dfd2;padding-top:8px;display:flex;flex-direction:column;gap:6px}
+.flow-loose h4{margin:0 0 2px}
+.flow-comment{display:flex;align-items:flex-start;gap:6px;border:1px solid #d9c46c;border-radius:7px;background:#fdf6d8;padding:7px 9px}
+.flow-comment strong{flex-shrink:0;padding-top:5px}
+.flow-comment textarea{flex:1;min-height:44px}
+.flow-comment button{flex-shrink:0;min-width:32px;min-height:32px;text-align:center}
+
+.flow-append{align-self:flex-start;margin-top:8px;min-height:38px;padding:6px 14px;border-style:dashed}
+
+.flow-popover{position:fixed;z-index:40;width:min(320px,calc(100vw - 24px));max-height:min(60vh,480px);overflow:hidden;background:#fffdf7;border:1px solid #cdd9c8;border-radius:8px;box-shadow:0 8px 22px #334b4126;padding:9px;display:flex;flex-direction:column;gap:6px}
+/* DEV-199：头部固定、列表自己滚——候选太多时整块留在视口里（坐标夹取在 GraphFlow.place），滚的只有列表。 */
+.flow-popover-body{overflow:auto;min-height:0;display:flex;flex-direction:column;gap:6px}
+.flow-popover .node-library{overflow:visible;min-height:0}
+.flow-popover-head{display:flex;align-items:center;gap:6px}
+.flow-popover-head strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flow-popover-head button{min-width:32px;min-height:32px;text-align:center}
+.flow-source-group{display:flex;flex-direction:column;gap:2px}
+.flow-source-group>strong{font-size:11px;color:#5f7b52;margin:4px 0 2px}
+.flow-source-group button{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:34px;font-size:11px}
+.flow-popover .subtle{color:#6c7d6b;font-size:11px}

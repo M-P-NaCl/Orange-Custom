@@ -20,6 +20,7 @@ export function GraphGuide({ close, definition, context, templates = [], catalog
     <h3>{t('workshop.jsx.93')}</h3><p>{t('workshop.jsx.94')}</p>
     <h3>{t('workshop.jsx.95')}</h3><p>{t('workshop.jsx.96')}</p>
     <h3>{t('workshop.jsx.97')}</h3><p>{t('workshop.jsx.98')}</p>
+    <h3>{t('workshop.flow_guide_title')}</h3><p>{t('workshop.flow_guide_body')}</p>
     <input aria-label={t('workshop.s241')} placeholder={t('workshop.s242')} value={search} onChange={e => setSearch(e.target.value)} />
     <h3>{t('workshop.jsx.99')}</h3><p>{t('catalog.guide_all')}</p>{graph && <p>{t('catalog.guide_context', { name: graph.name })}</p>}{items.filter(item => matchesNodeSearch(item, search, `${nodeDefinitions.find(n => n.type === item.type)?.description ?? ''} ${catalogIdentityText(item)}`)).map(item => {
       const spec = nodeDefinitions.find(n => n.type === item.type);

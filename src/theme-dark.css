@@ -280,6 +280,28 @@ html[data-theme="dark"] .graph-diagnostics .error{color:#e5a291;background:#3a26
 html[data-theme="dark"] .graph-diagnostics .warning{color:#ddc98c;background:#3a3521}
 html[data-theme="dark"] .inspector-input small{color:#989898}
 html[data-theme="dark"] .graph-legend{color:#a2a2a2}
+html[data-theme="dark"] .graph-view-switch button[aria-pressed="true"]{background:#343434;border-color:#606060}
+/* 流程视图（DEV-195）：控件已被上面 .graph-editor 那几条 broad 覆盖接住，这里只翻行卡、小节、芯片与弹层。 */
+html[data-theme="dark"] .flow-row{background:#2f2f2f;border-color:#5a5a5a;color:#d0d0d0}
+html[data-theme="dark"] .flow-row.selected{background:#343c31;border-color:#71806c;box-shadow:0 0 0 1px #71806c}
+html[data-theme="dark"] .flow-row.invalid{border-color:#c47a6c}
+html[data-theme="dark"] .flow-row.traced{box-shadow:0 0 0 2px #d9b544}
+html[data-theme="dark"] .flow-glyph{color:#9fb3a8}
+html[data-theme="dark"] .flow-duplicate{color:#e5b58c;background:#3a2e1e}
+html[data-theme="dark"] .flow-port-label{color:#b7c4bd}
+html[data-theme="dark"] .flow-port.output{border-top-color:#464646}
+html[data-theme="dark"] .flow-chip{background:#2c3a38;border-color:#4c625e;color:#a8c6c1}
+html[data-theme="dark"] .flow-chip.exec{background:#3a3222;border-color:#6b5a3c;color:#d8bc8f}
+html[data-theme="dark"] button.flow-chip:hover{border-color:#7fa79f}
+html[data-theme="dark"] .flow-chip.idle{background:transparent;border-color:#5a5a5a;color:#98a594}
+html[data-theme="dark"] .flow-section{border-left-color:#4c5a48}
+html[data-theme="dark"] .flow-section-head small{color:#98a594}
+html[data-theme="dark"] .flow-details{border-top-color:#464646}
+html[data-theme="dark"] .flow-loose{border-top-color:#3f3f3f}
+html[data-theme="dark"] .flow-comment{background:#3c3922;border-color:#6d6437;color:#d8cba0}
+html[data-theme="dark"] .flow-popover{background:#2c2c2c;border-color:#4b4b4b;box-shadow:0 8px 22px #00000066}
+html[data-theme="dark"] .flow-source-group>strong{color:#9fb3a8}
+html[data-theme="dark"] .flow-popover .subtle{color:#939393}
 
 /* 反馈表之外的杂项 */
 html[data-theme="dark"] .subtle{color:#939393}

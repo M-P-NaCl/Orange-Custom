@@ -7,7 +7,7 @@ export const GROUPS = {
   'presentation-layout': ['presentation'], 'presentation-frames': ['presentation'],
   'presentation-graph': ['presentation'],
   'functional-profile': ['play'],
-  'graph-files': ['graph'], 'graph-edit': ['graph'], 'graph-config': ['graph'],
+  'graph-files': ['graph'], 'graph-edit': ['graph'], 'graph-config': ['graph'], 'graph-flow': ['graph'],
   'node-catalog': ['graph'], 'room-share': ['sharing'],
   ai: ['ai'], music: ['music'], sound: ['sound'],
   // DEV-188：通用「浏览并选择作品」窗口本身的走查（页签扁平化、排序筛选、搜索、三种模式）。
