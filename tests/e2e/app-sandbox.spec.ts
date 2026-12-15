@@ -238,13 +238,13 @@ test('the deck confirmation shows blank Hyper cards as their own special card (F
   await expect(page.getByLabel('对局日志，最新记录在前')).not.toContainText('已禁用');
 });
 
-// DEV-67：新增的「获取弃牌堆顶 X 张」要在对局里真能用。这张卡先弃掉自己一张手牌，再把弃牌堆顶那张
+// DEV-67：新增的「获取弃牌堆顶 X 张」要在对局里真能用。这张卡先丢弃自己一张手牌，再把弃牌堆顶那张
 // 摊给玩家挑——弹窗里那一项要有卡面、来源写「弃牌堆」，而不是退化成一串实例 ID（与 FB-027 同一条判定）。
 test('the discard pile query lists the newest discarded card with its own zone (DEV-67)', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
   const drop = { id: 'fb67-discard', type: 'action:discard', position: { x: 380, y: 80 }, config: {}, values: { count: 1 } };
   const pileTop = { id: 'fb67-pile', type: 'kit:discardTop', position: { x: 380, y: 460 }, config: {}, values: { count: 1 } };
-  const chooser = { id: 'fb67-chooser', type: 'choose', position: { x: 720, y: 80 }, config: { label: '挑一张刚弃掉的牌' }, values: {} };
+  const chooser = { id: 'fb67-chooser', type: 'choose', position: { x: 720, y: 80 }, config: { label: '挑一张刚丢弃的牌' }, values: {} };
   const graph = {
     id: 'fb67-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay',
     nodes: [{ id: 'fb67-entry', type: 'entry', position: { x: 60, y: 80 }, config: {}, values: {} }, drop, pileTop, chooser],
@@ -256,7 +256,7 @@ test('the discard pile query lists the newest discarded card with its own zone (
     ],
     inputs: [], outputs: [],
   };
-  const card = { kind: 'card', id: 'fb67-card', name: '弃牌堆挑选测试', author: '', revision: 1, description: '使用时弃掉一张手牌，再把刚弃掉的那张摊开给你认。', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
+  const card = { kind: 'card', id: 'fb67-card', name: '弃牌堆挑选测试', author: '', revision: 1, description: '使用时丢弃一张手牌，再把刚丢弃的那张摊开给你认。', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
     effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
   const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
   expect(saved.ok(), await saved.text()).toBe(true);
@@ -272,8 +272,8 @@ test('the discard pile query lists the newest discarded card with its own zone (
 
   const picker = page.locator('.card-choice');
   await expect(picker).toBeVisible();
-  await expect(picker).toHaveAccessibleName('挑一张刚弃掉的牌');
-  // 弃牌堆顶只有刚弃掉那一张：有卡面、来源写弃牌堆，不是一串实例 ID。
+  await expect(picker).toHaveAccessibleName('挑一张刚丢弃的牌');
+  // 弃牌堆顶只有刚丢弃那一张：有卡面、来源写弃牌堆，不是一串实例 ID。
   await expect(picker.locator('.hand-card')).toHaveCount(1);
   await expect(picker.locator('.card-choice-source')).toHaveText(['来源 · 弃牌堆']);
   await expect(picker.locator('.hand-card h3', { hasText: /^h\d+$/ })).toHaveCount(0);
@@ -370,7 +370,7 @@ test('the sandbox can arrange the deck and discard pile so deck-top effects are 
   await expect(deckColumn.locator('li').first()).toContainText(prop);
   await expect(deckColumn.locator('li')).toHaveCount(before + 1);
   await expect(deckCount).toHaveText(`共 ${before + 1} 张`);
-  // ② 放进弃牌堆顶：弃牌堆那一列最上面那张就是最后弃掉的那张（引擎的 discardTop 从尾部取）。
+  // ② 放进弃牌堆顶：弃牌堆那一列最上面那张就是最后丢弃的那张（引擎的 discardTop 从尾部取）。
   await page.getByRole('button', { name: '放进弃牌堆顶' }).click();
   await expect(discardColumn.locator('li').first()).toContainText(prop);
   // ③ 弃牌堆里移除：这一列回到空。

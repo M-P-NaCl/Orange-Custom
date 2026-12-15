@@ -135,7 +135,7 @@ test('a phone opens a room invite, builds from room content, plays and rejoins',
   const phonePush = [phone.getByRole('button', { name: '点击掷骰', exact: true }).first(),
     phone.getByRole('button', { name: '不使用卡片', exact: true }).first(),
     phone.getByRole('button', { name: '继续前进', exact: true }).first()];
-  const phoneDiscard = phone.locator('.card-choice').filter({ hasText: '弃掉' }).locator('.hand-card').first();
+  const phoneDiscard = phone.locator('.card-choice').filter({ hasText: '丢弃' }).locator('.hand-card').first();
   const tapPhone = async (target: typeof phoneMove) => {
     if (!(await target.isVisible().catch(() => false))) return;
     if (!(await target.isEnabled().catch(() => false))) return;

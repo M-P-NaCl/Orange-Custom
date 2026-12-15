@@ -15,7 +15,7 @@ export const engineTexts = {
   'engine.log.move_run': '{name} 从 {from} 移动到 {to}（{steps} 格）',
   'engine.log.move_method_walk': '移动',
   'engine.log.move_method_warp': '传送',
-  'engine.log.discard_cards': '{unit} 弃掉了 {count} 张卡片',
+  'engine.log.discard_cards': '{unit} 丢弃了 {count} 张卡片',
   'engine.log.draw_cards': '{name} 获得 {count} 张卡片',
   'engine.log.recovered_hp': '{unit} 恢复了 {amount} HP',
   'engine.log.damage_taken': '{unit} 受到 {amount} 点伤害',

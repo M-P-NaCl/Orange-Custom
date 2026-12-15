@@ -264,7 +264,7 @@ test('hand modes retain inspection and confirmation, reopen on a new choice and 
   view.pending = { ...view.pending!, id: 'ui-discard', kind: 'discard', label: '手牌超限' }; update();
   await expect(page.locator('.hand-compact .hand-card')).toBeVisible();
   await expect(card.locator('.flavor-text')).toHaveCount(0);
-  await expect(page.locator('.hand-hint')).toHaveText('选择一张弃掉');
+  await expect(page.locator('.hand-hint')).toHaveText('选择一张丢弃');
   await expect(confirm).toHaveCount(0);
   await card.click();
   await expect.poll(() => commands.at(-1)?.choiceId).toBe('ui-discard');

@@ -295,9 +295,9 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
     host.getByRole('button', { name: '掷骰前进', exact: true }).first(),
     host.getByRole('button', { name: '不使用卡片', exact: true }).first(),
     host.getByRole('button', { name: '继续前进', exact: true }).first()];
-  // 还有一种收尾要挑的是**卡片**而不是按钮：回合结束整理时手牌超上限（实拍里那句是「手牌 4/3，选择一张弃掉」）。
-  // 只在标题带「弃掉」的那份弹窗里点第一张，别的地方不乱点（别的弹窗里点卡会走进「使用卡片」那一步）。
-  const discardCard = host.locator('.card-choice').filter({ hasText: '弃掉' }).locator('.hand-card').first();
+  // 还有一种收尾要挑的是**卡片**而不是按钮：回合结束整理时手牌超上限（实拍里那句是「手牌 4/3，选择一张丢弃」）。
+  // 只在标题带「丢弃」的那份弹窗里点第一张，别的地方不乱点（别的弹窗里点卡会走进「使用卡片」那一步）。
+  const discardCard = host.locator('.card-choice').filter({ hasText: '丢弃' }).locator('.hand-card').first();
   // 点之前必须先看它**可用不可用**：实拍那次「掷骰前进」灰着（要等这一次损失掷骰掷完），而 Playwright 的
   // click 会一直等它变成可点——一次采样就能把 20 秒预算吃掉一大半，反而比原先更容易红（本波加宽按钮清单的
   // 第一版就是这么红的，8 连跑红了三次）。所以这里先 visibility 再 enabled，单次点击最多等 2 秒。

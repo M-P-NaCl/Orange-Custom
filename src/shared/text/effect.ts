@@ -110,7 +110,7 @@ export const effectTexts = {
   'effect.statement.draw_mode_take': '从牌堆顶直接取得（只触发获得卡片事件）',
   'effect.statement.draw': '让 {target} {mode} {count} 张卡。',
   'effect.statement.give_card': '为 {target} 生成一张卡片「{card}」。',
-  'effect.statement.discard': '让 {target} 弃掉手牌前 {count} 张。',
+  'effect.statement.discard': '让 {target} 丢弃手牌前 {count} 张。',
   'effect.statement.deck_to_hand': '从卡组取出列表 {cards} 中的卡片，按列表顺序加入 {target} 的手牌（视为获得卡片，不走抽牌事件）。',
   'effect.statement.deck_to_discard': '从卡组取出列表 {cards} 中的卡片放入弃牌堆，并为 {target} 触发弃牌事件。',
   'effect.statement.deck_top': '卡组顶部（下一张先被抽到）',

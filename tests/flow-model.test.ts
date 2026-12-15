@@ -113,9 +113,10 @@ describe('flowModel linearizes the execution tree', () => {
     s.edge(literal, 'value', notice, 'target');
     const model = flowModel(s.graph, s.document);
     expect(ids(model.rows)).toEqual(['entry', 'action:notice']);
-    expect(model.loose.map(item => item.node.type).sort()).toEqual(['comment', 'literal']);
-    expect(model.loose.find(item => item.node.type === 'comment')?.isComment).toBe(true);
-    expect(model.loose.find(item => item.node.type === 'literal')?.isComment).toBe(false);
+    // DEV-202：喂进流程行的纯节点就地展开在它下面的「数据来源」里，不再算游离；游离区只剩注释。
+    expect(model.rows[1].sources.map(item => item.type)).toEqual(['literal']);
+    expect(model.loose.map(item => item.node.type)).toEqual(['comment']);
+    expect(model.loose[0].isComment).toBe(true);
   });
 });
 
@@ -258,6 +259,70 @@ describe('flowSources mirrors connectGraphPorts compatibility', () => {
     const candidates = flowSources(s.graph, s.document, properties.id, 'object').map(candidate => candidate.nodeId);
     expect(candidates).toContain(context.id);
     expect(candidates).not.toContain(literal.id);
+  });
+});
+
+describe('flowModel inline data sources (DEV-202)', () => {
+  it('lists pure feeders under the row they feed and drops them from the loose area', () => {
+    const s = setup();
+    const notice = s.node('action:notice');
+    s.chain(s.entry, notice);
+    const literal = s.node('literal', { valueType: 'text' }, { value: '备注来源' });
+    s.edge(literal, 'result', notice, 'text');
+    const model = flowModel(s.graph, s.document);
+    expect(model.rows[1].sources.map(node => node.id)).toEqual([literal.id]);
+    expect(model.loose).toEqual([]);
+  });
+
+  it('keeps exec feeders and pure-no-feed nodes in the loose area', () => {
+    const s = setup();
+    const notice = s.node('action:notice');
+    s.chain(s.entry, notice);
+    const feeder = s.node('action:log');
+    const unused = s.node('literal', { valueType: 'text' }, { value: 'x' });
+    s.edge(feeder, 'result', notice, 'text');
+    const model = flowModel(s.graph, s.document);
+    expect(model.rows[1].sources).toEqual([]);
+    expect(model.loose.map(item => item.node.id).sort()).toEqual([feeder.id, unused.id].sort());
+  });
+
+  it('expands only one level: a feeder of a feeder stays loose', () => {
+    const s = setup();
+    const notice = s.node('action:notice');
+    s.chain(s.entry, notice);
+    const inner = s.node('literal', { valueType: 'text' }, { value: 'a' });
+    const outer = s.node('literal', { valueType: 'text' }, { value: 'b' });
+    s.edge(inner, 'result', notice, 'text');
+    s.edge(outer, 'result', inner, 'value');
+    const model = flowModel(s.graph, s.document);
+    expect(model.rows[1].sources.map(node => node.id)).toEqual([inner.id]);
+    expect(model.loose.map(item => item.node.id)).toEqual([outer.id]);
+  });
+
+  it('feeds a branch row too', () => {
+    const s = setup();
+    const branch = s.node('if', {}, { condition: true });
+    const then = s.node('action:notice');
+    s.chain(s.entry, branch);
+    s.edge(branch, 'then', then, 'in', 'exec');
+    const literal = s.node('literal', { valueType: 'text' }, { value: 'z' });
+    s.edge(literal, 'result', then, 'text');
+    const model = flowModel(s.graph, s.document);
+    expect(model.rows[1].branches[0].rows[0].sources.map(node => node.id)).toEqual([literal.id]);
+    expect(model.loose).toEqual([]);
+  });
+
+  it('does not wire through anchors that lack the port (pure row ＋ / return tail)', () => {
+    const s = setup();
+    const pure = s.node('literal', { valueType: 'text' }, { value: 'a' });
+    const added = s.node('action:notice');
+    flowInsertAfter(s.graph, s.document, { nodeId: pure.id, portId: 'next' }, added);
+    expect(s.graph.edges.some(edge => edge.source === pure.id || edge.target === pure.id)).toBe(false);
+    expect(s.graph.edges.some(edge => edge.target === added.id)).toBe(false);
+    const terminator = s.node('return');
+    const added2 = s.node('action:log');
+    flowInsertAfter(s.graph, s.document, { nodeId: terminator.id, portId: 'next' }, added2);
+    expect(s.graph.edges.some(edge => edge.source === terminator.id)).toBe(false);
   });
 });
 

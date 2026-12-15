@@ -128,13 +128,13 @@ test('match cues show real values, release choices, and retain the winning board
   await expect(page.locator('.cue-card-cost')).toHaveText('消耗 5 星星');
   await expect(page.locator('.presentation-resource')).toHaveCount(0);
   await page.clock.runFor(2250);
-  // 弃牌同样有弹窗，但与抽牌一样是暗牌：只见牌背与张数，不公开弃掉了哪张卡。
+  // 弃牌同样有弹窗，但与抽牌一样是暗牌：只见牌背与张数，不公开丢弃了哪张卡。
   emitBatch([
     { type: 'discard', actor: 'u0', count: 1 },
     { type: 'discard', actor: 'u0', count: 1 },
   ]);
   await expect(page.locator('.presentation-discard')).toBeVisible();
-  await expect(page.locator('.presentation-discard')).toContainText('演出测试玩家 · 弃掉 2 张卡片');
+  await expect(page.locator('.presentation-discard')).toContainText('演出测试玩家 · 丢弃 2 张卡片');
   await expect(page.locator('.presentation-discard .cue-discard-back')).toHaveCount(1);
   await expect(page.locator('.presentation-discard')).not.toContainText(view.catalog.cards['seed-pocket'].name);
   await page.clock.runFor(2250);

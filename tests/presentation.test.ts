@@ -113,7 +113,7 @@ describe('presentation queue', () => {
     // 与抽牌同为暗牌：一次弃牌只发一条，只公布张数；FB-004 后带上触发它的作品来源。
     expect(lines).toHaveLength(1);
     expect(lines[0].presentation).toEqual({ type: 'discard', actor: 'u0', count: 2, source: '卡片「测试弃牌」' });
-    expect(lines[0].text).toContain('弃掉了 2 张卡片');
+    expect(lines[0].text).toContain('丢弃了 2 张卡片');
     for (const id of ['seed-brave', 'seed-pocket']) {
       const name = played.catalog.cards[id].name;
       expect(fresh.some(event => (event.text ?? '').includes(name))).toBe(false);
@@ -128,7 +128,7 @@ describe('presentation queue', () => {
     expect(steps[0].events.at(-1)?.presentation).toMatchObject({ type: 'discard', actor: 'u0', count: 3 });
     expect(steps[0].events.filter(item => item.presentation?.type === 'discard')).toHaveLength(1);
     // 日志仍逐条保留。
-    expect(steps[0].events.filter(item => (item.text ?? '').includes('弃掉了'))).toHaveLength(2);
+    expect(steps[0].events.filter(item => (item.text ?? '').includes('丢弃了'))).toHaveLength(2);
   });
   it('bounds waiting cues and preserves playing cue and climaxes', () => {
     const first = event(1, { type: 'roll', actor: 'u0', purpose: '前进', raw: 4, total: 4, dice: 1 });
@@ -427,7 +427,7 @@ describe('public presentation facts', () => {
     const s = scene(); s.capturePresentation = true;
     const p = s.players[0];
     p.hand = [{ uid: 'keep1', definitionId: 'seed-brave' }, { uid: 'keep2', definitionId: 'seed-pocket' }];
-    s.pending = { id: 'choice-1', actor: 'u0', kind: 'discard', label: '手牌 2/1，选择一张弃掉', options: [{ value: 'keep1', label: s.catalog.cards['seed-brave'].name }, { value: 'keep2', label: s.catalog.cards['seed-pocket'].name }] };
+    s.pending = { id: 'choice-1', actor: 'u0', kind: 'discard', label: '手牌 2/1，选择一张丢弃', options: [{ value: 'keep1', label: s.catalog.cards['seed-brave'].name }, { value: 'keep2', label: s.catalog.cards['seed-pocket'].name }] };
     const next = applyCommand(s, 'u0', { id: 'cmd-1', choiceId: 'choice-1', value: 'keep1' });
     const cue = next.events.filter(event => event.presentation?.type === 'discard').at(-1);
     expect(cue?.presentation).toEqual({ type: 'discard', actor: 'u0', count: 1, source: '回合结束弃牌' });
@@ -435,7 +435,7 @@ describe('public presentation facts', () => {
     // 别的席位只看得到「弃了几张」与来源类别，事件文本里不含卡名。
     const other = getPlayerView(next, 'cpu-2').events.filter(event => event.presentation?.type === 'discard').at(-1);
     expect(other?.presentation).toEqual({ type: 'discard', actor: 'u0', count: 1, source: '回合结束弃牌' });
-    expect(other?.text).toContain('弃掉了 1 张卡片');
+    expect(other?.text).toContain('丢弃了 1 张卡片');
     for (const id of ['seed-brave', 'seed-pocket']) expect((other?.text ?? '').includes(next.catalog.cards[id].name)).toBe(false);
   });
   it('sends current combat values to the duel panel and into every presentation snapshot', () => {

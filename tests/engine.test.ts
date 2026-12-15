@@ -437,7 +437,7 @@ describe('normal rules and deterministic games', () => {
     const texts = s.events.map(e => e.text);
     expect(texts.filter(text => text === '卡组被重新洗切')).toHaveLength(1);
     expect(texts.indexOf('卡组被重新洗切')).toBeGreaterThan(texts.findIndex(text => text.includes('获得 1 张卡片')));
-    // 「卡组 → 弃牌堆」把卡组抽空时同样当场刷新：刚弃掉那几张随之洗回新卡组，记录也一并清掉。
+    // 「卡组 → 弃牌堆」把卡组抽空时同样当场刷新：刚丢弃那几张随之洗回新卡组，记录也一并清掉。
     const drained = game(1);
     const drainedDefinition = drained.deck[0].definitionId;
     drained.deck = [{ uid: 'top-1', definitionId: drainedDefinition, memory: { 计数: 5 } }];
@@ -873,11 +873,11 @@ describe('normal rules and deterministic games', () => {
     expect(stat(s, 'u0', 'handKeep')).toBe(1);
     let after = finish(s);
     expect(after.pending?.kind).toBe('discard');
-    expect(after.pending?.label).toBe('手牌 3/1，选择一张弃掉');
+    expect(after.pending?.label).toBe('手牌 3/1，选择一张丢弃');
     // 每回合只弃一张，直到手牌数降回上限。
     for (let discarded = 1; discarded < 3; discarded++) {
       expect(after.pending?.kind).toBe('discard');
-      expect(after.pending?.label).toBe(`手牌 ${4 - discarded}/1，选择一张弃掉`);
+      expect(after.pending?.label).toBe(`手牌 ${4 - discarded}/1，选择一张丢弃`);
       after = choose(after, after.players[0].hand[0].uid);
     }
     expect(after.players[0].hand).toHaveLength(1);
@@ -1062,7 +1062,7 @@ describe('normal rules and deterministic games', () => {
     const s8 = game(1);
     const graveyard = s8.discard.slice(0, 1).map(c => ref('card', c.uid));
     if (graveyard.length) {
-      const act8 = card(s8, [{ op: 'choose', options: { op: 'literal', value: graveyard }, name: '卡', label: '挑一张弃掉的牌' }]);
+      const act8 = card(s8, [{ op: 'choose', options: { op: 'literal', value: graveyard }, name: '卡', label: '挑一张丢弃的牌' }]);
       expect(executeEffect(s8, act8).state.pending!.options.map(option => option.cardZone)).toEqual(['discard']);
     }
     // 卡片与非卡片混在一起时整组不标注（弹窗放不下玩家项）。

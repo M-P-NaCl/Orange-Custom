@@ -365,7 +365,7 @@ export function seatDisplayMarkers(input: SeatDisplayInput): DisplayMarker[] {
   const gifts = new Map<string, number>();
   for (const gift of input.gifts ?? []) {
     const definition = input.lookup(gift.definitionId);
-    // GIFT 卡的「持有期间」＝在手牌里（视图那份 `gifts` 就是从手牌统计的），打出去或弃掉就没了。
+    // GIFT 卡的「持有期间」＝在手牌里（视图那份 `gifts` 就是从手牌统计的），打出去或丢弃就没了。
     if (!definition?.display || definition.kind !== 'card' || definition.cardType !== 'gift') continue;
     gifts.set(gift.definitionId, (gifts.get(gift.definitionId) ?? 0) + gift.count);
   }

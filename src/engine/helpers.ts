@@ -378,7 +378,7 @@ export function discardCard(s: GameState, card: CardInstance) {
 }
 /**
  * 弃牌演出。使用卡片与触发陷阱的弃牌由各自的出卡演出呈现，不走这里；
- * 与抽牌一样是暗牌：只公布张数，不公布弃掉了哪张卡（视图里也只有弃牌堆的张数）。
+ * 与抽牌一样是暗牌：只公布张数，不公布丢弃了哪张卡（视图里也只有弃牌堆的张数）。
  */
 export function logDiscard(s: GameState, id: string, count: number, origin?: string) {
   if (count <= 0) return;

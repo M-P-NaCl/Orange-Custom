@@ -100,11 +100,13 @@ test('branch sections collapse, empty branches fill, comments and loose nodes st
   const branch = createNode('if');
   const then = createNode('action:notice');
   const comment = createNode('comment'); comment.config.text = '备注内容';
-  const literal = createNode('literal'); literal.config.valueType = 'finite'; literal.values.value = 5;
+  const literal = createNode('literal'); literal.config.valueType = 'text'; literal.values.value = '备注来源';
   graph.nodes.push(branch, then, comment, literal);
   graph.edges.push(
     { id: 'e0', source: graph.nodes[0].id, sourcePort: 'next', target: branch.id, targetPort: 'in', kind: 'exec' },
     { id: 'e1', source: branch.id, sourcePort: 'then', target: then.id, targetPort: 'in', kind: 'exec' },
+    // DEV-202：这颗常量喂进「弹窗提示」的文本口——它就展开在那一行下面的「数据来源」里。
+    { id: 'e2', source: literal.id, sourcePort: 'value', target: then.id, targetPort: 'text', kind: 'data' },
   );
   const card = { kind: 'card', id: 'flow-branch-card', name: '流程分支测试卡', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [graph], records: [], variables: [] } };
   const { hostKey } = await (await request.get('/api/config')).json();
@@ -116,33 +118,41 @@ test('branch sections collapse, empty branches fill, comments and loose nodes st
   await editor.getByRole('button', { name: '流程视图', exact: true }).click();
   const flow = editor.locator('.graph-flow');
   // 条件分支的两个执行出口各开一个小节：成立里挂着「弹窗提示」，不成立是空的（给一颗「接一段…」）。
-  await expect(flow.locator('.flow-section-head')).toHaveCount(2);
-  await expect(flow.locator('.flow-section').first()).toContainText('成立');
-  await expect(flow.locator('.flow-section').first().locator('.flow-row-title strong')).toHaveText(['弹窗提示']);
-  const elseSection = flow.locator('.flow-section').nth(1);
+  // DEV-202：「数据来源」小节挂在喂它的行下面——分支小节用 `:not(.sources)` 跟它区分开。
+  const branchSections = flow.locator('.flow-section:not(.sources)');
+  await expect(branchSections).toHaveCount(2);
+  await expect(branchSections.first()).toContainText('成立');
+  await expect(branchSections.first().locator('.flow-row-title strong')).toHaveText(['弹窗提示']);
+  const elseSection = branchSections.nth(1);
   await expect(elseSection).toContainText('不成立');
   await elseSection.locator('.flow-fill').click();
   const popover = page.locator('.flow-popover');
   await popover.getByLabel('搜索节点').fill('记录消息');
   await popover.locator('.node-library-item', { hasText: '记录消息' }).first().click();
   await expect(elseSection.locator('.flow-row-title strong')).toHaveText(['记录消息']);
-  // 小节可折叠：收起后里面的行不在 DOM 里，再点开还在。
-  await flow.locator('.flow-section-head').first().click();
-  await expect(flow.locator('.flow-section').first().locator('.flow-row')).toHaveCount(0);
-  await flow.locator('.flow-section-head').first().click();
-  await expect(flow.locator('.flow-section').first().locator('.flow-row-title strong')).toHaveText(['弹窗提示']);
-  // 注释与游离节点：注释是便签行（可读写），「常量」这类只挂数据的节点列在「未接入执行线的节点」里。
+  // 小节可折叠：收起后里面的行不在 DOM 里，再点开还在。`>` 直接子代——「成立」里还嵌着「数据来源」那颗头。
+  await branchSections.first().locator('> .flow-section-head').click();
+  await expect(branchSections.first().locator('> .flow-section-body .flow-row')).toHaveCount(0);
+  await branchSections.first().locator('> .flow-section-head').click();
+  await expect(branchSections.first().locator('> .flow-section-body .flow-row-title strong')).toHaveText(['弹窗提示']);
+  // 注释与游离节点：注释是便签行（可读写）。DEV-202：喂进流程行的纯计算节点就地展开在那行的
+  // 「数据来源」小节里（默认收起），游离区只剩注释。
   await expect(flow.locator('.flow-comment textarea')).toHaveValue('备注内容');
   await expect(flow.locator('.flow-loose')).toContainText('未接入执行线的节点');
-  await expect(flow.locator('.flow-loose .flow-row')).toContainText('常量');
-  // DEV-196：没接线的输出口写「未接」——游离那颗常量的结果口、入口那几颗对象输出都在这一档。
+  await expect(flow.locator('.flow-loose .flow-row')).toHaveCount(0);
+  const sourcesSection = flow.locator('.flow-section.sources').first();
+  await expect(sourcesSection).toContainText('数据来源');
+  await expect(sourcesSection.locator('.flow-row')).toHaveCount(0);
+  await sourcesSection.locator('.flow-section-head').click();
+  await expect(sourcesSection.locator('.flow-row-title strong')).toHaveText(['常量']);
+  // DEV-196：没接线的输出口写「未接」——入口那几颗对象输出都在这一档。
   await expect(flow.locator('.flow-chip.idle').first()).toBeVisible();
-  // DEV-201：行内下拉点开即用——点完焦点在 select 上、改值落回文档（挑「数值」保持图检查通过）。
-  const literalSelect = flow.locator('.flow-loose .flow-row').filter({ hasText: '常量' }).first().locator('select').first();
+  // DEV-201：行内下拉点开即用——点完焦点在 select 上、改值落回文档。
+  const literalSelect = sourcesSection.locator('.flow-row').first().locator('select').first();
   await literalSelect.click();
   await expect(literalSelect).toBeFocused();
-  await literalSelect.selectOption('number');
-  await expect(literalSelect).toHaveValue('number');
+  await literalSelect.selectOption('text');
+  await expect(literalSelect).toHaveValue('text');
   await flow.locator('.flow-comment textarea').fill('新备注');
   // 390px 宽不横向溢出（触摸档的核心判据）。
   await page.setViewportSize({ width: 390, height: 844 });

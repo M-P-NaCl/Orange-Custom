@@ -82,6 +82,8 @@ interface FlowViewContext {
   selection: string[]; highlight?: string; invalidIds: Set<string>;
   openDetails?: string; setOpenDetails: (id?: string) => void;
   collapsedSections: Set<string>; toggleSection: (key: string) => void;
+  /** DEV-202：「数据来源」小节默认收起——开着的键才在这一份集合里。 */
+  openSources: Set<string>; toggleSources: (key: string) => void;
   openLibrary: (anchor: FlowAnchor, label: string, event?: MouseEvent) => void;
   openPicker: (nodeId: string, portId: string, label: string, event?: MouseEvent) => void;
   openAttach: (nodeId: string, event: MouseEvent) => void;
@@ -168,6 +170,14 @@ function RowView({ row, loose = false, ctx }: { row: FlowRow; loose?: boolean; c
         </div>;
       })}
     </div>
+    {row.sources.length > 0 && <div className="flow-section sources">
+      <button className="flow-section-head" aria-expanded={ctx.openSources.has(`src:${node.id}`)} onClick={() => ctx.toggleSources(`src:${node.id}`)}>
+        <span aria-hidden="true">{ctx.openSources.has(`src:${node.id}`) ? '▾' : '▸'}</span> {tx('workshop.flow_sources')} <small>{row.sources.length}</small>
+      </button>
+      {ctx.openSources.has(`src:${node.id}`) && <div className="flow-section-body">
+        {row.sources.map(source => <RowView key={source.id} row={{ node: source, duplicate: false, execInputs: [], branches: [], sources: [] }} ctx={ctx} />)}
+      </div>}
+    </div>}
     {row.branches.map(branch => <SectionView key={branch.portId} branch={branch} nodeId={node.id} ctx={ctx} />)}
   </div>;
 }
@@ -190,6 +200,8 @@ function SectionView({ branch, nodeId, ctx }: { branch: FlowBranch; nodeId: stri
 export function GraphFlow(props: GraphFlowProps) {
   const { graph, document, readOnly, selection, highlight, invalidIds } = props;
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(new Set());
+  // DEV-202：「数据来源」小节默认收起——这份集合里的是**开着**的键。
+  const [openSources, setOpenSources] = useState<Set<string>>(new Set());
   const [openDetails, setOpenDetails] = useState<string | undefined>(undefined);
   const [library, setLibrary] = useState<{ anchor: FlowAnchor; label: string; pos?: { x: number; y: number } } | undefined>(undefined);
   const [librarySearch, setLibrarySearch] = useState('');
@@ -252,6 +264,7 @@ export function GraphFlow(props: GraphFlowProps) {
     return anchors;
   };
   const toggleSection = (key: string) => setCollapsedSections(previous => { const next = new Set(previous); if (next.has(key)) next.delete(key); else next.add(key); return next; });
+  const toggleSources = (key: string) => setOpenSources(previous => { const next = new Set(previous); if (next.has(key)) next.delete(key); else next.add(key); return next; });
 
   const callbackTemplates = (node: GraphNode) => {
     if (!usesSubgraphCallback(node)) return [];
@@ -262,7 +275,7 @@ export function GraphFlow(props: GraphFlowProps) {
     });
   };
   // DEV-201：行与小节在模块级，外部值经这一个 ctx 对象传入（prop，不是组件类型）。
-  const ctx: FlowViewContext = { graph, document, props, selection, highlight, invalidIds, openDetails, setOpenDetails, collapsedSections, toggleSection, openLibrary, openPicker, openAttach, trace, labelOf, callbackTemplates };
+  const ctx: FlowViewContext = { graph, document, props, selection, highlight, invalidIds, openDetails, setOpenDetails, collapsedSections, toggleSection, openSources, toggleSources, openLibrary, openPicker, openAttach, trace, labelOf, callbackTemplates };
 
   const lastRow = model.rows[model.rows.length - 1];
   const appendAnchor: FlowAnchor | undefined = lastRow ? { nodeId: lastRow.node.id, portId: 'next' } : undefined;
@@ -279,7 +292,7 @@ export function GraphFlow(props: GraphFlowProps) {
         <textarea aria-label={tx('workshop.s196')} value={String(item.node.config.text ?? '')} disabled={readOnly} onChange={event => props.onConfig(item.node.id, 'text', event.target.value)} />
         {!readOnly && <button aria-label={tx('workshop.flow_remove')} onClick={() => props.onRemove(item.node.id)}>✕</button>}
       </div>)}
-      {looseRows.map(item => <RowView key={item.node.id} loose row={{ node: item.node, duplicate: false, execInputs: [], branches: [] }} ctx={ctx} />)}
+      {looseRows.map(item => <RowView key={item.node.id} loose row={{ node: item.node, duplicate: false, execInputs: [], branches: [], sources: [] }} ctx={ctx} />)}
     </div>}
     {!readOnly && appendAnchor && <button className="flow-append" onClick={event => openLibrary(appendAnchor, tx('workshop.flow_append'), event)}>{tx('workshop.flow_append')}</button>}
     {library && <div className="flow-popover" role="dialog" aria-label={library.label} style={place(library.pos)}>

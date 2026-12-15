@@ -74,7 +74,7 @@ export const graphTexts = {
   'graph.param.on_reserve_gain_event_actor': '授予这份储备效果的单位（自己给自己就是自己）',
   'graph.param.on_reserve_gain_event_stacked': '0＝第一次获得这份效果，1＝在已有实例上叠层刷新',
   'graph.param.on_discard_event_actor': '执行弃牌操作的单位',
-  'graph.param.on_discard_event_target': '从手牌中弃掉卡片的玩家',
+  'graph.param.on_discard_event_target': '从手牌中丢弃卡片的玩家',
   'graph.param.before_move_event_actor': '准备掷骰移动的单位',
   'graph.param.before_move_event_from_panel': '移动开始前所在的格子',
   'graph.param.before_move_event_actor_2': '执行移动操作的单位',

@@ -141,16 +141,16 @@
 | 卡片/手牌查询 | 统计指定手牌数量 | `kit:countHand` | pure | 是 | 普通节点 |
 | 卡片/手牌查询 | 是否持有指定卡片 | `kit:hasCard` | pure | 是 | 普通节点 |
 | 卡片/手牌操作 | 抽牌 / 取牌 | `action:draw` | action | 否 | 普通节点 |
-| 卡片/手牌操作 | 弃掉若干手牌 | `action:discard` | action | 否 | 普通节点 |
+| 卡片/手牌操作 | 丢弃若干手牌 | `action:discard` | action | 否 | 普通节点 |
 | 卡片/手牌操作 | 生成卡片 | `action:giveCard` | action | 否 | 普通节点 |
 | 卡片/手牌操作 | 转交指定手牌 | `action:transferCard` | action | 否 | 普通节点 |
-| 卡片/手牌操作 | 弃置指定手牌 | `action:discardCard` | action | 否 | 普通节点 |
+| 卡片/手牌操作 | 丢弃指定手牌 | `action:discardCard` | action | 否 | 普通节点 |
 | 卡片/手牌操作 | 设置手牌标记 | `action:setMarker` | action | 否 | 普通节点 |
 | 卡片/手牌操作 | 使用卡片 | `action:useCard` | control | 否 | 普通节点 |
 | 卡片/卡组与弃牌堆查询 | 获取卡组顶 X 张 | `kit:deckTop` | pure | 是 | 普通节点 |
 | 卡片/卡组与弃牌堆查询 | 获取弃牌堆顶 X 张 | `kit:discardTop` | pure | 是 | 普通节点 |
 | 卡片/卡组操作 | 将卡组卡片加入手牌 | `action:deckToHand` | action | 否 | 普通节点 |
-| 卡片/卡组操作 | 将卡组卡片弃置 | `action:deckToDiscard` | action | 否 | 普通节点 |
+| 卡片/卡组操作 | 将卡组卡片丢弃 | `action:deckToDiscard` | action | 否 | 普通节点 |
 | 卡片/卡组操作 | 加入卡组 | `action:addToDeck` | action | 否 | 普通节点 |
 | 卡片/卡组操作 | 洗切卡组 | `action:shuffleDeck` | action | 否 | 普通节点 |
 | 全局效果/查询 | 查找全局效果 | `kit:globalInstances` | pure | 是 | 普通节点 |

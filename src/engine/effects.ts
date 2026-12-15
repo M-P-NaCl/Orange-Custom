@@ -722,7 +722,7 @@ function effectRunner(
             discarded++;
             hooks.push({ hook: 'onDiscard', context: context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self }) });
           }
-          // 与抽牌同样只发一条暗牌演出：公布张数，不公布弃掉了哪张卡。
+          // 与抽牌同样只发一条暗牌演出：公布张数，不公布丢弃了哪张卡。
           logDiscard(s, p.id, discarded, presentationOrigin(s, currentSource));
           break;
         }
@@ -764,7 +764,7 @@ function effectRunner(
             hooks.push({ hook: 'onDiscard', context: context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self }) });
           }
           logDiscard(s, p.id, discarded, presentationOrigin(s, currentSource));
-          // FB-064：这批一弃完卡组就见底 → 当场刷新。刚弃掉的这几张会被洗回新卡组，并按 FB-063 清掉随实例走的记录。
+          // FB-064：这批一弃完卡组就见底 → 当场刷新。刚丢弃的这几张会被洗回新卡组，并按 FB-063 清掉随实例走的记录。
           refreshDeck(s);
           break;
         }

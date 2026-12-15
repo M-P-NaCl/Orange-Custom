@@ -21,6 +21,12 @@ export interface FlowRow {
   execInputs: { nodeId: string; portId: string }[];
   /** 这颗节点自己的执行出口开出的分支小节（按端口顺序；「next」是链的延续，不算小节）。 */
   branches: FlowBranch[];
+  /**
+   * DEV-202：喂进这颗节点数据输入口的**纯计算节点**（不在执行树里、没有执行口）——
+   * UI 把它们就地展开在这行下面的「数据来源」小节里（默认收起），不再沉在底部游离区。
+   * 只展开直接来源一层：计算节点的计算节点仍走 ← 芯片跳转，数据环因此不会无限递归。
+   */
+  sources: GraphNode[];
 }
 
 export interface FlowBranch {
@@ -64,7 +70,7 @@ export function flowModel(graph: EffectGraph, document: EffectGraphDocument): Fl
       const node = graph.nodes.find(candidate => candidate.id === current);
       if (!node || guard.has(node.id)) break;
       guard.add(node.id);
-      if (shown.has(node.id)) { rows.push({ node, duplicate: true, execInputs: execInputsOf(graph, node.id), branches: [] }); break; }
+      if (shown.has(node.id)) { rows.push({ node, duplicate: true, execInputs: execInputsOf(graph, node.id), branches: [], sources: [] }); break; }
       shown.add(node.id);
       const { spec } = safeSpec(node, graph, document);
       const branches: FlowBranch[] = spec.outputs
@@ -73,7 +79,7 @@ export function flowModel(graph: EffectGraph, document: EffectGraphDocument): Fl
           const edge = graph.edges.find(candidate => candidate.kind === 'exec' && candidate.source === node.id && candidate.sourcePort === port.id);
           return { portId: port.id, portLabel: port.label, connected: !!edge, rows: edge ? walkChain(edge.target) : [] };
         });
-      rows.push({ node, duplicate: false, execInputs: execInputsOf(graph, node.id), branches });
+      rows.push({ node, duplicate: false, execInputs: execInputsOf(graph, node.id), branches, sources: [] });
       current = graph.edges.find(candidate => candidate.kind === 'exec' && candidate.source === node.id && candidate.sourcePort === 'next')?.target;
     }
     return rows;
@@ -81,7 +87,23 @@ export function flowModel(graph: EffectGraph, document: EffectGraphDocument): Fl
   const entry = graph.nodes.find(node => node.type === 'entry');
   const head = entry?.id ?? graph.nodes.find(node => !graph.edges.some(edge => edge.kind === 'exec' && edge.target === node.id && edge.targetPort === 'in'))?.id;
   const rows = walkChain(head);
-  const loose = graph.nodes.filter(node => !shown.has(node.id)).map(node => ({ node, isComment: node.type === 'comment' }));
+  // DEV-202：就地展开的候选＝喂进某颗流程行数据口的纯计算节点（不在执行树里、没有执行 in／next 口、不是注释）。
+  const rowIds = new Set<string>();
+  const collect = (list: FlowRow[]) => list.forEach(row => { rowIds.add(row.node.id); collect(row.branches.flatMap(branch => branch.rows)); });
+  collect(rows);
+  const feeders = graph.nodes.filter(node => {
+    if (rowIds.has(node.id) || node.type === 'comment') return false;
+    const { spec } = safeSpec(node, graph, document);
+    if (spec.inputs.some(port => port.type.kind === 'exec') || spec.outputs.some(port => port.type.kind === 'exec')) return false;
+    return graph.edges.some(edge => edge.kind === 'data' && edge.source === node.id && rowIds.has(edge.target));
+  });
+  const assignSources = (list: FlowRow[]) => list.forEach(row => {
+    row.sources = feeders.filter(feeder => graph.edges.some(edge => edge.kind === 'data' && edge.source === feeder.id && edge.target === row.node.id));
+    row.branches.forEach(branch => assignSources(branch.rows));
+  });
+  assignSources(rows);
+  const inlineIds = new Set(feeders.map(node => node.id));
+  const loose = graph.nodes.filter(node => !shown.has(node.id) && !inlineIds.has(node.id)).map(node => ({ node, isComment: node.type === 'comment' }));
   return { rows, loose };
 }
 
@@ -103,6 +125,13 @@ export function flowCanMove(graph: EffectGraph, nodeId: string, direction: 'up' 
  */
 export function flowInsertAfter(graph: EffectGraph, document: EffectGraphDocument, anchor: FlowAnchor, node: GraphNode): void {
   if (!graph.nodes.some(candidate => candidate.id === node.id)) graph.nodes.push(node);
+  // DEV-202：锚点出口也得**真实存在**——挂在纯节点（没有 next 口）或 return（没有执行出口）上的锚点接不了线，
+  // 硬接会留下「端口不存在」的坏线；这两种锚点下新节点直接进游离区。
+  const anchorNode = graph.nodes.find(candidate => candidate.id === anchor.nodeId);
+  if (anchorNode) {
+    const { spec: anchorSpec } = safeSpec(anchorNode, graph, document);
+    if (!anchorSpec.outputs.some(port => port.type.kind === 'exec' && port.id === anchor.portId)) return;
+  }
   const edge = graph.edges.find(candidate => candidate.kind === 'exec' && candidate.source === anchor.nodeId && candidate.sourcePort === anchor.portId);
   const { spec } = safeSpec(node, graph, document);
   const hasIn = spec.inputs.some(port => port.type.kind === 'exec' && port.id === 'in');
