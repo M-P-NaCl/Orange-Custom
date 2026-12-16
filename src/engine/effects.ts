@@ -14,7 +14,7 @@ import { consumeReserves, endReserves, findReserve, grantReserve } from './reser
 import { inlineReserveScope } from '../shared/inlineReserves';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, isRecordOnlyEvent, passiveRecipient } from '../shared/effectRoots';
-import { bounded, applyWorkMusic, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, isFollowerInstance, logDiscard, moveUnit, log, player, reconcileMaxHp, refreshDeck, removeDisabled, reserveGainHookEvent, roll, stat, presentationOrigin, perspectiveCharacterId, uid, unit, unitName, type HookEvent } from './helpers';
+import { bounded, applyWorkMusic, applyFieldMusic, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, isFollowerInstance, logDiscard, moveUnit, log, player, reconcileMaxHp, refreshDeck, removeDisabled, reserveGainHookEvent, roll, stat, presentationOrigin, perspectiveCharacterId, uid, unit, unitName, type HookEvent } from './helpers';
 import { BLANK_HYPER_ID, resolveCardDefinition } from '../shared/blankHyper';
 import { executeGraph, type GraphTraceData } from './graphRuntime';
 // 动态费用（真人 2026-11-19）：「使用卡片」节点扣星前要取这张卡此刻的基础费用，与 game.ts 出牌那条同源。
@@ -86,14 +86,14 @@ function effectChoices(s: GameState, values: Exclude<Value, Value[]>[], characte
 
 function listeners(s: GameState, event: HookEvent): Job[] {
   const jobs: Job[] = [];
-  const add = (id: string, self: string, reserveInstanceId?: string, cardInstanceId?: string) => {
+  const add = (id: string, self: string, reserveInstanceId?: string, cardInstanceId?: string, ignoreAcquireFilter = false) => {
     const source = findDefinition(s, id);
     // DEV-75（真人 11-19 02:18：「给卡片响应的事件添加一个种类『获得此卡时』。可以用于即时显示卡片标记等状态」）：
     // 这一条只属于**被拿到手里的那一张实例**，所以先按实例 ID 筛掉其余订阅者——作者不用再在图上比
     // 「事件卡片实例 ID == 这张卡片实例」（那是「有玩家获得卡片后」那种全局事件的写法）。
     // 放在最前面：角色、地图、储备效果与已经插到地图上的旗帜手上那份实例根本不存在，一并挡掉，
     // 与 shared/effectRoots.ts 里「只有卡片本体能订阅」那条互为两道门（界面不给出、跑起来也不响）。
-    if (event.hook === 'onAcquire' && cardInstanceId !== event.context.event?.eventCardUid) return;
+    if (event.hook === 'onAcquire' && !ignoreAcquireFilter && cardInstanceId !== event.context.event?.eventCardUid) return;
     // DEV-133（真人 2026-11-30：「给储备效果的响应事件中增加『获得此效果时』的事件」）：同一款做法用在储备上——
     // 这一条只属于**刚被授予的那一份储备实例**，所以先按实例 ID 筛掉其余订阅者。于是同一位玩家身上同定义的
     // 另一份实例（交叉型各实例独立）、别的作品名下那份实例都不会被连带触发；能挂上这条的本来也只有储备效果自己
@@ -104,7 +104,9 @@ function listeners(s: GameState, event: HookEvent): Job[] {
     // GIFT 仍按 FB-020 第六波的既有口径在手上全功率生效；BANNER 的常驻修正本来就只认已放置那份，没在这条循环里。
     // DEV-75 开的一个小口子：手牌里的旗帜卡也能听见「获得此卡时」，但下面 isRecordOnlyEvent 把它按只读记录跑——
     // 旗子在手里能给自己打个标记，仍然改不了血、扣不了星，不与 FB-062 打架。
-    if (cardInstanceId !== undefined && source?.kind === 'card' && source.cardType === 'banner' && event.hook !== 'onPlay' && event.hook !== 'onAcquire') return;
+    // FB-143：场地卡在手未展开时与旗帜同口径——只响应 onPlay/onAcquire（onAcquire 只读记录）；
+    // 展开场地后由下面 `s.field` 那条循环按全功率挂上，其余事件才生效。
+    if (cardInstanceId !== undefined && source?.kind === 'card' && (source.cardType === 'banner' || source.cardType === 'field') && event.hook !== 'onPlay' && event.hook !== 'onAcquire') return;
     if (source && !s.disabled.includes(id) && acceptsEffectHook(source, event.hook) && source.scripts.some(v => v.event === event.hook)) {
       // FB-020（第三轮返工）：手牌里的普通卡片（非 GIFT / BANNER）也订阅标准事件，但以「只读记录」模式执行：
       // 绑定这张实例（卡片记录写它自己），triggerRecord 门控禁一切改变游戏状态的操作。GIFT 一并绑定实例便于记录。
@@ -121,6 +123,8 @@ function listeners(s: GameState, event: HookEvent): Job[] {
   for (const p of s.players) if (p.follower && !p.follower.removed && ((s.battle && [s.battle.attacker, s.battle.defender].includes(p.follower.id)) || (event.hook==='afterBattle'&&[event.context.eventPlayer,event.context.target].includes(p.follower.id)))) add(p.follower.characterId, p.follower.id);
   add(s.mapId, event.context.eventPlayer);
   for (const banner of s.banners) add(banner.card.definitionId, banner.owner);
+  // FB-143：场上唯一生效的场地卡按全功率响应全部事件（展开后不再受在手只读/只响应两条的限制）。
+  if (s.field) add(s.field.card.definitionId, s.field.owner, undefined, undefined, true);
   for (const reserve of s.reserves ?? []) add(reserve.definitionId, reserve.owner, reserve.id);
   return jobs;
 }
@@ -273,7 +277,8 @@ function effectRunner(
           : found.location === 'deck' ? 'deck'
           : found.location === 'discard' ? 'discard'
           : found.location === 'trap' ? 'trap'
-          : found.location === 'banner' ? 'banner' : 'playing';
+          : found.location === 'banner' ? 'banner'
+          : found.location === 'field' ? 'field' : 'playing';
         return { definitionId: found.card.definitionId, zone };
       }
       return isReference(value) && value.$ref === 'cardDefinition' && s.catalog.cards[id] ? { definitionId: id, zone: 'definition' } : undefined;
@@ -365,6 +370,22 @@ function effectRunner(
               if (op === 'endBattle' || op === 'endTurn') {
                 if (op === 'endBattle' && !s.battle) return false;
                 s.tasks.unshift({ type: op === 'endTurn' ? 'abortTurn' : 'abortBattle', sourceId: sourceId() });
+                return true;
+              }
+              // FB-143（真人 2026-12-16）：「清除场地」——废弃当前展开的场地。没有场地时什么都不做、也不报错；
+              // 有场地时旧场地卡走 discardCard（与替换同一口径：不触发「丢弃此卡时」，起步卡移除、生成卡消失），
+              // 并写一条清除日志——DEV-214 追记（真人 2026-12-16）：来源取「清除场地这个效果」（sourceId()，
+              // 与「结束战斗」同口径），不是场地本身；音乐也直接中止（追记：真人澄清「暂停是说直接中止」——
+              // 与回退链末端同一写法：显式清空＋隐藏日志）。
+              if (op === 'clearField') {
+                const field = s.field;
+                if (!field) return false;
+                const source = s.catalog.cards[field.card.definitionId];
+                s.field = undefined;
+                discardCard(s, field.card);
+                log(s, t('engine.log.field_cleared', { owner: unitName(s, ctx.self), card: source?.name ?? field.card.definitionId }), 'card', { player: ctx.self, sourceId: sourceId() });
+                s.music = null;
+                log(s, t('music.changed'), 'info', { logHidden: true });
                 return true;
               }
               if (op === 'extraTurn') {
@@ -784,6 +805,7 @@ function effectRunner(
               if (found.owner) found.owner.hand = found.owner.hand.filter(card => card.uid !== found.card.uid);
               else if (found.location === 'deck') s.deck = s.deck.filter(card => card.uid !== found.card.uid);
               else if (found.location === 'discard') s.discard = s.discard.filter(card => card.uid !== found.card.uid);
+              else if (found.location === 'field') s.field = undefined;
               else { s.traps = s.traps.filter(trap => trap.card.uid !== found.card.uid); s.banners = s.banners.filter(trap => trap.card.uid !== found.card.uid); }
               incoming.push(found.card);
             }
@@ -1152,8 +1174,20 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
   };
   const { run, reserveFor } = effectRunner(s, () => currentSource, tick, hooks, jobs, answers, undefined, findActiveCard, useCard);
 
+  // FB-143：展开场地——场上同时只能有一个场地；新场地展开时旧场地失效（旧卡走 discardCard，不触发 onDiscard 钩子）。
+  // 旧 uid 与新 uid 相同（从场地槽里再次使用同一张卡）时不弃旧，直接原地刷新。
+  function unfoldField(card: CardInstance, ctx: EffectContext) {
+    const source = s.catalog.cards[card.definitionId];
+    if (s.field && s.field.card.uid !== card.uid) {
+      const old = s.field.card;
+      discardCard(s, old);
+      log(s, t('engine.log.field_replaced', { owner: unitName(s, ctx.self), card: source?.name ?? card.definitionId, old: s.catalog.cards[old.definitionId]?.name ?? old.definitionId }), 'card', { player: ctx.self, sourceId: source?.id });
+    }
+    s.field = { card, owner: ctx.self };
+  }
   function placeOrDiscard(card: CardInstance, ctx: EffectContext, place?: Activation['place']) {
-    if (place) (place === 'trap' ? s.traps : s.banners).push({ card, panel: ctx.panel, owner: ctx.self, hidden: place === 'trap' });
+    if (place === 'field') unfoldField(card, ctx);
+    else if (place) (place === 'trap' ? s.traps : s.banners).push({ card, panel: ctx.panel, owner: ctx.self, hidden: place === 'trap' });
     else discardCard(s, card);
   }
 
@@ -1163,12 +1197,18 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
     // 玩家从手牌打出与「使用卡片」节点——都先过这里再跑 onPlay 图），陷阱＝**触发时**（触发那一趟的
     // activation 没带 place，布防那一趟 place === 'trap'，正好只把前者换歌），礼物＝**获得时**
     // （在 helpers 的 cardAcquireHookEvents 漏斗里换，这里不重复）。没配音乐完全不改动当前音乐。
-    if (source.cardType !== 'gift' && !(source.cardType === 'trap' && place === 'trap')) applyWorkMusic(s, source.music);
-    if (place !== 'trap') {
-      const actor = unitName(s, ctx.self);
-      const text = source.cardType === 'trap' ? t('roomx.5264', { p0: actor }) : t('roomx.5265', { p0: actor });
-      const cueActor = source.cardType === 'trap' ? ctx.target : ctx.self;
-      log(s, text, 'card', { player: ctx.self, card: { id: source.id, name: source.name }, presentation: { type: 'card', actor: cueActor, cardId: source.id } });
+    if (source.cardType === 'field' && place === 'field') {
+      // FB-143：场地卡展开时按 卡片音乐→使用者角色音乐→地图音乐→停止 回退，并写展开日志与出卡演出。
+      applyFieldMusic(s, ctx.self, source.music);
+      log(s, t('engine.log.field_unfolded', { owner: unitName(s, ctx.self), card: source.name }), 'card', { player: ctx.self, card: { id: source.id, name: source.name }, presentation: { type: 'card', actor: ctx.self, cardId: source.id } });
+    } else {
+      if (source.cardType !== 'gift' && !(source.cardType === 'trap' && place === 'trap')) applyWorkMusic(s, source.music);
+      if (place !== 'trap') {
+        const actor = unitName(s, ctx.self);
+        const text = source.cardType === 'trap' ? t('roomx.5264', { p0: actor }) : t('roomx.5265', { p0: actor });
+        const cueActor = source.cardType === 'trap' ? ctx.target : ctx.self;
+        log(s, text, 'card', { player: ctx.self, card: { id: source.id, name: source.name }, presentation: { type: 'card', actor: cueActor, cardId: source.id } });
+      }
     }
     if (source.cardType !== 'trap' || place === 'trap') hooks.push({ hook: 'onCardPlayed', context: cardContext });
     return cardContext;
@@ -1191,7 +1231,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
     if (!source || s.disabled.includes(source.id) || (config.requireLevel !== false && p.level < source.level)) return false;
     const battle = s.battle;
     if (source.cardType === 'battle' && !battle) return false;
-    const place = source.cardType === 'trap' ? 'trap' : source.cardType === 'banner' ? 'banner' : undefined;
+    const place = source.cardType === 'trap' ? 'trap' : source.cardType === 'banner' ? 'banner' : source.cardType === 'field' ? 'field' : undefined;
     if (place === 'trap' && s.traps.some(trap => trap.panel === p.position)) return false;
     const rules = cardPassiveRules(s, actor);
     // 动态费用（真人 2026-11-19）：「使用卡片」节点扣的星也与真人出牌同源——
@@ -1207,6 +1247,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
     const remove = (cards: CardInstance[]) => cards.splice(cards.indexOf(card), 1);
     if (found.owner) remove(found.owner.hand);
     else if (found.location === 'deck' || found.location === 'discard') remove(s[found.location]);
+    else if (found.location === 'field') s.field = undefined;
     else {
       const placed = found.location === 'trap' ? s.traps : s.banners;
       placed.splice(placed.findIndex(item => item.card === card), 1);

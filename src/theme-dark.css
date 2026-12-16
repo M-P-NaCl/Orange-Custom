@@ -175,6 +175,10 @@ html[data-theme="dark"] .hand-card.selected,html[data-theme="dark"] .hand-card.s
 html[data-theme="dark"] .hand-card.is-blank-hyper{background:#282828;box-shadow:inset 0 0 0 1px #4a4a4a}
 html[data-theme="dark"] .blank-hyper-badge{background:#5c615a;color:#e9e9e9}
 html[data-theme="dark"] .empty-hand{color:#8e8e8e}
+/* DEV-215：纯深灰下的类型字章与卡面水印——卡面底色变深（#2f2f2f），字章颜色提亮一档才读得到；
+   水印本就极淡，同样提一档明度保证认得出形状。色相照旧走 --card-h（覆盖口径不变）。 */
+html[data-theme="dark"] .card-type-icon{color:hsl(var(--card-h,44) 50% 62%)}
+html[data-theme="dark"] .hand-card-wm{color:hsl(var(--card-h,44) 45% 60%)}
 html[data-theme="dark"] .game-page .board-stage .board-legend{background:#252525;color:#969696}
 html[data-theme="dark"] .board-legend{color:#969696}
 html[data-theme="dark"] .motion-toggle{color:#9a9a9a}

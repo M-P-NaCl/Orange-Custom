@@ -19,11 +19,13 @@ export const EVENT_FIELD_LABELS = {
 export const CARD_LABELS = {
   boost: t('common.card_type.boost'), battle: t('common.card_type.battle'), trap: t('common.card_type.trap'),
   event: t('common.card_type.event'), gift: t('common.card_type.gift'), banner: t('common.card_type.banner'),
+  field: t('common.card_type.field'),
 } satisfies Record<CardType, string>;
 /** FB-027：卡片选择弹窗里每个卡面下方的来源标签（引擎只下发区域代码，文案集中在这里）。 */
 export const CARD_ZONE_LABELS = {
   ownHand: t('common.card_zone.own_hand'), otherHand: t('common.card_zone.other_hand'), deck: t('common.card_zone.deck'), discard: t('common.card_zone.discard'),
   trap: t('common.card_zone.trap'), banner: t('common.card_zone.banner'), playing: t('common.card_zone.playing'), definition: t('common.card_zone.definition'),
+  field: t('common.card_zone.field'),
 } satisfies Record<import('./types').CardZone, string>;
 /**
  * FB-052：卡片种类标签。带 `id` 时先认那张内置空白 Hyper 卡——它的数值跟着角色的真 Hyper 走，

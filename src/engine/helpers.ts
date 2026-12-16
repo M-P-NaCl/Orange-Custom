@@ -105,6 +105,8 @@ function passiveSources(s: GameState, recipient: Unit): PassiveSource[] {
     }
   }
   for (const banner of s.banners) found.push({ source: s.catalog.cards[banner.card.definitionId], owner: banner.owner, layers: 1 });
+  // FB-143：场上唯一生效的场地卡也是一条常驻来源（展开后全功率生效，owner＝展开者）。
+  if (s.field) found.push({ source: s.catalog.cards[s.field.card.definitionId], owner: s.field.owner, layers: 1 });
   for (const effect of s.reserves ?? []) found.push({ source: findReserve(s.catalog, effect.definitionId), owner: effect.owner, layers: effect.layers, reserveInstanceId: effect.id });
   return found;
 }
@@ -328,6 +330,18 @@ export function applyWorkMusic(s: GameState, music?: import('../shared/music').M
   if (!music) return;
   s.music = structuredClone(music);
   log(s, t('music.changed'), 'info', { logHidden: true });
+}
+/**
+ * FB-143：场地卡展开时的音乐回退链——卡片音乐 → 使用者角色音乐 → 地图音乐 → 停止。
+ * 即使场地卡没配音乐也走这条链（与其余作品「没配就不改音乐」的口径不同）；无音乐时显式清空
+ * 并留一条隐藏日志，客户端据此停止当前播放。使用者可以是随从实例，角色音乐按它的 characterId 取。
+ */
+export function applyFieldMusic(s: GameState, ownerId: string, cardMusic?: import('../shared/music').Music | null) {
+  const owner = unit(s, ownerId);
+  const character = s.catalog.characters[owner.characterId];
+  const music = cardMusic ?? character?.music ?? s.catalog.maps[s.mapId]?.music ?? null;
+  if (music) applyWorkMusic(s, music);
+  else { s.music = null; log(s, t('music.changed'), 'info', { logHidden: true }); }
 }
 /**
  * DEV-75（真人 11-19 02:18「给卡片响应的事件添加一个种类『获得此卡时』」）：
@@ -568,6 +582,8 @@ export function removeDisabled(s: GameState, sourceId: string) {
   }
   s.traps = s.traps.filter(t => t.card.definitionId !== sourceId);
   s.banners = s.banners.filter(t => t.card.definitionId !== sourceId);
+  // FB-143：场地卡失效时场上场地一并撤掉。
+  if (s.field && s.field.card.definitionId === sourceId) s.field = undefined;
   if (s.reserves) {
     // FB-054：一件作品结束时，它自己携带的卡内储备实例一并清掉——卡片与角色同一条口径。
     const removed = new Set([sourceId, ...inlineReservesOf(s.catalog.cards[sourceId] ?? s.catalog.characters[sourceId]).map(reserve => reserve.id)]);

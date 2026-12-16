@@ -33,6 +33,8 @@ export const nodeCategories = [
   { id: 'game.battle', label: tx('node.help.category_battle') },
   { id: 'game.turn', label: tx('node.help.category_turn') },
   { id: 'game.panel', label: tx('node.help.enrich_node_definition_.6') },
+  // FB-143（真人 2026-12-16）：「清除场地」单独一个末级目录——照「伤害调整」（passive.damage）与「随从」两族的先例。
+  { id: 'game.field', label: tx('node.help.category_field') },
   { id: 'cards.handQuery', label: tx('convenience.hand_options_') },
   { id: 'cards.handAction', label: tx('node.help.enrich_node_definition_.5') },
   { id: 'cards.deckQuery', label: tx('convenience.property_config_.6') },
@@ -89,6 +91,7 @@ const groupedTypes: Record<NodeCategoryId, readonly string[]> = {
   'game.battle': ['action:battle', 'action:endBattle'],
   'game.turn': ['action:endTurn', 'action:extraTurn'],
   'game.panel': ['action:move', 'action:panel'],
+  'game.field': ['action:clearField'],
   'cards.handQuery': ['kit:filterHand', 'kit:countHand', 'kit:hasCard'],
   'cards.handAction': ['action:draw', 'action:discard', 'action:giveCard', 'action:transferCard', 'action:discardCard', 'action:setMarker', 'action:useCard'],
   'cards.deckQuery': ['kit:deckTop', 'kit:discardTop'],

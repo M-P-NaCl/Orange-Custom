@@ -9,7 +9,7 @@ import { mapBoardLayout } from '../shared/mapLayout';
 // DEV-173（真人 2026-12-09）：地图「背景图片」——作品只存链接与摆放参数，运行时按链接加载画成背景。
 // 加载与渲染在 components/MapBackground.tsx 一处收口，几何在 shared/mapBackground.ts 一处算；
 // 地图编辑器画布（workshop/MapCanvas.tsx）渲染的是同一份，所以对局内显示与编辑期间相同。
-import { MapBackgroundLayer } from './MapBackground';
+import { FieldBackgroundLayer, MapBackgroundLayer } from './MapBackground';
 import { movementStepMs } from './presentationQueue';
 import { t } from '../shared/text';
 import { bannersOnPanel } from '../shared/bannerStatus';
@@ -116,7 +116,7 @@ function fieldFxShape(layer: FieldFxLayer, particle: FieldFxParticle) {
 function FieldFxLayerView({ layer, rect, color }: { layer: FieldFxLayer; rect: FieldFxRect; color: string }) {
   const particles = fieldFxParticles(layer, rect);
   return <g className={`field-fx field-fx-${layer.kind}`} data-field-fx-kind={layer.kind} data-field-fx-tone={layer.tone}
-    data-field-fx-definition={layer.definitionId} data-field-fx-count={layer.count}
+    data-field-fx-definition={layer.definitionId} data-field-fx-count={layer.count} data-field-fx-seat={layer.seat ?? ''}
     style={{ '--field-fx-color': color } as React.CSSProperties}>
     {layer.kind === 'fog' && <defs><linearGradient id={`field-fx-fog-${layer.definitionId}`} x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stopColor={color} stopOpacity="0" /><stop offset=".5" stopColor={color} stopOpacity=".55" /><stop offset="1" stopColor={color} stopOpacity="0" />
@@ -517,11 +517,14 @@ export function Board({ focusRequest, overlay, selectablePanels = [], selectable
   }, [svg, measureViewRect]);
   const drawnFlashes = (flashes ?? []).filter(item => !isCameraFlashKind(item.flash.kind));
   // FB-137（DEV-192）：此刻地图上正在场的场地特效——全局实例里配了 fieldFx 的那几帧。
+  // FB-143：场地卡展开后也进同一份合并/封顶/层序（场地算最新一份来源）。
   // 持有者过滤在这里做（`owner === '__global'`），合并／封顶三类／固定层序全在 `fieldFxLayers`；
-  // 席位色这一档按**当前回合玩家**现取（全局没有持有者，真人拍板跟当前回合走）。
+  // 全局层席位色按**当前回合玩家**现取；场地层席位色按展开这张场地卡的使用者席位（随从展开取主人席位）。
   const fieldFxSeatColor = active ? SEAT_COLORS[active.seat] : undefined;
+  const fieldOwner = game?.field ? (game.players.find(p => p.id === game.field!.owner) ?? game.players.find(p => p.follower?.id === game.field!.owner)) : undefined;
   const fieldFxActive = game ? fieldFxLayers({
     reserves: game.reserves?.filter(effect => effect.owner === GLOBAL_EFFECT_OWNER),
+    field: game.field ? { definitionId: game.field.card.definitionId, seat: fieldOwner?.seat } : undefined,
     lookup: withDisplayOwnerImage(id => findReserve(game.catalog, id) ?? game.catalog.cards[id], game.catalog),
   }) : [];
   // 追记拍板 2026-12-14：横幅文本那一帧单独画在低层（格子下方、地图背景图片上方，见 svg 里那组
@@ -529,6 +532,7 @@ export function Board({ focusRequest, overlay, selectablePanels = [], selectable
   // 封顶三类／合并／密度不变，仍全在 `fieldFxLayers` 里定。
   const fieldFxTopLayers = fieldFxActive.filter(layer => layer.kind !== 'iconBanner');
   const fieldFxBannerLayers = fieldFxActive.filter(layer => layer.kind === 'iconBanner');
+  const fieldFxLayerColor = (layer: FieldFxLayer) => flashColor(layer.tone, layer.seat !== undefined ? SEAT_COLORS[layer.seat] : fieldFxSeatColor);
   useBoardCameraFx(camera, cameraFlashes ?? [], !!game && !cameraTools && !wholeBoard, flash => { const placed = flashPlacement(flash); return { x: placed.x, y: placed.y }; }, { x: layout.left + maxX / 2, y: layout.top + maxY / 2 });
   return <>{game && !cameraTools && <div className="board-camera" aria-label={t('room.ui.s217')}>
     {/* DEV-169（真人 2026-12-09：对局内地图的缩放从放大／缩小两颗按钮改为滑条）：1 倍＝看得见整盘、
@@ -574,12 +578,14 @@ export function Board({ focusRequest, overlay, selectablePanels = [], selectable
     {/* DEV-173：背景图片画在点阵与格子之下（没配／没加载出来时整层为空）。棋盘矩形与编辑器同一份
         （mapBoardLayout），平铺／单张的几何都在 shared/mapBackground.ts 一处算。 */}
     <MapBackgroundLayer background={map.background} layout={layout} />
+    {/* FB-143：场地卡的背景图片层级高于地图背景、低于棋盘内容；按显示区域等比铺满、不随地图拖动。 */}
+    <FieldBackgroundLayer background={game?.field ? game.catalog.cards[game.field.card.definitionId]?.background : undefined} rect={viewRect} />
     <rect x={layout.left} y={layout.top} width={maxX} height={maxY} fill="url(#board-dots)" opacity=".6" />
     {/* FB-137 追记（真人 2026-12-14「横幅文字的显示层级调低」）：横幅文本那一帧例外——**格子下方、
         地图背景图片上方**，单独一组：连线、格子、棋子都压得住它，沉进氛围层；其余几种照旧压
         棋子上方（见下面那组 `field-fx-layer`）。画法与豁免闸门与顶层共用同一套。 */}
     {!!fieldFxBannerLayers.length && <g className="field-fx-layer field-fx-banner-layer" aria-hidden="true">
-      {fieldFxBannerLayers.map(layer => <FieldFxLayerView key={layer.kind} layer={layer} rect={viewRect} color={flashColor(layer.tone, fieldFxSeatColor)} />)}
+      {fieldFxBannerLayers.map(layer => <FieldFxLayerView key={layer.kind} layer={layer} rect={viewRect} color={fieldFxLayerColor(layer)} />)}
     </g>}
     {/* DEV-176：连线压得住背景图——每条路线先垫一圈白色晕圈（board-route-halo，只比线身宽一圈多一点），
         线身走深色（board-route-line），箭头黑实心＋白描边（board-route-arrow）。样式在 styles.css 一处，
@@ -829,7 +835,7 @@ export function Board({ focusRequest, overlay, selectablePanels = [], selectable
         循环动画在 game-presentation.css 里点名豁免三道闸门（节奏「无」／系统减动效／
         验证夹具都压不住）——照画且照转。 */}
     {!!fieldFxTopLayers.length && <g className="field-fx-layer" aria-hidden="true">
-      {fieldFxTopLayers.map(layer => <FieldFxLayerView key={layer.kind} layer={layer} rect={viewRect} color={flashColor(layer.tone, fieldFxSeatColor)} />)}
+      {fieldFxTopLayers.map(layer => <FieldFxLayerView key={layer.kind} layer={layer} rect={viewRect} color={fieldFxLayerColor(layer)} />)}
     </g>}
     {overlay}
   </svg>

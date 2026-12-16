@@ -3,7 +3,7 @@ import {
   FIELD_FX_DRAW_ORDER, FIELD_FX_KINDS, FIELD_FX_MAX_KINDS, FIELD_FX_PARTICLE_COUNTS,
   fieldFxContent, fieldFxDensity, fieldFxLayers, fieldFxParticleCount, fieldFxParticles, fieldFxUsesContent,
 } from '../src/shared/fieldFx';
-import type { Definition, FieldFx, ReserveDefinition } from '../src/shared/types';
+import type { CardDefinition, Definition, FieldFx, ReserveDefinition } from '../src/shared/types';
 
 /**
  * FB-137（真人 2026-12-14「给全局效果增加场地特效」，DEV-192）：场地特效那份**数据与几何**的走查。
@@ -20,6 +20,9 @@ function bareGlobal(id: string, extra: Partial<ReserveDefinition> = {}): Reserve
 }
 function reserveWithFx(id: string, fieldFx: FieldFx): ReserveDefinition {
   return { id, kind: 'reserve', name: `储备 ${id}`, author: '', revision: 1, description: '', stacking: 'stack', unit: 'turn', scripts: [], fieldFx } as ReserveDefinition;
+}
+function fieldCard(id: string, fieldFx?: FieldFx): CardDefinition {
+  return { id, kind: 'card', name: `场地 ${id}`, author: '', revision: 1, description: '', scripts: [], cardType: 'field', cost: 0, level: 1, maxCopies: 1, hyper: false, ...(fieldFx ? { fieldFx } : {}) } as CardDefinition;
 }
 /** 一份「按 ID 反查定义」的目录（Board 那边传的是 `withDisplayOwnerImage(findReserve)`，形状一样）。 */
 function lookupOf(...definitions: Definition[]) {
@@ -70,6 +73,36 @@ describe('field effects (FB-137)', () => {
     });
     expect(latest).toHaveLength(1);
     expect([latest[0].definitionId, latest[0].tone, latest[0].count]).toEqual([last.id, 'purple', 2]);
+  });
+
+  it('treats an unfolded field card as the newest source and carries its owner seat (FB-143)', () => {
+    // 同种：场地卡与全局雨合并成一帧，count 加 1，最新定义/配色取场地卡，席位色取展开者席位（seat）。
+    const globalRain = globalFx('fx-global-rain', { kind: 'rain', tone: 'blue', source: 'image' }, { stacking: 'stack' });
+    const fieldRain = fieldCard('fx-field-rain', { kind: 'rain', tone: 'seat', source: 'image' });
+    const merged = fieldFxLayers({
+      reserves: [{ definitionId: globalRain.id, layers: 2 }],
+      field: { definitionId: fieldRain.id, seat: 3 },
+      lookup: lookupOf(globalRain, fieldRain),
+    });
+    expect(merged).toHaveLength(1);
+    expect([merged[0].kind, merged[0].definitionId, merged[0].tone, merged[0].count, merged[0].density, merged[0].seat])
+      .toEqual(['rain', 'fx-field-rain', 'seat', 3, 2, 3]);
+    // 异种：场地卡算最新一份来源，必进三类上限；最早的全局类被挤掉，留下的照固定层序排。
+    const kinds = ['rain', 'snow', 'fog', 'stars'] as const;
+    const globals = kinds.map(kind => globalFx(`fx-${kind}`, { kind, tone: 'gold', source: 'image' }, { stacking: 'cross' }));
+    const fieldFirefly = fieldCard('fx-field-firefly', { kind: 'firefly', tone: 'seat', source: 'image' });
+    const kept = fieldFxLayers({
+      reserves: globals.map(item => ({ definitionId: item.id, layers: 1 })),
+      field: { definitionId: fieldFirefly.id, seat: 1 },
+      lookup: lookupOf(...globals, fieldFirefly),
+    });
+    expect(kept).toHaveLength(FIELD_FX_MAX_KINDS);
+    expect(kept.map(layer => layer.kind)).toEqual(['fog', 'firefly', 'stars']);
+    expect(kept.find(layer => layer.kind === 'firefly')?.seat).toBe(1);
+    // 场地卡没配 fieldFx 不画；查不到定义也静默跳过。
+    const bare = fieldCard('fx-field-bare');
+    expect(fieldFxLayers({ field: { definitionId: bare.id, seat: 0 }, lookup: lookupOf(bare) })).toEqual([]);
+    expect(fieldFxLayers({ field: { definitionId: 'fx-field-ghost', seat: 0 }, lookup: lookupOf(bare) })).toEqual([]);
   });
 
   it('keeps at most the three newest kinds and drops the older ones', () => {

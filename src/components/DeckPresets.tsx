@@ -5,6 +5,8 @@ import { CARD_LABELS } from '../shared/labels';
 // FB-109（真人 2026-11-25 01:21）：这一竖条的颜色与卡面同一份色相表（Hyper 一律橙）。
 import { cardHueStyle } from '../shared/cardTypePalette';
 import { t, tp } from '../shared/text';
+// DEV-215（真人 2026-12-17）：预设编辑行信息行行首的类型字章（与卡面、选择窗口同一份图标表）。
+import { CardTypeIcon } from './CardTypeIcon';
 import { HelpTip } from './HelpTip';
 // FB-088（真人 2026-11-23 10:41）：卡组预设的数据层（存储、上限、超额修剪）在 shared/deckPresets.ts，
 // 这里只管「攒一份预设」这件事的界面：一份固定 10 张、从这台电脑的作品库（含只读导入的那些）里挑，
@@ -56,7 +58,7 @@ export function DeckPresetManager({ catalog, notify, close }: { catalog: Catalog
       <label>{t('workshop.deck_presets_name')}<input value={draft.name} maxLength={DECK_PRESET_NAME_LIMIT} onChange={event => setDraft({ ...draft, name: event.target.value })} /></label>
       <div className="deck-heading"><h3>{t('workshop.deck_presets_cards')}</h3>{draft.cards.length > 0 && <button type="button" className="text-button" onClick={() => setDraft({ ...draft, cards: [] })}>{t('room.ui.jsx.30')}</button>}<span className={draft.cards.length === DECK_PRESET_CARDS ? 'good' : ''}>{t('workshop.deck_presets_of', { p0: tp(draft.cards.length), p1: tp(DECK_PRESET_CARDS) })}</span></div>
       {stale.length > 0 && <p className="subtle">{stale.map(id => catalog.cards[id]?.name ?? id).join('、')}{t('workshop.deck_presets_stale')}</p>}
-      <div className="deck-list deck-preset-cards">{pool.map(card => { const count = draft.cards.filter(id => id === card.id).length; return <div key={card.id} className="deck-row"><span className={`card-type-dot type-${card.hyper ? 'hyper' : card.cardType}`} style={cardHueStyle(card)} /><div><strong>{card.name}</strong><small>{t('room.ui.jsxp.16', { p0: tp(CARD_LABELS[card.cardType]), p1: tp(card.maxCopies) })}</small></div><button type="button" className="step-button" disabled={!count} onClick={() => changeDraftCard(card.id, -1)} aria-label={t('roomx.5271', { p0: card.name })}>−</button><span>{count}</span><button type="button" className="step-button" disabled={count >= card.maxCopies || draft.cards.length >= DECK_PRESET_CARDS} onClick={() => changeDraftCard(card.id, 1)} aria-label={t('roomx.5272', { p0: card.name })}>＋</button></div>; })}</div>
+      <div className="deck-list deck-preset-cards">{pool.map(card => { const count = draft.cards.filter(id => id === card.id).length; return <div key={card.id} className="deck-row"><span className={`card-type-dot type-${card.hyper ? 'hyper' : card.cardType}`} style={cardHueStyle(card)} /><div><strong>{card.name}</strong><small><CardTypeIcon card={card} />{t('room.ui.jsxp.16', { p0: tp(CARD_LABELS[card.cardType]), p1: tp(card.maxCopies) })}</small></div><button type="button" className="step-button" disabled={!count} onClick={() => changeDraftCard(card.id, -1)} aria-label={t('roomx.5271', { p0: card.name })}>−</button><span>{count}</span><button type="button" className="step-button" disabled={count >= card.maxCopies || draft.cards.length >= DECK_PRESET_CARDS} onClick={() => changeDraftCard(card.id, 1)} aria-label={t('roomx.5272', { p0: card.name })}>＋</button></div>; })}</div>
       {pool.length === 0 && <p className="subtle">{t('workshop.deck_presets_no_cards')}</p>}
       <div className="inline-actions deck-preset-actions">
         <button type="button" className="button primary" onClick={saveDraft}><Check size={16} />{t('workshop.deck_presets_save')}</button>

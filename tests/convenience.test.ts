@@ -59,6 +59,11 @@ describe('convenience nodes', () => {
     expect(run('health', { target: a }).outputs).toMatchObject({ hp: 2, missing: state.catalog.characters['seed-wanderer'].hp - 2, full: false });
     expect(run('compareUnits', { left: a, right: b }).outputs).toEqual({ difference: -4, greater: false, equal: false, less: true });
   });
+  it('offers field among the hand card-type filter options (FB-143)', () => {
+    const spec = convenienceNodes.find(n => n.type === 'kit:filterHand')!;
+    expect(spec.configOptions?.cardType.map(([id]) => id)).toContain('field');
+    expect(spec.configOptions?.cardType.find(([id]) => id === 'field')?.[1]).toBe('场地');
+  });
   it('reads the deck top without touching the draw pile (FB-018)', () => {
     const { run, state } = setup();
     const top = state.deck.slice(0, 2).map(c => ref('card', c.uid));

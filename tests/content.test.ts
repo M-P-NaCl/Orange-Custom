@@ -163,6 +163,37 @@ describe('portable, validated content',()=>{
     expect(validatePack(legacy).definitions.every(item => !('fieldFx' in item))).toBe(true);
   });
 
+  it('carries the field card type, fieldFx and background through saving and accepts version 7 (FB-143)', () => {
+    // FB-143（真人 2026-12-16）：新卡片种类 field 与场地特效/背景字段走同一条校验与字节往返；
+    // CONTENT_VERSION 升 8，1～7 旧包继续认（只是旧客户端不认场地卡的作品）。
+    const fieldCard = (id: string, extra: Record<string, unknown>): CardDefinition => ({
+      id, kind: 'card', name: `场地卡 ${id}`, author: '', revision: 1, description: '', scripts: [],
+      cardType: 'field', cost: 0, level: 1, maxCopies: 3, hyper: false, ...extra,
+    } as CardDefinition);
+    const pack = { format: 'orange-forge' as const, version: CONTENT_VERSION, name: 'FB-143', definitions: [
+      fieldCard('fb143-fx', { fieldFx: { kind: 'rain', tone: 'seat', source: 'image' }, background: { url: 'https://example.com/field.png' } }),
+      fieldCard('fb143-plain', {}),
+    ] };
+    const validated = validatePack(pack);
+    const fx = validated.definitions.find(item => item.id === 'fb143-fx') as CardDefinition;
+    expect(fx.cardType).toBe('field');
+    expect(fx.fieldFx).toEqual({ kind: 'rain', tone: 'seat', source: 'image' });
+    expect(fx.background).toEqual({ url: 'https://example.com/field.png' });
+    expect('fieldFx' in validated.definitions.find(item => item.id === 'fb143-plain')!).toBe(false);
+    expect('background' in validated.definitions.find(item => item.id === 'fb143-plain')!).toBe(false);
+    const round = decodePack(encodePack(validated));
+    expect((round.definitions.find(item => item.id === 'fb143-fx') as CardDefinition).background?.url).toBe('https://example.com/field.png');
+    expect((round.definitions.find(item => item.id === 'fb143-fx') as CardDefinition).fieldFx?.kind).toBe('rain');
+    // 场地背景链接复用地图背景口径：无效链接当场点名；额外字段被 .strict() 拒掉。
+    expect(() => validatePack({ ...pack, definitions: [fieldCard('fb143-bad-url', { background: { url: 'field.png' } })] })).toThrow('背景图片的链接无效');
+    expect(() => validatePack({ ...pack, definitions: [fieldCard('fb143-bad-shape', { background: { url: 'https://example.com/field.png', tile: true } })] })).toThrow();
+    // 旧包（版本号 7）照旧通得过，版本号回写为当前 CONTENT_VERSION。
+    const legacy = structuredClone(samplePack());
+    legacy.version = 7;
+    expect(validatePack(legacy).version).toBe(CONTENT_VERSION);
+    expect(validatePack(legacy).definitions.every(item => !('fieldFx' in item) && !('background' in item))).toBe(true);
+  });
+
   /** 一张形状对得上的专属费用子图：零入参、第一个输出是数值、直接返回 2。 */
   function costGraph() {
     const graph = createGraph('function', '费用算法');

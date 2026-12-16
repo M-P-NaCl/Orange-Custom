@@ -25,7 +25,10 @@
   color: #49594a;
   text-align: left;
 }
-.character-card > .card-art { border-radius: 5px; }
+/* DEV-216：角色卡图不再是 `.character-card` 的直接子元素——它与正下方那列标签同属新的
+   `.character-card-media` 竖条（与 HandCard 的 `.hand-card-media` 同一档，口径见 minimal.css），
+   这条随之从直接子元素改成后辈选择器。 */
+.character-card .card-art { border-radius: 5px; }
 .character-card-info { display: grid; align-content: start; gap: 7px; padding: 8px; overflow-wrap: anywhere; }
 .character-card-stats, .character-card-info p { font-size: 11px; margin: 0; }
 .character-card-button { display: block; margin: 10px 0 18px; padding: 0; }

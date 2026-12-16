@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
-import type { MapBackground } from '../shared/types';
-import { backgroundGeometry, normalizeBackground, type MapBoardRect } from '../shared/mapBackground';
+import type { FieldBackground, MapBackground } from '../shared/types';
+import { backgroundGeometry, fieldBackgroundGeometry, normalizeBackground, type FieldBackgroundRect, type MapBoardRect } from '../shared/mapBackground';
 
 /**
  * DEV-173（真人 2026-12-09）：地图「背景图片」的**加载与渲染**一处收口。
@@ -96,4 +96,19 @@ export function MapBackgroundLayer({ background, layout }: Props) {
         fill={tint.color} opacity={tint.opacity} pointerEvents="none" aria-hidden />}
     </g>
   </>;
+}
+/**
+ * FB-143：场地卡的背景图片层。按 `rect`（棋盘显示区域 `viewRect`）等比 cover 铺满、居中裁切，
+ * 不随地图拖动；层级高于地图背景、低于棋盘内容。加载中／失败／没有配置都不画任何东西。
+ */
+export function FieldBackgroundLayer({ background, rect }: { background?: FieldBackground; rect: FieldBackgroundRect }) {
+  const entry = useBackgroundImage(background?.url);
+  if (!background || !entry || entry.status !== 'ready') return null;
+  const geometry = fieldBackgroundGeometry(background, { width: entry.width, height: entry.height }, rect);
+  if (!geometry) return null;
+  return <g className="field-background-layer">
+    <image className="field-background" data-field-background="cover" href={background.url}
+      x={geometry.x} y={geometry.y} width={geometry.width} height={geometry.height}
+      preserveAspectRatio="none" pointerEvents="none" aria-hidden />
+  </g>;
 }

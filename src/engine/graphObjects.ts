@@ -16,6 +16,11 @@ export function findCard(s: GameState, id: string): { card: CardInstance; owner?
   for (const owner of s.players) { const card = owner.hand.find(c => c.uid === id); if (card) return { card, owner, location: 'hand' }; }
   for (const location of ['deck', 'discard'] as const) { const card = s[location].find(c => c.uid === id); if (card) return { card, location }; }
   for (const location of ['trap', 'banner'] as const) { const placed = s[location === 'trap' ? 'traps' : 'banners'].find(c => c.card.uid === id); if (placed) return { card: placed.card, location, panel: placed.panel }; }
+  // FB-143：场上唯一生效的场地卡——owner 取展开者对应的玩家（随从展开则取主人），没有格子落点。
+  if (s.field && s.field.card.uid === id) {
+    const owner = s.players.find(p => p.id === s.field!.owner) ?? s.players.find(p => p.follower?.id === s.field!.owner);
+    return { card: s.field.card, owner, location: 'field' };
+  }
 }
 export function resolveObject(s: GameState, kind: ObjectKind, id: string, ctx: EffectContext, locateCard = findCard): unknown {
   switch (kind) {
@@ -132,6 +137,8 @@ export function objectProperty(s: GameState, value: Value, key: string, ctx: Eff
     if (key === 'npcs') return s.npcs.map(p => ref('npc', p.id));
     if (key === 'map') return ref('map', s.mapId);
     if (key === 'battle') return s.battle ? ref('battle', '__battle') : null;
+    // FB-143（真人 2026-12-16）：对局暴露当前生效的场地卡实例；没有场地时为空值。
+    if (key === 'fieldCard') return s.field ? ref('card', s.field.card.uid) : null;
     if (key === 'fieldEvents') return s.activeFieldEvents;
     // FB-018：卡组查询辅助计数（只读，不泄露牌序）。
     if (key === 'deckCount') return s.deck.length;

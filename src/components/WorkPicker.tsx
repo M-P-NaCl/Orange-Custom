@@ -13,6 +13,10 @@ import { EMPTY_WORK_FILTER, collectWorkFilterOptions, matchesWorkFilter, sortWor
 import { workPickerMatchesQuery, workPickerSummaryText, workPickerTabMatches, workPickerTabs, type WorkPickerSummary, type WorkPickerTab } from '../shared/workPicker';
 import { Board } from './Board';
 import { CardArt } from './CardArt';
+// DEV-215（真人 2026-12-17）：卡片行的信息行行首加一枚类型字章（非卡片行不加）。
+import { CardTypeIcon } from './CardTypeIcon';
+// DEV-216（真人 2026-12-17）：卡名那一行的标签——与卡面标签同一颗胶囊，横排顶右边（覆盖在 styles.css 的 `.work-picker-row-tags`）。
+import { CardTags } from './CardTags';
 import { CardText } from './CardText';
 import { ContentDetails, inspectDefinition, type Inspection } from './ContentDetails';
 import { HelpTip } from './HelpTip';
@@ -279,8 +283,8 @@ export function WorkPicker({ mode, title, entries, catalog, initialSelected, ini
           return <li key={definition.id} className="work-picker-row" title={t('workshopx.9279', { p0: entry.kindLabel ?? contentWorkLabel(definition), p1: definition.id })} {...pressRow(rowInspect(definition))}>
             <span className="work-picker-row-art" aria-hidden="true"><WorkPickerArt definition={definition} /></span>
             <span className="work-picker-row-copy">
-              <span className="work-picker-row-title"><strong>{definition.name}</strong>{renderBadges(entry)}</span>
-              <small>{[workPickerMeta(definition, entry.kindLabel), definition.author].filter(Boolean).join(' · ')} · r{definition.revision}</small>
+              <span className="work-picker-row-title"><strong>{definition.name}</strong>{renderBadges(entry)}<CardTags tags={definition.tags} className="work-picker-row-tags" /></span>
+              <small>{definition.kind === 'card' && <CardTypeIcon card={definition} />}{[workPickerMeta(definition, entry.kindLabel), definition.author].filter(Boolean).join(' · ')} · r{definition.revision}</small>
               {entry.note && <small>{t('workshop.jsxp.10', { p0: tp(entry.note), p1: tp(inlineReservesOf(definition).length ? t('workshopx.9264', { p0: inlineReservesOf(definition).length }) : '') })}</small>}
               <small className="work-picker-row-id"><code>{definition.id}</code></small>
             </span>
@@ -298,8 +302,8 @@ export function WorkPicker({ mode, title, entries, catalog, initialSelected, ini
               <div className={`work-picker-row work-picker-row-choice ${selected ? 'is-selected' : ''}`} role="option" aria-selected={selected} tabIndex={0} title={t('workshopx.9279', { p0: entry.kindLabel ?? contentWorkLabel(definition), p1: definition.id })} onClick={() => chooseSingle(definition)} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); chooseSingle(definition); } }} {...pressRow(rowInspect(definition))}>
                 <span className="work-picker-row-art" aria-hidden="true"><WorkPickerArt definition={definition} /></span>
                 <span className="work-picker-row-copy">
-                  <span className="work-picker-row-title"><strong>{definition.name}</strong>{renderBadges(entry)}{selected && <em className="work-picker-check">✓</em>}</span>
-                  <small>{[workPickerMeta(definition, entry.kindLabel), definition.author].filter(Boolean).join(' · ')}</small>
+                  <span className="work-picker-row-title"><strong>{definition.name}</strong>{renderBadges(entry)}{selected && <em className="work-picker-check">✓</em>}<CardTags tags={definition.tags} className="work-picker-row-tags" /></span>
+                  <small>{definition.kind === 'card' && <CardTypeIcon card={definition} />}{[workPickerMeta(definition, entry.kindLabel), definition.author].filter(Boolean).join(' · ')}</small>
                   {entry.note && <small>{t('workshop.jsxp.10', { p0: tp(entry.note), p1: tp(inlineReservesOf(definition).length ? t('workshopx.9264', { p0: inlineReservesOf(definition).length }) : '') })}</small>}
                   <span className="work-picker-row-desc"><CardText text={definition.description || t('room.ui.s228')} /></span>
                 </span>
@@ -315,8 +319,8 @@ export function WorkPicker({ mode, title, entries, catalog, initialSelected, ini
               <input type="checkbox" checked={checked} disabled={locked} aria-label={t('workpicker.select_work', { p0: definition.name })} onChange={() => toggle(definition.id)} />
               <span className="work-picker-row-art" aria-hidden="true"><WorkPickerArt definition={definition} /></span>
               <span className="work-picker-row-copy">
-                <span className="work-picker-row-title"><strong>{definition.name}</strong>{renderBadges(entry)}</span>
-                <small>{[workPickerMeta(definition, entry.kindLabel), definition.author].filter(Boolean).join(' · ')} · r{definition.revision}</small>
+                <span className="work-picker-row-title"><strong>{definition.name}</strong>{renderBadges(entry)}<CardTags tags={definition.tags} className="work-picker-row-tags" /></span>
+                <small>{definition.kind === 'card' && <CardTypeIcon card={definition} />}{[workPickerMeta(definition, entry.kindLabel), definition.author].filter(Boolean).join(' · ')} · r{definition.revision}</small>
                 {entry.note && <small>{t('workshop.jsxp.10', { p0: tp(entry.note), p1: tp(inlineReservesOf(definition).length ? t('workshopx.9264', { p0: inlineReservesOf(definition).length }) : '') })}</small>}
                 <span className="work-picker-row-desc"><CardText text={definition.description || t('room.ui.s228')} /></span>
                 {auto.has(definition.id) && <small className="work-picker-forced">{t('workshop.jsxp.11', { p0: tp(by.slice(0, 2).join('、')), p1: tp(by.length > 2 ? '…' : ''), p2: tp(entry.revision !== undefined ? t('workshop.s161') : '') })}</small>}

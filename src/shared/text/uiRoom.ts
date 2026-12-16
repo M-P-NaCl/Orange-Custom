@@ -119,6 +119,8 @@ export const uiRoomTexts = {
   'room.ui.value_2': '后攻',
   'room.ui.value_3': '触发陷阱',
   'room.ui.value_4': '使用卡片',
+  // FB-143：场地卡的出卡演出眉行写「展开场地」。
+  'room.ui.value_4_field': '展开场地',
   'room.ui.value_5': '星星',
   'room.ui.text_0': '战斗结束',
   'room.ui.text_1': '获得胜利',
@@ -654,7 +656,6 @@ export const uiRoomTexts = {
   'room.ui.follower_cue_lose': '「{name}」离开了',
   'room.ui.follower_cue_swap': '「{name}」与玩家交换了',
 } as const;
-
 
 
 

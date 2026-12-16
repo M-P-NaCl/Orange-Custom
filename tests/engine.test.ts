@@ -12,6 +12,7 @@ import { capturePresentation } from '../src/shared/presentationState';
 import { cardTypeLabel } from '../src/shared/labels';
 import { RULE_VERSION, CHOICE_SKIP_VALUE, type CardDefinition, type GameState, type Hook, type PassiveEffect, type PlayerSetup, type Statement } from '../src/shared/types';
 import type { ObjectReference } from '../src/shared/graph/types';
+import { createGraph, createNode } from '../src/shared/graph/types';
 
 function game(count = 1, cpu = false, seed = 42) {
   const catalog = toCatalog(samplePack());
@@ -225,6 +226,108 @@ describe('normal rules and deterministic games', () => {
     const placedHp = asNumber(placed.players[0].hp);
     const afterPlace = fire(placed);
     expect(asNumber(afterPlace.players[0].hp)).toBe(placedHp + 1);
+  });
+  // FB-143（真人 2026-12-16）：场地卡展开/替换/全功率响应与「没有 onPlay 效果也展开」。
+  it('unfolds a field card on play, replaces the old field, and makes the field respond to all events (FB-143)', () => {
+    let s = game(2);
+    const fieldDef: CardDefinition = { ...s.catalog.cards['seed-pocket'], id: 'test-field-a', name: '场地甲', cardType: 'field', scripts: [
+      { event: 'onDamage', body: [{ op: 'change', target: { op: 'context', key: 'self' }, stat: 'stars', amount: { op: 'literal', value: 1 } }] },
+      { event: 'onPlay', body: [{ op: 'change', target: { op: 'context', key: 'self' }, stat: 'stars', amount: { op: 'literal', value: 2 } }] },
+    ] } as CardDefinition;
+    s.catalog.cards[fieldDef.id] = fieldDef;
+    s.players[0].hand.push({ uid: 'field-a', definitionId: fieldDef.id });
+    const fire = (state: GameState) => {
+      const hooks: HookEvent[] = [];
+      damageHp(state, 'u0', 1, '', hooks);
+      for (const h of hooks) state = executeEffect(state, { sourceId: '__hook', hook: h.hook, context: h.context }, [], true).state;
+      return state;
+    };
+    const starsBefore = asNumber(s.players[0].stars);
+    // 在手未展开：场地卡只响应 onPlay/onAcquire，其余事件（onDamage）不生效。
+    const inHand = fire(s);
+    expect(asNumber(inHand.players[0].stars)).toBe(starsBefore);
+    // 使用场地卡：移出手牌、展开场地（即使有 onPlay 效果也照常执行），并写展开日志。
+    const played = executeEffect(inHand, { sourceId: fieldDef.id, hook: 'onPlay', context: context(inHand, 'u0'), cardUid: 'field-a', discard: true, place: 'field' }, [], true);
+    expect(played.trace.error).toBeUndefined();
+    expect(played.state.field?.card.uid).toBe('field-a');
+    expect(played.state.field?.owner).toBe('u0');
+    expect(played.state.players[0].hand.some(c => c.uid === 'field-a')).toBe(false);
+    expect(asNumber(played.state.players[0].stars)).toBe(starsBefore + 2);
+    expect(played.state.events.some(event => event.text.includes('展开了场地'))).toBe(true);
+    // 展开后场地全功率响应其余事件。
+    const unfolded = fire(played.state);
+    expect(asNumber(unfolded.players[0].stars)).toBe(starsBefore + 3);
+    // 新场地展开：旧场地失效（旧卡进弃牌堆、写替换日志），旧场地不再响应事件，新场地生效。
+    const fieldDef2: CardDefinition = { ...fieldDef, id: 'test-field-b', name: '场地乙', scripts: [
+      { event: 'onDamage', body: [{ op: 'change', target: { op: 'context', key: 'self' }, stat: 'stars', amount: { op: 'literal', value: 10 } }] },
+    ] } as CardDefinition;
+    unfolded.catalog.cards[fieldDef2.id] = fieldDef2;
+    unfolded.players[0].hand.push({ uid: 'field-b', definitionId: fieldDef2.id });
+    const replaced = executeEffect(unfolded, { sourceId: fieldDef2.id, hook: 'onPlay', context: context(unfolded, 'u0'), cardUid: 'field-b', discard: true, place: 'field' }, [], true);
+    expect(replaced.trace.error).toBeUndefined();
+    expect(replaced.state.field?.card.uid).toBe('field-b');
+    expect(replaced.state.discard.some(c => c.uid === 'field-a')).toBe(true);
+    expect(replaced.state.events.some(event => event.text.includes('原场地'))).toBe(true);
+    const starsBeforeReplace = asNumber(replaced.state.players[0].stars);
+    const afterReplace = fire(replaced.state);
+    expect(asNumber(afterReplace.players[0].stars)).toBe(starsBeforeReplace + 10);
+    // 没有 onPlay 脚本的场地卡：使用后照样展开场地并替换旧场地。
+    const bareDef: CardDefinition = { ...fieldDef, id: 'test-field-bare', name: '无效果场地', scripts: [] } as CardDefinition;
+    afterReplace.catalog.cards[bareDef.id] = bareDef;
+    afterReplace.players[0].hand.push({ uid: 'field-bare', definitionId: bareDef.id });
+    const barePlay = executeEffect(afterReplace, { sourceId: bareDef.id, hook: 'onPlay', context: context(afterReplace, 'u0'), cardUid: 'field-bare', discard: true, place: 'field' }, [], true);
+    expect(barePlay.trace.error).toBeUndefined();
+    expect(barePlay.state.field?.card.uid).toBe('field-bare');
+    expect(barePlay.state.discard.some(c => c.uid === 'field-b')).toBe(true);
+  });
+  // FB-143：场地卡在手 onAcquire 按只读记录（与旗帜同口径），onDraw 等其余事件不响应。
+  it('keeps a field card in hand to onPlay/onAcquire with onAcquire as a read-only record (FB-143)', () => {
+    const s = game(2);
+    const fieldDef: CardDefinition = { ...s.catalog.cards['seed-pocket'], id: 'test-field-acquire', cardType: 'field', scripts: [
+      { event: 'onDraw', body: [{ op: 'setMarker', value: { op: 'literal', value: '抽到不该响' } }] },
+      { event: 'onAcquire', body: [
+        { op: 'setMarker', value: { op: 'literal', value: '场地到手' } },
+        { op: 'change', target: { op: 'context', key: 'self' }, stat: 'stars', amount: { op: 'literal', value: 100 } },
+      ] },
+    ] } as CardDefinition;
+    s.catalog.cards[fieldDef.id] = fieldDef;
+    s.deck.unshift({ uid: 'field-acq', definitionId: fieldDef.id });
+    const starsBefore = asNumber(s.players[0].stars);
+    const run = executeEffect(s, card(s, [{ op: 'draw', target: self, count: literal(1), mode: 'draw' }]), [], true);
+    expect(run.trace.error).toBeUndefined();
+    expect(run.state.players[0].hand.find(c => c.uid === 'field-acq')?.memory?.__marker).toBe('场地到手');
+    expect(asNumber(run.state.players[0].stars)).toBe(starsBefore);
+    expect(run.state.events.some(event => event.text.includes('跳过在手记录'))).toBe(true);
+  });
+  // FB-143：场地卡常驻效果只在展开后生效；「使用卡片」节点也能展开场地并替换旧场地。
+  it('applies field passive effects only after unfolding and unfolds via action:useCard (FB-143)', () => {
+    const s = game(2);
+    const baseAtk = asNumber(stat(s, 'u0', 'atk'));
+    const fieldDef: CardDefinition = { ...s.catalog.cards['seed-pocket'], id: 'test-field-passive', cardType: 'field', passive: { atk: 3 } } as CardDefinition;
+    s.catalog.cards[fieldDef.id] = fieldDef;
+    s.players[0].hand.push({ uid: 'field-passive', definitionId: fieldDef.id });
+    expect(asNumber(stat(s, 'u0', 'atk'))).toBe(baseAtk);
+    const played = executeEffect(s, { sourceId: fieldDef.id, hook: 'onPlay', context: context(s, 'u0'), cardUid: 'field-passive', discard: true, place: 'field' }, [], true);
+    expect(played.trace.error).toBeUndefined();
+    expect(asNumber(stat(played.state, 'u0', 'atk'))).toBe(baseAtk + 3);
+    // action:useCard 节点：从手牌使用场地卡，展开场地（即使没有 onPlay 脚本）。
+    const s2 = game(2);
+    const bareDef: CardDefinition = { ...s2.catalog.cards['seed-pocket'], id: 'test-field-use', cardType: 'field', scripts: [] } as CardDefinition;
+    s2.catalog.cards[bareDef.id] = bareDef;
+    s2.players[0].hand.push({ uid: 'field-use', definitionId: bareDef.id });
+    const graph = createGraph('event', '使用场地', 'onPlay');
+    const useNode = createNode('action:useCard');
+    useNode.values.card = ref('card', 'field-use');
+    graph.nodes.push(useNode);
+    graph.edges.push({ id: 'exec-use', source: graph.nodes[0].id, sourcePort: 'next', target: useNode.id, targetPort: 'in', kind: 'exec' });
+    const hostDef = s2.catalog.cards['seed-pocket'];
+    hostDef.effectGraph = { version: 2, graphs: [graph], variables: [], records: [] };
+    hostDef.scripts = [{ event: 'onPlay', body: [{ op: 'graph', graphId: graph.id }] }];
+    const used = executeEffect(s2, { sourceId: hostDef.id, hook: 'onPlay', context: context(s2, 'u0') }, [], true);
+    expect(used.trace.error).toBeUndefined();
+    expect(used.state.field?.card.uid).toBe('field-use');
+    expect(used.state.players[0].hand.some(c => c.uid === 'field-use')).toBe(false);
+    expect(used.state.events.some(event => event.text.includes('展开了场地'))).toBe(true);
   });
   // DEV-75（真人 2026-11-19 02:18）：「给卡片响应的事件添加一个种类『获得此卡时』。可以用于即时显示卡片标记等状态。」
   // 单测钉三件事：① 六种进手途径都登记这条，进手那一刻标记就写好（不必等下一个事件才看得见）；

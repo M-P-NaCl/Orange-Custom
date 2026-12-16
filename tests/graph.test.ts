@@ -64,6 +64,43 @@ describe('extra turn node', () => {
     expect(result.state.extraTurns).toEqual({ u0: 2 });
   });
 });
+// FB-143（真人 2026-12-16）：对局的「场地卡」属性与「清除场地」节点——属性返回当前生效的场地实例；
+// 节点把场地整个废弃（与替换同一口径：不触发「丢弃此卡时」；没有场地也不报错）。
+describe('field card on the game object', () => {
+  it('exposes the unfolded field card and clears it with action:clearField (FB-143)', () => {
+    const s = setup();
+    const gameRef = ref('game', s.state.id);
+    const gameCtx = context(s.state, 'u0');
+    expect(objectProperties.game.some(property => property.id === 'fieldCard' && property.type.kind === 'optional')).toBe(true);
+    // 没有场地：属性读空值；「清除场地」什么都不做，也不报错。
+    expect(objectProperty(s.state, gameRef, 'fieldCard', gameCtx, false)).toBeNull();
+    const clear = s.node('action:clearField');
+    s.edge(s.graph.nodes[0], 'next', clear, 'in', 'exec');
+    const empty = s.run();
+    expect(empty.trace.error).toBeUndefined();
+    expect(empty.state.field).toBeUndefined();
+    // 展开一张场地卡：属性读到那张实例；清除后场地槽清空、旧卡进弃牌堆、写清除日志。
+    const fieldDef: CardDefinition = { ...s.state.catalog.cards['seed-pocket'], id: 'test-field-clear', name: '待清除场地', cardType: 'field', scripts: [
+      { event: 'onDiscard', body: [{ op: 'change', target: { op: 'context', key: 'self' }, stat: 'stars', amount: { op: 'literal', value: 5 } }] },
+    ] } as CardDefinition;
+    s.state.catalog.cards[fieldDef.id] = fieldDef;
+    s.state.field = { card: { uid: 'field-clear', definitionId: fieldDef.id }, owner: 'u0' };
+    expect(objectProperty(s.state, gameRef, 'fieldCard', gameCtx, false)).toEqual({ $ref: 'card', id: 'field-clear' });
+    const stars = asNumber(s.state.players[0].stars);
+    // DEV-214 追记：先摆上当前音乐——清除后应直接中止（s.music 清空，与回退链末端同一写法）。
+    s.state.music = { source: 'youtube', url: 'https://youtu.be/M7lc1UVf-VE' };
+    const cleared = s.run();
+    expect(cleared.trace.error).toBeUndefined();
+    expect(cleared.state.field).toBeUndefined();
+    expect(cleared.state.discard.some(card => card.uid === 'field-clear')).toBe(true);
+    expect(cleared.state.events.some(event => event.text.includes('清除了场地'))).toBe(true);
+    // 与替换同一口径：「丢弃此卡时」不触发。
+    expect(asNumber(cleared.state.players[0].stars)).toBe(stars);
+    // DEV-214 追记：音乐直接中止；日志来源取「清除场地这个效果」（本作品），不是场地本身。
+    expect(cleared.state.music).toBeNull();
+    expect(cleared.state.events.find(event => event.text.includes('清除了场地'))?.sourceId).toBe(s.definition.id);
+  });
+});
 
 describe('shared subgraphs', () => {
   it.each(['onReserveGain', 'onAcquire', 'onPlay'] as const)('round-trips the %s event template without owner metadata or reserve variables', hook => {
@@ -454,6 +491,14 @@ describe('typed graph compiler and runtime', () => {
     const field = objectProperties.cardDefinition.find(p => p.id === 'battleUsable');
     expect(field?.label).toBe('可在战斗中使用');
     expect(field?.type).toEqual(t.boolean);
+  });
+  it('lists field among readable card definition types and card locations (FB-143)', () => {
+    const cardType = objectProperties.cardDefinition.find(p => p.id === 'cardType');
+    expect(cardType?.type.kind).toBe('enum');
+    expect(cardType?.type.kind === 'enum' ? cardType.type.values : []).toContain('field');
+    const location = objectProperties.card.find(p => p.id === 'location');
+    expect(location?.type.kind).toBe('enum');
+    expect(location?.type.kind === 'enum' ? location.type.values : []).toContain('field');
   });
   it('adds text concatenation into the existing operator list of 计算 / 比较 (FB-067)', () => {
     const s = setup();
@@ -1280,13 +1325,19 @@ describe('convenience graph integration', () => {
       isRecordOnlyEvent({ ...definition, cardType: 'banner' } as CardDefinition, 'onDamage'),
       isRecordOnlyEvent({ ...definition, cardType: 'gift' } as CardDefinition, 'onAcquire'),
       isRecordOnlyEvent({ ...definition, cardType: 'gift' } as CardDefinition, 'onDamage'),
-    ]).toEqual([true, false, true, true, false, false, false]);
+      // FB-143：场地卡在手 onAcquire 只读；其余事件展开场地后才全功率生效（isRecordOnlyEvent 返回 false）。
+      isRecordOnlyEvent({ ...definition, cardType: 'field' } as CardDefinition, 'onAcquire'),
+      isRecordOnlyEvent({ ...definition, cardType: 'field' } as CardDefinition, 'onDamage'),
+      isRecordOnlyEvent({ ...definition, cardType: 'field' } as CardDefinition, 'onPlay'),
+    ]).toEqual([true, false, true, true, false, false, false, true, false, false]);
     // 「只有卡片本体能订阅」同样是一张表（acceptsEffectHook）：角色 / 地图 / 储备效果一律否。
     expect([
       acceptsEffectHook(definition, 'onAcquire'),
       acceptsEffectHook(others[0], 'onAcquire'), acceptsEffectHook(others[1], 'onAcquire'), acceptsEffectHook(others[2], 'onAcquire'),
       acceptsEffectHook(definition, 'onDamage'), acceptsEffectHook(others[0], 'onDamage'),
-    ]).toEqual([true, false, false, false, true, true]);
+      acceptsEffectHook({ ...definition, cardType: 'field' } as CardDefinition, 'onAcquire'),
+      acceptsEffectHook({ ...definition, cardType: 'field' } as CardDefinition, 'onDamage'),
+    ]).toEqual([true, false, false, false, true, true, true, true]);
   });
 
   // DEV-133（真人 2026-11-30）：新增事件入口「获得此效果时」（`onReserveGain`）＋那条区分叠层的事件参数。

@@ -46,12 +46,12 @@ describe('词条取词接口', () => {
 
 describe('common 域的枚举显示名与词条化之前一字不差', () => {
   it('卡片种类、作品种类、角色阵营、牌区来源', () => {
-    expect(['boost', 'battle', 'trap', 'event', 'gift', 'banner'].map(code => t(`common.card_type.${code}` as never))).toEqual(['增益', '战斗', '陷阱', '事件', '礼物', '旗帜']);
+    expect(['boost', 'battle', 'trap', 'event', 'gift', 'banner', 'field'].map(code => t(`common.card_type.${code}` as never))).toEqual(['增益', '战斗', '陷阱', '事件', '礼物', '旗帜', '场地']);
     expect(['card', 'character', 'map', 'reserve'].map(code => t(`common.content_kind.${code}` as never))).toEqual(['卡片', '角色', '地图', '储备效果']);
     expect(['player', 'wild', 'boss'].map(code => t(`common.character_role.${code}` as never))).toEqual(['玩家角色', '野怪', 'Boss']);
-    expect(['ownHand', 'otherHand', 'deck', 'discard', 'trap', 'banner', 'playing', 'definition']
+    expect(['ownHand', 'otherHand', 'deck', 'discard', 'trap', 'banner', 'field', 'playing', 'definition']
       .map(code => t(`common.card_zone.${code.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`)}` as never)))
-      .toEqual(['手牌', '其它玩家手牌', '卡组', '弃牌堆', '陷阱', '旗帜', '正在使用', '卡片定义']);
+      .toEqual(['手牌', '其它玩家手牌', '卡组', '弃牌堆', '陷阱', '旗帜', '场地', '正在使用', '卡片定义']);
   });
 
   it('触发时机里那句最长的两句没有被截断', () => {

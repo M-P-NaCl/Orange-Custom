@@ -3,8 +3,8 @@ import { workPickerMatchesQuery, workPickerSummaryText, workPickerTabMatches, wo
 import type { CardDefinition, CharacterDefinition, Definition } from '../src/shared/types';
 
 // DEV-188：通用「浏览并选择作品」窗口的展示口径。界面只是把这些函数摊成控件，口径在这里钉住。
-// 真人 2026-12-12 拍板的两条：① 卡片的六种种类拆开，与其它作品类型同级并列，不单独列「卡片」；
-// ② 只列候选池里实际存在的种类（「全部」永远在）。
+// 真人 2026-12-12 拍板的两条：① 卡片的种类拆开，与其它作品类型同级并列，不单独列「卡片」；
+// ② 只列候选池里实际存在的种类（「全部」永远在）。FB-143：场地卡也成一档。
 
 function card(id: string, name: string, cardType: CardDefinition['cardType'], extra: Partial<CardDefinition> = {}): CardDefinition {
   return { id, kind: 'card', name, author: '内置', description: '', revision: 1, cardType, cost: 0, level: 1, maxCopies: 3, hyper: false, scripts: [], ...extra } as CardDefinition;
@@ -25,12 +25,12 @@ const works: Definition[] = [
 ];
 
 describe('work picker tabs (DEV-188)', () => {
-  it('flattens the six card types to the same level as other kinds, with no "card" tab', () => {
-    const pool = [...works, card('c-trap', '陷阱卡', 'trap'), card('c-event', '事件卡', 'event'), card('c-gift', '礼物卡', 'gift'), card('c-banner', '旗帜卡', 'banner')];
+  it('flattens the card types to the same level as other kinds, with no "card" tab', () => {
+    const pool = [...works, card('c-trap', '陷阱卡', 'trap'), card('c-event', '事件卡', 'event'), card('c-gift', '礼物卡', 'gift'), card('c-banner', '旗帜卡', 'banner'), card('c-field', '场地卡', 'field')];
     const tabs = workPickerTabs(pool);
     expect(tabs[0]).toBe('all');
-    // 六种卡片种类各自一页，按 CARD_LABELS 的顺序；没有单独的「卡片」一档。
-    expect(tabs).toEqual(['all', 'boost', 'battle', 'trap', 'event', 'gift', 'banner', 'character', 'map']);
+    // 卡片种类各自一页，按 CARD_LABELS 的顺序；没有单独的「卡片」一档。
+    expect(tabs).toEqual(['all', 'boost', 'battle', 'trap', 'event', 'gift', 'banner', 'field', 'character', 'map']);
     expect(tabs).not.toContain('card');
   });
 

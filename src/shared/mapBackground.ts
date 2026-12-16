@@ -1,4 +1,4 @@
-import type { MapBackground } from './types';
+import type { FieldBackground, MapBackground } from './types';
 
 /**
  * DEV-173（真人 2026-12-09）：地图「背景图片」的**纯几何**。作品文件只存一条配置（链接＋缩放＋平铺＋位置），
@@ -77,4 +77,22 @@ export function backgroundGeometry(
   const x = layout.left + config.offsetX;
   const y = layout.top + config.offsetY;
   return config.tile ? { kind: 'tile', ...size, x, y } : { kind: 'single', x, y, ...size };
+}
+/**
+ * FB-143：场地背景的几何。`rect` 是棋盘实际显示区域（`Board.tsx` 的 `viewRect`），不是棋盘矩形——
+ * 场地背景铺满整个游戏显示区域、不随地图拖动。等比放大到长边贴合（cover），居中裁切：
+ * scale = max(rect.width / natural.width, rect.height / natural.height)。
+ */
+export interface FieldBackgroundRect { x: number; y: number; width: number; height: number }
+export function fieldBackgroundGeometry(
+  background: FieldBackground,
+  natural: { width: number; height: number } | undefined,
+  rect: FieldBackgroundRect,
+): FieldBackgroundRect | undefined {
+  if (!natural || !(natural.width > 0) || !(natural.height > 0) || !(rect.width > 0) || !(rect.height > 0)) return undefined;
+  const scale = Math.max(rect.width / natural.width, rect.height / natural.height);
+  const round = (value: number) => Math.round(value * 1e6) / 1e6;
+  const width = round(natural.width * scale);
+  const height = round(natural.height * scale);
+  return { x: round(rect.x + (rect.width - width) / 2), y: round(rect.y + (rect.height - height) / 2), width, height };
 }

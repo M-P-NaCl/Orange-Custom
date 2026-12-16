@@ -3,6 +3,8 @@ import { displayCodePoints } from './displayEffects';
 
 /**
  * FB-137（真人 2026-12-14「给全局效果增加场地特效」，`DEV-192`）：场地特效的**数据层**。
+ * FB-143：场地卡（`cardType:'field'`）展开后共用同一份数据层——场地卡算最新一份来源，同种与全局合并、
+ * 异种占一类；场地层的席位色解析为展开这张场地卡的使用者席位色（`seat`）。
  *
  * 分工与 `displayEffects.ts`（FB-120 那颗常驻徽标）、`effectFlashes.ts`（FB-121 那十六件一次性特效）
  * 完全一样：**这一份只管数据与几何**——有哪几种特效、每类几颗粒子、多大、多久、相位怎么错、
@@ -99,6 +101,8 @@ export interface FieldFxLayer {
   count: number;
   /** 密度倍数（1／1.5／2），画多少颗粒子由 `fieldFxParticleCount` 与它现算。 */
   density: number;
+  /** FB-143：场地卡层才带——展开这张场地卡的使用者席位（0 起）；全局层不带，席位色按当前回合玩家。 */
+  seat?: number;
 }
 
 /**
@@ -106,8 +110,8 @@ export interface FieldFxLayer {
  * `owner === '__global'` 的实例筛好递进来（`Board.tsx` 对局与沙盒都是这么筛的），
  * 这一处只管「定义为全局且配了 fieldFx」那道门与合并／封顶／层序。
  */
-export function fieldFxLayers(input: { reserves?: { definitionId: string; layers: number }[]; lookup: (definitionId: string) => Definition | undefined }): FieldFxLayer[] {
-  const merged = new Map<FieldFxKind, { definitionId: string; count: number; latest: number }>();
+export function fieldFxLayers(input: { reserves?: { definitionId: string; layers: number }[]; field?: { definitionId: string; seat?: number }; lookup: (definitionId: string) => Definition | undefined }): FieldFxLayer[] {
+  const merged = new Map<FieldFxKind, { definitionId: string; count: number; latest: number; seat?: number }>();
   (input.reserves ?? []).forEach((effect, index) => {
     const definition = input.lookup(effect.definitionId);
     if (!definition || definition.kind !== 'global' || !definition.fieldFx) return;
@@ -119,14 +123,25 @@ export function fieldFxLayers(input: { reserves?: { definitionId: string; layers
     // 内容与配色以**最新**那份贡献实例的定义为准（真人拍板）：位置更靠后＝授予更晚。
     if (index > current.latest) { current.latest = index; current.definitionId = effect.definitionId; }
   });
+  // FB-143：场地卡展开算最新一份来源（latest＝reserves.length）：同种与全局合并、count 加 1，
+  // 最新定义与席位色取场地卡；异种单独占一类（同样是最新，必进三类上限）。
+  const fieldIndex = (input.reserves ?? []).length;
+  const fieldDefinition = input.field ? input.lookup(input.field.definitionId) : undefined;
+  if (input.field && fieldDefinition && fieldDefinition.kind === 'card' && fieldDefinition.cardType === 'field' && fieldDefinition.fieldFx) {
+    const kind = fieldDefinition.fieldFx.kind;
+    const current = merged.get(kind);
+    if (!current) merged.set(kind, { definitionId: input.field.definitionId, count: 1, latest: fieldIndex, seat: input.field.seat });
+    else { current.count += 1; current.latest = fieldIndex; current.definitionId = input.field.definitionId; current.seat = input.field.seat; }
+  }
   // 上限：只留**最新**的三类（排序键＝该类最新那份实例的位置），超出当场不画。
   const kept = [...merged.entries()].sort((a, b) => b[1].latest - a[1].latest).slice(0, FIELD_FX_MAX_KINDS);
   const layers: FieldFxLayer[] = [];
   for (const [kind, entry] of kept) {
     const definition = input.lookup(entry.definitionId);
-    if (!definition || definition.kind !== 'global' || !definition.fieldFx) continue;
-    const fieldFx = definition.fieldFx;
-    const layer: FieldFxLayer = { kind, definitionId: entry.definitionId, tone: fieldFx.tone, count: entry.count, density: fieldFxDensity(entry.count) };
+    const fieldFx = definition?.kind === 'global' ? definition.fieldFx
+      : definition?.kind === 'card' && definition.cardType === 'field' ? definition.fieldFx : undefined;
+    if (!definition || !fieldFx) continue;
+    const layer: FieldFxLayer = { kind, definitionId: entry.definitionId, tone: fieldFx.tone, count: entry.count, density: fieldFxDensity(entry.count), ...(entry.seat !== undefined ? { seat: entry.seat } : {}) };
     if (fieldFxUsesContent(kind)) layer.content = fieldFxContent(fieldFx, definition);
     layers.push(layer);
   }

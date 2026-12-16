@@ -18,6 +18,8 @@ export const engineInputTexts = {
   'engine.input_transfer_needs_player': '只有玩家拥有可转交的手牌',
   'engine.plain_12': '有玩家踩中此陷阱时',
   'engine.plain_13': '使用此卡时',
+  // FB-143：场地卡的激活标题——使用场地卡会展开场地（即使没有 onPlay 效果）。
+  'engine.plain_13_field': '使用此卡时（展开场地）',
   'engine.plain_14': '此节点不能用于「常驻生效」',
   'engine.plain_15': '「常驻修正」节点只能用于「常驻生效」',
   'engine.plain_16': '此作品没有自己的回合，请选择「不限回合」',

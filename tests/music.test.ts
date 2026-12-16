@@ -180,6 +180,38 @@ describe('work music on cards and reserves', () => {
     const noMusic = executeEffect(plain, { sourceId: 'seed-pocket', hook: 'onPlay', context: context(plain, 'u0'), cardUid: 'plain-card', cost: 0, discard: true }, [], true).state;
     expect(noMusic.music).toEqual(mapMusic);
   });
+  // FB-143：场地卡展开时按 卡片音乐→使用者角色音乐→地图音乐→停止 回退（即使没配卡片音乐也走这条链）。
+  it('plays field card music with card→role→map→stop fallback when unfolding (FB-143)', () => {
+    const fieldCard = (music?: Music): CardDefinition => ({
+      id: 'music-field', kind: 'card', name: '场地', description: '', author: 'x', revision: 1, scripts: [],
+      cardType: 'field', cost: 0, level: 1, maxCopies: 1, hyper: false, ...(music ? { music } : {}),
+    } as CardDefinition);
+    const playField = (state: ReturnType<typeof scene>, cardMusic?: Music) => {
+      state.catalog.cards['music-field'] = fieldCard(cardMusic);
+      state.players[0].hand.push({ uid: 'field-music', definitionId: 'music-field' });
+      return executeEffect(state, { sourceId: 'music-field', hook: 'onPlay', context: context(state, 'u0'), cardUid: 'field-music', discard: true, place: 'field' }, [], true);
+    };
+    // ① 卡片音乐优先
+    const cardMusic: Music = { source: 'soundcloud', url: 'https://soundcloud.com/forss/flickermood' };
+    const withCard = playField(scene(), cardMusic);
+    expect(withCard.trace.error).toBeUndefined();
+    expect(withCard.state.music).toEqual(cardMusic);
+    // ② 卡片没配音乐 → 使用者角色音乐
+    const roleFallback = playField(scene());
+    expect(roleFallback.trace.error).toBeUndefined();
+    expect(roleFallback.state.music).toEqual(roleMusic);
+    // ③ 角色也没音乐 → 地图音乐
+    const mapOnly = scene(); delete mapOnly.catalog.characters['seed-wanderer'].music;
+    const mapFallback = playField(mapOnly);
+    expect(mapFallback.trace.error).toBeUndefined();
+    expect(mapFallback.state.music).toEqual(mapMusic);
+    // ④ 三者都没有 → 显式停止（music=null）并留隐藏日志
+    const silent = scene(); delete silent.catalog.characters['seed-wanderer'].music; delete silent.catalog.maps['seed-orbit'].music;
+    const stopped = playField(silent);
+    expect(stopped.trace.error).toBeUndefined();
+    expect(stopped.state.music).toBeNull();
+    expect(stopped.state.events.some(event => event.logHidden && event.text.includes('音乐选择已更新'))).toBe(true);
+  });
   it('leaves the music alone when a trap is placed and switches when it triggers', () => {
     const s = scene(), p = s.players[0];
     s.catalog.cards['seed-trip'].music = songMusic;

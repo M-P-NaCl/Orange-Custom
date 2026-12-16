@@ -134,6 +134,9 @@ test('the full card face lists its tags in the strip under the artwork', async (
   update();
   const card = page.locator('.board-stage .hand-card');
   await expect(card).toHaveCount(1);
+  // DEV-215：卡面右下角的类型水印与信息行行首的类型字章（缩略档也在；键取基础类型）。
+  await expect(card.locator('.hand-card-wm')).toHaveCount(1);
+  await expect(card.locator('.card-type-icon')).toHaveCount(1);
   // 缩略那份（默认「紧凑」档）不排标签，卡图那条也仍只是插图。
   await expect(card.locator('.card-face-tags')).toHaveCount(0);
   await page.getByRole('button', { name: '展开', exact: true }).click();

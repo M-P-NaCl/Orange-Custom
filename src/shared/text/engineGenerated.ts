@@ -15,6 +15,10 @@ export const engineGeneratedTexts = {
   'engine.log.pickup_spore': '孢子',
   'engine.log.pickup_treasure': '宝藏',
   'engine.log.banner_removed': '{name} 移除了旗帜「{card}」',
+  // FB-143：场地卡展开与旧场地失效的两条日志。
+  'engine.log.field_unfolded': '{owner} 展开了场地「{card}」',
+  'engine.log.field_replaced': '{owner} 展开新场地「{card}」，原场地「{old}」失效',
+  'engine.log.field_cleared': '{owner} 清除了场地「{card}」',
   'engine.log.panel_origin': '格子「{type}」',
   'engine.log.stars_gain': '{name} 获得 {value} 颗星星',
   'engine.log.stars_loss': '{name} 失去 {value} 颗星星',

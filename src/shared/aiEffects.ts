@@ -213,7 +213,7 @@ record = {"id","name","fields":[{"id","label","type","default"}]}
 
 type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目录里的类型简写）
 
-- {"kind":"music"} 音乐：从地图、角色、卡片或储备效果的 music 属性获取，可传递／存储，只能由 action:playMusic 播放；空值停止，不构造音乐常量、不转换文本或数值。作品自带音乐由对局自动播放：储备＝获得时、礼物＝获得时、其余卡片＝使用时、陷阱＝触发时；没配置就不改变当前音乐，不回退地图。
+- {"kind":"music"} 音乐：从地图、角色、卡片或储备效果的 music 属性获取，可传递／存储，只能由 action:playMusic 播放；空值停止，不构造音乐常量、不转换文本或数值。作品自带音乐由对局自动播放：储备＝获得时、礼物＝获得时、其余卡片＝使用时、陷阱＝触发时；场地卡＝展开场地时按卡片音乐→使用者角色音乐→地图音乐→停止回退（没配卡片音乐也走这条链）；其余卡片没配置就不改变当前音乐，不回退地图。
 - {"kind":"number"} 数值，可为 ±∞｜{"kind":"finite"} 有限数值｜{"kind":"boolean"}｜{"kind":"text"}｜{"kind":"any"}
 - {"kind":"object","object":对象类型}，对象类型取 unit｜player｜npc｜follower｜character｜card｜cardDefinition｜panel｜map｜reserve｜reserveDefinition｜game｜event｜battle
 - {"kind":"list","item":类型}｜{"kind":"optional","item":类型}｜{"kind":"record","id":"结构id"}｜{"kind":"enum","values":["a","b"]}
@@ -247,10 +247,10 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 - kit:rangeSwitch：config.ranges = [{"min":1,"max":3,"label":"1-3"},…]，最多 16 段且 min ≤ max；出口为 case0、case1…（按数组顺序）再加 otherwise。kit:enumSwitch：config.cases = ["boost","battle",…]，最多 16 个且不能重复；出口同理。
 - binary：输入类型随 config.operator 变化（"=="、"!="、"contains"、"concat" 接受任意值，"and" 与 "or" 要布尔，其余要数值），输出为布尔、数值，或 "concat" 时是一段文本（文本拼接：两个输入按界面显示读法转成文本再首尾相连，对象引用取它的 ID）。要拼字符串就用 operator "concat"，不要用 "contains"（那是判断列表含值 / 文本含子串，输出布尔）。
 - context：config.key 取 self｜game｜event｜reserve｜battle；"event" 只在事件图可用；reserve 与 battle 的输出是可选值。
-- selectArea 是执行节点，返回 units（单位列表）和 panels（格子列表）。config={shape,references,movable,rotatable,includeKO,excludeOriginPlayer,vertices}；shape=square/sector/line/ray/segment/polygon。vertices 为3～32点简单多边形的局部坐标。actor 可选玩家，空值用效果拥有者。references=0 时输入 x/y/angle；=1 时用 origin（单位或格子）替代 x/y；=2 时用 origin/end 决定方向且不输入 angle。square/sector 输入 size（边长/半径）；sector 再输入 aperture（0<角度≤360）；line/ray/segment 输入 width。square/polygon 参照0～1个，sector为0～2个（第一点圆心、第二点方向，半径仍用size），line/ray为1～2个，segment必须2个。现场只按权限移动/旋转；格子中心含边界，默认排除KO，自己默认也算命中。includeKO=true 把 KO 玩家也算进 units；excludeOriginPlayer=true 把第一个参照（origin）接的那位玩家从 units 里排掉（origin 接的是格子、或这个形状 references=0 时没有人可排，保存时这条会被收成 false，不报错）。所有数值为有限数，边长/半径/线宽大于0；两参照重合时方向为0°，线段长度为0且不报错。
-- action:showEffect：执行节点（in / next）。config={effect:<种类>, power:"small"|"normal"|"large", tone:"seat"|"gold"|"white"|"red"|"blue"|"green"|"purple", anchor:"unit"|"panel"|"center"}。种类按三种范围分组（范围由种类派生、config 里不存范围）：棋盘十件 burst／ring／rise／text／doubleRing／tileGlow／starRain／starBurst／vortex／beam（锚在单位／格子／画面中央）；全屏八件 screenFlash／shockwave／sweep／starStorm／edgeGlow／vignette／impactLines／banner（罩住整块显示区域——svg 视口，宽屏下连棋盘边界外的留白一起罩住；锚点钉死画面中央，anchor 写了也不起作用）；镜头四件 shake／punchIn／zoomOut／panTo（动镜头本身、画面上什么都不出现；镜头特效同屏只有一颗，新来的替换旧的，到期镜头归位）。端口随 config 变：anchor=unit 才有 target（可选玩家引用，空＝效果拥有者），anchor=panel 才有 panel（可选格子引用，空＝效果拥有者所在格），effect 为 text 或 banner 才有 text（一行短文本，最多 12 字，超出截断）；全屏各件与 shake／zoomOut 没有落点端口。纯展示：不改数值、不动流程、也不产生等待；落点解析不到就退让（挂在单位→效果拥有者→画面中央，落在格子→所在格→画面中央），文字留空退成 burst（banner 留空退成 screenFlash）。
+- selectArea 是执行节点，返回 units（单位列表）和 panels（格子列表）。config={shape,references,movable,rotatable,includeKO,excludeOriginPlayer,vertices}；shape=square/sector/line/ray/segment/polygon；vertices 为3～32点简单多边形局部坐标。actor 可选玩家，空值用效果拥有者。references=0 输入 x/y/angle；=1 用 origin（单位或格子）替代 x/y；=2 用 origin/end 决定方向且不输入 angle。square/sector 输入 size（边长/半径）；sector 再输入 aperture（0<角度≤360）；line/ray/segment 输入 width。square/polygon 参照0～1个，sector 0～2个（第一点圆心、第二点方向，半径仍用 size），line/ray 1～2个，segment 必须2个。现场只按权限移动/旋转；格子中心含边界，默认排除KO，自己默认也算命中。includeKO=true 把 KO 玩家也算进 units；excludeOriginPlayer=true 把第一个参照（origin）接的玩家从 units 排掉（origin 接格子、或 references=0 时无人可排，保存时收成 false，不报错）。所有数值有限，边长/半径/线宽大于0；两参照重合时方向为0°，线段长度为0且不报错。
+- action:showEffect：执行节点（in / next）。config={effect:<种类>, power:"small"|"normal"|"large", tone:"seat"|"gold"|"white"|"red"|"blue"|"green"|"purple", anchor:"unit"|"panel"|"center"}。种类按范围分组（范围由种类派生、config 不存范围）：棋盘十件 burst／ring／rise／text／doubleRing／tileGlow／starRain／starBurst／vortex／beam（锚在单位／格子／画面中央）；全屏八件 screenFlash／shockwave／sweep／starStorm／edgeGlow／vignette／impactLines／banner（罩住整块显示区域 svg 视口，含棋盘外留白；锚点钉死画面中央，anchor 不起作用）；镜头四件 shake／punchIn／zoomOut／panTo（动镜头本身、画面不出元素；镜头特效同屏只有一颗，新来替换旧，到期归位）。端口随 config 变：anchor=unit 才有 target（可选玩家，空＝效果拥有者），anchor=panel 才有 panel（可选格子，空＝效果拥有者所在格），effect 为 text 或 banner 才有 text（一行短文本，最多 12 字，超出截断）；全屏各件与 shake／zoomOut 无落点端口。纯展示：不改数值、不动流程、不等待；落点解析不到退让（单位→效果拥有者→画面中央，格子→所在格→画面中央），文字留空退成 burst（banner 留空退成 screenFlash）。
 - choose（玩家选择）：config.optional=true（可选）时玩家可以在不选择任何选项的状态下完成这次选择，出口变为 chosen（已选择）／skipped（未选择）／next（然后）三条执行线，没选时 value 数据口是空值；没设这一项（缺省 false）时照旧必须选一项、答完直接走 next。CPU 不主动跳过，照旧必挑一项。operator（操作者）端口可选接一位玩家，由他来选择：那份选项只下发给他——他看得到选项并提交，效果拥有者与其他席位只看到「某人正在选择」；没接或接出空值＝效果拥有者自己选。kit:chooseOrOnly（选择唯一或询问玩家）同样带这颗 operator 端口，只有多项那一路（会停下来问人）用得上。
-- displayList（展示列表）：config 只有名称（label）。options 必填，target 可选（不接＝效果拥有者）：这份列表只展示给 target 指定的那一个人看，对方不从中挑选项——界面只留一枚「确认」，按下才走 next；没有 value 数据口，也没有分支出口，选项为空照旧报错。与 choose 一样不能进常驻图、计算子图与在手记录。CPU 没有东西可挑，直接按「确认」。
+- displayList（展示列表）：config 只有名称（label）。options 必填，target 可选（不接＝效果拥有者）：列表只展示给 target 指定那一个人看，对方不挑选项——界面只留一枚「确认」，按下才走 next；没有 value 数据口与分支出口，选项为空照旧报错。与 choose 一样不能进常驻图、计算子图与在手记录。CPU 直接按「确认」。
 - action:grantFollower（获得随从）：config={battleMode:"none"|"optional"|"forced", scopeDef:true, scopeAtk:true, share:false, swap:false, revive:true}；target（玩家）与 definition（角色作品）两个端口都必填。整份口径见「随从（FB-138）」一节。
 - legacy:scope 是旧版的「回合范围」门，原样保留，不要新建。
 
@@ -266,7 +266,7 @@ type（TypeDescriptor：所有 type 字段都写成对象，不能写节点目�
 - pure 节点在一次动作的输入求值中共享结果，后续动作消费时重新读取当前状态。需要固定一份快照（例如改动前的生命）时用 capture，它是 action，必须接执行线；保存对象引用不冻结对象属性，要保存生命等读数应先取属性再 capture。
 - 数据线不能成环；从 entry 到不了的节点不参与执行。
 - 一次效果激活里所有计算、循环和子图调用共用 10000 步预算，循环次数与列表规模都要有限。
-- action:endBattle 与 action:endTurn 没有数据端口，只登记一次「中止当前流程」的请求，正在处理的效果（本图剩下的节点、嵌套用卡与本次触发的事件）结算完之后才生效。action:endBattle 中止进行中的那场战斗并按战斗结束结算（不倒地、不分胜负），当前没有战斗时不做任何事；action:endTurn 结束当前回合（轮到谁就是谁的回合，与作品挂在谁身上无关），进行中的战斗一并结束，本回合剩下的移动、落地与战斗流程作废，回合结束的手牌整理与 turnEnd 事件照常。两条都不会跳过双方已经选出的那张战斗卡：那次出卡照样在这场战斗里结算完，作废的是之后的攻防。
+- action:endBattle 与 action:endTurn 没有数据端口，只登记一次「中止当前流程」请求，正在处理的效果（本图剩余节点、嵌套用卡与本次触发事件）结算完才生效。action:endBattle 中止进行中的战斗并按战斗结束结算（不倒地、不分胜负），无战斗时不做任何事；action:endTurn 结束当前回合（轮到谁就是谁的回合，与作品挂在谁身上无关），进行中的战斗一并结束，本回合剩余移动、落地与战斗流程作废，回合结束的手牌整理与 turnEnd 事件照常。两条都不会跳过双方已选出的那张战斗卡：那次出卡照样结算完，作废的是之后攻防
 - action:extraTurn 的 target 接玩家、count 接回合数；每次回合结束从拥有余额的玩家中插入一个额外回合，优先级从最近一个正常回合玩家起按行动顺序排列。对局的 extraTurn 布尔属性表示当前是否为额外回合。额外回合不推进轮次，但仍触发回合事件并消耗自身回合、每回合计时的储备。
 
 ## 9 只读图与子图
@@ -354,7 +354,7 @@ ${JSON.stringify(references.map(referenceSummary))}
 
 ### 事件目录
 
-每行一个事件；hook 写进事件图的 hook 字段，parameters 按 [端口id, 中文名] 列出该事件在 entry 上额外的参数端口（端口类型见「对象属性」里 event 对象同名的属性）。可用范围由上一节的 roots / hooks 与卡内储备规则决定。非 GIFT / BANNER 的普通卡片也能订阅这些事件，但它在手牌期间只能「只读记录」：事件图里只能用变量（本地 / 卡片记录）、设置手牌标记、记录日志、条件分支与纯计算节点，任何改变游戏状态的节点都会被校验拒绝（这些记录可在该卡 onPlay 使用时用「卡片记录」变量读取）。onAcquire「获得此卡时」是卡片专属：只有**这一张实例自己**进手时触发（开局发牌、抽牌、取牌、效果给卡与生成、别席转交、卡组加入手牌、踩格拾取都算），游戏已经替你按实例筛过，不必再用 eventCardUid 与「这张卡片实例的 ID」比对；BANNER 手牌期间只响应 onPlay 与 onAcquire 两条，其中 onAcquire 同样按只读记录跑。onReserveGain「获得此效果时」是储备效果专属（独立储备与卡内储备都算）：**每一次授予这份储备效果都触发一次**，游戏已经替你按储备实例筛过，只有刚被获得的那一份实例响应，同定义的另一份实例与别的作品不会被连带。参数只有「授予这份效果的人」与「是否为层数叠加」（eventStacked，数值）：0＝这次凭空多出一份实例，1＝在同一个持有者身上已有那份实例上叠层刷新时长（叠加型再授予一次）；交叉型每次都是 0，所以它名下每一份实例都会各自响一次。持有者不必从参数拿——这份实例的拥有者就是入口的 self，当前层数从「上下文 → 当前储备实例」那个储备对象上读「层数」属性（叠层那次读到的已经是叠完的层数）。消耗层数、结束实例与到期都不算获得，不会补触发。
+每行一个事件；hook 写进事件图的 hook 字段，parameters 按 [端口id, 中文名] 列出该事件在 entry 上额外的参数端口。可用范围由上一节 roots / hooks 与卡内储备规则决定。非 GIFT / BANNER / FIELD 的普通卡片也能订阅这些事件，但手牌期间只能「只读记录」：事件图只能用变量（本地 / 卡片记录）、设置手牌标记、记录日志、条件分支与纯计算节点，改变游戏状态的节点会被校验拒绝（记录可在 onPlay 时用「卡片记录」变量读取）。onAcquire「获得此卡时」是卡片专属：只有**这张实例自己**进手时触发（开局发牌、抽牌、取牌、效果给卡与生成、别席转交、卡组加入手牌、踩格拾取都算），游戏已按实例筛过，不必再比对 eventCardUid 与「这张卡片实例的 ID」；BANNER 手牌只响应 onPlay 与 onAcquire（onAcquire 只读）；FIELD 手牌也只响应 onPlay 与 onAcquire（onAcquire 只读），其余事件展开场地后才全功率生效，展开会替换旧场地（场上同时只能有一个场地）。onReserveGain「获得此效果时」是储备效果专属（独立与卡内都算）：**每次授予都触发一次**，游戏已按储备实例筛过，只有刚获得的那一份响应，同定义另一份与别的作品不连带。参数只有「授予者」与「是否叠层」（eventStacked，数值）：0＝新获得一份实例，1＝同一持有者已有实例叠层刷新时长（叠加型再授予一次）；交叉型每次都是 0，每份实例各自响一次。持有者不必从参数拿——实例拥有者就是入口 self，当前层数从「上下文 → 当前储备实例」的储备对象读「层数」属性（叠层读到叠完后的层数）。消耗层数、结束实例与到期不算获得，不补触发。
 
 \`\`\`json
 ${events.map(item => JSON.stringify(item)).join('\n')}

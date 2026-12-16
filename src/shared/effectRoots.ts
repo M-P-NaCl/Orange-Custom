@@ -7,7 +7,7 @@ import { inlineReservesOf } from './inlineReserves';
 import { nodeMetadata } from './graph/catalogMetadata';
 
 export function effectRoots(definition: Definition) {
-  const sustainedCard = definition.kind === 'card' && (definition.cardType === 'gift' || definition.cardType === 'banner');
+  const sustainedCard = definition.kind === 'card' && (definition.cardType === 'gift' || definition.cardType === 'banner' || definition.cardType === 'field');
   return {
     activation: definition.kind === 'card',
     // FB-020（第三轮返工）：标准事件入口对所有作品开放。普通卡片的事件图只在手牌期间以「只读记录」模式
@@ -17,9 +17,9 @@ export function effectRoots(definition: Definition) {
   };
 }
 
-/** FB-020：该作品的标准事件订阅是否为「在手只读记录」模式（普通卡片，非 GIFT / BANNER）。 */
+/** FB-020：该作品的标准事件订阅是否为「在手只读记录」模式（普通卡片，非 GIFT / BANNER / FIELD）。 */
 export function isRecordOnlyCard(definition: Definition) {
-  return definition.kind === 'card' && definition.cardType !== 'gift' && definition.cardType !== 'banner';
+  return definition.kind === 'card' && definition.cardType !== 'gift' && definition.cardType !== 'banner' && definition.cardType !== 'field';
 }
 
 /**
@@ -34,7 +34,9 @@ export function isRecordOnlyCard(definition: Definition) {
 export function isRecordOnlyEvent(definition: Definition, hook?: Hook) {
   if (!hook || hook === 'onPlay') return false;
   if (isRecordOnlyCard(definition)) return true;
-  return definition.kind === 'card' && definition.cardType === 'banner' && hook === 'onAcquire';
+  // FB-143：场地卡在手未展开时与旗帜同口径——只响应 onPlay/onAcquire，其中 onAcquire 按只读记录；
+  // 展开场地后全功率响应全部事件（引擎 listeners 把场地源按全功率挂上）。
+  return definition.kind === 'card' && (definition.cardType === 'banner' || definition.cardType === 'field') && hook === 'onAcquire';
 }
 
 // FB-024：只在「常驻生效」图里有意义的专用节点（执行时要求常驻上下文，放进事件 / 子图必然报错）。
@@ -42,7 +44,7 @@ export function isRecordOnlyEvent(definition: Definition, hook?: Hook) {
 export const passiveOnlyNodeTypes = nodeMetadata.filter(item => item.identity === 'passive').map(item => item.type);
 
 export function cardActivationLabel(cardType?: CardType) {
-  return cardType === 'trap' ? t('engine.plain_12') : t('engine.plain_13');
+  return cardType === 'trap' ? t('engine.plain_12') : cardType === 'field' ? t('engine.plain_13_field') : t('engine.plain_13');
 }
 
 export function hasOwnTurn(definition: Definition) {

@@ -160,6 +160,8 @@ export const effectTexts = {
   // 段落标题与收尾（effectTextParts 拼的那几段）
   'effect.part.empty': '没有效果节点。',
   'effect.part.hand_only': '{event}（在手期间只记录，不改变游戏状态）{scope}',
+  // FB-143：场地卡展开后其余事件才全功率生效；onAcquire 仍按在手只读记录。
+  'effect.part.field_only': '{event}（展开场地后生效）{scope}',
   'effect.part.event_scope': '（{scope}）',
   'effect.part.heading': '{heading}：',
   'effect.part.nothing': '\n　无操作。',

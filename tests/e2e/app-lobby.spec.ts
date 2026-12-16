@@ -173,7 +173,9 @@ test('the waiting room hides uncarryable works, gates the twenty-card size and f
   const { hostKey } = await (await request.get('/api/config')).json();
   // 一件「只能靠效果进手」的普通卡片：携带上限写 0。改之前它会排在构筑列表里、那颗 ＋ 还是死的。
   const uncarryable = { kind: 'card', id: 'uncarryable-card', name: '只能靠效果进手', author: '', revision: 1, description: '', cardType: 'boost', cost: 1, level: 1, maxCopies: 0, hyper: false, scripts: [] };
-  const posted = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: uncarryable.name, definitions: [uncarryable] } });
+  // DEV-216：这件给构筑行走查用——标签排在卡名那一行、顶右边。
+  const taggedCard = { kind: 'card', id: 'deck-tag-card', name: '构筑标签卡', author: '', revision: 1, description: '要出现在构筑候选里。', cardType: 'boost', cost: 1, level: 1, maxCopies: 3, hyper: false, scripts: [], tags: ['前排'] };
+  const posted = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: uncarryable.name, definitions: [uncarryable, taggedCard] } });
   expect(posted.ok(), await posted.text()).toBe(true);
 
   // ① 概览页那份入口：新建一份 10 张的预设，候选里同样看不到上限 0 的那件（FB-090 与构筑同源）。
@@ -183,6 +185,8 @@ test('the waiting room hides uncarryable works, gates the twenty-card size and f
   await page.getByRole('button', { name: '新建预设', exact: true }).click();
   const presetRows = page.locator('.deck-preset-cards .deck-row');
   await expect(presetRows.filter({ hasText: uncarryable.name }), '上限 0 的作品不进预设候选').toHaveCount(0);
+  // DEV-215：预设编辑行信息行行首有类型字章（title＝类型名）。
+  await expect(presetRows.first().locator('.card-type-icon'), '预设编辑行带类型字章').toBeVisible();
   // 逐行轮转点「增加」直到那份预设满 10 张（每张的携带上限不同，与等待室 fillDeck 一个走法）。
   const rowCount = await presetRows.count();
   for (let pass = 0; pass < 4 && !(await page.locator('.deck-preset-editor').getByText('10 / 10 张').isVisible()); pass++) {
@@ -203,6 +207,20 @@ test('the waiting room hides uncarryable works, gates the twenty-card size and f
   await page.getByRole('button', { name: '创建房间', exact: true }).click();
   await expect(page.locator('.deck-heading')).toContainText('0 / 10 张');
   await expect(page.locator('.deck-row').filter({ hasText: uncarryable.name }), '上限 0 的作品不出现在房间构筑里').toHaveCount(0);
+  // DEV-215：构筑行信息行行首有类型字章（title＝类型名）。
+  await expect(page.locator('.deck-list .deck-row .card-type-icon').first(), '构筑行带类型字章').toBeVisible();
+  // DEV-216：构筑行的卡名那一行也排标签——与卡名同一行、右缘与文案列右缘对齐。
+  const taggedRow = page.locator('.deck-list .deck-row').filter({ has: page.locator('strong').filter({ hasText: /^构筑标签卡$/ }) });
+  await expect(taggedRow.locator('.deck-card-name-row .deck-card-tags em')).toHaveText(['#前排']);
+  const rowBoxes = await taggedRow.evaluate(row => {
+    const name = row.querySelector('.deck-card-name-row strong')!.getBoundingClientRect();
+    const tags = row.querySelector('.deck-card-tags')!.getBoundingClientRect();
+    const copy = row.querySelector('.deck-card-copy')!.getBoundingClientRect();
+    return { nameTop: name.top, nameBottom: name.bottom, tagTop: tags.top, tagBottom: tags.bottom, tagRight: tags.right, copyRight: copy.right };
+  });
+  expect(rowBoxes.tagTop, '标签与卡名同一行（顶边不高出卡名）').toBeGreaterThanOrEqual(rowBoxes.nameTop - 2);
+  expect(rowBoxes.tagBottom, '标签与卡名同一行（底边不低过卡名）').toBeLessThanOrEqual(rowBoxes.nameBottom + 2);
+  expect(Math.abs(rowBoxes.tagRight - rowBoxes.copyRight), '标签顶到文案列右缘').toBeLessThanOrEqual(2);
   await expect(page.locator('.deck-preset-pick')).toBeVisible();
   // DEV-194：默认收起，先点开。
   await page.locator('.deck-preset-pick summary').click();

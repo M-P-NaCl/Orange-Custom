@@ -7,8 +7,11 @@ import type { DamageDirection, DamageOperator, DamageScope } from './damageRules
 // 2026-12-09：常驻「属性修正」的运算类型（判定与措辞在 shared/statRules.ts，这里只借类型）。
 import type { StatOperator } from './statRules';
 export const PROTOCOL_VERSION = 3;
-/** FB-138（真人 2026-12-14「引入随从功能」）：新角色 role 与四颗「随从」节点在旧客户端会被判无效，升 7 并继续读 1～6。 */
-export const CONTENT_VERSION = 7;
+/**
+ * FB-143（真人 2026-12-16「新增卡片种类『场地卡（field）』」）：新卡片种类 field 与场地槽/背景字段
+ * 在旧客户端会被判无效，CONTENT_VERSION 升 8 并继续读 1～7；PROTOCOL/RULE/APP 不动。
+ */
+export const CONTENT_VERSION = 8;
 export const RULE_VERSION = 'oj-normal-3.30.1-forge-1';
 export const APP_VERSION = '0.1.0';
 declare const __BUILD_ID__: string;
@@ -22,7 +25,7 @@ export const DEFAULT_CARD_USES = 1;
 
 export const GLOBAL_EFFECT_OWNER = '__global';
 export type ContentKind = 'card' | 'character' | 'map' | 'reserve' | 'global' | 'subgraph';
-export type CardType = 'boost' | 'battle' | 'trap' | 'event' | 'gift' | 'banner';
+export type CardType = 'boost' | 'battle' | 'trap' | 'event' | 'gift' | 'banner' | 'field';
 export type PanelType = 'neutral' | 'bonus' | 'drop' | 'draw' | 'warp' | 'encounter' | 'home' | 'boss' | 'move' | 'moveBonus' | 'moveDrop' | 'slide' | 'ice' | 'warpMove' | 'warpNode' | 'goo' | 'heal' | 'damage';
 // DEV-75（真人 11-19 02:18）：`onAcquire`「获得此卡时」是**只属于这一张卡片实例**的入口，
 // 与 `onTake`「有玩家获得卡片后」同时登记、共用同一份事件参数；能不能用、按不按只读记录，
@@ -183,7 +186,7 @@ export type WorkDisplaySource = 'image' | 'text';
 export interface WorkDisplay { style: WorkDisplayStyle; motion?: WorkDisplayMotion; source: WorkDisplaySource; text?: string }
 /**
  * FB-137（真人 2026-12-14「给全局效果增加场地特效」，`DEV-192`）：**场地特效**——全局效果
- * （`kind:'global'`）单独的一版全新展示系统：不再复用储备效果那节「持有期间的展示」（那节的粒子
+ * （`kind:'global'`）与 FB-143 场地卡（`cardType:'field'`）共用的一版全新展示系统：不再复用储备效果那节「持有期间的展示」（那节的粒子
  * 都挂在玩家棋子上，而全局实例的持有者是 `__global` 占位符、棋盘上一颗也画不出来），而是
  * **作用整张地图**、突出「环境／氛围」感的常驻特效（天气那一族）。真人两轮拍板的口径：
  * - **八种**：雨／雪／雾／星夜／萤火五件矢量 ＋ 图文三件「图标飘落」「图标上浮」「横幅文本」
@@ -201,8 +204,9 @@ export interface WorkDisplay { style: WorkDisplayStyle; motion?: WorkDisplayMoti
  * 层序按种类固定（与获得顺序无关）：雾（氛围蒙版）在最底 → 雨／雪／图标飘落／图标上浮 →
  * 萤火／星夜最上；横幅文本例外（追记拍板见上）单独一组画在**格子下方、地图背景图片上方**。
  * 数据与几何在 `shared/fieldFx.ts`，画法在 `components/Board.tsx`。
- * **只对 `kind:'global'` 生效**：储备作品带着这一条不画（与卡片带 display 的惰性口径一致，不报错不迁移）。
- * 可选字段：旧作品与旧内容包没有照常通过校验，四个版本号与 `CONTENT_VERSION` 一律不动。
+ * **只对 `kind:'global'` 与 `cardType:'field'` 生效**：储备作品带着这一条不画（与卡片带 display 的惰性口径一致，不报错不迁移）。
+ * FB-143：场地卡展开后作为最新一份来源参与合并/封顶，席位色解析为展开这张场地卡的使用者席位色。
+ * 可选字段：旧作品与旧内容包没有照常通过校验，四个版本号不动（FB-143 因新增 cardType 升 CONTENT_VERSION 8）。
  */
 export type FieldFxKind = 'rain' | 'snow' | 'fog' | 'stars' | 'firefly' | 'iconFall' | 'iconRise' | 'iconBanner';
 export type FieldFxSource = 'image' | 'text';
@@ -241,8 +245,9 @@ export interface CardDefinition extends ContentBase {
   /**
    * 卡片自带的音乐属性（本波把这一条从角色／地图放开到全部作品）。
    * 触发时机按卡片类型分流：普通卡（含旗帜）＝**使用时**，礼物（GIFT）＝**获得时**，
-   * 陷阱＝**触发时**（不是布防那一刻）。没有配置就完全不改动当前音乐——不套用地图音乐、也不停止，
-   * 与角色升级那套「角色→地图」回退不同（那条回退只属于 Norma 升级，见 docs/RULES.md 音乐一节）。
+   * 陷阱＝**触发时**（不是布防那一刻）。FB-143：场地卡展开时按
+   * 卡片音乐 → 使用者角色音乐 → 地图音乐 → 停止 的回退链切换（即使卡片没配音乐也走这条链）。
+   * 其余卡片没有配置就完全不改动当前音乐——不套用地图音乐、也不停止。
    * 可选，旧作品没有即「没有音乐」，四个版本号与 CONTENT_VERSION 一律不动。
    */
   music?: import('./music').Music;
@@ -283,6 +288,15 @@ export interface CardDefinition extends ContentBase {
    * 生成过就一直留着，关掉勾选只是隐藏。判定与生成的那张图都在 `shared/cardCost.ts`。
    */
   costGraphId?: string;
+  /**
+   * FB-143：场地卡展开后给整张地图施加的场地特效（与全局效果的 fieldFx 共用同一份数据/合并/封顶/层序口径）。
+   * 只有 `cardType === 'field'` 读它；可选字段，旧作品与旧内容包没有照常通过校验。
+   */
+  fieldFx?: FieldFx;
+  /**
+   * FB-143：场地卡展开后的背景图片（口径见上面 `FieldBackground`）。可选字段，旧作品与旧内容包没有照常通过校验。
+   */
+  background?: FieldBackground;
   inlineReserves?: ReserveDefinition[];
 }
 export interface CharacterDefinition extends ContentBase {
@@ -343,6 +357,12 @@ export interface MapBackground {
   /** DEV-174：颜色蒙版；缺省（没有这一条）＝不蒙版。 */
   tint?: MapBackgroundTint;
 }
+/**
+ * FB-143：场地卡的「场地背景图片」——只存一条网络/绝对路径链接（复用地图背景的 URL 校验口径），
+ * 展开场地后按显示区域等比放大铺满（长边贴合、居中裁切），不随地图拖动；层级高于地图背景、
+ * 低于棋盘内容。可选字段，旧作品与旧内容包没有照常通过校验。
+ */
+export interface FieldBackground { url: string }
 export interface MapDefinition extends ContentBase {
   music?: import('./music').Music;
   kind: 'map'; panels: Panel[]; spawns: Record<string, string[]>; wildIds: string[]; bossId: string; events: FieldEvent[]; mineCardId?: string; sporeCardIds?: string[];
@@ -415,6 +435,12 @@ export interface Player {
 export interface Npc { id: string; characterId: string; hp: EffectNumber; stars: EffectNumber; statuses: Status[]; boss: boolean; defeats: number }
 export interface Trap { card: CardInstance; owner: string; panel: string; hidden: boolean }
 export interface ReserveInstance { id: string; definitionId: string; owner: string; remaining: number | 'permanent'; layers: number; chapterTick?: { chapter: number; player: string }; memory?: Record<string, Value> }
+/**
+ * FB-143：场上唯一生效的场地槽。新场地展开时旧场地失效（旧卡走 discardCard，不触发 onDiscard 钩子）；
+ * 场地卡在手未展开时按旗帜同口径只响应 onPlay/onAcquire（onAcquire 只读记录），展开后全功率响应全部事件。
+ * 可选字段：旧存档没有＝场上无场地，行为照旧。
+ */
+export interface FieldSlot { card: CardInstance; owner: string }
 /**
  * 随视图下发的当前属性。实时视图由服务端按角色基础值、状态修正与常驻修正结算；
  * 演出快照只按角色基础值加状态修正近似（与 handKeep 同一做法），旧快照缺省时界面回退到卡面数值。
@@ -501,7 +527,7 @@ export type PresentationData =
 export interface GameEvent { snapshot?: import('./presentationState').PresentationSnapshot; presentation?: PresentationData; seq: number; chapter: number; text: string; kind: 'info' | 'roll' | 'card' | 'battle' | 'hp' | 'error' | 'norma'; player?: string; blockId?: string; sourceId?: string; graphDefinitionId?: string; card?: { id: string; name: string }; visual?: 'attack' | 'defend' | 'evade'; die?: number; /** FB-078（真人 2026-11-13 22:15）：这条事件照旧随快照下发（棋盘演出、轨迹、镜头都要按步走），但不进对局日志——移动每一步一条太碎，整段只在走完时写一条。 */ logHidden?: boolean; /** FB-121（真人 2026-11-30，`DEV-141`）：「展示特效」节点要播的那一次特效（口径见上面 `EffectFlash` 那段）。可选字段：旧存档与旧包没有＝没有特效，四个版本号一律不动；旧版客户端读不到这个字段只是不播（不像新节点那样会判死）。 */ fx?: EffectFlash }
 export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: EffectNumber; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
 /** FB-027：卡片选项的来源区域代码（界面用 `CARD_ZONE_LABELS` 翻成「来源 · 卡组」这类标签）。 */
-export type CardZone = 'ownHand' | 'otherHand' | 'deck' | 'discard' | 'trap' | 'banner' | 'playing' | 'definition';
+export type CardZone = 'ownHand' | 'otherHand' | 'deck' | 'discard' | 'trap' | 'banner' | 'field' | 'playing' | 'definition';
 export interface PendingChoice { id: string; actor: string; areaPositions?: Record<string,{position:string;ko:boolean}>; area?: import('./regions').Region; kind: 'area' | 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect' | 'battleSide'; label: string; /** FB-138：「可选代替」那次选择自带的战斗上下文——答完照这份上下文开战斗（side＝当时要定夺的那一边）。 */ battle?: { attacker: string; defender: string; side: 'attacker' | 'defender'; followerId: string }; /** 真人追加（不入库）：触发这次选择的作品说明（卡片 / 储备效果等），没有写说明就没有这个字段，界面不显示。 */ description?: string; descriptionKind?: ContentKind; options: { value: string; label: string; primary?: boolean; /** FB-025：该选项是一张卡片，界面改用卡片专用弹窗（显示卡面、长按查明细），卡片不一定在选择者手牌里。 */ card?: boolean; /** FB-025：卡面对应的卡片定义 ID（界面据此渲染卡面；隐藏信息时不下发）。 */ cardId?: string; /** FB-027：这张卡片的来源区域（隐藏信息时不下发）。 */ cardZone?: CardZone; /** FB-136：同类玩家／格子列表在棋盘上选择，回答仍用 value。 */ boardTarget?: { kind: 'player' | 'panel'; id: string } }[]; /** FB-057：「公开列表」——这份选项除选择者（actor）外对全部席位可见，别人只能看不能提交。旧客户端读不到这个字段，观众仍看不到选项、选择者照旧能提交，行为回落成从前（四个版本号都不动）。 */ publicView?: boolean; /** 「玩家选择」设为「可选」后这一次选择可以不选：界面给出一枚「不选择」，提交的就是 CHOICE_SKIP_VALUE。旧客户端读不到这个字段，没有这枚按钮、照旧必须选一项。 */ optional?: boolean; /** 「展示列表」：这份列表只给 actor 看、只展示不挑选，界面只留一枚「确认」，提交的就是 CHOICE_SKIP_VALUE。旧客户端读不到这个字段，会照「玩家选择」的样子把选项列出来（对方挑了也照样完成，只是没有「确认」那一档）。 */ displayOnly?: boolean }
 export const EVENT_FIELD_DEFAULTS = {
   eventActor: '', eventTarget: '', eventCard: '', eventCardUid: '',
@@ -518,7 +544,7 @@ export type EventData = Partial<{
   [K in EventField]: typeof EVENT_FIELD_DEFAULTS[K] extends number ? EffectNumber : string;
 }>;
 export interface EffectContext { self: string; target: string; eventPlayer: string; amount: EffectNumber; panel: string; event?: EventData; reserveInstanceId?: string; battleParticipants?: [string, string]; /** FB-020：本次激活绑定的卡片实例（读取卡片记录 / 设置手牌标记时使用）；triggerRecord 表示正在执行在手触发记录（只允许记录类操作）。 */ cardInstanceId?: string; triggerRecord?: boolean }
-export interface Activation { sourceId: string; context: EffectContext; hook: Hook; cardUid?: string; triggeredTrap?: CardInstance; cost?: number; discard?: boolean; place?: 'trap' | 'banner' }
+export interface Activation { sourceId: string; context: EffectContext; hook: Hook; cardUid?: string; triggeredTrap?: CardInstance; cost?: number; discard?: boolean; place?: 'trap' | 'banner' | 'field' }
 export interface EffectSession {
   activation: Activation; answers: string[];
   /** FB-128: replay from the original private state, publishing only the newly executed segment.
@@ -545,6 +571,8 @@ export interface GameState {
   id: string; rules: string; catalog: Catalog; mapId: string; rng: number; chapter: number; turn: number; players: Player[];
   deck: CardInstance[]; discard: CardInstance[]; traps: Trap[]; banners: Trap[]; npcs: Npc[]; disabled: string[]; memory: Record<string, Record<string, Value>>;
   reserves?: ReserveInstance[];
+  /** FB-143：场上唯一生效的场地（可选字段；旧存档没有＝无场地）。 */
+  field?: FieldSlot;
   events: GameEvent[]; nextId: number; revision: number; tasks: Task[]; pending?: PendingChoice; effect?: EffectSession;
   /**
    * FB-076（真人 2026-11-13 22:13）：本局用的那份「对局设置」（开局星星、开局手牌、场地事件覆盖）。

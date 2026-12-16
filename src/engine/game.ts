@@ -217,7 +217,7 @@ function activation(s: GameState, id: string, cardUid: string): Activation {
   // 动态费用：基础值在这张卡**还没离开手牌**的那一刻算（所以「这张卡」那个参数读得到这一份实例），
   // 之后扣的就是这份数——同一次出牌里不会再变（真人 2026-11-19：算不出来按 0，别把出牌卡死）。
   // 「卡片条件」照同一份实例逐卡评估：条件不满足的那条修正不参与这次扣星。
-  return { sourceId: def.id, hook: 'onPlay', context: context(s, id, s.battle ? (s.battle.attacker === id ? s.battle.defender : s.battle.attacker) : id), cost: effectiveCardCost(cardBaseCost(s, def, holder.id, cardUid), cardRulesFor(s, cardPassiveRules(s, holder.id), card, holder.id)), cardUid, discard: true, place: def.cardType === 'trap' ? 'trap' : def.cardType === 'banner' ? 'banner' : undefined };
+  return { sourceId: def.id, hook: 'onPlay', context: context(s, id, s.battle ? (s.battle.attacker === id ? s.battle.defender : s.battle.attacker) : id), cost: effectiveCardCost(cardBaseCost(s, def, holder.id, cardUid), cardRulesFor(s, cardPassiveRules(s, holder.id), card, holder.id)), cardUid, discard: true, place: def.cardType === 'trap' ? 'trap' : def.cardType === 'banner' ? 'banner' : def.cardType === 'field' ? 'field' : undefined };
 }
 function startBattle(s: GameState, attacker: string, defender: string) {
   // FB-138：进攻方可能是随从实例——移动暂停的恢复读「它主人那一格」（随从自己不占格）。

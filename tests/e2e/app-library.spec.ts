@@ -128,7 +128,7 @@ test('card and character details cross-link hyper cards and referenced cards', a
   const base = { author: '', revision: 1, scripts: [] };
   const target = { ...base, kind: 'card', id: 'xlink-target', name: '关联目标卡', description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false };
   const hyper = { ...base, kind: 'card', id: 'xlink-hyper', name: '关联Hyper卡', description: '必带[目标卡](card:xlink-target)。', cardType: 'boost', cost: 0, level: 1, maxCopies: 0, hyper: true };
-  const owner = { ...base, kind: 'character', id: 'xlink-hero', name: '关联角色', description: '角色说明也要跳明细：[目标卡](card:xlink-target)。', role: 'player', hp: 5, handKeep: 3, atk: 0, def: 0, evd: 0, rec: 5, stars: 0, hyperId: 'xlink-hyper' };
+  const owner = { ...base, kind: 'character', id: 'xlink-hero', name: '关联角色', description: '角色说明也要跳明细：[目标卡](card:xlink-target)。', role: 'player', hp: 5, handKeep: 3, atk: 0, def: 0, evd: 0, rec: 5, stars: 0, hyperId: 'xlink-hyper', tags: ['主角'] };
 
   const giver = { ...base, kind: 'card', id: 'xlink-giver', name: '关联发放卡', description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 3, hyper: false,
     scripts: [{ event: 'onPlay', body: [{ op: 'giveCard', target: { op: 'context', key: 'self' }, cardId: 'xlink-target' }] }] };
@@ -152,6 +152,8 @@ test('card and character details cross-link hyper cards and referenced cards', a
   await expect(roleDialog).toBeVisible();
   await roleDialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: owner.name }) }).click();
   await expect(roleDialog).toHaveCount(0);
+  // DEV-216：等待室那张角色卡也排标签（与卡面同一列、卡图正下方；与工坊角色预览同一组件）。
+  await expect(page.locator('.lobby-character-row .character-card .card-face-tags em')).toHaveText(['#主角']);
   await page.locator('.character-card-button').click();
   await expect(dialog.getByRole('heading', { name: owner.name })).toBeVisible();
   // The character details keep showing its author notes, now with working links of its own.
@@ -440,7 +442,8 @@ test('a card face carries its own tags below the artwork', async ({ page }) => {
   // 存进去的还是那六颗标签本身：卡面这一列只是显示，不改数据（回到工坊仍是六颗）。
   await showcase.getByRole('button', { name: '去工坊编辑' }).click();
   await expect(page.locator('.tag-editor-chip em')).toHaveText(tags.map(tag => `#${tag}`));
-  // 真人选的是「只有卡片显示」：角色同样有这个字段，但角色卡面不排这一列。
+  // DEV-216（真人 2026-12-17）：角色卡面也排标签——位置与样式同卡片那份（卡图正下方那一竖条），
+  // DEV-74 的「只有卡片显示」由这一波推翻。角色那份预览与等待室角色卡是同一组件同一列。
   await page.getByRole('button', { name: '返回作品库', exact: true }).click();
   await page.getByRole('button', { name: '新角色', exact: true }).click();
   await page.getByLabel('作品名称', { exact: true }).fill('卡面标签角色对照');
@@ -448,7 +451,15 @@ test('a card face carries its own tags below the artwork', async ({ page }) => {
   await page.getByLabel('新标签名称').fill('近战');
   await page.keyboard.press('Enter');
   await expect(page.locator('.tag-editor-chip em')).toHaveText(['#近战']);
-  await expect(page.locator('.live-card-preview .character-card .card-face-tags')).toHaveCount(0);
+  await expect(page.locator('.live-card-preview .character-card .card-face-tags em')).toHaveText(['#近战']);
+  // 与上面卡片预览同一道几何判据：标签落在卡图底边之下、不比卡图宽。
+  const charBoxes = await page.locator('.live-card-preview .character-card-media').evaluate(node => {
+    const art = node.querySelector('.card-art')!.getBoundingClientRect();
+    const strip = node.querySelector('.card-face-tags')!.getBoundingClientRect();
+    return { artBottom: art.bottom, stripTop: strip.top, stripWidth: strip.width, artWidth: art.width };
+  });
+  expect(charBoxes.stripTop).toBeGreaterThanOrEqual(charBoxes.artBottom - 1);
+  expect(charBoxes.stripWidth).toBeLessThanOrEqual(charBoxes.artWidth + 1);
 });
 
 

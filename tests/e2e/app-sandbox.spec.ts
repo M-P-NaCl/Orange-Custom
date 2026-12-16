@@ -1309,3 +1309,107 @@ test('FB-137 merges same-kind instances into one denser layer', async ({ page, r
   await effects.locator('summary').click();
   await expect(effects).toContainText('场地 暴雨 ×3');
 });
+
+// FB-143（真人 2026-12-16）：场地卡展开、替换旧场地、全局效果列表置顶、场地特效合并/席位色与场地背景层级。
+test('FB-143 field cards unfold, replace old fields, list at top and render fieldFx/background', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await page.route('https://bg.example/field-bg-a.png', route => route.fulfill({ contentType: 'image/png', body: PNG }));
+  await page.route('https://bg.example/field-bg-b.png', route => route.fulfill({ contentType: 'image/png', body: PNG }));
+  await page.route('https://bg.example/map-bg.png', route => route.fulfill({ contentType: 'image/png', body: PNG }));
+  // 地图背景也配一条，用来钉场地背景层级高于地图背景、低于棋盘内容。
+  const library = await (await request.get('/api/library')).json();
+  const map = structuredClone(library.definitions.find((d: { kind: string }) => d.kind === 'map'));
+  map.background = { url: 'https://bg.example/map-bg.png', scale: 1, tile: false, offsetX: 0, offsetY: 0 };
+  const mapSave = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: map.name, definitions: [map] } });
+  expect(mapSave.ok(), await mapSave.text()).toBe(true);
+  const globalRain = { kind: 'global', id: 'fb143-global-rain', name: '全局暴雨', author: '', revision: 1, description: '', stacking: 'stack', unit: 'turn', scripts: [], fieldFx: { kind: 'rain', tone: 'blue', source: 'image' } };
+  const graph = createGraph('event', '展开场地并给全局', 'onPlay');
+  const grant = createNode('action:grantGlobal');
+  grant.values = { definition: { $ref: 'reserveDefinition', id: globalRain.id }, duration: 3, layers: 2 };
+  graph.nodes.push(grant);
+  graph.edges.push({ id: 'fb143-grant', source: graph.nodes[0].id, sourcePort: 'next', target: grant.id, targetPort: 'in', kind: 'exec' });
+  const fieldA = { kind: 'card', id: 'fb143-field-a', name: '场地甲', author: '', revision: 1, description: '', cardType: 'field', cost: 0, level: 1, maxCopies: 0, hyper: false, scripts: [], fieldFx: { kind: 'rain', tone: 'seat', source: 'image' }, background: { url: 'https://bg.example/field-bg-a.png' }, effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const fieldB = { kind: 'card', id: 'fb143-field-b', name: '场地乙', author: '', revision: 1, description: '', cardType: 'field', cost: 0, level: 1, maxCopies: 0, hyper: false, scripts: [], fieldFx: { kind: 'snow', tone: 'seat', source: 'image' }, background: { url: 'https://bg.example/field-bg-b.png' } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: 'FB-143', definitions: [globalRain, fieldA, fieldB] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: fieldA.name, exact: true }).click();
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  // 场地乙不进默认牌堆（maxCopies 0），显式给每一席都塞一张，保证掷骰后的下一席手里有它。
+  const setup = page.locator('.sandbox-setup');
+  const addPicker = setup.locator('.sandbox-hand .work-picker-trigger');
+  await addPicker.click();
+  const addDialog = page.getByRole('dialog', { name: '添加手牌', exact: true });
+  await expect(addDialog).toBeVisible();
+  await addDialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: fieldB.name }) }).click();
+  await expect(addDialog).toHaveCount(0);
+  const editor = page.getByLabel('编辑玩家');
+  for (const id of ['sandbox-0', 'sandbox-1', 'sandbox-2', 'sandbox-3']) {
+    await editor.selectOption(id);
+    await setup.getByRole('button', { name: '加入手牌', exact: true }).click();
+  }
+  await setup.getByRole('button', { name: '应用局面', exact: true }).click();
+
+  // 使用场地甲：展开场地并执行 onPlay（授予全局暴雨 ×2）；场地特效与全局暴雨同种合并成 3 层，最新定义/配色取场地甲，席位色取展开者席位。
+  await page.locator('.hand-card', { hasText: fieldA.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  const rain = page.locator('[data-field-fx-kind="rain"]');
+  await expect(rain).toHaveAttribute('data-field-fx-count', '3');
+  await expect(rain).toHaveAttribute('data-field-fx-tone', 'seat');
+  await expect(rain).toHaveAttribute('data-field-fx-seat', '0');
+  const seatColor = await rain.evaluate(node => getComputedStyle(node as Element).getPropertyValue('--field-fx-color').trim());
+  expect(seatColor).toBe('#e98349');
+  // 场地背景：按显示区域 cover 铺满；层级在点阵之前（高于地图背景、低于棋盘内容）。
+  const bgA = page.locator('.game-board .field-background-layer image.field-background');
+  await expect(bgA).toHaveAttribute('href', 'https://bg.example/field-bg-a.png');
+  await expect(bgA).toHaveAttribute('data-field-background', 'cover');
+  const order = await page.locator('.board-svg > *').evaluateAll(nodes => nodes.map(node => node.getAttribute('class') ?? node.getAttribute('fill') ?? ''));
+  const mapBgIndex = order.findIndex(name => name.includes('map-background-layer'));
+  const fieldBgIndex = order.findIndex(name => name.includes('field-background-layer'));
+  const dotsIndex = order.findIndex(name => name === 'url(#board-dots)');
+  expect(mapBgIndex).toBeGreaterThanOrEqual(0);
+  expect(fieldBgIndex).toBeGreaterThan(mapBgIndex);
+  expect(fieldBgIndex).toBeLessThan(dotsIndex);
+  // 全局效果列表：场地置顶、标题数量含场地；场地行点名称看明细，没有单格定位按钮。
+  const effects = page.locator('.map-active-effects');
+  await effects.locator('summary').click();
+  await expect(effects.locator('summary small')).toHaveText('2');
+  const listItems = effects.locator('.map-active-list > *');
+  await expect(listItems).toHaveCount(2);
+  const fieldRow = listItems.first();
+  await expect(fieldRow).toHaveAttribute('data-field-active', /./);
+  await expect(fieldRow.getByRole('button', { name: fieldA.name, exact: true })).toBeVisible();
+  await expect(fieldRow.locator('.map-effect-locate')).toHaveCount(0);
+  await expect(listItems.nth(1)).toContainText('全局暴雨');
+  await fieldRow.getByRole('button', { name: fieldA.name, exact: true }).click();
+  const details = page.locator('.content-details');
+  await expect(details).toContainText(fieldA.name);
+  await details.getByRole('button', { name: '关闭明细', exact: true }).click();
+
+  // 载入当前局面（保留已展开的场地甲与全局暴雨），把起始阶段/行动玩家改回玩家 1 的待机出卡，再用场地乙：
+  // 替换旧场地（场地甲失效），场地特效不再合并场地甲那一份；背景换成场地乙的链接。
+  await setup.getByRole('button', { name: '载入当前局面', exact: true }).click();
+  await page.getByLabel('起始阶段').selectOption('standby');
+  await page.getByLabel('行动玩家').selectOption('sandbox-0');
+  await setup.getByRole('button', { name: '应用局面', exact: true }).click();
+  const fieldBCard = page.locator('.hand-card', { hasText: fieldB.name }).first();
+  await expect(fieldBCard).toBeEnabled();
+  await fieldBCard.click();
+  await expect(page.getByRole('button', { name: '使用卡片', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  await expect(page.locator('[data-field-fx-kind="rain"]')).toHaveAttribute('data-field-fx-count', '2');
+  await expect(page.locator('[data-field-fx-kind="rain"]')).toHaveAttribute('data-field-fx-tone', 'blue');
+  await expect(page.locator('[data-field-fx-kind="rain"]')).toHaveAttribute('data-field-fx-seat', '');
+  await expect(page.locator('[data-field-fx-kind="snow"]')).toHaveAttribute('data-field-fx-seat', '0');
+  const snowColor = await page.locator('[data-field-fx-kind="snow"]').evaluate(node => getComputedStyle(node as Element).getPropertyValue('--field-fx-color').trim());
+  expect(snowColor).toBe('#e98349');
+  await expect(page.locator('.game-board .field-background-layer image.field-background')).toHaveAttribute('href', 'https://bg.example/field-bg-b.png');
+  await expect(effects.locator('summary small')).toHaveText('2');
+  await effects.locator('summary').click();
+  await expect(effects.locator('.map-active-list')).toBeVisible();
+  await expect(effects.locator('.map-active-list > *').first()).toHaveAttribute('data-field-active', /./);
+  await expect(effects.locator('.map-active-list > *').first().getByRole('button', { name: fieldB.name, exact: true })).toBeVisible();
+});

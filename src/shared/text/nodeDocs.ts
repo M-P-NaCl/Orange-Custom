@@ -302,7 +302,7 @@ export const nodeDocsTexts = {
   'node.help.descriptions_capture': '执行到此处时复制输入值，后续消费同一份快照；再次执行本节点会覆盖快照。保存对象引用只固定引用，不冻结该对象的属性；要保留修改前生命等读数，应先获取属性，再保存该数值。',
   'node.help.descriptions_random': '每次执行生成一个包含上下限的随机整数，多条下游连线共享同一结果。',
   'node.help.descriptions_roll_die': '让指定单位掷一枚骰子，沿用游戏掷骰规则。每次执行只掷一次，结果可供多处使用。',
-  'node.help.descriptions_choose': '暂停效果并请玩家从列表中选择一项，收到回答后继续执行。选项不能为空。选项全部是卡片时（填实例 ID 文本、接卡片对象或卡片定义都可以），对局改用卡片专用弹窗：标题用本节点的名称，标题下面显示这个效果所属作品的说明文字（没写说明就不显示），再列出卡面、每个卡面下面写明它来自哪个区域（手牌 / 卡组 / 弃牌堆 / 陷阱 / 旗帜 / 其它玩家手牌 / 正在使用 / 卡片定义）、长按卡面查明细、按「确认选择」提交——待选的卡片可以在任何区域，不要求从手牌栏挑。属性里的「可选」勾上后，玩家可以不选择任何选项完成这次选择：节点多出「已选择 / 未选择 / 然后」三个执行出口——选了走「已选择」，没选走「未选择」（「结果」为空值），分支结束都接回「然后」；CPU 不主动跳过，照旧必挑一项。「操作者」输入（可选）指定由哪一位玩家来选择：接了别的玩家时那份选项只下发给他——他看得到选项并提交，效果拥有者与其他席位只看到「某人正在选择」，选项里卡片的来源区域也按他的视角标；没接（或接出空值）照旧由效果拥有者选择。',
+  'node.help.descriptions_choose': '暂停效果并请玩家从列表中选择一项，收到回答后继续执行。选项不能为空。选项全部是卡片时（填实例 ID 文本、接卡片对象或卡片定义都可以），对局改用卡片专用弹窗：标题用本节点的名称，标题下面显示这个效果所属作品的说明文字（没写说明就不显示），再列出卡面、每个卡面下面写明它来自哪个区域（手牌 / 卡组 / 弃牌堆 / 陷阱 / 旗帜 / 场地 / 其它玩家手牌 / 正在使用 / 卡片定义）、长按卡面查明细、按「确认选择」提交——待选的卡片可以在任何区域，不要求从手牌栏挑。属性里的「可选」勾上后，玩家可以不选择任何选项完成这次选择：节点多出「已选择 / 未选择 / 然后」三个执行出口——选了走「已选择」，没选走「未选择」（「结果」为空值），分支结束都接回「然后」；CPU 不主动跳过，照旧必挑一项。「操作者」输入（可选）指定由哪一位玩家来选择：接了别的玩家时那份选项只下发给他——他看得到选项并提交，效果拥有者与其他席位只看到「某人正在选择」，选项里卡片的来源区域也按他的视角标；没接（或接出空值）照旧由效果拥有者选择。',
   // FB-057：「公开列表」节点的名字、端口名与一句话说明（措辞压到最短——这份目录要整份塞进 AI 提示词）。
   'node.define_choose_public': '公开列表',
   'node.define_choose_public_target': '选择者',
@@ -360,6 +360,8 @@ export const nodeDocsTexts = {
   'node.help.desc_end_battle': '中止当前正在进行的那一场战斗，按战斗结束结算：不倒地、不分胜负、不抢星星。它不打断正在处理的效果——本图剩下的节点、嵌套用出去的那张卡与这次触发的事件全部结算完，才中止战斗。双方已经选出的战斗卡都会在这场战斗里照常结算完（不管结束战斗的是哪一方那张卡），作废的是之后的出手与防御。当前没有战斗时什么都不做。',
   'node.help.desc_end_turn': '结束当前回合：轮到谁就是谁的回合，与这颗节点挂在谁的作品上无关。进行中的战斗一并结束（战斗里双方已经选出的战斗卡同样先照常结算完），本回合排到的流程（继续移动、落地格子、战斗攻防）作废，然后照常走回合结束结算（手牌上限弃牌、「回合结束时」事件都在）。同样不打断正在处理的效果：本图剩下的节点跑完之后才生效。',
   'node.help.desc_extra_turn': '使指定玩家获得指定数量的额外回合。每个回合结束时，先从持有余额的玩家中选一位插入额外回合；从最近一个正常回合的玩家起，按行动顺序依次选择。额外回合不推进轮次，但会消耗自身回合与每回合计时的储备。',
+  // FB-143（真人 2026-12-16）：「清除场地」。措辞压到最短——这份目录要整份塞进 AI 提示词，有体积上限。
+  'node.help.desc_clear_field': '废弃当前展开的场地：场地卡进弃牌堆（生成卡消失、起步卡从游戏移除），不触发「丢弃此卡时」，音乐直接中止；没有场地时什么都不做，也不报错。',
   'node.help.folders_entry': '流程/入口与返回',
   'node.help.folders_if': '流程/条件分支',
   'node.help.folders_repeat': '流程/循环',
@@ -394,6 +396,7 @@ export const nodeDocsTexts = {
   'node.help.enrich_node_definition_.8': '游戏操作/生命与属性',
   'node.help.category_battle': '游戏操作/战斗',
   'node.help.category_turn': '游戏操作/回合',
+  'node.help.category_field': '游戏操作/场地',
   'node.help.category_notice': '演出与提示',
   'node.exec_in_in': '执行',
   'node.exec_in_next': '然后',
@@ -465,6 +468,8 @@ export const nodeDocsTexts = {
   'node.object_properties_npcs': '野怪与 Boss',
   'node.object_properties_map': '当前地图',
   'node.object_properties_battle': '当前战斗',
+  // FB-143（真人 2026-12-16）：对局的「场地卡」属性——返回当前生效的场地卡实例。
+  'node.object_properties_field_card': '场地卡',
   'node.object_properties_field_events': '场地事件',
   'node.object_properties_movement': '剩余移动点',
   'node.object_properties_deck_count': '剩余卡组张数',
@@ -564,7 +569,7 @@ export const nodeDocsTexts = {
   'node.actions_use_card': '使用卡片',
   'node.actions_use_card_success': '使用成功',
   'node.actions_use_card_failure': '使用失败',
-  'node.actions_use_card_help': '由效果拥有者使用指定的卡片实例。默认检查等级并支付费用。战斗卡只能在战斗中使用，已有陷阱的格子无法再次设置陷阱。结算后先执行对应的结果分支，再执行「然后」。',
+  'node.actions_use_card_help': '由效果拥有者使用指定的卡片实例。默认检查等级并支付费用。战斗卡只能在战斗中使用，已有陷阱的格子无法再次设置陷阱。场地卡会展开场地并替换旧场地（即使没有 onPlay 效果也展开）。结算后先执行对应的结果分支，再执行「然后」。',
   // DEV-210：「使用卡片」的「卡片」端口改名——它本来就收任意区域的卡片实例（手牌、卡组、弃牌堆、陷阱、旗帜、别的玩家手牌…），
   // 名字跟着实情走。只改这一颗：「转交指定手牌」「丢弃指定手牌」两颗仍只认手牌，照旧用 node.actions_card（手牌实例）。
   'node.actions_use_card_card': '卡片实例',
@@ -586,6 +591,7 @@ export const nodeDocsTexts = {
   'node.actions_end_battle': '结束战斗',
   'node.actions_end_turn': '结束回合',
   'node.actions_extra_turn': '获得额外回合',
+  'node.actions_clear_field': '清除场地',
   'node.actions_knock_out': '直接倒地',
   'node.actions_revive': '复活',
   'node.actions_panel.2': '修改格子',
@@ -677,6 +683,8 @@ export const nodeDocsTexts = {
   'convenience.hand_options_battle': '战斗',
   'convenience.hand_options_trap': '陷阱',
   'convenience.hand_options_event': '事件',
+  // FB-143：筛选手牌/统计手牌的类型下拉多一档「场地」。
+  'convenience.hand_options_field': '场地',
   'convenience.hand_options_yes': '仅 Hyper',
   'convenience.hand_options_no': '排除 Hyper',
   'convenience.hand_options_filter_hand': '筛选手牌',

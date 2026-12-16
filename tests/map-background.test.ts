@@ -6,11 +6,12 @@ import {
   BACKGROUND_TINT_DEFAULT_OPACITY,
   backgroundGeometry,
   backgroundTileSize,
+  fieldBackgroundGeometry,
   isValidBackgroundUrl,
   normalizeBackground,
 } from '../src/shared/mapBackground';
 import { samplePack } from '../src/shared/sample';
-import type { MapBackground } from '../src/shared/types';
+import type { CardDefinition, FieldBackground, MapBackground } from '../src/shared/types';
 
 // DEV-173（真人 2026-12-09）：地图「背景图片」——作品文件只存链接与摆放参数，几何在
 // shared/mapBackground.ts 一处算、渲染在 components/MapBackground.tsx 一处收口。
@@ -130,5 +131,39 @@ describe('DEV-173：保存校验那一侧', () => {
     const other = samplePack();
     (mapOf(other) as { background?: MapBackground }).background = { ...config(), tint: { color: '#dc8555', opacity: 1.5 } };
     expect(() => validatePack(other)).toThrow();
+  });
+});
+
+describe('FB-143：场地背景图片的等比铺满几何与保存校验', () => {
+  const viewRect = { x: -40, y: -20, width: 880, height: 540 };
+  const fieldBg = (url = 'https://example.com/field.png'): FieldBackground => ({ url });
+  const fieldCard = (extra: Record<string, unknown>): CardDefinition => ({
+    id: 'fb143-field', kind: 'card', name: '场地卡', author: '', revision: 1, description: '', scripts: [],
+    cardType: 'field', cost: 0, level: 1, maxCopies: 1, hyper: false, ...extra,
+  } as CardDefinition);
+
+  it('covers the display rect by scaling the long side and centres the crop', () => {
+    // 横图：宽 880 / 200 = 4.4，高 540 / 100 = 5.4 → 取 5.4（长边贴合），宽 1080 超出 rect 居中裁切。
+    expect(fieldBackgroundGeometry(fieldBg(), { width: 200, height: 100 }, viewRect))
+      .toEqual({ x: -140, y: -20, width: 1080, height: 540 });
+    // 竖图：宽 880 / 100 = 8.8，高 540 / 200 = 2.7 → 取 8.8，高 1760 居中裁切。
+    expect(fieldBackgroundGeometry(fieldBg(), { width: 100, height: 200 }, viewRect))
+      .toEqual({ x: -40, y: -630, width: 880, height: 1760 });
+    // 原始尺寸未知或退化时不画。
+    expect(fieldBackgroundGeometry(fieldBg(), undefined, viewRect)).toBeUndefined();
+    expect(fieldBackgroundGeometry(fieldBg(), { width: 0, height: 0 }, viewRect)).toBeUndefined();
+    expect(fieldBackgroundGeometry(fieldBg(), { width: 200, height: 100 }, { x: 0, y: 0, width: 0, height: 0 })).toBeUndefined();
+  });
+
+  it('round-trips a field background through the pack and rejects invalid links or extra fields', () => {
+    const pack = { format: 'orange-forge' as const, version: 8, name: 'FB-143', definitions: [
+      fieldCard({ background: fieldBg() }),
+      fieldCard({ id: 'fb143-plain' }),
+    ] };
+    const validated = validatePack(pack);
+    expect((validated.definitions.find(item => item.id === 'fb143-field') as CardDefinition).background).toEqual(fieldBg());
+    expect('background' in validated.definitions.find(item => item.id === 'fb143-plain')!).toBe(false);
+    expect(() => validatePack({ ...pack, definitions: [fieldCard({ background: { url: 'field.png' } })] })).toThrow('背景图片的链接无效');
+    expect(() => validatePack({ ...pack, definitions: [fieldCard({ background: { url: 'https://example.com/field.png', tile: true } })] })).toThrow();
   });
 });

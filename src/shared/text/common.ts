@@ -50,6 +50,8 @@ export const commonTexts = {
   'common.card_type.event': '事件',
   'common.card_type.gift': '礼物',
   'common.card_type.banner': '旗帜',
+  // FB-143：新卡片种类「场地卡」。
+  'common.card_type.field': '场地',
 
   // FB-027：卡片选择弹窗里每个卡面下方的来源标签。
   'common.card_zone.own_hand': '手牌',
@@ -58,6 +60,8 @@ export const commonTexts = {
   'common.card_zone.discard': '弃牌堆',
   'common.card_zone.trap': '陷阱',
   'common.card_zone.banner': '旗帜',
+  // FB-143：场地卡展开后所在区域。
+  'common.card_zone.field': '场地',
   'common.card_zone.playing': '正在使用',
   'common.card_zone.definition': '卡片定义',
 

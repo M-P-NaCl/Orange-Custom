@@ -131,9 +131,17 @@ describe('AI effect authoring',()=>{
     // 实测 73448 字符，预算 73500 不动（余量 52，仍然只是兜底）。
     // DEV-212（2026-12-16）：「展示列表」的「玩家」改可选——目录说明与编写指导各加一句，
     // 节点说明那段措辞随即压紧，预算 73500 仍不动（仍然只是兜底）。
-    expect(prompt.length).toBeLessThan(73500);
+    // FB-143（2026-12-16）：场地卡规则与音乐回退链进说明书，实测 73499 字符，预算 73500 仍不动（余量 1）。
+    // DEV-214（2026-12-16）：对局「场地卡」属性与「清除场地」节点自动进目录（属性行＋节点行约 264 字），
+    // 余量只剩 1，压不下这档结构性增量——预算提到 73800，仍然只是兜底。
+    expect(prompt.length).toBeLessThan(73800);
     expect(prompt).toContain('target 可选（不接＝效果拥有者）');
     expect(prompt).toContain('optional<');expect(prompt).toContain('action:change');expect(prompt).not.toContain('undefined');
+    // FB-143：场地卡在手只响应 onPlay/onAcquire、展开后全功率与音乐回退链要写进说明书。
+    expect(prompt).toContain('FIELD 手牌也只响应 onPlay 与 onAcquire');
+    expect(prompt).toContain('场地卡＝展开场地时按卡片音乐→使用者角色音乐→地图音乐→停止回退');
+    // DEV-214：场地卡属性与「清除场地」节点要进目录（AI 才写得出「清除场地」「读对局场地卡」）。
+    expect(prompt).toContain('action:clearField');expect(prompt).toContain('fieldCard');
     // FB-138：随那一节与「获得随从」那颗节点的口径要都在（AI 才会把代替战斗 / 共用 / 交换写对）。
     expect(prompt).toContain('随从（FB-138）');expect(prompt).toContain('action:grantFollower');
     // DEV-141（FB-121）：这颗一次性特效节点要进目录，并且那条「端口会随 config 变」的口径得写在说明书里，

@@ -3,18 +3,31 @@ import { t, tp } from '../shared/text';
 import { displayValue } from '../shared/effectValues';
 import { CHARACTER_ROLE_LABELS } from '../shared/labels';
 import { CardArt } from './CardArt';
+// DEV-216（真人 2026-12-17）：角色卡面的标签——与卡片卡面同一档（卡图正下方那一竖条，口径见 CardTags）。
+import { CardTags } from './CardTags';
 import { FlavorText } from './FlavorText';
 import { NameRuby } from './NameRuby';
 import { CardText } from './CardText';
 
 /** `withDescription` is off inside the details dialog, which renders the same text with jump links. */
-export function CharacterCard({ character, withDescription = true, showFlavor = false, showRuby = false }: {
+export function CharacterCard({ character, withDescription = true, showFlavor = false, showRuby = false, showTags = false }: {
   character: CharacterDefinition; withDescription?: boolean; showFlavor?: boolean;
   /** 作品名注音：完整卡面才给。明细里嵌的这一份不给——那边标题上方已经有同一行注音了。 */
   showRuby?: boolean;
+  /**
+   * 标签排在卡图正下方（DEV-216，真人 2026-12-17）：与卡片卡面同一档，给两处预览——
+   * 工坊「作品属性」的角色实时预览与等待室「你的角色」那张角色卡。作品明细与随从明细里
+   * 嵌的那两份照旧不给（明细上方本来就有一排标签胶囊，与 `showRuby` 同一档）。
+   */
+  showTags?: boolean;
 }) {
   return <div className="character-card">
-    <CardArt item={character} />
+    {/* DEV-216：角色卡图与正下方那列标签同属左边那一竖条（与 HandCard 的 `.hand-card-media` 同一档；
+        宽度仍由 `.character-card` 网格的第一列 76px 给，标签因此在窄条里截断）。 */}
+    <span className="character-card-media">
+      <CardArt item={character} />
+      {showTags && <CardTags tags={character.tags} />}
+    </span>
     <div className="character-card-info">
       <span className="small-label">{CHARACTER_ROLE_LABELS[character.role]}</span>
       <strong><NameRuby text={showRuby ? character.nameRuby : undefined} />{character.name}</strong>

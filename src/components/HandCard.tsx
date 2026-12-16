@@ -7,6 +7,11 @@ import { CardArt } from './CardArt';
 // FB-109（真人 2026-11-25 01:21）：整张卡面的背景按种类上色（比卡图那一块再浅一档），
 // 色相表在 shared/cardTypePalette.ts，深浅在 styles.css 的 `.hand-card` 那一条。
 import { cardHueStyle } from '../shared/cardTypePalette';
+// DEV-215（真人 2026-12-17）：信息行行首的类型字章＋卡面右下角的默认图标水印。
+// 图标读 shared/cardTypeDecor.ts 一处（陷阱改 Shovel）；字章与水印都认**基础类型**，
+// 颜色走 `--card-h`（Hyper 橙／起步青照旧覆盖颜色，形状不跟着覆盖）。
+import { CARD_TYPE_ICONS } from '../shared/cardTypeDecor';
+import { CardTypeIcon } from './CardTypeIcon';
 import { CardTags } from './CardTags';
 import { FlavorText } from './FlavorText';
 import { NameRuby } from './NameRuby';
@@ -36,6 +41,8 @@ export function HandCard({ card, selected, marker, showFlavor = false, showRuby 
   // 那行「类型 · 等级 · 费用」写的是占位值（增益卡 · LV.1 · ✦0），读起来像这张卡真是 0 费用的 1 级增益卡——
   // 真人要的是别显示。整行去掉，卡面另按暗牌处理（虚线框、插图压灰，与 FB-052 那张空白 Hyper 卡一档做法）。
   const hidden = isHiddenCard(card);
+  // DEV-215：水印取基础类型的默认图标（有没有卡图都加）；隐藏卡跳过——与 FB-073「别读成真卡」同一档。
+  const WatermarkIcon = CARD_TYPE_ICONS[card.cardType];
   return <button type="button" className={`hand-card ${className ?? ''} ${selected ? 'selected' : ''} ${marker ? 'has-marker' : ''} ${blankHyper ? 'is-blank-hyper' : ''} ${hidden ? 'is-hidden-card' : ''}`} style={cardHueStyle(card)} {...props}>
     {/* 卡图与贴在它正下方的那一列标签同属左边那一竖条（真人 2026-11-19 01:46 要的位置）；
         宽度仍由 `.hand-card-media` 上那几条规则给（44 / 72 / 75px），标签因此在窄条里截断。 */}
@@ -43,7 +50,10 @@ export function HandCard({ card, selected, marker, showFlavor = false, showRuby 
       <CardArt item={card} />
       {showTags && !hidden && <CardTags tags={card.tags} />}
     </span>
-    <div>{!hidden && <span className="small-label">{cardTypeLabel(card)} · LV.{card.level}<b>✦ <span className={isDynamicCostCard(card) ? 'cost-dynamic' : undefined}>{cardCostText(card, resolvedCost)}</span></b></span>}
+    {/* DEV-215：默认图标水印钉在卡面右下角（88px、很淡、倾斜 -14°、衬在文字下）。
+        排在文字列**之前**，文字列仍是 `div:last-child`（`.hand-card>div:last-child` 那条靠它定位）。 */}
+    {!hidden && <span className="hand-card-wm" aria-hidden="true"><WatermarkIcon size={88} strokeWidth={1.6} /></span>}
+    <div>{!hidden && <span className="small-label"><span className="small-label-type"><CardTypeIcon card={card} />{cardTypeLabel(card)} · LV.{card.level}</span><b>✦ <span className={isDynamicCostCard(card) ? 'cost-dynamic' : undefined}>{cardCostText(card, resolvedCost)}</span></b></span>}
       <h3><NameRuby text={showRuby && !hidden ? card.nameRuby : undefined} />{card.name}</h3><p><CardText text={card.description} /></p>
       {showFlavor && !hidden && <FlavorText text={card.flavorText} />}
       {marker && <span className="hand-card-marker" title={t('room.ui.s239')}>{marker}</span>}

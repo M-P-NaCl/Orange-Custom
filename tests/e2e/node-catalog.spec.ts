@@ -24,6 +24,23 @@ test('FB-134 inserts the compact property node from the library and persists its
   await expect(page.getByRole('status')).toContainText('作品已保存');
 });
 
+// DEV-214（真人 2026-12-16）：「清除场地」从节点库插入——执行节点，没有输入，一颗「执行」输入与一颗「然后」输出。
+test('DEV-214 inserts the clear-field node from the library', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByLabel('作品名称', { exact: true }).fill('清除场地走查');
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await page.getByLabel('搜索节点和属性').fill('清除场地');
+  await page.locator('.node-library').getByRole('button', { name: '清除场地', exact: true }).click();
+  const node = page.locator('.react-flow__node').filter({ has: page.locator('header', { hasText: '清除场地' }) });
+  await expect(node).toHaveCount(1);
+  await expect(node.locator('.react-flow__handle.target')).toHaveCount(1);
+  await expect(node.locator('.react-flow__handle.source')).toHaveCount(1);
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+});
+
 test('preset insertion keeps configuration through undo, redo, menus and saving; context limits explain disabled entries', async ({ page, request }) => {
   const event = createGraph('event', '完整事件', 'onPlay');
   const record = createGraph('event', '记录事件', 'turnStart');

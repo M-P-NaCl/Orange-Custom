@@ -18,6 +18,7 @@ import type { CardType, ContentKind } from './types';
  */
 
 /** 真人点名的七档，色相取每档名字中间那段（绿 140、蓝 212、紫 272、粉 328、黄 50、红 356、橙 30）。 */
+/** FB-143：场地卡是深绿色，色相取 120（落在绿色段 90–170，与增益 140 夹角 20 ≥ 18）。 */
 export const CARD_TYPE_HUES: Record<CardType, number> = {
   boost: 140,
   event: 212,
@@ -25,6 +26,7 @@ export const CARD_TYPE_HUES: Record<CardType, number> = {
   gift: 328,
   battle: 50,
   banner: 356,
+  field: 120,
 };
 
 /** Hyper 卡不看种类，一律橙色（真人："hyper-与具体类型无关一律橙色"）。空白 Hyper 也算 Hyper 卡。 */

@@ -14,7 +14,7 @@ import type { CardType, Catalog } from '../src/shared/types';
 const styles = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
 const presentation = readFileSync(new URL('../src/components/game-presentation.css', import.meta.url), 'utf8');
 
-/** 真人点名的七档名字各自落在哪一段色相（红那一档跨 0）；DEV-205 的起步卡青色也钉一段。 */
+/** 真人点名的七档名字各自落在哪一段色相（红那一档跨 0）；DEV-205 的起步卡青色也钉一段；FB-143 的场地卡深绿也钉一段。 */
 const BANDS: Record<CardType | 'hyper' | 'starter', [number, number, string]> = {
   boost: [90, 170, '绿'],
   event: [190, 250, '蓝'],
@@ -24,6 +24,7 @@ const BANDS: Record<CardType | 'hyper' | 'starter', [number, number, string]> = 
   banner: [345, 15, '红'],
   hyper: [15, 45, '橙'],
   starter: [150, 200, '青'],
+  field: [90, 170, '深绿'],
 };
 
 function inBand(hue: number, from: number, to: number) {
@@ -51,7 +52,7 @@ describe('card kinds get hues the reporter named (FB-109)', () => {
     expect(inBand(STARTER_HUE, starterFrom, starterTo), `starter 应该是${starterName}`).toBe(true);
   });
 
-  it('keeps the eight hues far enough apart to tell at a glance', () => {
+  it('keeps the nine hues far enough apart to tell at a glance', () => {
     const entries = [...TYPES.map(type => [type, CARD_TYPE_HUES[type]] as const), ['hyper', HYPER_HUE] as const, ['starter', STARTER_HUE] as const];
     for (let left = 0; left < entries.length; left++) {
       for (let right = left + 1; right < entries.length; right++) {
@@ -99,7 +100,7 @@ describe('card kinds get hues the reporter named (FB-109)', () => {
 
   it('drives every surface from that one hue and keeps the surrounding face lighter', () => {
     // 卡图这一块：改前六条 `.art-*` 各写一组 hex，现在只剩色相变量＋一档明度。
-    expect(styles, '`.art-*` 那六条各写 hex 的旧做法不该回来').not.toMatch(/\.art-(?:boost|battle|trap|event|gift|banner|character|map)\{background:/);
+    expect(styles, '`.art-*` 那六条各写 hex 的旧做法不该回来').not.toMatch(/\.art-(?:boost|battle|trap|event|gift|banner|field|character|map)\{background:/);
     const art = styles.match(/\.card-art\{[^}]*background:hsl\(var\(--card-h,\d+\)\s+(\d+)%\s+(\d+)%\)/);
     const hand = styles.match(/\.hand-card\{[^}]*background:hsl\(var\(--card-h,\d+\)\s+(\d+)%\s+(\d+)%\)/);
     const work = styles.match(/\.work-card\{[^}]*background:hsl\(var\(--card-h,\d+\)\s+(\d+)%\s+(\d+)%\)/);

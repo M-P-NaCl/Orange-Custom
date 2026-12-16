@@ -78,6 +78,8 @@ const descriptions: Record<string, string> = {
   'action:endBattle': t('node.help.desc_end_battle'),
   'action:endTurn': t('node.help.desc_end_turn'),
   'action:extraTurn': t('node.help.desc_extra_turn'),
+  // FB-143（真人 2026-12-16）：「清除场地」——废弃当前展开的场地。
+  'action:clearField': t('node.help.desc_clear_field'),
 };
 export function enrichNodeDefinition(spec: NodeDefinition): void {
   spec.description = descriptions[spec.type] ?? spec.description;

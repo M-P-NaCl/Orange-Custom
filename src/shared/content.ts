@@ -86,7 +86,7 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', 
   z.object({ op: z.literal('restrictDiceFaces'), target: z.union([expression, z.literal('all')]).optional(), faces: z.array(z.enum(['1', '2', '3', '4', '5', '6'])).optional(), purposes: z.array(z.enum(DICE_PURPOSE_LABELS)).optional(), id: nodeId }),
   // FB-056：两个「使用卡片」常驻节点。条件都是写死的数值 / 选项（没有表达式端口），-1 表示不限。
   // 「卡片条件」那颗计算子图的 ID 也写在 config 上（`''`／缺省＝没有这一条；形状校验在编译器，运行兜底在 engine/cardConditions.ts）。
-  z.object({ op: z.literal('restrictCardUse'), target: z.union([expression, z.literal('all')]).optional(), mode: z.enum(['cannot', 'canOnly']), cardType: z.enum(['all', 'boost', 'battle', 'trap', 'event', 'gift', 'banner']).optional(), hyper: z.enum(['all', 'yes', 'no']).optional(), costMin: z.number().finite().min(-1).max(1000000).optional(), costMax: z.number().finite().min(-1).max(1000000).optional(), levelMin: z.number().finite().min(-1).max(1000000).optional(), levelMax: z.number().finite().min(-1).max(1000000).optional(), tags: z.string().max(400).optional(), tagMode: z.enum(['any', 'all']).optional(), conditionGraphId: z.string().max(100).optional(), id: nodeId }),
+  z.object({ op: z.literal('restrictCardUse'), target: z.union([expression, z.literal('all')]).optional(), mode: z.enum(['cannot', 'canOnly']), cardType: z.enum(['all', 'boost', 'battle', 'trap', 'event', 'gift', 'banner', 'field']).optional(), hyper: z.enum(['all', 'yes', 'no']).optional(), costMin: z.number().finite().min(-1).max(1000000).optional(), costMax: z.number().finite().min(-1).max(1000000).optional(), levelMin: z.number().finite().min(-1).max(1000000).optional(), levelMax: z.number().finite().min(-1).max(1000000).optional(), tags: z.string().max(400).optional(), tagMode: z.enum(['any', 'all']).optional(), conditionGraphId: z.string().max(100).optional(), id: nodeId }),
   z.object({ op: z.literal('adjustCardCost'), target: z.union([expression, z.literal('all')]).optional(), mode: z.enum(['add', 'multiply']), amount: expression, conditionGraphId: z.string().max(100).optional(), id: nodeId }),
   // FB-131：常驻「伤害调整」。方向与运算写死在 config（两个下拉），范围勾选与上下限是可选字段
   //（空 scopes＝两类通用、min / max 缺省 -1＝不限，与「使用卡片限制」同一把哨兵）；「数值」走表达式端口。
@@ -200,7 +200,11 @@ const storedInlineReserveList = z.array(z.union([reserveSchema.extend({ scripts:
 // 所以两条都是独立可选字段。图 ID 的形状照 subgraph 作品的 `entryGraphId`（由编辑器生成，不走作品 ID 那套字符限制）。
 // 旧作品与旧内容包没有这两条 ＝ 固定费用，四个版本号与 CONTENT_VERSION 一律不动（旧版读到只会把这两条剥掉）。
 const costGraphRef = z.string().min(1).max(100);
-const cardSchema = z.object({ ...base, kind: z.literal('card'), music: musicSchema.optional(), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), starter: z.boolean().optional(), battleUsable: z.boolean().optional(), dynamicCost: z.boolean().optional(), costGraphId: costGraphRef.optional(), inlineReserves: inlineReserveList });
+// FB-143：场地卡的「场地背景图片」只存一条链接，复用地图背景的 URL 校验口径；旧作品与旧内容包没有照常通过。
+const fieldBackgroundSchema = z.object({
+  url: z.string().min(1).max(2000).refine(isValidBackgroundUrl, t('validate.background_url_invalid')),
+}).strict();
+const cardSchema = z.object({ ...base, kind: z.literal('card'), music: musicSchema.optional(), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner', 'field']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), starter: z.boolean().optional(), battleUsable: z.boolean().optional(), dynamicCost: z.boolean().optional(), costGraphId: costGraphRef.optional(), fieldFx, background: fieldBackgroundSchema.optional(), inlineReserves: inlineReserveList });
 // FB-077（真人 2026-11-13 22:14）：`stars` 从「所有角色都有的开局星星」改成**只有野怪与 Boss 用的
 // 「起始持有星星」**——玩家角色那一份在载入时被丢掉（见 validatePack 里的 prepare），真人席位开局几颗星
 // 改由等待室的「对局设置」给（FB-076，src/shared/matchSettings.ts）。字段留着且可选，是为了旧包与旧作品库
@@ -248,7 +252,8 @@ const packLockSchema = z.object({ salt: z.string().min(8).max(64), hash: z.strin
 // 1 是 FB-046 之前那批旧包（`tests/fixtures/legacy-seeds.json`），2 是 `0.1.1-preview.1…8` 那几版
 // 导出的包——它们照旧能导入，只是玩家角色里那条会在载入时被丢掉（见 validatePack 的 prepare）。
 // FB-138：`CONTENT_VERSION` 升到 7（随从角色 role 与四颗随从节点），6 继续认——只是不认随从的作品。
-const packSchema = z.object({ format: z.literal('orange-forge'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(CONTENT_VERSION)]), name, definitions: z.array(definitionSchema).min(1).max(512), lock: packLockSchema.optional() });
+// FB-143：`CONTENT_VERSION` 升到 8（新卡片种类 field、场地槽与场地背景/特效字段），1～7 继续认——只是不认场地卡的作品。
+const packSchema = z.object({ format: z.literal('orange-forge'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(CONTENT_VERSION)]), name, definitions: z.array(definitionSchema).min(1).max(512), lock: packLockSchema.optional() });
 const storedCardSchema = cardSchema.extend({
   scripts: z.unknown(),
   inlineReserves: storedInlineReserveList,

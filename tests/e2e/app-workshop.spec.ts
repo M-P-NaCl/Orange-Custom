@@ -561,22 +561,25 @@ test('an author name set in the settings page fills the creator field of every n
 // FB-109（真人 2026-11-25 01:21：「加大不同种类卡片之间颜色的视觉差距（增益-绿、事件-蓝、陷阱-紫、
 // 礼物-粉、战斗-黄、旗帜-红、hyper-与具体类型无关一律橙色），并在各种需要显示卡面的地方的背景处也增加颜色区分
 // （但此处要保证可读性，颜色需要明显更浅）」）。这里不靠肉眼比对，量三件事：
-// ① 六种种类的卡图底色落在各自点名的那一档色相里，且两两夹角 ≥ 18 度（改前六档实测彼此只差十几度）；
+// ① 各卡片种类的卡图底色落在各自点名的那一档色相里，且两两夹角 ≥ 18 度（改前六档实测彼此只差十几度）；
 // ② 卡面四周那一层与卡图同色相但明显更浅，而且仍浅到能让深字（--ink #344439）达到 WCAG 4.5 的对比度；
-// ③ Hyper 与种类无关一律橙，六种种类换过去都不变。
-test('the six card kinds and hyper cards read as different colours, with a paler face around the artwork (FB-109)', async ({ page }) => {
+// ③ Hyper 与种类无关一律橙，各卡片种类换过去都不变；FB-143 场地卡深绿也进这一档。
+test('the card kinds and hyper cards read as different colours, with a paler face around the artwork (FB-109)', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: '内容工坊', exact: true }).click();
   await page.getByRole('button', { name: '新卡片', exact: true }).click();
   const preview = page.locator('.live-card-preview');
   await expect(preview, '基本信息那一页右侧应有实时卡面').toBeVisible();
+  // DEV-215：实时预览的卡面也带类型字章与右下角水印（新卡片没有卡图，水印照加）。
+  await expect(preview.locator('.hand-card .card-type-icon')).toHaveCount(1);
+  await expect(preview.locator('.hand-card .hand-card-wm')).toHaveCount(1);
   const kindSelect = page.getByLabel('卡片类型');
   const read = async () => ({
     art: await preview.locator('.card-art').evaluate(node => getComputedStyle(node).backgroundColor),
     face: await preview.locator('.hand-card').evaluate(node => getComputedStyle(node).backgroundColor),
   });
   // 真人点名的七档，红那一档跨 0（HSL 色相 0 与 360 同色）。
-  const BANDS: Record<string, [number, number]> = { boost: [90, 170], battle: [45, 70], trap: [250, 300], event: [190, 250], gift: [300, 345], banner: [345, 15] };
+  const BANDS: Record<string, [number, number]> = { boost: [90, 170], battle: [45, 70], trap: [250, 300], event: [190, 250], gift: [300, 345], banner: [345, 15], field: [90, 170] };
   const seen: Record<string, { hue: number; art: string; face: string }> = {};
   for (const kind of Object.keys(BANDS)) {
     await kindSelect.selectOption(kind);
@@ -594,7 +597,7 @@ test('the six card kinds and hyper cards read as different colours, with a paler
       expect(hueGap(seen[kinds[left]].hue, seen[kinds[right]].hue), `${kinds[left]} 与 ${kinds[right]} 还是挤在一起`).toBeGreaterThanOrEqual(18);
     }
   }
-  // Hyper：与具体类型无关一律橙（15–45 那一档），六种都切一遍看它压过种类色。
+  // Hyper：与具体类型无关一律橙（15–45 那一档），每种都切一遍看它压过种类色。
   const hyper = page.getByLabel('角色 Hyper 卡（从公共牌堆中的空白 Hyper 卡转换）');
   for (const kind of kinds) {
     await kindSelect.selectOption(kind);
@@ -604,6 +607,40 @@ test('the six card kinds and hyper cards read as different colours, with a paler
     expect(colors.art, `Hyper 版的「${kind}」与该种类本身同色，说明没压过种类`).not.toBe(seen[kind].art);
     await hyper.uncheck();
   }
+});
+
+// FB-143（真人 2026-12-16）：场地卡属性页多出「场地特效」与「场地背景图片」两节；背景链接复用地图背景校验口径。
+test('FB-143 field cards expose fieldFx and field background editors and save them', async ({ page, request }) => {
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await page.route('https://bg.example/field-bg.png', route => route.fulfill({ contentType: 'image/png', body: PNG }));
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新卡片', exact: true }).click();
+  await page.getByLabel('作品名称', { exact: true }).fill('工坊场地卡');
+  await page.getByLabel('卡片类型').selectOption('field');
+  await expect(page.locator('.field-fx-editor')).toHaveCount(1);
+  await expect(page.locator('.field-background-editor')).toHaveCount(1);
+  // 场地卡不显示「持有期间的展示」那一节（只有储备与 GIFT 有）。
+  await expect(page.locator('.display-effect-editor:not(.field-fx-editor):not(.field-background-editor)')).toHaveCount(0);
+  await page.locator('.field-fx-editor').getByLabel('特效种类').selectOption('rain');
+  await page.locator('.field-fx-editor').getByLabel('配色').selectOption('seat');
+  const bgUrl = page.locator('.field-background-editor').getByLabel('图片链接');
+  await bgUrl.fill('https://bg.example/field-bg.png');
+  await bgUrl.press('Enter');
+  await expect(page.locator('.field-background-editor [role="status"]')).toContainText('图片原始尺寸 1 × 1');
+  // 无效链接当场点名，不落进作品。
+  await bgUrl.fill('field.png');
+  await bgUrl.press('Enter');
+  await expect(page.locator('.field-background-editor [role="alert"]')).toContainText('背景图片的链接无效');
+  await bgUrl.fill('https://bg.example/field-bg.png');
+  await bgUrl.press('Enter');
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/api/library') && response.request().method() === 'POST' && response.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  await expect(page.locator('.toast')).toContainText('作品已保存');
+  const library = await (await request.get('/api/library')).json();
+  const saved = library.definitions.find((d: { name: string }) => d.name === '工坊场地卡');
+  expect(saved.cardType).toBe('field');
+  expect(saved.fieldFx).toMatchObject({ kind: 'rain', tone: 'seat', source: 'image' });
+  expect(saved.background).toEqual({ url: 'https://bg.example/field-bg.png' });
 });
 
 // FB-120（真人 2026-11-30，DEV-136）：工坊里那一节「持有期间的展示」——控件摆在哪、覆盖哪几类作品、

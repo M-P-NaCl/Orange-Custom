@@ -7,7 +7,7 @@ import { presentationFields, type PresentationSnapshot } from '../../src/shared/
 
 
 import { match } from './presentation.helpers';
-import type { EffectFlash } from '../../src/shared/types';
+import type { CardDefinition, EffectFlash } from '../../src/shared/types';
 import { flashDurationMs } from '../../src/shared/effectFlashes';
 import { DEFAULT_REGION, type Region } from '../../src/shared/regions';
 import { chapterEvents } from '../../src/engine/fields';
@@ -97,7 +97,9 @@ test('confirmed geometric region stays on the board during its actual presentati
 test('match cues show real values, release choices, and retain the winning board', { tag: '@smoke' }, async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  const { view, room, emit, emitBatch } = await match(page);
+  const catalog = toCatalog(samplePack());
+  catalog.cards['fb143-field'] = { id: 'fb143-field', kind: 'card', name: '场地演出测试', description: '', author: '', revision: 1, scripts: [], cardType: 'field', cost: 0, level: 1, maxCopies: 0, hyper: false } as CardDefinition;
+  const { view, room, emit, emitBatch } = await match(page, true, true, catalog);
   const move = page.getByRole('button', { name: '掷骰前进', exact: true });
   await expect(page.locator('.presentation-cue')).toHaveCount(0);
   emit({ type: 'roll', actor: 'u0', purpose: '前进', raw: 9, total: 11, dice: 2 });
@@ -119,6 +121,11 @@ test('match cues show real values, release choices, and retain the winning board
   // 陷阱触发的出卡演出改说「触发陷阱」；战斗出卡的星星消耗并入同一步演出。
   emit({ type: 'card', actor: 'u0', cardId: 'seed-trip' });
   await expect(page.locator('.cue-eyebrow')).toHaveText('演出测试玩家 触发陷阱');
+  await page.clock.runFor(2250);
+  // FB-143：场地卡的出卡演出眉行写「展开场地」。
+  emit({ type: 'card', actor: 'u0', cardId: 'fb143-field' });
+  await expect(page.locator('.cue-eyebrow')).toHaveText('演出测试玩家 展开场地');
+  await expect(page.locator('.cue-card-face')).toContainText('场地演出测试');
   await page.clock.runFor(2250);
   emitBatch([
     { type: 'resource', actor: 'u0', resource: 'stars', delta: -5 },

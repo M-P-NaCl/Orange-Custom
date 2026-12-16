@@ -245,14 +245,17 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
 export function effectTextParts(scripts: Script[], cardType?: CardType, passive?: PassiveEffect, graph?: EffectGraphDocument): ContentLinkPart[] {
   const playLabel = cardActivationLabel(cardType);
   // FB-020（第三轮）：普通卡片（非 GIFT / BANNER）的标准事件只在其处于手牌期间以只读记录模式执行，明细里逐段标注。
-  const handOnly = cardType !== undefined && cardType !== 'gift' && cardType !== 'banner';
+  // FB-143：场地卡在手未展开只响应 onPlay/onAcquire（onAcquire 只读），其余事件展开场地后才全功率生效。
+  const handOnly = cardType !== undefined && cardType !== 'gift' && cardType !== 'banner' && cardType !== 'field';
   if (!scripts.length && !passive) return [tx('effect.part.empty')];
   const parts = scripts.flatMap((script, index): ContentLinkPart[] => {
     let heading = playLabel;
     if (script.event !== 'onPlay') {
       const event = RESPONSE_EVENT_LABELS[script.event];
       const scope = script.turnScope && script.turnScope !== 'all' ? tx('effect.part.event_scope', { scope: TURN_SCOPE_LABELS[script.turnScope] }) : '';
-      heading = handOnly ? tx('effect.part.hand_only', { event, scope }) : `${event}${scope}`;
+      heading = cardType === 'field' && script.event !== 'onAcquire'
+        ? tx('effect.part.field_only', { event, scope })
+        : handOnly ? tx('effect.part.hand_only', { event, scope }) : `${event}${scope}`;
     }
     return [
       index ? '\n\n' : '',

@@ -209,13 +209,22 @@ export const workshopTexts = {
   // `workshop.display.*` 那几条（措辞完全合用），这里只写场地这一节自己的句子。
   'workshop.fieldfx.section': '场地特效',
   'workshop.fieldfx.kind_off': '无（默认）',
-  'workshop.fieldfx.hint': '这份全局效果生效期间，整张地图会被这一类环境／氛围特效持续罩住（天气那一族）：镜头怎么移动都罩着整块显示区域，棋子也压得住（特效是半透明的）。没有任何规则上的含义：不参与判定与结算、不影响费用与流程。同一种的多份实例合并成一帧、按总层数变浓（封顶三档）；不同种类同时最多三类，只保留最新获得的三类。循环动画不受顶部「游戏节奏」三档与系统「减少动效」影响——照画且照转。',
+  'workshop.fieldfx.hint': '这份全局效果生效期间，或场地卡展开期间，整张地图会被这一类环境／氛围特效持续罩住（天气那一族）：镜头怎么移动都罩着整块显示区域，棋子也压得住（特效是半透明的）。没有任何规则上的含义：不参与判定与结算、不影响费用与流程。同一种的多份实例合并成一帧、按总层数变浓（封顶三档）；不同种类同时最多三类，只保留最新获得的三类（场地卡展开算最新一份）。循环动画不受顶部「游戏节奏」三档与系统「减少动效」影响——照画且照转。',
   'workshop.fieldfx.kind': '特效种类',
   'workshop.fieldfx.tone': '配色',
-  'workshop.fieldfx.tone_hint': '「席位色」那一档解析为当前回合玩家的席位色（全局没有持有者），颜色会随回合切换。图文三件里选了作品图像时，图像保持自身颜色——配色只作用于矢量形状与文本粒子。',
+  'workshop.fieldfx.tone_hint': '「席位色」那一档：全局效果解析为当前回合玩家的席位色（全局没有持有者），颜色会随回合切换；场地卡解析为展开这张场地卡的使用者席位色（随从替战则用其主人席位）。图文三件里选了作品图像时，图像保持自身颜色——配色只作用于矢量形状与文本粒子。',
   'workshop.fieldfx.text_hint': '已写 {p0} / 最多 {p1} 个字（一个 emoji 算一个字）。「横幅文本」会把这行原样画在地图上、横越整块显示区域缓缓飘过；「图标飘落」与「图标上浮」把它缩成粒子散落或上浮，字多会自动缩小、不裁字。',
   'workshop.fieldfx.inline_image_hint': '卡内全局这一层没有单独的图，所以「作品图像」这一档套的是主作品「{p0}」那张图（对局里整张地图的特效都用它）。主作品换图，这里跟着换，不用另存一份。',
   'workshop.fieldfx.inline_image_missing': '主作品「{p0}」还没上传图，所以这一档暂时用这件作品名的第一个字顶上——给主作品导入图片，这里立刻跟着变。',
+  // FB-143：场地卡的「场地背景图片」一节。
+  'workshop.field_background.section': '场地背景图片',
+  'workshop.field_background.hint': '场地卡展开后，这张图片按等比例放大铺满整个游戏显示区域（长边贴合、居中裁切），不随地图拖动；层级高于地图背景图片、低于棋盘内容。作品文件只存链接，运行时按链接加载。',
+  'workshop.field_background.url': '图片链接',
+  'workshop.field_background.reset': '清除场地背景',
+  'workshop.field_background.none': '没有场地背景。',
+  'workshop.field_background.loading': '图片加载中…',
+  'workshop.field_background.error': '图片加载失败，对局里不会显示场地背景。',
+  'workshop.field_background.size': '图片原始尺寸 {w} × {h}。',
   'workshop.s145': '回合结束可保留的手牌张数',
   'workshop.s146': '压缩为正方形 WebP',
   'workshop.s147': '压缩为小尺寸 WebP',
@@ -800,7 +809,6 @@ export const workshopTexts = {
   'workshop.nav_collapse': '收起图列表',
   'workshop.nav_expand': '展开图列表',
 } as const;
-
 
 
 
