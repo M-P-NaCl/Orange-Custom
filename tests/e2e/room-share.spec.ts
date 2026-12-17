@@ -136,7 +136,9 @@ test('the lobby shares chosen works, and the host can put them into the room or 
   // 徽标的悬停说明要能讲清为什么默认没勾（真人复验时靠这句判断是不是他要的行为）。
   await expect(dupRow.locator('.work-picker-badge.is-same')).toHaveAttribute('title', /勾上不会改变房间/);
   await host.getByRole('button', { name: /^加入本局房间（\d+ 项）$/ }).click();
-  await expect(host.getByRole('status')).toContainText('已加入本局房间');
+  // FB-047：房里那份一字不差，勾上的唯一一项不会重新落库；服务端按「房内已是同一份内容」跳过，
+  // 只回「没有可加入的内容」，不再报「已加入本局房间」。等这条新提示出现也避免把上一段残留的旧 toast 当成结果。
+  await expect(host.getByRole('status')).toContainText('没有可加入的内容');
   // 换第三个席位前先把甲的浏览器关掉：这条用例一共只保持两个页面，减轻后续用例启动浏览器的压力。
   await seatA.close();
   const seatB = await joinSeat('分享者乙');
@@ -152,4 +154,3 @@ test('the lobby shares chosen works, and the host can put them into the room or 
   await host.close();
   // Browser lifetime belongs to the worker fixture; only close pages owned by this test.
 });
-

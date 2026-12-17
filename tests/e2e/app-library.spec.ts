@@ -986,6 +986,8 @@ test('the work library can filter works by read-only state (FB-108)', async ({ p
   await expect(panel).toContainText('已生效 0 项');
   await page.getByRole('button', { name: '完成', exact: true }).click();
   await expect(rows(), '回到不限').toHaveCount(allTitles.length);
+  // 收尾清理：只读筛选测试这件留在库里会让同 worker 后面按「只读」筛的用例多算一颗。
+  expect((await request.delete('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { ids: [locked.id] } })).ok()).toBe(true);
 });
 
 // FB-117（真人 2026-11-28 02:49：「目前有些地方的按键或其它元素等会随着整个页面移动而滚动，保留固定在页面上/下方

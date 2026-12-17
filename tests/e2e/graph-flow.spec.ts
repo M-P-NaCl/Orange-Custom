@@ -191,4 +191,7 @@ test('the locked work renders the flow view read-only', async ({ page, request }
   await expect(flow.locator('.flow-row-actions')).toHaveCount(0);
   await expect(editor.getByRole('button', { name: '在末尾添加节点' })).toHaveCount(0);
   await expect(flow.locator('.node-config-selects select').first()).toBeDisabled();
+  // 收尾清理：这条会留下一件 locked 作品；同 worker 里后面的 app-library FB-108 按「只读」筛时
+  // 会把别的 locked 作品一起算进去。删掉，别让共享数据目录越堆越多。
+  expect((await request.delete('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { ids: [card.id] } })).ok()).toBe(true);
 });

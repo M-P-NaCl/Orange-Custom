@@ -122,8 +122,8 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
   // 齐平；皮肤不在这块另压一套，所以计算样式与旁边那块「地图」的下拉一字不差（全局那份 input / select）。
   const fields = settingsPanel.locator('.match-settings-fields .match-field');
   // FB-089（真人 2026-11-23 10:43）与 FB-091（同日 10:51）在这一栏里又添了两格（卡组数量、游戏节奏），
-  // 一律走 FB-087 定下的那一档格子，所以「四格」的判据原样套在六格上。
-  await expect(fields).toHaveCount(6);
+  // DEV-205（真人 2026-12-15）又添一格「允许使用起步卡」，一律走 FB-087 定下的那一档格子，所以判据套在七格上。
+  await expect(fields).toHaveCount(7);
   const fieldShape = await fields.evaluateAll(nodes => nodes.map(node => {
     const cell = node.getBoundingClientRect();
     const caption = node.querySelector('span')!.getBoundingClientRect();
@@ -145,9 +145,9 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
     const style = getComputedStyle(node as HTMLElement); return { font: style.fontSize, padding: style.padding };
   });
   expect(new Set(fieldShape.map(shape => shape.width)).size).toBe(1);
-  // 这一栏的宽度排得下两列；FB-089／FB-091 添到六格之后是 2×3（再窄会自动收成一行，所以只钉「不超过三行」）。
+  // 这一栏的宽度排得下两列；DEV-205 添到七格之后排四行、末行一格（再窄会自动收成一行，所以只钉「不超过四行」）。
   const fieldRows = [...new Set(fieldShape.map(shape => shape.top))];
-  expect(fieldRows.length).toBeLessThanOrEqual(3);
+  expect(fieldRows.length).toBeLessThanOrEqual(4);
   for (const top of fieldRows) {
     const row = fieldShape.filter(shape => shape.top === top);
     expect(new Set(row.map(shape => shape.captionTop)).size).toBe(1);

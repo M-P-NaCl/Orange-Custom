@@ -38,39 +38,43 @@ test('separates template names and sources and inserts the renamed graph', async
   await page.goto('/');
   await page.getByRole('button', { name: '内容工坊', exact: true }).click();
   const side = page.getByRole('complementary', { name: '子图模板' });
-  await expect(side.locator('strong')).toHaveText('子图模板验收：运行模板验收');
-  await expect(side.locator('.template-source')).toHaveText('来源：子图模板验收');
-  const titleSize = await side.locator('strong').evaluate(element => parseFloat(getComputedStyle(element).fontSize));
-  const sourceSize = await side.locator('.template-source').evaluate(element => parseFloat(getComputedStyle(element).fontSize));
+  // full 那次 e2e 是 --workers=1：同一 worker 里前面波次（app-workshop 的 FB-142 那条会留下一颗「新计算子图」）
+  // 和这条共用一份模板库，侧栏里可能不止一颗模板。按来源把本条那颗模板的行圈出来再做单数断言，
+  // 别让多出来的模板把 side.locator('strong') 顶成 strict-mode 违规。
+  const row = side.locator('li').filter({ hasText: '子图模板验收' });
+  await expect(row.locator('strong')).toHaveText('子图模板验收：运行模板验收');
+  await expect(row.locator('.template-source')).toHaveText('来源：子图模板验收');
+  const titleSize = await row.locator('strong').evaluate(element => parseFloat(getComputedStyle(element).fontSize));
+  const sourceSize = await row.locator('.template-source').evaluate(element => parseFloat(getComputedStyle(element).fontSize));
   expect(sourceSize).toBeLessThan(titleSize);
-  await side.getByRole('button', { name: '重命名', exact: true }).click();
-  const name = side.getByRole('textbox', { name: '模板图名', exact: true });
+  await row.getByRole('button', { name: '重命名', exact: true }).click();
+  const name = row.getByRole('textbox', { name: '模板图名', exact: true });
   await expect(name).toBeFocused();
   await expect(name).toHaveValue('子图模板验收：运行模板验收');
   await name.fill('取消的改名');
   await name.press('Escape');
-  await expect(side.getByText('子图模板验收：运行模板验收', { exact: true })).toBeVisible();
-  await side.getByRole('button', { name: '重命名', exact: true }).click();
+  await expect(row.getByText('子图模板验收：运行模板验收', { exact: true })).toBeVisible();
+  await row.getByRole('button', { name: '重命名', exact: true }).click();
   await name.fill('  快速运行  ');
   await name.press('Enter');
-  await expect(side.locator('strong')).toHaveText('快速运行');
-  await expect(side.locator('.template-source')).toHaveText('来源：子图模板验收');
+  await expect(row.locator('strong')).toHaveText('快速运行');
+  await expect(row.locator('.template-source')).toHaveText('来源：子图模板验收');
   await side.screenshot({ path: '.cache/screenshots/template-name-source-desktop.png', animations: 'disabled' });
   const renamedDownload = page.waitForEvent('download');
-  await side.getByRole('button', { name: '导出子图模板', exact: true }).click();
+  await row.getByRole('button', { name: '导出子图模板', exact: true }).click();
   const renamedFile = await renamedDownload;
   expect(renamedFile.suggestedFilename()).toBe('快速运行.ojgraph');
   const renamedTemplate = decodeGraphFile(await readFile((await renamedFile.path())!, 'utf8'), 'renamed');
   expect(renamedTemplate.kind === 'subgraph' && renamedTemplate.template.sourceName).toBe(reserve.name);
   expect(renamedTemplate.kind === 'subgraph' && renamedTemplate.template.displayName).toBe('快速运行');
   await page.setViewportSize({ width: 390, height: 520 });
-  await expect(side.locator('strong')).toHaveText('快速运行');
-  await expect(side.locator('.template-source')).toBeVisible();
+  await expect(row.locator('strong')).toHaveText('快速运行');
+  await expect(row.locator('.template-source')).toBeVisible();
   await side.screenshot({ path: '.cache/screenshots/template-name-source-narrow.png', animations: 'disabled' });
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.reload();
   await page.getByRole('button', { name: '内容工坊', exact: true }).click();
-  await expect(side.locator('strong')).toHaveText('快速运行');
+  await expect(row.locator('strong')).toHaveText('快速运行');
   await page.getByRole('heading', { name: reserve.name, exact: true }).click();
   await page.getByRole('button', { name: /效果节点/ }).click();
   await page.getByRole('button', { name: /模板验收事件/ }).click();
@@ -161,8 +165,12 @@ test('extracts a portable template from a legacy file and previews replacement w
   const panelBounds = (await templatePanel.boundingBox())!;
   const workBounds = (await page.locator('.workshop-works').boundingBox())!;
   expect(panelBounds.x).toBeGreaterThanOrEqual(workBounds.x + workBounds.width);
+  // 与 11 那条同理：full 那次 e2e 是 --workers=1，同 worker 前面的 app-workshop FB-142 会留下一颗
+  // 「新计算子图」，侧栏里就不止一条模板——把导出按钮圈进本条 legacy 那一行，别让多出来的行顶成
+  // strict-mode 违规。
+  const row = templatePanel.locator('li').filter({ hasText: 'legacy：可提取子图' });
   const templateDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: '导出子图模板' }).click();
+  await row.getByRole('button', { name: '导出子图模板', exact: true }).click();
   const file = await templateDownload;
   const exported = await readFile((await file.path())!);
   expect(decodeGraphFile(exported.toString('utf8'), '').kind).toBe('subgraph');
@@ -180,6 +188,13 @@ test('extracts a portable template from a legacy file and previews replacement w
     const templates: SubgraphTemplate[] = await (await request.get('/api/subgraph-templates')).json();
     return templates.filter(template => template.name === 'legacy：可提取子图').map(template => template.id).length;
   }).toBe(2);
+  // 收尾：这条会留下两颗 legacy 模板（上面刚断言到 2 颗）；删掉，别让同 worker 里后面的用例
+  // 在共享模板库里越堆越多。
+  const legacy: SubgraphTemplate[] = await (await request.get('/api/subgraph-templates')).json();
+  for (const template of legacy) {
+    if (template.name !== 'legacy：可提取子图') continue;
+    expect((await request.delete('/api/subgraph-templates', { headers, data: { id: template.id } })).ok()).toBe(true);
+  }
 });
 
 

@@ -16,7 +16,9 @@ try{
   assert.equal(config.build, readFileSync(resolve(root, 'dist/build-id.txt'), 'utf8').trim());
   assert.equal(child.exitCode, null);
   const page=await fetch('http://127.0.0.1:24766/').then(r=>r.text());assert.match(page,/Orange Custom/);
-  const pack=await fetch('http://127.0.0.1:24766/api/library').then(r=>r.json());assert.equal(pack.definitions.length,10);
+  // DEV-205 在示例内容里加了一张起步卡（seed-starter），内置定义从 10 件变成 11 件；
+  // 这条仍钉「干净新装的内置库就是当前示例内容那一份」，不裁覆盖。
+  const pack=await fetch('http://127.0.0.1:24766/api/library').then(r=>r.json());assert.equal(pack.definitions.length,11);
   const denied=await fetch('http://127.0.0.1:24766/api/library',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});assert.equal(denied.status,403);
   const sample = pack.definitions.find(definition => definition.id === 'seed-rest');
   // 修改原生节点图：接上消耗储备与二次治疗，保存后必须从图重建脚本。

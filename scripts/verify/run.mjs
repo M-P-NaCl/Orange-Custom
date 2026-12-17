@@ -93,6 +93,9 @@ export function parseArgs(args) {
   return out;
 }
 const csv = text => text ? text.split(',').map(s => s.trim()).filter(Boolean) : [];
+// 开发定向默认两个 worker；full 默认四个。每个 worker 的夹具自有独立服务、端口对与数据目录，
+// 不再共用一份临时目录，所以 full 可以并行而不牺牲隔离。
+const workerCount = options => options.workers ?? (options.full ? 4 : 2);
 const node = args => [process.execPath, args];
 async function execute(command, env = {}) {
   return await new Promise((resolveResult, reject) => {
@@ -147,7 +150,7 @@ export async function main(args = process.argv.slice(2)) {
     }
     for (const group of selected) {
       const smoke = selection.smoke.includes(group);
-      add(`e2e:${group}${smoke ? ':smoke' : ''}`, smoke ? [...code, ...buildInputs, ...files.filter(p => /^tests\/e2e\//.test(p))] : groupInputs(group, files, graph), [], JSON.stringify([options.workers ?? (options.full ? 1 : 2), options.grep ?? '', smoke, browserIdentity()]), !selection.manual);
+    add(`e2e:${group}${smoke ? ':smoke' : ''}`, smoke ? [...code, ...buildInputs, ...files.filter(p => /^tests\/e2e\//.test(p))] : groupInputs(group, files, graph), [], JSON.stringify([workerCount(options), options.grep ?? '', smoke, browserIdentity()]), !selection.manual);
     }
   }
   const modeName = selection.manual || options.files ? 'diagnostic' : options.quick ? 'quick' : options.areas ? 'area' : selection.full ? 'full' : selection.all ? 'functional-full' : 'development';
@@ -156,7 +159,7 @@ export async function main(args = process.argv.slice(2)) {
   for (const step of steps) console.log(`  ${step.id}: ${step.reused ? 'REUSE (previously passed, not executed)' : 'RUN'}`);
   const runnable = steps.filter(s => s.id.startsWith('e2e:') && !s.reused);
   const history = (() => { try { return JSON.parse(readFileSync(`${CACHE}/history.json`, 'utf8')); } catch { return []; } })();
-  const signature = hash([steps.filter(s => !s.reused).map(s => [s.id, s.extra]), options.workers ?? (options.full ? 1 : 2)]);
+  const signature = hash([steps.filter(s => !s.reused).map(s => [s.id, s.extra]), workerCount(options)]);
   const matching = history.filter(h => h.signature === signature).slice(-10).map(h => h.seconds).sort((a,b)=>a-b);
   console.log(`Estimate: ${matching.length ? matching[Math.floor(matching.length / 2)].toFixed(1) + 's (median of matching runs)' : 'no comparable measurements yet'}; development target 30–60s, cross-region 60–120s. A full suite runs on an explicit test request or before packaging.`);
   if (options.print) return;
@@ -178,7 +181,7 @@ export async function main(args = process.argv.slice(2)) {
         for (const s of runnable) delete receipts[s.id];
         if (existsSync(`${CACHE}/e2e.json`)) unlinkSync(`${CACHE}/e2e.json`);
         const testedArtifacts = verificationArtifacts();
-        status = await execute(node(['node_modules/@playwright/test/cli.js','test',`--workers=${options.workers ?? (options.full ? 1 : 2)}`, ...(options.grep ? ['--grep', options.grep] : [])]), { FORGE_VERIFY_SELECTION: JSON.stringify(projects), FORGE_VERIFY_REPORT: resolve(`${CACHE}/e2e.json`) });
+        status = await execute(node(['node_modules/@playwright/test/cli.js','test',`--workers=${workerCount(options)}`, ...(options.grep ? ['--grep', options.grep] : [])]), { FORGE_VERIFY_SELECTION: JSON.stringify(projects), FORGE_VERIFY_REPORT: resolve(`${CACHE}/e2e.json`) });
         if (status === 0) {
           try { validateBrowserReport(JSON.parse(readFileSync(`${CACHE}/e2e.json`, 'utf8')), projects.map(p => p.group), selection.manual); }
           catch (error) { console.error(error.message); status = 1; }

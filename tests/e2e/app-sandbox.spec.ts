@@ -1340,6 +1340,13 @@ test('FB-143 field cards unfold, replace old fields, list at top and render fiel
   await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
   // 场地乙不进默认牌堆（maxCopies 0），显式给每一席都塞一张，保证掷骰后的下一席手里有它。
   const setup = page.locator('.sandbox-setup');
+  // 保存会经 mergePack 把重存的作品挪到 definitions 末尾（先过滤再追加），所以刚才配了背景的那张地图不再排第一；
+  // 沙盒默认开的是库里的第一张地图（可能是另一张没背景的）。这里显式选回带背景的那张，别让层级断言依赖库顺序。
+  await setup.locator('.sandbox-fields .work-picker-trigger').first().click();
+  const mapDialog = page.getByRole('dialog', { name: '地图', exact: true });
+  await expect(mapDialog).toBeVisible();
+  await mapDialog.locator(`.work-picker-row-choice[title*="${map.id}"]`).click();
+  await expect(mapDialog).toHaveCount(0);
   const addPicker = setup.locator('.sandbox-hand .work-picker-trigger');
   await addPicker.click();
   const addDialog = page.getByRole('dialog', { name: '添加手牌', exact: true });
@@ -1366,6 +1373,10 @@ test('FB-143 field cards unfold, replace old fields, list at top and render fiel
   const bgA = page.locator('.game-board .field-background-layer image.field-background');
   await expect(bgA).toHaveAttribute('href', 'https://bg.example/field-bg-a.png');
   await expect(bgA).toHaveAttribute('data-field-background', 'cover');
+  // 地图背景层也要等图片 ready 才落进 SVG（MapBackgroundLayer 在 ready 之前整层不画）。先钉住它已渲染，
+  // 再读层级顺序，免得 full 那次 --workers=1 满载时这一层还没提交、map-background-layer 找不到。
+  const mapBg = page.locator('.game-board .map-background-layer image.map-background');
+  await expect(mapBg).toHaveAttribute('href', 'https://bg.example/map-bg.png');
   const order = await page.locator('.board-svg > *').evaluateAll(nodes => nodes.map(node => node.getAttribute('class') ?? node.getAttribute('fill') ?? ''));
   const mapBgIndex = order.findIndex(name => name.includes('map-background-layer'));
   const fieldBgIndex = order.findIndex(name => name.includes('field-background-layer'));
@@ -1412,4 +1423,10 @@ test('FB-143 field cards unfold, replace old fields, list at top and render fiel
   await expect(effects.locator('.map-active-list')).toBeVisible();
   await expect(effects.locator('.map-active-list > *').first()).toHaveAttribute('data-field-active', /./);
   await expect(effects.locator('.map-active-list > *').first().getByRole('button', { name: fieldB.name, exact: true })).toBeVisible();
+
+  // 收尾清理：full 那次 e2e 是 --workers=1，整批共用一份库。把这张地图的背景还原成它本来的「无背景」、
+  // 并把这几件 FB-143 作品删掉，免得这张外部背景图与这几张场地卡漏给后面按「无外部请求」断言的离线冒烟。
+  const restoreMap = structuredClone(map); delete restoreMap.background;
+  expect((await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: restoreMap.name, definitions: [restoreMap] } })).ok()).toBe(true);
+  expect((await request.delete('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { ids: [globalRain.id, fieldA.id, fieldB.id] } })).ok()).toBe(true);
 });

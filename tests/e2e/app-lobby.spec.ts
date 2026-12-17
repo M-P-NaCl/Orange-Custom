@@ -450,9 +450,14 @@ test('the waiting room shows a carried-cards summary and adjusts counts from it 
   await expect(picked.locator('.deck-picked-row')).toHaveCount(0);
   // ② 从候选列表加两张：一览里逐行列出，顺序＝加入的先后（先「恢复」后「获得星星」）。
   const rowOf = (name: string) => page.locator('.deck-list .deck-row').filter({ has: page.locator('strong').filter({ hasText: new RegExp(`^${name}$`) }) });
-  await rowOf('恢复').locator('.step-button').last().click();
-  await rowOf('获得星星').locator('.step-button').last().click();
   const rows = picked.locator('.deck-picked-row');
+  await rowOf('恢复').locator('.step-button').last().click();
+  // 构筑是服务端受控的：一次 configure 回来才改席位 deck。连点两张时第二次会按还没回来的旧 deck
+  // 重算整份，把第一次挤掉（full 单 worker 满载时实测只剩 1 行）。改成点一张就等那张落定再点下一张，
+  // 把连点变成真人那样一次一个，不是加超时或缩覆盖。
+  await expect(rows).toHaveCount(1);
+  await expect(page.locator('.deck-heading')).toContainText('1 / 10 张');
+  await rowOf('获得星星').locator('.step-button').last().click();
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0).locator('strong')).toHaveText('恢复');
   await expect(rows.nth(1).locator('strong')).toHaveText('获得星星');

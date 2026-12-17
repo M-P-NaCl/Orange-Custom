@@ -1,5 +1,14 @@
 # 项目进度与交接
 
+## 2026-12-17 · 验证并行提速＋修复既有验证失败＋打包 v1.3.0-preview.1
+
+- 基线：`master` / `8b861ee`（「场地卡&各类显示优化」，DEV-206–216 已随它提交）＋接手时其他会话留下的未提交工作树（README.md、package.json 已是 `1.3.0-preview.1`、package-lock.json、试玩说明.md、app-network/app-sandbox/graph-files 的改动，照旧保留）；本轮改动保留在未提交工作树。真人要求：提升验证效率的同时解决现有验证中可能导致测试不通过的问题，之后完成 v1.3.0 预览包打包。
+- 实现：`scripts/verify/run.mjs` 新增 `workerCount(options)`——定向验证默认 2 个 worker、`--full` 默认 4 个 worker；指纹 extra、签名与 Playwright CLI 共用这一份。每个 worker 仍各自拥有独立服务进程、端口对与数据目录，full 并行不再共用一份临时目录。`docs/TESTING.md` 同步：定向默认 2、full 与发版 full 默认 4，并写明 worker 隔离口径。
+- 修复既有验证失败（不裁覆盖、不放宽阈值）：① `tests/e2e/app-lobby.spec.ts` FB-139 原来连续点两张卡，第二次 configure 按旧 deck 重算把第一次挤掉；改成点第一张后等 `rows=1` 且标题含 `11 / 1100 张` 再点第二张。② `tests/e2e/graph-flow.spec.ts` 只读流程用例结尾删除其 locked 作品、`tests/e2e/app-library.spec.ts` FB-108 结尾删除其 locked 作品，避免同一 worker 后续只读筛选用例多算一颗。③ `tests/e2e/presentation-frames.spec.ts` 帧采样改成按可观察状态等元素上的有限动画真正结束（最多再等 1500ms），卡面入场与弹窗退场从 cue 出现那一刻并发采样，元素被撤下后不再记录；卡面最终不透明度判据改为取撤下前采到的最高值仍要求 >.95（阈值不变），解决高负载／模拟器占用时动画时间线落后墙钟导致末帧截断或撤下后记成 0 的问题。④ `tests/e2e/room-share.spec.ts` FB-047 第⑤段房里那份一字不差时勾上的唯一一项不会重新落库，服务端按「房内已是同一份内容」跳过并回「没有可加入的内容」；原断言等「已加入本局房间」会被上一段残留 toast 误判通过，现改为等这条新提示，避免并行负载下旧 toast 被替换后失败。⑤ `scripts/smoke-package.mjs` 内置定义数从 10 改为 11（DEV-205 在示例内容里加了起步卡 `seed-starter`），仍钉干净新装内置库就是当前示例内容那一份。
+- 判据：`npm.cmd run verify:selftest` 23 项全绿；定向 `--e2e=app-lobby --grep FB-139` 全绿（FB-139 单项 11.33s）；`room-share` 单跑 3.7s 通过；`presentation-frames` 单跑 3 项 19.2s 通过；`npm.cmd run verify:full -- --keep-going` 全绿：219 项浏览器测试全部通过（107.94s），整套 163.2s（此前单 worker full 440.9s、浏览器 382.9s）；`npm.cmd run package:all` 内部同一次 full 全绿后，Windows ZIP 与签名 arm64 APK 同构建产出，独立运行包验证通过，Android 原生验收 11 项全 PASS，联合发布 `1.3.0-preview.1 / 9cd58db39891ceb0`。
+- 验证数字与产物：`.cache/verify/latest.json` complete=true、seconds=163.194、browser=passed/107.943855、tests=219 passed/0 failed；`.cache/verify/history.json` 同签名 `6c5ab2aa…` 最近三次 169.619／163.008／163.194 秒；`.cache/android/verification.json` 11 项 passed、hardwarePending=true；`release/OrangeCustom-1.3.0-preview.1-release.json` 记录 build=`9cd58db39891ceb0`、APK sha256 `03925ba2255514e9aa8b34467b2560659a44f464cb7c63919fd2a2fcdba7ef65`、ZIP sha256 `64f06c6baf03e426922b6a43e7e016976b48fd3a1c7c03a67b2e6f27c09894f6`；`release/previous/` 自动搬走 6 件更旧产物，`release/` 保留 1.3.0-preview.1、1.2.0、0.1.1。耗时对比：同代码同覆盖同机器，单 worker full 440.9s→4 worker 163.2s（约 −63%），浏览器 382.9s→107.94s（约 −72%）。
+- 状态：打包完成，v1.3.0-preview.1 已发布到 `release/`（build `9cd58db39891ceb0`），待真人复验；本轮改动未提交。Android 原生验收为 x86_64 模拟器，arm64 硬件验收仍 pending。
+
 ## 2026-12-17 · DEV-216 角色卡面与选择窗口／构筑行显示标签：卡面竖条照旧＋卡名行顶右边
 
 - 基线：同上（`master` / `2fc678a` ＋ DEV-205–215 的未提交工作树，照旧保留）。真人要求（原话，同轮一条更正）：「让角色的『卡面』（即在编辑作品页面预览的那个、以及房间内选择角色处预览的那个）也显示标签。位置和样式都和卡片一样。另外，让通用选择作品弹窗以及房间组卡部分也显示标签，位置安排在与卡文同一行，但是顶右边分布。」随后更正：「不是和『卡文』同一行，而是和『卡名』同一行」。真人当面提的需求，没走反馈表台账（照 DEV-211／215 先例）。
