@@ -465,19 +465,29 @@ export function drawCards(s: GameState, id: string, count: number, mode: 'draw' 
   // 一行「卡组被重新洗切」对应一次刷新；一次抽牌里洗两轮（卡组 2 张 + 弃牌堆 3 张这种）就写两行。
   function logRefreshes() { for (let i = 0; i < refreshes; i++) log(s, t('engine.plain_34'), 'info'); refreshes = 0; }
 }
-export function roll(s: GameState, id: string, kind: 'atk' | 'def' | 'evd' | 'move' | 'none', hooks: HookEvent[], dice = 1, target = id, method: string = kind) {
+/**
+ * 掷骰前的常驻骰子配置：枚数、可用点数池、属性修正。roll() 与 CPU 防御策略共用这一份，
+ * 避免 CPU 另写一套骰子数量/点数限定口径。baseDice 是本次掷骰的基础枚数（疾行/奇迹等双骰规则会传 2）。
+ */
+export function diceProfile(s: GameState, id: string, kind: 'atk' | 'def' | 'evd' | 'move' | 'none', method: string = kind, baseDice = 1) {
   // FB-021：按投掷场合结算常驻骰子修正；点数限定生效后只能投出勾选的点数。
   const purpose = kind === 'move' ? t('engine.dice_purpose.move') : kind === 'atk' ? t('engine.dice_purpose.attack') : kind === 'def' ? t('engine.dice_purpose.defend') : kind === 'evd' ? t('engine.dice_purpose.evade') : method === 'recover' ? t('engine.dice_purpose.revive') : method === 'script' ? t('engine.dice_purpose.card_effect') : t('engine.dice_purpose.panel');
   const roller = unit(s, id);
   // 2026-12-09：骰子数量增加与倍率合并成「骰子数量」一项——每条修正自带运算（＋ − × ÷ % 下限 上限），
   // 按「加减→乘除→下限→上限」合并在掷骰基础枚数之上（statRules.effectiveStat）；最终仍夹 1–12 枚并四舍五入。
   const diceAdjustments = passiveAdjustments(s, roller, 'diceCount', purpose);
-  const faces = Math.max(1, Math.min(12, Math.round(effectiveStat(dice, diceAdjustments))));
+  const faces = Math.max(1, Math.min(12, Math.round(effectiveStat(baseDice, diceAdjustments))));
   const mask = passiveModifier(s, roller, 'diceFaces', purpose);
-  const pool = mask >= 1 && mask <= 63 ? [1, 2, 3, 4, 5, 6].filter(face => (mask & (1 << (face - 1))) !== 0) : [];
-  const throwFace = () => pool.length ? pool[integer(s, 0, pool.length - 1)] : integer(s, 1, 6);
-  const raw = Array.from({ length: faces }, throwFace).reduce((a, b) => a + b, 0);
+  const selected = mask >= 1 && mask <= 63 ? [1, 2, 3, 4, 5, 6].filter(face => (mask & (1 << (face - 1))) !== 0) : [];
+  // 掩码无效/为空时回退 1–6；roll() 与 CPU 策略共用这一份，不能把空池交给分布计算。
+  const pool = selected.length ? selected : [1, 2, 3, 4, 5, 6];
   const modifier = kind === 'none' ? 0 : kind === 'move' ? Number(stat(s, id, kind)) : asNumber(stat(s, id, kind));
+  return { faces, pool, modifier };
+}
+export function roll(s: GameState, id: string, kind: 'atk' | 'def' | 'evd' | 'move' | 'none', hooks: HookEvent[], dice = 1, target = id, method: string = kind) {
+  const { faces, pool, modifier } = diceProfile(s, id, kind, method, dice);
+  const throwFace = () => pool[integer(s, 0, pool.length - 1)];
+  const raw = Array.from({ length: faces }, throwFace).reduce((a, b) => a + b, 0);
   const value = raw + modifier;
   const result = value === Infinity ? value : bounded(value, 1);
   hooks.push({ hook: 'onEffectRoll', context: context(s, id, target, raw, {
@@ -509,7 +519,7 @@ export function damageHp(s: GameState, id: string, amount: number, source: strin
   adjustHp(s, id, adjusted === Infinity ? -Infinity : -bounded(adjusted), source, hooks, true, combat, origin);
 }
 
-function damageAdjusted(s: GameState, id: string, source: string, amount: number, combat: boolean): number {
+export function damageAdjusted(s: GameState, id: string, source: string, amount: number, combat: boolean): number {
   const items: DamageAdjustment[] = [];
   // 来源那侧：没有来源（或来源已不在状态里）的那笔不参与调整——damageHp 的旧口径本来也只在 KO 分支才读来源，
   // 这里照同样的容忍，免得一笔来源为空的伤害（比如手牌触发记录里那种）被带崩。承受那侧照旧要读

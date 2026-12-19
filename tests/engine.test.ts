@@ -24,6 +24,22 @@ function card(s: GameState, body: Statement[], scripts?: CardDefinition['scripts
   return { sourceId: 'test-effect', hook: 'onPlay' as Hook, context: context(s, s.players[0].id) };
 }
 function choose(s: GameState, value: string) { return applyCommand(s, s.pending!.actor, { id: `test-${s.revision}`, choiceId: s.pending!.id, value }); }
+/** 一张只在指定人手里、带这份常驻图的 GIFT：常驻规则的收件人按「读它的那个席位」收口。 */
+function gift(s: GameState, id: string, name: string, body: Statement[], hand: number) {
+  s.catalog.cards[id] = { ...s.catalog.cards['seed-pocket'], id, name, cardType: 'gift', cost: 0, passiveEffect: { target: { kind: 'self' }, body } } as CardDefinition;
+  s.players[hand].hand = [{ uid: `${id}-card`, definitionId: id }, ...(s.players[hand].hand ?? [])];
+  return id;
+}
+/** CPU 防御选择的测试局面：攻击掷骰已定，防守方 HP 与攻防躲属性可控。 */
+function defenseState(attackRoll: number, hp: number, defStat: number, evdStat: number) {
+  const s = game(2, true);
+  const character = s.catalog.characters['seed-wanderer'];
+  character.def = defStat; character.evd = evdStat;
+  s.players[1].hp = hp;
+  s.battle = { attacker: 'u0', defender: 'u1', choices: {}, revealed: true, strike: 0, currentAttacker: 'u0', currentDefender: 'u1', attackRoll };
+  s.pending = { id: 'defense', actor: 'u1', kind: 'defense', label: '选择', options: [{ value: 'def', label: '防御' }, { value: 'evd', label: '闪避' }] };
+  return s;
+}
 /** FB-118 那条要用：把一场战斗按「双方都不用卡片、防御一律硬抗」跑到收场。
  *  中途冒出别的选择（例如这一场打完又问要不要挑战同格下一位）就交回调用处判断，不替它做决定。 */
 function fightToFinish(s: GameState, limit = 24) {
@@ -1301,6 +1317,56 @@ describe('normal rules and deterministic games', () => {
     expect(choose(waiting4, CHOICE_SKIP_VALUE).events.some(event => event.text.includes('确认了展示列表'))).toBe(true);
     const waiting5 = executeEffect(s4, card(s4, [{ op: 'displayList', options: { op: 'literal', value: ['甲', '乙'] }, target: { op: 'literal', value: null }, label: '看看' }])).state;
     expect(waiting5.pending?.actor).toBe('u0');
+  });
+});
+
+describe('CPU defense policy', () => {
+  it('treats exactly 1/3 as safe and chooses the lowest expected damage', () => {
+    // 闪避点数限定 {1,3,6}：攻击 2、HP 2、闪避 0 时只有 1 点失败且致死，致死概率恰好 1/3；
+    // 防御 2 时伤害恒为 1，致死 0。两者都不超过 1/3，应按期望选闪避（2/3 < 1）。
+    const s = defenseState(2, 2, 2, 0);
+    s.catalog.characters['seed-wanderer'].passive = { ...(s.catalog.characters['seed-wanderer'].passive ?? {}), diceFaces: 37 };
+    expect(cpuCommand(s)?.value).toBe('evd');
+  });
+  it('chooses the lowest lethal probability when any option exceeds 1/3', () => {
+    // 攻击 5、HP 1：防御伤害恒为 1（致死 1）；闪避失败 5/6 致死、成功 1/6 免伤（致死 5/6 > 1/3）。
+    // 有选项超过 1/3，选致死最低的闪避，而不是旧期望判断里更低的防御。
+    const s = defenseState(5, 1, 4, 0);
+    expect(cpuCommand(s)?.value).toBe('evd');
+  });
+  it('accounts for the defender’s own dice-count modifier', () => {
+    // 攻击 3、HP 2、防御 2（伤害恒 1、致死 0）；闪避 0 加一枚骰后失败和 ≤3 的概率 3/36，
+    // 致死降到 1/12 ≤1/3，期望 0.25 < 1，选闪避；不加骰时闪避致死 1/2 >1/3，会选防御。
+    const s = defenseState(3, 2, 2, 0);
+    s.catalog.characters['seed-wanderer'].passive = { ...(s.catalog.characters['seed-wanderer'].passive ?? {}), diceCount: 1 };
+    expect(cpuCommand(s)?.value).toBe('evd');
+  });
+  it('accounts for the defender’s own dice-face restriction', () => {
+    // 攻击 5、HP 2、防御 4（伤害恒 1、致死 0）；闪避点数限定只投 6 → 必成功、伤害 0、致死 0，
+    // 两者都不超过 1/3，按期望选闪避；不限定点数时闪避致死 5/6 >1/3，会选防御。
+    const s = defenseState(5, 2, 4, 0);
+    s.catalog.characters['seed-wanderer'].passive = { ...(s.catalog.characters['seed-wanderer'].passive ?? {}), diceFaces: 32 };
+    expect(cpuCommand(s)?.value).toBe('evd');
+  });
+  it('accounts for the attacker’s dealt-damage adjustment', () => {
+    // 攻击 5、HP 5、防御 4、闪避 0；攻击方「造成的伤害 +4」后防御伤害 1→5（致死 1），
+    // 闪避失败伤害 5→9（致死 5/6）、成功 0→4（HP 5 不致死），两者都超过 1/3，选致死最低的闪避。
+    const s = defenseState(5, 5, 4, 0);
+    gift(s, 'cpu-atk-dealt', '攻击加伤', [{ op: 'adjustDamage', direction: 'dealt', operator: '+', amount: literal(4) } as Statement], 0);
+    expect(cpuCommand(s)?.value).toBe('evd');
+  });
+  it('accounts for the defender’s received-damage adjustment', () => {
+    // 同上，但加伤挂在防守方的「受到的伤害 +4」：防御伤害 1→5（致死 1），闪避失败 5→9（致死 5/6）、
+    // 成功 0→4（HP 5 不致死），两者都超过 1/3，选致死最低的闪避。
+    const s = defenseState(5, 5, 4, 0);
+    gift(s, 'cpu-def-received', '受伤加伤', [{ op: 'adjustDamage', direction: 'received', operator: '+', amount: literal(4) } as Statement], 1);
+    expect(cpuCommand(s)?.value).toBe('evd');
+  });
+  it('prefers def when lethal probabilities tie', () => {
+    // 闪避点数限定只投 1：防御与闪避都必致死（致死同为 1），平手按期望比较后仍选防御（旧实现同口径）。
+    const s = defenseState(5, 1, 4, 0);
+    s.catalog.characters['seed-wanderer'].passive = { ...(s.catalog.characters['seed-wanderer'].passive ?? {}), diceFaces: 1 };
+    expect(cpuCommand(s)?.value).toBe('def');
   });
 });
 

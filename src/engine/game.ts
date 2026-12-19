@@ -19,7 +19,7 @@ import { HIDDEN_CARD_DEFINITION_ID } from '../shared/hiddenCard';
 import { DEFAULT_MATCH_SETTINGS, blankHyperCount, matchDeckSize, matchStarterAllowed, tempoBossLevel, tempoDrawCount, tempoNextLevel, tempoStarGain, type MatchSettings } from '../shared/matchSettings';
 import { executeEffect } from './effects';
 import { chapterEvents } from './fields';
-import { bounded, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeStars, combatDisplay, context, damageHp, discardCard, drawCards, expire, expireReserves, followerOwnerById, handHolder, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
+import { bounded, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeStars, combatDisplay, context, damageAdjusted, damageHp, discardCard, drawCards, diceProfile, expire, expireReserves, followerOwnerById, handHolder, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
 import { findReserve } from './reserves';
 import { cardCostSources, cardUseRestriction, effectiveCardCost, usableInBattle } from '../shared/cardUseRules';
 // 动态费用（真人 2026-11-19）：取一张卡**此刻**的基础费用，再过 FB-056 那笔修正。
@@ -820,13 +820,79 @@ export function getPlayerView(s: GameState, viewer: string): PlayerView {
   };
 }
 
-function expectedDamage(attack: number, defense: number, evade: number) {
-  let d = 0, e = 0;
-  for (let r = 1; r <= 6; r++) {
-    d += combatDamage(attack, Math.max(1, r + defense), true);
-    e += combatDamage(attack, Math.max(1, r + evade), false);
+type DefenseMode = 'def' | 'evd';
+interface DefenseOutcome { mode: DefenseMode; total: number; lethalCount: number; expectedSum: number }
+/**
+ * 防御/闪避选择的骰子和分布：枚数来自 diceProfile，点数池按点数限定掩码过滤。
+ * 枚数最多 12、每枚最多 6 面，总组合数 ≤ 6^12；计数用 Number 安全保存，比较时转 BigInt 交叉相乘。
+ */
+function diceSumCounts(faces: number, pool: number[]) {
+  let counts = new Map<number, number>([[0, 1]]);
+  for (let die = 0; die < faces; die++) {
+    const next = new Map<number, number>();
+    for (const [sum, count] of counts) for (const face of pool) next.set(sum + face, (next.get(sum + face) ?? 0) + count);
+    counts = next;
   }
-  return { def: d / 6, evd: e / 6 };
+  return counts;
+}
+/**
+ * 一个防御选项的致死概率与受伤期望。伤害走 damageHp 同一份结算路径：
+ * 战斗基础伤害 → 攻击方「造成的」+ 防守方「受到的」战斗伤害调整 → effectiveDamage → bounded 截断；
+ * 致死按扣减后的 HP <= 0 判，期望按实际扣减量加权。
+ */
+function defenseOutcome(s: GameState, defender: string, attacker: string, attack: number, mode: DefenseMode): DefenseOutcome {
+  const profile = diceProfile(s, defender, mode);
+  const counts = diceSumCounts(profile.faces, profile.pool);
+  let total = 0, lethalCount = 0, expectedSum = 0;
+  const hp = asNumber(unit(s, defender).hp);
+  for (const [sum, count] of counts) {
+    total += count;
+    const value = sum + profile.modifier;
+    const response = value === Infinity ? Infinity : bounded(value, 1);
+    const base = combatDamage(attack, response, mode === 'def');
+    const actual = base === Infinity ? Infinity : bounded(damageAdjusted(s, defender, attacker, base, true));
+    if (addNumbers(hp, -actual) <= 0) lethalCount += count;
+    expectedSum += count * actual;
+  }
+  return { mode, total, lethalCount, expectedSum };
+}
+function compareLethal(a: DefenseOutcome, b: DefenseOutcome) {
+  const left = BigInt(a.lethalCount) * BigInt(b.total), right = BigInt(b.lethalCount) * BigInt(a.total);
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+function compareExpected(a: DefenseOutcome, b: DefenseOutcome) {
+  const aInf = a.expectedSum === Infinity, bInf = b.expectedSum === Infinity;
+  if (aInf || bInf) return aInf === bInf ? 0 : aInf ? 1 : -1;
+  const aNum = Number.isNaN(a.expectedSum) ? 0 : a.expectedSum;
+  const bNum = Number.isNaN(b.expectedSum) ? 0 : b.expectedSum;
+  if (Number.isInteger(aNum) && Number.isInteger(bNum)) {
+    const left = BigInt(aNum) * BigInt(b.total), right = BigInt(bNum) * BigInt(a.total);
+    return left < right ? -1 : left > right ? 1 : 0;
+  }
+  return aNum < bNum ? -1 : aNum > bNum ? 1 : 0;
+}
+/**
+ * 真人 2026-12-18 的 CPU 防御策略：任一选项致死概率严格超过 1/3 时，选致死概率最低的；
+ * 所有选项都不超过 1/3 时，选受伤期望最低的。恰好 1/3 不算超过。
+ * 平手先按另一指标比较，仍平手选防御（沿用旧实现 damage.evd < damage.def ? 'evd' : 'def' 的偏好）。
+ */
+function chooseDefense(s: GameState, options: { value: string }[], attack: number, defender: string, attacker: string) {
+  const candidates = options.filter(option => option.value === 'def' || option.value === 'evd');
+  if (!candidates.length) return options[0]?.value;
+  const outcomes = candidates.map(option => defenseOutcome(s, defender, attacker, attack, option.value as DefenseMode));
+  if (outcomes.length === 1) return outcomes[0].mode;
+  const anyRisky = outcomes.some(outcome => BigInt(outcome.lethalCount) * 3n > BigInt(outcome.total));
+  let best = outcomes[0];
+  for (const candidate of outcomes.slice(1)) {
+    const primary = anyRisky ? compareLethal(candidate, best) : compareExpected(candidate, best);
+    if (primary < 0) best = candidate;
+    else if (primary === 0) {
+      const secondary = anyRisky ? compareExpected(candidate, best) : compareLethal(candidate, best);
+      if (secondary < 0) best = candidate;
+      else if (secondary === 0 && candidate.mode === 'def' && best.mode === 'evd') best = candidate;
+    }
+  }
+  return best.mode;
 }
 /**
  * FB-070：CPU 在候选里均匀随机挑一项（分叉路线、虫洞目的地这一类没有好坏信号的候选）。
@@ -871,13 +937,13 @@ export function cpuCommand(s: GameState): PlayerCommand | undefined {
   const seatId = pendingSeat(s, choice.actor);
   const actor = s.players.find(p => p.id === seatId);
   if (actor && !actor.cpu && !actor.disconnected) return;
-  // All policy inputs come from this seat's projected information; no deck or opponent hands are consulted.
+  // 攻击值/当前攻击者取本席位的投影视图；骰子与伤害常驻规则取引擎状态（与既有 stat 读取同口径），不读牌堆顺序或对手选卡。
   const view = getPlayerView(s, seatId); const me = view.players.find(p => p.id === seatId);
   let value = choice.options[0]?.value;
   if (value === undefined) return;
   if (choice.kind === 'defense' && view.battle?.attackRoll !== undefined) {
-    const damage = expectedDamage(asNumber(view.battle.attackRoll), asNumber(stat(s, choice.actor, 'def')), asNumber(stat(s, choice.actor, 'evd')));
-    value = damage.evd < damage.def ? 'evd' : 'def';
+    const attacker = view.battle.currentAttacker ?? view.battle.attacker;
+    value = chooseDefense(s, choice.options, asNumber(view.battle.attackRoll), choice.actor, attacker) ?? value;
   }
   if (choice.kind === 'home') value = 'stop';
   // FB-138：「本人／随从」那次定夺——CPU 固定选随从（获了随从就是为了打；随从不在选项里就本人）。

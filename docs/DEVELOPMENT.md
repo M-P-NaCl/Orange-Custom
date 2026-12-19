@@ -1,5 +1,24 @@
 # 项目进度与交接
 
+## 2026-12-19 · 1.3.0 正式版：联合打包发行
+
+- 基线：`master` / `f62c7c5`（「预览包+测试优化」）＋接手时其他会话留下的未提交工作树（DEV-217 的 `docs/ARCHITECTURE.md`、`docs/RULES.md`、`src/engine/game.ts`、`src/engine/helpers.ts`、`tests/engine.test.ts`，照旧保留）；本轮改动保留在未提交工作树。真人要求：「将项目打包正式包，版本1.3.0」。
+- 版本面与文案：`package.json` 与 `package-lock.json`（顶层与 `packages[""]`）从 `1.3.0-preview.1` 改为 `1.3.0`；`README.md` 开头版本行、「直接开始」的正式版号与 ZIP／APK 名三处同步；`试玩说明.md` 版本行改为「1.3.0 正式版 · 发布日期：2026-12-19」，正文标题与首段改为正式版口径，「版本历史」表补 `1.3.0` 正式版行并保留 `1.3.0-preview.1` 行，升级段「预览版不承诺旧对局兼容」改为「旧版不承诺旧对局兼容」。`APP_VERSION` `0.1.0`／`PROTOCOL_VERSION` `3`／`CONTENT_VERSION` `8`／`RULE_VERSION` `oj-normal-3.30.1-forge-1` 与存档、`.ojpack` 一律不动。
+- 包含：`1.3.0-preview.1` 的全部功能与修复，以及 DEV-217 的 CPU 防御／闪避选择策略改动（当前工作树未提交，随本次正式包发出）。
+- 发行：按默认入口 `npm.cmd run package:all`（内部一次 `verify:full -- --keep-going`，同一构建打 Windows ZIP 与签名 arm64 APK，含 Windows 包内冒烟、Android 原生与双向 LAN 验收）。受限沙箱里第一次运行因 keytool 管道读取证书输出报 EPERM，放宽沙箱后同一条命令重跑成功。
+- 验证：full 全绿，`complete=true`、seconds `170.315`；调度自测 23 项、tsc 0 错、词条 3742 条／23 域无死 key、节点 126／46、单测 57 文件 868 项全过、构建通过、浏览器 219 项全过（113.04 秒）。耗时提醒保留七组：app-library 27.1／app-play 28.0／app-sandbox 48.0／app-workshop 30.1／graph-config 33.4／presentation-choice 22.2／presentation-data 27.4 秒（覆盖未裁）。
+- 产物：Build `dccba0905ee2380d`。`release/OrangeCustom-1.3.0-win-x64.zip` 42,188,508 字节，SHA-256 `73682efad51958a66096939ed070ebcf289a931b8de3e7c9f6273e7578bc1212`；`release/OrangeCustom-1.3.0-android-arm64-v8a.apk` 100,149,719 字节，versionCode `103009999`、非 debug、沿用长期签名 `a3b75c3c…8282`，SHA-256 `1b6e43c8f06c67a0b57dae94e9939bb84410c4554de47e292f64ee585776300e`。两份侧车与联合清单 `release/OrangeCustom-1.3.0-release.json` 复核一致；ZIP 内 `VERSION.txt`、解压目录 `VERSION.txt`、`dist/build-id.txt` 与联合清单构建一致。
+- 原生与冒烟：Windows 包内独立启动冒烟通过（空 PATH、包内 node.exe 启动；网页、内容、离线图标、房主端口、权限与退出均正常）；APK 签名及 16 KB ZIP／ELF 对齐通过；专用 x86_64 模拟器 11 项全部 PASS（隔离测试应用与原生服务、WebView 工坊、原生桥文件往返、系统文档保存往返、离线开局、完整备份恢复、Android／Windows 双向 LAN 与私有状态、后台与 Activity 重建、同签名覆盖安装与续存），报告 `.cache/android/verification.json`（`hardwarePending: true`）。发行入口把 6 份旧产物搬进 `release/previous/`；`release/` 并排保留 1.3.0／1.3.0-preview.1／1.2.0，已解压交付目录未动。
+- 状态：1.3.0 正式版发布完成。本轮改动未提交（`package.json`、`package-lock.json`、`README.md`、`试玩说明.md`、`docs/DEVELOPMENT.md`），DEV-217 既有改动保留。arm64 实机、最低 Android 版本、真实音视频与厂商后台策略仍待真人复验，模拟器通过不代替实机。包内 `docs/DEVELOPMENT.md` 为打包前快照，不含本条记录；完整结果以仓库本条与联合清单为准。
+
+## 2026-12-18 · DEV-217 CPU 防御/闪避选择改为致死概率与受伤期望策略
+
+- 基线：`master` / `f62c7c5`（「预览包+测试优化」），接手时工作树干净；本轮改动保留在未提交工作树。真人要求（原话）：「改善CPU的战斗逻辑（这里仅指防御/闪避选择）：当致死概率不超过1/3时，选择受伤期望最低的选项；否则，选择致死概率最低的选项。需要考虑自身持有的影响骰子与双方持有的影响伤害的效果。」阈值口径经真人确认：只要存在致死概率超过 1/3 的选项，就选致死概率最低的；所有选项都不超过 1/3 时才选受伤期望最低的（恰好 1/3 不算超过）。
+- 实现：`src/engine/helpers.ts` 从 `roll()` 抽出并导出 `diceProfile()`（骰子枚数、点数限定掩码、属性修正，`roll()` 共用；掩码无效/为空回退 1–6），并导出 `damageAdjusted()` 供 CPU 复用 `damageHp` 的伤害调整路径。`src/engine/game.ts` 删除只算单骰的 `expectedDamage()`，新增 `diceSumCounts()`、`defenseOutcome()`、`chooseDefense()`：逐选项按自身骰子数量/点数限定（按防御/闪避投掷场合）枚举和分布，按攻击方 `dealt`＋防守方 `received` 战斗伤害调整后的实际扣减（含 `bounded` 截断）计算致死概率与受伤期望；任一选项致死严格 >1/3 时选致死最低，否则选期望最低；平手先按另一指标比较，仍平手选防御（沿用旧 `damage.evd < damage.def ? 'evd' : 'def'` 偏好）。比较用整数/BigInt 交叉相乘，防御决策不消耗 `s.rng`。攻击掷骰已定，不再重算攻击方骰子；防守方取 `choice.actor`（玩家或随从），攻击源取 `view.battle.currentAttacker ?? view.battle.attacker`。**四个版本号、`CONTENT_VERSION`、存档与协议消息形状一律不动**；无新词条、无新节点、无界面改动。
+- 判据：`tests/engine.test.ts` 新增 7 条（恰好 1/3 不算风险并按期望选闪避；任一选项 >1/3 时按致死选闪避而非旧期望的防御；自身骰子数量加一枚使闪避致死降到 ≤1/3 并改选闪避；自身点数限定只投 6 使闪避必成功并改选闪避；攻击方 `dealt` +4 改变致死/期望并改选闪避；防守方 `received` +4 同样改选闪避；致死平手时选防御）。既有重放用例继续钉防御决策不消耗随机流。
+- 验证：`npm.cmd run verify:quick` 全绿（tsc 0 错、词条 3742／23 域无死 key、节点 126／46、34 文件 **637 单测**）；定向 `npm.cmd run verify -- --files=tests/engine.test.ts,tests/damage-rules.test.ts,tests/stat-rules.test.ts` 全绿（3 文件 **117 单测**）。未跑浏览器分组：本改动只涉及引擎策略，无 UI/演出/协议/存档形状变化；未打包、未提交。
+- 状态：功能完成，待真人复验：CPU 在防御/闪避选择时应按上述致死/期望策略决策，骰子数量/点数限定与双方战斗伤害调整都会参与。开放口径（本波定的，要改说一声）：① 致死概率严格 >1/3 才算风险，恰好 1/3 不算；② 平手先比另一指标，仍平手选防御；③ 伤害调整后的实际伤害按 `bounded` 截断后计入期望与致死；④ CPU 取引擎状态里的常驻骰子/伤害规则（与既有 `stat` 读取同口径），不读牌堆顺序或对手选卡。
+
 ## 2026-12-17 · 验证并行提速＋修复既有验证失败＋打包 v1.3.0-preview.1
 
 - 基线：`master` / `8b861ee`（「场地卡&各类显示优化」，DEV-206–216 已随它提交）＋接手时其他会话留下的未提交工作树（README.md、package.json 已是 `1.3.0-preview.1`、package-lock.json、试玩说明.md、app-network/app-sandbox/graph-files 的改动，照旧保留）；本轮改动保留在未提交工作树。真人要求：提升验证效率的同时解决现有验证中可能导致测试不通过的问题，之后完成 v1.3.0 预览包打包。
