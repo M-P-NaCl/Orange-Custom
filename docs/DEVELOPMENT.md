@@ -1,5 +1,19 @@
 # 项目进度与交接
 
+## 2026-12-21 · DEV-220 界面管理工具拾取器修复：反馈/文本模式点击报错＋重启报错（浏览器实测连带修出七处）
+
+- 基线：`master` / `c45041c`（「1.3.0打包」）＋ DEV-218/219 的未提交工作树（照旧保留）。真人报告（界面管理工具，原话）：「在反馈或文本模式下点击界面元素提示『本机操作凭证无效』，点击『重启』提示『接口不存在』」。
+- 根因与修复（`tools/ui/web/picker.js`＋`serve.mjs`＋`lib.mjs`，浏览器用系统 Chrome 实测逐条定位，与 playwright.config 同口径）：
+  1. **两条报错同根**：`picker.js` 的 `api()` 用相对路径 `api/…`，拾取器注入到游戏页（位于 `/`）后解析成 `/api/…`，被代理转到**隔离实例**而不是工具自有的 `/ui/api/`——实例对无凭证的 POST 回 403 `bad_host_key`＝「本机操作凭证无效」、对未知 GET 回 404 `api_not_found`＝「接口不存在」。修：`api()` 统一补 `/ui/` 前缀（已是绝对路径的原样用）。这一条同时修好状态栏、`meta`、反馈列表的加载（它们此前也都被转到实例）。
+  2. **拾取渲染炸**：`renderFeedback`/`renderText` 里 `const { pick, result } = state`——`result` 在 `state.pick` 里、不在 `state` 上，拾取成功（`state.pick` 非空）后 `result.source` 就炸「Cannot read properties of undefined」。此前拾取一直失败、`state.pick` 为 null 提前 return，把这行盖住了。改 `const pick = state.pick; const result = pick.result;`。
+  3. **重启 404**：picker 用 `api('api/instance/restart')` 无 body＝GET，`serve.mjs` 那条路由要 POST → 404「没有 instance/restart」。改 picker 传 `{}`（走 POST）；重启后清 `statusLock` 让实例状态及时刷新。
+  4. **记录反馈/预览改动渲染不出**：这两个按钮是 `type="submit"`，点击触发原生表单提交→整页导航，把抽屉状态冲掉（列表/预览都是空）。修：抽屉点击统一 `preventDefault`（按钮全是 JS 动作），另加 `submit` 监听——Enter 触发的是 submit 不是 click，拦下导航后转去点那张表单的提交按钮，按钮 click 又被 preventDefault、不会打转。
+  5. **确认语被冲掉**：「已记/已写入/重建完成」设完，`render()` 紧跟的 `renderStatus` 在几十毫秒内把它冲成「实例 :端口」。加 `flashStatus`＋`statusLock`（有效期内 `renderStatus` 不覆盖；重建中给 60 秒）。
+  6. **文本模式同句联动勾选空**：勾选依赖 `target.related`/`target.source`，但拾取返回的 `row`（`publicRow`）没有这两样、`/ui/api/related` 端点存在却没人调。修：拾取定位到 key 后拉 `related` 并入 `result.row`（取不到就不显示勾选、不拦拾取）。
+  7. **favicon 良性 404**：浏览器级 `/favicon.ico` 请求不走页面 response 管道（响应日志抓不到），空 `data:,` 与 SVG 图标链接都压不住，控制台吃一个 404。修：`serve.mjs` 加 `/favicon.ico` 路由回一张 SVG 绿点图标；`lib.mjs` 导出 `FAVICON_SVG`/`FAVICON_DATA_URI`，`<link rel="icon">` 与该路由共用。
+- 判据/验证：浏览器实测全链路——反馈模式拾取（`创建或加入房间`→`room.ui.jsx.69`·mark）→记录（「已记 UI-xxx」、列表显示）→文本模式拾取（key＋`src/shared/text/uiRoom.ts:583`）→预览（old→new＋写入/我知道后果按钮）→重启（「实例 :端口」）；控制台**零报错、零非 2xx**（favicon 404 已消）。`node tools/ui/selftest.mjs` 23 项绿（`injectPicker` 改动不损其判据）。测试残留反馈清回 0 条。未跑默认 verify／full，**未打包、未提交**。
+- 状态：功能完成，待真人复验：重开 24572，反馈/文本模式点元素应直接出拾取信息（不再报凭证无效）、重启应出「实例 :端口」。开放口径（本波定的，要改说一声）：① 抽屉按钮全是 JS 动作、统一 preventDefault，Enter 经 submit 监听转提交按钮；② 确认语 flashStatus 默认 4 秒（重建中 60 秒），有效期内状态栏不被实例状态覆盖；③ favicon 是工具自回的一张 SVG 绿点、只进 `.cache/ui-client` 这条代理链，不进主构建。
+
 ## 2026-12-21 · DEV-219 确认界面工具关窗口释放端口＋新建端口检测/关闭工具（tools/ports）
 
 - 基线：`master` / `c45041c`（「1.3.0打包」）＋ DEV-218 的未提交工作树（照旧保留）。真人两条当面需求（没走反馈表台账，照 DEV-214/216 先例）：①「确认打开工具的 cmd 在关闭命令行时会自动释放端口」；②「制作一个检测并关闭该项目涉及到的端口（包括各类工具）的工具，也放在 tools 中」。

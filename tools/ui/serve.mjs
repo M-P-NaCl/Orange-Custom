@@ -22,7 +22,7 @@ import { buildId } from '../../scripts/build-id.mjs';
 import {
   freePort, injectPicker, loadMapping, readInstanceMeta, rewriteConfig,
   resolvePick, saveMapping, summarizeFeedback, uiDataDir, uiPathsFor, upgradeHeaders,
-  writeInstanceMeta, createFeedback, listFeedback, patchFeedback, repoRoot,
+  writeInstanceMeta, createFeedback, listFeedback, patchFeedback, repoRoot, FAVICON_SVG,
   COLUMNS, STATUSES, KINDS, SEVERITIES, AREAS, SOURCES,
 } from './lib.mjs';
 import { planEdits, applyEdits } from '../texts/edit.mjs';
@@ -259,6 +259,7 @@ async function handleUi(req, res, url) {
 
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+  if (url.pathname === '/favicon.ico') return send(res, 200, FAVICON_SVG, 'image/svg+xml');
   if (url.pathname.startsWith('/ui/')) return void handleUi(req, res, url);
   if (url.pathname === '/') return proxy(req, res, { injectHtml: true });
   if (url.pathname === '/api/config') return proxy(req, res, { rewrite: true });

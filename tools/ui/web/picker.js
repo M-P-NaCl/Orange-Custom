@@ -13,7 +13,10 @@ const NAV = [['概览', 'home'], ['对局', 'play'], ['工坊', 'workshop'], ['�
 const store = { mode: localStorage.getItem('forge-ui-mode') || 'operate' };
 
 const api = async (path, body) => {
-  const response = await fetch(path, body === undefined
+  // 拾取器注入在游戏页（位于 /）里跑：相对路径 api/… 会解析成 /api/… 被代理转到隔离实例（回
+  // 「本机操作凭证无效」/「接口不存在」）。工具自有接口都挂在 /ui/ 下，这里统一补上；已是绝对路径的原样用。
+  const url = path.startsWith('/') ? path : `/ui/${path}`;
+  const response = await fetch(url, body === undefined
     ? { method: 'GET' }
     : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const data = await response.json().catch(() => ({}));
@@ -47,6 +50,11 @@ const els = {
   body: root.querySelector('#forge-ui-body'),
 };
 
+// 瞬时提示（已记／已写入／重建完成／报错）：renderStatus 在 statusLock 有效期内不覆盖它，
+// 否则 render() 紧跟的 renderStatus 会在几十毫秒内把确认语冲成「实例 :端口」。
+let statusLock = 0;
+function flashStatus(message, ms = 4000) { els.status.textContent = message; statusLock = Date.now() + ms; }
+
 /* ------------------------------------------------------------------ 状态 */
 
 const state = {
@@ -71,9 +79,10 @@ function renderNav() {
 }
 function renderStatus() {
   api('api/instance').then(info => {
+    if (Date.now() < statusLock) return;
     els.status.textContent = info.running ? `实例 :${info.localPort}` : '实例未就绪';
     els.status.classList.toggle('down', !info.running);
-  }).catch(() => { els.status.textContent = '实例？'; });
+  }).catch(() => { if (Date.now() >= statusLock) els.status.textContent = '实例？'; });
 }
 
 function renderBody() {
@@ -105,7 +114,8 @@ function renderFeedback() {
     els.body.innerHTML = `${tabs}<p class="forge-ui-hint">点一个界面元素来记录反馈。带词条标记的元素会直接定位到 key。</p>`;
     return;
   }
-  const { pick, result } = state;
+  const pick = state.pick;
+  const result = pick.result;
   const target = result.source === 'candidates' ? '' : `<p class="forge-ui-key">key：<code>${esc(result.key || '（未定位）')}</code> · ${esc(result.source)}</p>`;
   const candidateHtml = result.source === 'candidates'
     ? `<ul class="forge-ui-cands">${result.candidates.map((c, i) => `<li><button data-cand="${i}"><code>${esc(c.key)}</code> ${esc(c.row?.value ?? '')}</button></li>`).join('')}</ul>`
@@ -130,7 +140,8 @@ function renderText() {
     els.body.innerHTML = `<p class="forge-ui-hint">点一段带词条的文字来改文案。没标记的会走反查＋已学映射，歧义时让你挑。</p>`;
     return;
   }
-  const { pick, result } = state;
+  const pick = state.pick;
+  const result = pick.result;
   const target = result.source === 'candidates' ? '' : result.row;
   if (result.source === 'candidates') {
     els.body.innerHTML = `<p class="forge-ui-hint">「${esc(pick.text)}」对上多条，挑一条：</p>
@@ -192,15 +203,22 @@ function pickFromEvent(event) {
   if (!text) return;
   const page = location.pathname;
   const selector = describeSelector(source);
-  api('api/pick', { text, markedKey, page, selector }).then(result => {
+  api('api/pick', { text, markedKey, page, selector }).then(async result => {
     state.pick = { text, markedKey, page, selector, result };
     state.preview = null;
     state.view = 'pick';
+    // 定位到 key 就补上同句/手工相关（文本模式的联动勾选要用）；取不到就不显示勾选，不拦拾取。
+    if (result.key && result.row) {
+      try {
+        const rel = await api(`api/related?key=${encodeURIComponent(result.key)}`);
+        result.row = { ...result.row, related: rel.related ?? [], source: rel.source ?? '' };
+      } catch { /* 关联取不到就算了 */ }
+    }
     render();
     if (result.source !== 'candidates' && result.key && store.mode === 'feedback') {
       api('api/mapping', { text, key: result.key }).catch(() => {});
     }
-  }).catch(error => { els.status.textContent = error.message; });
+  }).catch(error => { flashStatus(error.message); });
 }
 
 /* ------------------------------------------------------------------ 事件 */
@@ -229,6 +247,9 @@ document.addEventListener('mouseout', event => { if (store.mode !== 'operate') s
 root.addEventListener('click', async event => {
   const button = event.target.closest('button');
   if (!button) return;
+  // 抽屉里的按钮全是 JS 动作：拦下默认行为，别让 type="submit" 的按钮（记录反馈／预览改动）
+  // 把表单提交成整页导航，把抽屉状态冲掉。Enter 触发的那一份由下面的 submit 监听接住。
+  event.preventDefault();
   const { mode, nav, view, action, cand } = button.dataset;
   try {
     if (mode) {
@@ -256,7 +277,7 @@ root.addEventListener('click', async event => {
       return;
     }
     if (action === 'repick') { state.pick = null; state.preview = null; render(); return; }
-    if (action === 'restart') { await api('api/instance/restart'); renderStatus(); return; }
+    if (action === 'restart') { await api('api/instance/restart', {}); statusLock = 0; renderStatus(); return; }
     if (action === 'collapse') { root.classList.toggle('collapsed'); button.textContent = root.classList.contains('collapsed') ? '展开' : '收起'; return; }
     if (action === 'record') {
       const form = root.querySelector('#forge-ui-feedback-form');
@@ -265,7 +286,7 @@ root.addEventListener('click', async event => {
       await loadFeedback();
       state.pick = null; state.view = 'list';
       render();
-      els.status.textContent = `已记 ${item.id}`;
+      flashStatus(`已记 ${item.id}`);
       return;
     }
     if (action === 'preview') {
@@ -288,16 +309,23 @@ root.addEventListener('click', async event => {
       const result = await api('api/texts/apply', { plan: state.preview, token: state.preview.token });
       state.preview = null; state.pick = null;
       render();
-      els.status.textContent = result.ok ? `已写入 ${result.written?.length ?? 0} 条` : (result.reason ?? '没写入');
+      flashStatus(result.ok ? `已写入 ${result.written?.length ?? 0} 条` : (result.reason ?? '没写入'));
       return;
     }
     if (action === 'rebuild') {
-      els.status.textContent = '重建中…';
+      flashStatus('重建中…', 60000);
       const result = await api('api/rebuild', { full: true });
-      els.status.textContent = result.ui?.ok ? '重建完成' : '重建失败（看日志）';
+      flashStatus(result.ui?.ok ? '重建完成' : '重建失败（看日志）');
       return;
     }
-  } catch (error) { els.status.textContent = error.message; }
+  } catch (error) { flashStatus(error.message); }
+});
+
+// Enter 在表单里触发的是 submit（不是按钮 click）：拦下导航，转去点那张表单的提交按钮，
+// 按钮 click 又会被上面的点击监听 preventDefault，不会再提交一次——不会打转。
+root.addEventListener('submit', event => {
+  event.preventDefault();
+  event.target.querySelector('button[type="submit"]')?.click();
 });
 
 async function loadFeedback() {

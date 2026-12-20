@@ -127,9 +127,14 @@ export function rewriteConfig(json, localPort) {
   return JSON.stringify(config);
 }
 
+/** 工具图标：一张绿色圆点 SVG。数据 URI 给 `<link rel="icon">`，`/favicon.ico` 路由也回它——
+ *  Chrome 总要去要一次 /favicon.ico（浏览器级请求，不走页面 response 管道），给它一个 200 就没了那个良性 404。 */
+export const FAVICON_SVG = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='7' fill='#2f6f4f'/></svg>`;
+export const FAVICON_DATA_URI = `data:image/svg+xml,${encodeURIComponent(FAVICON_SVG)}`;
+
 /** 给实例的 index.html 注入拾取器与面板样式（`</body>` 前；已注入过就不重复注入）。 */
 export function injectPicker(html) {
-  const tag = '<link rel="stylesheet" href="/ui/panel.css"><script type="module" src="/ui/picker.js"></script>';
+  const tag = `<link rel="icon" type="image/svg+xml" href="${FAVICON_DATA_URI}"><link rel="stylesheet" href="/ui/panel.css"><script type="module" src="/ui/picker.js"></script>`;
   if (html.includes('/ui/picker.js')) return html;
   const index = html.lastIndexOf('</body>');
   return index < 0 ? `${html}${tag}` : `${html.slice(0, index)}${tag}${html.slice(index)}`;
