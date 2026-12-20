@@ -1,0 +1,131 @@
+/* FB-146：界面管理工具抽屉的样式（注入到游戏页里）。只影响工具预览，不进主构建。 */
+
+#forge-ui-tool {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 9000;
+  display: flex;
+  align-items: stretch;
+  pointer-events: none;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #21252b;
+}
+#forge-ui-tool.collapsed .forge-ui-drawer { display: none; }
+#forge-ui-tool.collapsed .forge-ui-head { position: fixed; top: 8px; right: 8px; bottom: auto; width: auto; }
+
+.forge-ui-drawer {
+  pointer-events: auto;
+  width: 340px;
+  max-width: 92vw;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  border-left: 1px solid #e2e5e9;
+  box-shadow: -6px 0 18px rgba(33, 37, 43, 0.08);
+  overflow: hidden;
+}
+
+.forge-ui-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid #eef0f3;
+  background: #f7f9fa;
+}
+.forge-ui-title { font-size: 13px; }
+.forge-ui-status { font-size: 10px; color: #5f6b7a; margin-left: auto; }
+.forge-ui-status.down { color: #b3423a; }
+.forge-ui-head button,
+.forge-ui-modes button,
+.forge-ui-nav button,
+.forge-ui-tabs button,
+.forge-ui-actions button,
+.forge-ui-cands button {
+  font: inherit;
+  cursor: pointer;
+  border: 1px solid #d6dbe1;
+  background: #ffffff;
+  color: #21252b;
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+.forge-ui-head button:hover,
+.forge-ui-modes button:hover,
+.forge-ui-nav button:hover,
+.forge-ui-tabs button:hover,
+.forge-ui-actions button:hover,
+.forge-ui-cands button:hover { background: #eef2f6; }
+
+.forge-ui-modes,
+.forge-ui-nav,
+.forge-ui-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #eef0f3;
+  flex-wrap: wrap;
+}
+.forge-ui-nav.hidden { display: none; }
+.forge-ui-modes button.on,
+.forge-ui-tabs button.on { background: #2f6f4f; border-color: #2f6f4f; color: #fff; }
+
+.forge-ui-body { padding: 12px; overflow: auto; flex: 1; }
+.forge-ui-hint { color: #5f6b7a; margin: 0 0 10px; }
+.forge-ui-key { margin: 0 0 6px; }
+.forge-ui-key code, .forge-ui-cands code { background: #eef2f6; border-radius: 4px; padding: 1px 4px; }
+.forge-ui-value { margin: 0 0 8px; color: #333c46; }
+.forge-ui-pickinfo { margin-bottom: 10px; }
+.forge-ui-pickinfo q { quotes: "「" "」"; color: #2f6f4f; }
+
+.forge-ui-form label { display: block; margin-bottom: 8px; font-size: 11px; color: #444c56; }
+.forge-ui-form input,
+.forge-ui-form select,
+.forge-ui-form textarea {
+  width: 100%;
+  font: inherit;
+  margin-top: 2px;
+  padding: 5px 6px;
+  border: 1px solid #d6dbe1;
+  border-radius: 6px;
+  background: #fff;
+  box-sizing: border-box;
+}
+.forge-ui-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.forge-ui-actions button[type='submit'], .forge-ui-actions button[data-action='write'] { background: #2f6f4f; border-color: #2f6f4f; color: #fff; }
+.forge-ui-actions button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.forge-ui-cands { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.forge-ui-cands button { width: 100%; text-align: left; }
+
+.forge-ui-related { margin: 6px 0; }
+.forge-ui-sync { display: flex; align-items: center; gap: 4px; font-size: 11px; }
+.forge-ui-sync small { color: #8a94a0; }
+
+.forge-ui-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.forge-ui-item { display: flex; gap: 6px; align-items: baseline; border-bottom: 1px solid #eef0f3; padding: 4px 0; }
+.forge-ui-id { font-size: 10px; color: #2f6f4f; }
+.forge-ui-item-title { flex: 1; }
+.forge-ui-item-status { font-size: 10px; color: #8a94a0; }
+
+.forge-ui-preview { border-top: 1px solid #eef0f3; margin-top: 8px; padding-top: 8px; }
+.forge-ui-preview p { margin: 2px 0; }
+.forge-ui-preview small { color: #8a94a0; margin-left: 6px; }
+.forge-ui-block { color: #b3423a; }
+
+/* 拾取悬停高亮（反馈/文本模式） */
+.forge-ui-hover { outline: 2px solid #2f6f4f; outline-offset: 1px; }
+
+html[data-theme='dark'] .forge-ui-drawer { background: #262626; color: #e6e6e6; border-left-color: #3f3f3f; }
+html[data-theme='dark'] .forge-ui-head { background: #2f2f2f; border-bottom-color: #3f3f3f; }
+html[data-theme='dark'] .forge-ui-modes, html[data-theme='dark'] .forge-ui-nav, html[data-theme='dark'] .forge-ui-tabs { border-bottom-color: #3f3f3f; }
+html[data-theme='dark'] .forge-ui-head button, html[data-theme='dark'] .forge-ui-modes button, html[data-theme='dark'] .forge-ui-nav button,
+html[data-theme='dark'] .forge-ui-tabs button, html[data-theme='dark'] .forge-ui-actions button, html[data-theme='dark'] .forge-ui-cands button {
+  background: #333; border-color: #4a4a4a; color: #e6e6e6;
+}
+html[data-theme='dark'] .forge-ui-form input, html[data-theme='dark'] .forge-ui-form select, html[data-theme='dark'] .forge-ui-form textarea { background: #2f2f2f; border-color: #4a4a4a; color: #e6e6e6; }
+html[data-theme='dark'] .forge-ui-key code, html[data-theme='dark'] .forge-ui-cands code { background: #333; }
+html[data-theme='dark'] .forge-ui-item { border-bottom-color: #3f3f3f; }

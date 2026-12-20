@@ -11,6 +11,8 @@ playwright-report/
 tools/feedback/data/
 # 文本词条表（tools/texts）的批注只留本机，工具代码入库：tools/texts/data/
 tools/texts/data/
+# 界面管理工具（tools/ui）的反馈与已学映射只留本机，工具代码入库：tools/ui/data/
+tools/ui/data/
 
 # Android generated files and local configuration
 android/.gradle/

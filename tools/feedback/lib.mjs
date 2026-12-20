@@ -209,19 +209,19 @@ function appendJournal(dir, entries) {
   } catch { /* 流水只做审计，写失败不阻塞保存 */ }
 }
 
-/** 编号形如 `FB-001`，按现有最大序号加一。 */
-export function nextId(items) {
+/** 编号形如 `FB-001`，按现有最大序号加一。`prefix` 给别的台账用（如界面管理工具的 `UI-`）。 */
+export function nextId(items, prefix = 'FB') {
   let max = 0;
   for (const item of items) {
     const digits = /(\d+)\s*$/.exec(String(item?.id ?? ''));
     if (digits) max = Math.max(max, Number(digits[1]));
   }
-  return `FB-${String(max + 1).padStart(3, '0')}`;
+  return `${prefix}-${String(max + 1).padStart(3, '0')}`;
 }
 
-function bumpId(id) {
+function bumpId(id, prefix = 'FB') {
   const digits = /(\d+)\s*$/.exec(String(id));
-  if (!digits) return `FB-${String(Math.floor(Math.random() * 999) + 1).padStart(3, '0')}`;
+  if (!digits) return `${prefix}-${String(Math.floor(Math.random() * 999) + 1).padStart(3, '0')}`;
   return `${String(id).slice(0, digits.index)}${String(Number(digits[1]) + 1).padStart(digits[1].length, '0')}`;
 }
 
@@ -261,11 +261,11 @@ export function findItem(store, id) {
   return store.items.find((item) => item.id === wanted);
 }
 
-/** 新建一条反馈，返回 { item, entries }。 */
-export function createItem(dir, fields = {}, meta = {}) {
+/** 新建一条反馈，返回 { item, entries }。`idPrefix` 默认 `FB`，界面管理工具传 `UI`。 */
+export function createItem(dir, fields = {}, meta = {}, { idPrefix = 'FB' } = {}) {
   const result = mutateStore(dir, (store) => {
     const item = normalizeItem({ ...fields, id: '' });
-    item.id = nextId(store.items);
+    item.id = nextId(store.items, idPrefix);
     if (!item.status) item.status = '待确认';
     if (!item.kind) item.kind = 'Bug';
     if (!item.severity) item.severity = '一般';
@@ -316,7 +316,7 @@ export function deleteItem(dir, id, meta = {}) {
 }
 
 /** 按编号合并导入（编号为空或不存在则新建），`mode: 'replace'` 为整表替换。 */
-export function importItems(dir, rows, { mode = 'merge', by } = {}) {
+export function importItems(dir, rows, { mode = 'merge', by, idPrefix = 'FB' } = {}) {
   return mutateStore(dir, (store) => {
     const entries = [];
     let added = 0, updated = 0;
@@ -335,7 +335,7 @@ export function importItems(dir, rows, { mode = 'merge', by } = {}) {
         existing.updatedAt = stamp();
         updated += 1;
       } else {
-        if (!incoming.id) incoming.id = nextId(store.items);
+        if (!incoming.id) incoming.id = nextId(store.items, idPrefix);
         if (!incoming.status) incoming.status = '待确认';
         incoming.updatedAt = stamp();
         if (!incoming.log.length) incoming.log = [logEntryOf(makeEntry(incoming, '导入', by, `导入：${itemSummary(incoming)}`))];
