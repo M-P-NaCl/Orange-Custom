@@ -107,7 +107,8 @@ const groupedTypes: Record<NodeCategoryId, readonly string[]> = {
   'passive.card': ['action:restrictCardUse', 'action:adjustCardCost'],
   'passive.damage': ['action:adjustDamage'],
   // DEV-141（FB-121）：「展示特效」与这两颗同属「只往外发布、不改结算」那一目录。
-  'presentation': ['action:notice', 'action:playMusic', 'action:showEffect'],
+  // DEV-228：「自定义特效」同档收进同一目录（演出与提示第四颗）。
+  'presentation': ['action:notice', 'action:playMusic', 'action:showEffect', 'action:customEffect'],
   'debug.log': ['action:log'],
   'canvas': ['reroute', 'comment'],
 };

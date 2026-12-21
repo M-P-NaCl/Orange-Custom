@@ -6,12 +6,13 @@ import type { MatchSettings } from './matchSettings';
 import type { DamageDirection, DamageOperator, DamageScope } from './damageRules';
 // 2026-12-09：常驻「属性修正」的运算类型（判定与措辞在 shared/statRules.ts，这里只借类型）。
 import type { StatOperator } from './statRules';
-export const PROTOCOL_VERSION = 3;
 /**
- * FB-143（真人 2026-12-16「新增卡片种类『场地卡（field）』」）：新卡片种类 field 与场地槽/背景字段
- * 在旧客户端会被判无效，CONTENT_VERSION 升 8 并继续读 1～7；PROTOCOL/RULE/APP 不动。
+ * DEV-228（真人 2026-12-21「使用脚本或代码进行精细设计的特效用节点」）：新节点「自定义特效」
+ * 与 customEffect 演出 cue 在旧客户端会被判无效，PROTOCOL_VERSION 升 4；真人拍板「升级版本号
+ * 以兼容旧客户端」——CONTENT_VERSION 同升 9 并继续读 1～8。RULE/APP 不动。
  */
-export const CONTENT_VERSION = 8;
+export const PROTOCOL_VERSION = 4;
+export const CONTENT_VERSION = 9;
 export const RULE_VERSION = 'oj-normal-3.30.1-forge-1';
 export const APP_VERSION = '0.1.0';
 declare const __BUILD_ID__: string;
@@ -154,7 +155,16 @@ export type Statement =
    * 五个字段都是**节点属性里的代码**（不是表达式），三个端口才是表达式：`target`＝挂在谁身上、
    * `panel`＝落在哪一格、`text`＝文字档那行短文本。全部可选：留空就走「挂在触发者身上」那条退让。
    */
-  | { op: 'showEffect'; effect: EffectFlashKind; power?: EffectFlashPower; tone?: EffectFlashTone; anchor?: EffectFlashAnchor; text?: Expr; target?: Expr; panel?: Expr; id?: string };
+  | { op: 'showEffect'; effect: EffectFlashKind; power?: EffectFlashPower; tone?: EffectFlashTone; anchor?: EffectFlashAnchor; text?: Expr; target?: Expr; panel?: Expr; id?: string }
+  /**
+   * DEV-228（真人 2026-12-21，「超越一般节点功能、能用脚本或代码（例如说 css）精细设计的特效用节点」）：
+   * 「自定义特效」——与「展示特效」同一档只往外发布，但**进演出队列并等待**（真人拍板）：
+   * 播完才放行待选择。三段代码（css／markup／script）是节点属性里的字符串；脚本是受限 JS
+   * 函数体（拿 ctx 与 helpers 两个形参、返回 `{markup?, css?, camera?, durationMs?}`，
+   * 口径全在 `shared/customEffectRuntime.ts`）。引擎执行到它时**把脚本跑完**、把解析好的
+   * markup/css/camera/durationMs 挂进 customEffect 演出下发（客户端不重跑，与 resolveFlash 同口径）。
+   */
+  | { op: 'customEffect'; scope: EffectFlashScope; tone?: EffectFlashTone; anchor?: EffectFlashAnchor; css: string; markup: string; script: string; text?: Expr; target?: Expr; panel?: Expr; id?: string };
 export interface Script { event: Hook; body: Statement[]; turnScope?: TurnScope; id?: string }
 export interface PassiveEffect { target?: PassiveTarget; body: Statement[]; id?: string }
 /**
@@ -500,6 +510,8 @@ export type EffectFlashKind =
   | 'shake' | 'punchIn' | 'zoomOut' | 'panTo';
 /** 三种范围（DEV-153）：棋盘特效／全屏特效／镜头特效。由种类派生（`flashScopeOf`），节点上不另存这个字段。 */
 export type EffectFlashScope = 'board' | 'fullscreen' | 'camera';
+/** DEV-228：「自定义特效」的三档范围——与特效档位同一组，但这颗节点的 config 直接存它（不由种类派生）。 */
+export type CustomEffectScope = EffectFlashScope;
 /** 强度三档（真人 20:4x：「时长或强度给两三个档位」）——同时改尺寸与时长，见 `FLASH_DURATIONS`／`FLASH_SCALES`。 */
 export type EffectFlashPower = 'small' | 'normal' | 'large';
 /** 配色七档：席位色（默认，跟挂在谁身上走）／暖金／冷白／焰红／冰蓝／翠绿／幻紫（DEV-152 追加后四种）。席位色之外不开放自由调色。 */
@@ -512,6 +524,15 @@ export type EffectFlashAnchor = 'unit' | 'panel' | 'center';
  * `actor` 是触发者，只用来给 `tone: 'seat'` 找席位色（`unit` 那一档优先读被挂者的席位）。
  */
 export interface EffectFlash { kind: EffectFlashKind; power: EffectFlashPower; tone: EffectFlashTone; anchor: EffectFlashAnchor; unit?: string; panel?: string; actor?: string; text?: string }
+/**
+ * DEV-228：「自定义特效」镜头指令——JS 脚本返回、引擎夹好（`customEffectRuntime.ts` 的
+ * `clampCamera`）、`useCustomCameraFx` 驱动镜头。震屏＝整盘抖动按次数线性衰减；
+ * glide＝镜头滑向给定坐标／缩放乘数／停留占比（x/y 缺省滑向落点、zoom 缺省不变）。
+ */
+export interface CustomCamera {
+  shake?: { amplitude: number; cycles: number };
+  glide?: { x?: number; y?: number; zoom?: number; holdShare: number };
+}
 
 
 export type PresentationData =
@@ -535,6 +556,12 @@ export type PresentationData =
    *  判别联合的新变体：旧客户端读到不认识的类型只是不弹这个窗（与 discard 那次同口径），四个版本号一律不动。 */
   | { type: 'area'; actor: string; region: import('./regions').Region }
   | { type: 'notice'; actor: string; text: string; source?: string }
+  /**
+   * DEV-228：「自定义特效」的演出 cue——引擎执行时已把脚本跑完，markup/css/camera/durationMs
+   * 都是**解析好的最终值**（客户端只画不跑）。进队列并等待：停留 durationMs（不乘节奏倍数）、
+   * `blocksChoice` 压住待选择。旧客户端读到不认识的类型只是不弹（与 discard 同口径）。
+   */
+  | { type: 'customEffect'; actor: string; scope: EffectFlashScope; tone: EffectFlashTone; anchor: EffectFlashAnchor; unit?: string; panel?: string; text?: string; markup: string; css: string; durationMs: number; camera?: CustomCamera; source?: string }
   | { type: 'trapPlaced'; actor: string; text: string }
   /** FB-053：场地事件发动的弹窗。event 是 `FieldEvent` 代码，name 为发动时快照的中文名（作品改名也不影响旧记录）。 */
   | { type: 'fieldEvent'; actor: string; event: string; name: string; text: string; source?: string }

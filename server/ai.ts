@@ -4,6 +4,10 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import ELK from 'elkjs/lib/elk.bundled.js';
 import { aiDocumentRequestSchema, aiRequestSchema, aiSystemPrompt, decodeAiEffects, effectReferenceIds, parseAiResponse, type AiJob } from '../src/shared/aiEffects';
+// DEV-228（真人 2026-12-21）：「自定义特效」节点那颗 AI 编写——需求文档生成（同步、纯字符串，
+// 契约与夹取口径在 customEffectAi／customEffectRuntime 两份里写一次）。
+import { buildCustomEffectAiDocument } from '../src/shared/customEffectAi';
+import { CUSTOM_EFFECT_LIMITS } from '../src/shared/customEffectRuntime';
 import { definitionSchema, validatePack } from '../src/shared/content';
 import { CONTENT_VERSION, type Definition } from '../src/shared/types';
 import { migrateLegacyEffects } from '../src/shared/graph/migration';
@@ -52,6 +56,20 @@ ${system}
 
 ${request.requirement}
 `};
+  }
+  /**
+   * DEV-228：「自定义特效」那颗节点的 AI 编写——只生成需求文档（与 manualDocument 同一条分工：
+   * 游戏端只生成文档，对话与生成都在 AI 那一侧）。差别是这颗节点的结果不是快照 JSON 上传校验，
+   * 而是三段代码（CSS／SVG 标记／JS 脚本）直接复制粘贴回节点——文档把契约讲全，AI 只拿它就能写。
+   */
+  customEffectDocument(value:unknown) {
+    const input = z.object({
+      requirement: z.string().max(4_000), scope: z.string().max(40), tone: z.string().max(40),
+      css: z.string().max(CUSTOM_EFFECT_LIMITS.cssMax).optional(),
+      markup: z.string().max(CUSTOM_EFFECT_LIMITS.markupMax).optional(),
+      script: z.string().max(CUSTOM_EFFECT_LIMITS.scriptMax).optional(),
+    }).parse(value);
+    return { document: buildCustomEffectAiDocument(input) };
   }
   importManual(value:unknown) {
     // 直接上传：按这一次提交的作品与引用清单校验，不依赖是否先下载过文档。

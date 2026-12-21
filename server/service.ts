@@ -122,6 +122,8 @@ export async function startGameService(options: GameServiceOptions = {}): Promis
         if (req.headers.origin && new URL(req.headers.origin).origin !== url.origin) { json(res, 403, { error: t('server.http.origin_mismatch') }); return; }
         if (req.method !== 'GET' && req.headers['x-forge-key'] !== manager.hostKey) { json(res, 403, { error: t('server.http.bad_host_key') }); return; }
         if (url.pathname === '/api/ai/manual/document' && req.method === 'POST') { json(res, 200, ai.manualDocument(await body(req))); return; }
+        // DEV-228：「自定义特效」那颗节点的 AI 编写——需求文档生成（同步）。
+        if (url.pathname === '/api/ai/custom/document' && req.method === 'POST') { json(res, 200, ai.customEffectDocument(await body(req))); return; }
         if (url.pathname === '/api/ai/manual/import' && req.method === 'POST') { json(res, 202, ai.importManual(await body(req))); return; }
         if (url.pathname.startsWith('/api/ai/jobs/')) { const id = url.pathname.slice('/api/ai/jobs/'.length); if (req.method === 'GET') { json(res, 200, ai.get(id)); return; } if (req.method === 'DELETE') { json(res, 200, ai.cancel(id)); return; } }
         if (url.pathname === '/api/config' && req.method === 'GET') { json(res, 200, { hostKey: manager.hostKey, networkListening, localPort, roomPort, build: BUILD_ID, version: APP_VERSION, protocol: PROTOCOL_VERSION, rules: RULE_VERSION, platform: options.platform ?? 'desktop' }); return; }

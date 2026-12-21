@@ -220,6 +220,12 @@
   contain: size; width: 100%; height: 100%; min-height: 0; padding: 0; align-self: stretch;
 }
 .board-fx-overlay, .board-fx-layer, .board-fx { pointer-events: none; }
+/* DEV-228（真人 2026-12-21）：「自定义特效」的棋盘／全屏两档——作者 CSS 经 scopeCss 收进根类
+   作用域（.fx-custom-{seq}），这一层只给两件事：不吃指针（上面那条已盖）与退场淡出（250ms，
+   与演出队列的 PRESENTATION_EXIT_MS 同一档）。作者动画照旧被验证夹具的
+   `*{animation:none!important}` 与 `.motion-reduced *` 两道闸门盖住——静态 markup 仍读得清。 */
+.board-fx-custom { transition: opacity 250ms ease; }
+.board-fx-custom.is-exiting { opacity: 0; }
 /* 一层 0.6 的深色投影：白色档压在浅色格面上会糊掉（FB-051 那次「黑字压在黄面上读不出」的反向版本）。 */
 .board-fx { filter: drop-shadow(0 0 .6px rgba(12,14,12,.55)); }
 .board-fx-core, .board-fx-rays, .board-fx-ring, .board-fx-points, .board-fx-word { transform-box: fill-box; transform-origin: center; }

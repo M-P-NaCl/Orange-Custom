@@ -75,6 +75,9 @@ const descriptions: Record<string, string> = {
   // DEV-141（真人 2026-11-30 的 FB-121）：「展示特效」——一次性纯展示节点。措辞同样压到最短
   // （这份目录整份塞进 AI 提示词，有体积上限），落点与那三条退让写在 shared/effectFlashes.ts。
   'action:showEffect': t('node.help.desc_show_effect'),
+  // DEV-228（真人 2026-12-21）：「自定义特效」——CSS＋SVG＋受限 JS 三段代码精细设计的特效节点。
+  // 措辞同样压到最短（AI 目录整份塞进提示词，有体积上限），契约细节在 shared/customEffectRuntime.ts。
+  'action:customEffect': t('node.help.desc_custom_effect'),
   'action:notice': t('node.help.descriptions_.21'),
   // FB-066（真人 11-13 01:19）：泛用的限时属性调整（内部走引擎自带的储备，见 shared/statTuning.ts）。
   'action:adjustStatTimed': t('node.help.descriptions_adjust_stat_timed'),

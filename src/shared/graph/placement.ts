@@ -6,7 +6,8 @@ import { convenienceNodes } from './convenience';
 
 // DEV-141（FB-121）：showEffect 与 log／notice 一样只往外发布、不动游戏状态，
 // 所以在「在手触发记录」与「仅记录的事件」这两处白名单里也放行（另两处同源：engine/effects.ts 的两条 op 判断）。
-const recordActions = new Set(['action:setMarker', 'action:log', 'action:notice', 'action:showEffect']);
+// DEV-228：customEffect 同档放行（只读记录图里也播得了一次自定义特效）。
+const recordActions = new Set(['action:setMarker', 'action:log', 'action:notice', 'action:showEffect', 'action:customEffect']);
 const recordBlocked = new Set(['random', 'rollDie', 'choose', 'chooseMany', 'choosePublic', 'choosePublicMany', 'displayList', 'selectArea',
   ...convenienceNodes.filter(node => !node.passive).map(node => node.type)]);
 

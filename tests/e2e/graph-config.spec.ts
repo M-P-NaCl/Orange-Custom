@@ -1268,3 +1268,49 @@ test('the graph navigation list scrolls on its own and collapses as a whole (FB-
   await expect(section).toBeVisible();
   await expect(list.locator('button')).toHaveCount(14);
 });
+
+// DEV-228（真人 2026-12-21「使用脚本或代码进行精细设计的特效用节点」＋「给该节点单独添加 AI 编写
+// 功能，只需要生成需求文档即可，结果直接作为代码/脚本复制粘贴」）：「自定义特效」节点在节点库里
+// 搜得到；检查器里三块代码框（CSS／SVG 标记／JS 脚本）与实时预览都在；AI 编写生成需求文档
+// （整份交给 AI），AI 回复的三段代码粘进粘贴框、点「填入本节点」落进 config。
+test('the 自定义特效 node exposes three code fields, a live preview and the AI authoring document', async ({ page, request }) => {
+  const graph = createGraph('event', '使用此卡时', 'onPlay');
+  const effect = createNode('action:customEffect', { x: 420, y: 80 });
+  effect.config = { scope: 'board', tone: 'gold', anchor: 'unit', css: '', markup: '', script: '' };
+  graph.nodes.push(effect);
+  graph.edges.push({ id: 'ce-run', source: graph.nodes[0].id, sourcePort: 'next', target: effect.id, targetPort: 'in', kind: 'exec' });
+  const card = { kind: 'card', id: 'ce-card', name: '自定义特效探针', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [graph], records: [], variables: [] } };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: card.name, definitions: [card] } });
+  expect(save.ok(), await save.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  const inspector = page.locator('.graph-inspector');
+  // 节点库里搜得到这颗节点。
+  await page.getByLabel('搜索节点和属性').fill('自定义特效');
+  await expect(page.locator('.node-library-item', { hasText: '自定义特效' })).toBeVisible();
+  // 选中节点：检查器里范围下拉与三块代码框都在（节点内与检查器同一份 config）。
+  await page.locator(`.react-flow__node[data-id="${effect.id}"]`).locator('header').click();
+  await expect(inspector.getByLabel('特效范围', { exact: true })).toHaveValue('board');
+  await expect(inspector.locator('.custom-code')).toHaveCount(3); // 节点上的三块代码框（AI 粘贴框生成文档后才出现）
+  // 实时预览：点开就在小盒里画一遍（脚本跑一遍、返回的 markup／css 覆盖静态两段）。
+  await inspector.getByRole('button', { name: '预览', exact: true }).click();
+  await expect(inspector.locator('.custom-effect-preview')).toBeVisible();
+  // AI 编写：填需求→生成需求文档（整份交给 AI）；文档带需求与契约关键词。
+  const ai = inspector.locator('.custom-effect-ai');
+  await ai.getByLabel('需求（想要什么样的特效）').fill('落点炸开一圈金色光环，八道短线向外放射');
+  await ai.getByRole('button', { name: '生成需求文档', exact: true }).click();
+  const doc = ai.locator('textarea[readonly]');
+  await expect(doc).toContainText('落点炸开一圈金色光环');
+  await expect(doc).toContainText('ctx');
+  await expect(doc).toContainText('durationMs');
+  await expect(inspector.locator('.custom-code')).toHaveCount(6); // ＋3 个 AI 粘贴框
+  // 结果直接作为代码/脚本复制粘贴：把 AI 回复的三段粘进粘贴框，点「填入本节点」落进 config。
+  await ai.locator('.custom-code').nth(0).fill('/* css */');
+  await ai.locator('.custom-code').nth(1).fill('<g class="x"/>');
+  await ai.locator('.custom-code').nth(2).fill('return { durationMs: 500 };');
+  await ai.getByRole('button', { name: '填入本节点', exact: true }).click();
+  await expect(inspector.locator('.custom-code').nth(0)).toHaveValue('/* css */');
+  await expect(inspector.locator('.custom-code').nth(1)).toHaveValue('<g class="x"/>');
+  await expect(inspector.locator('.custom-code').nth(2)).toHaveValue('return { durationMs: 500 };');
+});

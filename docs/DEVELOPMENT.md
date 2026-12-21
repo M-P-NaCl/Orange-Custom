@@ -1,5 +1,18 @@
 # 项目进度与交接
 
+## 2026-12-21 · DEV-228 新增「自定义特效」节点：CSS＋SVG＋受限 JS 三段代码精细设计的特效节点，进演出队列并等待；这颗节点单独带 AI 编写（只生成需求文档，结果直接复制粘贴）
+
+- 基线：`master` / `933a1bf`（1.3.1 打包），接手时工作树干净。真人要求（原话）：「尝试设计并开发能够超越一般节点功能的，能够使用脚本或代码等（例如说 css）进行精细设计的特效用节点。节点的技术规格和细节等都需要明确进行提问」；一轮 ask_user_question 定七处（独立节点／CSS＋SVG＋受限 JS／沿用落点端口＋CSS 变量占位符／沿用三档范围／**进演出队列并等待**／属性页多行代码框＋实时预览＋校验／**升版本号兼容旧客户端**），第二轮定四处（镜头档由 JS 返回镜头指令驱动、CSS/SVG 不画／duration 由代码返回／CONTENT_VERSION 8→9＋PROTOCOL_VERSION 3→4／JS 契约 ctx+helpers→{markup,css,camera}）；追加一轮：「给该节点单独添加 AI 编写功能，只需要生成需求文档即可，结果直接作为代码/脚本复制粘贴」。
+- 实现：
+  - **运行时（新 `src/shared/customEffectRuntime.ts`）**：三段代码长度夹取（css 8000／markup 16000／script 8000）、duration 夹 [200,5000] 缺省 1200、镜头指令夹取（振幅≤40、次数 1–8、缩放≤4、停留占比≤0.6）；`validateCustomScript`（语法校验）与 `runCustomScript`（执行：`new Function('ctx','helpers',…遮蔽名…)`，十个危险全局名遮蔽成 undefined，helpers 走 mulberry32 种子流）；`scopeCss`（选择器加根类前缀、`@keyframes` 改名连 `animation` 引用一起改、`@media` 递归）；`sanitizeSvgMarkup`（剔 script/style/foreignObject、`on*` 属性、外链 href）。服务器与浏览器共用同一份（纯字符串/纯计算，Node 里可单测）。
+  - **节点登记**：`action:customEffect`「自定义特效」归「演出与提示」（第四颗）；端口随范围过滤（棋盘档 target/panel/text 全出、全屏档只 text、镜头档 target/panel）；`legacyInputs`＋白名单登记（旧语句通道搬得过去）；`placement.ts` recordActions 放行（只读记录图可用）；`configuration.ts` scope/tone/anchor 三颗下拉复用 showEffect 那三张表（全屏档收起落点行）；编译器诊断（脚本语法／代码超长／范围配色取值／镜头档写 markup 警告）。
+  - **引擎（`engine/effects.ts` case customEffect）**：落点退让梯子借 `resolveFlash`（kind:'burst'）同一份；全屏档钉死画面中央；席位色照界面口径现取；**脚本在引擎执行时跑完**、把解析好的 markup/css/camera/durationMs 挂进 `customEffect` 演出下发（客户端只画不跑）；脚本抛错退让成静态代码照画＋隐藏日志；两条 triggerRecord 白名单放行。
+  - **演出队列**：`customEffect` cue priority 1（可裁剪）、`blocksChoice` true（压住待选择）、停留＝代码返回的 durationMs（**不乘节奏倍数**；「无」档仍走 1000ms 总闸）；`GamePresentation` 与 move/area 同档不画（演出台里空着）；`Board` 新增 `.board-fx-custom`（棋盘／全屏两档：scopeCss＋sanitizeSvgMarkup 后画，根节点挂 `--fx-color`／`--fx-duration`／`--fx-view-*`，退场 250ms 淡出）；镜头档新 `useCustomCameraFx` 按 camera 指令驱动 shake/glide（替换式、全图锁定不播、卸载归位）。
+  - **属性页（`workshop/CustomEffectTools.tsx`＋GraphFields）**：css/markup/script 三块等宽多行代码框（CUSTOM_CODE_KEYS 分支）＋契约 HelpTip；**实时预览**（260×160 小盒按运行时同一份口径画一遍、400ms 防抖、镜头档只给指令说明）；**AI 编写**——需求→`/api/ai/custom/document`（`server/ai.ts` customEffectDocument＋`shared/customEffectAi.ts` buildCustomEffectAiDocument，同步纯字符串）生成需求文档（整份交给 AI，契约讲全）→AI 回复的三段代码粘进三个粘贴框→「填入本节点」落进 config，结果直接复制粘贴、不走快照 JSON 那条路。
+  - **版本面**：`CONTENT_VERSION` 8→**9**（packSchema 显式补读 8）、`PROTOCOL_VERSION` 3→**4**（旧客户端 hello 判不一致拒绝）；`APP_VERSION`／`RULE_VERSION` 不动。AI 目录第 7 节加一行、预算 75500→**76500**；节点清单重生成（**129** 种／46 目录）；词条约 20 条（node/graph/engine/effect/workshop 五域）；`text-allow.json` 登记 customEffectAi（给 AI 的文档不词条化）与 customEffectRuntime（开发者向错误消息）两文件。
+- 验证：verify:quick 全绿（tsc／text 3784 条无死 key／nodes 129／unit 58 文件 **892** 项）；定向 `verify -- --e2e=graph-config,presentation-data`＋`--grep` 两条新 e2e 全绿（自定义特效节点的代码框／预览／AI 文档／填入节点；棋盘／全屏／镜头三档 cue 播完放行）；`verify:presentation` 全绿（5 组 56 项）。耗时提醒：graph-config 76.8s、presentation-data 28.6s（超 20s 预算，覆盖未裁）。
+- 状态：开发完成、未打包。arm64 实机、真实音视频不受影响（本波不动）；台账无新 FB。开放口径：JS 只在服务器执行一次（LAN 天然同视图）；duration 缺省 1200ms 且不乘节奏倍数；markup 清洗在客户端做（服务器无 DOM）；节点名「自定义特效」、类型 ID `action:customEffect`。
+
 ## 2026-12-21 · 1.3.1 正式版：联合打包发行
 
 - 基线：`master` / `9ff58fd`（多选功能），接手时工作树干净。真人要求：「将上一次打包（v1.3.0）之后直至现在的内容打包为v1.3.1正式包，并简单总结此次版本的新内容与修复和优化」。

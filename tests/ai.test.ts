@@ -136,7 +136,10 @@ describe('AI effect authoring',()=>{
     // 余量只剩 1，压不下这档结构性增量——预算提到 73800，仍然只是兜底。
     // FB-149（2026-12-21）：再加「玩家选择（多选）」与「公开列表（多选）」——目录按节点名＋一句话说明自动
     // 收录，第 7 节又多一行讲 min / max 与「结果＝列表」，实测约 75100 字符，预算提到 75500，仍然只是兜底。
-    expect(prompt.length).toBeLessThan(75500);
+    // DEV-228（2026-12-21）：再加一颗「自定义特效」（action:customEffect）——目录行自动收录，第 7 节
+    // 又多一行讲三段代码契约、端口随 scope 变与「进队列并等待」，预算提到 76500，仍然只是兜底。
+    expect(prompt.length).toBeLessThan(76500);
+    expect(prompt).toContain('action:customEffect');
     expect(prompt).toContain('target 可选（不接＝效果拥有者）');
     expect(prompt).toContain('optional<');expect(prompt).toContain('action:change');expect(prompt).not.toContain('undefined');
     // FB-143：场地卡在手只响应 onPlay/onAcquire、展开后全功率与音乐回退链要写进说明书。

@@ -190,4 +190,9 @@ export const graphNodeTexts = {
   'graph.field_label.fx_power': '强度',
   'graph.field_label.fx_tone': '配色',
   'graph.field_label.fx_anchor': '落点',
+  // DEV-228：「自定义特效」三段代码那三个代码框的字段名。
+  'graph.field_label.fx_custom_css': 'CSS 代码',
+  'graph.field_label.fx_custom_markup': 'SVG 标记',
+  'graph.field_label.fx_custom_script': 'JS 脚本',
+  'graph.hint.custom_effect': '三段代码的契约：JS 是函数体，拿 ctx 与 helpers 两个形参，最后 return 一个对象（字段 markup?／css?／camera?／durationMs?）——返回的 markup／css 覆盖上面那两段静态代码；durationMs 夹 200–5000ms。CSS 选择器自动收进根类作用域、@keyframes 自动改名；可用变量 --fx-color／--fx-duration／--fx-view-*。markup 走白名单清洗（script／on* 属性／外链 href 会被剔掉）。镜头档只认脚本返回的镜头指令，CSS／SVG 不画。节点说明与「AI 编写」文档里有完整契约。',
 } as const;

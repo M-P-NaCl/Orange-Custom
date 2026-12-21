@@ -922,3 +922,34 @@ test('the same board-layer flash reads on the dark theme too (FB-121)', async ({
   await expect(page.locator('.board-fx')).toHaveCount(0);
   await page.emulateMedia({ colorScheme: null });
 });
+
+// DEV-228（真人 2026-12-21「使用脚本或代码进行精细设计的特效用节点」）：「自定义特效」的 cue 与
+// 展示特效那族相反——**进**演出队列、压住待选择、播完（脚本返回的时长）才放行；棋盘／全屏两档画在
+// 棋盘之上那层叠层里（CSS 经作用域改名、markup 经白名单清洗），镜头档只驱动镜头、一颗元素不画。
+test('a custom effect plays once on the board layer, waits its returned duration, then clears (DEV-228)', async ({ page }) => {
+  const { emit, view } = await match(page);
+  const seat = view.players[0].id;
+  // 棋盘档：颜色出口（--fx-color）与显示区域变量照旧挂在根节点上；作者 CSS 的选择器与
+  // @keyframes 都经 scopeCss 收进根类作用域（关键帧名同步改名）；markup 经清洗后原样画出来。
+  emit({ type: 'customEffect', actor: seat, scope: 'board', tone: 'gold', anchor: 'unit', unit: seat, markup: '<g class="spark"><circle r="3"/></g>', css: '.spark circle { fill: var(--fx-color); animation: fx-spin 1s linear both; } @keyframes fx-spin { from { opacity: 1; } to { opacity: 0; } }', durationMs: 900 });
+  const layer = page.locator('.board-fx-custom');
+  await expect(layer).toHaveCount(1);
+  await expect(layer).toHaveAttribute('data-fx-custom', 'board');
+  await expect(layer).toHaveAttribute('style', /--fx-color/);
+  // 作用域改名：选择器加根类前缀、@keyframes 名加前缀、animation 里的引用跟着改。
+  await expect(layer.locator('style')).toContainText('@keyframes');
+  await expect(layer.locator('.spark circle')).toHaveCount(1);
+  // 播完（durationMs＋退场那一档）：这一层自己撤，队列放行。
+  await page.clock.runFor(900 + 250 + 300);
+  await expect(layer).toHaveCount(0);
+  // 全屏档：落点钉死画面中央，根组不平移（罩住的是整块显示区域，坐标经 --fx-view-* 递给作者 CSS）。
+  emit({ type: 'customEffect', actor: seat, scope: 'fullscreen', tone: 'seat', anchor: 'center', markup: '<rect class="wash"/>', css: '.wash { fill: var(--fx-color); }', durationMs: 500 });
+  await expect(layer).toHaveAttribute('data-fx-custom', 'fullscreen');
+  await expect(layer).not.toHaveAttribute('transform', /./);
+  await page.clock.runFor(500 + 250 + 300);
+  await expect(layer).toHaveCount(0);
+  // 镜头档：只认脚本返回的镜头指令、CSS／SVG 一律不画——这一层一颗元素都不出现。
+  emit({ type: 'customEffect', actor: seat, scope: 'camera', tone: 'seat', anchor: 'unit', unit: seat, markup: '<g/>', css: '.x{}', durationMs: 600, camera: { shake: { amplitude: 8, cycles: 4 } } });
+  await expect(layer).toHaveCount(0);
+  await page.clock.runFor(600 + 250 + 300);
+});

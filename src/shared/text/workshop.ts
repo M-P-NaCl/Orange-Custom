@@ -811,6 +811,20 @@ export const workshopTexts = {
   // 这颗开关另把「图列表＋新建图」整段收起（页签与节点库上移）。
   'workshop.nav_collapse': '收起图列表',
   'workshop.nav_expand': '展开图列表',
+  // DEV-228（真人 2026-12-21）：「自定义特效」节点属性页上的实时预览与 AI 编写两件工具。
+  // AI 编写与作品级「AI 编写效果」同一条分工（游戏端只生成文档）：需求文档整份交给 AI，
+  // AI 回复的三段代码粘进三个粘贴框、点「填入本节点」落进 config——结果直接复制粘贴。
+  'workshop.custom_preview': '预览',
+  'workshop.custom_preview_hide': '收起预览',
+  'workshop.custom_preview_camera': '镜头特效预览只给镜头指令说明，画面在镜头上看。',
+  'workshop.custom_ai.requirement': '需求（想要什么样的特效）',
+  'workshop.custom_ai.requirement_hint': '例如：落点炸开一圈金色光环，八道短线向外放射，停一秒。',
+  'workshop.custom_ai.generate': '生成需求文档',
+  'workshop.custom_ai.doc': '需求文档（整份交给 AI）',
+  'workshop.custom_ai.copy_doc': '复制文档',
+  'workshop.custom_ai.paste_hint': '把 AI 回复里的三段代码分别粘到下面三个框，再点「填入本节点」。',
+  'workshop.custom_ai.fill': '填入本节点',
+  'workshop.custom_ai.limits': '代码长度上限：CSS {p0}／SVG {p1}／JS {p2} 字符。',
 } as const;
 
 

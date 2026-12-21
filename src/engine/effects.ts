@@ -19,10 +19,13 @@ import { BLANK_HYPER_ID, resolveCardDefinition } from '../shared/blankHyper';
 import { executeGraph, type GraphTraceData } from './graphRuntime';
 // 动态费用（真人 2026-11-19）：「使用卡片」节点扣星前要取这张卡此刻的基础费用，与 game.ts 出牌那条同源。
 import { cardBaseCost } from './cardCost';
-import { DURATION_LABELS, FLASH_KIND_LABELS, STAT_LABELS } from '../shared/labels';
+import { DURATION_LABELS, FLASH_KIND_LABELS, SEAT_COLORS, STAT_LABELS } from '../shared/labels';
 // DEV-141（FB-121）：「展示特效」那条退让梯子（挂在谁／落在哪格／读不到就退到画面中央）只在
 // shared/effectFlashes.ts 写一份，引擎与界面读的是同一个结果——那边只算数据，画法在 components/Board.tsx。
-import { resolveFlash } from '../shared/effectFlashes';
+// DEV-228：「自定义特效」借同一条退让梯子（resolveFlash 对 kind 是通用实现），JS 沙箱与
+// CSS 作用域口径在 shared/customEffectRuntime.ts 一份。
+import { flashColor, resolveFlash } from '../shared/effectFlashes';
+import { CUSTOM_EFFECT_SCOPES, runCustomScript } from '../shared/customEffectRuntime';
 // FB-066：「限时属性调整」内部那份合成储备的定义与「不弹储备窗」的口径集中在 shared/statTuning.ts。
 import { GLOBAL_EFFECT_OWNER } from '../shared/types';
 import { skipsReservePopup, statTuneDefinition, statTuneId } from '../shared/statTuning';
@@ -342,7 +345,7 @@ function effectRunner(
     for (const node of nodes) {
       if (passive && !acceptsPassiveNode(node)) throw new Error(t('engine.error_operation_not_passive'));
       // FB-020：在手触发只执行记录类操作（图入口 'graph' 内部的语句仍逐个过本白名单），任何改变游戏状态的行为都在此拦截。
-      if (ctx.triggerRecord && !['remember', 'set', 'if', 'log', 'notice', 'showEffect', 'setMarker', 'graph'].includes(node.op)) throw new Error(t('engine.error_hand_trigger_record_only'));
+      if (ctx.triggerRecord && !['remember', 'set', 'if', 'log', 'notice', 'showEffect', 'customEffect', 'setMarker', 'graph'].includes(node.op)) throw new Error(t('engine.error_hand_trigger_record_only'));
       tick(node, vars);
       const currentSource = sourceId();
       switch (node.op) {
@@ -360,7 +363,8 @@ function effectRunner(
               // FB-020：这几条特例会在进入 run() 白名单前先改状态，触发上下文里直接拒绝。
               // FB-032：notice 与 log 一样只发布信息、不动游戏状态，所以在手记录图里也允许。
               // DEV-141（FB-121）：showEffect 同理——只往棋盘上画一次，不写状态、不产生等待。
-              if (ctx.triggerRecord && op !== 'setMarker' && op !== 'log' && op !== 'notice' && op !== 'showEffect') throw new Error(t('engine.error_hand_trigger_record_only'));
+              // DEV-228：customEffect 同档放行（只读记录图里也播得了一次自定义特效）。
+              if (ctx.triggerRecord && op !== 'setMarker' && op !== 'log' && op !== 'notice' && op !== 'showEffect' && op !== 'customEffect') throw new Error(t('engine.error_hand_trigger_record_only'));
               if (op === 'selectArea') {
                 if (passive || ctx.triggerRecord) throw new Error(t('engine.error_operation_not_passive'));
                 const panels = s.catalog.maps[s.mapId].panels;
@@ -1071,6 +1075,59 @@ function effectRunner(
             isPanel: id => s.catalog.maps[s.mapId].panels.some(p => p.id === id),
           });
           log(s, t('engine.log.show_effect', { name: FLASH_KIND_LABELS[flash.kind] }), 'info', { logHidden: true, ...(ctx.self && { player: ctx.self }), fx: flash });
+          break;
+        }
+        // DEV-228（真人 2026-12-21「使用脚本或代码（例如说 css）进行精细设计的特效用节点」）：
+        // 「自定义特效」——与「展示特效」同一档只往外发布，但**进演出队列并等待**（真人拍板）：
+        // 引擎执行到它时把受限 JS 跑完（ctx／helpers 契约在 shared/customEffectRuntime.ts），
+        // 把解析好的 markup／css／camera／durationMs 挂进 customEffect 演出下发（客户端只画不跑，
+        // 与 resolveFlash「引擎解析好、客户端不重跑表达式」同一条口径）。落点退让梯子与 showEffect
+        // 同一份（resolveFlash 借 kind:'burst' 拿最终 anchor／unit／panel）；脚本抛错退让成
+        // 静态代码照画＋一条隐藏日志，一颗装饰不该打断作者这条效果。
+        case 'customEffect': {
+          const idOf = (expr?: Expr) => {
+            if (!expr) return '';
+            const value = ev(expr);
+            return typeof value === 'string' ? value : '';
+          };
+          const rawText = node.text === undefined ? null : ev(node.text);
+          const scope = CUSTOM_EFFECT_SCOPES.includes(String(node.scope) as typeof CUSTOM_EFFECT_SCOPES[number]) ? node.scope : 'board';
+          const flash = resolveFlash({
+            kind: 'burst', power: 'normal', tone: node.tone,
+            // 全屏档落点钉死画面中央（与 showEffect 全屏档、configuration 收起落点下拉、
+            // effectText 措辞读的是同一条规则）；棋盘／镜头档照作者存的 anchor 走退让梯子。
+            anchor: scope === 'fullscreen' ? 'center' : node.anchor,
+            text: rawText === null || rawText === undefined ? '' : displayValue(rawText),
+            unit: idOf(node.target), panel: idOf(node.panel),
+          }, {
+            self: ctx.self,
+            selfPanel: s.players.find(p => p.id === ctx.self)?.position,
+            isPlayer: id => s.players.some(p => p.id === id),
+            isPanel: id => s.catalog.maps[s.mapId].panels.some(p => p.id === id),
+          });
+          // 席位色照界面 flashSeatColor 那条口径现取：落点那位优先，读不到退触发者，再退中性灰。
+          const seatOf = (id?: string) => { const p = id && s.players.find(unit => unit.id === id); return p ? SEAT_COLORS[p.seat] : undefined; };
+          const color = flashColor(flash.tone, seatOf(flash.unit) ?? seatOf(flash.actor));
+          // ctx 的落点坐标（棋盘用户单位）：格子落点读那格，单位落点读那位玩家所在格；都读不到就不给。
+          const panels = s.catalog.maps[s.mapId].panels;
+          const pointId = flash.panel ?? (flash.unit ? s.players.find(p => p.id === flash.unit)?.position : undefined);
+          const point = pointId ? panels.find(p => p.id === pointId) : undefined;
+          // 脚本里的 rand 走这个种子（确定性：同一章同一回合同一段代码每次执行结果相同）。
+          const seed = (s.chapter * 100003 + s.turn * 31 + (flash.text?.length ?? 0) * 7 + node.script.length) >>> 0;
+          const result = runCustomScript(node.script, {
+            seq: seed, self: ctx.self, ...(flash.unit && { unit: flash.unit }), ...(flash.panel && { panel: flash.panel }),
+            text: flash.text ?? '', color, scope, ...(point && { x: point.x, y: point.y }),
+          }, seed);
+          const origin = presentationOrigin(s, currentSource);
+          log(s, result.error ? t('engine.error_custom_script_invalid') : t('engine.log.custom_effect'), result.error ? 'error' : 'info', {
+            logHidden: true, ...(ctx.self && { player: ctx.self }), ...(origin && { sourceId: currentSource }),
+            presentation: {
+              type: 'customEffect', actor: ctx.self, scope, tone: flash.tone, anchor: flash.anchor,
+              ...(flash.unit && { unit: flash.unit }), ...(flash.panel && { panel: flash.panel }), ...(flash.text && { text: flash.text }),
+              markup: result.markup ?? node.markup, css: result.css ?? node.css, durationMs: result.durationMs,
+              ...(result.camera && { camera: result.camera }), ...(origin && { source: origin }),
+            },
+          });
           break;
         }
       }
