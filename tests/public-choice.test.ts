@@ -5,7 +5,7 @@ import { context } from '../src/engine/helpers';
 import { defaultDeck, literal, samplePack, toCatalog } from '../src/shared/sample';
 import { createGraph, createNode, type EffectGraphDocument } from '../src/shared/graph/types';
 import { requireCompiledGraph } from '../src/shared/graph/compiler';
-import type { CardDefinition, GameState, Statement } from '../src/shared/types';
+import { CHOICE_SKIP_VALUE, type CardDefinition, type GameState, type Statement } from '../src/shared/types';
 
 /**
  * FB-057：「公开列表」执行节点。真人 2026-11-12 05:1x 拍的三条口径都钉在这里：
@@ -150,5 +150,35 @@ describe('public list choices (FB-057)', () => {
     const resumed = executeEffect(first.state, first.state.effect!.activation, [...first.state.effect!.answers, '甲项']);
     expect(resumed.trace.error).toBeUndefined();
     expect(resumed.state.memory['fb057-probe:u0'].选了).toBe('甲项');
+  });
+
+  // FB-149：「公开列表（多选）」——选择者从中挑多项（结果＝列表），不接选择者＝纯展示（结果＝空列表）。
+  it('lets the chooser pick a list for 公开列表（多选）and falls back to an empty list without one (FB-149)', () => {
+    const s = game();
+    const activation = probe(s, [
+      { op: 'choosePublicMany', options, target: literal('u1'), min: literal(2), max: literal(2), name: 'picked', label: '挑两项' },
+      { op: 'remember', name: '选了', value: { op: 'variable', name: 'picked' } },
+    ] as Statement[]);
+    const first = executeEffect(s, activation);
+    expect(first.state.pending?.actor).toBe('u1');
+    expect(first.state.pending?.publicView).toBe(true);
+    expect(first.state.pending?.multi).toEqual({ min: 2, max: 2 });
+    // 只有选择者提交得动；一项不够下限（2），两项才行——结果按清单顺序写成列表。
+    const choiceId = first.state.pending!.id;
+    expect(() => applyCommand(first.state, 'u0', { id: 'pm-0', choiceId, value: CHOICE_SKIP_VALUE, values: ['甲项'] })).toThrow();
+    expect(() => applyCommand(first.state, 'u1', { id: 'pm-1', choiceId, value: CHOICE_SKIP_VALUE, values: ['甲项'] })).toThrow('不是一个合法选项');
+    const after = applyCommand(first.state, 'u1', { id: 'pm-2', choiceId, value: CHOICE_SKIP_VALUE, values: ['乙项', '甲项'] });
+    expect(after.pending).toBeUndefined();
+    expect(after.memory['fb057-probe:u0'].选了).toEqual(['甲项', '乙项']);
+    // 不接选择者＝纯展示：不挂 pending、流程不等待，「存入变量」写空列表，并留一条公告级演出。
+    const s2 = game();
+    const done = executeEffect(s2, probe(s2, [
+      { op: 'choosePublicMany', options, name: 'picked', label: '给大家看看' },
+      { op: 'remember', name: '选了', value: { op: 'variable', name: 'picked' } },
+    ] as Statement[]));
+    expect(done.state.pending).toBeUndefined();
+    expect(done.trace.error).toBeUndefined();
+    expect(done.state.memory['fb057-probe:u0'].选了).toEqual([]);
+    expect(done.state.events.map(event => event.presentation).filter(data => data?.type === 'publicList')).toHaveLength(1);
   });
 });

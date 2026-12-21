@@ -291,6 +291,15 @@ export function executeGraph(rootDocument: EffectGraphDocument, graphId: string,
               cursor = next(node);
               continue;
             }
+          // FB-149：「玩家选择（多选）」——与 choose 同一条通道（执行一条语句、把结果列表取回来）。
+          // 下限 / 上限两颗端口按字面量交给语句（语句那侧夹到选项数）；「操作者」端口同口径。
+          // 只有一个「然后」出口：答完直接往下走，「结果」端口给的是被选项组成的列表。
+          } else if (node.type === 'chooseMany') {
+            const temp = Object.create(null) as Record<string, Value>;
+            const operator = values.operator === null || values.operator === undefined ? undefined
+              : literal(isReference(values.operator) ? values.operator.id : values.operator);
+            host.execute({ op: 'chooseMany', name: '__answer', label: String(node.config.label ?? t('engine.s102')), options: literal(values.options), min: literal(values.min), max: literal(values.max), ...(operator ? { operator } : {}), id: node.id }, temp);
+            outputs = { value: temp.__answer };
           // FB-057：「公开列表」与「玩家选择」共用这条「执行一条语句、把选中的值取回来」的通道。
           // 「选择者」那个端口没接线时不传 target（＝纯展示：不挂 pending、直接往下走，取回来的是空值）。
           } else if (node.type === 'choosePublic') {
@@ -298,6 +307,13 @@ export function executeGraph(rootDocument: EffectGraphDocument, graphId: string,
             const chooser = values.target === null || values.target === undefined ? undefined
               : literal(isReference(values.target) ? values.target.id : values.target);
             host.execute({ op: 'choosePublic', name: '__answer', label: String(node.config.label ?? t('engine.s102')), options: literal(values.options), ...(chooser ? { target: chooser } : {}), id: node.id }, temp);
+            outputs = { value: temp.__answer };
+          // FB-149：「公开列表（多选）」——同一条通道；「选择者」端口没接线时不传 target（纯展示：结果＝空列表）。
+          } else if (node.type === 'choosePublicMany') {
+            const temp = Object.create(null) as Record<string, Value>;
+            const chooser = values.target === null || values.target === undefined ? undefined
+              : literal(isReference(values.target) ? values.target.id : values.target);
+            host.execute({ op: 'choosePublicMany', name: '__answer', label: String(node.config.label ?? t('engine.s102')), options: literal(values.options), min: literal(values.min), max: literal(values.max), ...(chooser ? { target: chooser } : {}), id: node.id }, temp);
             outputs = { value: temp.__answer };
           } else if (node.type === 'displayList') {
             // 「展示列表」（真人 2026-12-12）：这份列表只给「玩家」端口指定的那一个人看，只展示不挑选——

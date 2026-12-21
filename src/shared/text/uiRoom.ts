@@ -44,6 +44,9 @@ export const uiRoomTexts = {
   'room.ui.hint_public_display': '对所有玩家公开，不需要玩家选择',
   // 「可选」的玩家选择：操作坞与卡片弹窗里那枚「不选择」按钮（提交跳过哨兵，引擎走「未选择」出口）。
   'room.ui.choice_skip': '不选择',
+  // FB-149：多选弹窗里那行个数提示，以及多选窗口被收起后操作坞里重新打开它的按钮。
+  'room.ui.multi_choice_count': '已选 {count} 项，需选 {min}–{max} 项',
+  'room.ui.choice_open': '打开选择',
   // 「展示列表」（真人 2026-12-12）：操作坞与卡片弹窗里那枚「确认」、操作坞那句就地口径，
   // 以及别的席位看到的那句（对方在「确认列表」，不是在「选择」）。
   'room.ui.choice_confirm': '确认',

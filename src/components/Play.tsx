@@ -180,11 +180,11 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
       notify(t('room.ui.value_8.3'));
     } catch (error) { notify(error instanceof Error ? error.message : t('room.ui.value_9.3')); } finally { setBusy(false); }
   }
-  if (room?.game && (!room.game.ended || dismissedGame !== room.game.id)) return <Game key={room.game.id} onPresentation={network.reportPresentation} onFinish={() => setDismissedGame(room.game!.id)} game={room.game} sendChoice={value => {
+  if (room?.game && (!room.game.ended || dismissedGame !== room.game.id)) return <Game key={room.game.id} onPresentation={network.reportPresentation} onFinish={() => setDismissedGame(room.game!.id)} game={room.game} sendChoice={(value, values) => {
     const pending = room.game?.pending;
     if (!pending) return;
     const id = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
-    send({ type: 'command', command: { id, choiceId: pending.id, value } });
+    send({ type: 'command', command: { id, choiceId: pending.id, value, ...(values ? { values } : {}) } });
   }} connected={network.connected} onDisconnect={network.disconnect} onInspectFault={onInspectFault} notify={notify} spectator={!!room.spectator && !!room.game && !room.game.ended} turnTimer={room.turnTimer} pendingTimer={room.pendingTimer} chat={room.chat} onChat={text => send({ type: 'chat', text })} />;
   if (!room && guest) return <div className="page-inner play-page"><form className="connect-form panel" onSubmit={event => { event.preventDefault(); join(); }}>
     <h1>{t('room.ui.text_0.2')}</h1>
@@ -404,7 +404,7 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
       </div></div>{inspection && <ContentDetails item={inspection} catalog={catalog} close={() => setInspection(undefined)} />}</div>;
 }
 
-export function Game({ game: incoming, sendChoice: submitChoice, connected: online, onDisconnect, onInspectFault, sandbox = false, onFinish, onPresentation, notify, spectator: spectatorSeat = false, turnTimer, pendingTimer, chat, onChat }: { onPresentation?: (game: PlayerView, ready: boolean, watching: boolean) => void; onFinish?: () => void; sandbox?: boolean; game: PlayerView; sendChoice: (value: string) => void; connected: boolean; onDisconnect: () => void; onInspectFault?: (sourceId:string, blockId?:string)=>void; notify?: (message: string) => void; spectator?: boolean; turnTimer?: number; pendingTimer?: { deadline: number }; /** FB-029：局内文字聊天（沙盒不传即不显示聊天面板）。 */ chat?: ChatMessage[]; onChat?: (text: string) => void }) {
+export function Game({ game: incoming, sendChoice: submitChoice, connected: online, onDisconnect, onInspectFault, sandbox = false, onFinish, onPresentation, notify, spectator: spectatorSeat = false, turnTimer, pendingTimer, chat, onChat }: { onPresentation?: (game: PlayerView, ready: boolean, watching: boolean) => void; onFinish?: () => void; sandbox?: boolean; game: PlayerView; sendChoice: (value: string, values?: string[]) => void; connected: boolean; onDisconnect: () => void; onInspectFault?: (sourceId:string, blockId?:string)=>void; notify?: (message: string) => void; spectator?: boolean; turnTimer?: number; pendingTimer?: { deadline: number }; /** FB-029：局内文字聊天（沙盒不传即不显示聊天面板）。 */ chat?: ChatMessage[]; onChat?: (text: string) => void }) {
   const [detail, setDetail] = useState<string>();
   const playback = useSynchronizedPresentation(incoming, online, sandbox);
   const { game, presentation } = playback;
@@ -419,7 +419,7 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
   const you = game.players.find(p => p.id === game.you);
   const spectator = spectatorSeat || !you;
   const connected = online && playback.ready && !game.ended && !spectator;
-  const sendChoice = (value: string) => { if (connected) submitChoice(value); };
+  const sendChoice = (value: string, values?: string[]) => { if (connected) submitChoice(value, values); };
   const me = you ?? game.players[game.turn]; const current = game.players[game.turn]; const choice = game.pending;
   // FB-138：随从替战那几条 pending（battleCard / defense）的 actor 是随从实例 ID——随从我就是「我的」。
   const myChoice = !!you && !!choice && (choice.actor === me.id || me.follower?.id === choice.actor);
@@ -450,8 +450,11 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
   // FB-025（真人复验第三轮）：「玩家选择」的选项全是卡片时改用卡片专用弹窗——卡片可能在手牌、牌堆顶、
   // 弃牌堆、陷阱甚至别人的区域里，不该要求从手牌栏挑。待机出卡与战斗卡仍是手牌拾取。
   const cardChoiceDialog = !!myChoice && choice.kind === 'effect' && choice.options.length > 0 && choice.options.every(option => option.card);
+  // FB-149：「玩家选择（多选）」／「公开列表（多选）」——pending 带 multi，要选的是一组：统一走卡片弹窗
+  //（多选档，选项不是卡片也走按钮档），不再用操作坞右下角那个小窗口；棋盘点选对它也不适用。
+  const multiChoice = !!myChoice && choice.kind === 'effect' && !!choice.multi;
   // 「展示列表」只展示不挑选，棋盘上的玩家／格子点选对它没有意义——一律走普通窗口。
-  const effectBoardKind = myChoice && choice.kind === 'effect' && choice.displayOnly !== true && choice.options.length > 0
+  const effectBoardKind = myChoice && choice.kind === 'effect' && choice.displayOnly !== true && !choice.multi && choice.options.length > 0
     && choice.options.every(option => option.boardTarget && option.boardTarget.kind === choice.options[0].boardTarget?.kind)
     ? choice.options[0].boardTarget?.kind : undefined;
   const [expandedBattleChoice, setExpandedBattleChoice] = useState<string>();
@@ -471,7 +474,7 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
     : publicListCue && cardChoiceDismissed !== peekDisplayId
       ? { id: peekDisplayId, actor: '', kind: 'effect', label: publicListCue.title, description: publicListCue.description, descriptionKind: publicListCue.descriptionKind, options: publicListCue.items }
       : undefined;
-  const cardChoiceOpen = cardChoiceDialog && connected && cardChoiceDismissed !== choice?.id;
+  const cardChoiceOpen = (cardChoiceDialog || multiChoice) && connected && cardChoiceDismissed !== choice?.id;
   const cardChoice = myChoice && (choice.kind === 'standby' || choice.kind === 'battleCard');
   const canSelectCard = !!cardChoice;
   const selectedCard = canSelectCard && cardSelection?.choiceId === choice.id
@@ -562,8 +565,8 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
       : t('roomx.5281', { p0: actorName(choice?.actor) });
   const turnHint = game.ended ? t('room.ui.value_11.3') : spectator ? t('room.ui.value_17.2') : !online ? t('room.ui.value_18.2') : battleDecided ? t('room.ui.value_14.3') : !playback.ready ? t('room.ui.value_15.3')
     : myChoice ? t('room.ui.value_21.2') : t('room.ui.value_22.2');
-  // 卡片专用选择（弹窗）时不在操作坞重复列选项；坞里只留「选择卡片」重新打开的入口。
-  const actionOptions = myChoice && !cardChoiceDialog && !effectBoardKind ? choice.options.filter(option =>
+  // 卡片专用选择（弹窗）与多选（FB-149）时都不在操作坞重复列选项；坞里只留重新打开弹窗的入口。
+  const actionOptions = myChoice && !cardChoiceDialog && !multiChoice && !effectBoardKind ? choice.options.filter(option =>
     !me.hand.some(card => card.uid === option.value) || !['standby', 'battleCard', 'discard'].includes(choice.kind)) : [];
   // FB-031：分叉口与虫洞节点都能在棋盘上直接点格子选。候选格由 Board 画成闪动的可点格子，
   // 操作坞里同时补一句提示——棋盘会自动放大跟随棋子（FB-006），候选格有时在视野边上，
@@ -588,7 +591,8 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
   const actions = <GameActions label={actionLabel} own={myChoice && !game.ended}
     options={actionOptions} enabled={connected} selectedCard={selectedCard}
     confirmCard={canSelectCard ? confirmCard : undefined}
-    openCardPicker={cardChoiceDialog && !cardChoiceOpen ? () => setCardChoiceDismissed(undefined) : undefined}
+    openCardPicker={(cardChoiceDialog || multiChoice) && !cardChoiceOpen ? () => setCardChoiceDismissed(undefined) : undefined}
+    openDialogLabel={multiChoice ? t('room.ui.choice_open') : undefined}
     hint={boardHint} sendChoice={sendChoice}
     optional={myChoice && choice?.kind === 'effect' && choice.optional === true}
     displayOnly={myChoice && choice?.kind === 'effect' && choice.displayOnly === true} />;
@@ -651,10 +655,15 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
     {inspection && <ContentDetails item={inspection} catalog={game.catalog} close={() => setInspection(undefined)} />}
     {/* FB-138：随从明细弹窗（棋盘徽标与侧栏那一行点开的都是它）。 */}
     {followerDetail && <FollowerDetails game={game} followerId={followerDetail} close={() => setFollowerDetail(undefined)} />}
-    {/* FB-025：「玩家选择」的选项全是卡片时的卡片专用弹窗（卡面 + 长按明细 + 确认选择）；「展示列表」那份只展示不挑选，只留「确认」。 */}
+    {/* FB-025：「玩家选择」的选项全是卡片时的卡片专用弹窗（卡面 + 长按明细 + 确认选择）；「展示列表」那份只展示不挑选，只留「确认」。
+        FB-149：多选（pending 带 multi）也走这份弹窗——切换式点选、个数提示、按 [下限, 上限] 放行「确认选择」，下限 0 另给「不选择」。 */}
     {cardChoiceOpen && choice && <CardChoice choice={choice} cards={game.catalog.cards} enabled={connected}
-      onInspect={card => setInspection(inspectDefinition(card))} onConfirm={value => sendChoice(value)}
-      onSkip={choice.optional === true ? () => sendChoice(CHOICE_SKIP_VALUE) : undefined}
+      multi={multiChoice ? choice.multi : undefined}
+      onInspect={card => setInspection(inspectDefinition(card))}
+      onConfirm={values => multiChoice ? sendChoice(CHOICE_SKIP_VALUE, values) : sendChoice(values[0])}
+      onSkip={multiChoice
+        ? choice.multi!.min === 0 ? () => sendChoice(CHOICE_SKIP_VALUE, []) : undefined
+        : choice.optional === true ? () => sendChoice(CHOICE_SKIP_VALUE) : undefined}
       displayOnly={choice.displayOnly === true}
       onClose={() => setCardChoiceDismissed(choice.id)} />}
     {/* FB-057：只能看的那一份（公开列表的观众侧 / 没指定选择者那次全员），非模态、只读。 */}

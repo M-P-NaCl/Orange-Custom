@@ -486,6 +486,56 @@ test('the optional 玩家选择 can be completed without picking anything (可�
   await expect(log).toContainText('没有选择任何选项');
 });
 
+// FB-149：「玩家选择（多选）」在对局里走多选弹窗（不是操作坞小窗口）——点选切换、个数提示实时走、
+// 下限 0 时给「不选择」；按 [下限, 上限] 放行「确认选择」，确认后走「然后」。
+test('the 玩家选择（多选）opens the multi-select popup and confirms a list (FB-149)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const chooser = { id: 'cm-chooser', type: 'chooseMany', position: { x: 420, y: 80 }, config: { label: '挑几个' }, values: { options: ['甲', '乙', '丙'], min: 0 } };
+  const after = { id: 'cm-after', type: 'action:log', position: { x: 760, y: 80 }, config: {}, values: { text: '多选完成' } };
+  const graph = {
+    id: 'cm-graph', kind: 'event', name: '使用此卡时', hook: 'onPlay',
+    nodes: [{ id: 'cm-entry', type: 'entry', position: { x: 80, y: 80 }, config: {}, values: {} }, chooser, after],
+    edges: [
+      { id: 'cm-e1', source: 'cm-entry', sourcePort: 'next', target: chooser.id, targetPort: 'in', kind: 'exec' },
+      { id: 'cm-e2', source: chooser.id, sourcePort: 'next', target: after.id, targetPort: 'in', kind: 'exec' },
+    ],
+    inputs: [], outputs: [],
+  };
+  const card = { kind: 'card', id: 'cm-card', name: '多选沙盒测试', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
+    effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await expect(page.locator('.graph-diagnostics')).toContainText('图检查通过');
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await page.locator('.hand-card', { hasText: card.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  // 多选弹窗（模态）打开：标题、个数提示、三个选项、下限 0 时的「不选择」。
+  const dialog = page.locator('.card-choice');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('h2')).toHaveText('挑几个');
+  await expect(dialog.getByText('已选 0 项，需选 0–3 项')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '甲', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '乙', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '丙', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '不选择', exact: true })).toBeVisible();
+  // 点选切换：甲 → 1 项；乙 → 2 项；再点甲 → 1 项。
+  await dialog.getByRole('button', { name: '甲', exact: true }).click();
+  await expect(dialog.getByText('已选 1 项，需选 0–3 项')).toBeVisible();
+  await dialog.getByRole('button', { name: '乙', exact: true }).click();
+  await expect(dialog.getByText('已选 2 项，需选 0–3 项')).toBeVisible();
+  await dialog.getByRole('button', { name: '甲', exact: true }).click();
+  await expect(dialog.getByText('已选 1 项，需选 0–3 项')).toBeVisible();
+  // 确认：走「然后」（多选完成日志）。
+  await dialog.getByRole('button', { name: '确认选择', exact: true }).click();
+  const log = page.getByLabel('对局日志，最新记录在前');
+  await expect(log).toContainText('多选完成');
+});
+
 test('the optional 玩家选择 also skips from the card popup (可选)', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
   // 选项全是卡片（获取属性 → 手牌）→ 卡片专用弹窗；弹窗里「确认选择」之外多一枚「不选择」，

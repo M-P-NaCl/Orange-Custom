@@ -1339,6 +1339,58 @@ describe('normal rules and deterministic games', () => {
     const waiting5 = executeEffect(s4, card(s4, [{ op: 'displayList', options: { op: 'literal', value: ['甲', '乙'] }, target: { op: 'literal', value: null }, label: '看看' }])).state;
     expect(waiting5.pending?.actor).toBe('u0');
   });
+  // FB-149：「玩家选择（多选）」——返回值是列表，下限 / 上限决定挑几项；下限 0 时空选（「不选择」）合法。
+  it('lets a 玩家选择（多选）pick a list and honours the bounds (FB-149)', () => {
+    const s = game(1);
+    const act = card(s, [
+      { op: 'chooseMany', options: { op: 'literal', value: ['甲', '乙', '丙'] }, min: literal(1), max: literal(2), name: 'x', label: '挑几个' },
+      { op: 'remember', name: 'picked', value: { op: 'variable', name: 'x' } },
+    ]);
+    const waiting = executeEffect(s, act).state;
+    expect(waiting.pending?.kind).toBe('effect');
+    expect(waiting.pending?.multi).toEqual({ min: 1, max: 2 });
+    // 选两项：合法；变量拿到按清单顺序排的列表（不按提交顺序）。
+    const done = applyCommand(waiting, 'u0', { id: 'cm-1', choiceId: waiting.pending!.id, value: CHOICE_SKIP_VALUE, values: ['丙', '甲'] });
+    expect(done.pending).toBeUndefined();
+    expect(done.memory['test-effect:u0'].picked).toEqual(['甲', '丙']);
+    // 三项超上限、空选低于下限——都拒。
+    expect(() => applyCommand(waiting, 'u0', { id: 'cm-2', choiceId: waiting.pending!.id, value: CHOICE_SKIP_VALUE, values: ['甲', '乙', '丙'] })).toThrow('不是一个合法选项');
+    expect(() => applyCommand(waiting, 'u0', { id: 'cm-3', choiceId: waiting.pending!.id, value: CHOICE_SKIP_VALUE, values: [] })).toThrow('不是一个合法选项');
+    // 下限 0：空选（「不选择」）合法。
+    const s2 = game(1);
+    const act2 = card(s2, [
+      { op: 'chooseMany', options: { op: 'literal', value: ['甲', '乙'] }, min: literal(0), max: literal(2), name: 'x', label: '挑几个' },
+      { op: 'remember', name: 'picked', value: { op: 'variable', name: 'x' } },
+    ]);
+    const waiting2 = executeEffect(s2, act2).state;
+    expect(waiting2.pending?.multi).toEqual({ min: 0, max: 2 });
+    expect(() => applyCommand(waiting2, 'u0', { id: 'cm-4', choiceId: waiting2.pending!.id, value: CHOICE_SKIP_VALUE, values: [] })).not.toThrow();
+    // CPU：在 [下限, 上限] 里随机取个数、再随机取那几项（不重复、都在清单里）。
+    const s3 = game(2, true, 42);
+    s3.pending = { id: 'q-cm', actor: 'u0', kind: 'effect', label: '挑几个', multi: { min: 1, max: 2 }, options: [{ value: '甲', label: '甲' }, { value: '乙', label: '乙' }, { value: '丙', label: '丙' }] };
+    const cpu = cpuCommand(s3);
+    expect(cpu?.values?.length).toBeGreaterThanOrEqual(1);
+    expect(cpu?.values?.length).toBeLessThanOrEqual(2);
+    expect(cpu?.values?.length).toBe(new Set(cpu?.values).size);
+    expect(cpu?.values?.every(value => ['甲', '乙', '丙'].includes(value))).toBe(true);
+  });
+  // FB-149：「公开列表（多选）」——接了选择者由那位玩家挑多项；不接＝纯展示（空列表、不挂起）。
+  it('lets a 公开列表（多选）wait for the chooser and write an empty list without one (FB-149)', () => {
+    const s = game(2);
+    const act = card(s, [{ op: 'choosePublicMany', options: { op: 'literal', value: ['甲', '乙'] }, target: literal('u1'), min: literal(1), max: literal(2), name: 'x', label: '挑几个' }]);
+    const waiting = executeEffect(s, act).state;
+    expect(waiting.pending?.actor).toBe('u1');
+    expect(waiting.pending?.publicView).toBe(true);
+    expect(waiting.pending?.multi).toEqual({ min: 1, max: 2 });
+    const done = applyCommand(waiting, 'u1', { id: 'cpm-1', choiceId: waiting.pending!.id, value: CHOICE_SKIP_VALUE, values: ['甲'] });
+    expect(done.pending).toBeUndefined();
+    expect(done.events.some(event => event.text.includes('从公开列表里选了'))).toBe(true);
+    // 不接选择者＝纯展示：结果空列表、不挂起，留一条公告级演出。
+    const s2 = game(2);
+    const done2 = executeEffect(s2, card(s2, [{ op: 'choosePublicMany', options: { op: 'literal', value: ['甲', '乙'] }, name: 'x', label: '给大家看看' }])).state;
+    expect(done2.pending).toBeUndefined();
+    expect(done2.events.some(event => event.presentation?.type === 'publicList')).toBe(true);
+  });
 });
 
 describe('CPU defense policy', () => {

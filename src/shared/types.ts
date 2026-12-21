@@ -121,9 +121,16 @@ export type Statement =
    * （或接出来是空值）就照旧由效果拥有者选择，旧语句与旧作品都没有这个字段，行为与从前一致。
    */
   | { op: 'choose'; options: Expr; name: string; label: string; optional?: boolean; operator?: Expr; id?: string }
+  // FB-149：「玩家选择（多选）」——choose 的多选版：value 是被选项组成的**列表**；min / max（下限 / 上限，
+  // 缺省 1 / 256）决定挑几项，运行期夹到选项数。min=0 时界面给「不选择」（结果＝空列表）——这就是旧
+  // optional 那颗的替代品，所以本语句没有 optional、也没有 chosen / skipped 分支（只有一个 next）。
+  // operator（操作者）与 choose 同一条口径。
+  | { op: 'chooseMany'; options: Expr; name: string; label: string; min?: Expr; max?: Expr; operator?: Expr; id?: string }
   // FB-057：「公开列表」——列表对全部席位可见，其中由 target 指定的那个人选（不接＝没人能选、纯展示不阻塞）。
   // 选择者那条路径与 choose 完全一致（卡片选项照样走卡片专用弹窗），别人那份只能看不能选。
   | { op: 'choosePublic'; options: Expr; target?: Expr; name: string; label: string; id?: string }
+  // FB-149：「公开列表（多选）」——choosePublic 的多选版（min / max 与「结果是列表」同上）；target（选择者）同口径。
+  | { op: 'choosePublicMany'; options: Expr; target?: Expr; name: string; label: string; min?: Expr; max?: Expr; id?: string }
   /**
    * 「展示列表」（真人 2026-12-12）：像「公开列表」，但这份列表**只展示给 target 指定的那一个人**，
    * 而且只是展示——对方不从中挑选项，界面只留一枚「确认」，按下（提交 CHOICE_SKIP_VALUE）才继续后续效果。
@@ -541,7 +548,7 @@ export interface GameEvent { snapshot?: import('./presentationState').Presentati
 export interface Battle { attacker: string; defender: string; choices: Record<string, string | null>; revealed: boolean; strike: number; attackRoll?: EffectNumber; currentAttacker?: string; currentDefender?: string; bonusWin?: boolean; resumeMovement?: number }
 /** FB-027：卡片选项的来源区域代码（界面用 `CARD_ZONE_LABELS` 翻成「来源 · 卡组」这类标签）。 */
 export type CardZone = 'ownHand' | 'otherHand' | 'deck' | 'discard' | 'trap' | 'banner' | 'field' | 'playing' | 'definition';
-export interface PendingChoice { id: string; actor: string; areaPositions?: Record<string,{position:string;ko:boolean}>; area?: import('./regions').Region; kind: 'area' | 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect' | 'battleSide'; label: string; /** FB-138：「可选代替」那次选择自带的战斗上下文——答完照这份上下文开战斗（side＝当时要定夺的那一边）。 */ battle?: { attacker: string; defender: string; side: 'attacker' | 'defender'; followerId: string }; /** 真人追加（不入库）：触发这次选择的作品说明（卡片 / 储备效果等），没有写说明就没有这个字段，界面不显示。 */ description?: string; descriptionKind?: ContentKind; options: { value: string; label: string; primary?: boolean; /** FB-025：该选项是一张卡片，界面改用卡片专用弹窗（显示卡面、长按查明细），卡片不一定在选择者手牌里。 */ card?: boolean; /** FB-025：卡面对应的卡片定义 ID（界面据此渲染卡面；隐藏信息时不下发）。 */ cardId?: string; /** FB-027：这张卡片的来源区域（隐藏信息时不下发）。 */ cardZone?: CardZone; /** FB-136：同类玩家／格子列表在棋盘上选择，回答仍用 value。 */ boardTarget?: { kind: 'player' | 'panel'; id: string } }[]; /** FB-057：「公开列表」——这份选项除选择者（actor）外对全部席位可见，别人只能看不能提交。旧客户端读不到这个字段，观众仍看不到选项、选择者照旧能提交，行为回落成从前（四个版本号都不动）。 */ publicView?: boolean; /** 「玩家选择」设为「可选」后这一次选择可以不选：界面给出一枚「不选择」，提交的就是 CHOICE_SKIP_VALUE。旧客户端读不到这个字段，没有这枚按钮、照旧必须选一项。 */ optional?: boolean; /** 「展示列表」：这份列表只给 actor 看、只展示不挑选，界面只留一枚「确认」，提交的就是 CHOICE_SKIP_VALUE。旧客户端读不到这个字段，会照「玩家选择」的样子把选项列出来（对方挑了也照样完成，只是没有「确认」那一档）。 */ displayOnly?: boolean }
+export interface PendingChoice { id: string; actor: string; areaPositions?: Record<string,{position:string;ko:boolean}>; area?: import('./regions').Region; kind: 'area' | 'standby' | 'recover' | 'path' | 'warpNode' | 'challenge' | 'home' | 'defense' | 'battleCard' | 'norma' | 'discard' | 'effect' | 'battleSide'; label: string; /** FB-138：「可选代替」那次选择自带的战斗上下文——答完照这份上下文开战斗（side＝当时要定夺的那一边）。 */ battle?: { attacker: string; defender: string; side: 'attacker' | 'defender'; followerId: string }; /** 真人追加（不入库）：触发这次选择的作品说明（卡片 / 储备效果等），没有写说明就没有这个字段，界面不显示。 */ description?: string; descriptionKind?: ContentKind; options: { value: string; label: string; primary?: boolean; /** FB-025：该选项是一张卡片，界面改用卡片专用弹窗（显示卡面、长按查明细），卡片不一定在选择者手牌里。 */ card?: boolean; /** FB-025：卡面对应的卡片定义 ID（界面据此渲染卡面；隐藏信息时不下发）。 */ cardId?: string; /** FB-027：这张卡片的来源区域（隐藏信息时不下发）。 */ cardZone?: CardZone; /** FB-136：同类玩家／格子列表在棋盘上选择，回答仍用 value。 */ boardTarget?: { kind: 'player' | 'panel'; id: string } }[]; /** FB-057：「公开列表」——这份选项除选择者（actor）外对全部席位可见，别人只能看不能提交。旧客户端读不到这个字段，观众仍看不到选项、选择者照旧能提交，行为回落成从前（四个版本号都不动）。 */ publicView?: boolean; /** 「玩家选择」设为「可选」后这一次选择可以不选：界面给出一枚「不选择」，提交的就是 CHOICE_SKIP_VALUE。旧客户端读不到这个字段，没有这枚按钮、照旧必须选一项。 */ optional?: boolean; /** 「展示列表」：这份列表只给 actor 看、只展示不挑选，界面只留一枚「确认」，提交的就是 CHOICE_SKIP_VALUE。旧客户端读不到这个字段，会照「玩家选择」的样子把选项列出来（对方挑了也照样完成，只是没有「确认」那一档）。 */ displayOnly?: boolean; /** FB-149：「玩家选择（多选）」／「公开列表（多选）」这一次选择要挑多项：multi（夹好后的下限 / 上限）决定要挑几项，界面据此给出多选弹窗、个数提示与「不选择」（下限 0 时）。旧客户端读不到这个字段，照单选的样子只挑一项。 */ multi?: { min: number; max: number } }
 export const EVENT_FIELD_DEFAULTS = {
   eventActor: '', eventTarget: '', eventCard: '', eventCardUid: '',
   eventFromPanel: '', eventWinner: '', eventMethod: '', eventTrapOwner: '',
@@ -605,7 +612,7 @@ export interface GameState {
   bossActive: boolean; bossDefeated: boolean; bossScheduled: boolean; winner?: string; ended: boolean;
 }
 export interface PlayerSetup { id: string; name: string; characterId: string; deck: string[]; cpu?: boolean; /** DEV-205：这一席投入的起步卡（卡片定义 ID，可选；缺省＝不投）。 */ starter?: string }
-export interface PlayerCommand { id: string; choiceId: string; value: string }
+export interface PlayerCommand { id: string; choiceId: string; value: string; /** FB-149：多选提交时带上的那组选项值（空数组＝「不选择」）。旧客户端没有这个字段；单选提交照旧只写 value。 */ values?: string[] }
 /**
  * 「玩家选择」设为「可选」后，玩家点「不选择」时提交的答案值。它同时是引擎内部「这次没选」的标记：
  * 选择语句收到它就给变量写这个哨兵，节点图那侧据此走「未选择」出口、并在「结果」端口处归一成空值。

@@ -236,6 +236,7 @@ html[data-theme="dark"] .card-choice.is-peek{border-color:#4a5a66;box-shadow:0 1
 html[data-theme="dark"] .card-choice.is-peek .card-choice-peek-hint{color:#a8c3cf}
 html[data-theme="dark"] .card-choice::backdrop{background:rgb(7 8 7 / 62%)}
 html[data-theme="dark"] .card-choice-hint{color:#a1a1a1}
+html[data-theme="dark"] .card-choice-count-hint{color:#a8c3cf}
 html[data-theme="dark"] .card-choice-source{color:#a1a1a1}
 html[data-theme="dark"] .card-choice-source::before{color:#737373}
 html[data-theme="dark"] .card-choice .hand-card p{color:#bababa}

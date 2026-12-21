@@ -892,6 +892,62 @@ describe('typed graph compiler and runtime', () => {
     const kitDone = applyCommand(kitWaiting.state, 'u1', { id: 'op-g-kit', choiceId: kitWaiting.state.pending!.id, value: kitWaiting.state.pending!.options[0].value });
     expect(kitDone.pending).toBeUndefined();
   });
+  // FB-149：「玩家选择（多选）」与「公开列表（多选）」——返回值是列表，下限 / 上限决定挑几项。
+  it('registers the two multi-select choose nodes with 下限 / 上限 ports and a list 结果 (FB-149)', () => {
+    const many = nodeDefinitions.find(node => node.type === 'chooseMany');
+    expect(many?.inputs.map(port => port.id)).toEqual(['in', 'options', 'min', 'max', 'operator']);
+    expect(many?.outputs.map(port => port.id)).toEqual(['next', 'value']);
+    expect(many?.inputs.find(port => port.id === 'min')?.default).toBe(1);
+    expect(many?.inputs.find(port => port.id === 'max')?.default).toBe(256);
+    expect(many?.inputs.find(port => port.id === 'operator')?.type).toEqual(t.optional(t.object('player')));
+    const publicMany = nodeDefinitions.find(node => node.type === 'choosePublicMany');
+    expect(publicMany?.inputs.map(port => port.id)).toEqual(['in', 'options', 'min', 'max', 'target']);
+    expect(publicMany?.outputs.map(port => port.id)).toEqual(['next', 'value']);
+    // 没有「可选」那颗勾选框，也没有已选择 / 未选择分支端口——只有「然后」与「结果」。
+    const s = setup();
+    const chooser = s.node('chooseMany', {}, { options: ['甲', '乙'] });
+    expect(nodeDefinition(chooser, s.graph, s.document).outputs.map(port => port.id)).toEqual(['next', 'value']);
+    expect(nodeDefinition(chooser, s.graph, s.document).config?.optional).toBeUndefined();
+  });
+  it('routes a 玩家选择（多选）into a list, honouring the count bounds and the 下限 0 skip (FB-149)', () => {
+    const wire = (s: ReturnType<typeof setup>, values: Record<string, Value> = {}) => {
+      s.document.variables.push({ id: 'picked', name: '多选结果', type: t.list(t.any), scope: 'memory', default: [] });
+      const chooser = s.node('chooseMany', { label: '挑几个' }, { options: ['甲', '乙', '丙'], ...values });
+      const store = s.node('setVariable', { variableId: 'picked' });
+      s.edge(s.graph.nodes[0], 'next', chooser, 'in', 'exec');
+      s.edge(chooser, 'next', store, 'in', 'exec');
+      s.edge(chooser, 'value', store, 'value');
+      return chooser;
+    };
+    const s = setup(); wire(s);
+    // 缺省下限 1 / 上限 256 → 夹到 [1, 3]；pending 带 multi（界面据此给多选弹窗）。
+    const waiting = s.run();
+    expect(waiting.trace.waiting).toBe(true);
+    expect(waiting.state.pending?.multi).toEqual({ min: 1, max: 3 });
+    // 选两项：结果是列表、按清单顺序排（不按提交顺序）。
+    const done = applyCommand(waiting.state, 'u0', { id: 'm-many', choiceId: waiting.state.pending!.id, value: CHOICE_SKIP_VALUE, values: ['丙', '甲'] });
+    expect(done.pending).toBeUndefined();
+    expect(done.memory['test-graph:u0'].picked).toEqual(['甲', '丙']);
+    // 下限 1 时空选不合法。
+    expect(() => applyCommand(waiting.state, 'u0', { id: 'm-empty', choiceId: waiting.state.pending!.id, value: CHOICE_SKIP_VALUE, values: [] })).toThrow('不是一个合法选项');
+    // 上限 2 时选三项不合法。
+    const s2 = setup(); wire(s2, { max: 2 });
+    const waiting2 = s2.run();
+    expect(waiting2.state.pending?.multi).toEqual({ min: 1, max: 2 });
+    expect(() => applyCommand(waiting2.state, 'u0', { id: 'm-over', choiceId: waiting2.state.pending!.id, value: CHOICE_SKIP_VALUE, values: ['甲', '乙', '丙'] })).toThrow('不是一个合法选项');
+    // 下限 0：「不选择」（空选）合法、结果是空列表，并留一条跳过日志。
+    const s3 = setup(); wire(s3, { min: 0 });
+    const waiting3 = s3.run();
+    expect(waiting3.state.pending?.multi).toEqual({ min: 0, max: 3 });
+    const skipped = applyCommand(waiting3.state, 'u0', { id: 'm-skip', choiceId: waiting3.state.pending!.id, value: CHOICE_SKIP_VALUE, values: [] });
+    expect(skipped.memory['test-graph:u0'].picked).toEqual([]);
+    expect(skipped.events.some(event => event.text.includes('没有选择任何选项'))).toBe(true);
+    // 一次喂好答案（沙盒 / 测试那条通道）同样走得通：挂起前就把两项选掉。
+    const s4 = setup(); wire(s4, { min: 2 });
+    const answered = s4.run([JSON.stringify(['甲', '乙'])]);
+    expect(answered.trace.error).toBeUndefined();
+    expect(answered.state.memory['test-graph:u0'].picked).toEqual(['甲', '乙']);
+  });
   it('gives a 展示列表 one 然后 exit, only names the missing 选项 port and waits for the 确认 (展示列表)', () => {
     // 「展示列表」（真人 2026-12-12）：节点只有「然后」一个出口，没有「结果」；
     // 「选项」端口照旧必填——没接在图检查里按「缺少输入」当场点名；

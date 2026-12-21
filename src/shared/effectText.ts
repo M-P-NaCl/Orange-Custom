@@ -200,10 +200,18 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
         : node.optional === true
           ? se('effect.statement.choose_optional', { options: e(node.options), name: node.name, label: JSON.stringify(node.label) })
           : se('effect.statement.choose', { options: e(node.options), name: node.name, label: JSON.stringify(node.label) }))];
+      // FB-149：「玩家选择（多选）」——明细里写明挑的是「下限～上限」项、结果是列表；接了操作者写「让谁挑」。
+      case 'chooseMany': return [line(node.operator
+        ? se('effect.statement.choose_many_operator', { options: e(node.options), who: e(node.operator), min: e(node.min ?? { op: 'literal', value: 1 }), max: e(node.max ?? { op: 'literal', value: 256 }), name: node.name, label: JSON.stringify(node.label) })
+        : se('effect.statement.choose_many', { options: e(node.options), min: e(node.min ?? { op: 'literal', value: 1 }), max: e(node.max ?? { op: 'literal', value: 256 }), name: node.name, label: JSON.stringify(node.label) }))];
       // FB-057：「公开列表」——接了「选择者」就写明由谁挑，没接就写明「只展示、不等待、变量写空值」。
       case 'choosePublic': return [line(node.target
         ? se('effect.statement.choose_public', { options: e(node.options), who: e(node.target), name: node.name, label: JSON.stringify(node.label) })
         : se('effect.statement.choose_public_no_chooser', { options: e(node.options), name: node.name, label: JSON.stringify(node.label) }))];
+      // FB-149：「公开列表（多选）」——同 chooseMany 那档的多选版措辞。
+      case 'choosePublicMany': return [line(node.target
+        ? se('effect.statement.choose_public_many', { options: e(node.options), who: e(node.target), min: e(node.min ?? { op: 'literal', value: 1 }), max: e(node.max ?? { op: 'literal', value: 256 }), name: node.name, label: JSON.stringify(node.label) })
+        : se('effect.statement.choose_public_many_no_chooser', { options: e(node.options), min: e(node.min ?? { op: 'literal', value: 1 }), max: e(node.max ?? { op: 'literal', value: 256 }), name: node.name, label: JSON.stringify(node.label) }))];
       // 「展示列表」（真人 2026-12-12）：只给指定玩家看、只确认不选择，明细里同样写明。
       // DEV-212（真人 2026-12-16）：「玩家」没接时默认效果拥有者——明细里用那一档的说法。
       case 'displayList': return [line(node.target

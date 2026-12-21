@@ -169,11 +169,11 @@ export function GameSandbox({ draft, initial, close, onFault }: { draft: Definit
     catch (issue) { setError((issue as Error).message); }
   }
 
-  function choose(value: string) {
+  function choose(value: string, values?: string[]) {
     const pending = state.pending;
     if (!pending) return;
     try {
-      setState(runNpcChoices(applyCommand(state, pending.actor, { id: crypto.randomUUID(), choiceId: pending.id, value })));
+      setState(runNpcChoices(applyCommand(state, pending.actor, { id: crypto.randomUUID(), choiceId: pending.id, value, ...(values ? { values } : {}) })));
       setError('');
     } catch (issue) { setError((issue as Error).message); }
   }

@@ -122,6 +122,39 @@ test('the 玩家选择 node gains 已选择 / 未选择 / 然后 exits when 可�
   expect(saved.effectGraph.graphs[0].nodes.find((n: { id: string }) => n.id === chooser.id).config.optional).toBe(true);
 });
 
+// FB-149：「玩家选择（多选）」——下限 / 上限两颗输入端口、结果（列表）一个输出；没有「可选」勾选框
+//（下限 0 就是它的替代品），也没有已选择 / 未选择分支；节点库里搜得到。
+test('the 玩家选择（多选） node carries 下限 / 上限 ports, a list 结果 and no 可选 checkbox (FB-149)', async ({ page, request }) => {
+  const graph = createGraph('event', '使用此卡时', 'onPlay');
+  const chooser = createNode('chooseMany', { x: 420, y: 80 }); chooser.config.label = '挑几个'; chooser.values.options = ['甲', '乙', '丙'];
+  graph.nodes.push(chooser);
+  graph.edges.push({ id: 'cm-run', source: graph.nodes[0].id, sourcePort: 'next', target: chooser.id, targetPort: 'in', kind: 'exec' });
+  const card = { kind: 'card', id: 'cm-node-card', name: '多选节点测试', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [graph], records: [], variables: [] } };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: card.name, definitions: [card] } });
+  expect(save.ok(), await save.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  const chooserNode = page.locator(`.react-flow__node[data-id="${chooser.id}"]`);
+  const inspector = page.locator('.graph-inspector');
+  await chooserNode.locator('header').click();
+  // 输入：选项 / 下限 / 上限 / 操作者；输出：只有 然后 与 结果（列表）——没有 已选择 / 未选择。
+  await expect(chooserNode.locator('.node-port', { hasText: '选项' })).toHaveCount(1);
+  await expect(chooserNode.locator('.node-port', { hasText: '下限' })).toHaveCount(1);
+  await expect(chooserNode.locator('.node-port', { hasText: '上限' })).toHaveCount(1);
+  await expect(chooserNode.locator('.node-port', { hasText: '操作者' })).toHaveCount(1);
+  await expect(chooserNode.locator('.node-port.output', { hasText: '然后' })).toHaveCount(1);
+  await expect(chooserNode.locator('.node-port.output', { hasText: '结果' })).toHaveCount(1);
+  await expect(chooserNode.locator('.node-port.output', { hasText: '已选择' })).toHaveCount(0);
+  await expect(chooserNode.locator('.node-port.output', { hasText: '未选择' })).toHaveCount(0);
+  // 这颗节点没有「可选」勾选框。
+  await expect(inspector.getByLabel('可选', { exact: true })).toHaveCount(0);
+  // 节点库搜得到这两颗多选节点。
+  await page.getByLabel('搜索节点和属性').fill('多选');
+  await expect(page.locator('.node-library').getByRole('button', { name: '玩家选择（多选）', exact: true })).toHaveCount(1);
+  await expect(page.locator('.node-library').getByRole('button', { name: '公开列表（多选）', exact: true })).toHaveCount(1);
+});
+
 test('the 展示列表 node has one 然后 exit, names only the 选项 port and saves its config (展示列表)', async ({ page, request }) => {
   // 「展示列表」（真人 2026-12-12）：节点只有「然后」一个出口（没有「结果」，也没有「已选择 / 未选择」）；
   // DEV-212（真人 2026-12-16）：「玩家」端口改可选——没接的两颗输入口里只有「选项」还被图检查点名；
@@ -897,7 +930,7 @@ test('the dynamic-cost switch binds one prepared subgraph, hides it when off and
   const costGraphs = async (id: string) => (await stored(id)).effectGraph.graphs.filter((item: { kind: string }) => item.kind === 'function');
   const face = page.locator('.live-card-preview .small-label');
   const dynamic = page.getByRole('checkbox', { name: '费用来自动态计算', exact: true });
-  const showNumber = page.getByRole('checkbox', { name: '显示数字', exact: true });
+  const showNumber = page.getByRole('checkbox', { name: '动态费用显示数字', exact: true });
   const navGraph = (name: RegExp) => page.locator('.graph-navigation').getByRole('button', { name });
 
   await page.goto('/');
@@ -907,7 +940,7 @@ test('the dynamic-cost switch binds one prepared subgraph, hides it when off and
   await expect(face).toContainText('不定');
   await expect(dynamic).toBeChecked();
   await expect(dynamic).toBeEnabled();
-  // FB-148（真人 2026-12-21）：「显示数字」这颗子设置的勾选框只在动态费用勾上时出现（默认没勾＝写「不定」）。
+  // FB-148（真人 2026-12-21）：「动态费用显示数字」这颗子设置的勾选框只在动态费用勾上时出现（默认没勾＝写「不定」）。
   await expect(showNumber).toBeVisible();
   await expect(showNumber).not.toBeChecked();
   // 斜体这条显示口径（真人 2026-11-20）：开着动态费用时卡面那一枚星数排斜体，与写死的费用区分开。
@@ -938,7 +971,7 @@ test('the dynamic-cost switch binds one prepared subgraph, hides it when off and
   await page.getByRole('button', { name: '作品属性', exact: true }).click();
   await dynamic.check();
   await expect(face).toContainText('不定');
-  // FB-148：勾上「显示数字」——局外卡面不再写「不定」，改显示这张卡「费用」那格的数字后面加一个问号（仍然斜体）。
+  // FB-148：勾上「动态费用显示数字」——局外卡面不再写「不定」，改显示这张卡「费用」那格的数字后面加一个问号（仍然斜体）。
   await expect(showNumber).toBeVisible();
   await showNumber.check();
   await expect(face).toContainText('✦ 3？');
@@ -961,7 +994,7 @@ test('the dynamic-cost switch binds one prepared subgraph, hides it when off and
   const hand = page.locator('.hand-card', { hasText: bound.name }).first();
   await expect(hand).toContainText('✦ 2');
   await expect(hand).not.toContainText('不定');
-  // FB-148：对局手牌照旧显示引擎现算的数字、不加问号（「显示数字」这一勾只换局外那句「不定」）。
+  // FB-148：对局手牌照旧显示引擎现算的数字、不加问号（「动态费用显示数字」这一勾只换局外那句「不定」）。
   await expect(hand).not.toContainText('？');
   // 对局里那张手牌卡面也一样：引擎现算的数字排斜体（真人 2026-11-20）。
   await expect(hand.locator('.cost-dynamic')).toHaveCSS('font-style', 'italic');

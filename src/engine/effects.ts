@@ -36,6 +36,8 @@ class NeedChoice extends Error {
   area?: Region;
   areaPositions?: Record<string,{position:string;ko:boolean}>;
   sourceId?: string;
+  /** FB-149：「玩家选择（多选）」／「公开列表（多选）」——这次选择挑多项；pending 据此给出多选弹窗、个数提示与「不选择」（下限 0 时）。 */
+  multi?: { min: number; max: number };
   /** 「玩家选择」设为「可选」：这次选择可以不选，界面据此给出「不选择」按钮（提交 CHOICE_SKIP_VALUE）。 */
   /** 「展示列表」：只展示给 actor 看、只确认不挑选，界面只留一枚「确认」（同样提交 CHOICE_SKIP_VALUE）。 */
   constructor(public actor: string, public options: ChoiceOption[], public label: string, public publicView?: boolean, public optional?: boolean, public displayOnly?: boolean) { super(label); }
@@ -310,6 +312,33 @@ function effectRunner(
     };
     const chosenOf = (choices: ReturnType<typeof effectChoices>, answer: string) => choices.find(choice => choice.option.value === answer)
       ?? (answer.length > COMMAND_VALUE_LIMIT ? choices.find(choice => displayValue(choice.value) === answer) : undefined);
+    // FB-149：多选的「下限 / 上限」——把两颗端口的值夹进 [0, 选项数]（下限 ≤ 上限）。
+    // 无穷上限＝全选、无穷下限＝0；非数值回退缺省（1 / 256）。
+    const multiBounds = (minExpr: Expr | undefined, maxExpr: Expr | undefined, count: number) => {
+      const num = (expr: Expr | undefined, fallback: number) => {
+        if (expr === undefined) return fallback;
+        const value = ev(expr);
+        if (isInfinite(value)) return value.infinity === 1 ? count : 0;
+        const n = typeof value === 'number' ? value : Number(value);
+        return Number.isFinite(n) ? n : fallback;
+      };
+      const lo = bounded(num(minExpr, 1), 0, count);
+      return { min: lo, max: bounded(num(maxExpr, 256), lo, count) };
+    };
+    // FB-149：解码多选提交的答案——跳过哨兵＝空选（只有下限为 0 才合法）；否则是选项值组成的 JSON 数组。
+    // 返回按**清单顺序**排好的被选项（变量写入的就是这些选项的原值），个数与边界不符当场报错。
+    const parseMulti = (answer: string, choices: ReturnType<typeof effectChoices>, bounds: { min: number; max: number }) => {
+      const invalid = () => new Error(t('engine.error_choice_invalid'));
+      if (answer === CHOICE_SKIP_VALUE) { if (bounds.min > 0) throw invalid(); return []; }
+      let ids: unknown;
+      try { ids = JSON.parse(answer); } catch { throw invalid(); }
+      if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string')) throw invalid();
+      const unique = [...new Set(ids)];
+      const byId = new Map(choices.map(choice => [choice.option.value, choice]));
+      if (unique.some(id => !byId.has(id)) || unique.length < bounds.min || unique.length > bounds.max) throw invalid();
+      const picked = new Set(unique);
+      return choices.filter(choice => picked.has(choice.option.value));
+    };
     for (const node of nodes) {
       if (passive && !acceptsPassiveNode(node)) throw new Error(t('engine.error_operation_not_passive'));
       // FB-020：在手触发只执行记录类操作（图入口 'graph' 内部的语句仍逐个过本白名单），任何改变游戏状态的行为都在此拦截。
@@ -868,6 +897,23 @@ function effectRunner(
           vars[node.name] = chosen.value;
           break;
         }
+        // FB-149：「玩家选择（多选）」——操作者与 choose 同口径；「结果」是被选项组成的列表。
+        // 下限为 0 时界面给「不选择」（提交跳过哨兵，变量写空列表）；只有一个「然后」出口，没有分支。
+        case 'chooseMany': {
+          const operatorValue: Value = node.operator === undefined ? null : ev(node.operator);
+          const operator = typeof operatorValue === 'string' && operatorValue ? operatorValue
+            : isReference(operatorValue) && operatorValue.id ? operatorValue.id : ctx.self;
+          const { choices, marked } = preparedChoices(node.options, operator);
+          const bounds = multiBounds(node.min, node.max, choices.length);
+          if (answerIndex >= 64) throw new Error(t('engine.error_choice_limit'));
+          const answer = answers[answerIndex++];
+          if (answer === undefined) { const need = new NeedChoice(operator, marked, node.label); need.multi = bounds; throw need; }
+          const picked = parseMulti(answer, choices, bounds);
+          vars[node.name] = picked.map(choice => choice.value);
+          // 下限 0 且一项都没选（界面那枚「不选择」）：留一条日志，与「可选」跳过同口径。
+          if (!picked.length) log(s, t('engine.log.choice_skipped', { name: unitName(s, operator) }), 'info', { player: operator, sourceId: currentSource });
+          break;
+        }
         case 'choosePublic': {
           // FB-057：「公开列表」——列表对全部席位可见，其中由「选择者」输入指定的那个人挑。
           // 选择者那一路与「玩家选择」完全一致（同一份 pending、同一套卡片窗口、同一份答案校验），
@@ -892,6 +938,30 @@ function effectRunner(
           vars[node.name] = chosen.value;
           // 口径第四条：日志写清是谁选的、选了什么（别人那份窗口随 pending 消失自动收起）。
           log(s, t('engine.log.public_choice', { name: unitName(s, chooser), label: chosen.option.label }), 'info', { player: chooser, sourceId: currentSource });
+          break;
+        }
+        // FB-149：「公开列表（多选）」——接了选择者就由那位玩家从中挑多项（结果＝列表，日志写清选了哪些）；
+        // 没接＝纯展示：不挂 pending、不等答案，「结果」写空列表，这份列表靠公告级演出全员弹一次。
+        case 'choosePublicMany': {
+          const { choices, marked } = preparedChoices(node.options);
+          const bounds = multiBounds(node.min, node.max, choices.length);
+          const chooser = node.target === undefined ? '' : textId(ev(node.target));
+          if (!chooser) {
+            vars[node.name] = [];
+            log(s, t('engine.log.public_list_display', { name: unitName(s, ctx.self), items: marked.map(option => option.label).join(t('effect.statement.card_filter_separator')) }), 'info', {
+              player: ctx.self, sourceId: currentSource,
+              presentation: { type: 'publicList', actor: ctx.self, title: node.label, descriptionKind: findDefinition(s, currentSource)?.kind, description: findDefinition(s, currentSource)?.description?.trim() || undefined, items: marked },
+            });
+            break;
+          }
+          if (answerIndex >= 64) throw new Error(t('engine.error_choice_limit'));
+          const answer = answers[answerIndex++];
+          if (answer === undefined) { const need = new NeedChoice(chooser, marked, node.label, true); need.multi = bounds; throw need; }
+          const picked = parseMulti(answer, choices, bounds);
+          vars[node.name] = picked.map(choice => choice.value);
+          // 与单选版同口径：日志写清是谁选的、选了什么；一项都没选（下限 0）时写跳过那条。
+          if (picked.length) log(s, t('engine.log.public_choice', { name: unitName(s, chooser), label: picked.map(choice => choice.option.label).join(t('effect.statement.card_filter_separator')) }), 'info', { player: chooser, sourceId: currentSource });
+          else log(s, t('engine.log.choice_skipped', { name: unitName(s, chooser) }), 'info', { player: chooser, sourceId: currentSource });
           break;
         }
         case 'displayList': {
@@ -1356,7 +1426,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       // 真人追加（不入库）：卡片选择窗口的说明改用「触发这次选择的效果」自己的描述
       // （作品说明，卡片 / 储备效果等），没有写描述就不显示这段文字。
       waiting.pending = { id: `effect-${base.revision}-${answers.length}`, actor: error.actor, kind: error.area ? 'area' : 'effect', ...(error.area ? {area:error.area,areaPositions:error.areaPositions} : {}), label: error.label,
-        descriptionKind: findDefinition(base, error.sourceId ?? activation.sourceId)?.kind, description: findDefinition(base, error.sourceId ?? activation.sourceId)?.description?.trim() || undefined, options: error.options, ...(error.publicView ? { publicView: true } : {}), ...(error.optional ? { optional: true } : {}), ...(error.displayOnly ? { displayOnly: true } : {}) };
+        descriptionKind: findDefinition(base, error.sourceId ?? activation.sourceId)?.kind, description: findDefinition(base, error.sourceId ?? activation.sourceId)?.description?.trim() || undefined, options: error.options, ...(error.publicView ? { publicView: true } : {}), ...(error.optional ? { optional: true } : {}), ...(error.displayOnly ? { displayOnly: true } : {}), ...(error.multi ? { multi: error.multi } : {}) };
       waiting.areaDisplay = s.areaDisplay;
       trace.waiting = true; return { state: waiting, trace };
     }

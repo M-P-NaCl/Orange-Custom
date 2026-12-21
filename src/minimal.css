@@ -232,6 +232,8 @@ html:not([data-theme="dark"]) .app-shell:has(.game-page) .board-area { backgroun
 .card-choice h2 { margin: 0; font-size: 18px; }
 /* 真人追加（不入库）：这一段显示的是触发这次选择的作品说明（卡片 / 储备效果的说明），没写说明就不渲染。 */
 .card-choice-hint { margin: 10px 0 12px; font-size: 12px; line-height: 1.55; color: #626a75; }
+/* FB-149：多选弹窗里那行个数提示（「已选 N 项，需选 M–K 项」）——排在作品说明与卡面网格之间。 */
+.card-choice-count-hint { margin: 10px 0 12px; font-size: 12px; line-height: 1.55; color: #4c6573; }
 .card-choice-cards { display: flex; flex-wrap: wrap; gap: 12px; padding-bottom: 4px; }
 .card-choice-item { display: flex; flex-direction: column; gap: 6px; flex: 0 1 268px; min-width: 0; }
 .card-choice-item .hand-card { flex: 1 1 auto; width: 100%; min-width: 0; animation: none; }

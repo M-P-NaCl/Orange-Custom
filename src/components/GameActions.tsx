@@ -3,7 +3,7 @@ import type { PendingChoice } from '../shared/types';
 import { CHOICE_SKIP_VALUE } from '../shared/types';
 import { t } from '../shared/text';
 
-export function GameActions({ label, own, options, enabled, selectedCard, confirmCard, confirmLabel = t('room.ui.value_4'), openCardPicker, hint, sendChoice, optional, displayOnly }: {
+export function GameActions({ label, own, options, enabled, selectedCard, confirmCard, confirmLabel = t('room.ui.value_4'), openCardPicker, openDialogLabel, hint, sendChoice, optional, displayOnly }: {
   label: string;
   own: boolean;
   options: PendingChoice['options'];
@@ -13,6 +13,8 @@ export function GameActions({ label, own, options, enabled, selectedCard, confir
   confirmLabel?: string;
   /** FB-025：卡片专用选择弹窗被「稍后再选」收起后，操作坞用它重新打开。 */
   openCardPicker?: () => void;
+  /** FB-149：重新打开那颗按钮的文字——多选窗口（选项不一定都是卡片）写「打开选择」，缺省仍是「选择卡片」。 */
+  openDialogLabel?: string;
   /** FB-031：需要点棋盘选方向 / 传送目的地时，操作坞这里补一句提示，免得玩家只盯着按钮。 */
   hint?: string;
   sendChoice: (value: string) => void;
@@ -28,7 +30,7 @@ export function GameActions({ label, own, options, enabled, selectedCard, confir
     </div>
     {own && <div className="action-options">
       {confirmCard && <button type="button" className="button primary" disabled={!selectedCard || !enabled} onClick={confirmCard}>{confirmLabel}</button>}
-      {openCardPicker && <button type="button" className="button primary" disabled={!enabled} onClick={openCardPicker}>{t('room.ui.jsx.10')}</button>}
+      {openCardPicker && <button type="button" className="button primary" disabled={!enabled} onClick={openCardPicker}>{openDialogLabel ?? t('room.ui.jsx.10')}</button>}
       {displayOnly
         // 「展示列表」：选项只列内容（点不动），另给一枚「确认」——按下提交跳过哨兵，引擎据此继续后续效果。
         ? <><button type="button" className="button primary" disabled={!enabled} onClick={() => sendChoice(CHOICE_SKIP_VALUE)}>{t('room.ui.choice_confirm')}</button>

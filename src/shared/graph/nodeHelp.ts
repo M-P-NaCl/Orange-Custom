@@ -27,8 +27,12 @@ const descriptions: Record<string, string> = {
   random: t('node.help.descriptions_random'),
   rollDie: t('node.help.descriptions_roll_die'),
   choose: t('node.help.descriptions_choose'),
+  // FB-149：「玩家选择（多选）」——返回值是列表，下限 / 上限决定挑几项；下限 0＝可以不选（替代旧「可选」）。
+  chooseMany: t('node.help.desc_choose_many'),
   // FB-057：「公开列表」——列表全员可见、由指定的那个人选；不接选择者就是纯展示。
   choosePublic: t('node.help.desc_choose_public'),
+  // FB-149：「公开列表（多选）」——同上那档的多选版。
+  choosePublicMany: t('node.help.desc_choose_public_many'),
   // 「展示列表」（真人 2026-12-12）：只给指定玩家看、只确认不挑选。措辞同样压到最短。
   displayList: t('node.help.desc_display_list'),
   record: t('node.help.descriptions_record'),

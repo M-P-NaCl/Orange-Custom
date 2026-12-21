@@ -134,7 +134,9 @@ describe('AI effect authoring',()=>{
     // FB-143（2026-12-16）：场地卡规则与音乐回退链进说明书，实测 73499 字符，预算 73500 仍不动（余量 1）。
     // DEV-214（2026-12-16）：对局「场地卡」属性与「清除场地」节点自动进目录（属性行＋节点行约 264 字），
     // 余量只剩 1，压不下这档结构性增量——预算提到 73800，仍然只是兜底。
-    expect(prompt.length).toBeLessThan(73800);
+    // FB-149（2026-12-21）：再加「玩家选择（多选）」与「公开列表（多选）」——目录按节点名＋一句话说明自动
+    // 收录，第 7 节又多一行讲 min / max 与「结果＝列表」，实测约 75100 字符，预算提到 75500，仍然只是兜底。
+    expect(prompt.length).toBeLessThan(75500);
     expect(prompt).toContain('target 可选（不接＝效果拥有者）');
     expect(prompt).toContain('optional<');expect(prompt).toContain('action:change');expect(prompt).not.toContain('undefined');
     // FB-143：场地卡在手只响应 onPlay/onAcquire、展开后全功率与音乐回退链要写进说明书。
@@ -167,6 +169,8 @@ describe('AI effect authoring',()=>{
     expect(prompt).toContain('operator":"+"');expect(prompt).toContain('先全部加减累加');expect(prompt).toContain('diceMultiply 已并入它');
     // FB-057：「公开列表」连同那颗可选的「选择者」端口也要在目录里（AI 只用 nodes/inputs 描述构图）。
     expect(prompt).toContain('choosePublic');
+    // FB-149：两颗多选节点也要进目录（AI 才写得出「挑 2–3 项」「结果是列表」）。
+    expect(prompt).toContain('chooseMany');expect(prompt).toContain('choosePublicMany');
     // FB-058：「属性固定」也要进节点目录与规范正文，AI 才知道有这颗节点、以及它不是加法。
     expect(prompt).toContain('action:fixStat');
     expect(prompt).toContain('config 与 values 的分工');expect(prompt).toContain('返回前自查');

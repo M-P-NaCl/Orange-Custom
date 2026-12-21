@@ -659,6 +659,11 @@ export function advance(initial: GameState): GameState {
   }
   return s;
 }
+/** FB-149：多选提交的那组选项值——以 values 为准；旧客户端没有 values 时回落单选（value 本身，跳过哨兵＝空）。 */
+function multiCommandIds(command: PlayerCommand): string[] {
+  if (command.values) return command.values;
+  return command.value !== CHOICE_SKIP_VALUE && command.value ? [command.value] : [];
+}
 export function applyCommand(initial: GameState, actor: string, command: PlayerCommand): GameState {
   if (initial.ended) throw new Error(t('engine.error_game_ended'));
   const choice = initial.pending;
@@ -666,11 +671,19 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
   // 关卡认两种提交者：随从没改过的那条原样 actor（沙盒与测试里就有直接拿 `pending.actor` 提交的），
   // 以及它的主人那一席（联机 tick 与房间快照按 `pendingSeat` 收口）。两者其一命中即可。
   if (!choice || choice.id !== command.choiceId || (choice.actor !== actor && pendingSeat(initial, choice.actor) !== actor)) throw new Error(t('engine.error_action_not_yours'));
+  // FB-149：多选 pending——先把这次提交的那组选项值解出来（校验与编码读同一份）。
+  const multiIds = choice.multi ? multiCommandIds(command) : undefined;
   if (choice.kind === 'area' && choice.area) transformedRegion(choice.area, command.value);
+  // FB-149：多选校验——不重复、每项都在清单里、个数落在 [下限, 上限]（空选只有下限为 0 才合法）。
+  else if (multiIds) {
+    if (new Set(multiIds).size !== multiIds.length || !multiIds.every(id => choice.options.some(o => o.value === id)) || multiIds.length < choice.multi!.min || multiIds.length > choice.multi!.max) throw new Error(t('engine.error_option_invalid'));
+  }
   // 「可选」的「玩家选择」允许提交跳过哨兵（玩家点了「不选择」）；「展示列表」只认这枚哨兵（没有东西可挑）；其余选择照旧必须是清单里的一项。
   else if (choice.displayOnly === true ? command.value !== CHOICE_SKIP_VALUE : !(choice.optional === true && command.value === CHOICE_SKIP_VALUE) && !choice.options.some(o => o.value === command.value)) throw new Error(t('engine.error_option_invalid'));
   let s = structuredClone({ ...initial, events: initial.events.map(({ snapshot: _, ...event }) => event) }); delete s.pending; s.revision++;
-  const p = s.players.find(p => p.id === actor); const value = command.value;
+  const p = s.players.find(p => p.id === actor);
+  // FB-149：多选答案编码成一条 JSON 字符串进答案流（空选＝跳过哨兵）；单选照旧就是 value。
+  const value = multiIds ? (multiIds.length ? JSON.stringify(multiIds) : CHOICE_SKIP_VALUE) : command.value;
   switch (choice.kind) {
     case 'area':
     case 'effect': {
@@ -994,6 +1007,16 @@ export function cpuCommand(s: GameState): PlayerCommand | undefined {
     // 要加倾向（优先不选自己／优先最弱的对手）说一声，那是一行判据的事。
     // 「展示列表」例外：没有东西可挑，CPU（与超时接管）直接按「确认」走。
     // FB-138：「重复获得——保留哪一份随从」也是固定档——CPU 一律保留新获得的那份（两个选项的 value 是它的标记）。
+    // FB-149：多选——在 [下限, 上限]（夹到选项数）里随机取个数、再随机取那几项；
+    // 两取都走引擎种子流（续局、逐帧复现不受影响）。下限 0 时可能取 0 项（空结果）。
+    if (choice.multi) {
+      const hi = Math.min(choice.multi.max, choice.options.length);
+      const lo = Math.min(choice.multi.min, hi);
+      const pool = [...choice.options];
+      const picked: string[] = [];
+      for (let i = 0, count = integer(s, lo, hi); i < count && pool.length; i++) picked.push(pool.splice(integer(s, 0, pool.length - 1), 1)[0].value);
+      return { id: `cpu-${choice.id}`, choiceId: choice.id, value: picked[0] ?? CHOICE_SKIP_VALUE, values: picked };
+    }
     if (choice.options.length === 2 && choice.options[0]?.value === 'follower-current' && choice.options[1]?.value === 'follower-new') value = 'follower-new';
     else value = choice.displayOnly === true ? CHOICE_SKIP_VALUE : pickUniform(s, choice.options)?.value ?? value;
   }

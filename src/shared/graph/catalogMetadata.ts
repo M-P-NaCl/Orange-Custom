@@ -86,7 +86,7 @@ const groupedTypes: Record<NodeCategoryId, readonly string[]> = {
   'subgraphs.template': [],
   'random.random': ['random', 'kit:randomItem', 'kit:weightedChoice', 'kit:chance'],
   'random.dice': ['rollDie', 'kit:rollMany'],
-  'random.choice': ['choose', 'choosePublic', 'displayList', 'kit:chooseOrOnly'],
+  'random.choice': ['choose', 'chooseMany', 'choosePublic', 'choosePublicMany', 'displayList', 'kit:chooseOrOnly'],
   'game.life': ['action:damage', 'action:heal', 'action:change', 'action:adjustStatTimed', 'action:knockOut', 'action:revive'],
   'game.battle': ['action:battle', 'action:endBattle'],
   'game.turn': ['action:endTurn', 'action:extraTurn'],

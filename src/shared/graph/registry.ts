@@ -84,9 +84,16 @@ define('rollDie', tx('node.define_roll_die'), 'action', [port('target', tx('node
 // 真人 2026-12-15：「玩家选择」多一颗可选的「操作者」输入——接了就把选择交给那位玩家（选项只下发给他，
 // 效果拥有者与其他席位看不到选项）；没接（端口默认空值）照旧由效果拥有者选择，旧作品全是这一档。
 define('choose', tx('node.define_choose'), 'action', [port('options', tx('node.define_options'), t.list(t.any)), port('operator', tx('node.define_choose_operator'), t.optional(player), null)], [result()], { label: tx('node.define_label'), optional: false });
+// FB-149：「玩家选择（多选）」——choose 的多选版。「下限 / 上限」是两颗可接线的输入端口（与「随机整数」
+// 同形，缺省 1 / 256，运行期夹到选项数）；「结果」端口给出的是被选项组成的列表。没有「可选」勾选框——
+// 下限为 0 就是「可以不选」（界面给「不选择」，结果＝空列表）；也只有一个「然后」出口（不设已选择 / 未选择分支）。
+define('chooseMany', tx('node.define_choose_many'), 'action', [port('options', tx('node.define_options'), t.list(t.any)), port('min', tx('node.define_min'), t.finite, 1), port('max', tx('node.define_max'), t.finite, 256), port('operator', tx('node.define_choose_operator'), t.optional(player), null)], [result(t.list(t.any))], { label: tx('node.define_label') });
 // FB-057：「公开列表」——列表对全部席位可见，其中由「选择者」那个输入指定的那个人挑（不接＝纯展示、
 // 不阻塞流程）。选择者一侧的表现与「玩家选择」完全一致（卡片选项照样走卡片专用弹窗），别人那份只能看不能选。
 define('choosePublic', tx('node.define_choose_public'), 'action', [port('options', tx('node.define_options'), t.list(t.any)), port('target', tx('node.define_choose_public_target'), t.optional(player), null)], [result()], { label: tx('node.define_label') });
+// FB-149：「公开列表（多选）」——choosePublic 的多选版：下限 / 上限与「结果＝列表」同 chooseMany；
+// 「选择者」端口同口径（不接＝纯展示：全员弹一次、流程不等待，结果写空列表）。
+define('choosePublicMany', tx('node.define_choose_public_many'), 'action', [port('options', tx('node.define_options'), t.list(t.any)), port('min', tx('node.define_min'), t.finite, 1), port('max', tx('node.define_max'), t.finite, 256), port('target', tx('node.define_choose_public_target'), t.optional(player), null)], [result(t.list(t.any))], { label: tx('node.define_label') });
 // 「展示列表」（真人 2026-12-12）：像「公开列表」，但这份列表只展示给「玩家」端口指定的那一个人，
 // 而且只是展示——对方不从中挑选项，按「确认」就继续后续效果。DEV-212（真人 2026-12-16）：
 // 「玩家」端口改可选——没接（端口默认空值）默认由效果拥有者来看，与「玩家选择」的「操作者」
@@ -417,6 +424,8 @@ export function outputType(node: GraphNode, output: string, graph: EffectGraph, 
   if (node.type === 'unwrap' || node.type === 'coalesce') { const type = inputType('value'); return type.kind === 'optional' ? type.item : type; }
   if (node.type === 'list') { const itemType = constantType(node.config.itemType); return t.list(itemType.kind === 'any' ? inputType('item0') : itemType); }
   if (node.type === 'forEach' && output === 'item' || ['choose', 'choosePublic'].includes(node.type) && output === 'value') { const type = inputType(['choose', 'choosePublic'].includes(node.type) ? 'options' : 'list'); return type.kind === 'list' ? type.item : t.any; }
+  // FB-149：两颗多选节点的「结果」是被选项组成的列表（元素类型仍按「选项」那条现推）。
+  if (['chooseMany', 'choosePublicMany'].includes(node.type) && output === 'value') { const type = inputType('options'); return type.kind === 'list' ? t.list(type.item) : t.list(t.any); }
   if (node.type === 'collection') {
     const type = inputType('list'), item = type.kind === 'list' ? type.item : t.any;
     if (['at', 'find'].includes(String(node.config.operation))) return t.optional(item);
