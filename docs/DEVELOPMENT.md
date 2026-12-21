@@ -1,5 +1,31 @@
 # 项目进度与交接
 
+## 2026-12-21 · DEV-226 FB-148 动态费用新增「显示数字」设置：局外读不到现算费用时写「N？」（仍然斜体）
+
+- 基线：`164cb55`（卡文显示优化&更多弹窗），接手时工作树干净。真人反馈（台账 FB-148 原话）：「给动态费用新增显示设置（默认关闭），当关闭时，与现状保持一致（没有获取具体费用时显示『不定』），当打开时，显示卡面费用后加一个问号，仍然使用斜体。」一轮 ask_user_question 拍板两处：① **只替换「不定」**——只有读不到现算费用的地方（工坊实时预览、明细、分享清单、卡片选择弹窗、等待室构筑行）改显示「N？」（N＝这张卡「费用」那格的值）；对局手牌照旧显示引擎现算的数字、不加问号。② **勾选框只在动态费用勾上时出现**——排在工坊作品属性「费用来自动态计算」之后；关掉动态费用它收起，已勾的值留在作品里、不生效。
+- 现状：`cardCostText`（shared/cardCost.ts）是卡面那枚星数的唯一取值口——局内有现算值写数字，没有时动态卡写「不定」；斜体由 `isDynamicCostCard` 挂 `.cost-dynamic`。没有「读不到时写那格数字加问号」的设置。
+- 实现：
+  - `shared/types.ts` CardDefinition 加可选字段 `costShowNumber`（默认关闭）；`shared/content.ts` cardSchema 加 `z.boolean().optional()`；四个版本号与 `CONTENT_VERSION` 一律不动（可选字段先例：旧版读到新包把它剥掉）。AI 目录 referenceSummary 不加（纯显示设置，AI 不渲染卡面）。
+  - `shared/cardCost.ts` cardCostText 多一条分支：动态卡＋`costShowNumber`＋无现算值 → `tx('room.ui.cost_dynamic_number', { cost })`（「N？」）；有现算值照旧写数字（问号碰不到对局手牌）；非动态卡不读这一勾（勾的值留在作品里、不生效）。斜体不用新加——「N？」在同一个 `.cost-dynamic` 跨度里。
+  - 词条四条：`room.ui.cost_dynamic_number`（「{cost}？」，全角问号照词条惯例）、`workshop.cost.show_number`（「显示数字」）＋`workshop.cost.show_number_hint`、`room.field_hint.cost_show_number`（「显示数字」，房间分享差异摘要 FIELD_HINTS 同步登记）。
+  - `workshop/Workshop.tsx`：「费用来自动态计算」勾选框之后加 `{draft.dynamicCost && <label className="checkbox-label">…</label>}`——`update({ costShowNumber: e.target.checked || undefined })`（与 battleUsable 同一先例）。
+- 判据：`tests/dynamic-cost.test.ts` 增一条（勾上→「5？」；resolved→「7」与极端 0 都不带问号；没勾→「不定」；非动态卡带勾→「5」）；`tests/content.test.ts` 动态费用存包／.ojpack 往返补 `costShowNumber`（kept／back／untouched 不写回／legacy 剥掉）；`tests/e2e/graph-config.spec.ts` 动态费用那条补走查（勾选框只在动态费用勾上时出现、关掉收起、再勾上值还在；勾上→实时预览「✦ 3？」＋`.cost-dynamic` 斜体；沙盒手牌「✦ 2」不带「？」）。
+- 验证：verify:quick 全绿（tsc 0 错、词条 3750/23 域无死 key、节点 126/46、57 文件 870 单测）；定向（dynamic-cost／content／help-tips 单测 103 项＋app-sandbox／graph-config／presentation-choice／presentation-layout 四组 67 项）全绿（1.7 分钟），含 FB-148 走查一条。未打包、未提交。
+- 状态：功能完成，台账 FB-148 `resolve` 到**待验证**（修复标识＝构建号 `1fc94ecd884c8472`，挂 DEV-226）。复验路径：工坊卡片作品→勾「费用来自动态计算」→「显示数字」勾选框出现→勾上→实时预览卡面写「✦ N？」（N＝「费用」那格，斜体）；关掉动态费用→勾选框收起；再勾上→勾选框回来且先前勾的值还在；对局／沙盒手牌卡面照旧写现算数字、不带问号。开放口径（本波定的，要改说一声）：① 问号是全角「？」，照词条惯例；② 把费用拼在整句词条里的那几处（明细、分享清单、作品选择行）同样写「N？」但仍是正体——斜体那层只盖卡面星数那格（HandCard 与构筑行），与「不定」现状一致；③ 版本号不动。
+
+## 2026-12-21 · DEV-225 FB-147 被生成的卡片实例在手牌卡面上显示虚线框（只改最外层边框）
+
+- 基线：`164cb55`（卡文显示优化&更多弹窗），接手时工作树干净。真人反馈（台账 FB-147 原话）：「在显示卡面时，如果对应的卡片实例是被生成的卡片，则以虚线框显示。（只改变最外层边框即可）」一轮 ask_user_question 拍板：**只盖手牌卡面**——对局手牌（含沙盒，紧凑／展开各档）的生成实例改虚线框；卡片选择弹窗与定义级卡面（工坊实时预览等）照旧，引擎与弹窗不动。
+- 现状：`CardInstance.generated`（shared/types.ts）已有（「生成卡片」节点、沙盒草稿卡与「添加手牌」都写它），视图随手牌下发；但 HandCard／GameHand 不读它，生成实例与牌堆抽出来的卡在卡面上没有区别。
+- 实现（三处，引擎与弹窗不动）：
+  - `components/HandCard.tsx` 加可选属性 `generated` → 卡面 className 多一个 `is-generated`（只有 GameHand 传它）。
+  - `components/GameHand.tsx` 传 `generated={item.generated}`。
+ - `styles.css` 加一条 `.hand-card.is-generated{border-style:dashed}`——只换最外层边框的 border-style，透明度与插图照旧（与 FB-052／FB-073「压暗＋虚线」不是一档）；暗色主题只改 border-color、border-style 自动继承，无需暗色专条。
+- 开放口径：混乱期间视图把 generated 丢掉（隐藏卡本就虚线，不冲突）；空白 Hyper 卡面（定义级判定）与这一勾可叠加（都是虚线）；CardChoice 弹窗、构筑行、工坊预览、出牌演出都不传 generated，照旧。
+- 判据：`tests/e2e/app-sandbox.spec.ts` 增一条走查（沙盒手牌那张草稿卡是生成实例→`.hand-card.is-generated` 计算样式 `border-style: dashed`；牌堆抽出来的手牌→`solid`）。
+- 验证：verify:quick 全绿（tsc 0 错、词条 3750/23 域无死 key、节点 126/46、57 文件 870 单测）；定向（app-sandbox／graph-config／presentation-choice／presentation-layout 四组 67 项）全绿（1.7 分钟），含 FB-147 走查一条；presentation-layout／choice 手牌卡面回归无碍。未打包、未提交。
+- 状态：功能完成，台账 FB-147 `resolve` 到**待验证**（修复标识＝构建号 `1fc94ecd884c8472`，挂 DEV-225）。复验路径：工坊卡片作品→对局沙盒→手牌里那张草稿卡是虚线框、其余手牌（牌堆抽的）实线框；对局里「生成卡片」节点发卡进手牌，那张卡同样虚线。开放口径（本波定的，要改说一声）：① 只盖手牌卡面（真人拍板），卡片选择弹窗与定义级卡面照旧；② 只改最外层 border-style，不压暗、不灰插图；③ 纯显示，版本号、存档与协议一律不动。
+
 ## 2026-12-21 · DEV-224 FB-145 让卡面支持主动换行：手牌与角色卡面统一明细窗口那档
 
 - 基线：`d45fcf6`（界面审查工具）＋ DEV-221/222 的未提交工作树（`tools/ui/web/panel.css` 与本页记录，照旧保留）。真人反馈（台账 FB-145 原话）：「现在卡面的卡文是不会主动换行的，主动添加的换行仅在明细窗口中生效，需要将二者统一为后者。」一轮 ask_user_question 拍板范围：手牌卡面（HandCard）与角色卡面（CharacterCard）两处都改。

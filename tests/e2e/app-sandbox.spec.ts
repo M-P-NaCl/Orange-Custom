@@ -58,6 +58,22 @@ test('FB-136 chooses players and panels on the board and keeps mixed choices gen
   await expect(page.getByLabel('对局日志，最新记录在前')).not.toContainText('已禁用');
 });
 
+// FB-147（真人 2026-12-21）：显示卡面时，对应的卡片实例是被生成的，就以虚线框显示（只改最外层边框）。
+// 沙盒把手牌里那张草稿卡按「生成」实例放进手牌；其余手牌从牌堆抽出来——照旧实线。
+// 真人拍板只盖手牌卡面：卡片选择弹窗与定义级预览（工坊实时预览等）不加虚线框。
+test('generated card instances show a dashed border on the hand face (FB-147)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const card = { kind: 'card', id: 'fb147-card', name: '虚线框测试', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [] };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: card.name, definitions: [card] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await expect(page.locator('.hand-card.is-generated', { hasText: card.name }).first()).toHaveCSS('border-style', 'dashed');
+  await expect(page.locator('.hand-card:not(.is-generated)').first()).toHaveCSS('border-style', 'solid');
+});
+
 test('extra turns stay visible and tint the active match in the sandbox', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
   const gain = { id: 'extra-gain', type: 'action:extraTurn', position: { x: 350, y: 80 }, config: {}, values: { target: { $ref: 'player', id: 'sandbox-0' }, count: 2 } };

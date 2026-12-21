@@ -199,12 +199,13 @@ const storedInlineReserveList = z.array(z.union([reserveSchema.extend({ scripts:
 // `dynamicCost` 是那颗勾选框，`costGraphId` 是那张图的 ID——关掉勾选只把图藏起来，ID 与图本体都留在作品里，
 // 所以两条都是独立可选字段。图 ID 的形状照 subgraph 作品的 `entryGraphId`（由编辑器生成，不走作品 ID 那套字符限制）。
 // 旧作品与旧内容包没有这两条 ＝ 固定费用，四个版本号与 CONTENT_VERSION 一律不动（旧版读到只会把这两条剥掉）。
+// FB-148（真人 2026-12-21）：`costShowNumber` 是动态费用的「显示数字」子设置（只在动态费用勾上时读），同样是可选字段。
 const costGraphRef = z.string().min(1).max(100);
 // FB-143：场地卡的「场地背景图片」只存一条链接，复用地图背景的 URL 校验口径；旧作品与旧内容包没有照常通过。
 const fieldBackgroundSchema = z.object({
   url: z.string().min(1).max(2000).refine(isValidBackgroundUrl, t('validate.background_url_invalid')),
 }).strict();
-const cardSchema = z.object({ ...base, kind: z.literal('card'), music: musicSchema.optional(), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner', 'field']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), starter: z.boolean().optional(), battleUsable: z.boolean().optional(), dynamicCost: z.boolean().optional(), costGraphId: costGraphRef.optional(), fieldFx, background: fieldBackgroundSchema.optional(), inlineReserves: inlineReserveList });
+const cardSchema = z.object({ ...base, kind: z.literal('card'), music: musicSchema.optional(), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner', 'field']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), starter: z.boolean().optional(), battleUsable: z.boolean().optional(), dynamicCost: z.boolean().optional(), costGraphId: costGraphRef.optional(), costShowNumber: z.boolean().optional(), fieldFx, background: fieldBackgroundSchema.optional(), inlineReserves: inlineReserveList });
 // FB-077（真人 2026-11-13 22:14）：`stars` 从「所有角色都有的开局星星」改成**只有野怪与 Boss 用的
 // 「起始持有星星」**——玩家角色那一份在载入时被丢掉（见 validatePack 里的 prepare），真人席位开局几颗星
 // 改由等待室的「对局设置」给（FB-076，src/shared/matchSettings.ts）。字段留着且可选，是为了旧包与旧作品库

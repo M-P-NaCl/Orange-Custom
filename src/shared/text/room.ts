@@ -19,6 +19,8 @@ export const roomTexts = {
   'room.field_hint.cost_graph': '费用计算子图',
   // 那颗「费用来自动态计算」的开关（真人 2026-11-19 复验改的口：始终可勾、那张图与功能绑死）：同样只写人话。
   'room.field_hint.dynamic_cost': '费用来自动态计算',
+  // FB-148（真人 2026-12-21）：动态费用的「显示数字」子设置——差异摘要里同样写人话。
+  'room.field_hint.cost_show_number': '动态费用显示数字',
   'room.field_hint.level': '使用等级',
   'room.field_hint.max_copies': '可携带张数',
   'room.field_hint.hyper': 'Hyper 标记',

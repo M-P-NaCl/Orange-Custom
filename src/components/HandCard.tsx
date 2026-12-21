@@ -23,7 +23,7 @@ import { CardText } from './CardText';
 import { cardCostText, isDynamicCostCard } from '../shared/cardCost';
 import { t } from '../shared/text';
 
-export function HandCard({ card, selected, marker, showFlavor = false, showRuby = false, showTags = false, resolvedCost, className, ...props }: ComponentPropsWithoutRef<'button'> & {
+export function HandCard({ card, selected, marker, showFlavor = false, showRuby = false, showTags = false, resolvedCost, generated, className, ...props }: ComponentPropsWithoutRef<'button'> & {
   card: CardDefinition; selected?: boolean; marker?: string; showFlavor?: boolean;
   /** 作品名注音只在完整卡面上显示（缩略卡面与卡片选择弹窗都不给，口径见 shared/types.ts）。 */
   showRuby?: boolean;
@@ -34,6 +34,11 @@ export function HandCard({ card, selected, marker, showFlavor = false, showRuby 
    * 不传＝这里没有对局状态可读：普通卡照 `cost` 那格显示，动态卡写「不定」。
    */
   resolvedCost?: number;
+  /**
+   * FB-147（真人 2026-12-21）：这份卡面对应的是**被生成**的卡片实例（「生成卡片」节点发的卡、沙盒放进手牌的那张草稿卡）。
+   * 卡面最外层边框改虚线——只有 GameHand 传它；卡片选择弹窗与定义级预览（工坊实时预览等）照旧。
+   */
+  generated?: boolean;
 }) {
   // FB-052：卡组里那张空白 Hyper 卡数值跟着本席位的 Hyper 卡走，但卡面必须看得出来它还没变成成品卡。
   const blankHyper = isBlankHyperDefinition(card);
@@ -43,7 +48,7 @@ export function HandCard({ card, selected, marker, showFlavor = false, showRuby 
   const hidden = isHiddenCard(card);
   // DEV-215：水印取基础类型的默认图标（有没有卡图都加）；隐藏卡跳过——与 FB-073「别读成真卡」同一档。
   const WatermarkIcon = CARD_TYPE_ICONS[card.cardType];
-  return <button type="button" className={`hand-card ${className ?? ''} ${selected ? 'selected' : ''} ${marker ? 'has-marker' : ''} ${blankHyper ? 'is-blank-hyper' : ''} ${hidden ? 'is-hidden-card' : ''}`} style={cardHueStyle(card)} {...props}>
+  return <button type="button" className={`hand-card ${className ?? ''} ${selected ? 'selected' : ''} ${marker ? 'has-marker' : ''} ${blankHyper ? 'is-blank-hyper' : ''} ${hidden ? 'is-hidden-card' : ''} ${generated ? 'is-generated' : ''}`} style={cardHueStyle(card)} {...props}>
     {/* 卡图与贴在它正下方的那一列标签同属左边那一竖条（真人 2026-11-19 01:46 要的位置）；
         宽度仍由 `.hand-card-media` 上那几条规则给（44 / 72 / 75px），标签因此在窄条里截断。 */}
     <span className="hand-card-media">

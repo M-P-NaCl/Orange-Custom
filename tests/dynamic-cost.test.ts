@@ -206,6 +206,20 @@ describe('dynamic card cost computed by the card’s own cost subgraph', () => {
     expect(cardCostText(card({ dynamicCost: true, costGraphId: 'g-1' }), 7)).toBe('7');
   });
 
+  it('shows the base cost with a question mark out of game when the card opts in (FB-148)', () => {
+    // 真人 2026-12-21：动态费用的「显示数字」子设置——勾上之后，局外读不到现算费用的卡面
+    // 不再写「不定」，改显示这张卡「费用」那格的数字后面加一个问号（仍然斜体——样式同一条 `.cost-dynamic`）；
+    // 对局手牌照旧显示引擎现算的数字、不加问号。只在「费用来自动态计算」勾上时才读这一条。
+    expect(cardCostText(card({ dynamicCost: true, costGraphId: 'g-1', costShowNumber: true }))).toBe('5？');
+    expect(cardCostText(card({ dynamicCost: true, costGraphId: 'g-1', costShowNumber: true }), 7)).toBe('7');
+    // 极端状态（局内现算 0）：照旧显示数字，不是「0？」。
+    expect(cardCostText(card({ dynamicCost: true, costGraphId: 'g-1', costShowNumber: true }), 0)).toBe('0');
+    // 没勾这一条（默认）：局外照旧写「不定」。
+    expect(cardCostText(card({ dynamicCost: true, costGraphId: 'g-1' }))).toBe('不定');
+    // 没勾动态费用：这一勾不生效（勾的值留在作品里），那格数字照旧是费用。
+    expect(cardCostText(card({ costShowNumber: true }))).toBe('5');
+  });
+
   it('prices with a comparison and a branch, not only a literal (DEV-81 的 bug), and can read the 对局 parameter', () => {
     const s = game();
     // 他真作品的形状：等级 > 2 就 30 星，否则就是卡面那格 5 星。当年这条比较让费用那条通道当场抛错、兜底成 0。

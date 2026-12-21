@@ -137,10 +137,14 @@ export function dynamicCostPatch(definition: CardDefinition, on: boolean): Parti
  * 卡面与明细上那一枚星星的文本。
  * `resolved` 是引擎随视图下发的当前费用（局内都有）；没有对局状态时动态卡写「不定」，
  * 免得作者与玩家把一个根本不参与结算的占位数字当成真费用。
+ * FB-148（真人 2026-12-21）：这张卡勾了「显示数字」（`costShowNumber`）时，局外读不到现算费用
+ * 就写「费用」那格的数字后面加一个问号（如「3？」），仍然排斜体（样式同一条 `.cost-dynamic`）；
+ * 对局手牌上照旧显示现算数字、不加问号。只在「费用来自动态计算」勾上时才读这一条。
  */
-export function cardCostText(definition: Pick<CardDefinition, 'cost' | 'costGraphId' | 'dynamicCost'>, resolved?: number): string {
+export function cardCostText(definition: Pick<CardDefinition, 'cost' | 'costGraphId' | 'dynamicCost' | 'costShowNumber'>, resolved?: number): string {
   if (resolved !== undefined) return String(resolved);
-  return isDynamicCostCard(definition) ? tx('room.ui.cost_dynamic') : String(definition.cost ?? 0);
+  if (!isDynamicCostCard(definition)) return String(definition.cost ?? 0);
+  return definition.costShowNumber ? tx('room.ui.cost_dynamic_number', { cost: String(definition.cost ?? 0) }) : tx('room.ui.cost_dynamic');
 }
 
 /** 第一个输出端口能不能当费用用（数值档，或「任意」由引擎当场判）。 */

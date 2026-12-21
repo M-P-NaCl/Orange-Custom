@@ -386,6 +386,10 @@
    与 FB-052 那张空白 Hyper 卡「压暗 ＋ 虚线」同一档做法，两套主题都不换卡片底色。 */
 .hand-card.is-hidden-card{opacity:.88;box-shadow:inset 0 0 0 1px #9aa2ac;border-style:dashed}
 .hand-card.is-hidden-card .card-art{filter:saturate(.35)}
+/* FB-147（真人 2026-12-21）：被生成的卡片实例在手牌卡面上显示虚线框——只把最外层边框的
+    border-style 换成 dashed，透明度与插图照旧（与 FB-052／FB-073「压暗＋虚线」不是一档）；
+    判定是 GameHand 把实例的 generated 标记传进 HandCard（只盖手牌卡面，卡片选择弹窗那份照旧）。 */
+.hand-card.is-generated{border-style:dashed}
 /* DEV-215（真人 2026-12-17）：信息行行首的类型字章＋卡面右下角的默认图标水印。
    字章颜色走 --card-h（Hyper 橙／起步青照旧覆盖颜色），字形认基础类型；水印 88px、很淡（.10）、
    倾斜 -14°、衬在文字之下。水印绝对定位且 z-index:-1，要靠卡面形成层叠上下文才压得住——

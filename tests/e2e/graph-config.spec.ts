@@ -897,6 +897,7 @@ test('the dynamic-cost switch binds one prepared subgraph, hides it when off and
   const costGraphs = async (id: string) => (await stored(id)).effectGraph.graphs.filter((item: { kind: string }) => item.kind === 'function');
   const face = page.locator('.live-card-preview .small-label');
   const dynamic = page.getByRole('checkbox', { name: '费用来自动态计算', exact: true });
+  const showNumber = page.getByRole('checkbox', { name: '显示数字', exact: true });
   const navGraph = (name: RegExp) => page.locator('.graph-navigation').getByRole('button', { name });
 
   await page.goto('/');
@@ -906,6 +907,9 @@ test('the dynamic-cost switch binds one prepared subgraph, hides it when off and
   await expect(face).toContainText('不定');
   await expect(dynamic).toBeChecked();
   await expect(dynamic).toBeEnabled();
+  // FB-148（真人 2026-12-21）：「显示数字」这颗子设置的勾选框只在动态费用勾上时出现（默认没勾＝写「不定」）。
+  await expect(showNumber).toBeVisible();
+  await expect(showNumber).not.toBeChecked();
   // 斜体这条显示口径（真人 2026-11-20）：开着动态费用时卡面那一枚星数排斜体，与写死的费用区分开。
   await expect(face.locator('.cost-dynamic')).toHaveCount(1);
   await expect(face.locator('.cost-dynamic')).toHaveCSS('font-style', 'italic');
@@ -925,6 +929,8 @@ test('the dynamic-cost switch binds one prepared subgraph, hides it when off and
   await page.getByRole('button', { name: '作品属性', exact: true }).click();
   await dynamic.uncheck();
   await expect(face).toContainText('✦ 3');
+  // FB-148：关掉动态费用，那颗子设置的勾选框跟着收起（勾的值留在作品里、不生效——下面再勾上时钉）。
+  await expect(showNumber).toHaveCount(0);
   await expect(page.locator('.help-tip[title*="这张作品已经有一张「费用计算」子图"]')).toHaveCount(1);
   await page.getByRole('button', { name: /效果节点/ }).click();
   await expect(navGraph(/费用算法/)).toHaveCount(0);
@@ -932,6 +938,18 @@ test('the dynamic-cost switch binds one prepared subgraph, hides it when off and
   await page.getByRole('button', { name: '作品属性', exact: true }).click();
   await dynamic.check();
   await expect(face).toContainText('不定');
+  // FB-148：勾上「显示数字」——局外卡面不再写「不定」，改显示这张卡「费用」那格的数字后面加一个问号（仍然斜体）。
+  await expect(showNumber).toBeVisible();
+  await showNumber.check();
+  await expect(face).toContainText('✦ 3？');
+  await expect(face.locator('.cost-dynamic')).toHaveCSS('font-style', 'italic');
+  // 关掉动态费用：子设置收起、卡面回到那格固定数；再勾上：子设置回来，先前勾的值还在。
+  await dynamic.uncheck();
+  await expect(showNumber).toHaveCount(0);
+  await expect(face).toContainText('✦ 3');
+  await dynamic.check();
+  await expect(showNumber).toBeChecked();
+  await expect(face).toContainText('✦ 3？');
   await page.getByRole('button', { name: /效果节点/ }).click();
   await expect(navGraph(/费用算法/)).toHaveCount(1);
   await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
@@ -943,6 +961,8 @@ test('the dynamic-cost switch binds one prepared subgraph, hides it when off and
   const hand = page.locator('.hand-card', { hasText: bound.name }).first();
   await expect(hand).toContainText('✦ 2');
   await expect(hand).not.toContainText('不定');
+  // FB-148：对局手牌照旧显示引擎现算的数字、不加问号（「显示数字」这一勾只换局外那句「不定」）。
+  await expect(hand).not.toContainText('？');
   // 对局里那张手牌卡面也一样：引擎现算的数字排斜体（真人 2026-11-20）。
   await expect(hand.locator('.cost-dynamic')).toHaveCSS('font-style', 'italic');
   await page.screenshot({ path: '.cache/screenshots/dev79-cost-sandbox-hand.png', fullPage: true });

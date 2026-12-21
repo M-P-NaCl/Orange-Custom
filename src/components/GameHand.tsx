@@ -55,6 +55,8 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
         return <HandCard key={item.uid} card={card} selected={selectedCard === item.uid}
           // 引擎这一刻算出来的费用：动态卡必须用它，卡面才不会在一局里退回那格静态数字。
           resolvedCost={priced?.cost}
+          // FB-147：这份卡片实例是被生成的——卡面最外层边框改虚线（只改边框，透明度与插图照旧）。
+          generated={item.generated}
           showFlavor={mode === 'expanded'}
           // 注音、风味文本与卡图下方的标签同一档：只有「展开」这份是完整卡面，紧凑档那张是缩略卡面。
           showRuby={mode === 'expanded'}

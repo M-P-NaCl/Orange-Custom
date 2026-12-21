@@ -650,10 +650,13 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
           反之亦然，内容校验也挡着两者同时为真）。起步卡占独立起步槽（每副只能投 1 张）、开局必进
           起手手牌、弃牌即移除；携带上限写 0（它不进普通构筑池），与 Hyper 那颗同一联动。 */}
       <label className="checkbox-label"><input type="checkbox" checked={!!draft.starter} onChange={e => update(e.target.checked ? { starter: true, hyper: false, maxCopies: 0 } : { starter: false, maxCopies: 3 })} />{t('workshop.starter')}<HelpTip text={t('workshop.starter_hint')} /></label><label className="checkbox-label"><input type="checkbox" checked={!!draft.battleUsable} onChange={e => update({ battleUsable: e.target.checked || undefined })} />{t('workshop.battle_usable')}<HelpTip text={t('workshop.battle_usable_hint')} /></label>
-        {/* 动态费用（真人 2026-11-19 复验改的口）：只有这一颗勾选框，不给挑图。
+        {/* 动态费用（真人 2026-11-19 复验改的口）：主勾选框只有这一颗，不给挑图。
             勾上＝沿用已有那张专属「费用计算」子图，没有就当场生成一张（参数与输出都备好）；
             关掉＝只把那张图藏起来，图本体与绑定都留在作品里。图本体在「效果图」标签里编。 */}
         <label className="checkbox-label"><input type="checkbox" checked={!!draft.dynamicCost} onChange={e => toggleDynamicCost(e.target.checked)} />{t('workshop.cost.dynamic')}<HelpTip text={draft.dynamicCost ? t('workshop.cost.dynamic_hint') : hasCostGraph(draft) ? t('workshop.cost.hidden_hint') : t('workshop.cost.off_hint')} /></label>
+        {/* FB-148（真人 2026-12-21）：动态费用的「显示数字」子设置——只在「费用来自动态计算」勾上时出现；
+            关掉那一条这颗收起，但勾的值留在作品里（不生效，再勾上动态费用时它还在）。 */}
+        {draft.dynamicCost && <label className="checkbox-label"><input type="checkbox" checked={!!draft.costShowNumber} onChange={e => update({ costShowNumber: e.target.checked || undefined })} />{t('workshop.cost.show_number')}<HelpTip text={t('workshop.cost.show_number_hint')} /></label>}
         </>}
       {draft.kind === 'global' && <HelpTip text={t('global.help')} />}{(draft.kind === 'reserve' || draft.kind === 'global') && <div className="form-columns">
         <label>{t('workshop.text_2')}<select value={draft.stacking} onChange={event => update({ stacking: event.target.value as ReserveDefinition['stacking'] })}><option value="cross">{t('workshop.text_3')}</option><option value="stack">{t('workshop.text_4')}</option></select></label>

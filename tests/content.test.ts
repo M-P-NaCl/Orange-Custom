@@ -208,6 +208,7 @@ describe('portable, validated content',()=>{
     // 动态费用（真人 2026-11-19，复验改成「开关 + 一张自动生成、删不掉的专属图」）：
     // `dynamicCost` 是开关、`costGraphId` 是那张图的 ID，两条都是可选字段，随作品与内容包一起走；
     // 旧作品两条都没有照常通过校验、也不被补写（四个版本号一律不动，旧版读到只会把这两条剥掉）。
+    // FB-148（真人 2026-12-21）：「显示数字」子设置（`costShowNumber`）同样随作品与内容包一起走。
     const pack = structuredClone(samplePack());
     const marked = pack.definitions.find(item => item.kind === 'card' && item.cardType === 'boost') as CardDefinition;
     const untouched = pack.definitions.find(item => item.kind === 'card' && item.cardType === 'battle') as CardDefinition;
@@ -215,16 +216,20 @@ describe('portable, validated content',()=>{
     marked.effectGraph!.graphs.push(graph);
     marked.costGraphId = graph.id;
     marked.dynamicCost = true;
+    marked.costShowNumber = true;
     const validated = validatePack(pack);
     const kept = validated.definitions.find(item => item.id === marked.id) as CardDefinition;
     expect(kept.costGraphId).toBe(graph.id);
     expect(kept.dynamicCost).toBe(true);
+    expect(kept.costShowNumber).toBe(true);
     expect('costGraphId' in (validated.definitions.find(item => item.id === untouched.id) as CardDefinition)).toBe(false);
+    expect('costShowNumber' in (validated.definitions.find(item => item.id === untouched.id) as CardDefinition)).toBe(false);
     // .ojpack 一来一回也还在（导出、导入、房间分享都走这条路）。
     const round = decodePack(encodePack(validated));
     const back = round.definitions.find(item => item.id === marked.id) as CardDefinition;
     expect(back.costGraphId).toBe(graph.id);
     expect(back.dynamicCost).toBe(true);
+    expect(back.costShowNumber).toBe(true);
     // 开着开关、却指着一张不存在的图（整图快照替换会弄成这样）：保存当场就该点名。
     const dangling = structuredClone(samplePack());
     const pinned = dangling.definitions.find(item => item.kind === 'card') as CardDefinition;
@@ -239,8 +244,8 @@ describe('portable, validated content',()=>{
     expect(validatePack(dormant).definitions.find(item => item.id === sleeper.id)).toMatchObject({ costGraphId: sleeper.costGraphId });
     // 两条都没有的老作品：校验照过、也不被补写出来（规范哈希因此不变，房间分享不会被惊动）。
     const legacy = structuredClone(samplePack());
-    (legacy.definitions as CardDefinition[]).forEach(item => { if (item.kind === 'card') { delete item.costGraphId; delete item.dynamicCost; } });
-    expect(validatePack(legacy).definitions.every(item => item.kind !== 'card' || !('costGraphId' in item) || !('dynamicCost' in item))).toBe(true);
+    (legacy.definitions as CardDefinition[]).forEach(item => { if (item.kind === 'card') { delete item.costGraphId; delete item.dynamicCost; delete item.costShowNumber; } });
+    expect(validatePack(legacy).definitions.every(item => item.kind !== 'card' || !('costGraphId' in item) || !('dynamicCost' in item) || !('costShowNumber' in item))).toBe(true);
   });
   it('refuses works that pin or impersonate the built-in blank Hyper id (FB-052)',()=>{
     const catalog=toCatalog(samplePack());
