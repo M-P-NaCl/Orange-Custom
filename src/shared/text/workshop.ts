@@ -822,8 +822,9 @@ export const workshopTexts = {
   'workshop.custom_ai.generate': '生成需求文档',
   'workshop.custom_ai.doc': '需求文档（整份交给 AI）',
   'workshop.custom_ai.copy_doc': '复制文档',
-  'workshop.custom_ai.paste_hint': '把 AI 回复里的三段代码分别粘到下面三个框，再点「填入本节点」。',
-  'workshop.custom_ai.fill': '填入本节点',
+  'workshop.custom_ai.upload': '上传 AI 回复 JSON',
+  'workshop.custom_ai.json_hint': '把 AI 回复的 JSON 上传回来：节点的全部字段（范围／配色／落点／三段代码）校验后直接填入。',
+  'workshop.custom_ai.json_too_large': 'JSON 太大（上限 512 KB）。',
   'workshop.custom_ai.limits': '代码长度上限：CSS {p0}／SVG {p1}／JS {p2} 字符。',
 } as const;
 

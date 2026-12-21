@@ -11,7 +11,7 @@ import { nodeConfigFields } from '../src/shared/graph/configuration';
 import { recordNodeProblem } from '../src/shared/graph/placement';
 import { blocksChoice, isPresentationEvent } from '../src/components/presentationQueue';
 import { CUSTOM_EFFECT_LIMITS, runCustomScript, sanitizeSvgMarkup, scopeCss, validateCustomScript, type CustomScriptContext } from '../src/shared/customEffectRuntime';
-import { buildCustomEffectAiDocument } from '../src/shared/customEffectAi';
+import { buildCustomEffectAiDocument, parseCustomEffectResponse } from '../src/shared/customEffectAi';
 import { CONTENT_VERSION, type CardDefinition, type GameState, type PlayerSetup, type Statement } from '../src/shared/types';
 
 /**
@@ -121,8 +121,8 @@ describe('DEV-228 自定义特效：受限运行时', () => {
   });
 });
 
-describe('DEV-228 自定义特效：AI 编写需求文档', () => {
-  it('文档带需求、当前配置与契约关键词（AI 只拿它就能写出能粘的三段代码）', () => {
+describe('DEV-228 自定义特效：AI 编写（需求文档＋回复 JSON 直接填入）', () => {
+  it('文档带需求、当前配置与契约关键词，并写明回复一个 JSON 对象（AI 只拿它就能写出能填的 JSON）', () => {
     const document = buildCustomEffectAiDocument({ requirement: '落点炸开一圈金色光环', scope: 'board', tone: 'gold', css: '.a{}', markup: '<g/>', script: 'return {};' });
     expect(document).toContain('落点炸开一圈金色光环');
     expect(document).toContain('自定义特效');
@@ -133,8 +133,29 @@ describe('DEV-228 自定义特效：AI 编写需求文档', () => {
     expect(document).toContain('棋盘特效'); // 范围的中文名（FLASH_SCOPE_LABELS 同源）
     expect(document).toContain('CSS 代码框现状');
     expect(document).toContain('.a{}');
+    // 真人追加改口径：结果是一个 JSON 文件直接填入所有对应项目——任务说明要写明七个字段。
+    expect(document).toContain('只返回一个 JSON 对象');
+    expect(document).toContain('直接填入节点的全部字段');
+    for (const field of ['scope', 'tone', 'anchor', 'css', 'markup', 'script']) expect(document).toContain(`\`${field}\``);
     // 需求留空也出文档（给一版完整可用的兜底）。
     expect(buildCustomEffectAiDocument({ requirement: '', scope: 'camera', tone: 'seat' })).toContain('镜头');
+  });
+
+  it('回复 JSON：七个字段全收、缺省落档、围栏包着也收；取值／长度／脚本语法错都当场点名', () => {
+    const full = parseCustomEffectResponse('{"scope":"fullscreen","tone":"gold","anchor":"center","css":".a{}","markup":"<g/>","script":"return { durationMs: 500 };"}');
+    expect(full.error).toBeUndefined();
+    expect(full.config).toEqual({ scope: 'fullscreen', tone: 'gold', anchor: 'center', css: '.a{}', markup: '<g/>', script: 'return { durationMs: 500 };' });
+    // 缺省：只给 css 时其余六个字段落缺省档（board／seat／unit／空串）。
+    const minimal = parseCustomEffectResponse('{"css":".a{}"}');
+    expect(minimal.config).toMatchObject({ scope: 'board', tone: 'seat', anchor: 'unit', markup: '', script: '' });
+    // 代码围栏包着也收（AI 常把 JSON 包进 ```json）。
+    expect(parseCustomEffectResponse('```json\n{"scope":"camera"}\n```').config?.scope).toBe('camera');
+    // 取值不对／脚本语法错／JSON 坏了都当场点名。
+    expect(parseCustomEffectResponse('{"scope":"meteor"}').error).toBeTruthy();
+    expect(parseCustomEffectResponse('{"script":"return { durationMs: 500"}').error).toContain('JS 脚本无效');
+    expect(parseCustomEffectResponse('不是 JSON').error).toContain('JSON 解析失败');
+    // 超长：markup 超过上限当场点名（与节点代码框同一条夹取）。
+    expect(parseCustomEffectResponse(`{"markup":"${'x'.repeat(CUSTOM_EFFECT_LIMITS.markupMax + 1)}"}`).error).toBeTruthy();
   });
 });
 

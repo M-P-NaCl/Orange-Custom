@@ -1292,11 +1292,11 @@ test('the 自定义特效 node exposes three code fields, a live preview and the
   // 选中节点：检查器里范围下拉与三块代码框都在（节点内与检查器同一份 config）。
   await page.locator(`.react-flow__node[data-id="${effect.id}"]`).locator('header').click();
   await expect(inspector.getByLabel('特效范围', { exact: true })).toHaveValue('board');
-  await expect(inspector.locator('.custom-code')).toHaveCount(3); // 节点上的三块代码框（AI 粘贴框生成文档后才出现）
+  await expect(inspector.locator('.custom-code')).toHaveCount(3); // 节点上的三块代码框
   // 实时预览：点开就在小盒里画一遍（脚本跑一遍、返回的 markup／css 覆盖静态两段）。
   await inspector.getByRole('button', { name: '预览', exact: true }).click();
   await expect(inspector.locator('.custom-effect-preview')).toBeVisible();
-  // AI 编写：填需求→生成需求文档（整份交给 AI）；文档带需求与契约关键词。
+  // AI 编写：填需求→生成需求文档（整份交给 AI）；文档带需求、契约关键词与 JSON 字段说明。
   const ai = inspector.locator('.custom-effect-ai');
   await ai.getByLabel('需求（想要什么样的特效）').fill('落点炸开一圈金色光环，八道短线向外放射');
   await ai.getByRole('button', { name: '生成需求文档', exact: true }).click();
@@ -1304,12 +1304,9 @@ test('the 自定义特效 node exposes three code fields, a live preview and the
   await expect(doc).toContainText('落点炸开一圈金色光环');
   await expect(doc).toContainText('ctx');
   await expect(doc).toContainText('durationMs');
-  await expect(inspector.locator('.custom-code')).toHaveCount(6); // ＋3 个 AI 粘贴框
-  // 结果直接作为代码/脚本复制粘贴：把 AI 回复的三段粘进粘贴框，点「填入本节点」落进 config。
-  await ai.locator('.custom-code').nth(0).fill('/* css */');
-  await ai.locator('.custom-code').nth(1).fill('<g class="x"/>');
-  await ai.locator('.custom-code').nth(2).fill('return { durationMs: 500 };');
-  await ai.getByRole('button', { name: '填入本节点', exact: true }).click();
+  await expect(doc).toContainText('只返回一个 JSON 对象');
+  // 结果直接填入所有对应项目：上传 AI 回复的 JSON，节点的全部字段（范围／配色／落点／三段代码）校验后直接落进 config。
+  await ai.locator('input[type="file"]').setInputFiles({ name: 'effect.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ scope: 'board', tone: 'gold', anchor: 'unit', css: '/* css */', markup: '<g class="x"/>', script: 'return { durationMs: 500 };' })) });
   await expect(inspector.locator('.custom-code').nth(0)).toHaveValue('/* css */');
   await expect(inspector.locator('.custom-code').nth(1)).toHaveValue('<g class="x"/>');
   await expect(inspector.locator('.custom-code').nth(2)).toHaveValue('return { durationMs: 500 };');
