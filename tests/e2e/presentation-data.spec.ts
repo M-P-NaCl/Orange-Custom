@@ -953,6 +953,15 @@ test('a custom effect plays once on the board layer, waits its returned duration
   await expect(page.locator('.board-fx-custom')).toHaveCount(2);
   await expect(page.locator('.board-fx-custom[data-fx-custom="board"]')).toHaveAttribute('transform', /translate/);
   await expect(page.locator('.board-fx-custom[data-fx-custom="fullscreen"]')).not.toHaveAttribute('transform', /./);
+  // delayMs 排先后（真人 2026-12-22「所有特效都会一起出现、AI 使用的 delayMs 似乎没有生效」）：Board 给每段
+  // 注入 reveal＋段内起跑，不再靠作者 CSS 自觉读 --fx-step-delay。计算样式里两段各按自己的偏移排
+  // （棋盘 0s、全屏 0.2s），且到点前全屏段整段藏着（opacity 0）、棋盘段当场显形（opacity 1）。
+  const customDelayOf = (scope: string) => page.locator(`.board-fx-custom[data-fx-custom="${scope}"]`).evaluate(el => getComputedStyle(el).animationDelay);
+  const customOpacityOf = (scope: string) => page.locator(`.board-fx-custom[data-fx-custom="${scope}"]`).evaluate(el => getComputedStyle(el).opacity);
+  expect(await customDelayOf('board'), '棋盘段按 delayMs 0 排').toBe('0s');
+  expect(await customDelayOf('fullscreen'), '全屏段按 delayMs 200 排').toBe('0.2s');
+  expect(await customOpacityOf('fullscreen'), 'delayMs 200 的全屏段到点前该藏着').toBe('0');
+  expect(await customOpacityOf('board'), 'delayMs 0 的棋盘段当场显形').toBe('1');
   await page.clock.runFor(700 + 250 + 300);
   await expect(page.locator('.board-fx-custom')).toHaveCount(0);
   // 镜头段：只认脚本返回的镜头指令、CSS／SVG 一律不画——这一层一颗元素都不出现；

@@ -195,6 +195,20 @@ interface Props { focusRequest?: { panel: string; serial: number }; overlay?: im
   /** FB-138（真人 2026-12-14）：点棋盘上那颗随从徽标时打开随从明细（对局那边传；地图预览与工坊画布不传）。 */
   onInspectFollower?: (followerId: string) => void;
 }
+/**
+ * DEV-228：段排期兜底（真人 2026-12-22「所有特效都会一起出现、AI 使用的 delayMs 似乎没有生效」）。
+ * 每段根节点上做一次 reveal：`--fx-step-delay` 之前整段藏着（backwards fill 压住第一帧 opacity 0），到点才显形；
+ * 段内动画也默认从那一刻起跑——这条与作者 scopeCss 后的同档选择器、排在后面，作者写更具体的选择器就能盖过它。
+ * 减动效那三道全局闸门把 animation 关掉时退回 `opacity: 1`，静态 markup 仍读得清、只是不再排先后。
+ * 退场淡出走 `.board-fx-custom.is-exiting`、不受这条影响（fill 用 backwards、不 forwards 占住 opacity）。
+ */
+function customStepTimingCss(rootClass: string): string {
+  return [
+    `.${rootClass} { opacity: 1; animation: fx-custom-reveal-${rootClass} 1ms linear backwards; animation-delay: var(--fx-step-delay); }`,
+    `@keyframes fx-custom-reveal-${rootClass} { from { opacity: 0; } to { opacity: 1; } }`,
+    `.${rootClass} .fx-custom, .${rootClass} .fx-custom * { animation-delay: var(--fx-step-delay); }`,
+  ].join('\n');
+}
 export function Board({ focusRequest, overlay, selectablePanels = [], selectablePlayers = [], onSelectPlayer, choiceTag, cue, positions, map, game, live, small, selected, onSelect, onMove, showIds, onInspect, cameraTools, marquee, multiSelected = [], onMarqueeSelect, onPanelToggle, spawnSeats, autoOverview, flashes, cameraFlashes, fxExiting, onInspectFollower }: Props) {
   const [drag, setDrag] = useState<string>();
   // FB-071：编辑器里的橡皮筋框选（棋盘坐标，画在 svg 里所以跟着镜头一起缩放）与「按住空格平移」的按键状态。
@@ -975,7 +989,7 @@ export function Board({ focusRequest, overlay, selectablePanels = [], selectable
       return <g key={`board-fx-custom-${cue!.seq}-${index}`} className={`board-fx-custom ${rootClass} ${fxExiting ? 'is-exiting' : ''}`} data-fx-custom={step.scope}
         transform={step.scope === 'board' ? `translate(${x},${y})` : undefined}
         style={{ '--fx-color': step.color, '--fx-duration': `${customCue.durationMs}ms`, '--fx-step-delay': `${step.delayMs}ms`, '--fx-step-duration': `${step.durationMs}ms`, '--fx-view-x': `${viewRect.x}`, '--fx-view-y': `${viewRect.y}`, '--fx-view-w': `${viewRect.width}`, '--fx-view-h': `${viewRect.height}`, '--fx-view-cx': `${viewRect.x + viewRect.width / 2}`, '--fx-view-cy': `${viewRect.y + viewRect.height / 2}` } as React.CSSProperties}>
-        <style>{scopeCss(step.css, rootClass)}</style>
+        <style>{scopeCss(step.css, rootClass)}{'\n'}{customStepTimingCss(rootClass)}</style>
         <g className="fx-custom" dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(step.markup) }} />
       </g>;
     })}</g></svg>}
