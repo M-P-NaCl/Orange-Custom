@@ -1,5 +1,12 @@
 # 项目进度与交接
 
+## 2026-12-22 · DEV-228 修「第一版特效颜色纯黑」：Board 给 `.fx-custom` 容器默认 `fill: var(--fx-color)` 靠继承兜底，AI 文档「颜色」改口径
+
+- 基线：`master` / `8715532`（AI 文档示例之后），接手时工作树干净。真人报（原话）：「目前AI反复出现第一版特效颜色纯黑的问题」——确认根因：SVG 形状不写 `fill` 默认是**黑**的，而此前颜色全指望作者 CSS 自觉给形状上 `fill: var(--fx-color)`；AI 第一版多半没上（或选择器没匹配到形状），于是纯黑。
+- 实现：`Board` 的段级兜底（`customStepTimingCss` 改名 `customStepFallbackCss`）里给 `.fx-custom` 容器加一条 `fill: var(--fx-color)`——SVG `fill` 是可继承属性，没上色的形状靠继承吃到这段颜色；形状自己写 `fill`／`stroke`（含 `fill: none` 只描边）就盖过它。AI 文档「SVG 标记·颜色」改口径：Board 兜底没上色的形状、描边／只描边／特定色自己写。
+- 验证：tsc／text 3782 条无死 key／nodes 129／unit 58 文件 **898** 项；定向 e2e（presentation-data `--grep=DEV-228` 加判据：markup／css 全空、形状不写 fill 的那颗计算 fill ＝ `rgb(217, 161, 58)`（#d9a13a）、不是纯黑）；`verify:presentation` 全绿（5 组 56 项）。
+- 状态：开发完成、未打包。口径：颜色兜底在 Board（继承），作者不写 fill 也非黑；描边、只描边（`fill: none`）、特定色仍是作者的活。
+
 ## 2026-12-22 · DEV-228 修「delayMs 不排先后」：段排期改由 Board 兜底注入（reveal＋段内起跑），不再靠作者 CSS 自觉读 --fx-step-delay
 
 - 基线：`master` / `62f4f75`（exitOverview 之后），接手时工作树干净。真人报（原话）：「目前所有特效都会一起出现，AI使用的delayMs似乎没有生效」——确认根因：段排期此前只是把 `--fx-step-delay` 挂到根上、**指望作者 CSS 自己写 `animation-delay: var(--fx-step-delay)`**；AI 生成的 CSS 多半没写（或写了没配隐藏首帧），于是各段都从 0 起跑、一起显形。

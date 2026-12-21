@@ -983,4 +983,11 @@ test('a custom effect plays once on the board layer, waits its returned duration
   emit({ type: 'customEffect', actor: seat, durationMs: 700, steps: [{ delayMs: 0, durationMs: 700, markup: '', css: '', color: '#5aa7d9', exitOverview: true, camera: { glide: { zoom: 1.6, holdShare: 0.3 } } }] });
   await expect(overviewButton, 'exitOverview 段：全图该退掉、镜头解锁回玩家').toHaveAttribute('aria-pressed', 'false');
   await page.clock.runFor(700 + 250 + 300);
+  // 颜色兜底（真人 2026-12-22「第一版特效颜色纯黑」）：markup 与 css 都空着、形状不写 fill——Board 给 `.fx-custom`
+  // 容器默认 `fill: var(--fx-color)` 靠继承兜住，这颗形状该吃到这段的颜色（#d9a13a），不是 SVG 默认的黑。
+  emit({ type: 'customEffect', actor: seat, durationMs: 500, steps: [{ delayMs: 0, durationMs: 500, scope: 'board', markup: '<circle r="4"/>', css: '', color: '#d9a13a' }] });
+  const bare = page.locator('.board-fx-custom circle');
+  await expect(bare).toHaveCount(1);
+  expect(await bare.evaluate(el => getComputedStyle(el).fill), '没写 fill 的形状该兜底成这段颜色、不是纯黑').toBe('rgb(217, 161, 58)');
+  await page.clock.runFor(500 + 250 + 300);
 });
