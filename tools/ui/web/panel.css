@@ -13,8 +13,26 @@
   line-height: 1.5;
   color: #21252b;
 }
-#forge-ui-tool.collapsed .forge-ui-drawer { display: none; }
-#forge-ui-tool.collapsed .forge-ui-head { position: fixed; top: 8px; right: 8px; bottom: auto; width: auto; }
+/* 收起：藏起抽屉主体（模式/导航/内容），只留头部缩成右上角一张小卡（含「展开」）。
+   头部是抽屉的子元素——整抽屉 display:none 会把「展开」自己也藏掉、再也点不开，所以藏的是主体而非抽屉。
+   align-self:flex-start ＋ width:auto 让抽屉在右侧那列里缩到头部大小、贴顶，不再占满一列。 */
+#forge-ui-tool.collapsed .forge-ui-drawer {
+  align-self: flex-start;
+  width: auto;
+  margin: 8px;
+  border: 1px solid #e2e5e9;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(33, 37, 43, 0.1);
+  overflow: visible;
+}
+#forge-ui-tool.collapsed .forge-ui-modes,
+#forge-ui-tool.collapsed .forge-ui-nav,
+#forge-ui-tool.collapsed .forge-ui-body { display: none; }
+#forge-ui-tool.collapsed .forge-ui-head { border-bottom: 0; }
+#forge-ui-tool.collapsed .forge-ui-title,
+#forge-ui-tool.collapsed .forge-ui-status,
+#forge-ui-tool.collapsed .forge-ui-restart { display: none; }
+html[data-theme='dark'] #forge-ui-tool.collapsed .forge-ui-drawer { border-color: #3f3f3f; }
 
 .forge-ui-drawer {
   pointer-events: auto;
@@ -129,3 +147,25 @@ html[data-theme='dark'] .forge-ui-tabs button, html[data-theme='dark'] .forge-ui
 html[data-theme='dark'] .forge-ui-form input, html[data-theme='dark'] .forge-ui-form select, html[data-theme='dark'] .forge-ui-form textarea { background: #2f2f2f; border-color: #4a4a4a; color: #e6e6e6; }
 html[data-theme='dark'] .forge-ui-key code, html[data-theme='dark'] .forge-ui-cands code { background: #333; }
 html[data-theme='dark'] .forge-ui-item { border-bottom-color: #3f3f3f; }
+
+/* ------------------------------------------------------------------ 标记包裹还原
+ * build:ui 的文本插件把 `{t('key')}` 包进 `<span data-text-key>`，替身的是一个纯文本节点；
+ * 可游戏样式里有一批 `父>span`／`父 span` 结构选择器（`.work-filter-open>span` 给「排序 · 筛选」
+ * 的计数徽标上样式、`.work-picker-tabs>button>span`、`.brand>span:last-child` 等），本意只命中那颗
+ * 徽标 span，现在把正文包裹也一并命中——于是「排序 · 筛选」「效果节点」这类「正文＋计数徽标」的
+ * 按钮，正文被染成徽标样（9px、底色、圆角），与真实游戏（dist/client，无包裹）显示不同。
+ * 这里把包裹的可视样式还原成继承父级（＝文本节点本来的样子）。**不重置 display/white-space**：
+ * 导航折叠 `.nav-item>span{display:none}` 之类仍要生效（导航标签是变量、插件本就不包它）。
+ * `!important` 压过同特异度的结构选择器；本文件注入在游戏样式（head）之后。只进工具代理链，不进主构建。 */
+span[data-text-key] {
+  font: inherit !important;
+  color: inherit !important;
+  background: transparent !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  opacity: 1 !important;
+  letter-spacing: inherit !important;
+  box-shadow: none !important;
+}

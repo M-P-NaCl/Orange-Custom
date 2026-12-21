@@ -59,6 +59,13 @@ test('mobile cues stay on board, skip a CPU burst and honor reduced motion acros
   await expect(page.getByRole('button', { name: '返回房间', exact: true })).toBeVisible();
 });
 
+// FB-145（真人 2026-12-20）：卡面卡文与明细窗口统一——手牌卡面说明那个 <p> 与 .description-text 同一档
+// white-space:pre-wrap（作者主动添加的换行由此生效）。角色卡面 .character-card-info p 与它是同一条规则。
+test('card face descriptions use the details-window wrapping (FB-145)', async ({ page }) => {
+  await match(page);
+  await expect(page.locator('.hand-card p').first()).toHaveCSS('white-space', 'pre-wrap');
+});
+
 
 test('map details animate in and retain panel and backdrop through close and Escape', async ({ page }) => {
   await match(page);

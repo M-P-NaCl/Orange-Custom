@@ -550,6 +550,31 @@ test('an author-written notice pops in the standard cue shell without touching a
 });
 
 
+// FB-144（真人 2026-12-20）：移交卡片与生成卡片各弹一条——移交带双方名字、生成只报张数（真人拍板都不带卡名）。
+test('the transfer and generate card popups render the agreed wording (FB-144)', async ({ page }) => {
+  const { emit, view } = await match(page);
+  // 生成卡片：正文只有张数。
+  emit({ type: 'cardGenerated', actor: 'u0', count: 1, source: '卡片「测试作品」' });
+  await page.clock.runFor(320);
+  const gen = page.locator('.presentation-cardGenerated');
+  await expect(gen).toBeVisible();
+  await expect(gen.locator('strong')).toHaveText('生成了 1 张卡片');
+  await expect(gen.locator('.cue-resource-source')).toHaveText('卡片「测试作品」');
+  await page.clock.runFor(2000);
+  await expect(page.locator('.presentation-cue')).toHaveCount(0);
+  // 移交卡片：正文带双方名字；from 解析到 Boss NPC 的角色名（与界面 name() 同一套解析）。
+  const boss = view.npcs.find(npc => npc.boss)!;
+  emit({ type: 'cardTransfer', actor: 'u0', from: boss.id, source: '卡片「测试作品」' });
+  await page.clock.runFor(320);
+  const transfer = page.locator('.presentation-cardTransfer');
+  await expect(transfer).toBeVisible();
+  await expect(transfer.locator('strong')).toHaveText(`演出测试玩家 获得了 ${view.catalog.characters[boss.characterId].name} 的卡片`);
+  await expect(transfer.locator('.cue-resource-source')).toHaveText('卡片「测试作品」');
+  await page.clock.runFor(2000);
+  await expect(page.locator('.presentation-cue')).toHaveCount(0);
+});
+
+
 // FB-053：场地事件发动时不再只留一行日志——发动的项目一项弹一次窗（正文与来源行都由引擎给）。
 test('an activated field event pops its own announcement window (FB-053)', async ({ page }) => {
   const { emit } = await match(page);

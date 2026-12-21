@@ -665,6 +665,27 @@ describe('normal rules and deterministic games', () => {
       position: result.state.players[0].position, movement: result.state.movement,
     }).toEqual({ hp: s.players[0].hp, stars: s.players[0].stars, position: s.players[0].position, movement: s.movement });
   });
+  // FB-144（真人 2026-12-20）：移交卡片与生成卡片各弹一次窗——移交写「{recipient} 获得了 {owner} 的卡片」（不带卡名）、
+  // 生成写「生成了 1 张卡片」（只报张数）。与抽牌／弃牌同档：同一条事件既留对局日志又带弹窗演出。
+  it('pops transfer and generate card presentations with the agreed wording (FB-144)', () => {
+    // 移交：u0 手里那张转交给 u1——卡片真的移过去，弹窗与日志都写「玩家1 获得了 玩家0 的卡片」。
+    const s = game(2);
+    s.players[0].hand.push({ uid: 'to-u1', definitionId: 'seed-rest' });
+    const transferred = executeEffect(s, card(s, [{ op: 'transferCard', target: literal('u1'), card: literal('to-u1') }]), [], false);
+    expect(transferred.state.players[1].hand.some(c => c.uid === 'to-u1'), '卡片确实转到 u1 手里').toBe(true);
+    const transferCue = transferred.state.events.find(event => (event.presentation as { type?: string } | undefined)?.type === 'cardTransfer');
+    expect(transferCue, '移交应弹一条 cardTransfer').toBeDefined();
+    expect(transferCue!.presentation).toMatchObject({ type: 'cardTransfer', actor: 'u1', from: 'u0', source: '卡片「测试效果」' });
+    expect(transferCue!.text).toBe('玩家1 获得了 玩家0 的卡片');
+    // 生成：效果给自己生成一张——卡进手，弹窗与日志都写「生成了 1 张卡片」。
+    const g = game(2);
+    const generated = executeEffect(g, card(g, [{ op: 'giveCard', target: self, cardId: 'seed-rest' }]), [], false);
+    expect(generated.state.players[0].hand.some(c => c.definitionId === 'seed-rest' && c.generated), '生成的那张进了 u0 手牌').toBe(true);
+    const genCue = generated.state.events.find(event => (event.presentation as { type?: string } | undefined)?.type === 'cardGenerated');
+    expect(genCue, '生成应弹一条 cardGenerated').toBeDefined();
+    expect(genCue!.presentation).toMatchObject({ type: 'cardGenerated', actor: 'u0', count: 1, source: '卡片「测试效果」' });
+    expect(genCue!.text).toBe('生成了 1 张卡片');
+  });
   it('settles passive dice modifiers per roll purpose with last-wins faces (FB-021)', () => {
     const s = game(1);
     // 常驻数值（角色定义上的 plain passive）：骰子数量 +1、点数限定为 {4,5}。

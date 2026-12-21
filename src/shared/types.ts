@@ -507,6 +507,10 @@ export type PresentationData =
   | { type: 'draw'; actor: string; count: number; source?: string }
   /** 弃牌与抽牌同为暗牌：只显示张数，不公开是哪张卡（视图里也只有弃牌堆张数，没有堆内容）。 */
   | { type: 'discard'; actor: string; count: number; source?: string }
+  /** FB-144：移交卡片弹窗——actor＝收到卡片的那一席，from＝卡片原来的持有者。判别联合的新变体：旧客户端读到不认识的类型只是不弹这个窗（与 discard 那次同口径），四个版本号一律不动。 */
+  | { type: 'cardTransfer'; actor: string; from: string; source?: string }
+  /** FB-144：生成卡片弹窗——actor＝收到卡片的那一席，count＝这次生成的张数（「生成卡片」节点每次生成 1 张）。 */
+  | { type: 'cardGenerated'; actor: string; count: number; source?: string }
   /** FB-138：随从的获得／失去／交换／复活弹窗。name 为结算时快照的随从角色名；actor 是随从实例 ID（界面按主人解析位置）。旧客户端读到不认识的类型只是不弹这个窗（同 FB-032／FB-053 口径）。 */
   | { type: 'follower'; actor: string; action: 'gain' | 'lose' | 'swap' | 'revive'; name?: string; source?: string }
   /** FB-022：储备效果的获得 / 结束 / 消耗 / 到期弹窗；name 为结算时快照的展示名。 */

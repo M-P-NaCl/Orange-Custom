@@ -951,6 +951,8 @@ describe('typed graph compiler and runtime', () => {
     const result = s.run(); expect(result.trace.error).toBeUndefined(); expect(result.state.players[1].hand.some(c => c.uid === card.uid)).toBe(true); expect(result.state.players[0].hand.some(c => c.uid === card.uid)).toBe(false);
     expect(objectProperty(result.state, ref('card', card.uid), 'owner', context(result.state, 'u0'), false)).toEqual(ref('player', recipient.id));
     expect(objectProperty(result.state, ref('card', card.uid), 'definition', context(result.state, 'u0'), false)).toEqual(ref('cardDefinition', card.definitionId));
+    // FB-144：「转交指定手牌」这颗节点同样弹一条 cardTransfer 弹窗、留一条日志（与语句路径同档）。
+    expect(result.state.events.some(event => (event.presentation as { type?: string } | undefined)?.type === 'cardTransfer')).toBe(true);
   });
   it('treats missing references as optional and queries board relationships', () => {
     const { state } = setup(), ctx = context(state, 'u0');

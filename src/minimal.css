@@ -264,6 +264,10 @@ html:not([data-theme="dark"]) .app-shell:has(.game-page) .board-area { backgroun
 .content-details h2, .sandbox-header h1 { margin: 0; }
 .content-details h3 { margin: 16px 0 8px; }
 .description-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* FB-145（真人 2026-12-20）：卡面卡文与明细窗口统一——作者主动添加的换行在卡面上也生效。明细窗口就是上面
+   .description-text 那档 white-space:pre-wrap；这里把手牌卡面（HandCard）与角色卡面（CharacterCard）的说明文字
+   补成同一档。flavor-text 本来就自带 pre-wrap，这条对它无副作用；棋盘缩略卡面的两行截断照旧（pre-wrap 只管换行）。 */
+.hand-card p, .character-card-info p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .flavor-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

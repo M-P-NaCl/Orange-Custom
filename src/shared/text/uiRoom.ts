@@ -593,6 +593,9 @@ export const uiRoomTexts = {
   'room.ui.jsxp.4': '{p0} · 获得 {p1} 张卡片',
   'room.ui.jsxp.5': '{p0} · 丢弃 {p1} 张卡片',
   'room.ui.jsxp.6': '{p0} · 储备效果「{p1}」{p2}',
+  // FB-144（真人 2026-12-20）：移交卡片与生成卡片两种弹窗的正文（真人拍板照反馈原文、不带卡名）。
+  'room.ui.card_transfer_cue': '{p0} 获得了 {p1} 的卡片',
+  'room.ui.card_generate_cue': '生成了 {p0} 张卡片',
   'room.ui.jsxp.7': '攻击值 {p0}',
   'room.ui.jsxp.8': '{p0} · 第 {p1} 版',
   'room.ui.jsxp.9': '最近 {p0} 条',

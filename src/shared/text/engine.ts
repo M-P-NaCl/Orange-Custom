@@ -17,6 +17,9 @@ export const engineTexts = {
   'engine.log.move_method_warp': '传送',
   'engine.log.discard_cards': '{unit} 丢弃了 {count} 张卡片',
   'engine.log.draw_cards': '{name} 获得 {count} 张卡片',
+  // FB-144（真人 2026-12-20）：移交卡片与生成卡片各留一条对局日志（与抽牌／弃牌同档：同一事件带弹窗演出）。
+  'engine.log.card_transfered': '{recipient} 获得了 {owner} 的卡片',
+  'engine.log.card_generated': '生成了 {count} 张卡片',
   'engine.log.recovered_hp': '{unit} 恢复了 {amount} HP',
   'engine.log.damage_taken': '{unit} 受到 {amount} 点伤害',
   'engine.log.hp_changed': '{unit} 的 HP {direction} {amount}',

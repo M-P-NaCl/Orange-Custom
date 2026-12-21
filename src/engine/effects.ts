@@ -166,6 +166,9 @@ function effectRunner(
     recipient.hand.push(card);
     // DEV-75：效果「生成卡片」发到手，同样算这张卡被获得（空白定义生成的那份也一样）。
     hooks.push(...cardAcquireHookEvents(s, context(s, recipient.id, recipient.id, 0, { ...cardEvent(card), eventActor: ctx.self, eventMethod: 'generate' })));
+    // FB-144：生成卡片留一条对局日志并弹一次窗（「生成了 N 张卡片」，与抽牌／弃牌同档）。来源标签照 presentationOrigin 那套。
+    const origin = presentationOrigin(s, sourceId());
+    log(s, t('engine.log.card_generated', { count: 1 }), 'card', { player: recipient.id, sourceId: sourceId(), presentation: { type: 'cardGenerated', actor: recipient.id, count: 1, ...(origin && { source: origin }) } });
     return ref('card', card.uid);
   }
   // FB-020：卡片实例随行的记录存储（记忆 scope 'card'、写入与手牌标记共用）。
@@ -415,6 +418,9 @@ function effectRunner(
                   owner.hand = owner.hand.filter(c => c.uid !== found.card.uid); recipient.hand.push(found.card);
                   // DEV-75：从别席手里转过来的那一张也认「获得此卡时」（绑收到那一席手里的实例）。
                   hooks.push(...cardAcquireHookEvents(s, context(s, recipient.id, recipient.id, 0, { ...cardEvent(found.card), eventActor: owner.id, eventMethod: 'transfer' })));
+                  // FB-144：移交卡片留一条对局日志并弹一次窗（「{recipient} 获得了 {owner} 的卡片」，真人拍板不带卡名）。
+                  const origin = presentationOrigin(s, currentSource);
+                  log(s, t('engine.log.card_transfered', { recipient: unitName(s, recipient.id), owner: unitName(s, owner.id) }), 'card', { player: recipient.id, sourceId: currentSource, presentation: { type: 'cardTransfer', actor: recipient.id, from: owner.id, ...(origin && { source: origin }) } });
                 } else {
                   owner.hand = owner.hand.filter(c => c.uid !== found.card.uid); discardCard(s, found.card); logDiscard(s, owner.id, 1, presentationOrigin(s, currentSource));
                   hooks.push({ hook: 'onDiscard', context: context(s, owner.id, owner.id, 0, { ...cardEvent(found.card), eventActor: ctx.self }) });
@@ -715,7 +721,11 @@ function effectRunner(
           const [card] = p.hand.splice(index, 1);
           target.hand.push(card);
           // DEV-75：旧式「转移卡片」语句同样登记这一条（与上面那份 transferCard 同一个途径）。
-          hooks.push(...cardAcquireHookEvents(s, context(s, target.id, target.id, 0, { ...cardEvent(card), eventActor: p.id, eventMethod: 'transfer' }))); break;
+          hooks.push(...cardAcquireHookEvents(s, context(s, target.id, target.id, 0, { ...cardEvent(card), eventActor: p.id, eventMethod: 'transfer' })));
+          // FB-144：旧式「转移卡片」语句同样留日志＋弹窗（与上面那颗节点同档）。
+          const origin = presentationOrigin(s, currentSource);
+          log(s, t('engine.log.card_transfered', { recipient: unitName(s, target.id), owner: unitName(s, p.id) }), 'card', { player: target.id, sourceId: currentSource, presentation: { type: 'cardTransfer', actor: target.id, from: p.id, ...(origin && { source: origin }) } });
+          break;
         }
         case 'change': {
           const id = textId(ev(node.target)); const value = ev(node.amount); const p = unit(s, id);

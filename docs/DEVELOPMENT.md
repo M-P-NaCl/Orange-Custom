@@ -1,5 +1,47 @@
 # 项目进度与交接
 
+## 2026-12-21 · DEV-224 FB-145 让卡面支持主动换行：手牌与角色卡面统一明细窗口那档
+
+- 基线：`d45fcf6`（界面审查工具）＋ DEV-221/222 的未提交工作树（`tools/ui/web/panel.css` 与本页记录，照旧保留）。真人反馈（台账 FB-145 原话）：「现在卡面的卡文是不会主动换行的，主动添加的换行仅在明细窗口中生效，需要将二者统一为后者。」一轮 ask_user_question 拍板范围：手牌卡面（HandCard）与角色卡面（CharacterCard）两处都改。
+- 根因：明细窗口的说明文字挂 `.description-text{white-space:pre-wrap; overflow-wrap:anywhere}`，作者主动加的换行（\n）因此生效；卡面那两处——`HandCard.tsx` 与 `CharacterCard.tsx` 里的 `<p><CardText text={…description} /></p>`——没有这条，默认 `white-space:normal` 把 \n 折叠成空格，所以只有明细窗口认换行。
+- 修复（`src/minimal.css` 一条规则、不动 JSX 与四个版本号）：`.hand-card p, .character-card-info p { white-space: pre-wrap; overflow-wrap: anywhere; }`——与 `.description-text` 同一档。flavor-text 本来就自带 pre-wrap，这条对它无副作用；棋盘缩略卡面的两行截断（`game-stage.css` 的 `-webkit-line-clamp`）照旧生效（pre-wrap 只管换行、不改截断）。
+- 判据：`tests/e2e/presentation-layout.spec.ts` 增一条（对局手牌卡面说明 `<p>` 计算样式 `white-space: pre-wrap`）；`tests/e2e/app-workshop.spec.ts` 增一条（新建角色、填「作者说明」，角色实时预览 `.character-card-info p` 同一档——角色预览与等待室「你的角色」、作品明细里嵌的是同一份 `.character-card`，在这儿量到即那两处也成立）。
+- 验证：verify:quick 全绿（tsc 0 错、词条 3746/23 域无死 key、节点 126/46、57 文件 869 单测）；定向浏览器分组（app-workshop 等四组）64 项全绿（57.6 秒），含手牌／角色卡面两条新走查，app-library/app-lobby/presentation-choice 回归无碍。未打包、未提交。
+- 状态：功能完成，台账 FB-145 `resolve` 到**待验证**（修复标识＝构建号 `375932dcea8f5ae8`，挂 DEV-224）。复验路径：给一张卡或一个角色的说明里打一个换行 → 工坊实时预览、对局手牌（展开档）、卡片选择弹窗、等待室角色卡上的卡文都应断在作者加的那一行（与明细窗口一致）。开放口径（本波定的，要改说一声）：① 只动「卡面」两处（手牌卡面＋角色卡面）；通用选择窗口的行、构筑行、作品库卡行那些不是卡面的说明照旧折叠；② 明细窗口本来就是这一档、不再动；③ 纯 CSS，四个版本号、存档与 `.ojpack` 一律不动。
+
+## 2026-12-21 · DEV-223 FB-144 新增更多弹窗提示：移交卡片与生成卡片各弹一条
+
+- 基线：`d45fcf6`（界面审查工具）＋ DEV-221/222 的未提交工作树（照旧保留）。真人反馈（台账 FB-144 原话）：「给以下场景新增弹窗——移交卡片：玩家A 获得了 玩家B 的卡片；生成卡片：生成了 X 张卡片」。一轮 ask_user_question 当场拍板：① 移交弹窗照原文「{recipient} 获得了 {owner} 的卡片」、不带卡名；② 生成弹窗照原文张数式「生成了 {count} 张卡片」（「生成卡片」节点每次只生成 1 张）、不带卡名与收卡人。
+- 现状：移交与生成此前都是「静默」的——`transferCard`（节点与旧式语句两条路径）与 `giveCard` 只登记 onAcquire/onTake 钩子（DEV-75），既无对局日志也无演出。
+- 实现：
+  - `shared/types.ts` 的 `PresentationData` 判别联合加两个新变体：`cardTransfer`（actor＝收到卡片的那一席、from＝原持有者）与 `cardGenerated`（actor＝收卡席、count＝张数）。旧客户端读到不认识的类型只是不弹（与 discard 同口径），四个版本号一律不动。
+  - `engine/effects.ts`：`giveCard()` 在卡进手后补一条 `engine.log.card_generated`（「生成了 {count} 张卡片」）＋ `cardGenerated` 演出；`transferCard` 的**节点路径**（operation 分支）与**旧式语句路径**各补一条 `engine.log.card_transfered`（「{recipient} 获得了 {owner} 的卡片」）＋ `cardTransfer` 演出。来源标签一律走 `presentationOrigin`（与抽牌／弃牌／储备同一套），事件 kind 用 `card`、player 落收卡席。节点路径的自转自（recipient===owner）在转移前就 return、不弹。
+  - `components/presentationQueue.ts`：两种新类型归入抽牌／弃牌那一档——优先级 0（队列裁剪先牺牲）、停留 800ms（quick 档）、`blocksChoice` 不压住待选择。
+  - `components/GamePresentation.tsx`：演出台加两个分支——生成＝卡背＋Sparkles＋「生成了 N 张卡片」；移交＝卡背＋ArrowRight＋「{recipient} 获得了 {owner} 的卡片」；来源行照旧 `.cue-resource-source`。
+  - 词条四条：`engine.log.card_transfered`／`engine.log.card_generated`（engine 域，对局日志）＋ `room.ui.card_transfer_cue`／`room.ui.card_generate_cue`（uiRoom 域，弹窗正文）。
+- 判据：`tests/engine.test.ts` 增一条（语句路径：移交后卡片确实到 u1 手里、cardTransfer 演出的 actor/from/source 与日志整句「玩家1 获得了 玩家0 的卡片」；生成后卡进 u0 手牌、cardGenerated 演出与日志「生成了 1 张卡片」）；`tests/graph.test.ts`「转交指定手牌」那条补一条 cardTransfer 演出断言（节点路径）；`tests/e2e/presentation-data.spec.ts` 增一条走查（emit 两种演出，钉正文与来源行、quick 档自动收起）。
+- 验证：verify:quick 全绿（tsc 0 错、词条 3746/23 域无死 key、节点 126/46、57 文件 869 单测）；定向浏览器分组（presentation-data 等四组）70 项全绿（1.2 分，构建随 verify 通过），含 FB-144 弹窗走查一条，app-sandbox/app-play 承接引擎落点回归无碍。未打包、未提交。
+- 状态：功能完成，台账 FB-144 `resolve` 到**待验证**（修复标识＝构建号 `375932dcea8f5ae8`，挂 DEV-223）。复验路径：对局／沙盒里让一张卡「转交指定手牌」或让效果「生成卡片」→ 画面中央应各弹一条（移交写双方名字、生成只报张数），对局日志同步留一行。开放口径（本波定的，要改说一声）：① 弹窗正文照真人给的原文、不带卡名（生成节点每次 1 张，张数恒为 1）；② 与抽牌／弃牌同档——quick 800ms、不压待选择、优先级 0 可裁剪；③ 旧式语句路径的自转自（target===self）也会弹一条（节点路径不弹）；④ 旧客户端读到新类型不弹、四个版本号不动。
+
+## 2026-12-21 · DEV-222 界面管理工具收起后无法再展开
+
+- 基线：`4737f8e` ＋ DEV-220/221 的未提交工作树。真人报告：「『界面管理』的菜单收起之后就没办法再打开，解决这个问题」。
+- 根因：收起按钮 `.forge-ui-collapse` 在 `.forge-ui-head` 里，而 head 是 `.forge-ui-drawer` 的子元素；旧样式 `#forge-ui-tool.collapsed .forge-ui-drawer{display:none}` 把整个抽屉（连带头部）一起藏掉，「展开」自己也随之不可见、点不到。旁边那条 `collapsed .forge-ui-head{position:fixed;top:8px;right:8px}` 救不了它——fixed 子元素照样被 `display:none` 的祖先移出渲染树。
+- 修复（`tools/ui/web/panel.css`，纯样式、不动 JS——收起/展开的 class 切换与按钮文字本就正确）：收起时不藏整个抽屉，改藏抽屉主体（`.forge-ui-modes`／`.forge-ui-nav`／`.forge-ui-body` 各 `display:none`）；抽屉 `align-self:flex-start; width:auto; margin:8px` 在右侧那列里缩到头部大小、贴顶，不再占满一列；头部藏起标题/状态/重启、只留「展开」，`border-bottom:0` ＋圆角阴影成一张小卡；暗色补一条边框色 `#3f3f3f`。
+- 判据/验证：浏览器实测（系统 Chrome，1440×900）——点「收起」后 `collapsed=true`、「展开」可见且落在右上角（bounding box x1377,y19，即 8px 边距内）、抽屉主体不可见、游戏页完整露出；点「展开」后 `collapsed=false`、抽屉还原、按钮文字回「收起」。`tools/ui/selftest.mjs` 23 项仍绿。
+- 状态：完成，待真人复验（点「收起」→ 右上角留一张「展开」小卡 → 点它还原）。开放口径：收起态只含「展开」一颗；若要连状态/重启一起留在收起态，去掉那三条 `.forge-ui-title/.forge-ui-status/.forge-ui-restart{display:none}` 即可。
+
+## 2026-12-21 · DEV-221 界面管理工具部分元素显示与真实游戏不同：标记包裹撞上 `父>span` 结构选择器
+
+- 基线：`4737f8e`（界面审查工具&端口清理工具）＋ DEV-220 的未提交工作树。真人报告：「界面管理工具中一部分界面元素的显示与实际游戏中不同，例如作品信息界面里的『效果节点(X)』标签，以及工坊界面中的『排序筛选』等」。
+- 根因：`build:ui` 的文本插件（DEV-218）把 `{t('key')}` 包进 `<span data-text-key>`，替身的是一个纯文本节点。可 `src/styles.css` 里有一批 `父>span`／`父 span` 结构选择器，本意只命中「正文＋计数徽标」按钮里那颗**徽标 span**——`.work-filter-open>span`（「排序 · 筛选」徽标：9px、底色 `#e8eedd`、圆角）、`.work-picker-tabs>button>span`、编辑器页签的计数、`.brand>span:last-child` 等。包裹一插进去按钮里就有两个 span 子元素，这些选择器把**正文包裹也一并命中**，正文于是被染成徽标样。真实游戏（`dist/client`）没有包裹、显示正常——差异只出现在工具预览（`.cache/ui-client`）。这是插件那波就记下的「个别 `父>span` 选择器会多命中一层包裹」隐患，这回被真人撞上。
+- 修复（`tools/ui/web/panel.css` 末尾追加一条重置；工具注入、加载在游戏 head 样式之后）：`span[data-text-key]{ font:inherit; color:inherit; background:transparent; padding:0; margin:0; border:0; border-radius:0; opacity:1; letter-spacing:inherit; box-shadow:none }`，逐项 `!important` 压过同特异度的结构选择器。**刻意不重置 `display`／`white-space`**——导航折叠 `.nav-item>span{display:none}` 之类仍要生效（且导航标签是变量 `{label}`、插件本就不包它，本就不受影响的边界）。徽标 span 没有 `data-text-key`、不被命中，照旧上样式。一条重置盖住全部 `父>span` 情形，不必逐条去改 styles.css。
+- 判据/验证：浏览器计算样式实测（系统 Chrome，与 playwright.config 同口径）——
+  - 「排序 · 筛选」：正文包裹 `font-size 11px`（＝按钮字号，非 9px）、`background transparent`、`border-radius 0`、`padding 0`；该屏筛选计数为 0、本就没有徽标 span。
+  - 「效果节点」页签（点开一件作品进编辑器）：正文包裹 `font-size 12px`（＝按钮字号）、transparent、radius 0；计数徽标仍是 `9px`／底色 `#eaf0df`／圆角 `3px`／`padding 2px 5px`。正文还原、徽标照旧，与真实游戏一致。
+  - 重置只命中 `data-text-key` 包裹；真实游戏无包裹不受影响；panel.css 只进工具代理链、不进主构建、不在 build-id 哈希内。`tools/ui/selftest.mjs` 23 项仍绿。
+- 状态：完成，待真人复验（重开 24572，进工坊看「排序 · 筛选」、点开作品看「效果节点」页签，正文应与真实游戏一致、计数徽标保留）。开放口径：重置不动 display/white-space、留给原结构选择器；日后插件若改包非 span 元素或新增徽标类，这条重置仍按 `data-text-key` 命中，无需逐条改 styles.css。
+
 ## 2026-12-21 · DEV-220 界面管理工具拾取器修复：反馈/文本模式点击报错＋重启报错（浏览器实测连带修出七处）
 
 - 基线：`master` / `c45041c`（「1.3.0打包」）＋ DEV-218/219 的未提交工作树（照旧保留）。真人报告（界面管理工具，原话）：「在反馈或文本模式下点击界面元素提示『本机操作凭证无效』，点击『重启』提示『接口不存在』」。

@@ -8,7 +8,7 @@ const priority = (event: GameEvent) => {
   return type === 'victory' ? 4 : type === 'norma' || type === 'boss' || type === 'battleEnd' ? 3
     // 掷骰弹窗必须排在资源/抽牌之类小弹窗之前：队列被裁剪时先牺牲后者，
     // 否则会出现「骰子没弹窗却已经自动投出并结算」。
-    : ['battle', 'attack', 'defend', 'evade', 'ko', 'move', 'roll'].includes(type ?? '') ? 2 : type === 'resource' || type === 'draw' || type === 'reserve' || type === 'notice' || type === 'fieldEvent' || type === 'publicList' ? 0 : 1;
+    : ['battle', 'attack', 'defend', 'evade', 'ko', 'move', 'roll'].includes(type ?? '') ? 2 : type === 'resource' || type === 'draw' || type === 'reserve' || type === 'notice' || type === 'fieldEvent' || type === 'publicList' || type === 'cardTransfer' || type === 'cardGenerated' ? 0 : 1;
 };
 // 掷骰与结算级弹窗不会因为队列裁剪被丢掉，保证每个骰子弹窗都能出现。
 const unprioritized = (event: GameEvent) => hasPresentationRoll(event) || ['area', 'norma', 'boss', 'battleEnd', 'victory'].includes(event.presentation?.type ?? '');
@@ -72,13 +72,13 @@ function popupHoldMs(event: GameEvent) {
   if (publicList) return publicList;
   // FB-065（真人 11-13 01:18）：抽卡 / 弃卡 / 储备这三类一局里最常见的演出，整体时长与星星、HP 那档统一（800 毫秒）。
   // 配套的出场动画在 game-presentation.css 里也压到同一档（600ms + 180ms 延迟），保证在这段停留里走完不被截断。
-  const quick = ['resource', 'turn', 'draw', 'discard', 'reserve'].includes(event.presentation?.type ?? '');
+  const quick = ['resource', 'turn', 'draw', 'discard', 'reserve', 'cardTransfer', 'cardGenerated'].includes(event.presentation?.type ?? '');
   return ['norma', 'victory', 'boss'].includes(event.presentation?.type ?? '') ? 2050 : quick ? 800 : 1350;
 }
 export function blocksChoice(event?: GameEvent) {
   // FB-053：场地事件发动的弹窗只是公告，不该压住玩家的待选择（一轮回合并可能弹好几条）。
   // FB-057：没指定选择者的公开列表同样只是公告级展示，谁都不该被它按住不动。
-  return !!event && !['resource', 'turn', 'draw', 'fieldEvent', 'publicList'].includes(event.presentation?.type ?? '');
+  return !!event && !['resource', 'turn', 'draw', 'fieldEvent', 'publicList', 'cardTransfer', 'cardGenerated'].includes(event.presentation?.type ?? '');
 }
 
 export function hasPresentationRoll(event?: GameEvent) {

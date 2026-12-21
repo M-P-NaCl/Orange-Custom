@@ -113,6 +113,21 @@ test('card and character uploads fit their entire artwork into a square', async 
   }
 });
 
+// FB-145（真人 2026-12-20）：角色卡面也认作者主动添加的换行——手牌卡面、角色卡面与明细窗口统一成
+// white-space:pre-wrap 那档。角色这份实时预览与等待室「你的角色」、作品明细里嵌的是同一份 `.character-card`，
+// 在这儿量到就说明文那一路也成立（那两处在 app-lobby／app-play 要多开一间房，不值）。
+test('the character card face respects manual line breaks like the details window (FB-145)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新角色', exact: true }).click();
+  await page.getByLabel('作品名称', { exact: true }).fill('卡面换行角色');
+  await page.getByRole('textbox', { name: '作者说明', exact: true }).fill('第一行\n第二行');
+  const desc = page.locator('.live-card-preview .character-card-info p').first();
+  await expect(desc, '角色卡面说明与明细窗口同一档 pre-wrap').toHaveCSS('white-space', 'pre-wrap');
+  await expect(desc).toContainText('第一行');
+});
+
+
 // FB-103（真人 2026-11-24 10:45：「设计上作品图片是以正方形为前提的，但是实际游戏内显示作品图片的
 // 比例并不统一，会根据不同场合发生变化。应当一并规定为 1:1 的显示区域」）——上一条钉的是**上传那一侧**
 // （卡片／角色的图入库前自己补方），这一条钉**显示那一侧**：工坊实时预览、作品库每一行、首页「随机作品」
