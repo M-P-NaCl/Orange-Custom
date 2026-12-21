@@ -189,8 +189,8 @@ interface Props { focusRequest?: { panel: string; serial: number }; overlay?: im
   /** DEV-153（真人 2026-12-05，结构 A2）：镜头通道那几颗（同屏至多一颗、替换式）。
    *  它们不画在这一层——`useBoardCameraFx` 拿它们驱动镜头（震屏／推近／拉远／平移）。 */
   cameraFlashes?: BoardFlash[];
-  /** DEV-228（真人 2026-12-21）：「自定义特效」的 cue 正在退场（演出队列的 exiting 那一档）。
-   *  棋盘那层 customVisual 跟着淡出；镜头档不吃这个（镜头自己到点归位）。 */
+  /** DEV-228 重设计：「自定义特效」的 cue 正在退场（演出队列的 exiting 那一档）。
+   *  棋盘那层逐段画的绘制段跟着淡出；镜头段不吃这个（镜头自己到点归位）。 */
   fxExiting?: boolean;
   /** FB-138（真人 2026-12-14）：点棋盘上那颗随从徽标时打开随从明细（对局那边传；地图预览与工坊画布不传）。 */
   onInspectFollower?: (followerId: string) => void;
@@ -541,12 +541,16 @@ export function Board({ focusRequest, overlay, selectablePanels = [], selectable
   const fieldFxBannerLayers = fieldFxActive.filter(layer => layer.kind === 'iconBanner');
   const fieldFxLayerColor = (layer: FieldFxLayer) => flashColor(layer.tone, layer.seat !== undefined ? SEAT_COLORS[layer.seat] : fieldFxSeatColor);
   useBoardCameraFx(camera, cameraFlashes ?? [], !!game && !cameraTools && !wholeBoard, flash => { const placed = flashPlacement(flash); return { x: placed.x, y: placed.y }; }, { x: layout.left + maxX / 2, y: layout.top + maxY / 2 });
-  // DEV-228（真人 2026-12-21）：「自定义特效」的 cue——棋盘／全屏两档画在下面那一层
-  // （棋盘之上那层特效叠层里的 customVisual）；镜头档这里只驱动镜头（useCustomCameraFx），
-  // 落点坐标复用 flashPlacement 那条退让梯子（借一颗 kind:'burst' 的假特效拿最终 x／y）。
+  // DEV-228 重设计：「自定义特效」的 cue——绘制段（steps 里带 scope 的）画在下面那一层
+  // （棋盘之上那层特效叠层里）；镜头段（steps 里带 camera 的）交给 useCustomCameraFx 按各自
+  // delayMs 排成时间线驱动镜头。glide 的缺省落点＝触发者所在格，读不到退整盘正中。
   const customCue = cue?.presentation?.type === 'customEffect' ? cue.presentation : undefined;
-  const customVisual = customCue && customCue.scope !== 'camera' ? customCue : undefined;
-  useCustomCameraFx(camera, customCue?.scope === 'camera' ? { seq: cue!.seq, durationMs: customCue.durationMs, ...(customCue.camera && { camera: customCue.camera }) } : undefined, !!game && !cameraTools && !wholeBoard, () => { const placed = flashPlacement({ kind: 'burst', power: 'normal', tone: customCue?.tone ?? 'seat', anchor: customCue?.anchor ?? 'unit', ...(customCue?.unit && { unit: customCue.unit }), ...(customCue?.panel && { panel: customCue.panel }), ...(customCue && { actor: customCue.actor }) }); return { x: placed.x, y: placed.y }; });
+  const cameraSegments = customCue?.steps.filter(step => step.camera).map(step => ({ delayMs: step.delayMs, durationMs: step.durationMs, camera: step.camera!, ...(step.x !== undefined && { x: step.x }), ...(step.y !== undefined && { y: step.y }) })) ?? [];
+  useCustomCameraFx(camera, customCue ? { seq: cue!.seq, segments: cameraSegments } : undefined, !!game && !cameraTools && !wholeBoard, () => {
+    const actor = customCue?.actor;
+    const panel = actor ? map.panels.find(item => item.id === game?.players.find(player => player.id === actor)?.position) : undefined;
+    return panel ? { x: panel.x, y: panel.y } : { x: layout.left + maxX / 2, y: layout.top + maxY / 2 };
+  });
   return <>{game && !cameraTools && <div className="board-camera" aria-label={t('room.ui.s217')}>
     {/* DEV-169（真人 2026-12-09：对局内地图的缩放从放大／缩小两颗按钮改为滑条）：1 倍＝看得见整盘、
         MAX_ZOOM 封顶，读数复用工坊那根 `.map-zoom-readout`。「全图」期间镜头钉在整盘上，
@@ -870,7 +874,7 @@ export function Board({ focusRequest, overlay, selectablePanels = [], selectable
         不吃点击，棋盘该拖该点的照旧），压在棋盘区一切之上，只留中央弹窗（`.game-presentation`）与
         倒地遮罩（`.ko-overlay`）在它上面。这一层只在有特效时渲染，而只有 `Play`（对局、工坊对局沙盒、
         手机访客端读的是同一份）会递 `flashes`，所以工坊画布、地图预览与首页那张小盘都不会多出这个元素。 */}
-    {(drawnFlashes.length > 0 || customVisual) && <svg className="board-fx-overlay" viewBox={camera.viewBox} preserveAspectRatio="xMidYMid meet" aria-hidden="true"><g className="board-fx-layer">{drawnFlashes.map(item => {
+    {(drawnFlashes.length > 0 || customCue?.steps.some(step => step.scope)) && <svg className="board-fx-overlay" viewBox={camera.viewBox} preserveAspectRatio="xMidYMid meet" aria-hidden="true"><g className="board-fx-layer">{drawnFlashes.map(item => {
       const full = isFullFlashKind(item.flash.kind);
       const { x, y, scale, color } = flashPlacement(item.flash);
       const text = item.flash.kind === 'text' || item.flash.kind === 'banner' ? item.flash.text ?? '' : '';
@@ -952,21 +956,20 @@ export function Board({ focusRequest, overlay, selectablePanels = [], selectable
         })()}
       </g>;
     })}
-    {/* DEV-228（真人 2026-12-21）：「自定义特效」的棋盘／全屏两档画在这里——markup 经白名单清洗
-        （sanitizeSvgMarkup：剔 script／style／foreignObject、on* 属性与外链 href）、CSS 经作用域
-        改名（scopeCss：选择器加根类前缀、@keyframes 同步改名），两口径都在 customEffectRuntime 一份。
-        颜色出口照旧只有 `--fx-color`（席位色照 flashSeatColor 那条口径现取）；全屏档罩住的是显示
-        区域矩形（viewRect），坐标经 `--fx-view-*` 一组自定义属性递给作者 CSS；棋盘档的根组按落点
-        平移（与上面十六件同一条 flashPlacement 退让梯子）。退场（fxExiting）跟着淡出。 */}
-    {customVisual && (() => {
-      const placed = flashPlacement({ kind: 'burst', power: 'normal', tone: customVisual.tone, anchor: customVisual.anchor, ...(customVisual.unit && { unit: customVisual.unit }), ...(customVisual.panel && { panel: customVisual.panel }), actor: customVisual.actor });
-      const anchored = customVisual.scope === 'board' && customVisual.anchor !== 'center';
-      return <g key={`board-fx-custom-${cue!.seq}`} className={`board-fx-custom fx-custom-${cue!.seq} ${fxExiting ? 'is-exiting' : ''}`} data-fx-custom={customVisual.scope}
-        transform={anchored ? `translate(${placed.x},${placed.y})` : undefined}
-        style={{ '--fx-color': placed.color, '--fx-duration': `${customVisual.durationMs}ms`, '--fx-view-x': `${viewRect.x}`, '--fx-view-y': `${viewRect.y}`, '--fx-view-w': `${viewRect.width}`, '--fx-view-h': `${viewRect.height}`, '--fx-view-cx': `${viewRect.x + viewRect.width / 2}`, '--fx-view-cy': `${viewRect.y + viewRect.height / 2}` } as React.CSSProperties}>
-        <style>{scopeCss(customVisual.css, `fx-custom-${cue!.seq}`)}</style>
-        <g className="fx-custom" dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(customVisual.markup) }} />
+    {/* DEV-228 重设计：「自定义特效」的 cue 按 steps 逐段画——绘制段（board／fullscreen）各成一个 <g>：
+        棋盘段 translate 到落点（x／y 缺省落 viewRect 中心）、全屏段罩住显示区域不出 transform；每段一个
+        根类（fx-custom-{seq}-{i}）各自 scopeCss＋sanitizeSvgMarkup，--fx-color 按段现挂，根上挂
+        --fx-step-delay／--fx-step-duration 排先后与重叠（作者 CSS 用 animation-delay／duration 读它们）。
+        镜头段不画（useCustomCameraFx 按偏移驱动）。退场（fxExiting）跟段走。 */}
+    {customCue && customCue.steps.filter(step => step.scope).map((step, index) => {
+      const rootClass = `fx-custom-${cue!.seq}-${index}`;
+      const x = step.x ?? viewRect.x + viewRect.width / 2, y = step.y ?? viewRect.y + viewRect.height / 2;
+      return <g key={`board-fx-custom-${cue!.seq}-${index}`} className={`board-fx-custom ${rootClass} ${fxExiting ? 'is-exiting' : ''}`} data-fx-custom={step.scope}
+        transform={step.scope === 'board' ? `translate(${x},${y})` : undefined}
+        style={{ '--fx-color': step.color, '--fx-duration': `${customCue.durationMs}ms`, '--fx-step-delay': `${step.delayMs}ms`, '--fx-step-duration': `${step.durationMs}ms`, '--fx-view-x': `${viewRect.x}`, '--fx-view-y': `${viewRect.y}`, '--fx-view-w': `${viewRect.width}`, '--fx-view-h': `${viewRect.height}`, '--fx-view-cx': `${viewRect.x + viewRect.width / 2}`, '--fx-view-cy': `${viewRect.y + viewRect.height / 2}` } as React.CSSProperties}>
+        <style>{scopeCss(step.css, rootClass)}</style>
+        <g className="fx-custom" dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(step.markup) }} />
       </g>;
-    })()}</g></svg>}
+    })}</g></svg>}
 </>;
 }

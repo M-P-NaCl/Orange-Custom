@@ -182,12 +182,10 @@ export const engineGeneratedTexts = {
   'engine.log.starter_placed': '{name} 的起步卡「{card}」进入起手手牌',
 // DEV-141（FB-121）：「展示特效」节点那条隐藏日志（不进对局面板，见 MatchLog 的 logHidden 闸门）。
   'engine.log.show_effect': '播放一次展示特效：{name}',
-// DEV-228（真人 2026-12-21）：「自定义特效」那条隐藏日志与编译期点名（脚本语法、代码长度、
-// 范围／配色取值、镜头档写了 markup 的警告——都在 customEffectRuntime.ts 与 compiler 同源）。
+// DEV-228 重设计：「自定义特效」那条隐藏日志与编译期点名（脚本语法、代码长度、参数数量形状——
+// 都在 customEffectRuntime.ts 与 compiler 同源）。
   'engine.log.custom_effect': '播放一次自定义特效',
   'engine.error_custom_script_invalid': '自定义特效的 JS 脚本无效',
   'engine.error_custom_code_too_long': '自定义特效的三段代码超长（CSS 8000／SVG 16000／JS 8000 字符）',
-  'engine.error_custom_code_scope': '自定义特效的范围只能选棋盘特效、全屏特效或镜头特效',
-  'engine.error_custom_code_tone': '自定义特效的配色无效',
-  'engine.error_custom_camera_markup': '镜头档的自定义特效只驱动镜头、不画画面，这段 SVG 标记不会生效',
+  'engine.error_custom_param_count': '自定义特效的参数数量只能是 0 到 8 的整数',
 } as const;

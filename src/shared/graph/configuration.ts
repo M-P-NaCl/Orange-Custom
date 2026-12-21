@@ -53,15 +53,15 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
     // 那几张清单配上 labels.ts 那几张中文表（与 FIXABLE_STATS 同一条口径：一份清单两边共用，不在此处另摆一套）。
     // 只在这颗节点上出现——别的节点没有这几个 config 键。
     // DEV-153（结构 A2）：种类下拉只列**当前范围**里的那几件；范围本身是虚拟的（由种类派生，见下面 config 那一段）。
-    // DEV-228：「自定义特效」的范围与配色两颗下拉复用 showEffect 那两张表（候选同源）——
-    // 它的范围是真实 config（不像 showEffect 由种类派生），所以这颗节点上 scope 直接落盘。
-    scope: node.type === 'action:showEffect' || node.type === 'action:customEffect' ? Object.entries(FLASH_SCOPE_LABELS) : [],
+    // DEV-228 重设计：「自定义特效」不再借这三颗下拉——范围／配色／落点全进脚本返回的 steps，
+    // 这颗节点上只剩 scope 那一行也不出（showEffect 照旧）。
+    scope: node.type === 'action:showEffect' ? Object.entries(FLASH_SCOPE_LABELS) : [],
     effect: node.type === 'action:showEffect'
       ? Object.entries(FLASH_KIND_LABELS).filter(([id]) => flashScopeOf(id as EffectFlashKind) === flashScopeOf(String(node.config.effect ?? 'burst') as EffectFlashKind))
       : [],
     power: node.type === 'action:showEffect' ? Object.entries(FLASH_POWER_LABELS) : [],
-    tone: node.type === 'action:showEffect' || node.type === 'action:customEffect' ? Object.entries(FLASH_TONE_LABELS) : [],
-    anchor: node.type === 'action:showEffect' || node.type === 'action:customEffect' ? Object.entries(FLASH_ANCHOR_LABELS) : [],
+    tone: node.type === 'action:showEffect' ? Object.entries(FLASH_TONE_LABELS) : [],
+    anchor: node.type === 'action:showEffect' ? Object.entries(FLASH_ANCHOR_LABELS) : [],
     property: (objectProperties[String(node.config.object ?? 'unit') as ObjectKind] ?? []).map(p => [p.id, p.label]),
     field: document.records.find(r => r.id === node.config.recordId)?.fields.map(f => [f.id, f.label]) ?? [],
   };
@@ -72,8 +72,8 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
     direction: t('graph.field_label.damage_direction'), min: t('graph.field_label.damage_min'), max: t('graph.field_label.damage_max'), scopes: t('graph.field_label.damage_scopes'),
     // DEV-141（FB-121）：「展示特效」那五个下拉的字段名（共用两个字在那儿看不出在选什么，与上面 fx_* 那几条词条一一对应）。
     scope: t('graph.field_label.fx_scope'), effect: t('graph.field_label.fx_kind'), power: t('graph.field_label.fx_power'), tone: t('graph.field_label.fx_tone'), anchor: t('graph.field_label.fx_anchor'),
-    // DEV-228：「自定义特效」三段代码那三个代码框的字段名。
-    css: t('graph.field_label.fx_custom_css'), markup: t('graph.field_label.fx_custom_markup'), script: t('graph.field_label.fx_custom_script') };
+    // DEV-228 重设计：「自定义特效」三段代码那三个代码框的字段名＋「参数数量」那颗数字框的字段名。
+    css: t('graph.field_label.fx_custom_css'), markup: t('graph.field_label.fx_custom_markup'), script: t('graph.field_label.fx_custom_script'), paramCount: t('graph.field_label.param_count') };
   const { spec, issue } = configurationPresentation(node, graph, document);
   Object.assign(options, spec.configOptions);
   let config: Record<string, unknown> = { ...spec.config, ...node.config };
@@ -87,11 +87,10 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
     const anchored = flashAnchorForced(kind) ? Object.fromEntries(Object.entries(config).filter(([key]) => key !== 'anchor')) : config;
     config = { scope: flashScopeOf(kind), ...anchored };
   }
-  // DEV-228：「自定义特效」的范围是真实 config（不像 showEffect 由种类派生）；但范围＝全屏时
-  // 落点钉死画面中央（与 showEffect 全屏档同口径），落点那一行同样收起——引擎 resolveFlash
-  // 与端口过滤读的是同一份规则。
-  if (node.type === 'action:customEffect' && String(config.scope ?? 'board') === 'fullscreen') {
-    config = Object.fromEntries(Object.entries(config).filter(([key]) => key !== 'anchor'));
+  // DEV-228 重设计：「自定义特效」的属性页只剩参数数量与三段代码——旧节点 config 里可能还带着
+  // scope／tone／anchor／text／target／panel 那些旧键，一并滤掉不显示（视为需重配，不迁移）。
+  if (node.type === 'action:customEffect') {
+    config = Object.fromEntries(Object.entries(config).filter(([key]) => ['paramCount', 'css', 'markup', 'script'].includes(key)));
   }
   if (config.subgraphId) {
     delete config.subgraphId;

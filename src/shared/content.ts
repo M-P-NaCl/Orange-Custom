@@ -21,9 +21,9 @@ import { STAT_OPERATORS } from './statRules';
 // DEV-141（FB-121）：「展示特效」那四个档位代码的合法取值同样只写一处（shared/effectFlashes.ts），
 // zod 校验、节点属性页与引擎那条退让梯子读的都是那一份。
 import { EFFECT_FLASH_ANCHORS, EFFECT_FLASH_KINDS, EFFECT_FLASH_POWERS, EFFECT_FLASH_TONES } from './effectFlashes';
-// DEV-228：「自定义特效」的范围三档与三段代码长度夹取只写一处（customEffectRuntime.ts），
+// DEV-228 重设计：「自定义特效」的参数数量上限与三段代码长度夹取只写一处（customEffectRuntime.ts），
 // zod 校验、编译器诊断与引擎读的都是那一份。
-import { CUSTOM_EFFECT_LIMITS, CUSTOM_EFFECT_SCOPES } from './customEffectRuntime';
+import { CUSTOM_EFFECT_LIMITS } from './customEffectRuntime';
 // FB-137（DEV-192）：场地特效那九件的合法取值同样只写一处（shared/fieldFx.ts），zod 校验与工坊下拉读的是那一份。
 import { FIELD_FX_KINDS } from './fieldFx';
 import type { EffectGraphDocument } from './graph/types';
@@ -147,10 +147,10 @@ const statement: z.ZodType<Statement> = z.lazy(() => z.discriminatedUnion('op', 
   // 四个档位代码是节点属性（写死在 config，不是表达式，取值清单与退让全在 shared/effectFlashes.ts），
   // 「目标单位／格子／文字」三个端口才是表达式，全都可选：留空＝挂在触发者身上那条退让。
   z.object({ op: z.literal('showEffect'), effect: z.enum(EFFECT_FLASH_KINDS), power: z.enum(EFFECT_FLASH_POWERS).optional(), tone: z.enum(EFFECT_FLASH_TONES).optional(), anchor: z.enum(EFFECT_FLASH_ANCHORS).optional(), text: expression.optional(), target: expression.optional(), panel: expression.optional(), id: nodeId }),
-  // DEV-228（真人 2026-12-21）：「自定义特效」——三段代码（css／markup／script）是节点属性里的
-  // 字符串（长度夹取只在 customEffectRuntime.ts 写一份，编译器与引擎读同一份）；三个端口才是
-  // 表达式，全都可选：留空＝挂在触发者身上那条退让。范围与配色是节点 config（枚举）。
-  z.object({ op: z.literal('customEffect'), scope: z.enum(CUSTOM_EFFECT_SCOPES), tone: z.enum(EFFECT_FLASH_TONES).optional(), anchor: z.enum(EFFECT_FLASH_ANCHORS).optional(), css: z.string().max(CUSTOM_EFFECT_LIMITS.cssMax), markup: z.string().max(CUSTOM_EFFECT_LIMITS.markupMax), script: z.string().max(CUSTOM_EFFECT_LIMITS.scriptMax), text: expression.optional(), target: expression.optional(), panel: expression.optional(), id: nodeId }),
+  // DEV-228 重设计（真人 2026-12-22）：「自定义特效」——自足节点。`paramCount`（0–8）是节点属性里的
+  // 代码（驱动任意值输入端口），三段代码（css／markup／script）也是节点属性里的字符串（长度夹取只在
+  // customEffectRuntime.ts 写一份）。落点／颜色／范围全进脚本返回的 steps，节点上不再存这些档位。
+  z.object({ op: z.literal('customEffect'), paramCount: z.number().int().min(0).max(CUSTOM_EFFECT_LIMITS.paramMax).optional(), css: z.string().max(CUSTOM_EFFECT_LIMITS.cssMax), markup: z.string().max(CUSTOM_EFFECT_LIMITS.markupMax), script: z.string().max(CUSTOM_EFFECT_LIMITS.scriptMax), id: nodeId }),
 ]));
 function validImage(value: string) {
   if (!/^data:image\/webp;base64,[A-Za-z0-9+/=]+$/.test(value)) return false;
@@ -261,8 +261,9 @@ const packLockSchema = z.object({ salt: z.string().min(8).max(64), hash: z.strin
 // 导出的包——它们照旧能导入，只是玩家角色里那条会在载入时被丢掉（见 validatePack 的 prepare）。
 // FB-138：`CONTENT_VERSION` 升到 7（随从角色 role 与四颗随从节点），6 继续认——只是不认随从的作品。
 // FB-143：`CONTENT_VERSION` 升到 8（新卡片种类 field、场地槽与场地背景/特效字段），1～7 继续认——只是不认场地卡的作品。
-// DEV-228：`CONTENT_VERSION` 升到 9（新节点「自定义特效」与 customEffect 演出 cue），1～8 继续认——只是不认自定义特效的作品。
-const packSchema = z.object({ format: z.literal('orange-forge'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(CONTENT_VERSION)]), name, definitions: z.array(definitionSchema).min(1).max(512), lock: packLockSchema.optional() });
+// DEV-228 重设计：`CONTENT_VERSION` 升到 10（「自定义特效」改形：参数化＋脚本决定时间线），1～9 继续认——
+// 只是旧那颗节点按新形状读（缺参数＝无端口，视为需重配，不迁移）。
+const packSchema = z.object({ format: z.literal('orange-forge'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(CONTENT_VERSION)]), name, definitions: z.array(definitionSchema).min(1).max(512), lock: packLockSchema.optional() });
 const storedCardSchema = cardSchema.extend({
   scripts: z.unknown(),
   inlineReserves: storedInlineReserveList,

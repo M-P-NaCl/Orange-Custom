@@ -174,5 +174,5 @@ export const effectTexts = {
   // DEV-141（FB-121）：「展示特效」——措辞里写明它只影响显示，免得作者以为它会改状态。
   'effect.statement.show_effect': '播一次展示特效：{kind}（强度 {power}／配色 {tone}／落点：{anchor}）。只影响显示，不改数值、不动流程，也不产生等待。',
   // DEV-228：「自定义特效」在效果明细里的措辞（范围／配色／落点三档与 showEffect 同一组表）。
-  'effect.statement.custom_effect': '播一次自定义特效（{scope}／配色 {tone}／落点：{anchor}）：节点上的 CSS、SVG 标记与 JS 脚本决定的那一次画面。进演出队列并等待，播完才放行；只影响显示，不改数值、不动流程。',
+  'effect.statement.custom_effect': '播一次自定义特效（{paramCount} 颗自由参数）：脚本返回的那条时间线（数个段按偏移排先后、可重叠组合）决定的那一次画面。进演出队列并等待，播完才放行；只影响显示，不改数值、不动流程。',
 } as const;

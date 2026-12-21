@@ -58,13 +58,13 @@ ${request.requirement}
 `};
   }
   /**
-   * DEV-228：「自定义特效」那颗节点的 AI 编写——只生成需求文档（与 manualDocument 同一条分工：
-   * 游戏端只生成文档，对话与生成都在 AI 那一侧）。差别是这颗节点的结果不是快照 JSON 上传校验，
-   * 而是三段代码（CSS／SVG 标记／JS 脚本）直接复制粘贴回节点——文档把契约讲全，AI 只拿它就能写。
+   * DEV-228 重设计：「自定义特效」那颗节点的 AI 编写——只生成需求文档（与 manualDocument 同一条分工：
+   * 游戏端只生成文档，对话与生成都在 AI 那一侧）。这颗节点的结果是它自己的配置 JSON
+   * （paramCount／css／markup／script 四个字段）上传回来校验后直接填入——文档把契约讲全，AI 只拿它就能写。
    */
   customEffectDocument(value:unknown) {
     const input = z.object({
-      requirement: z.string().max(4_000), scope: z.string().max(40), tone: z.string().max(40),
+      requirement: z.string().max(4_000), paramCount: z.number().int().min(0).max(CUSTOM_EFFECT_LIMITS.paramMax),
       css: z.string().max(CUSTOM_EFFECT_LIMITS.cssMax).optional(),
       markup: z.string().max(CUSTOM_EFFECT_LIMITS.markupMax).optional(),
       script: z.string().max(CUSTOM_EFFECT_LIMITS.scriptMax).optional(),

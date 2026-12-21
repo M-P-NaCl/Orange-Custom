@@ -1,4 +1,4 @@
-import { DURATION_LABELS, FLASH_ANCHOR_LABELS, FLASH_KIND_LABELS, FLASH_POWER_LABELS, FLASH_SCOPE_LABELS, FLASH_TONE_LABELS, HOOK_LABELS, PANEL_LABELS, RESPONSE_EVENT_LABELS, DAMAGE_SCOPE_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from './labels';
+import { DURATION_LABELS, FLASH_ANCHOR_LABELS, FLASH_KIND_LABELS, FLASH_POWER_LABELS, FLASH_TONE_LABELS, HOOK_LABELS, PANEL_LABELS, RESPONSE_EVENT_LABELS, DAMAGE_SCOPE_LABELS, STAT_LABELS, TURN_SCOPE_LABELS } from './labels';
 // FB-131：「伤害调整」的上下限哨兵（-1＝不限）与这条链上的口径来源（damageRules.ts）。
 import { DAMAGE_NO_LIMIT } from './damageRules';
 // 2026-12-09：「常驻属性修正」运算的缺省推断（diceMultiply＝×、其余＝＋）与口径来源（statRules.ts）。
@@ -246,12 +246,10 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
         tone: FLASH_TONE_LABELS[node.tone ?? 'seat'],
         anchor: FLASH_ANCHOR_LABELS[flashAnchorForced(node.effect) ? 'center' : node.anchor ?? 'unit'],
       }))];
-      // DEV-228：「自定义特效」——范围／配色／落点三档与 showEffect 同一组表；全屏档落点
-      // 钉死画面中央（与 resolveFlash 和端口过滤读同一份规则），措辞不能照抄作者存的 anchor。
+      // DEV-228 重设计：「自定义特效」——范围／配色／落点三档没了（全进脚本返回的 steps）；
+      // 措辞只写参数数量与「一条特效含数个段、按偏移排先后」这条时间线口径。
       case 'customEffect': return [line(se('effect.statement.custom_effect', {
-        scope: FLASH_SCOPE_LABELS[node.scope] ?? node.scope,
-        tone: FLASH_TONE_LABELS[node.tone ?? 'seat'],
-        anchor: FLASH_ANCHOR_LABELS[node.scope === 'fullscreen' ? 'center' : node.anchor ?? 'unit'],
+        paramCount: String(node.paramCount ?? 0),
       }))];
     }
   });

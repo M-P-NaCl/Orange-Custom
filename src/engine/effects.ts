@@ -1,6 +1,6 @@
 import { resolveRegion, regionHits, regionAnswer, transformedRegion, type Region } from '../shared/regions';
 import { isMusicValue, containsMusic } from '../shared/music';
-import { COMMAND_VALUE_LIMIT, CHOICE_SKIP_VALUE, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type CardDefinition, type CardZone, type Definition, type EffectContext, type EffectNumber, type EventField, type Expr, type FollowerInstance, type GameState, type Hook, type PassiveEffect, type PassiveStat, type ReserveDefinition, type Statement, type Value } from '../shared/types';
+import { COMMAND_VALUE_LIMIT, CHOICE_SKIP_VALUE, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type CardDefinition, type CardZone, type CustomEffectCueStep, type CustomEffectStep, type Definition, type EffectContext, type EffectNumber, type EventField, type Expr, type FollowerInstance, type GameState, type Hook, type PassiveEffect, type PassiveStat, type ReserveDefinition, type Statement, type Value } from '../shared/types';
 import { cardUseRestriction, effectiveCardCost, emptyCardPassiveRules, type CardPassiveRules } from '../shared/cardUseRules';
 // FB-058：「属性固定」能钉哪些属性、固定值怎么夹，判定与措辞都在 shared/statFixes.ts（与 cardUseRules 同一个思路）。
 import { emptyStatFixes, type StatFixes } from '../shared/statFixes';
@@ -22,10 +22,10 @@ import { cardBaseCost } from './cardCost';
 import { DURATION_LABELS, FLASH_KIND_LABELS, SEAT_COLORS, STAT_LABELS } from '../shared/labels';
 // DEV-141（FB-121）：「展示特效」那条退让梯子（挂在谁／落在哪格／读不到就退到画面中央）只在
 // shared/effectFlashes.ts 写一份，引擎与界面读的是同一个结果——那边只算数据，画法在 components/Board.tsx。
-// DEV-228：「自定义特效」借同一条退让梯子（resolveFlash 对 kind 是通用实现），JS 沙箱与
-// CSS 作用域口径在 shared/customEffectRuntime.ts 一份。
+// DEV-228 重设计：「自定义特效」借同一条退让梯子的那段去掉（落点全由代码给）；JS 沙箱与
+// CSS 作用域口径在 shared/customEffectRuntime.ts 一份，参数／对局快照／解析器（world）也从那里来。
 import { flashColor, resolveFlash } from '../shared/effectFlashes';
-import { CUSTOM_EFFECT_SCOPES, runCustomScript } from '../shared/customEffectRuntime';
+import { CUSTOM_EFFECT_LIMITS, runCustomScript, type CustomGameSnapshot, type CustomScriptWorld } from '../shared/customEffectRuntime';
 // FB-066：「限时属性调整」内部那份合成储备的定义与「不弹储备窗」的口径集中在 shared/statTuning.ts。
 import { GLOBAL_EFFECT_OWNER } from '../shared/types';
 import { skipsReservePopup, statTuneDefinition, statTuneId } from '../shared/statTuning';
@@ -481,6 +481,13 @@ function effectRunner(
                     { player: reserve.owner, ...(skipsReservePopup(definition.id) ? {} : { presentation: { type: 'reserve', actor: reserve.owner, reserveId: definition.id, name: definition.name, action: op === 'endReserveInstance' ? 'end' : 'consume', ...(op === 'endReserveInstance' ? { amount: before } : { amount: before - after, detail: unitLabel }), ...(origin && { source: origin }) } }) });
                   }
                 }
+                return null;
+              }
+              // DEV-228 重设计：「自定义特效」——把已解析的输入端口（param*，保留 {$ref,id} 原值）
+              // 收成 params 喂脚本（脚本按位置取 ctx.params、自己决定怎么用）；config 里的 paramCount／
+              // 三段代码原样带过去。不走通用那条「逐端口转字面量」的路（那条会把引用压成 id 串）。
+              if (op === 'customEffect') {
+                run([{ ...config, op, params: inputs, id } as unknown as Statement], ctx, variables, depth + 1);
                 return null;
               }
               const globalOp = ({ grantGlobal: 'grantReserve', endGlobal: 'endReserve', consumeGlobal: 'consumeReserve' } as Record<string, string>)[op];
@@ -1077,56 +1084,75 @@ function effectRunner(
           log(s, t('engine.log.show_effect', { name: FLASH_KIND_LABELS[flash.kind] }), 'info', { logHidden: true, ...(ctx.self && { player: ctx.self }), fx: flash });
           break;
         }
-        // DEV-228（真人 2026-12-21「使用脚本或代码（例如说 css）进行精细设计的特效用节点」）：
-        // 「自定义特效」——与「展示特效」同一档只往外发布，但**进演出队列并等待**（真人拍板）：
-        // 引擎执行到它时把受限 JS 跑完（ctx／helpers 契约在 shared/customEffectRuntime.ts），
-        // 把解析好的 markup／css／camera／durationMs 挂进 customEffect 演出下发（客户端只画不跑，
-        // 与 resolveFlash「引擎解析好、客户端不重跑表达式」同一条口径）。落点退让梯子与 showEffect
-        // 同一份（resolveFlash 借 kind:'burst' 拿最终 anchor／unit／panel）；脚本抛错退让成
-        // 静态代码照画＋一条隐藏日志，一颗装饰不该打断作者这条效果。
+        // DEV-228 重设计（真人 2026-12-22「完全脱离原有特效节点的结构、高度自定义参数、代码决定用法、
+        // 一条特效含数个段按偏移排先后」）：「自定义特效」——自足节点，进演出队列并等待。引擎执行到它时
+        // 把端口喂进来的 params 整成位置数组、现构对局快照与解析器（world），把受限 JS 跑完（ctx／helpers
+        // 契约在 shared/customEffectRuntime.ts）；逐段解析 at→x／y、color 缺省落触发者席位色→中性灰；
+        // 没返回 steps 兜底铺一层棋盘段（节点静态代码）。退让梯子去掉——落点全由代码给。脚本抛错退让成
+        // 兜底段＋一条隐藏日志，一颗装饰不该打断作者这条效果。
         case 'customEffect': {
-          const idOf = (expr?: Expr) => {
-            if (!expr) return '';
-            const value = ev(expr);
-            return typeof value === 'string' ? value : '';
-          };
-          const rawText = node.text === undefined ? null : ev(node.text);
-          const scope = CUSTOM_EFFECT_SCOPES.includes(String(node.scope) as typeof CUSTOM_EFFECT_SCOPES[number]) ? node.scope : 'board';
-          const flash = resolveFlash({
-            kind: 'burst', power: 'normal', tone: node.tone,
-            // 全屏档落点钉死画面中央（与 showEffect 全屏档、configuration 收起落点下拉、
-            // effectText 措辞读的是同一条规则）；棋盘／镜头档照作者存的 anchor 走退让梯子。
-            anchor: scope === 'fullscreen' ? 'center' : node.anchor,
-            text: rawText === null || rawText === undefined ? '' : displayValue(rawText),
-            unit: idOf(node.target), panel: idOf(node.panel),
-          }, {
-            self: ctx.self,
-            selfPanel: s.players.find(p => p.id === ctx.self)?.position,
-            isPlayer: id => s.players.some(p => p.id === id),
-            isPanel: id => s.catalog.maps[s.mapId].panels.some(p => p.id === id),
-          });
-          // 席位色照界面 flashSeatColor 那条口径现取：落点那位优先，读不到退触发者，再退中性灰。
-          const seatOf = (id?: string) => { const p = id && s.players.find(unit => unit.id === id); return p ? SEAT_COLORS[p.seat] : undefined; };
-          const color = flashColor(flash.tone, seatOf(flash.unit) ?? seatOf(flash.actor));
-          // ctx 的落点坐标（棋盘用户单位）：格子落点读那格，单位落点读那位玩家所在格；都读不到就不给。
+          const paramCount = Number.isInteger(node.paramCount) ? Math.max(0, Math.min(CUSTOM_EFFECT_LIMITS.paramMax, node.paramCount!)) : 0;
+          const params: Value[] = Array.from({ length: paramCount }, (_, i) => node.params?.[`param${i}`] ?? null);
           const panels = s.catalog.maps[s.mapId].panels;
-          const pointId = flash.panel ?? (flash.unit ? s.players.find(p => p.id === flash.unit)?.position : undefined);
-          const point = pointId ? panels.find(p => p.id === pointId) : undefined;
+          // 一个 id（格子／单位／玩家／随从）→ 棋盘坐标：格子读那格，单位／玩家／随从读那位（或其主人）所在格。
+          const pointOf = (id: string) => {
+            const panel = panels.find(item => item.id === id);
+            if (panel) return { x: panel.x, y: panel.y };
+            const creature = s.players.find(unit => unit.id === id) ?? s.players.find(unit => unit.follower?.id === id);
+            const home = creature?.position ? panels.find(item => item.id === creature.position) : undefined;
+            return home ? { x: home.x, y: home.y } : null;
+          };
+          const seatColorOf = (value: Value) => {
+            const id = isReference(value) ? value.id : typeof value === 'string' ? value : '';
+            const creature = id ? s.players.find(unit => unit.id === id) ?? s.players.find(unit => unit.follower?.id === id) : undefined;
+            return creature ? SEAT_COLORS[creature.seat] : undefined;
+          };
+          const nameOf = (value: Value) => {
+            const id = isReference(value) ? value.id : typeof value === 'string' ? value : '';
+            return id ? s.players.find(unit => unit.id === id)?.name ?? unitName(s, id) : undefined;
+          };
+          const world: CustomScriptWorld = {
+            seatColor: seatColorOf,
+            point: value => { const id = isReference(value) ? value.id : typeof value === 'string' ? value : ''; return id ? pointOf(id) : null; },
+            name: nameOf,
+          };
+          // 触发者席位色与坐标（color 缺省与 ctx.x／y 的兜底）。
+          const selfColor = seatColorOf(ctx.self);
+          const selfPoint = pointOf(ctx.self);
+          // 对局快照（口径④）：轮次／当前玩家／各席位（maxHp 读那位角色的基础生命，读不到退当前生命）。
+          const game: CustomGameSnapshot = {
+            chapter: s.chapter, turn: s.turn, ...(s.players[s.turn] && { currentPlayer: s.players[s.turn].id }),
+            players: s.players.map(p => ({ id: p.id, seat: p.seat, ...(p.position && { position: p.position }), hp: asNumber(p.hp), maxHp: s.catalog.characters[p.characterId]?.hp ?? asNumber(p.hp), ko: p.ko, name: p.name })),
+          };
           // 脚本里的 rand 走这个种子（确定性：同一章同一回合同一段代码每次执行结果相同）。
-          const seed = (s.chapter * 100003 + s.turn * 31 + (flash.text?.length ?? 0) * 7 + node.script.length) >>> 0;
+          const seed = (s.chapter * 100003 + s.turn * 31 + paramCount * 7 + node.script.length) >>> 0;
           const result = runCustomScript(node.script, {
-            seq: seed, self: ctx.self, ...(flash.unit && { unit: flash.unit }), ...(flash.panel && { panel: flash.panel }),
-            text: flash.text ?? '', color, scope, ...(point && { x: point.x, y: point.y }),
-          }, seed);
+            seq: seed, ...(ctx.self && { self: ctx.self }), params, game,
+            ...(selfPoint && { x: selfPoint.x, y: selfPoint.y }),
+          }, seed, world);
+          // 逐段解析：at→x／y（panel→那格、unit→那位所在格、x／y 直给；都缺→留空由界面落画面中央），
+          // color 缺省落触发者席位色→中性灰；一段都没返回时兜底铺一层棋盘段（节点上那两段静态代码照画）。
+          const resolvePoint = (at?: CustomEffectStep['at']): { x?: number; y?: number } => {
+            if (!at) return {};
+            const resolved = at.panel ? pointOf(at.panel) : at.unit ? pointOf(at.unit) : null;
+            if (resolved) return resolved;
+            return { ...(at.x !== undefined && { x: at.x }), ...(at.y !== undefined && { y: at.y }) };
+          };
+          const rawSteps: CustomEffectStep[] = result.steps ?? [{ delayMs: 0, durationMs: result.durationMs, scope: 'board', markup: node.markup, css: node.css }];
+          const steps: CustomEffectCueStep[] = rawSteps.map(step => {
+            const point = resolvePoint(step.at);
+            return {
+              delayMs: step.delayMs, durationMs: step.durationMs ?? result.durationMs, ...(step.scope && { scope: step.scope }),
+              markup: step.markup ?? '', css: step.css ?? '',
+              color: step.color ?? flashColor('seat', selfColor),
+              ...(point.x !== undefined && { x: point.x }), ...(point.y !== undefined && { y: point.y }),
+              ...(step.camera && { camera: step.camera }),
+            };
+          });
           const origin = presentationOrigin(s, currentSource);
           log(s, result.error ? t('engine.error_custom_script_invalid') : t('engine.log.custom_effect'), result.error ? 'error' : 'info', {
             logHidden: true, ...(ctx.self && { player: ctx.self }), ...(origin && { sourceId: currentSource }),
-            presentation: {
-              type: 'customEffect', actor: ctx.self, scope, tone: flash.tone, anchor: flash.anchor,
-              ...(flash.unit && { unit: flash.unit }), ...(flash.panel && { panel: flash.panel }), ...(flash.text && { text: flash.text }),
-              markup: result.markup ?? node.markup, css: result.css ?? node.css, durationMs: result.durationMs,
-              ...(result.camera && { camera: result.camera }), ...(origin && { source: origin }),
-            },
+            presentation: { type: 'customEffect', actor: ctx.self, durationMs: result.durationMs, steps, ...(origin && { source: origin }) },
           });
           break;
         }

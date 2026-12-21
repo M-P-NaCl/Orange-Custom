@@ -12,10 +12,10 @@ import type { EffectGraph, EffectGraphDocument, GraphNode, GraphPort, NodeDefini
 import { t, objectLabels, valueType, requiredType, constantType, constantValueTypes, constantDefault } from './types';
 import { displayValue } from '../effectValues';
 // DEV-153：端口跟着「落点钉死画面中央」与「读文本的种类」两条口径走，清单只在 effectFlashes.ts 一份。
-import { EFFECT_FLASH_ANCHORS, EFFECT_FLASH_TONES, FLASH_TEXT_KINDS, flashAnchorForced } from '../effectFlashes';
-// DEV-228：「自定义特效」的范围三档与取值守卫清单只在 customEffectRuntime.ts 一份。
-import { CUSTOM_EFFECT_SCOPES } from '../customEffectRuntime';
-import type { EffectFlashAnchor, EffectFlashKind, EffectFlashScope, EffectFlashTone, Value } from '../types';
+import { FLASH_TEXT_KINDS, flashAnchorForced } from '../effectFlashes';
+// DEV-228 重设计：「自定义特效」的参数数量上限只在 customEffectRuntime.ts 一份。
+import { CUSTOM_EFFECT_LIMITS } from '../customEffectRuntime';
+import type { EffectFlashKind, Value } from '../types';
 
 export const port = (id: string, label: string, type: TypeDescriptor, value?: GraphPort['default']): GraphPort => ({ id, label, type, ...(value !== undefined ? { default: value } : {}) });
 const execIn = port('in', tx('node.exec_in_in'), t.exec), next = port('next', tx('node.exec_in_next'), t.exec), result = (type = t.any) => port('value', tx('node.exec_in_value'), type);
@@ -182,18 +182,14 @@ define('action:showEffect', tx('node.actions_show_effect'), 'action', [
   port('panel', tx('node.actions_panel.3'), t.optional(t.object('panel')), null),
   port('text', tx('node.actions_text'), t.text, ''),
 ], [], { effect: 'burst', power: 'normal', tone: 'seat', anchor: 'unit' }, false, tx('node.help.desc_show_effect'));
-// DEV-228（真人 2026-12-21）：「自定义特效」——与「展示特效」同一档只往外发布，但进演出队列
-// 并等待（真人拍板）。三个端口与 showEffect 同款（落点／格子／文本，全可选，退让梯子同一条）；
-// 范围／配色／落点是节点 config，三段代码（css／markup／script）也是 config 里的字符串
-// （编辑器里是多行代码框，口径全在 shared/customEffectRuntime.ts）。端口随范围过滤见下面
-// nodeDefinition 那一段：棋盘档三颗全出、全屏档只出文本（落点钉死画面中央）、镜头档出
-// 落点与格子（glide 可以指着谁）不出文本。`passive = false`：常驻图每被读一次就闪一下，
-// 与 showEffect 同一条口径——一次性特效由执行图诱发。
-define('action:customEffect', tx('node.actions_custom_effect'), 'action', [
-  port('target', tx('node.target_target'), t.optional(unit), null),
-  port('panel', tx('node.actions_panel.3'), t.optional(t.object('panel')), null),
-  port('text', tx('node.actions_text'), t.text, ''),
-], [], { scope: 'board', tone: 'seat', anchor: 'unit', css: '', markup: '', script: '' }, false, tx('node.help.desc_custom_effect'));
+// DEV-228 重设计（真人 2026-12-22「完全脱离原有特效节点的结构、高度自定义参数、代码决定用法」）：
+// 「自定义特效」——自足节点，不借展示特效的档位与退让梯子。「参数数量」（paramCount，0–8）驱动
+// 任意值输入端口（见下面 nodeDefinition 那一段动态生成 param0…；要几颗就填几颗、不需要就填 0，
+// 每颗必需——无缺省值，未接线由通用「缺少输入」诊断点名）。三段代码（css／markup／script）是 config
+// 里的字符串（编辑器里是多行代码框，口径全在 shared/customEffectRuntime.ts）。落点／颜色／范围全进
+// 脚本返回的 steps，节点上不再存这些档位。`passive = false`：常驻图每被读一次就闪一下——一次性特效
+// 由执行图诱发（与 showEffect 同一条口径）。
+define('action:customEffect', tx('node.actions_custom_effect'), 'action', [], [], { paramCount: 0, css: '', markup: '', script: '' }, false, tx('node.help.desc_custom_effect'));
 // FB-021（复验改进）：点数限定独立成节点——不吃「修正数值」输入，节点里只见场合与点数勾选框。
 define('action:restrictDiceFaces', tx('node.actions_action_restrict_dice_faces'), 'action', [port('target', tx('node.target_target'), unit)], [], { faces: [], purposes: [] }, true, tx('node.actions_'));
 // FB-056：两条「使用卡片」常驻节点（真人 2026-11-12 04:16 提的 FB-056）。
@@ -221,7 +217,8 @@ export const nodeDefinitions = nodes;
 const legacyInputs: Record<string, string[]> = { read: ['target'], reserveLayers: ['target'], random: ['min', 'max'], rollDie: ['target'], binary: ['left', 'right'], not: ['value'], length: ['list'], at: ['list', 'index'], set: ['value'], remember: ['value'], if: ['condition'], repeat: ['count'], while: ['condition'], forEach: ['list'], // 真人 2026-12-15：旧语句迁移成节点时「操作者」也要有端口可接（旧语句没有这个字段＝不接，照旧由效果拥有者选择）。
   choose: ['options', 'operator'], displayList: ['options', 'target'], grantReserve: ['target', 'duration', 'layers'], consumeReserve: ['target', 'amount'], endReserve: ['target'], revive: ['target', 'hp'], knockOut: ['target'], battle: ['target'], transferCard: ['target', 'card'], change: ['target', 'amount'], heal: ['target', 'amount'], damage: ['target', 'amount'], draw: ['target', 'count'], giveCard: ['target'], discard: ['target', 'count'], move: ['target', 'panel'], panel: ['panel'], passiveModifier: ['target', 'amount'], // DEV-141（FB-121）：旧版语句里的「展示特效」三个表达式端口（种类／强度／配色／落点是普通字段，不走端口）。
   showEffect: ['target', 'panel', 'text'], // FB-138（真人 2026-12-14）：「随从」三颗语句的「目标」端口（其余字段是普通 config，不走端口）。
-  customEffect: ['target', 'panel', 'text'], // DEV-228（真人 2026-12-21）：「自定义特效」与 showEffect 同款三个表达式端口（其余字段是普通 config，不走端口）。
+  // DEV-228 重设计：「自定义特效」不再走固定三端口——它的输入端口由「参数数量」动态生成（见下面
+  // nodeDefinition 那一段），旧语句通道里那颗 legacy:customEffect 没有端口可接，视为需重配。
   grantFollower: ['target'], swapFollower: ['target'], loseFollower: ['target'] };
 export const legacyExpressions = new Set(['literal', 'variable', 'memory', 'context', 'read', 'reserveLayers', 'random', 'rollDie', 'binary', 'not', 'list', 'length', 'at']);
 export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: EffectGraphDocument): NodeDefinition {
@@ -264,19 +261,13 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
       || input.id === 'panel' && anchor === 'panel' && !forced
       || input.id === 'text' && FLASH_TEXT_KINDS.includes(kind as EffectFlashKind));
   }
-  // DEV-228：「自定义特效」的取值守卫与端口过滤——范围／配色／落点不对当场点名（与 kit: 那批
-  // 同一句报错）；端口随范围过滤：棋盘档三颗全出、全屏档只出文本（落点钉死画面中央，与
-  // showEffect 全屏档同口径）、镜头档出落点与格子（glide 指着谁）不出文本。
+  // DEV-228 重设计：「自定义特效」按「参数数量」动态生成任意值输入端口（param0…）——要几颗就填几颗、
+  // 不需要就填 0；每颗必需（无缺省值，未接线由通用「缺少输入」诊断点名）。取值不对当场点名。
   if (node.type === 'action:customEffect') {
     const config = { ...definition.config, ...node.config };
-    if (!CUSTOM_EFFECT_SCOPES.includes(String(config.scope ?? 'board') as EffectFlashScope)) throw new Error(tx('node.node_definition_'));
-    if (config.tone !== undefined && !EFFECT_FLASH_TONES.includes(String(config.tone) as EffectFlashTone)) throw new Error(tx('node.node_definition_'));
-    if (config.anchor !== undefined && !EFFECT_FLASH_ANCHORS.includes(String(config.anchor) as EffectFlashAnchor)) throw new Error(tx('node.node_definition_'));
-    const scope = String(config.scope ?? 'board');
-    definition.inputs = definition.inputs.filter(input => input.id === 'in'
-      || input.id === 'text' && scope !== 'camera'
-      || input.id === 'target' && scope !== 'fullscreen'
-      || input.id === 'panel' && scope !== 'fullscreen');
+    const count = config.paramCount === undefined ? 0 : Number(config.paramCount);
+    if (!Number.isInteger(count) || count < 0 || count > CUSTOM_EFFECT_LIMITS.paramMax) throw new Error(tx('node.node_definition_'));
+    definition.inputs = [execIn, ...Array.from({ length: count }, (_, i) => port(`param${i}`, tx('graph.port_label.param', { p0: i + 1 }), t.any))];
   }
   const choices: Record<string, [string, readonly string[]]> = {
     // FB-067：算法表里多一项 'concat'（文本拼接），其余取值与今天一致。

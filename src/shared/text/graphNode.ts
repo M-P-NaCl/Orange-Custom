@@ -169,6 +169,8 @@ export const graphNodeTexts = {
   'graph.type.record': '结构',
   'graph.type.list': '列表<{item}>',
   'graph.type.optional': '可选<{item}>',
+  // DEV-228 重设计：「自定义特效」那几颗自由参数端口的名字（param0… 按数量动态生成）。
+  'graph.port_label.param': '参数 {p0}',
 
   // 数据对象名（对象读取 / 对象属性节点的下拉项）
   'graph.object_label.unit': '单位',
@@ -190,9 +192,10 @@ export const graphNodeTexts = {
   'graph.field_label.fx_power': '强度',
   'graph.field_label.fx_tone': '配色',
   'graph.field_label.fx_anchor': '落点',
-  // DEV-228：「自定义特效」三段代码那三个代码框的字段名。
+  // DEV-228：「自定义特效」三段代码那三个代码框的字段名＋「参数数量」那颗数字框的字段名。
   'graph.field_label.fx_custom_css': 'CSS 代码',
   'graph.field_label.fx_custom_markup': 'SVG 标记',
   'graph.field_label.fx_custom_script': 'JS 脚本',
-  'graph.hint.custom_effect': '三段代码的契约：JS 是函数体，拿 ctx 与 helpers 两个形参，最后 return 一个对象（字段 markup?／css?／camera?／durationMs?）——返回的 markup／css 覆盖上面那两段静态代码；durationMs 夹 200–5000ms。CSS 选择器自动收进根类作用域、@keyframes 自动改名；可用变量 --fx-color／--fx-duration／--fx-view-*。markup 走白名单清洗（script／on* 属性／外链 href 会被剔掉）。镜头档只认脚本返回的镜头指令，CSS／SVG 不画。节点说明与「AI 编写」文档里有完整契约。',
+  'graph.field_label.param_count': '参数数量',
+  'graph.hint.custom_effect': '这条节点是一条时间线：JS 是函数体，拿 ctx 与 helpers 两个形参，最后 return 一个对象（字段 durationMs／steps）——steps 是复数段（每段＝一个子特效：棋盘／全屏绘制段带 markup／css／color／at，镜头段带 camera），按各自 delayMs 排先后、窗口重叠即组合，一段都没给时兜底把上面那两段静态代码铺成一层棋盘段。durationMs 夹 200–5000ms。自由参数（paramCount 那颗）接好后在 ctx.params 里按位置取；落点／颜色全由代码给（helpers.seatColor 取席位色、ctx.game 读对局）。CSS 选择器自动收进根类作用域、@keyframes 自动改名；段上挂 --fx-step-delay／--fx-step-duration 排期，可用变量 --fx-color／--fx-view-*。markup 走白名单清洗。节点说明与「AI 编写」文档里有完整契约。',
 } as const;

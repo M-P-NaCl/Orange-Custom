@@ -1,53 +1,67 @@
-import type { CustomCamera, CustomEffectScope, EffectFlashTone } from './types';
+import type { CustomCamera, CustomEffectStep, EffectFlashTone, Value } from './types';
 import { EFFECT_FLASH_TONES, FLASH_TONE_COLORS, flashColor } from './effectFlashes';
 
 /**
- * DEV-228（真人 2026-12-21「能够使用脚本或代码（例如说 css）进行精细设计的特效用节点」）：
- * 「自定义特效」节点（`action:customEffect`）的受限运行时——这一份是**唯一口径来源**：
- * 引擎执行 JS（`runCustomScript`）、编译器校验（`validateCustomScript`）、界面实时预览
+ * DEV-228 重设计（真人 2026-12-22「完全脱离原有特效节点的结构、高度自定义参数、代码决定用法、
+ * 一条特效含数个段按偏移排先后」）：「自定义特效」节点（`action:customEffect`）的受限运行时——
+ * 这一份是**唯一口径来源**：引擎执行 JS（`runCustomScript`）、编译器校验（`validateCustomScript`）
  * 与画布渲染（`scopeCss`／`sanitizeSvgMarkup`）读的都是这里，不另摆第二套。
  *
- * 四条拍板口径（真人一轮 ask_user_question 定死）：
- * ① **代码三段**：`css`（样式与动画）＋`markup`（SVG 标记）＋`script`（受限 JS 函数体）。
- *    JS 是**函数体**：拿 `ctx` 与 `helpers` 两个形参，最后 `return` 一个对象
- *    `{ markup?, css?, camera?, durationMs? }`——返回的 markup / css 覆盖节点上那两段静态代码，
- *    `durationMs` 决定这条演出 cue 停多久（夹 [200, 5000]，缺省 1200）。
- * ② **受限沙箱**：函数体里 `window`／`document`／`globalThis`／`self`／`fetch`／
- *    `setTimeout`／`setInterval`／`requestAnimationFrame`／`eval`／`Function` 十个名字
- *    全部以形参遮蔽成 `undefined`——拿不到 DOM、拿不到计时器、拿不到全局；
- *    只有 `ctx` 与 `helpers` 两个形参是真的。这是「能力收敛」不是安全边界（原型链仍可逃逸），
- *    但作者写错（比如用了 `setTimeout`）会得到 ReferenceError，走引擎那条退让梯子。
- * ③ **CSS 作用域**：作者 CSS 逐选择器加根类前缀（`scopeCss`），`@keyframes` 名同步改名
- *    （连 `animation` / `animation-name` 里的引用一起改），`@media` 等 at-rule 递归进去——
- *    一颗特效的样式与关键帧不会漏到游戏界面、也不会撞别的作品。
- * ④ **markup 白名单清洗**：`sanitizeSvgMarkup` 剔掉 `<script>`／`<style>`／`<foreignObject>`、
- *    全部 `on*` 事件属性与 `href` 非 `data:`／`#` 的外链——只留能画出来的 SVG 形状。
+ * 五条拍板口径：
+ * ① **一条特效＝一条时间线**：`script` 是受限 JS 函数体，拿 `ctx` 与 `helpers` 两个形参，最后
+ *    `return { durationMs, steps? }`。`steps` 是**复数段**——每段＝一个子特效（棋盘／全屏绘制段，
+ *    或带 `camera` 的镜头段）；`delayMs`＝相对特效起点的开始偏移（排先后），段窗口重叠即组合。
+ *    `durationMs` 决定整条停多久（夹 [200, 5000]，缺省 1200）。一段都没给时引擎兜底铺一层棋盘段
+ *    （节点上那两段静态代码照画），所以「只返回 durationMs」仍像从前那样出画面。
+ * ② **参数化**：节点属性里填一个「参数数量」（0–8），每颗参数＝一颗任意值输入端口；引擎把解析好的
+ *    值整成位置数组喂 `ctx.params`。落点／颜色不再走节点档位——全在每段的 `at`／`color` 上、由代码给。
+ * ③ **受限沙箱**：函数体里 `window`／`document`／`globalThis`／`self`／`fetch`／`setTimeout`／
+ *    `setInterval`／`requestAnimationFrame`／`eval`／`Function` 十个名字全部以形参遮蔽成 `undefined`。
+ *    这是「能力收敛」不是安全边界（原型链仍可逃逸），但作者写错会得到 ReferenceError，走引擎退让梯子。
+ * ④ **席位色与对局进上下文**：席位色靠给予的参数决定——`helpers.seatColor(value)`（单位／玩家引用或
+ *    id→席位色；特效也可以完全不涉及）；对局总在 `ctx.game`（轮次／当前玩家／各席位的精简快照）。
+ * ⑤ **CSS 作用域＋markup 白名单**：`scopeCss` 逐选择器加根类前缀、`@keyframes` 同步改名；
+ *    `sanitizeSvgMarkup` 剔 `<script>`／`<style>`／`<foreignObject>`、`on*` 事件属性与外链 `href`。
  *
- * 服务器（引擎）与浏览器（预览）两边共用这一份：JS 用 `new Function` 跑（两边都有），
+ * 服务器（引擎）与浏览器（画布）两边共用这一份：JS 用 `new Function` 跑（两边都有），
  * 清洗与改名是纯字符串函数（Node 里也能单测），不用 DOM。
  */
 
-/** 三档范围（与「展示特效」同一组；范围由节点 config 存，不像那边由种类派生）。 */
-export const CUSTOM_EFFECT_SCOPES = ['board', 'fullscreen', 'camera'] as const;
+/** 绘制段的两档范围（棋盘锚在落点／全屏罩住显示区域）。镜头段走 `camera` 字段、不是绘制段。 */
+export const CUSTOM_EFFECT_STEP_SCOPES = ['board', 'fullscreen'] as const;
 
-/** 三段代码与运行时数值的夹取口径（全部写在这一处，zod、编译器与引擎读同一份）。 */
+/** 参数数量、段数与运行时数值的夹取口径（全部写在这一处，zod、编译器与引擎读同一份）。 */
 export const CUSTOM_EFFECT_LIMITS = {
+  /** 一颗节点最多几颗自由参数。 */
+  paramMax: 8,
+  /** 一条时间线最多几段。 */
+  stepMax: 16,
   /** css 那段的字符上限。 */
   cssMax: 8_000,
   /** markup 那段的字符上限（SVG 标记比 CSS 长一档）。 */
   markupMax: 16_000,
   /** script 函数体的字符上限。 */
   scriptMax: 8_000,
-  /** 演出停留（毫秒）的上下限与缺省——真人拍板「duration 由代码返回」，缺省才落这里。 */
+  /** 整条演出停留（毫秒）的上下限与缺省——真人拍板「duration 由代码返回」，缺省才落这里。 */
   durationMin: 200, durationMax: 5_000, durationDefault: 1_200,
+  /** 段起点偏移的上限（＝整条时长上限；段不会排到整条之外）。 */
+  delayMax: 5_000,
   /** 镜头指令的夹取：震屏振幅（棋盘用户单位，整盘约 1000×560）与摆动次数。 */
   shakeMax: 40, shakeMin: 0.5, cyclesMax: 8,
   /** glide 的缩放乘数与停留占比。 */
   zoomMin: 0.5, zoomMax: 4, holdMin: 0, holdMax: 0.6,
 } as const;
 
-/** JS 函数体里被遮蔽成 undefined 的十个名字（见上面口径②）。 */
+/** JS 函数体里被遮蔽成 undefined 的十个名字（见上面口径③）。 */
 const SHADOWED_IDENTS = ['window', 'document', 'globalThis', 'self', 'fetch', 'setTimeout', 'setInterval', 'requestAnimationFrame', 'eval', 'Function'] as const;
+
+/** 引擎喂给 JS 的对局快照（口径④）：轮次／当前玩家／各席位的精简信息——脚本要用直接读 `ctx.game`。 */
+export interface CustomGameSnapshot {
+  chapter: number;
+  turn: number;
+  currentPlayer?: string;
+  players: { id: string; seat: number; position?: string; hp: number; maxHp: number; ko: boolean; name: string }[];
+}
 
 /** 引擎喂给 JS 的运行时上下文（引擎解析好后下发，客户端不重跑）。 */
 export interface CustomScriptContext {
@@ -55,21 +69,26 @@ export interface CustomScriptContext {
   seq: number;
   /** 触发者（效果拥有者）的席位 ID。 */
   self?: string;
-  /** 退让梯子落定的落点（挂在谁／哪一格；两者都空＝画面中央）。 */
-  unit?: string;
-  panel?: string;
-  /** 节点「文本」端口那行字（已按码点截到 12 字）。 */
-  text: string;
-  /** 这颗特效的最终颜色（席位色已按落点现取）。 */
-  color: string;
-  /** 节点 config 的范围（board / fullscreen / camera）。 */
-  scope: CustomEffectScope;
-  /** 落点坐标（棋盘用户单位；只有 panel 落点与 unit 落点读得到时才给）。 */
+  /** 这颗节点那几颗自由参数的值（位置数组，与 `param0`… 一一对应；接出来的可为 null）。 */
+  params: Value[];
+  /** 对局快照（口径④）：轮次／当前玩家／各席位。 */
+  game: CustomGameSnapshot;
+  /** 触发者棋盘坐标（棋盘用户单位；读得到才给——脚本拿它当默认落点用）。 */
   x?: number;
   y?: number;
 }
 
-/** JS 函数体里可用的助手（纯计算，无副作用；rand 走种子流）。 */
+/** 引擎注入的解析器（席位色／落点／名字读状态）；预览没有世界时这三个 helper 落空值。 */
+export interface CustomScriptWorld {
+  /** 单位／玩家引用或 id→那位玩家的席位色；读不到给 undefined。 */
+  seatColor(value: Value): string | undefined;
+  /** 单位／玩家／格子引用或 id→棋盘坐标；读不到给 null。 */
+  point(value: Value): { x: number; y: number } | null;
+  /** 单位／玩家／格子引用或 id→显示名；读不到给 undefined。 */
+  name(value: Value): string | undefined;
+}
+
+/** JS 函数体里可用的助手（纯计算，无副作用；rand 走种子流；seatColor／point／name 走注入的世界）。 */
 export interface CustomScriptHelpers {
   clamp(value: number, min: number, max: number): number;
   round(value: number, digits?: number): number;
@@ -77,17 +96,22 @@ export interface CustomScriptHelpers {
   /** [0,1) 的确定性随机（种子＝引擎给的那一个，同一颗特效每次执行结果相同）。 */
   rand(): number;
   pick<T>(items: readonly T[]): T;
-  /** 按配色代码取色（席位色那一档退中性灰——JS 里拿不到落点席位色）。 */
+  /** 七档调色板查表（席位色那一档没有落点席位时退中性灰——要落点席位色走 `seatColor`）。 */
   color(tone: EffectFlashTone): string;
+  /** 口径④：把单位／玩家（常是某颗参数）交给它取席位色；特效也可以完全不涉及。 */
+  seatColor(value: Value): string | undefined;
+  /** 把单位／玩家／格子（常是某颗参数）解析成棋盘坐标。 */
+  point(value: Value): { x: number; y: number } | null;
+  /** 把单位／玩家／格子（常是某颗参数）解析成显示名。 */
+  name(value: Value): string | undefined;
 }
 
-/** JS 函数体的返回形状（缺省字段落节点静态代码与 1200ms）。 */
+/** JS 函数体的返回形状（缺省字段落节点静态代码与 1200ms；一段都没给时引擎兜底铺一层棋盘段）。 */
 export interface CustomScriptResult {
-  markup?: string;
-  css?: string;
-  camera?: CustomCamera;
   durationMs: number;
-  /** 脚本抛错／返回非法时的消息（引擎据此退让：空画面＋一条隐藏日志）。 */
+  /** 时间线的复数段（已夹好）；脚本没给＝undefined，引擎据此兜底。 */
+  steps?: CustomEffectStep[];
+  /** 脚本抛错／返回非法时的消息（引擎据此退让：兜底段＋一条隐藏日志）。 */
   error?: string;
 }
 
@@ -144,11 +168,47 @@ function clampCamera(value: unknown): CustomCamera | undefined {
 }
 
 /**
- * 执行一颗自定义特效的脚本函数体：返回 `{markup?, css?, camera?, durationMs}`（全部夹好）。
- * 抛错／返回非对象／字段非法 → `{ durationMs: 缺省, error }`——引擎据此退让（空画面＋隐藏日志），
- * 一颗装饰不该打断作者这条效果（与 `resolveFlash`「不抛错」同一条精神）。
+ * 把脚本返回的段数组夹好（口径①）：逐段夹 `delayMs`∈[0, delayMax]、段时长∈[durationMin, durationMax]
+ * 且不超过整条（缺省＝到整条结束）、`scope` 落 board／fullscreen、markup／css 截长度、`color` 收字符串、
+ * `at` 收有限数值与字符串、`camera` 照 `clampCamera`。段数超过 `stepMax` 截断；一段都不合法＝undefined。
  */
-export function runCustomScript(script: string, ctx: CustomScriptContext, seed: number): CustomScriptResult {
+function clampSteps(value: unknown, totalMs: number): CustomEffectStep[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const steps: CustomEffectStep[] = [];
+  for (const item of value.slice(0, CUSTOM_EFFECT_LIMITS.stepMax)) {
+    if (!item || typeof item !== 'object') continue;
+    const source = item as Record<string, unknown>;
+    const delay = finite(source.delayMs) ? Math.min(CUSTOM_EFFECT_LIMITS.delayMax, Math.max(0, source.delayMs)) : 0;
+    const ceiling = Math.max(CUSTOM_EFFECT_LIMITS.durationMin, totalMs - delay);
+    const duration = Math.min(ceiling, Math.max(CUSTOM_EFFECT_LIMITS.durationMin, finite(source.durationMs) ? source.durationMs : ceiling));
+    const scope = CUSTOM_EFFECT_STEP_SCOPES.includes(String(source.scope) as typeof CUSTOM_EFFECT_STEP_SCOPES[number]) ? source.scope as CustomEffectStep['scope'] : 'board';
+    const step: CustomEffectStep = { delayMs: delay, durationMs: duration, scope };
+    if (typeof source.markup === 'string') step.markup = source.markup.slice(0, CUSTOM_EFFECT_LIMITS.markupMax);
+    if (typeof source.css === 'string') step.css = source.css.slice(0, CUSTOM_EFFECT_LIMITS.cssMax);
+    if (typeof source.color === 'string' && source.color.trim()) step.color = source.color.trim().slice(0, 64);
+    const at = source.at;
+    if (at && typeof at === 'object') {
+      const item = at as Record<string, unknown>;
+      const resolved: NonNullable<CustomEffectStep['at']> = {};
+      if (typeof item.unit === 'string' && item.unit) resolved.unit = item.unit;
+      if (typeof item.panel === 'string' && item.panel) resolved.panel = item.panel;
+      if (finite(item.x)) resolved.x = round(item.x);
+      if (finite(item.y)) resolved.y = round(item.y);
+      if (resolved.unit || resolved.panel || resolved.x !== undefined || resolved.y !== undefined) step.at = resolved;
+    }
+    const camera = clampCamera(source.camera);
+    if (camera) step.camera = camera;
+    steps.push(step);
+  }
+  return steps.length ? steps : undefined;
+}
+
+/**
+ * 执行一颗自定义特效的脚本函数体：返回 `{durationMs, steps?}`（全部夹好）。
+ * 抛错／返回非对象／字段非法 → `{ durationMs: 缺省, error }`——引擎据此退让（兜底棋盘段＋隐藏日志），
+ * 一颗装饰不该打断作者这条效果。`world` 给 seatColor／point／name 三个解析器（预览没有世界时落空值）。
+ */
+export function runCustomScript(script: string, ctx: CustomScriptContext, seed: number, world?: CustomScriptWorld): CustomScriptResult {
   if (!script.trim()) return { durationMs: CUSTOM_EFFECT_LIMITS.durationDefault };
   const rand = mulberry32(seed);
   const helpers: CustomScriptHelpers = {
@@ -158,9 +218,12 @@ export function runCustomScript(script: string, ctx: CustomScriptContext, seed: 
     rand,
     pick: <T,>(items: readonly T[]): T => items[Math.min(items.length - 1, Math.max(0, Math.floor(rand() * items.length)))],
     color: tone => flashColor(tone),
+    seatColor: value => world?.seatColor(value),
+    point: value => world?.point(value) ?? null,
+    name: value => world?.name(value),
   };
   try {
-    // 形参顺序：ctx／helpers 是真参数，十个遮蔽名一律收 undefined（口径②）。
+    // 形参顺序：ctx／helpers 是真参数，十个遮蔽名一律收 undefined（口径③）。
     const run = new Function('ctx', 'helpers', ...SHADOWED_IDENTS, script);
     const output = run(ctx, helpers, ...SHADOWED_IDENTS.map(() => undefined));
     if (!output || typeof output !== 'object') return { durationMs: CUSTOM_EFFECT_LIMITS.durationDefault, error: '脚本没有返回对象' };
@@ -168,20 +231,15 @@ export function runCustomScript(script: string, ctx: CustomScriptContext, seed: 
     const duration = finite(result.durationMs)
       ? Math.min(CUSTOM_EFFECT_LIMITS.durationMax, Math.max(CUSTOM_EFFECT_LIMITS.durationMin, result.durationMs))
       : CUSTOM_EFFECT_LIMITS.durationDefault;
-    const camera = clampCamera(result.camera);
-    return {
-      ...(typeof result.markup === 'string' ? { markup: result.markup.slice(0, CUSTOM_EFFECT_LIMITS.markupMax) } : {}),
-      ...(typeof result.css === 'string' ? { css: result.css.slice(0, CUSTOM_EFFECT_LIMITS.cssMax) } : {}),
-      ...(camera ? { camera } : {}),
-      durationMs: duration,
-    };
+    const steps = clampSteps(result.steps, duration);
+    return { ...(steps ? { steps } : {}), durationMs: duration };
   } catch (error) {
     return { durationMs: CUSTOM_EFFECT_LIMITS.durationDefault, error: error instanceof Error ? error.message : String(error) };
   }
 }
 
 /**
- * 把作者 CSS 收进根类作用域（口径③）：
+ * 把作者 CSS 收进根类作用域（口径⑤）：
  * - 每条选择器加 `rootClass ` 前缀（逗号列表逐项加；`from`／`to`／百分比关键帧选择器不动——
  *   它们只出现在 @keyframes 里，那一层整体跳过）；
  * - `@keyframes 名字` 改成 `rootClass-名字`，并把 `animation` / `animation-name` 声明里
@@ -207,7 +265,7 @@ export function scopeCss(css: string, rootClass: string): string {
   return scopeBlock(withAnimation, rootClass, false);
 }
 
-/** scopeCss 的递归块扫描：见上面口径③。 */
+/** scopeCss 的递归块扫描：见上面口径⑤。 */
 function scopeBlock(css: string, rootClass: string, inKeyframes: boolean): string {
   let output = '';
   let index = 0;
@@ -231,7 +289,7 @@ function scopeBlock(css: string, rootClass: string, inKeyframes: boolean): strin
 }
 
 /**
- * markup 白名单清洗（口径④）：剔 `<script>`／`<style>`／`<foreignObject>`、全部 `on*`
+ * markup 白名单清洗（口径⑤）：剔 `<script>`／`<style>`／`<foreignObject>`、全部 `on*`
  * 事件属性、`href` 非 `data:`／`#` 的外链。纯字符串函数，Node 里也能单测。
  */
 export function sanitizeSvgMarkup(markup: string): string {

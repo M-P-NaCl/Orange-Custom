@@ -7,12 +7,13 @@ import type { DamageDirection, DamageOperator, DamageScope } from './damageRules
 // 2026-12-09：常驻「属性修正」的运算类型（判定与措辞在 shared/statRules.ts，这里只借类型）。
 import type { StatOperator } from './statRules';
 /**
- * DEV-228（真人 2026-12-21「使用脚本或代码进行精细设计的特效用节点」）：新节点「自定义特效」
- * 与 customEffect 演出 cue 在旧客户端会被判无效，PROTOCOL_VERSION 升 4；真人拍板「升级版本号
- * 以兼容旧客户端」——CONTENT_VERSION 同升 9 并继续读 1～8。RULE/APP 不动。
+ * DEV-228 重设计（真人 2026-12-22「完全脱离原有特效节点的结构、高度自定义参数、代码决定用法、
+ * 一条特效含数个段按偏移排先后」）：「自定义特效」改形（参数化＋脚本决定时间线）——cue 形状变了，
+ * 旧客户端读到会画错，PROTOCOL_VERSION 升 5；CONTENT_VERSION 升 10 并继续读 1～9（旧那颗节点按新形状读、
+ * 缺参数＝无端口，视为需重配，不迁移）。RULE/APP 不动。
  */
-export const PROTOCOL_VERSION = 4;
-export const CONTENT_VERSION = 9;
+export const PROTOCOL_VERSION = 5;
+export const CONTENT_VERSION = 10;
 export const RULE_VERSION = 'oj-normal-3.30.1-forge-1';
 export const APP_VERSION = '0.1.0';
 declare const __BUILD_ID__: string;
@@ -157,14 +158,15 @@ export type Statement =
    */
   | { op: 'showEffect'; effect: EffectFlashKind; power?: EffectFlashPower; tone?: EffectFlashTone; anchor?: EffectFlashAnchor; text?: Expr; target?: Expr; panel?: Expr; id?: string }
   /**
-   * DEV-228（真人 2026-12-21，「超越一般节点功能、能用脚本或代码（例如说 css）精细设计的特效用节点」）：
-   * 「自定义特效」——与「展示特效」同一档只往外发布，但**进演出队列并等待**（真人拍板）：
-   * 播完才放行待选择。三段代码（css／markup／script）是节点属性里的字符串；脚本是受限 JS
-   * 函数体（拿 ctx 与 helpers 两个形参、返回 `{markup?, css?, camera?, durationMs?}`，
-   * 口径全在 `shared/customEffectRuntime.ts`）。引擎执行到它时**把脚本跑完**、把解析好的
-   * markup/css/camera/durationMs 挂进 customEffect 演出下发（客户端不重跑，与 resolveFlash 同口径）。
+   * DEV-228 重设计（真人 2026-12-22「完全脱离原有特效节点的结构、高度自定义参数、代码决定用法、
+   * 一条特效含数个段按偏移排先后」）：「自定义特效」——自足节点，不借展示特效的档位与退让梯子。
+   * `paramCount`（0–8）驱动任意值输入端口；脚本是受限 JS 函数体（拿 ctx 与 helpers，返回
+   * `{durationMs, steps?}`，口径全在 `shared/customEffectRuntime.ts`）——**一条特效＝一条时间线**：
+   * `steps` 是复数段（棋盘／全屏绘制段或镜头段），按各自 `delayMs` 排先后、窗口重叠即组合。
+   * 引擎执行到它时把脚本跑完、把解析好的 steps／durationMs 挂进 customEffect 演出下发（客户端只画不跑）。
+   * `params` 仅运行期由端口喂入、不落盘。
    */
-  | { op: 'customEffect'; scope: EffectFlashScope; tone?: EffectFlashTone; anchor?: EffectFlashAnchor; css: string; markup: string; script: string; text?: Expr; target?: Expr; panel?: Expr; id?: string };
+  | { op: 'customEffect'; paramCount?: number; css: string; markup: string; script: string; params?: Record<string, Value>; id?: string };
 export interface Script { event: Hook; body: Statement[]; turnScope?: TurnScope; id?: string }
 export interface PassiveEffect { target?: PassiveTarget; body: Statement[]; id?: string }
 /**
@@ -510,8 +512,6 @@ export type EffectFlashKind =
   | 'shake' | 'punchIn' | 'zoomOut' | 'panTo';
 /** 三种范围（DEV-153）：棋盘特效／全屏特效／镜头特效。由种类派生（`flashScopeOf`），节点上不另存这个字段。 */
 export type EffectFlashScope = 'board' | 'fullscreen' | 'camera';
-/** DEV-228：「自定义特效」的三档范围——与特效档位同一组，但这颗节点的 config 直接存它（不由种类派生）。 */
-export type CustomEffectScope = EffectFlashScope;
 /** 强度三档（真人 20:4x：「时长或强度给两三个档位」）——同时改尺寸与时长，见 `FLASH_DURATIONS`／`FLASH_SCALES`。 */
 export type EffectFlashPower = 'small' | 'normal' | 'large';
 /** 配色七档：席位色（默认，跟挂在谁身上走）／暖金／冷白／焰红／冰蓝／翠绿／幻紫（DEV-152 追加后四种）。席位色之外不开放自由调色。 */
@@ -532,6 +532,36 @@ export interface EffectFlash { kind: EffectFlashKind; power: EffectFlashPower; t
 export interface CustomCamera {
   shake?: { amplitude: number; cycles: number };
   glide?: { x?: number; y?: number; zoom?: number; holdShare: number };
+}
+
+/** DEV-228 重设计：「自定义特效」绘制段的范围——棋盘（锚在落点）／全屏（罩住显示区域）。镜头段走 `camera` 字段、不是绘制段。 */
+export type CustomEffectStepScope = 'board' | 'fullscreen';
+/**
+ * DEV-228 重设计：「自定义特效」时间线里的一段——一个子特效。`delayMs`＝相对特效起点的开始偏移
+ * （排先后），段窗口重叠即组合；`durationMs` 缺省＝到特效结束。`scope` 给绘制段（board／fullscreen）、
+ * `camera` 给镜头段（shake／glide）。`at`／`color` 全由脚本给（落点／颜色不再走节点档位）。
+ */
+export interface CustomEffectStep {
+  delayMs: number;
+  durationMs?: number;
+  scope?: CustomEffectStepScope;
+  markup?: string;
+  css?: string;
+  color?: string;
+  at?: { unit?: string; panel?: string; x?: number; y?: number };
+  camera?: CustomCamera;
+}
+/** 引擎解析好下发的一条段（客户端只画不跑）：at→x／y、color 缺省落定、段时长补齐到整条内。 */
+export interface CustomEffectCueStep {
+  delayMs: number;
+  durationMs: number;
+  scope?: CustomEffectStepScope;
+  markup: string;
+  css: string;
+  color: string;
+  x?: number;
+  y?: number;
+  camera?: CustomCamera;
 }
 
 
@@ -557,11 +587,12 @@ export type PresentationData =
   | { type: 'area'; actor: string; region: import('./regions').Region }
   | { type: 'notice'; actor: string; text: string; source?: string }
   /**
-   * DEV-228：「自定义特效」的演出 cue——引擎执行时已把脚本跑完，markup/css/camera/durationMs
-   * 都是**解析好的最终值**（客户端只画不跑）。进队列并等待：停留 durationMs（不乘节奏倍数）、
+   * DEV-228 重设计：「自定义特效」的演出 cue——引擎执行时已把脚本跑完，`steps` 是**解析好的最终值**
+   * （at→x／y、color 缺省落定、段时长补齐；客户端只画不跑、CSS 按 `--fx-step-delay`／`--fx-step-duration`
+   * 排先后与重叠，镜头段由 `useCustomCameraFx` 按偏移驱动）。进队列并等待：停留整条 durationMs（不乘节奏倍数）、
    * `blocksChoice` 压住待选择。旧客户端读到不认识的类型只是不弹（与 discard 同口径）。
    */
-  | { type: 'customEffect'; actor: string; scope: EffectFlashScope; tone: EffectFlashTone; anchor: EffectFlashAnchor; unit?: string; panel?: string; text?: string; markup: string; css: string; durationMs: number; camera?: CustomCamera; source?: string }
+  | { type: 'customEffect'; actor: string; durationMs: number; steps: CustomEffectCueStep[]; source?: string }
   | { type: 'trapPlaced'; actor: string; text: string }
   /** FB-053：场地事件发动的弹窗。event 是 `FieldEvent` 代码，name 为发动时快照的中文名（作品改名也不影响旧记录）。 */
   | { type: 'fieldEvent'; actor: string; event: string; name: string; text: string; source?: string }

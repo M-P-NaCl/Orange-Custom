@@ -12,9 +12,8 @@ import { HOOK_LABELS } from '../labels';
 import { isFixableStat } from '../statFixes';
 // FB-066：「限时属性调整」的计时单位三档（与判定层、zod 校验、节点属性页同源，见 shared/statTuning.ts）。
 import { STAT_TUNE_UNITS } from '../statTuning';
-// DEV-228：「自定义特效」的三段代码校验（语法、长度、范围、配色）与 customEffectRuntime 同源。
-import { CUSTOM_EFFECT_LIMITS, CUSTOM_EFFECT_SCOPES, validateCustomScript } from '../customEffectRuntime';
-import { EFFECT_FLASH_TONES } from '../effectFlashes';
+// DEV-228 重设计：「自定义特效」的参数数量形状、三段代码校验（语法、长度）与 customEffectRuntime 同源。
+import { CUSTOM_EFFECT_LIMITS, validateCustomScript } from '../customEffectRuntime';
 import { lowerLegacyGraph } from './migration';
 import { EffectLocationError } from '../effectErrors';
 import { nodeDefinition, outputType, propertyInputType } from './registry';
@@ -201,17 +200,16 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
         // 计时单位沿用储备效果那三档；填错都在编译期点名，不用等到跑一局。
         if (node.type === 'action:adjustStatTimed' && !isFixableStat(node.config.stat)) issue(tx('engine.error_stat_tune_stat'), graph.id, node.id);
         if (node.type === 'action:adjustStatTimed' && !STAT_TUNE_UNITS.includes(String(node.config.unit) as typeof STAT_TUNE_UNITS[number])) issue(tx('engine.error_stat_tune_unit'), graph.id, node.id);
-        // DEV-228（真人 2026-12-21）：「自定义特效」——三段代码的长度、范围与配色取值、
-        // JS 函数体的语法都在编译期点名（作者不该跑到对局里才发现脚本写错）；镜头档还写了
-        // markup 只给警告（那一档 CSS/SVG 一律不画，写了也白写）。
+        // DEV-228 重设计：「自定义特效」——参数数量的形状、三段代码的长度、JS 函数体的语法都在
+        // 编译期点名（作者不该跑到对局里才发现脚本写错）。未接线的必需参数端口由通用「缺少输入」
+        // 诊断点名（见上面那一圈），这里不另写。
         if (node.type === 'action:customEffect') {
           const config = { ...spec.config, ...node.config };
+          const count = config.paramCount === undefined ? 0 : Number(config.paramCount);
+          if (!Number.isInteger(count) || count < 0 || count > CUSTOM_EFFECT_LIMITS.paramMax) issue(tx('engine.error_custom_param_count'), graph.id, node.id);
           if (String(config.css ?? '').length > CUSTOM_EFFECT_LIMITS.cssMax || String(config.markup ?? '').length > CUSTOM_EFFECT_LIMITS.markupMax || String(config.script ?? '').length > CUSTOM_EFFECT_LIMITS.scriptMax) issue(tx('engine.error_custom_code_too_long'), graph.id, node.id);
-          if (!CUSTOM_EFFECT_SCOPES.includes(String(config.scope ?? 'board') as typeof CUSTOM_EFFECT_SCOPES[number])) issue(tx('engine.error_custom_code_scope'), graph.id, node.id);
-          if (config.tone !== undefined && !EFFECT_FLASH_TONES.includes(String(config.tone) as typeof EFFECT_FLASH_TONES[number])) issue(tx('engine.error_custom_code_tone'), graph.id, node.id);
           const scriptIssue = validateCustomScript(String(config.script ?? ''));
           if (scriptIssue) issue(`${tx('engine.error_custom_script_invalid')}：${scriptIssue}`, graph.id, node.id);
-          if (String(config.scope ?? 'board') === 'camera' && String(config.markup ?? '').trim()) issue(tx('engine.error_custom_camera_markup'), graph.id, node.id, undefined, true);
         }
         // 「卡片条件」（真人 2026-12-09）：「使用卡片限制 / 使用费用修正」各可以接一张本作品的计算子图
         //（恰好 1 个输入接卡片实例、1 个输出是布尔，true＝满足筛选）。形状在编译期就对清楚，
