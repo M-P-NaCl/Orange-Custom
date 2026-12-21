@@ -955,8 +955,15 @@ test('a custom effect plays once on the board layer, waits its returned duration
   await expect(page.locator('.board-fx-custom[data-fx-custom="fullscreen"]')).not.toHaveAttribute('transform', /./);
   await page.clock.runFor(700 + 250 + 300);
   await expect(page.locator('.board-fx-custom')).toHaveCount(0);
-  // 镜头段：只认脚本返回的镜头指令、CSS／SVG 一律不画——这一层一颗元素都不出现。
+  // 镜头段：只认脚本返回的镜头指令、CSS／SVG 一律不画——这一层一颗元素都不出现；
+  // 但镜头本身该动（震屏：播放中整盘抖、到期偏移清零归位）。「全图」开着时这一档不播（镜头钉在整盘上，
+  // 与「展示特效」镜头四件同一条 gate）。
+  const viewBoxOf = () => page.locator('.board-svg').getAttribute('viewBox');
+  const still = await viewBoxOf();
   emit({ type: 'customEffect', actor: seat, durationMs: 600, steps: [{ delayMs: 0, durationMs: 600, markup: '', css: '', color: '#5aa7d9', camera: { shake: { amplitude: 8, cycles: 4 } } }] });
   await expect(layer).toHaveCount(0);
+  await page.clock.runFor(200);
+  expect(await viewBoxOf(), '镜头段震屏：播放中整盘该抖').not.toBe(still);
   await page.clock.runFor(600 + 250 + 300);
+  expect(await viewBoxOf(), '镜头段震屏到期：偏移清零归位').toBe(still);
 });
