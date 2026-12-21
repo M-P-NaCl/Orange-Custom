@@ -3,7 +3,7 @@
 ## 2026-12-22 · DEV-228 修「delayMs 不排先后」：段排期改由 Board 兜底注入（reveal＋段内起跑），不再靠作者 CSS 自觉读 --fx-step-delay
 
 - 基线：`master` / `62f4f75`（exitOverview 之后），接手时工作树干净。真人报（原话）：「目前所有特效都会一起出现，AI使用的delayMs似乎没有生效」——确认根因：段排期此前只是把 `--fx-step-delay` 挂到根上、**指望作者 CSS 自己写 `animation-delay: var(--fx-step-delay)`**；AI 生成的 CSS 多半没写（或写了没配隐藏首帧），于是各段都从 0 起跑、一起显形。
-- 实现：`Board` 给每段注入一份排期兜底（新增 `customStepTimingCss`）——根节点上一次 reveal（`--fx-step-delay` 之前整段 opacity 0、到点才显形；fill 用 backwards、退场淡出不被占住）＋段内 `animation-delay: var(--fx-step-delay)` 默认起跑（与作者 scopeCss 后的同档选择器、排在后面，作者写更具体的选择器仍能盖过）。减动效三道全局闸门把 animation 关掉时退回 `opacity: 1`、静态 markup 仍读得清。AI 文档（customEffectAi 段排期）／CREATION 改口径：先后由 Board 排好、不必作者自觉读变量。
+- 实现：`Board` 给每段注入一份排期兜底（新增 `customStepTimingCss`）——根节点上一次 reveal（`--fx-step-delay` 之前整段 opacity 0、到点才显形；fill 用 backwards、退场淡出不被占住）＋段内 `animation-delay: var(--fx-step-delay)` 默认起跑（与作者 scopeCss 后的同档选择器、排在后面，作者写更具体的选择器仍能盖过）。减动效三道全局闸门把 animation 关掉时退回 `opacity: 1`、静态 markup 仍读得清。AI 文档（customEffectAi 段排期改口径＋示例换成一条错开的时间线：光环 0ms → 火花 500ms → 镜头震屏 1000ms、每段自带 markup／css 与动画，把「先后由 Board 排好、到点才显形」写实）／CREATION 改口径：先后由 Board 排好、不必作者自觉读变量。
 - 验证：tsc／text 3782 条无死 key／nodes 129／unit 58 文件 **898** 项；定向 e2e（presentation-data `--grep=DEV-228` 复数段那条加判据：棋盘段 delayMs 0 计算 animation-delay `0s`／opacity `1` 当场显形、全屏段 200ms 排 `0.2s`／到点前 opacity `0` 藏着）；`verify:presentation` 全绿（5 组 56 项）。
 - 状态：开发完成、未打包。口径：段级排期由 Board 兜底（作者不写 animation-delay 也排先后）；段内某元素要再错开才用更具体的选择器；`--fx-step-duration` 仍供作者细调段时长。
 
