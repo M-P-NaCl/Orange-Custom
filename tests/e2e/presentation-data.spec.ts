@@ -966,4 +966,12 @@ test('a custom effect plays once on the board layer, waits its returned duration
   expect(await viewBoxOf(), '镜头段震屏：播放中整盘该抖').not.toBe(still);
   await page.clock.runFor(600 + 250 + 300);
   expect(await viewBoxOf(), '镜头段震屏到期：偏移清零归位').toBe(still);
+  // exitOverview（真人 2026-12-22「该节点能控制镜头退出全图模式吗」）：全图开着时这颗特效要求退出全图——
+  // 镜头解锁回玩家、那颗全图按钮弹起（与「当前玩家」按钮同一对动作），镜头段随即照播。
+  const overviewButton = page.getByRole('button', { name: '全图', exact: true });
+  await overviewButton.click();
+  await expect(overviewButton).toHaveAttribute('aria-pressed', 'true');
+  emit({ type: 'customEffect', actor: seat, durationMs: 700, steps: [{ delayMs: 0, durationMs: 700, markup: '', css: '', color: '#5aa7d9', exitOverview: true, camera: { glide: { zoom: 1.6, holdShare: 0.3 } } }] });
+  await expect(overviewButton, 'exitOverview 段：全图该退掉、镜头解锁回玩家').toHaveAttribute('aria-pressed', 'false');
+  await page.clock.runFor(700 + 250 + 300);
 });

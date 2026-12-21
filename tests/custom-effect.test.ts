@@ -70,6 +70,14 @@ describe('DEV-228 重设计 自定义特效：受限运行时', () => {
     expect(many.steps).toHaveLength(CUSTOM_EFFECT_LIMITS.stepMax);
   });
 
+  it('exitOverview 只收布尔：true 透传、false／缺省／非布尔都不带', () => {
+    const on = runCustomScript('return { durationMs: 900, steps: [{ delayMs: 0, exitOverview: true, camera: { shake: { amplitude: 8, cycles: 4 } } }] };', ctx(), 1);
+    expect(on.steps![0].exitOverview).toBe(true);
+    expect(runCustomScript('return { durationMs: 900, steps: [{ delayMs: 0, exitOverview: false }] };', ctx(), 1).steps![0].exitOverview).toBeUndefined();
+    expect(runCustomScript('return { durationMs: 900, steps: [{ delayMs: 0 }] };', ctx(), 1).steps![0].exitOverview).toBeUndefined();
+    expect(runCustomScript('return { durationMs: 900, steps: [{ delayMs: 0, exitOverview: "yes" }] };', ctx(), 1).steps![0].exitOverview).toBeUndefined();
+  });
+
   it('镜头段逐项夹取：振幅≤40、次数 1–8、缩放≤4、停留占比≤0.6；非法 camera 不带', () => {
     const result = runCustomScript('return { durationMs: 900, steps: [{ delayMs: 0, camera: { shake: { amplitude: 100, cycles: 99 }, glide: { zoom: 10, holdShare: 0.9 } } }] };', ctx(), 1);
     const camera = result.steps![0].camera!;
@@ -232,6 +240,10 @@ describe('DEV-228 重设计 自定义特效：引擎跑一条', () => {
     const mixedPresentation = mixed.state.events.at(-1)!.presentation!;
     expect(mixedPresentation.type === 'customEffect' && mixedPresentation.steps).toHaveLength(2);
     expect(mixedPresentation.type === 'customEffect' && mixedPresentation.steps.map(step => step.scope)).toEqual(['board', 'fullscreen']);
+    // exitOverview 透传进 cue 段（Board 据此退全图）。
+    const exiting = executeEffect(s, card(s, [{ op: 'customEffect', paramCount: 0, css: '', markup: '', script: 'return { durationMs: 800, steps: [{ delayMs: 0, exitOverview: true, camera: { glide: { zoom: 2, holdShare: 0.3 } } }] };' }]));
+    const exitingPresentation = exiting.state.events.at(-1)!.presentation!;
+    expect(exitingPresentation.type === 'customEffect' && exitingPresentation.steps[0].exitOverview).toBe(true);
   });
 
   it('只读记录图里也放行（与 showEffect／notice 同档）', () => {

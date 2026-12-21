@@ -540,6 +540,8 @@ export type CustomEffectStepScope = 'board' | 'fullscreen';
  * DEV-228 重设计：「自定义特效」时间线里的一段——一个子特效。`delayMs`＝相对特效起点的开始偏移
  * （排先后），段窗口重叠即组合；`durationMs` 缺省＝到特效结束。`scope` 给绘制段（board／fullscreen）、
  * `camera` 给镜头段（shake／glide）。`at`／`color` 全由脚本给（落点／颜色不再走节点档位）。
+ * `exitOverview`＝这一段要求镜头退出「全图」模式（解锁回玩家镜头）——全图锁着时镜头段本来不播，
+ * 标上它就先退全图再播（真人 2026-12-22「该节点能控制镜头退出全图模式吗」）。
  */
 export interface CustomEffectStep {
   delayMs: number;
@@ -550,6 +552,7 @@ export interface CustomEffectStep {
   color?: string;
   at?: { unit?: string; panel?: string; x?: number; y?: number };
   camera?: CustomCamera;
+  exitOverview?: boolean;
 }
 /** 引擎解析好下发的一条段（客户端只画不跑）：at→x／y、color 缺省落定、段时长补齐到整条内。 */
 export interface CustomEffectCueStep {
@@ -562,6 +565,7 @@ export interface CustomEffectCueStep {
   x?: number;
   y?: number;
   camera?: CustomCamera;
+  exitOverview?: boolean;
 }
 
 

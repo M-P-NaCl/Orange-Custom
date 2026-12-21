@@ -1147,6 +1147,7 @@ function effectRunner(
               color: step.color ?? flashColor('seat', selfColor),
               ...(point.x !== undefined && { x: point.x }), ...(point.y !== undefined && { y: point.y }),
               ...(step.camera && { camera: step.camera }),
+              ...(step.exitOverview && { exitOverview: true }),
             };
           });
           const origin = presentationOrigin(s, currentSource);

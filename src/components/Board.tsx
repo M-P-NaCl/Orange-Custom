@@ -545,6 +545,14 @@ export function Board({ focusRequest, overlay, selectablePanels = [], selectable
   // （棋盘之上那层特效叠层里）；镜头段（steps 里带 camera 的）交给 useCustomCameraFx 按各自
   // delayMs 排成时间线驱动镜头。glide 的缺省落点＝触发者所在格，读不到退整盘正中。
   const customCue = cue?.presentation?.type === 'customEffect' ? cue.presentation : undefined;
+  // DEV-228（真人 2026-12-22「该节点能控制镜头退出全图模式吗」）：某一段带 exitOverview 时，这颗特效
+  // 要求镜头退出「全图」——解锁回玩家镜头。全图锁着时镜头段本来不播（`!wholeBoard` 那条 gate），
+  // 标了它就先把全图退掉（与「当前玩家」按钮同一对动作），镜头段随即照播。
+  const customExitOverview = customCue?.steps.some(step => step.exitOverview) ?? false;
+  useEffect(() => {
+    if (customExitOverview) { setOverview(false); setAutoDismissed(true); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customExitOverview, cue?.seq]);
   const cameraSegments = customCue?.steps.filter(step => step.camera).map(step => ({ delayMs: step.delayMs, durationMs: step.durationMs, camera: step.camera!, ...(step.x !== undefined && { x: step.x }), ...(step.y !== undefined && { y: step.y }) })) ?? [];
   useCustomCameraFx(camera, customCue ? { seq: cue!.seq, segments: cameraSegments } : undefined, !!game && !cameraTools && !wholeBoard, () => {
     const actor = customCue?.actor;

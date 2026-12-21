@@ -170,7 +170,8 @@ function clampCamera(value: unknown): CustomCamera | undefined {
 /**
  * 把脚本返回的段数组夹好（口径①）：逐段夹 `delayMs`∈[0, delayMax]、段时长∈[durationMin, durationMax]
  * 且不超过整条（缺省＝到整条结束）、`scope` 落 board／fullscreen、markup／css 截长度、`color` 收字符串、
- * `at` 收有限数值与字符串、`camera` 照 `clampCamera`。段数超过 `stepMax` 截断；一段都不合法＝undefined。
+ * `at` 收有限数值与字符串、`camera` 照 `clampCamera`、`exitOverview` 收布尔。段数超过 `stepMax` 截断；
+ * 一段都不合法＝undefined。
  */
 function clampSteps(value: unknown, totalMs: number): CustomEffectStep[] | undefined {
   if (!Array.isArray(value)) return undefined;
@@ -198,6 +199,7 @@ function clampSteps(value: unknown, totalMs: number): CustomEffectStep[] | undef
     }
     const camera = clampCamera(source.camera);
     if (camera) step.camera = camera;
+    if (source.exitOverview === true) step.exitOverview = true;
     steps.push(step);
   }
   return steps.length ? steps : undefined;

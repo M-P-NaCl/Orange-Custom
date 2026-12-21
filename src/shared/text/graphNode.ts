@@ -197,5 +197,5 @@ export const graphNodeTexts = {
   'graph.field_label.fx_custom_markup': 'SVG 标记',
   'graph.field_label.fx_custom_script': 'JS 脚本',
   'graph.field_label.param_count': '参数数量',
-  'graph.hint.custom_effect': '这条节点是一条时间线：JS 是函数体，拿 ctx 与 helpers 两个形参，最后 return 一个对象（字段 durationMs／steps）——steps 是复数段（每段＝一个子特效：棋盘／全屏绘制段带 markup／css／color／at，镜头段带 camera），按各自 delayMs 排先后、窗口重叠即组合，一段都没给时兜底把上面那两段静态代码铺成一层棋盘段。durationMs 夹 200–5000ms。自由参数（paramCount 那颗）接好后在 ctx.params 里按位置取；落点／颜色全由代码给（helpers.seatColor 取席位色、ctx.game 读对局）。CSS 选择器自动收进根类作用域、@keyframes 自动改名；段上挂 --fx-step-delay／--fx-step-duration 排期，可用变量 --fx-color／--fx-view-*。markup 走白名单清洗。节点说明与「AI 编写」文档里有完整契约。',
+  'graph.hint.custom_effect': '这条节点是一条时间线：JS 是函数体，拿 ctx 与 helpers 两个形参，最后 return 一个对象（字段 durationMs／steps）——steps 是复数段（每段＝一个子特效：棋盘／全屏绘制段带 markup／css／color／at，镜头段带 camera、可带 exitOverview 要求退出全图），按各自 delayMs 排先后、窗口重叠即组合，一段都没给时兜底把上面那两段静态代码铺成一层棋盘段。durationMs 夹 200–5000ms。自由参数（paramCount 那颗）接好后在 ctx.params 里按位置取；落点／颜色全由代码给（helpers.seatColor 取席位色、ctx.game 读对局）。CSS 选择器自动收进根类作用域、@keyframes 自动改名；段上挂 --fx-step-delay／--fx-step-duration 排期，可用变量 --fx-color／--fx-view-*。markup 走白名单清洗。节点说明与「AI 编写」文档里有完整契约。',
 } as const;
