@@ -187,6 +187,11 @@ describe('DEV-228 重设计 自定义特效：受限运行时', () => {
     expect(cleaned).toContain('data:image/png');
     expect(cleaned).toContain('href="#sym"');
     expect(cleaned).toContain('<circle r="2"');
+    // DEV-235：作者内嵌 `<svg preserveAspectRatio="none">` 是全屏拉伸的头号来源——清洗改成 slice（罩满、不拉伸）。
+    expect(sanitizeSvgMarkup('<svg width="100%" height="100%" viewBox="0 0 1000 600" preserveAspectRatio="none"><circle cx="500" cy="300" r="100"/></svg>'))
+      .toContain('preserveAspectRatio="xMidYMid slice"');
+    expect(sanitizeSvgMarkup("<svg preserveAspectRatio='none'><circle/></svg>")).toContain('preserveAspectRatio="xMidYMid slice"');
+    expect(sanitizeSvgMarkup('<svg preserveAspectRatio="xMidYMid meet"><circle/></svg>')).toContain('preserveAspectRatio="xMidYMid meet"');
   });
 });
 
@@ -217,6 +222,8 @@ describe('DEV-228 重设计 自定义特效：AI 编写（需求文档＋回复 
     expect(document).toContain('长度上限'); // 段 css／markup 超上限被截断（「AI 生成特效动效缺失」的根）
     expect(document).toContain('共享的 `@keyframes`'); // 形状多时的省字符写法
     expect(document).toContain('--fx-dx'); // 共享 keyframes 读形状自带的内联变量
+    expect(document).toContain('高恒 1000'); // DEV-235：全屏段设计空间高恒 1000、宽随比例、绝不随比例拉伸
+    expect(document).toContain('xMidYMid slice'); // 内嵌 svg 罩满不拉伸（`none` 会被清洗改掉）
     for (const field of ['paramCount', 'css', 'markup', 'script']) expect(document).toContain(`\`${field}\``);
     // 需求留空也出文档（给一版完整可用的兜底）。
     expect(buildCustomEffectAiDocument({ requirement: '', paramCount: 0 })).toContain('参数数量：0');

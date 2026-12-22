@@ -4,6 +4,7 @@ release/
 data/
 test-results/
 playwright-report/
+showcase/
 *.log
 .env
 .cache/

@@ -30,6 +30,15 @@ import { EFFECT_FLASH_TONES, FLASH_TONE_COLORS, flashColor } from './effectFlash
 /** 绘制段的两档范围（棋盘锚在落点／全屏罩住显示区域）。镜头段走 `camera` 字段、不是绘制段。 */
 export const CUSTOM_EFFECT_STEP_SCOPES = ['board', 'fullscreen'] as const;
 
+/**
+ * 全屏段的**固定参考系**边长（DEV-235）：全屏段内容罩在 `viewBox="0 0 1000 1000"`
+ * `preserveAspectRatio="xMidYMid meet"` 的嵌套 svg 里——设计空间**高恒 1000**、宽＝1000×（显示区域
+ * 宽／高），viewBox 精确填满视口、两轴同一缩放（＝显示区域高／1000），圆恒是圆、字号与线宽
+ * 恒等比，**绝不随显示区域比例拉伸**；`100%` 仍按视口填满。
+ * 作者自带内嵌 `<svg preserveAspectRatio="none">` 时清洗自动改成 `xMidYMid slice`（罩满、不拉伸）。
+ */
+export const CUSTOM_EFFECT_FULLSCREEN_DESIGN = 1000;
+
 /** 参数数量、段数与运行时数值的夹取口径（全部写在这一处，zod、编译器与引擎读同一份）。 */
 export const CUSTOM_EFFECT_LIMITS = {
   /** 一颗节点最多几颗自由参数。 */
@@ -341,6 +350,10 @@ export function sanitizeSvgMarkup(markup: string): string {
     .replace(/<script[\s\S]*?<\/script>/gi, '')
     .replace(/<style[\s\S]*?<\/style>/gi, '')
     .replace(/<foreignObject[\s\S]*?(?:\/>|>[\s\S]*?<\/foreignObject>)/gi, '')
+    // DEV-235：作者内嵌 `<svg preserveAspectRatio="none">` 是全屏拉伸的头号来源——`none` 把设计空间
+    // 按两轴各自拉到视口，圆变椭圆、字变宽。清洗自动改成 `xMidYMid slice`：罩满视口、两轴等比、
+    // 多余部分裁掉，形状永不拉伸（作者要「装下不裁」自己写 `meet`）。
+    .replace(/\spreserveAspectRatio\s*=\s*(?:"none"|'none')/gi, ' preserveAspectRatio="xMidYMid slice"')
     .replace(/\son[a-z-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>\"\\/]+)/gi, '')
     .replace(/\shref\s*=\s*("[^"]*"|'[^']*'|[^\s>\/]+)/gi, (match, value: string) => {
       const text = String(value).replace(/^["']|["']$/g, '');

@@ -37,6 +37,23 @@
 .board-stage { position: relative; isolation: isolate; }
 .board-stage > .board-svg { display: block; width: 100%; height: 460px; }
 .game-presentation { position: absolute; z-index: 7; inset: 50px 0 0; display: grid; place-items: center; pointer-events: none; overflow: hidden; border-radius: 16px; }
+.presentation-banner-stack{position:absolute;top:92px;right:10px;width:min(272px,calc(100% - 20px));display:flex;flex-direction:column;gap:6px;pointer-events:none;z-index:7}
+.presentation-banner{display:flex;align-items:center;gap:10px;padding:10px 11px;border-radius:11px;border:1px solid #e8e3cd;background:#fffdf4f2;box-shadow:0 10px 28px #47503824,inset 0 0 0 5px #ffffff80;text-align:left;color:#435542;animation:banner-slide-in 200ms ease-out both;will-change:transform}
+.presentation-banner.is-exiting{animation:banner-fade-out 200ms ease-in both}
+.presentation-banner-icon{flex:0 0 auto;width:29px;height:29px;border-radius:8px;background:#efe6c8;display:grid;place-items:center}
+.presentation-banner-main{min-width:0;display:flex;flex-direction:column}
+.presentation-banner-title{font-size:13px;font-weight:700;line-height:1.35}
+.presentation-banner-source{margin-top:2px;font-size:10px;color:#6f7d63}
+.presentation-banner-bar{height:2px;margin-top:6px;border-radius:99px;background:#e4ddba;overflow:hidden}
+.presentation-banner-bar i{display:block;height:100%;background:#a8a85a;width:100%;transform-origin:left;animation:banner-shrink 3200ms linear both}
+.presentation-banner.resource-loss .presentation-banner-icon{background:#f7ddd6;color:#b35c4f}
+.presentation-banner.resource-gain .presentation-banner-icon{background:#dff0d4;color:#5a854f}
+@keyframes banner-slide-in{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}
+@keyframes banner-fade-out{to{opacity:0;transform:translateX(16px)}}
+@keyframes banner-shrink{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+@media (max-width: 680px) {
+  .presentation-banner-stack{top:100px;right:8px;width:calc(100% - 16px)}
+}
 .presentation-cue { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; max-width: min(440px, calc(100% - 32px)); padding: 24px 32px; border-radius: 24px; border: 1px solid #e8e3cd; background: #fffdf4f2; box-shadow: 0 12px 36px #47503824, inset 0 0 0 5px #ffffff80; text-align: center; color: #435542; animation: presentation-enter var(--cue-enter, 300ms) cubic-bezier(.22, .65, .3, 1) both; overflow-wrap: anywhere; }
 .cue-eyebrow { font-size: 12px; font-weight: 650; letter-spacing: .08em; }
 .cue-title { font-size: clamp(18px, 3vw, 26px); }

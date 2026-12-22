@@ -30,7 +30,7 @@ test('functional verification disables motion in default and manually created co
   await page.evaluate(() => {
     const probe = { seen: false, observer: undefined as MutationObserver | undefined };
     probe.observer = new MutationObserver(() => {
-      if (document.querySelector('.presentation-card,.presentation-resource,.presentation-roll')) probe.seen = true;
+      if (document.querySelector('.presentation-card,.presentation-banner--resource,.presentation-roll')) probe.seen = true;
     });
     probe.observer.observe(document.body, { childList: true, subtree: true });
     (window as Window & { __functionalCueProbe?: typeof probe }).__functionalCueProbe = probe;

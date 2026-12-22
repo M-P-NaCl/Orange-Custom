@@ -25,10 +25,10 @@ test('mobile cues stay on board, skip a CPU burst and honor reduced motion acros
   await page.screenshot({ path: '.cache/screenshots/presentation-phone.png', fullPage: true, animations: 'disabled' });
   emitBatch(Array.from({ length: 30 }, () => ({ type: 'resource' as const, actor: 'u0', resource: 'stars' as const, delta: 1 })));
   await page.getByRole('button', { name: '动画效果：无' }).click();
-  await page.clock.runFor(1250);
-  await expect(page.locator('.presentation-resource')).toBeVisible();
-  await page.clock.runFor(1250);
-  await expect(page.locator('.presentation-resource')).toHaveCount(0);
+  await page.clock.runFor(2000);
+  await expect(page.locator('.presentation-banner--resource').last()).toBeVisible();
+  await page.clock.runFor(3200);
+  await expect(page.locator('.presentation-banner--resource')).toHaveCount(0);
   await page.getByRole('button', { name: '动画效果：无' }).click();
   emit({ type: 'roll', actor: 'u0', purpose: '前进', raw: 6, total: 6, dice: 1 });
   await page.clock.runFor(1);

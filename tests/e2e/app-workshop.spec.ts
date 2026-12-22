@@ -127,6 +127,32 @@ test('the character card face respects manual line breaks like the details windo
   await expect(desc).toContainText('第一行');
 });
 
+// DEV-233（真人 2026-12-22）：浏览器原生弹窗里的换行要真换行——工坊删除确认词条曾写成双反斜杠 `\\n`，
+// JS 解析后仍是反斜杠加字母 n，confirm 里显示明文「\n」。同一排的复制不弹确认、只弹删除，
+// 所以两颗一起量：删除的弹窗正文里第二行是作品名，复制点完直接「已复制」、不弹任何确认。
+test('the workshop delete confirmation shows a real line break, not a literal \\n (DEV-233)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const card = { kind: 'card', id: 'delete-confirm-card', name: '删除确认测试卡', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [] };
+  const response = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: card.name, definitions: [card] } });
+  expect(response.ok(), await response.text()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '管理作品', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click();
+  // 先挂处理器再点：原生弹窗会挡住 click 本身，处理器里当场取消、把正文留下来断。
+  let deleteMessage: string | undefined;
+  page.once('dialog', d => { deleteMessage = d.message(); d.dismiss(); });
+  await page.getByRole('button', { name: '删除所选', exact: true }).click();
+  await expect.poll(() => deleteMessage).toBeDefined();
+  expect(deleteMessage).toBe(`删除选中的 1 项作品？\n${card.name}`);
+  expect(deleteMessage).not.toContain('\\n');
+  let sawCopyDialog = false;
+  page.once('dialog', d => { sawCopyDialog = true; d.dismiss(); });
+  await page.getByRole('button', { name: '复制所选', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('已复制 1 项作品');
+  expect(sawCopyDialog, '复制所选不弹浏览器确认').toBe(false);
+});
+
 
 // FB-103（真人 2026-11-24 10:45：「设计上作品图片是以正方形为前提的，但是实际游戏内显示作品图片的
 // 比例并不统一，会根据不同场合发生变化。应当一并规定为 1:1 的显示区域」）——上一条钉的是**上传那一侧**

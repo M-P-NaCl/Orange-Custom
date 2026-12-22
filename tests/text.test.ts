@@ -123,4 +123,15 @@ describe('字典本身', () => {
     expect(textCount()).toBeGreaterThan(100);
     expect(textCount()).toBe(Object.keys(texts).length);
   });
+
+  // 浏览器弹窗（confirm / prompt / title）认真实换行：词条里写双反斜杠 `\\n` 时 JS 解析后
+  // 仍是反斜杠加字母 n，弹窗里就显示明文「\n」（DEV-233：工坊删除确认 `workshopx.9297` 曾这样写）。
+  it('词条里的换行是真实换行，不是双重转义的明文 \\n', () => {
+    expect(t('workshopx.9297', { p0: 2, p1: '甲、乙', p2: '' })).toBe('删除选中的 2 项作品？\n甲、乙');
+    for (const [key, value] of Object.entries(texts)) {
+      expect(value, key).not.toContain('\\n');
+      expect(value, key).not.toContain('\\r');
+      expect(value, key).not.toContain('\\t');
+    }
+  });
 });

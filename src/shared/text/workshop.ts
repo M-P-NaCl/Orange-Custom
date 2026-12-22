@@ -368,7 +368,7 @@ export const workshopTexts = {
   'workshopx.9294': '分支{p0}',
   'workshopx.9295': '删除标签 {p0}',
   'workshopx.9296': ' · 默认 {p0}',
-  'workshopx.9297': '删除选中的 {p0} 项作品？\\n{p1}{p2}',
+  'workshopx.9297': '删除选中的 {p0} 项作品？\n{p1}{p2}',
   'workshopx.9298': '复制',
   'workshopx.9299': '删除',
   'workshopx.9300': '已{p0} {p1} 项作品',

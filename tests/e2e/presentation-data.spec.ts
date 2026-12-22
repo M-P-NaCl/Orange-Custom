@@ -44,8 +44,8 @@ test('a bomber explosion displays its actual circular radius throughout damage',
   // 所以命中格上必须还带着组件算出来的 animation-delay。
   await expect(page.locator('.region-overlay .region-hits > g').first()).toHaveAttribute('style', /animation-delay/);
   await expect(page.locator('.region-overlay .region-origin')).toHaveCount(1); // and the origin
-  for(let step=0;step<16&&!await page.locator('.presentation-resource').count();step++)await page.clock.runFor(250);
-  await expect(page.locator('.presentation-resource')).toBeVisible();
+  for(let step=0;step<16&&!await page.locator('.presentation-banner--resource').count();step++)await page.clock.runFor(250);
+  await expect(page.locator('.presentation-banner--resource')).toBeVisible();
   await expect(page.locator('.region-overlay')).toHaveCount(1);
   await regionSettled(page);
   // 实拍留档：爆炸圈没有主人（actor 空串）所以走默认蓝，这一张同时钉住「命中格圆角框 + 命中单位座位色环」两层都在。
@@ -134,17 +134,17 @@ test('match cues show real values, release choices, and retain the winning board
   ]);
   await expect(page.locator('.presentation-card .cue-eyebrow')).toHaveText('演出测试玩家 使用卡片');
   await expect(page.locator('.cue-card-cost')).toHaveText('消耗 5 星星');
-  await expect(page.locator('.presentation-resource')).toHaveCount(0);
+  await expect(page.locator('.presentation-banner--resource')).toHaveCount(0);
   await page.clock.runFor(2250);
   // 弃牌同样有弹窗，但与抽牌一样是暗牌：只见牌背与张数，不公开丢弃了哪张卡。
   emitBatch([
     { type: 'discard', actor: 'u0', count: 1 },
     { type: 'discard', actor: 'u0', count: 1 },
   ]);
-  await expect(page.locator('.presentation-discard')).toBeVisible();
-  await expect(page.locator('.presentation-discard')).toContainText('演出测试玩家 · 丢弃 2 张卡片');
-  await expect(page.locator('.presentation-discard .cue-discard-back')).toHaveCount(1);
-  await expect(page.locator('.presentation-discard')).not.toContainText(view.catalog.cards['seed-pocket'].name);
+  await expect(page.locator('.presentation-banner--discard')).toBeVisible();
+  await expect(page.locator('.presentation-banner--discard')).toContainText('演出测试玩家 · 丢弃 2 张卡片');
+  await expect(page.locator('.presentation-banner--discard .presentation-banner-icon')).toHaveCount(1);
+  await expect(page.locator('.presentation-banner--discard')).not.toContainText(view.catalog.cards['seed-pocket'].name);
   await page.clock.runFor(2250);
   await expect(move).toBeEnabled();
   for (const type of ['battle', 'attack', 'defend', 'evade'] as const) {
@@ -160,8 +160,8 @@ test('match cues show real values, release choices, and retain the winning board
   await expect(move).toBeDisabled();
   await page.clock.runFor(1450);
   emit({ type: 'draw', actor: 'cpu-2', count: 2 });
-  await expect(page.locator('.cue-card-back')).toBeVisible();
-  await expect(page.locator('.presentation-draw img')).toHaveCount(0);
+  await expect(page.locator('.presentation-banner--draw')).toBeVisible();
+  await expect(page.locator('.presentation-banner--draw img')).toHaveCount(0);
   await page.clock.runFor(2250);
   emit({ type: 'norma', actor: 'u0', level: 4 });
   await expect(page.locator('.presentation-norma')).toContainText('LV.4');
@@ -410,7 +410,7 @@ test('future CPU packets cannot advance status, turn or logs ahead of the curren
   await page.clock.runFor(550);
   await expect(page.locator('.cue-result')).toContainText('骰点 4');
   await page.clock.runFor(1500);
-  await expect(page.locator('.presentation-resource')).toBeVisible();
+  await expect(page.locator('.presentation-banner--resource')).toBeVisible();
   await expect(stats).toContainText('1/5');
   await expect(page.locator('.turn-label')).toContainText('演出测试玩家');
   await expect(log.getByText('演出测试', { exact: true })).toHaveCount(2);
@@ -451,7 +451,7 @@ test('duel cards reveal action, dice and damage together and show KO independent
   await expect(window.locator('.cue-result')).toContainText('骰点 2');
   await expect(window.locator('.battle-damage')).toContainText('受到 4 点伤害');
   await expect(window.locator('[data-side="right"] .battle-live-hp')).toContainText('HP 1');
-  await expect(page.locator('.presentation-resource')).toHaveCount(0);
+  await expect(page.locator('.presentation-banner--resource')).toHaveCount(0);
   await page.screenshot({ path: '.cache/screenshots/battle-cards-damage.png', fullPage: true, animations: 'disabled' });
   await page.clock.runFor(1400);
   view.players[0].hp = 0; view.players[0].ko = true;
@@ -470,21 +470,21 @@ test('duel cards reveal action, dice and damage together and show KO independent
 test('resource and draw popups name the field event or card effect behind them (FB-004)', async ({ page }) => {
   const { emit } = await match(page);
   emit({ type: 'resource', actor: 'u0', resource: 'stars', delta: 4, source: '场地事件「宝藏」' });
-  await expect(page.locator('.presentation-resource .cue-resource-source')).toHaveText('场地事件「宝藏」');
+  await expect(page.locator('.presentation-banner--resource .presentation-banner-source')).toHaveText('场地事件「宝藏」');
   await page.clock.runFor(1100);
   emit({ type: 'draw', actor: 'u0', count: 2, source: '卡片「搜索」' });
-  await expect(page.locator('.presentation-draw')).toBeVisible();
-  await expect(page.locator('.presentation-draw .cue-resource-source')).toHaveText('卡片「搜索」');
+  await expect(page.locator('.presentation-banner--draw')).toBeVisible();
+  await expect(page.locator('.presentation-banner--draw .presentation-banner-source')).toHaveText('卡片「搜索」');
   await page.clock.runFor(1100);
   // 弃牌弹窗同样标注来源（FB-004 复验补漏）。
   emit({ type: 'discard', actor: 'u0', count: 2, source: '卡片「灵感枯竭」' });
-  await expect(page.locator('.presentation-discard')).toBeVisible();
-  await expect(page.locator('.presentation-discard .cue-resource-source')).toHaveText('卡片「灵感枯竭」');
-  await page.clock.runFor(1100);
+  await expect(page.locator('.presentation-banner--discard')).toBeVisible();
+  await expect(page.locator('.presentation-banner--discard .presentation-banner-source')).toHaveText('卡片「灵感枯竭」');
+  await page.clock.runFor(3200);
   // 不带来源的旧演出保持原样，不显示来源行。
   emit({ type: 'resource', actor: 'u0', resource: 'hp', delta: 1 });
-  await expect(page.locator('.presentation-resource')).toBeVisible();
-  await expect(page.locator('.cue-resource-source')).toHaveCount(0);
+  await expect(page.locator('.presentation-banner--resource').last()).toBeVisible();
+  await expect(page.locator('.presentation-banner--resource').last().locator('.presentation-banner-source')).toHaveCount(0);
 });
 
 
@@ -501,7 +501,7 @@ test('the popup of the next action still appears after switching tabs away and b
   await expect(page.locator('.presentation-cue')).toHaveCount(0);
   // 切回前台：补播切走期间发生的那一步弹窗（FB-008 观战端此前表现为「信息一直不刷新」）。
   await setHidden(false);
-  await expect(page.locator('.presentation-resource')).toBeVisible();
+  await expect(page.locator('.presentation-banner--resource')).toBeVisible();
   await page.clock.runFor(1100);
   // 补播结束后立刻恢复实时：下一次行动的弹窗照常出现（FB-002 旧 bug 会把这一个吞掉）。
   emit({ type: 'roll', actor: 'u0', purpose: '前进', raw: 4, total: 4, dice: 1 });
@@ -516,12 +516,12 @@ test('the popup of the next action still appears after switching tabs away and b
     await page.clock.runFor(900);
     await expect(page.locator('.presentation-cue'), `切走期间不该挂着弹窗（第 ${delta} 星）`).toHaveCount(0);
     await setHidden(false);
-    await expect(page.locator('.presentation-resource'), `切回来要补播第 ${delta} 星那一步`).toBeVisible();
+    await expect(page.locator('.presentation-banner--resource'), `切回来要补播第 ${delta} 星那一步`).toBeVisible();
     await page.clock.runFor(1100);
   }
   // 补播过的那几步不会又变成日志里的重复条目，也不该把实时落下半拍：再来一条照常弹。
   emit({ type: 'resource', actor: 'u0', resource: 'stars', delta: 8 });
-  await expect(page.locator('.presentation-resource')).toBeVisible();
+  await expect(page.locator('.presentation-banner--resource').last()).toBeVisible();
 });
 
 
@@ -557,22 +557,22 @@ test('the transfer and generate card popups render the agreed wording (FB-144)',
   // 生成卡片：正文只有张数。
   emit({ type: 'cardGenerated', actor: 'u0', count: 1, source: '卡片「测试作品」' });
   await page.clock.runFor(320);
-  const gen = page.locator('.presentation-cardGenerated');
+  const gen = page.locator('.presentation-banner--cardGenerated');
   await expect(gen).toBeVisible();
-  await expect(gen.locator('strong')).toHaveText('生成了 1 张卡片');
-  await expect(gen.locator('.cue-resource-source')).toHaveText('卡片「测试作品」');
-  await page.clock.runFor(2000);
-  await expect(page.locator('.presentation-cue')).toHaveCount(0);
+  await expect(gen.locator('.presentation-banner-title')).toHaveText('生成了 1 张卡片');
+  await expect(gen.locator('.presentation-banner-source')).toHaveText('卡片「测试作品」');
+  await page.clock.runFor(3400);
+  await expect(gen).toHaveCount(0);
   // 移交卡片：正文带双方名字；from 解析到 Boss NPC 的角色名（与界面 name() 同一套解析）。
   const boss = view.npcs.find(npc => npc.boss)!;
   emit({ type: 'cardTransfer', actor: 'u0', from: boss.id, source: '卡片「测试作品」' });
   await page.clock.runFor(320);
-  const transfer = page.locator('.presentation-cardTransfer');
+  const transfer = page.locator('.presentation-banner--cardTransfer');
   await expect(transfer).toBeVisible();
-  await expect(transfer.locator('strong')).toHaveText(`演出测试玩家 获得了 ${view.catalog.characters[boss.characterId].name} 的卡片`);
-  await expect(transfer.locator('.cue-resource-source')).toHaveText('卡片「测试作品」');
-  await page.clock.runFor(2000);
-  await expect(page.locator('.presentation-cue')).toHaveCount(0);
+  await expect(transfer.locator('.presentation-banner-title')).toHaveText(`演出测试玩家 获得了 ${view.catalog.characters[boss.characterId].name} 的卡片`);
+  await expect(transfer.locator('.presentation-banner-source')).toHaveText('卡片「测试作品」');
+  await page.clock.runFor(3400);
+  await expect(transfer).toHaveCount(0);
 });
 
 
@@ -581,16 +581,14 @@ test('an activated field event pops its own announcement window (FB-053)', async
   const { emit } = await match(page);
   emit({ type: 'fieldEvent', actor: '', event: 'sprint', name: '疾行', text: '疾行', source: '场地事件「疾行」' });
   await page.clock.runFor(320);
-  const cue = page.locator('.presentation-fieldEvent');
+  const cue = page.locator('.presentation-banner--fieldEvent');
   await expect(cue).toBeVisible();
-  await expect(cue.locator('.cue-eyebrow')).toHaveText('场地事件');
-  // 真人 2026-11-12 15:41 返工第二条：正文只有事件名（眉行仍是「场地事件」）。
-  await expect(cue.locator('.cue-field-event')).toHaveText('疾行');
-  await expect(cue.locator('.cue-resource-source')).toHaveText('场地事件「疾行」');
+  await expect(cue.locator('.presentation-banner-title')).toHaveText('疾行');
+  await expect(cue.locator('.presentation-banner-source')).toHaveText('场地事件「疾行」');
   await page.screenshot({ path: '.cache/screenshots/第二十八波/light-02-场地事件弹窗只写事件名.png', fullPage: true });
-  // 公告级弹窗自己会收起，也不会把玩家的待选择压住（后者由 blocksChoice 的口径钉在单测里）。
+  // 公告级横条自己会收起，也不会把玩家的待选择压住（后者由 blocksChoice 的口径钉在单测里）。
   await page.clock.runFor(3600);
-  await expect(page.locator('.presentation-cue')).toHaveCount(0);
+  await expect(cue).toHaveCount(0);
 });
 
 
@@ -971,9 +969,22 @@ test('a custom effect plays once on the board layer, waits its returned duration
   expect(washCoverage.wrapped, '全屏段的内容该罩在一层视口＝显示区域的嵌套 svg 里').toBe(true);
   expect(washCoverage.gap, '全屏段的 100% 该罩住整块显示区域——留缝就是百分比还在按棋盘 viewBox 解析').toBeLessThanOrEqual(1);
   expect(washCoverage.spill, '它也不该溢到显示区域外面去').toBeLessThanOrEqual(1);
-  // --fx-view-* ＝显示区域在**本段局部坐标**里的矩形：全屏段局部原点＝显示区域左上（x／y 是 0）；
+  // --fx-view-* ＝显示区域在**本段局部坐标**里的矩形：全屏段局部原点＝设计空间左上（x／y 是 0）；
   // 棋盘段局部原点＝落点（这颗落 x:100,y:100），显示区域＝viewRect 相对落点的偏移——两档同一把尺。
   const varOf = (scope: string, name: string) => page.locator(`.board-fx-custom[data-fx-custom="${scope}"]`).evaluate((el, n) => (el as SVGGraphicsElement).style.getPropertyValue(n), name);
+  // DEV-235（真人「全屏特效内容随显示区域比例拉伸」）：嵌套 svg 设计空间高恒 1000、宽随比例＋meet——
+  // 绝对单位两轴同一缩放（圆恒是圆），`100%` 仍按视口填满；`--fx-view-*` 随之是设计空间（h 1000、cy 500）。
+  const nestedSvg = await page.locator('.board-fx-custom[data-fx-custom="fullscreen"] > svg.fx-custom').evaluate(el => ({ viewBox: el.getAttribute('viewBox'), par: el.getAttribute('preserveAspectRatio') }));
+  const vb = nestedSvg.viewBox!.split(/\s+/).map(Number);
+  expect(vb[0], '全屏段设计空间该从 (0,0) 起').toBe(0);
+  expect(vb[1], '全屏段设计空间该从 (0,0) 起').toBe(0);
+  expect(vb[3], '全屏段设计空间高该恒为 1000').toBe(1000);
+  expect(vb[2], '全屏段设计空间宽该随显示区域比例（1000×宽／高，>1000 即宽屏）').toBeGreaterThan(1000);
+  expect(nestedSvg.par, '全屏段该等比（meet），不随显示区域比例拉伸').toBe('xMidYMid meet');
+  expect(await varOf('fullscreen', '--fx-view-h'), '全屏段 --fx-view-h 该恒为设计空间 1000').toBe('1000');
+  expect(await varOf('fullscreen', '--fx-view-cy'), '全屏段中心 cy 该是设计空间 500').toBe('500');
+  expect(Number(await varOf('fullscreen', '--fx-view-w')), '全屏段 --fx-view-w 该随比例（与 viewBox 宽同源）').toBeCloseTo(vb[2], 1);
+  expect(Number(await varOf('fullscreen', '--fx-view-cx')), '全屏段中心 cx 该是 w／2').toBeCloseTo(vb[2] / 2, 1);
   expect(await varOf('fullscreen', '--fx-view-x'), '全屏段的 --fx-view-x 是局部坐标 0（显示区域左上）').toBe('0');
   expect(await varOf('fullscreen', '--fx-view-y'), '全屏段的 --fx-view-y 是局部坐标 0').toBe('0');
   const viewX = await page.evaluate(() => {
@@ -992,6 +1003,14 @@ test('a custom effect plays once on the board layer, waits its returned duration
   expect(await customOpacityOf('fullscreen'), 'delayMs 200 的全屏段到点前该藏着').toBe('0');
   expect(await customOpacityOf('board'), 'delayMs 0 的棋盘段当场显形').toBe('1');
   await page.clock.runFor(700 + 250 + 300);
+  await expect(page.locator('.board-fx-custom')).toHaveCount(0);
+  // DEV-235 圆恒是圆：全屏段里 `cx=500 cy=500 r=100` 的圆换回屏幕后宽高比 ≈1（拉伸时宽屏会变椭圆），
+  // 且作者内嵌 `<svg preserveAspectRatio="none">` 被清洗改成 `xMidYMid slice`（存量作品零改写）。
+  emit({ type: 'customEffect', actor: seat, durationMs: 500, steps: [{ delayMs: 0, durationMs: 500, scope: 'fullscreen', markup: '<svg class="inner" width="100%" height="100%" viewBox="0 0 1000 600" preserveAspectRatio="none"><circle class="orb" cx="500" cy="500" r="100"/></svg>', css: '', color: '#d9a13a' }] });
+  const orb = await page.locator('.board-fx-custom[data-fx-custom="fullscreen"] .orb').evaluate(el => { const b = el.getBoundingClientRect(); return { w: b.width, h: b.height, par: el.closest('svg')?.getAttribute('preserveAspectRatio') }; });
+  expect(orb.par, '内嵌 svg 的 `none` 该被清洗改成 slice').toBe('xMidYMid slice');
+  expect(Math.abs(orb.w - orb.h) / Math.max(orb.w, orb.h), '全屏段的圆该恒是圆（宽高差 ≤2%），不随显示区域比例拉伸').toBeLessThanOrEqual(0.02);
+  await page.clock.runFor(500 + 250 + 300);
   await expect(page.locator('.board-fx-custom')).toHaveCount(0);
   // 镜头段：只认脚本返回的镜头指令、CSS／SVG 一律不画——这一层一颗元素都不出现；
   // 但镜头本身该动（震屏：播放中整盘抖、到期偏移清零归位）。「全图」开着时这一档不播（镜头钉在整盘上，

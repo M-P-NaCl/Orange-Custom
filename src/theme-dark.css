@@ -186,6 +186,8 @@ html[data-theme="dark"] .animation-setting-note{color:#8c8c8c}
 
 /* 演出弹窗 */
 html[data-theme="dark"] .presentation-cue{background:#292929f2;border-color:#464646;color:#d5d5d5;box-shadow:0 12px 36px #00000066, inset 0 0 0 5px #ffffff0a}
+html[data-theme="dark"] .presentation-banner{background:#292929f2;border-color:#464646;color:#d5d5d5;box-shadow:0 12px 36px #00000066, inset 0 0 0 5px #ffffff0a}
+html[data-theme="dark"] .presentation-banner-source{color:#9a9a9a}
 html[data-theme="dark"] .cue-die{background:#2f2f2f;border-color:#5b5433;box-shadow:0 7px 0 #35311f;color:#cdd2c8}
 html[data-theme="dark"] .cue-result-final{background:#453d22;color:#ecd9a1}
 html[data-theme="dark"] .cue-result-raw{background:#323232;color:#acacac}

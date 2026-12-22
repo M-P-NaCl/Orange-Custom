@@ -2,7 +2,7 @@ import { playbackSteps } from '../src/components/playbackSteps';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { logEventSource } from '../src/components/MatchLog';
-import { enqueuePresentation, blocksChoice, presentationDuration, presentationBattleSides } from '../src/components/presentationQueue';
+import { enqueuePresentation, blocksChoice, presentationDuration, presentationBattleSides, isBannerCue, BANNER_QUEUE_MS, BANNER_DWELL_MS } from '../src/components/presentationQueue';
 // FB-079（真人 2026-11-13 22:17）：三档「游戏节奏」的停留倍数与「慢」的系数。
 import { SLOW_PACE_MULTIPLIER, paceDwellScale } from '../src/client/presentationPace';
 import { createGame, applyCommand, getPlayerView, advance } from '../src/engine/game';
@@ -239,19 +239,44 @@ describe('presentation queue', () => {
       event(4, { type: 'reserve', actor: 'u0', reserveId: 'seed-reserve', name: '加速', action: 'gain', amount: 1 }),
     ]) {
       expect(presentationDuration(cue, false)).toBe(presentationDuration(resource, false));
-      expect(presentationDuration(cue, true)).toBe(1000);
+      expect(presentationDuration(cue, true)).toBe(700);
     }
-    // 掷骰与结算级没被这条顺手带快；挡不挡选择仍按原口径（只有 resource / turn / draw / 公告类不挡）。
+    // 掷骰与结算级没被这条顺手带快；挡不挡选择仍按原口径（横条类型一律不挡，含 reserve）。
     expect(presentationDuration(event(5, { type: 'roll', actor: 'u0', purpose: '前进', raw: 6, total: 8, dice: 1 }), false)).toBe(1350);
     expect(presentationDuration(event(6, { type: 'norma', actor: 'u0', level: 3 }), false)).toBe(2050);
     expect(blocksChoice(event(7, { type: 'draw', actor: 'u0', count: 1 }))).toBe(false);
-    expect(blocksChoice(event(8, { type: 'reserve', actor: 'u0', reserveId: 'r', name: 'n', action: 'gain' }))).toBe(true);
+    expect(blocksChoice(event(8, { type: 'reserve', actor: 'u0', reserveId: 'r', name: 'n', action: 'gain' }))).toBe(false);
     // 出场动画与停留时长同源：这三类共用的暗牌背要在 800 毫秒里走完（600ms + 180ms，与 .cue-resource 同款）。
     const css = readFileSync(new URL('../src/components/game-presentation.css', import.meta.url), 'utf8');
     expect(css).toContain('animation: draw-flight 600ms ease-out 180ms both');
     expect(css).toContain('animation: discard-flight 600ms ease-out 180ms both');
     expect(css).not.toContain('draw-flight 650ms');
     expect(css).not.toContain('discard-flight 650ms');
+  });
+  it('keeps the seven banner types on the fixed 700ms queue clock and never blocks choice (DEV-234)', () => {
+    const cues = [
+      event(1, { type: 'resource', actor: 'u0', resource: 'hp', delta: -2 }),
+      event(2, { type: 'draw', actor: 'u0', count: 1 }),
+      event(3, { type: 'discard', actor: 'u0', count: 1 }),
+      event(4, { type: 'cardTransfer', actor: 'u0', from: 'u1' }),
+      event(5, { type: 'cardGenerated', actor: 'u0', count: 1 }),
+      event(6, { type: 'reserve', actor: 'u0', reserveId: 'r', name: 'n', action: 'gain' }),
+      event(7, { type: 'fieldEvent', actor: '', event: '疾行', name: '疾行', text: '疾行' }),
+    ];
+    for (const cue of cues) {
+      expect(isBannerCue(cue)).toBe(true);
+      expect(presentationDuration(cue, false)).toBe(BANNER_QUEUE_MS);
+      expect(presentationDuration(cue, true)).toBe(BANNER_QUEUE_MS);
+      expect(presentationDuration(cue, false, 1.5)).toBe(BANNER_QUEUE_MS);
+      expect(blocksChoice(cue)).toBe(false);
+    }
+    expect(BANNER_QUEUE_MS).toBe(700);
+    expect(BANNER_DWELL_MS).toBe(3200);
+    expect(isBannerCue(event(8, { type: 'card', actor: 'u0', cardId: 'seed-brave' }))).toBe(false);
+    expect(isBannerCue(event(9, { type: 'notice', actor: 'u0', text: '提示' }))).toBe(false);
+    const css = readFileSync(new URL('../src/components/game-presentation.css', import.meta.url), 'utf8');
+    expect(css).toContain('.presentation-banner-stack{position:absolute;top:92px;right:10px');
+    expect(css).toContain('animation:banner-shrink 3200ms linear both');
   });
   it('keeps the held-work display badges looping through every motion gate (FB-120)', () => {
     // FB-120（真人 2026-11-30 那句「该功能不影响游戏节奏，暂不加开关」，并确认连系统「减少动效」也不压）：

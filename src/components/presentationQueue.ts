@@ -3,6 +3,13 @@ import type { GameEvent, PlayerView } from '../shared/types';
 export function isPresentationEvent(event: GameEvent) {
   return !!event.presentation || (['roll', 'battle', 'norma'].includes(event.kind)) || (event.kind === 'card' && !!event.card);
 }
+export const BANNER_QUEUE_MS = 700;
+export const BANNER_DWELL_MS = 3200;
+const BANNER_TYPES = ['resource', 'draw', 'discard', 'cardTransfer', 'cardGenerated', 'reserve', 'fieldEvent'] as const;
+/** 横条类型：右上角堆叠、单图标，队列占用 700ms、横条停留 3200ms。 */
+export function isBannerCue(event?: GameEvent) {
+  return !!event?.presentation && BANNER_TYPES.includes(event.presentation.type as typeof BANNER_TYPES[number]);
+}
 const priority = (event: GameEvent) => {
   const type = event.presentation?.type;
   return type === 'victory' ? 4 : type === 'norma' || type === 'boss' || type === 'battleEnd' ? 3
@@ -56,6 +63,7 @@ export const PRESENTATION_EXIT_MS = 250;
  * 「无」这一档等于原来的关闭动画，直接走原来那条 1000 毫秒的路，不再乘。
  */
 export function presentationDuration(event: GameEvent, reduced: boolean, paceScale = 1) {
+  if (isBannerCue(event)) return BANNER_QUEUE_MS;
   if (event.presentation?.type === 'move') return reduced ? 0 : event.presentation.method === 'warp' ? 960 : movementStepMs(event.presentation) * Math.max(1, event.presentation.path.length - 1) + 120;
   // DEV-228：「自定义特效」的停留＝代码返回的 durationMs（引擎已夹 [200, 5000]）——**不乘节奏
   // 倍数**：它是特效不是弹窗阅读时间（真人拍板「duration 由代码返回」）；「无」那一档照旧走
@@ -80,6 +88,7 @@ function popupHoldMs(event: GameEvent) {
   return ['norma', 'victory', 'boss'].includes(event.presentation?.type ?? '') ? 2050 : quick ? 800 : 1350;
 }
 export function blocksChoice(event?: GameEvent) {
+  if (isBannerCue(event)) return false;
   // FB-053：场地事件发动的弹窗只是公告，不该压住玩家的待选择（一轮回合并可能弹好几条）。
   // FB-057：没指定选择者的公开列表同样只是公告级展示，谁都不该被它按住不动。
   return !!event && !['resource', 'turn', 'draw', 'fieldEvent', 'publicList', 'cardTransfer', 'cardGenerated'].includes(event.presentation?.type ?? '');

@@ -1,5 +1,28 @@
 # 项目进度与交接
 
+## 2026-12-23 · DEV-235 修「自定义特效全屏段随显示区域比例拉伸」：全屏嵌套 svg 钉死设计空间（高恒 1000、宽＝1000×比例、meet 等比）＋清洗自动把内嵌 `preserveAspectRatio="none"` 改成 `slice`
+
+- 基线：`master` / `72c5ed3`（DEV-234 未提交改动在工作树，保留）。真人原话：「目前使用“自定义特效”节点创建全屏特效时，特效内容会随着显示区域的分辨率（准确说是比例）而拉伸，请想办法解决此问题」。
+- 根因（系统 Chrome 探针实测）：DEV-229 的无 viewBox 嵌套 svg 里绝对单位本就等比，但作者内嵌 `<svg viewBox="0 0 1000 600" preserveAspectRatio="none">`（真人作品「给你的礼物 · OC」正是此写法）会把设计空间按两轴各自拉到视口——圆变椭圆、字变宽；且没有 viewBox 时作者只能用百分比表达尺寸，百分比按视口宽高各自解析，形状本身随比例变形。
+- 实现：① `Board.tsx` 全屏嵌套 svg 加 `viewBox="0 0 {1000×宽／高} 1000"`＋`preserveAspectRatio="xMidYMid meet"`——高恒 1000、宽随显示区域比例，viewBox 精确填满视口、两轴同一缩放（＝显示区域高／1000），`100%` 仍按视口填满、绝对单位恒等比；`--fx-view-*` 随之是设计空间（h 恒 1000、cy 500、w／cx 随比例）。② `customEffectRuntime.ts` `sanitizeSvgMarkup` 自动把作者内嵌 svg 的 `preserveAspectRatio="none"` 改成 `xMidYMid slice`（罩满、不拉伸），存量作品零改写。③ AI 文档／CREATION 同步新口径（别写 `none`，用 `slice`／`meet`）。
+- 验证：`verify:quick` 全绿（903 项）；`verify -- --e2e=presentation-data` 26 项全绿（新增判据：viewBox 高恒 1000＋宽随比例、`--fx-view-h` 恒 1000、圆宽高差 ≤2%、内嵌 `none` 改写成 `slice`）。presentation-data 20s 预算警告为既有口径。
+- 状态：开发完成、未打包。开放口径：全屏段设计空间高恒 1000、宽随比例；绝对单位恒等比，百分比按视口填满；作者内嵌 svg 用 `slice`／`meet`，`none` 由清洗改掉。
+
+## 2026-12-23 · DEV-234 弹窗 9–14 与 23 改右上角横幅：新横幅追加到底、最多 5 条、队列占位 700ms、停留 3200ms、消失时 FLIP 上滑 240ms；战斗窗口里的 HP 损失仍走中央演出
+
+- 基线：`master` / `72c5ed3`（另有 DEV-233 未提交改动在工作树，保留）。原型 `showcase/banner-notifications.html` 的参数已对齐：队列占位 700ms、横幅停留 3200ms。
+- 实现：`presentationQueue.ts` 加 `BANNER_QUEUE_MS=700`／`BANNER_DWELL_MS=3200`／`isBannerCue()`（9 `resource`、10 `draw`、11 `discard`、12 `cardTransfer`、13 `cardGenerated`、14 `reserve`、23 `fieldEvent`），横幅不压选择；`useGamePresentation.ts` 维护 `banners`（追加到底、`.slice(-5)` 淘汰最旧、独立退出／移除计时器按 `bornAt`）；`GamePresentation.tsx` 渲染右上角横幅栈并在移除时 FLIP 上滑 240ms，中央演出对横幅类型抑制；例外：战斗窗口里的 HP 损失（`resource`＋`hp`＋负值）仍走中央演出以显示 `.battle-damage`，其余资源（含战斗窗口里的星星）仍走横幅。尺寸已按真人复验缩小约 20% 并上移：宽 272px、图标 29px、标题 13px；横幅栈已移到 `.board-stage` 直接子级（`BannerStack`），否则挂在第 2 行的 `.game-presentation` 里时首行镜头区约 90px 永远把「贴顶」顶回去；贴顶后又压住镜头控制，故顶移至镜头条下方（桌面 `top:92px`、移动端 `100px`，留出那段位置）。
+- 验证：`verify -- --files=tests/presentation.test.ts` 32 项全绿；`verify -- --e2e=presentation-data,presentation-layout` 40 项全绿；`verify -- --e2e=presentation-choice,presentation-frames,music` 26 项全绿。presentation-data 的 20s 耗时预算警告为既有口径。
+- 状态：开发完成、未打包。开放口径：横幅参数固定（700／3200／240ms），不随节奏或减少动效变化；横幅永不压住选择。
+
+## 2026-12-22 · DEV-233 修「浏览器弹窗里的换行显示为明文 `\n`」：删除确认词条把换行写成了双反斜杠——`\\n` 改回 `\n`，全字典加守卫
+
+- 基线：`master` / `72c5ed3`。真人原话：「目前一部分*浏览器*弹窗中，会有不能正常显示的换行符（显示为明文“\n”），例如说工坊中复制和删除作品时的弹窗。请排查并修复对应问题。」
+- 根因：`src/shared/text/workshop.ts` 的 `workshopx.9297`（工坊批量管理「删除所选」那颗 `confirm()` 的正文）写成 `'删除选中的 {p0} 项作品？\\n{p1}{p2}'`——单引号字符串里 `\\` 是转义后的一个反斜杠，JS 解析后值里是反斜杠加字母 `n`，原生 `confirm` 认不出换行、原样显示明文「\n」。全仓 `src` 里 `\\n`／`\\r`／`\\t` 只此一处（其余 `confirm`／`prompt`／`title` 词条都无换行需求，`effect.part.nothing` 的 `\n` 本就是单反斜杠），同排「复制所选」本就不弹确认、只弹删除——所以症状只在这一个弹窗。
+- 实现：① 词条改回单反斜杠 `\n`；② `tests/text.test.ts` 加守卫——钉死 `workshopx.9297` 填参后是真实换行，并遍历全部 3782 条词条断言没有 `\\n`／`\\r`／`\\t` 明文序列；③ `tests/e2e/app-workshop.spec.ts` 加浏览器判据——选中一卡点「删除所选」，先挂 `dialog` 处理器再点（原生弹窗挡住 click 本身），断言 `dialog.message()` 是「删除选中的 1 项作品？\n作品名」且不含明文 `\\n`，取消后点「复制所选」只出「已复制 1 项作品」、不弹确认。
+- 验证：verify:quick 全绿（tsc／text 3782 条／nodes 129／unit 53 文件 880 项）；`verify -- --e2e=app-workshop --grep=DEV-233` 全绿（1 项，732ms；诊断闭包 verification／tsc／text／nodes／unit／build 均过）。
+- 状态：开发完成、未打包。开放口径：浏览器原生弹窗的换行只认真实换行，词条里一律单反斜杠；新增含换行的词条由 `text.test.ts` 全字典守卫兜住。
+
 ## 2026-12-22 · DEV-232 修「费用有时单独弹星星弹窗」：相邻性只认带演出数据的事件——无演出日志（音乐切换／换场地／洗牌）挂在当前组里、不打断扣星与出卡
 
 - 基线：`master` / `5f8ff3b`。真人原话：「目前对局中，使用卡片时，有时候支付费用会单独弹支付星星的弹窗，有时则会直接弹使用卡片的弹窗并在其中显示费用，请检查其原因」＋「尝试设计方案让费用始终显示在使用卡片的弹窗内」。

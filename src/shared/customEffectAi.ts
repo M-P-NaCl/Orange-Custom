@@ -132,12 +132,12 @@ ${section('代码契约', [
   '- **段排期**：先后由 Board 替你排好——每段在它的 `--fx-step-delay` 之前整段藏着、到点才显形，段内动画也从那一刻起跑，**不用你自己写 `animation-delay`**（段级排期兜底挂在 `.fx-custom *` 那一档；选择器更具体——带类型名如 `.spark circle`——会盖过它，连 `animation` 简写里缺省的 `animation-delay: 0` 一起、动画就提前到特效起点起跑；要从段起点起跑就让选择器停在 `.fx-custom` 这一档，或自己写 `animation-delay: var(--fx-step-delay)`）。',
   '  根节点上仍挂着 `--fx-step-delay`（这段几毫秒后开始）与 `--fx-step-duration`（这段跑多久）供细调：某段更长／更短就用 `animation-duration: var(--fx-step-duration)` 把动画时长对齐这段——动画比这段短又没写 `animation-fill-mode`，一结束形状就弹回落点。',
   '  另可用 `--fx-color`（这段最终颜色）、`--fx-duration`（整条时长）、',
-  '  `--fx-view-x` / `--fx-view-y` / `--fx-view-w` / `--fx-view-h`（棋盘**显示区域**矩形，按**本段局部坐标**给——全屏段的局部原点就是显示区域左上、所以 x／y 是 0；棋盘段的局部原点是落点）与 `--fx-view-cx` / `--fx-view-cy`（显示区域中心，同一把局部坐标）。',
+  '  `--fx-view-x` / `--fx-view-y` / `--fx-view-w` / `--fx-view-h`（棋盘**显示区域**矩形，按**本段局部坐标**给——全屏段的局部坐标是设计空间（高恒 1000、宽＝1000×显示区域比例）、所以 x／y 是 0、h 是 1000、w 随比例变；棋盘段的局部原点是落点）与 `--fx-view-cx` / `--fx-view-cy`（显示区域中心，同一把局部坐标：全屏段 cy 是 500、cx 是 w／2）。',
   '',
   '### SVG 标记',
   '',
   '- 只画形状：白名单清洗会剔掉 `<script>` / `<style>` / `<foreignObject>`、全部 `on*` 事件属性与 `href` 非 `data:`／`#` 的外链。',
-  '- 画布坐标：棋盘段的根组已按落点平移到 (x, y)，形状以 (0,0) 为落点中心画；**全屏段的内容罩在一层「视口＝显示区域」的嵌套 svg 里**——(0,0) 就是显示区域左上，`width`／`height` 写 `100%`（或 `--fx-view-w`／`--fx-view-h`）正好铺满整块显示区域：百分比按这层视口解析、不是按整张棋盘的 viewBox（宽屏下棋盘边界外的留白也罩得到），出界内容裁在显示区域的实际边界上；形状自带内嵌 `<svg viewBox="0 0 …" preserveAspectRatio="none">` 按自己那套设计坐标画、外层照样罩满显示区域。',
+  '- 画布坐标：棋盘段的根组已按落点平移到 (x, y)，形状以 (0,0) 为落点中心画；**全屏段的内容罩在一层「视口＝显示区域、设计空间高恒 1000、宽＝1000×显示区域比例、`preserveAspectRatio="xMidYMid meet"`」的嵌套 svg 里**——viewBox 精确填满视口、两轴同一缩放（＝显示区域高／1000），**圆恒是圆、字号与线宽恒等比，绝不随显示区域比例拉伸**；(0,0) 是设计空间左上、中心是 (`--fx-view-w`／2, 500)，背景用 `width`／`height` 写 `100%` 的形状铺满（百分比按这层视口解析、不是按整张棋盘的 viewBox），出界内容裁在显示区域的实际边界上；形状自带内嵌 `<svg viewBox="0 0 …">` 时用 `preserveAspectRatio="xMidYMid slice"`（罩满、不拉伸）或 `meet`（装下、不裁），**别写 `none`**——清洗会自动把 `none` 改成 `slice`。',
   '- **颜色**：Board 已把没上色的形状兜底成这段的颜色（`.fx-custom` 容器默认 `fill: var(--fx-color)`、靠继承）——不写 `fill` 也不是黑的。要描边就 `stroke: var(--fx-color)`、只描边不填充就 `fill: none`、要某个形状特定色就自己写 `fill`／`stroke`（这些都盖过兜底）；别写死色值——颜色是每段 `color` 给的（缺省落触发者席位色→中性灰）。',
 ].join('\n'))}
 ${section('当前节点配置（改造基准）', [

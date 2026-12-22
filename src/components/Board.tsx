@@ -160,7 +160,7 @@ import type { BoardFlash } from './useGamePresentation';
 import { useBoardCameraFx } from './useBoardCameraFx';
 // DEV-228（真人 2026-12-21）：「自定义特效」——棋盘／全屏两档画在这一层（markup 白名单清洗＋
 // CSS 作用域都在 shared/customEffectRuntime.ts 一份）；镜头档由 useCustomCameraFx 驱动镜头。
-import { sanitizeSvgMarkup, scopeCss } from '../shared/customEffectRuntime';
+import { CUSTOM_EFFECT_FULLSCREEN_DESIGN, sanitizeSvgMarkup, scopeCss } from '../shared/customEffectRuntime';
 import { useCustomCameraFx } from './useCustomCameraFx';
 // （图标与箭头的画法见 components/PanelGlyph.tsx）
 interface Props { focusRequest?: { panel: string; serial: number }; overlay?: import('react').ReactNode; selectablePanels?: string[]; /** FB-031：候选格上写的字样（分叉口「可走」、虫洞节点「可传送」）。 */ choiceTag?: string; positions?: Record<string, string>; cue?: GameEvent; map: MapDefinition; game?: PlayerView; /** FB-030：实时快照。棋盘上的路线叠加层只认它仍然挂起的那条选择，见下方 overlayPending。 */ live?: PlayerView; small?: boolean; selected?: string; onSelect?: (id: string) => void; onMove?: (id: string, x: number, y: number) => void; showIds?: boolean; onInspect?: (panel: Panel, type: PanelType) => void;
@@ -1004,27 +1004,35 @@ export function Board({ focusRequest, overlay, selectablePanels = [], selectable
         --fx-step-delay／--fx-step-duration 排先后与重叠（作者 CSS 用 animation-delay／duration 读它们）。
         镜头段不画（useCustomCameraFx 按偏移驱动）。退场（fxExiting）跟段走。
         DEV-229（真人 2026-12-22「全屏特效的显示范围不太对——偏离实际显示区域、没有达到实际边界就被截断」）：
-        全屏段的内容再罩一层**视口＝显示区域**的嵌套 svg（x／y／width／height＝viewRect，无 viewBox——内容保持
-        棋盘用户坐标等比不拉伸）：里面的百分比按**这层视口**解析（`100%` 正好罩满显示区域、宽屏下连棋盘边界外的
-        留白一起罩住），(0,0) 就是显示区域左上，出界内容由这层视口裁在**实际边界**上。旧口径指望作者写
-        `width="100%"` 裸铺满——百分比其实按整张棋盘的 viewBox 解析（缩在中央、四边留缝），又钉在用户 (0,0)
-        （与显示区域左上错开），两条症状都是它。`--fx-view-*` 同步统一成「显示区域在**本段局部坐标**里的矩形」：
-        全屏段局部原点＝显示区域左上（x／y 为 0）、棋盘段局部原点＝落点（显示区域＝viewRect 相对落点的偏移）——
-        两档同一把尺，作者不必再自己换算镜头。 */}
+        全屏段的内容罩一层**视口＝显示区域**的嵌套 svg（x／y／width／height＝viewRect）：里面的百分比按
+        **这层视口**解析（`100%` 正好罩满显示区域、宽屏下连棋盘边界外的留白一起罩住），出界内容由这层视口
+        裁在**实际边界**上。旧口径指望作者写 `width="100%"` 裸铺满——百分比按整张棋盘的 viewBox 解析
+        （缩在中央、四边留缝），又钉在用户 (0,0)（与显示区域左上错开），两条症状都是它。
+        DEV-235（真人「全屏特效内容随显示区域比例拉伸」）：嵌套 svg 加 viewBox（宽随比例、高恒 1000）
+        `preserveAspectRatio="xMidYMid meet"`——设计空间**高恒 1000**、宽＝1000×（显示区域宽／高），
+        viewBox 精确填满视口、两轴同一缩放（＝显示区域高／1000）：圆恒是圆、字号与线宽恒等比，
+        **绝不随显示区域比例拉伸**，`100%` 仍按视口填满。`--fx-view-*` 随之统一成「显示区域在
+        **本段局部坐标**里的矩形」：全屏段局部坐标就是这块设计空间（x／y 为 0、h 为 1000、w 随比例），
+        棋盘段局部原点＝落点（显示区域＝viewRect 相对落点的偏移）——两档同一把尺，作者不必再自己换算镜头。 */}
     {customCue && customCue.steps.filter(step => step.scope).map((step, index) => {
       const rootClass = `fx-custom-${cue!.seq}-${index}`;
       const full = step.scope === 'fullscreen';
       const x = step.x ?? viewRect.x + viewRect.width / 2, y = step.y ?? viewRect.y + viewRect.height / 2;
-      // --fx-view-* ＝显示区域在**本段局部坐标**里的矩形（全屏段局部原点＝显示区域左上、棋盘段局部原点＝落点）。
+      // --fx-view-* ＝显示区域在**本段局部坐标**里的矩形：全屏段是设计空间（高恒 1000、宽随比例），
+      // 棋盘段局部原点＝落点（显示区域＝viewRect 相对落点的偏移）。
       const viewX = full ? 0 : viewRect.x - x, viewY = full ? 0 : viewRect.y - y;
+      // DEV-235：全屏设计空间**高恒 1000**、宽＝1000×（显示区域宽／高）——viewBox 精确填满视口（meet
+      // 两轴同一缩放＝显示区域高／1000），百分比仍按视口填满、绝对单位恒等比，绝不随比例拉伸。
+      const viewW = full ? CUSTOM_EFFECT_FULLSCREEN_DESIGN * viewRect.width / viewRect.height : viewRect.width, viewH = full ? CUSTOM_EFFECT_FULLSCREEN_DESIGN : viewRect.height;
       return <g key={`board-fx-custom-${cue!.seq}-${index}`} className={`board-fx-custom ${rootClass} ${fxExiting ? 'is-exiting' : ''}`} data-fx-custom={step.scope}
         transform={full ? undefined : `translate(${x},${y})`}
-        style={{ '--fx-color': step.color, '--fx-duration': `${customCue.durationMs}ms`, '--fx-step-delay': `${step.delayMs}ms`, '--fx-step-duration': `${step.durationMs}ms`, '--fx-view-x': `${viewX}`, '--fx-view-y': `${viewY}`, '--fx-view-w': `${viewRect.width}`, '--fx-view-h': `${viewRect.height}`, '--fx-view-cx': `${viewX + viewRect.width / 2}`, '--fx-view-cy': `${viewY + viewRect.height / 2}` } as React.CSSProperties}>
+        style={{ '--fx-color': step.color, '--fx-duration': `${customCue.durationMs}ms`, '--fx-step-delay': `${step.delayMs}ms`, '--fx-step-duration': `${step.durationMs}ms`, '--fx-view-x': `${viewX}`, '--fx-view-y': `${viewY}`, '--fx-view-w': `${viewW}`, '--fx-view-h': `${viewH}`, '--fx-view-cx': `${viewX + viewW / 2}`, '--fx-view-cy': `${viewY + viewH / 2}` } as React.CSSProperties}>
         <style>{scopeCss(step.css, rootClass)}{'\n'}{customStepFallbackCss(rootClass, step.delayMs)}</style>
-        {/* 全屏段：内容罩进「视口＝显示区域」的嵌套 svg（百分比按它解析、(0,0)＝显示区域左上、出界裁在实际边界）；
-            棋盘段照旧是落点坐标系里的 <g>。两档共用 `.fx-custom` 类名——段级兜底（排期／变换盒／颜色）同一份。 */}
+        {/* 全屏段：内容罩进「视口＝显示区域、设计空间高恒 1000、meet 等比」的嵌套 svg
+            （百分比按视口解析、绝对单位两轴等比）；棋盘段照旧是落点坐标系里的 <g>。
+            两档共用 `.fx-custom` 类名——段级兜底（排期／变换盒／颜色）同一份。 */}
         {full
-          ? <svg className="fx-custom" x={viewRect.x} y={viewRect.y} width={viewRect.width} height={viewRect.height} dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(step.markup) }} />
+          ? <svg className="fx-custom" x={viewRect.x} y={viewRect.y} width={viewRect.width} height={viewRect.height} viewBox={`0 0 ${viewW} ${CUSTOM_EFFECT_FULLSCREEN_DESIGN}`} preserveAspectRatio="xMidYMid meet" dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(step.markup) }} />
           : <g className="fx-custom" dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(step.markup) }} />}
       </g>;
     })}</g></svg>}

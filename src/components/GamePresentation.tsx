@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowRight, Copy, Crown, Flag, Heart, Shield, Sparkles, Star, Swords, Trash2, Wind } from 'lucide-react';
 import { t, tp } from '../shared/text';
+import { useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { displayValue, asNumber } from '../shared/effectValues';
 import { useInspectPress } from './useInspectPress';
@@ -9,7 +10,42 @@ import { PresentationDice } from './PresentationDice';
 import { CardArt } from './CardArt';
 // FB-109（真人 2026-11-25 01:21）：出卡那块卡面四周的背景也按种类上色（比卡图再浅一档）。
 import { cardHueStyle } from '../shared/cardTypePalette';
-import { presentationBattleSides, PRESENTATION_ENTER_MS, PRESENTATION_EXIT_MS } from './presentationQueue';
+import { presentationBattleSides, PRESENTATION_ENTER_MS, PRESENTATION_EXIT_MS, isBannerCue } from './presentationQueue';
+import type { BannerCue } from './useGamePresentation';
+
+// 横幅栈直接挂在 `.board-stage` 下（Play 渲染），`top:8px` 才是棋盘顶——
+// 挂在 `.game-presentation`（第 2 行）里时，首行镜头区约 90px 永远把「贴顶」顶回去。
+export function BannerStack({ game, banners = [] }: { game: PlayerView; banners?: BannerCue[] }) {
+  const bannerEls = useRef(new Map<number, HTMLDivElement>());
+  const bannerTops = useRef(new Map<number, number>());
+  useLayoutEffect(() => {
+    for (const banner of banners) {
+      const el = bannerEls.current.get(banner.seq);
+      if (!el) continue;
+      const top = el.getBoundingClientRect().top;
+      const oldTop = bannerTops.current.get(banner.seq);
+      if (oldTop !== undefined && oldTop !== top) el.animate([{ transform: `translateY(${oldTop - top}px)` }, { transform: 'translateY(0)' }], { duration: 240, easing: 'ease-out' });
+      bannerTops.current.set(banner.seq, top);
+    }
+    for (const seq of [...bannerTops.current.keys()]) if (!banners.some(banner => banner.seq === seq)) bannerTops.current.delete(seq);
+  }, [banners]);
+  const unit = (id: string) => game.players.find(p => p.id === id) ?? game.npcs.find(p => p.id === id) ?? game.players.find(p => p.follower?.id === id)?.follower;
+  const name = (id: string) => { if (id === '__global') return t('global.owner'); const p = unit(id); return p && ('name' in p ? p.name : game.catalog.characters[p.characterId]?.name) || t('room.ui.value_0'); };
+  const bannerContent = (event: GameEvent) => {
+    const d = event.presentation!;
+    switch (d.type) {
+      case 'resource': return { Icon: d.resource === 'hp' ? Heart : Star, title: `${name(d.actor)} · ${d.delta > 0 ? '+' : ''}${d.delta} ${d.resource === 'hp' ? 'HP' : t('room.ui.value_5')}`, source: d.source };
+      case 'draw': return { Icon: Copy, title: t('room.ui.jsxp.4', { p0: tp(name(d.actor)), p1: tp(d.count) }), source: d.source };
+      case 'discard': return { Icon: Trash2, title: t('room.ui.jsxp.5', { p0: tp(name(d.actor)), p1: tp(d.count) }), source: d.source };
+      case 'cardTransfer': return { Icon: ArrowRight, title: t('room.ui.card_transfer_cue', { p0: tp(name(d.actor)), p1: tp(name(d.from)) }), source: d.source };
+      case 'cardGenerated': return { Icon: Sparkles, title: t('room.ui.card_generate_cue', { p0: tp(d.count) }), source: d.source };
+      case 'reserve': return { Icon: Flag, title: t('room.ui.jsxp.6', { p0: tp(name(d.actor)), p1: tp(d.name), p2: tp(d.action === 'gain' ? d.amount ? t('roomx.5292', { p0: d.amount }) : t('roomx.5291') : d.action === 'consume' ? d.amount ? t('roomx.5294', { p0: d.amount, p1: d.detail ?? t('room.ui.s195') }) : t('roomx.5293') : d.action === 'expire' ? t('room.ui.s196') : t('room.ui.s197')) }), source: d.source };
+      case 'fieldEvent': return { Icon: Wind, title: d.text, source: d.source };
+      default: return { Icon: Swords, title: event.text, source: undefined };
+    }
+  };
+  return banners.length > 0 && <div className="presentation-banner-stack" aria-live="polite">{banners.map(banner => { const content = bannerContent(banner.event); const Icon = content.Icon; return <div key={banner.seq} ref={el => { if (el) bannerEls.current.set(banner.seq, el); else bannerEls.current.delete(banner.seq); }} className={`presentation-banner presentation-banner--${banner.event.presentation?.type}${banner.exiting ? ' is-exiting' : ''}${banner.event.presentation?.type === 'resource' && banner.event.presentation.delta < 0 ? ' resource-loss' : banner.event.presentation?.type === 'resource' ? ' resource-gain' : ''}`} role="status" data-seq={banner.seq}><span className="presentation-banner-icon"><Icon size={16} /></span><span className="presentation-banner-main"><strong className="presentation-banner-title">{content.title}</strong>{content.source && <small className="presentation-banner-source">{content.source}</small>}<span className="presentation-banner-bar"><i /></span></span></div>; })}</div>;
+}
 
 export function GamePresentation({ game, cue, reduced, onFinish, exiting = false, waitingForRoll = false, rolling = false, onRoll, onExitComplete, battleWindow, battleActions, battleVisibility, onInspectCharacter }: {
   battleVisibility?: { collapsed: boolean; toggle: () => void };
@@ -21,6 +57,7 @@ export function GamePresentation({ game, cue, reduced, onFinish, exiting = false
   const data = cue?.presentation;
   const type = data?.type ?? 'legacy';
   const isolatedKO = data?.type === 'ko';
+  const bannerCue = !!cue && isBannerCue(cue) && !(data?.type === 'resource' && data.resource === 'hp' && data.delta < 0 && battleWindow);
   const damage = !waitingForRoll && !rolling && data && 'damage' in data ? data.damage
     : data?.type === 'resource' && data.resource === 'hp' && data.delta < 0 && battleWindow ? { target: data.actor, amount: -data.delta } : undefined;
   const press = useInspectPress<HTMLButtonElement>();
@@ -60,7 +97,7 @@ export function GamePresentation({ game, cue, reduced, onFinish, exiting = false
     {battleWindow && battleVisibility && <button type="button" className="button secondary battle-visibility-toggle" aria-expanded={!battleVisibility.collapsed} onClick={battleVisibility.toggle}>{t(battleVisibility.collapsed ? 'room.ui.battle_expand' : 'room.ui.battle_collapse')}</button>}
     {/* DEV-228 重设计：「自定义特效」的 cue 与 move／area 同一档——队列占位、压住待选择、到点放行，
         但演出台里不画任何东西（画面在棋盘那层逐段画的绘制段上；move 与 area 也是这条口径）。 */}
-    {!battleVisibility?.collapsed && (cue || battleWindow) && (!isolatedKO || battleWindow) && data?.type !== 'move' && data?.type !== 'area' && data?.type !== 'customEffect' && <div key={battleWindow?.id ?? cue!.seq} className={`presentation-cue presentation-${isolatedKO ? 'battle' : type} ${battleWindow ? 'battle-window' : ''} ${exiting && !isolatedKO ? 'is-exiting' : ''} ${waitingForRoll || rolling ? 'awaiting-roll' : ''} ${sides && data?.actor === sides.defender ? 'actor-on-right' : ''} ${data?.type === 'resource' ? data.delta < 0 ? 'resource-loss' : 'resource-gain' : ''}`} onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === 'presentation-leave') onExitComplete(cue!.seq); }} role="status" aria-live="polite" data-phase={exiting ? 'exit' : waitingForRoll ? 'waiting' : rolling ? 'rolling' : 'playing'}>
+    {!battleVisibility?.collapsed && !bannerCue && (cue || battleWindow) && (!isolatedKO || battleWindow) && data?.type !== 'move' && data?.type !== 'area' && data?.type !== 'customEffect' && <div key={battleWindow?.id ?? cue!.seq} className={`presentation-cue presentation-${isolatedKO ? 'battle' : type} ${battleWindow ? 'battle-window' : ''} ${exiting && !isolatedKO ? 'is-exiting' : ''} ${waitingForRoll || rolling ? 'awaiting-roll' : ''} ${sides && data?.actor === sides.defender ? 'actor-on-right' : ''} ${data?.type === 'resource' ? data.delta < 0 ? 'resource-loss' : 'resource-gain' : ''}`} onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === 'presentation-leave') onExitComplete(cue!.seq); }} role="status" aria-live="polite" data-phase={exiting ? 'exit' : waitingForRoll ? 'waiting' : rolling ? 'rolling' : 'playing'}>
       {battleWindow && <div key="battle-header" className="cue-versus">{portrait(battleWindow.attacker, 'left')}<Icon key={`${cue?.seq}:${rolling ? 'rolling' : 'result'}`} className={`cue-impact ${waitingForRoll || rolling ? 'roll-pending' : ''}`} size={38} />{portrait(battleWindow.defender, 'right')}</div>}
       <div key={cue?.seq ?? 'idle'} className="cue-stage">{isolatedKO ? null : roll ? <><span className="cue-eyebrow">{t('room.ui.jsxp.3', { p0: tp(name(roll.actor)), p1: tp(roll.purpose) })}</span></>
         : card && data?.type === 'card' ? <><span className="cue-eyebrow">{name(data.actor)} {card.cardType === 'trap' ? t('room.ui.value_3') : card.cardType === 'field' ? t('room.ui.value_4_field') : t('room.ui.value_4')}</span><div className="cue-card-face" style={cardHueStyle(card)}><CardArt item={card} /><strong>{card.name}{data.cost ? <span className="cue-card-cost"><Star size={12} />{t('room.ui.body1.3', { p0: data.cost })}</span> : null}</strong></div></>
