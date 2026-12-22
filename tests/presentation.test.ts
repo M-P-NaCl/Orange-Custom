@@ -101,6 +101,50 @@ describe('presentation queue', () => {
     const plain = playbackSteps(other, getPlayerView(s, 'u0'))[0].events.at(-1)!.presentation;
     expect(plain).toEqual({ type: 'card', actor: 'u1', cardId: 'seed-trip' });
   });
+  it('folds a star cost across invisible logs (music, field, refresh) into the card cue', () => {
+    // 扣星与出卡之间只隔无演出数据的日志（音乐切换 / 换场地 / 洗牌）：相邻性按最后一条带演出数据的事件算。
+    const s = scene(); s.capturePresentation = true;
+    const p = s.players[0]; p.stars = 20;
+    const before = getPlayerView(s, 'u0');
+    changeStars(p, -5, s);
+    log(s, '音乐选择已更新', 'info');
+    log(s, '使用了', 'card', { presentation: { type: 'card', actor: p.id, cardId: 'seed-brave' } });
+    const steps = playbackSteps(before, getPlayerView(s, 'u0'));
+    expect(steps).toHaveLength(2);
+    expect(steps[0].events.at(-1)?.presentation).toMatchObject({ type: 'card', cardId: 'seed-brave', cost: 5 });
+    // 一条带演出数据的事件隔在中间就不再并：费用仍单独弹。
+    const other = scene(); other.capturePresentation = true;
+    const q = other.players[0]; q.stars = 20;
+    const base = getPlayerView(other, 'u0');
+    changeStars(q, -5, other);
+    log(other, '抽牌', 'card', { presentation: { type: 'draw', actor: q.id, count: 1 } });
+    log(other, '使用了', 'card', { presentation: { type: 'card', actor: q.id, cardId: 'seed-brave' } });
+    const broken = playbackSteps(base, getPlayerView(other, 'u0'));
+    expect(broken).toHaveLength(4);
+    expect(broken[0].events.at(-1)?.presentation).toMatchObject({ type: 'resource', resource: 'stars', delta: -5 });
+    expect(broken[2].events.at(-1)?.presentation).toEqual({ type: 'card', actor: q.id, cardId: 'seed-brave' });
+  });
+  it('keeps a music card and a field card cost inside the card cue (engine order)', () => {
+    // 真引擎顺序：扣星 →（音乐切换日志）→ 出卡；场地卡无音乐时同样隔一条音乐日志。
+    const song = { source: 'soundcloud', url: 'https://soundcloud.com/forss/flickermood' } as const;
+    const musicScene = scene(); musicScene.capturePresentation = true;
+    const mp = musicScene.players[0]; mp.stars = 20;
+    musicScene.catalog.cards['seed-pocket'].music = song;
+    mp.hand.push({ uid: 'music-card', definitionId: 'seed-pocket' });
+    const beforeMusic = getPlayerView(musicScene, 'u0');
+    const played = executeEffect(musicScene, { sourceId: 'seed-pocket', hook: 'onPlay', context: context(musicScene, 'u0'), cardUid: 'music-card', cost: 5, discard: true }, [], true).state;
+    const musicSteps = playbackSteps(beforeMusic, getPlayerView(played, 'u0'));
+    expect(musicSteps[0].events.at(-1)?.presentation).toMatchObject({ type: 'card', cardId: 'seed-pocket', cost: 5 });
+    const fieldScene = scene(); fieldScene.capturePresentation = true;
+    const fp = fieldScene.players[0]; fp.stars = 20;
+    fieldScene.catalog.cards['probe-field'] = { id: 'probe-field', kind: 'card', name: '场地', description: '', author: 'x', revision: 1, scripts: [], cardType: 'field', cost: 5, level: 1, maxCopies: 1, hyper: false } as never;
+    fp.hand.push({ uid: 'field-card', definitionId: 'probe-field' });
+    const beforeField = getPlayerView(fieldScene, 'u0');
+    const unfolded = executeEffect(fieldScene, { sourceId: 'probe-field', hook: 'onPlay', context: context(fieldScene, 'u0'), cardUid: 'field-card', cost: 5, discard: true, place: 'field' }, [], true).state;
+    const fieldSteps = playbackSteps(beforeField, getPlayerView(unfolded, 'u0'));
+    expect(fieldSteps).toHaveLength(2);
+    expect(fieldSteps[0].events.at(-1)?.presentation).toMatchObject({ type: 'card', cardId: 'probe-field', cost: 5 });
+  });
   it('announces a batch discard as one hidden cue carrying the actual count', () => {
     const s = scene(); s.capturePresentation = true;
     s.catalog.cards['test-discard'] = { ...s.catalog.cards['seed-pocket'], id: 'test-discard', name: '测试弃牌', cost: 0, scripts: [{ event: 'onPlay', body: [{ op: 'discard', target: self, count: literal(2) }] }] };

@@ -5,11 +5,16 @@ export function playbackSteps(previous: PlayerView, next: PlayerView): PlaybackV
   const last = previous.events.at(-1)?.seq ?? 0;
   const groups: GameEvent[][] = [];
   for (const event of next.events.filter(event => event.seq > last)) {
-    const group = groups.at(-1); const before = group?.at(-1)?.presentation; const data = event.presentation;
+    const group = groups.at(-1); const data = event.presentation;
+    // 无演出数据的日志（音乐切换、换场地、洗牌）不占弹窗：只挂在当前组里，
+    // 不打断相邻性——否则扣星与出卡之间隔一条这样的日志，费用就并不进出卡弹窗。
+    if (!data) { if (group) group.push(event); else groups.push([event]); continue; }
+    const before = [...(group ?? [])].reverse().find(item => item.presentation)?.presentation;
     const action = group?.[0].presentation;
     const hit = action && ['attack', 'defend', 'evade'].includes(action.type) && data?.type === 'resource' && data.resource === 'hp' && data.delta < 0 && data.actor === (action.type === 'attack' && 'target' in action ? action.target : action.actor);
-    // 出卡的费用扣减与出卡事件在引擎里相邻发生。把「消耗星星」并入出卡演出，
-    // 战斗中两者就是同一步演出：只要出卡被演出，费用一定同时可见，也不会单独丢掉卡名。
+    // 出卡的费用扣减与出卡事件在引擎里相邻发生（中间只可能隔无演出数据的日志）。
+    // 把「消耗星星」并入出卡演出，战斗中两者就是同一步演出：只要出卡被演出，
+    // 费用一定同时可见，也不会单独丢掉卡名。
     const payCost = data?.type === 'card' && before?.type === 'resource' && before.resource === 'stars' && before.delta < 0 && before.actor === data.actor;
     // 效果一次弃多张时逐张发事件；同角色的相邻弃牌并成一步演出，卡面同屏，日志仍逐条保留。
     const discardRun = data?.type === 'discard' && before?.type === 'discard' && before.actor === data.actor;
@@ -18,7 +23,8 @@ export function playbackSteps(previous: PlayerView, next: PlayerView): PlaybackV
     if (merge && group) group.push(event); else groups.push([event]);
   }
   return [...groups.map(group => {
-    const event = group.at(-1)!;
+    // 组尾可能是挂进来的无演出日志，代表事件取组内最后一条带演出数据的事件（只剩无演出日志时退回组尾）。
+    const event = [...group].reverse().find(item => item.presentation) ?? group.at(-1)!;
     const data = event.presentation;
     const first = group[0];
     const action = first.presentation;
