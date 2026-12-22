@@ -138,8 +138,16 @@ describe('AI effect authoring',()=>{
     // 收录，第 7 节又多一行讲 min / max 与「结果＝列表」，实测约 75100 字符，预算提到 75500，仍然只是兜底。
     // DEV-228（2026-12-21）：再加一颗「自定义特效」（action:customEffect）——目录行自动收录，第 7 节
     // 又多一行讲三段代码契约、端口随 scope 变与「进队列并等待」，预算提到 76500，仍然只是兜底。
+    // DEV-231（2026-12-22）：那颗节点功能过于复杂——作品级 AI 编写把它入口化：第 7 节剔除契约、
+    // 目录说明压成入口＋空壳规则（完整契约只留在那颗节点自己的 AI 编写文档里），
+    // 实测 75897 字符，预算 76500 不动（余量 603，仍然只是兜底）。
     expect(prompt.length).toBeLessThan(76500);
     expect(prompt).toContain('action:customEffect');
+    // DEV-231：空壳规则与「明确需求才添加」要写在作品级文档里（AI 才只加空壳、不替它写三段代码）；
+    // 具体契约的词剔除出作品级文档——seatColor／durationMs／steps／offset-path 只留在那颗节点的 AI 编写文档里。
+    expect(prompt).toContain('只在需求明确要用它时才添加');
+    expect(prompt).toContain('空壳');
+    expect(prompt).not.toContain('seatColor');expect(prompt).not.toContain('durationMs');expect(prompt).not.toContain('steps');expect(prompt).not.toContain('offset-path');
     expect(prompt).toContain('target 可选（不接＝效果拥有者）');
     expect(prompt).toContain('optional<');expect(prompt).toContain('action:change');expect(prompt).not.toContain('undefined');
     // FB-143：场地卡在手只响应 onPlay/onAcquire、展开后全功率与音乐回退链要写进说明书。

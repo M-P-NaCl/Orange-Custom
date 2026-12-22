@@ -160,30 +160,32 @@
 .pawn-display-act-sway { transform-box: fill-box; transform-origin: 50% 0; }
 .pawn-display-act-breathe, .pawn-display-act-spin, .pawn-display-wipe { transform-box: fill-box; transform-origin: center; }
 /* 循环动画不挂闸门（真人 2026-11-30 原话「该功能不影响游戏节奏，暂不加开关」，并确认连系统「减少动效」
-   也不压）：所以下面每一条**都必须**带 !important 并把选择器写到 `.board-svg .board-pawn` 三级——
-   三处全局闸门都比它低：上面那条 `.motion-reduced *`（0,1,0，游戏节奏拨到「无」时挂）、
-   `styles.css` 里 `@media (prefers-reduced-motion:reduce)` 那条 `*:not(.full-motion):not(.full-motion *)`（0,2,0），
+   也不压）：所以下面每一条**都必须**带 !important 并把选择器写到 `.game-page .board-stage .board-svg .board-pawn`
+   五级——三处全局闸门都比它低：上面那条 `.motion-reduced *`（0,1,0，游戏节奏拨到「无」时挂）、
+   `styles.css` 里 `@media (prefers-reduced-motion:reduce)` 那条
+   `*:not(.full-motion):not(.full-motion *):not(.board-fx-custom):not(.board-fx-custom *)`（DEV-228 给自定义特效
+   让路时补到四重 :not，也就是 (0,4,0)——原来那三级权重当场被它压过去、这一族在减少动效下全停，所以补到五级）、
    以及本地验证夹具注入的 `*{animation:none!important}`（0,0,0）。权重更高才谈得上豁免，不是漏挂。 */
-.board-svg .board-pawn .pawn-display { animation: display-in 220ms ease-out !important; }
-.board-svg .board-pawn .pawn-display-ring { animation: display-breathe 3200ms ease-in-out infinite alternate !important; }
+.game-page .board-stage .board-svg .board-pawn .pawn-display { animation: display-in 220ms ease-out !important; }
+.game-page .board-stage .board-svg .board-pawn .pawn-display-ring { animation: display-breathe 3200ms ease-in-out infinite alternate !important; }
 /* 两档粒子载体自带的两条循环（这两档中央都不放徽标，粒子就是那颗特效）：环绕整圈 24 秒自转（慢到不影响读盘），飘落三颗从角色图标周围错相位往下散 1.9 秒一圈
    （`DISPLAY_DRIFT_FALL` 那一程＝26 单位，两边同一把尺）。 */
-.board-svg .board-pawn .pawn-display-orbit { animation: display-orbit-spin 24000ms linear infinite !important; }
+.game-page .board-stage .board-svg .board-pawn .pawn-display-orbit { animation: display-orbit-spin 24000ms linear infinite !important; }
 /* 飘落那三颗的下坠动画写成长手（不用 shorthand）：`animation` 简写会把 `animation-delay` 一并重置成 0，
    而 shorthand 带 !important 就压过元素内联那句 delay——三颗会一起掉、错相位白写。
    delay 走自定义属性 `--display-fall-delay`（Board 在每颗粒子上写）：本地验证夹具注入的是
    `*{animation:none!important}`，那也是 shorthand，直接内联 `animation-delay` 会被它抹平，
    而自定义属性它动不着。 */
-.board-svg .board-pawn .pawn-display-falling .pawn-display-particle { animation-name: display-fall !important; animation-duration: 1900ms !important; animation-timing-function: linear !important; animation-iteration-count: infinite !important; animation-delay: var(--display-fall-delay, 0s) !important; }
+.game-page .board-stage .board-svg .board-pawn .pawn-display-falling .pawn-display-particle { animation-name: display-fall !important; animation-duration: 1900ms !important; animation-timing-function: linear !important; animation-iteration-count: infinite !important; animation-delay: var(--display-fall-delay, 0s) !important; }
 /* 动作层（那一节的第二个下拉选的，与载体正交）：加一个新动作只要多一条 keyframes ＋ 一条这里的豁免，
    不必再往形态枚举里塞值。不选动作＝静止，这些类根本不挂。 */
-.board-svg .board-pawn .pawn-display-act-float { animation: display-bob 4200ms ease-in-out infinite !important; }
-.board-svg .board-pawn .pawn-display-act-sway { animation: display-sway 2800ms ease-in-out infinite !important; }
-.board-svg .board-pawn .pawn-display-act-breathe { animation: display-scale 2600ms ease-in-out infinite !important; }
-.board-svg .board-pawn .pawn-display-act-blink { animation: display-blink 1600ms ease-in-out infinite !important; }
-.board-svg .board-pawn .pawn-display-act-tremble { animation: display-tremble 380ms ease-in-out infinite !important; }
-.board-svg .board-pawn .pawn-display-act-spin { animation: display-spin 18000ms linear infinite !important; }
-.board-svg .board-pawn .pawn-display-wipe { animation: display-wipe 2400ms ease-in-out infinite !important; }
+.game-page .board-stage .board-svg .board-pawn .pawn-display-act-float { animation: display-bob 4200ms ease-in-out infinite !important; }
+.game-page .board-stage .board-svg .board-pawn .pawn-display-act-sway { animation: display-sway 2800ms ease-in-out infinite !important; }
+.game-page .board-stage .board-svg .board-pawn .pawn-display-act-breathe { animation: display-scale 2600ms ease-in-out infinite !important; }
+.game-page .board-stage .board-svg .board-pawn .pawn-display-act-blink { animation: display-blink 1600ms ease-in-out infinite !important; }
+.game-page .board-stage .board-svg .board-pawn .pawn-display-act-tremble { animation: display-tremble 380ms ease-in-out infinite !important; }
+.game-page .board-stage .board-svg .board-pawn .pawn-display-act-spin { animation: display-spin 18000ms linear infinite !important; }
+.game-page .board-stage .board-svg .board-pawn .pawn-display-wipe { animation: display-wipe 2400ms ease-in-out infinite !important; }
 @keyframes display-in { from { opacity: 0; } }
 @keyframes display-bob { 50% { transform: translateY(-2px); } }
 @keyframes display-breathe { from { opacity: .45; } to { opacity: .95; } }
@@ -219,8 +221,8 @@
    「不要盖过工具条」看到的就是这条路），否则两层比例不一致，
    特效就会画歪到别处去——所以那几条媒体查询里两边是写在一起的。 */
 .game-page .board-stage > .board-fx-overlay {
-  grid-area: 2 / 1 / 4 / -1; position: relative; z-index: 5; overflow: hidden;
-  contain: size; width: 100%; height: 100%; min-height: 0; padding: 0; align-self: stretch;
+  grid-area: 2 / 1 / -1 / -1; position: relative; z-index: 5; overflow: hidden;
+  contain: size; width: 100%; height: min(431px, 100%); min-height: 0; padding: 0; align-self: start;
 }
 .board-fx-overlay, .board-fx-layer, .board-fx { pointer-events: none; }
 /* DEV-228（真人 2026-12-21）：「自定义特效」的棋盘／全屏两档——作者 CSS 经 scopeCss 收进根类

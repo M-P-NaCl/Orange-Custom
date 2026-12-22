@@ -52,15 +52,31 @@
   background: #d94c17; box-shadow: 0 1px 2px #00000033;
 }
 .game-page .board-stage > .board-camera .zoom-slider input[type="range"]:disabled { opacity: .45; cursor: default; }
+/* DEV-230（真人 2026-12-22「对局中进行某些操作时地图的显示范围会变化、临时的缩放跟着变」）：地图钉住。
+   原来地图只跨第 2–3 行且 `height: 100%` 跟着网格区走——网格区＝舞台底减掉首行／操作坞／手牌／图例
+   （宽屏下地图是**高度受约**的一方，缩放＝svgH／vbH），于是手牌空／满、图例展开、操作坞长短、弹窗
+   高矮、连那颗无定位的「试摆」按钮（自动排进图例下面的隐式行）每一样都会变成看得见的缩放变化。
+   现在地图跨**首行之下的全部行**（`grid-row: 2 / -1`）：它的网格区＝舞台底减首行＝每个视口一个定值
+   （桌面 596、手机 634、横屏 633——都 ≥431），界面那一堆（操作坞／手牌／图例／按钮）都压在这块区域
+   自己的行里、在地图之上，谁多谁少都不再动地图。高度 `min(431px, 100%)`：431px＝默认桌面布局里
+   「设计好的」地图区域（680 舞台底 − 84 首行 − 137 手牌 − 28 图例），常态钉在这上面；矮视口里网格区
+   不足 431 时跟着网格区走（`100%`），与原先同行为。`align-self: start` 把地图钉在网格区顶部，底下
+   多出来的那一截正好留在操作坞／手牌背后——「地图压在坞后面」这条照旧。特效层 `.board-fx-overlay`
+   同一条规则（见 game-presentation.css），两层必须一比一同源。 */
 .game-page .board-stage > .board-svg {
-  grid-area: 2 / 1 / 4 / -1;
-  contain: size; width: 100%; height: 100%; min-height: 0; padding: 0; align-self: stretch;
+  grid-area: 2 / 1 / -1 / -1;
+  contain: size; width: 100%; height: min(431px, 100%); min-height: 0; padding: 0; align-self: start;
 }
 /* 中央弹窗（7）与倒地遮罩（8）压在特效层（5）与镜头工具条（6）之上——真人 2026-12-01 00:29 要的是
    「仅在弹窗之下」，同日 00:50 补一句「不要盖过工具条」，于是弹窗与遮罩各再抬一档；
    相对顺序与原来一致（遮罩 > 弹窗 > 工具条 > 特效 > 其余界面块）。 */
+/* DEV-230：演出台改**出流**（absolute＋inset 0＝仍然铺满第 2 行那个网格区，位置尺寸与原来一样），
+   高弹窗（出卡演出 326px、战斗窗口、胜利结果）于是不再撑大第 2 行——原来比 300 高一点的弹窗会把
+   整块地图（第 2–3 行）顶大、操作坞跟着下移，弹窗走完再缩回来（真人录像里那一次）；矮弹窗不过
+   300 那条线、撑不动行，所以只有高弹窗犯病。超出网格区的部分走 `overflow: visible` 画在行动坞
+   上面（z 7 ＞ 4），与原来「弹窗浮在地图前」的观感一致。 */
 .game-page .board-stage > .game-presentation {
-  position: relative; inset: auto; z-index: 7; grid-area: 2 / 1 / 3 / -1;
+  position: absolute; inset: 0; z-index: 7; grid-area: 2 / 1 / 3 / -1;
   min-width: 0; min-height: 300px; overflow: visible; padding: 12px;
 }
 .game-page .game-presentation .presentation-cue { max-width: min(440px, 100%); box-sizing: border-box; }

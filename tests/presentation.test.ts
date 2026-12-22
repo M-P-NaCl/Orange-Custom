@@ -327,11 +327,21 @@ describe('presentation queue', () => {
     // 「你的选择」那块行动面板与手牌 4），所以它必须是与棋盘同格的独立一层，压在它们之上，只让中央弹窗
     // 与倒地遮罩更高。这几个数字写死在这里：特效 5 < 中央弹窗 6 < 倒地遮罩 7，都在它们之下的是 2／4。
     expect(css).toContain('.game-page .board-stage > .board-fx-overlay {');
-    expect(css).toContain('grid-area: 2 / 1 / 4 / -1; position: relative; z-index: 5; overflow: hidden;');
+    // DEV-230（真人 2026-12-22「对局中地图的显示范围会变、临时的缩放跟着变」）：地图与特效层改跨**首行之下的
+    // 全部行**（`2 / 1 / -1 / -1`）、高度钉 `min(431px, 100%)`（431＝默认桌面布局里「设计好的」地图区域，
+    // 矮视口跟着网格区）、`align-self: start` 钉在网格区顶部——网格区每个视口一个定值，界面那一堆的
+    // 高矮不再动地图。特效层与地图（game-stage.css 的 `.board-svg` 那条）必须一比一同源。
+    expect(css).toContain('grid-area: 2 / 1 / -1 / -1; position: relative; z-index: 5; overflow: hidden;');
+    expect(css).toContain('height: min(431px, 100%); min-height: 0; padding: 0; align-self: start;');
     expect(css).toContain('.game-presentation { position: absolute; z-index: 7;');
     expect(css).toContain('.ko-overlay { position: absolute; inset: 0; z-index: 8;');
     const stageCss = readFileSync(new URL('../src/components/game-stage.css', import.meta.url), 'utf8');
-    expect(stageCss).toContain('position: relative; inset: auto; z-index: 7; grid-area: 2 / 1 / 3 / -1;');
+    // DEV-230：演出台改**出流**——absolute＋inset 0（仍然铺满第 2 行那个网格区，位置尺寸与原来一样），
+    // 高弹窗不再撑大第 2 行（地图钉在网格区顶部，见上）；超出网格区的部分走 `overflow: visible`
+    // 画在行动坞上面（z 7 ＞ 4）。地图 `.board-svg` 与特效层同一条规则：跨首行下全部行＋钉高度＋钉顶。
+    expect(stageCss).toContain('position: absolute; inset: 0; z-index: 7; grid-area: 2 / 1 / 3 / -1;');
+    expect(stageCss).toContain('grid-area: 2 / 1 / -1 / -1;');
+    expect(stageCss).toContain('height: min(431px, 100%); min-height: 0; padding: 0; align-self: start;');
     // 同日 00:50 真人补的那句「不要盖过工具条」：右上角那排镜头按钮回到特效之上（6＞5），
     // 弹窗与遮罩再往上各一档（7、8）——这四个数是一条阶梯，动一个就得同时改判据。
     expect(stageCss).toContain('grid-area: 1 / 2; z-index: 6;');
