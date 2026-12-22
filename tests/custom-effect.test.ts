@@ -10,7 +10,7 @@ import { requireCompiledGraph } from '../src/shared/graph/compiler';
 import { nodeConfigFields } from '../src/shared/graph/configuration';
 import { recordNodeProblem } from '../src/shared/graph/placement';
 import { blocksChoice, isPresentationEvent } from '../src/components/presentationQueue';
-import { CUSTOM_EFFECT_LIMITS, runCustomScript, sanitizeSvgMarkup, scopeCss, validateCustomScript, type CustomScriptContext, type CustomScriptWorld } from '../src/shared/customEffectRuntime';
+import { CUSTOM_EFFECT_LIMITS, cutAtRuleBoundary, cutAtTagBoundary, runCustomScript, sanitizeSvgMarkup, scopeCss, validateCustomScript, type CustomScriptContext, type CustomScriptWorld } from '../src/shared/customEffectRuntime';
 import { buildCustomEffectAiDocument, parseCustomEffectResponse } from '../src/shared/customEffectAi';
 import { CONTENT_VERSION, type CardDefinition, type GameState, type PlayerSetup, type Statement } from '../src/shared/types';
 
@@ -58,16 +58,41 @@ describe('DEV-228 重设计 自定义特效：受限运行时', () => {
   });
 
   it('steps 逐段夹取：delayMs∈[0,5000]、段时长不超过整条、scope 落 board／fullscreen、markup 截断、color 收字符串', () => {
-    const result = runCustomScript('return { durationMs: 900, steps: [{ delayMs: -5, durationMs: 99999, scope: "meteor", markup: "' + 'x'.repeat(CUSTOM_EFFECT_LIMITS.markupMax + 100) + '", color: "  #abc  " }] };', ctx(), 1);
+    // markup 要堆到新上限（markupMax 200000）之上才测得到截断：30000 个 <rect/> ≈21 万字符。
+    const result = runCustomScript('return { durationMs: 900, steps: [{ delayMs: -5, durationMs: 99999, scope: "meteor", markup: "' + '<rect/>'.repeat(30000) + '", color: "  #abc  " }] };', ctx(), 1);
     const step = result.steps![0];
     expect(step.delayMs).toBe(0);
     expect(step.durationMs).toBeLessThanOrEqual(900);
     expect(step.scope).toBe('board');
-    expect(step.markup).toHaveLength(CUSTOM_EFFECT_LIMITS.markupMax);
+    expect(step.markup!.length).toBeLessThanOrEqual(CUSTOM_EFFECT_LIMITS.markupMax);
+    expect(step.markup!.endsWith('>'), 'markup 截断该落在完整标签边界').toBe(true);
     expect(step.color).toBe('#abc');
     // 段数超过 stepMax 截断。
     const many = runCustomScript(`return { durationMs: 900, steps: [${Array.from({ length: CUSTOM_EFFECT_LIMITS.stepMax + 5 }, (_, i) => `{ delayMs: ${i} }`).join(',')}] };`, ctx(), 1);
     expect(many.steps).toHaveLength(CUSTOM_EFFECT_LIMITS.stepMax);
+  });
+
+  it('段 css 超上限按规则边界截断：不留半条规则（Board 接在后面的段级兜底不被吞）、一条完整规则都放不下时给空', () => {
+    // DEV-228（真人 2026-12-22「AI 生成特效时经常会出现动效缺失」）：AI 密集生成的段 css 常超上限——
+    // 旧的裸 slice 会拦腰截在规则中间，悬空的半条规则把 Board 紧跟其后的兜底（reveal／段内 animation-delay／
+    // transform-box／fill）整个吞掉。现在切在最后一个完整规则处。
+    // 规则要堆到新上限（cssMax 400000）之上才测得到截断：6000 条 ≈48 万字符。
+    const rules = Array.from({ length: 6000 }, (_, i) => `.a${i}{animation:a${i} 1s linear both}@keyframes a${i}{from{opacity:0}to{opacity:1}}`).join('');
+    expect(rules.length).toBeGreaterThan(CUSTOM_EFFECT_LIMITS.cssMax);
+    const result = runCustomScript(`return { durationMs: 900, steps: [{ delayMs: 0, markup: '<g/>', css: ${JSON.stringify(rules)} }] };`, ctx(), 1);
+    const css = result.steps![0].css!;
+    expect(css.length).toBeLessThanOrEqual(CUSTOM_EFFECT_LIMITS.cssMax);
+    expect(css.endsWith('}'), 'css 截断该落在完整规则边界').toBe(true);
+    expect((css.match(/\{/g) ?? []).length).toBe((css.match(/\}/g) ?? []).length); // 花括号配平
+    // scopeCss 之后再接 Board 的段级兜底：整体仍然配平（浏览器不会把兜底吞进半条规则）。
+    const combined = scopeCss(css, 'fx-1') + '\n.fx-1 .fx-custom, .fx-1 .fx-custom * { animation-delay: var(--fx-step-delay); }';
+    expect((combined.match(/\{/g) ?? []).length).toBe((combined.match(/\}/g) ?? []).length);
+    // 导出函数的边界：一条完整规则都放不下（超长单块）＝空串；没超上限原样。
+    expect(cutAtRuleBoundary(`@keyframes huge{${'0%{opacity:0}'.repeat(500)}}`, 100)).toBe('');
+    expect(cutAtRuleBoundary('.a{opacity:1}', 100)).toBe('.a{opacity:1}');
+    expect(cutAtTagBoundary('<rect/><rect/><rect/>', 15)).toBe('<rect/><rect/>');
+    expect(cutAtTagBoundary('abc', 10)).toBe('abc');
+    expect(cutAtTagBoundary('<rect<rect<rect', 10)).toBe('');
   });
 
   it('exitOverview 只收布尔：true 透传、false／缺省／非布尔都不带', () => {
@@ -141,6 +166,15 @@ describe('DEV-228 重设计 自定义特效：受限运行时', () => {
     expect(scoped).toContain('@media (max-width: 680px)');
     expect(scoped).toContain('.fx-12 .spark { fill: blue; }');
     expect(scopeCss('', 'fx-1')).toBe('');
+    // 多 keyframes：合并正则把每条引用都改到（旧写法逐名循环是 O(keyframes × 声明数) 平方——
+    // cssMax 提到 400000 后一段几千条 keyframes 会超时，这条钉住修复）。
+    const multi = scopeCss('@keyframes spin { to { opacity: 0; } } @keyframes fly { to { transform: translate(1px); } } .a { animation: spin 1s; } .b { animation: fly 2s; }', 'fx-9');
+    expect(multi).toContain('@keyframes fx-9-spin');
+    expect(multi).toContain('@keyframes fx-9-fly');
+    expect(multi).toContain('animation: fx-9-spin 1s');
+    expect(multi).toContain('animation: fx-9-fly 2s');
+    expect(multi).not.toContain('animation: spin');
+    expect(multi).not.toContain('animation: fly');
   });
 
   it('sanitizeSvgMarkup：剔 script/style/foreignObject、on* 属性与外链 href，留 data: 与 #', () => {
@@ -175,6 +209,14 @@ describe('DEV-228 重设计 自定义特效：AI 编写（需求文档＋回复 
     expect(document).toContain('每个特效体都能控动画'); // 动画能力（真人 2026-12-22「每个特效体都要能控制动画：颜色/透明度/位置/大小/角度、非简单直线」）
     expect(document).toContain('offset-path'); // 非简单直线（曲线位移）的出口
     expect(document).toContain('transform-box: fill-box'); // 形状绕自己的中心走、不绕整盘
+    expect(document).toContain('落点（生成点）'); // 默认静置态＝落点（「生成点残留」的根）
+    expect(document).toContain('animation-fill-mode'); // 收尾：停在末态要 forwards／both
+    expect(document).toContain('forwards');
+    expect(document).toContain(`最多 ${CUSTOM_EFFECT_LIMITS.stepMax} 段`); // 段数上限
+    expect(document).toContain('解析优先级'); // at 落点的解析次序
+    expect(document).toContain('长度上限'); // 段 css／markup 超上限被截断（「AI 生成特效动效缺失」的根）
+    expect(document).toContain('共享的 `@keyframes`'); // 形状多时的省字符写法
+    expect(document).toContain('--fx-dx'); // 共享 keyframes 读形状自带的内联变量
     for (const field of ['paramCount', 'css', 'markup', 'script']) expect(document).toContain(`\`${field}\``);
     // 需求留空也出文档（给一版完整可用的兜底）。
     expect(buildCustomEffectAiDocument({ requirement: '', paramCount: 0 })).toContain('参数数量：0');

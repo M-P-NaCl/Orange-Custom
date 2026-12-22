@@ -186,6 +186,6 @@ export const engineGeneratedTexts = {
 // 都在 customEffectRuntime.ts 与 compiler 同源）。
   'engine.log.custom_effect': '播放一次自定义特效',
   'engine.error_custom_script_invalid': '自定义特效的 JS 脚本无效',
-  'engine.error_custom_code_too_long': '自定义特效的三段代码超长（CSS 8000／SVG 16000／JS 8000 字符）',
+  'engine.error_custom_code_too_long': '自定义特效的三段代码超长（CSS {p0}／SVG {p1}／JS {p2} 字符）',
   'engine.error_custom_param_count': '自定义特效的参数数量只能是 0 到 8 的整数',
 } as const;

@@ -36,12 +36,17 @@ export const CUSTOM_EFFECT_LIMITS = {
   paramMax: 8,
   /** 一条时间线最多几段。 */
   stepMax: 16,
-  /** css 那段的字符上限。 */
-  cssMax: 8_000,
-  /** markup 那段的字符上限（SVG 标记比 CSS 长一档）。 */
-  markupMax: 16_000,
-  /** script 函数体的字符上限。 */
-  scriptMax: 8_000,
+  /**
+   * css 那段的字符上限。**安全阀、不是创作约束**——真人 2026-12-22「需要大幅度提升限制量，仅用于回避超极端状况，
+   * 不能限制特效本身发挥」。400000 ≈ 950 个逐形状动画（420 字符／条规则）；最密的 AI 段才 76 个形状／3.2 万字符——
+   * 任何正经特效都碰不到它，只有失控循环（几千个形状）才会被拦。上限不能无限大：最坏整条 cue＝stepMax 16 段 ×
+   * （cssMax＋markupMax）≈9.6MB，要留在 WebSocket maxPayload 16MB 之内——线宽（而非上限）才是真正的天花板。
+   */
+  cssMax: 400_000,
+  /** markup 那段的字符上限。同理安全阀：200000 ≈ 1600 个紧凑形状（120 字符／个），远超最密实测（76 形状／9181 字符）。 */
+  markupMax: 200_000,
+  /** script 函数体的字符上限。安全阀：40000 ≈ 12× 最密实测 AI 脚本（3200），手写更短。 */
+  scriptMax: 40_000,
   /** 整条演出停留（毫秒）的上下限与缺省——真人拍板「duration 由代码返回」，缺省才落这里。 */
   durationMin: 200, durationMax: 5_000, durationDefault: 1_200,
   /** 段起点偏移的上限（＝整条时长上限；段不会排到整条之外）。 */
@@ -169,7 +174,8 @@ function clampCamera(value: unknown): CustomCamera | undefined {
 
 /**
  * 把脚本返回的段数组夹好（口径①）：逐段夹 `delayMs`∈[0, delayMax]、段时长∈[durationMin, durationMax]
- * 且不超过整条（缺省＝到整条结束）、`scope` 落 board／fullscreen、markup／css 截长度、`color` 收字符串、
+ * 且不超过整条（缺省＝到整条结束）、`scope` 落 board／fullscreen、markup／css 超上限按边界截断
+ * （css 切在最后一个完整规则、markup 切在最后一个完整标签，见 `cutAtRuleBoundary`／`cutAtTagBoundary`）、`color` 收字符串、
  * `at` 收有限数值与字符串、`camera` 照 `clampCamera`、`exitOverview` 收布尔。段数超过 `stepMax` 截断；
  * 一段都不合法＝undefined。
  */
@@ -184,8 +190,8 @@ function clampSteps(value: unknown, totalMs: number): CustomEffectStep[] | undef
     const duration = Math.min(ceiling, Math.max(CUSTOM_EFFECT_LIMITS.durationMin, finite(source.durationMs) ? source.durationMs : ceiling));
     const scope = CUSTOM_EFFECT_STEP_SCOPES.includes(String(source.scope) as typeof CUSTOM_EFFECT_STEP_SCOPES[number]) ? source.scope as CustomEffectStep['scope'] : 'board';
     const step: CustomEffectStep = { delayMs: delay, durationMs: duration, scope };
-    if (typeof source.markup === 'string') step.markup = source.markup.slice(0, CUSTOM_EFFECT_LIMITS.markupMax);
-    if (typeof source.css === 'string') step.css = source.css.slice(0, CUSTOM_EFFECT_LIMITS.cssMax);
+    if (typeof source.markup === 'string') step.markup = cutAtTagBoundary(source.markup, CUSTOM_EFFECT_LIMITS.markupMax);
+    if (typeof source.css === 'string') step.css = cutAtRuleBoundary(source.css, CUSTOM_EFFECT_LIMITS.cssMax);
     if (typeof source.color === 'string' && source.color.trim()) step.color = source.color.trim().slice(0, 64);
     const at = source.at;
     if (at && typeof at === 'object') {
@@ -203,6 +209,40 @@ function clampSteps(value: unknown, totalMs: number): CustomEffectStep[] | undef
     steps.push(step);
   }
   return steps.length ? steps : undefined;
+}
+
+/**
+ * DEV-228（真人 2026-12-22「AI 生成特效时经常会出现动效缺失」）：**按规则边界截断**——css 超过上限时
+ * 切在最后一个花括号深度归零的位置（字符串与注释里的花括号不算），绝不留一条悬空的半条规则。
+ * 为什么：Board 画每段时把段级兜底（reveal／段内 `animation-delay`／`transform-box`／`fill` 那几条）
+ * **接在作者 css 后面**同进一个 `<style>`；半条规则会把紧跟其后的兜底整个吞掉（实测：AI 生成的密集段
+ * 在 `@keyframes` 中间被拦腰截断后，兜底全被吞——整段丢了排期与颜色，10 颗烟花一起显形、动画早于段窗口跑完）。
+ * 一条完整规则都放不下时返回空串（这段只剩 markup 与兜底颜色）。
+ */
+export function cutAtRuleBoundary(value: string, max: number): string {
+  if (value.length <= max) return value;
+  const head = value.slice(0, max);
+  let depth = 0, quote = '', cut = -1;
+  for (let i = 0; i < head.length; i++) {
+    const ch = head[i];
+    if (quote) { if (ch === quote) quote = ''; continue; }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '/' && head[i + 1] === '*') { const end = head.indexOf('*/', i + 2); i = end < 0 ? head.length : end + 1; continue; }
+    if (ch === '{') depth++;
+    else if (ch === '}') { depth = Math.max(0, depth - 1); if (depth === 0) cut = i + 1; }
+  }
+  return cut > 0 ? head.slice(0, cut) : '';
+}
+
+/**
+ * markup 同理**按标签边界截断**：超上限时切在最后一个 `>`（完整标签都留得住；没闭合的外层组由浏览器
+ * SVG 解析自动闭合，截断点之前的形状照常画出来）。一个 `>` 都没有时返回空串。
+ */
+export function cutAtTagBoundary(value: string, max: number): string {
+  if (value.length <= max) return value;
+  const head = value.slice(0, max);
+  const last = head.lastIndexOf('>');
+  return last >= 0 ? head.slice(0, last + 1) : '';
 }
 
 /**
@@ -259,11 +299,13 @@ export function scopeCss(css: string, rootClass: string): string {
     return `@keyframes ${fresh}`;
   });
   // 第二遍：animation / animation-name 声明里的旧名字换成新名字（整词替换）。
-  const withAnimation = renamed.replace(/((?:animation|animation-name)\s*:\s*)([^;}]+)/gi, (_match, head: string, body: string) => {
-    let value = body;
-    for (const [old, fresh] of names) value = value.replace(new RegExp(`\\b${old}\\b`, 'g'), fresh);
-    return `${head}${value}`;
-  });
+  // 一条合并正则一次建好——旧写法对**每条声明**都遍历**全部** keyframes 名、逐名 new RegExp，
+  // 是 O(keyframes × 声明数) 的平方：cssMax 提到 400000 后一段几千条 keyframes，光改名就要几十秒
+  // （e2e 实测超时）。合并后整遍 O(声明数 × 声明值长)，几千条 keyframes 也是毫秒级。
+  const namePattern = names.size ? new RegExp(`\\b(${[...names.keys()].join('|')})\\b`, 'g') : undefined;
+  const withAnimation = namePattern
+    ? renamed.replace(/((?:animation|animation-name)\s*:\s*)([^;}]+)/gi, (_match, head: string, body: string) => `${head}${body.replace(namePattern, old => names.get(old) ?? old)}`)
+    : renamed;
   return scopeBlock(withAnimation, rootClass, false);
 }
 

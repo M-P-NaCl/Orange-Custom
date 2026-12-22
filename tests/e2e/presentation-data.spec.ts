@@ -14,6 +14,7 @@ import { chapterEvents } from '../../src/engine/fields';
 import { createGame } from '../../src/engine/game';
 import { samplePack, toCatalog, defaultDeck } from '../../src/shared/sample';
 import { mapBoardLayout } from '../../src/shared/mapLayout';
+import { CUSTOM_EFFECT_LIMITS, cutAtRuleBoundary } from '../../src/shared/customEffectRuntime';
 
 /** 范围叠加层实拍之前等入场动画播完。这套走查跑在 Playwright 的假时钟上，`clock.runFor` 只推虚拟时间，
  *  而 CSS 动画走真实渲染时间——不等这一步就会拍到淡入中途（实测过：同一处连拍六张，第三张起才稳定）。
@@ -948,11 +949,39 @@ test('a custom effect plays once on the board layer, waits its returned duration
   // 复数段同屏：棋盘段＋全屏段各画一层——棋盘段 translate 到落点、全屏段罩住显示区域不出 transform。
   emit({ type: 'customEffect', actor: seat, durationMs: 700, steps: [
     { delayMs: 0, durationMs: 700, scope: 'board', markup: '<g class="tile"/>', css: '.tile { fill: var(--fx-color); }', color: '#d9a13a', x: 100, y: 100 },
-    { delayMs: 200, durationMs: 500, scope: 'fullscreen', markup: '<rect class="wash"/>', css: '.wash { fill: var(--fx-color); }', color: '#5aa7d9' },
+    { delayMs: 200, durationMs: 500, scope: 'fullscreen', markup: '<rect class="wash" x="0" y="0" width="100%" height="100%"/>', css: '.wash { fill: var(--fx-color); }', color: '#5aa7d9' },
   ] });
   await expect(page.locator('.board-fx-custom')).toHaveCount(2);
   await expect(page.locator('.board-fx-custom[data-fx-custom="board"]')).toHaveAttribute('transform', /translate/);
   await expect(page.locator('.board-fx-custom[data-fx-custom="fullscreen"]')).not.toHaveAttribute('transform', /./);
+  // 全屏段的显示范围（真人 2026-12-22「全屏特效的显示范围不太对——偏离实际显示区域、没有达到实际边界就被截断」）：
+  // 段内容罩在一层「视口＝显示区域」的嵌套 svg 里——`100%` 百分比按那层视口解析，换回屏幕后与棋盘 svg 视口
+  // 恰好同框（宽屏下连棋盘边界外的留白一起罩住），既不留缝也不溢出去。旧口径百分比按整张棋盘的 viewBox 解析
+  // （缩在中央、四边留缝＝没达到实际边界）、又钉在用户 (0,0)（与显示区域左上错开＝偏离显示区域）。
+  const washCoverage = await page.evaluate(() => {
+    const svg = document.querySelector('.board-svg')!;
+    const rect = document.querySelector('.board-fx-custom[data-fx-custom="fullscreen"] rect.wash')!;
+    const a = svg.getBoundingClientRect(), b = rect.getBoundingClientRect();
+    return {
+      wrapped: !!document.querySelector('.board-fx-custom[data-fx-custom="fullscreen"] > svg.fx-custom'),
+      gap: Math.max(a.left - b.left, a.right - b.right, a.top - b.top, a.bottom - b.bottom),
+      spill: Math.max(b.left - a.left, b.right - a.right, b.top - a.top, b.bottom - a.bottom),
+    };
+  });
+  expect(washCoverage.wrapped, '全屏段的内容该罩在一层视口＝显示区域的嵌套 svg 里').toBe(true);
+  expect(washCoverage.gap, '全屏段的 100% 该罩住整块显示区域——留缝就是百分比还在按棋盘 viewBox 解析').toBeLessThanOrEqual(1);
+  expect(washCoverage.spill, '它也不该溢到显示区域外面去').toBeLessThanOrEqual(1);
+  // --fx-view-* ＝显示区域在**本段局部坐标**里的矩形：全屏段局部原点＝显示区域左上（x／y 是 0）；
+  // 棋盘段局部原点＝落点（这颗落 x:100,y:100），显示区域＝viewRect 相对落点的偏移——两档同一把尺。
+  const varOf = (scope: string, name: string) => page.locator(`.board-fx-custom[data-fx-custom="${scope}"]`).evaluate((el, n) => (el as SVGGraphicsElement).style.getPropertyValue(n), name);
+  expect(await varOf('fullscreen', '--fx-view-x'), '全屏段的 --fx-view-x 是局部坐标 0（显示区域左上）').toBe('0');
+  expect(await varOf('fullscreen', '--fx-view-y'), '全屏段的 --fx-view-y 是局部坐标 0').toBe('0');
+  const viewX = await page.evaluate(() => {
+    const svg = document.querySelector('.board-svg') as SVGSVGElement;
+    const box = svg.getBoundingClientRect();
+    return new DOMPoint(box.left, box.top).matrixTransform(svg.getScreenCTM()!.inverse()).x;
+  });
+  expect(Number(await varOf('board', '--fx-view-x')), '棋盘段的 --fx-view-x ＝显示区域相对落点的偏移（viewRect.x − 100）').toBeCloseTo(viewX - 100, 1);
   // delayMs 排先后（真人 2026-12-22「所有特效都会一起出现、AI 使用的 delayMs 似乎没有生效」）：Board 给每段
   // 注入 reveal＋段内起跑，不再靠作者 CSS 自觉读 --fx-step-delay。计算样式里两段各按自己的偏移排
   // （棋盘 0s、全屏 0.2s），且到点前全屏段整段藏着（opacity 0）、棋盘段当场显形（opacity 1）。
@@ -1032,4 +1061,33 @@ test('a custom effect plays once on the board layer, waits its returned duration
   expect(await curver.evaluate(el => el.getAnimations().length), '曲线位移的动画该挂上').toBe(1);
   expect(await curver.evaluate(el => getComputedStyle(el).offsetPath), 'offset-path 该生效').toContain('path(');
   await page.clock.runFor(800 + 250 + 300);
+});
+
+// DEV-228（真人 2026-12-22「AI 生成特效时经常会出现动效缺失」）：AI 密集生成的段 css 常超 cssMax——
+// clampSteps 切在最后一个完整规则边界（cutAtRuleBoundary），绝不留半条规则：Board 的段级兜底
+// （reveal／段内 animation-delay／transform-box／fill）接在作者 css 后面同进一个 <style>，半条规则会把它整个吞掉
+//（实测旧口径：10 颗烟花一起显形、动画早于段窗口跑完、截断点之后的形状全静置）。截断后：存活规则内的形状
+// 照常动；截断点之后的形状没有作者动画、但兜底照旧生效（段排期、变换盒、这段颜色）。
+test('a step css over the cap truncates at a rule boundary and keeps the schedule and colour fallback (DEV-228)', async ({ page }) => {
+  const { emit, view } = await match(page);
+  const seat = view.players[0].id;
+  // 规则要堆到新上限（cssMax 400000）之上才测得到截断：6000 条 ≈48 万字符。
+  const rules = Array.from({ length: 6000 }, (_, i) => `.a${i}{animation:a${i} 1s linear both}@keyframes a${i}{from{opacity:0}to{opacity:1}}`).join('');
+  expect(rules.length).toBeGreaterThan(CUSTOM_EFFECT_LIMITS.cssMax);
+  const css = cutAtRuleBoundary(rules, CUSTOM_EFFECT_LIMITS.cssMax);
+  emit({ type: 'customEffect', actor: seat, durationMs: 900, steps: [{ delayMs: 200, durationMs: 700, scope: 'board', color: '#d9a13a', markup: '<g class="a3"><circle r="2"/></g><g class="late"><circle r="3"/></g>', css }] });
+  const layer = page.locator('.board-fx-custom');
+  await expect(layer).toHaveCount(1);
+  // 存活规则内的形状：作者动画照挂。
+  expect(await layer.locator('.a3').evaluate(el => el.getAnimations().length), '存活规则内的动画该挂上').toBe(1);
+  // 截断点之后的形状：没有作者动画，但段级兜底照旧生效（排期／变换盒／颜色）。
+  const late = layer.locator('.late');
+  expect(await late.evaluate(el => el.getAnimations().length), '截断点之后的形状不该有作者动画').toBe(0);
+  expect(await late.evaluate(el => getComputedStyle(el).animationDelay), '兜底段排期该活过截断').toBe('0.2s');
+  expect(await late.evaluate(el => getComputedStyle(el).transformBox), '兜底变换盒该活过截断').toBe('fill-box');
+  expect(await late.evaluate(el => getComputedStyle(el).fill), '兜底颜色该活过截断').toBe('rgb(217, 161, 58)');
+  // 根 reveal（delayMs 200）也在：整段到点才显形。
+  expect(await layer.evaluate(el => getComputedStyle(el).animationDelay), '段 reveal 该按 delayMs 排').toBe('0.2s');
+  await page.clock.runFor(900 + 250 + 300);
+  await expect(layer).toHaveCount(0);
 });

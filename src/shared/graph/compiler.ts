@@ -207,7 +207,7 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
           const config = { ...spec.config, ...node.config };
           const count = config.paramCount === undefined ? 0 : Number(config.paramCount);
           if (!Number.isInteger(count) || count < 0 || count > CUSTOM_EFFECT_LIMITS.paramMax) issue(tx('engine.error_custom_param_count'), graph.id, node.id);
-          if (String(config.css ?? '').length > CUSTOM_EFFECT_LIMITS.cssMax || String(config.markup ?? '').length > CUSTOM_EFFECT_LIMITS.markupMax || String(config.script ?? '').length > CUSTOM_EFFECT_LIMITS.scriptMax) issue(tx('engine.error_custom_code_too_long'), graph.id, node.id);
+          if (String(config.css ?? '').length > CUSTOM_EFFECT_LIMITS.cssMax || String(config.markup ?? '').length > CUSTOM_EFFECT_LIMITS.markupMax || String(config.script ?? '').length > CUSTOM_EFFECT_LIMITS.scriptMax) issue(tx('engine.error_custom_code_too_long', { p0: CUSTOM_EFFECT_LIMITS.cssMax, p1: CUSTOM_EFFECT_LIMITS.markupMax, p2: CUSTOM_EFFECT_LIMITS.scriptMax }), graph.id, node.id);
           const scriptIssue = validateCustomScript(String(config.script ?? ''));
           if (scriptIssue) issue(`${tx('engine.error_custom_script_invalid')}：${scriptIssue}`, graph.id, node.id);
         }
