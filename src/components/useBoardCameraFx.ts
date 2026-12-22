@@ -16,8 +16,9 @@ import type { BoardFlash } from './useGamePresentation';
  *    seq 一变就先 `cancelFx`（旧那颗当场归位）再开新那颗——镜头是「移动」不是「装饰」，叠着只会打架。
  * ② **列表变空＝归位**：到点消失（`expiresAt`）或换局／断线那条 reset 把列表清空时，同样 cancelFx——
  *    镜头不会把上一局的推近留在这一局。
- * ③ **全图锁定期间不播**：`enabled` 由 Board 递（`!wholeBoard && !!game && !cameraTools`）；
- *    播到一半「全图」被拨开时，`useBoardCamera` 里那两处 `lockedRef` 也会就地停表并归位。
+ * ③ **全图期间也播、播完归位**（DEV-228 真人 2026-12-22）：`enabled` 由 Board 递（`!!game && !cameraTools`，
+ *    不再卡 `!wholeBoard`）；这颗特效归镜头所有时 `useBoardCamera` 把全图锁定与两段跟随都让开（fxOwned），
+ *    glide 到期归位到开工原点、全图照旧钉回整盘。
  *
  * 落点解析（挂在单位／落在格子／画面中央 → 棋盘坐标）不在这边重跑：Board 把 `flashPlacement`
  * 的 x／y 当 `pointOf` 递进来，与棋盘那十六件读的是同一份退让结果。整盘中心（拉远全图用）

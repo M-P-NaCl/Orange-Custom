@@ -196,19 +196,32 @@ interface Props { focusRequest?: { panel: string; serial: number }; overlay?: im
   onInspectFollower?: (followerId: string) => void;
 }
 /**
- * DEV-228：段级兜底，注入到每段的 <style> 里（真人 2026-12-22「delayMs 不排先后」＋「第一版特效颜色纯黑」）：
- * - **排期**：根节点上一次 reveal——`--fx-step-delay` 之前整段藏着（backwards fill 压住第一帧 opacity 0）、到点才显形；
- *   段内动画也默认从那一刻起跑。这条与作者 scopeCss 后的同档选择器、排在后面，作者写更具体的选择器就能盖过它。
+ * DEV-228：段级兜底，注入到每段的 <style> 里（真人 2026-12-22「delayMs 不排先后」＋「第一版特效颜色纯黑」
+ * ＋「每个特效体都要能控制动画：颜色/透明度/位置/大小/角度、非简单直线」）：
+ * - **排期**：delayMs＞0 的段根节点挂一次 reveal——`--fx-step-delay` 之前整段藏着（backwards fill 压住第一帧
+ *   opacity 0）、到点才显形；delayMs＝0 的段没有「到点之前」，根节点直接 `opacity: 1` 当场显形、**不挂 reveal**
+ *   （假时钟下 CSS 动画不推进，挂了 reveal 反而会停在第一帧的 0 上）。段内动画默认从那一刻起跑
+ *   （`animation-delay: var(--fx-step-delay)`）。这条与作者 scopeCss 后的同档选择器、排在后面，作者写更具体的
+ *   选择器就能盖过它。
  * - **颜色**：`.fx-custom` 容器默认 `fill: var(--fx-color)`——SVG 形状不写 fill 默认是**黑**的，靠继承兜住；
  *   形状自己写 fill／stroke（含 `fill: none` 只描边）就盖过它。
+ * - **变换盒**：形状默认 `transform-box: fill-box`＋`transform-origin: center`——SVG 的 transform 默认拿整个
+ *   viewBox 当参照系、缩放旋转会绕棋盘某处转而不是绕形状自己；钉到形状自己的盒中心后，大小／角度／位移
+ *   （含 `offset-path` 曲线）才绕形状自己走。作者写更具体的选择器（`.fx-custom .某形状`）就能改参照系与原点。
  * 减动效那三道全局闸门把 animation 关掉时退回 `opacity: 1`，静态 markup 仍读得清、只是不再排先后。
  * 退场淡出走 `.board-fx-custom.is-exiting`、不受这条影响（fill 用 backwards、不 forwards 占住 opacity）。
  */
-function customStepFallbackCss(rootClass: string): string {
+function customStepFallbackCss(rootClass: string, delayMs: number): string {
+  const reveal = delayMs > 0
+    ? [
+        `.${rootClass} { opacity: 1; animation: fx-custom-reveal-${rootClass} 1ms linear backwards; animation-delay: var(--fx-step-delay); }`,
+        `@keyframes fx-custom-reveal-${rootClass} { from { opacity: 0; } to { opacity: 1; } }`,
+      ]
+    : [`.${rootClass} { opacity: 1; }`];
   return [
-    `.${rootClass} { opacity: 1; animation: fx-custom-reveal-${rootClass} 1ms linear backwards; animation-delay: var(--fx-step-delay); }`,
-    `@keyframes fx-custom-reveal-${rootClass} { from { opacity: 0; } to { opacity: 1; } }`,
+    ...reveal,
     `.${rootClass} .fx-custom, .${rootClass} .fx-custom * { animation-delay: var(--fx-step-delay); }`,
+    `.${rootClass} .fx-custom, .${rootClass} .fx-custom * { transform-box: fill-box; transform-origin: center; }`,
     `.${rootClass} .fx-custom { fill: var(--fx-color); }`,
   ].join('\n');
 }
@@ -319,11 +332,15 @@ export function Board({ focusRequest, overlay, selectablePanels = [], selectable
   // 身上、还顺手放大到 1.55 档，“看整张地图”在对局里根本保持不住。现在它是一颗开关：
   // 开着就把 `locked` 交给镜头（不跟随、不能拖动平移、滚轮缩放一并停掉），
   // 退出走「再点一次全图」或「当前玩家」，那两条都会立刻回到回合玩家身上（当面确认过的口径）。
+  // DEV-228（真人 2026-12-22「镜头特效时镜头重新锁定回回合玩家」＋「全图期间通过特效也能控制镜头、播完恢复全图」）：
+  // 一颗镜头特效正在驱动镜头时（展示特效的镜头通道有颗、或自定义特效的 cue 带镜头段），镜头归这颗特效所有——
+  // useBoardCamera 把全图锁定与两段跟随都让开（fxOwned），特效播完归位、全图照旧钉回整盘。
+  const cameraFxActive = (cameraFlashes?.length ?? 0) > 0 || (cue?.presentation?.type === 'customEffect' && cue.presentation.steps.some(step => step.camera));
   const camera = useBoardCamera(maxX, maxY, turn,
     map.panels.find(panel => panel.id === (active && positionOf(active))),
     active ? `${turn}:${positionOf(active)}` : undefined,
     movement ? movementStepMs(movement) : undefined,
-    { origin: { x: layout.left, y: layout.top }, locked: wholeBoard, ...(cameraTools ? { freeLook: true, zoomMin: 0.6 } : {}) });
+    { origin: { x: layout.left, y: layout.top }, locked: wholeBoard, fxOwned: cameraFxActive, ...(cameraTools ? { freeLook: true, zoomMin: 0.6 } : {}) });
   const focusedSerial = useRef<number>(undefined);
   useEffect(() => {
     if (!focusRequest || focusedSerial.current === focusRequest.serial) return;
@@ -557,21 +574,21 @@ export function Board({ focusRequest, overlay, selectablePanels = [], selectable
   const fieldFxTopLayers = fieldFxActive.filter(layer => layer.kind !== 'iconBanner');
   const fieldFxBannerLayers = fieldFxActive.filter(layer => layer.kind === 'iconBanner');
   const fieldFxLayerColor = (layer: FieldFxLayer) => flashColor(layer.tone, layer.seat !== undefined ? SEAT_COLORS[layer.seat] : fieldFxSeatColor);
-  useBoardCameraFx(camera, cameraFlashes ?? [], !!game && !cameraTools && !wholeBoard, flash => { const placed = flashPlacement(flash); return { x: placed.x, y: placed.y }; }, { x: layout.left + maxX / 2, y: layout.top + maxY / 2 });
+  useBoardCameraFx(camera, cameraFlashes ?? [], !!game && !cameraTools, flash => { const placed = flashPlacement(flash); return { x: placed.x, y: placed.y }; }, { x: layout.left + maxX / 2, y: layout.top + maxY / 2 });
   // DEV-228 重设计：「自定义特效」的 cue——绘制段（steps 里带 scope 的）画在下面那一层
   // （棋盘之上那层特效叠层里）；镜头段（steps 里带 camera 的）交给 useCustomCameraFx 按各自
   // delayMs 排成时间线驱动镜头。glide 的缺省落点＝触发者所在格，读不到退整盘正中。
   const customCue = cue?.presentation?.type === 'customEffect' ? cue.presentation : undefined;
-  // DEV-228（真人 2026-12-22「该节点能控制镜头退出全图模式吗」）：某一段带 exitOverview 时，这颗特效
-  // 要求镜头退出「全图」——解锁回玩家镜头。全图锁着时镜头段本来不播（`!wholeBoard` 那条 gate），
-  // 标了它就先把全图退掉（与「当前玩家」按钮同一对动作），镜头段随即照播。
+  // DEV-228（真人 2026-12-22「该节点能控制镜头退出全图模式吗」）：某一段带 exitOverview 时，这颗特效要求镜头
+  // **永久退出「全图」**（解锁回玩家镜头、之后不再钉回整盘）——与「当前玩家」按钮同一对动作。默认的镜头段在全图
+  // 期间也播、播完自动归位全图（fxOwned 那条）；标了 exitOverview 就是要把全图退掉不回来。
   const customExitOverview = customCue?.steps.some(step => step.exitOverview) ?? false;
   useEffect(() => {
     if (customExitOverview) { setOverview(false); setAutoDismissed(true); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customExitOverview, cue?.seq]);
   const cameraSegments = customCue?.steps.filter(step => step.camera).map(step => ({ delayMs: step.delayMs, durationMs: step.durationMs, camera: step.camera!, ...(step.x !== undefined && { x: step.x }), ...(step.y !== undefined && { y: step.y }) })) ?? [];
-  useCustomCameraFx(camera, customCue ? { seq: cue!.seq, segments: cameraSegments } : undefined, !!game && !cameraTools && !wholeBoard, () => {
+  useCustomCameraFx(camera, customCue ? { seq: cue!.seq, segments: cameraSegments } : undefined, !!game && !cameraTools, () => {
     const actor = customCue?.actor;
     const panel = actor ? map.panels.find(item => item.id === game?.players.find(player => player.id === actor)?.position) : undefined;
     return panel ? { x: panel.x, y: panel.y } : { x: layout.left + maxX / 2, y: layout.top + maxY / 2 };
@@ -992,7 +1009,7 @@ export function Board({ focusRequest, overlay, selectablePanels = [], selectable
       return <g key={`board-fx-custom-${cue!.seq}-${index}`} className={`board-fx-custom ${rootClass} ${fxExiting ? 'is-exiting' : ''}`} data-fx-custom={step.scope}
         transform={step.scope === 'board' ? `translate(${x},${y})` : undefined}
         style={{ '--fx-color': step.color, '--fx-duration': `${customCue.durationMs}ms`, '--fx-step-delay': `${step.delayMs}ms`, '--fx-step-duration': `${step.durationMs}ms`, '--fx-view-x': `${viewRect.x}`, '--fx-view-y': `${viewRect.y}`, '--fx-view-w': `${viewRect.width}`, '--fx-view-h': `${viewRect.height}`, '--fx-view-cx': `${viewRect.x + viewRect.width / 2}`, '--fx-view-cy': `${viewRect.y + viewRect.height / 2}` } as React.CSSProperties}>
-        <style>{scopeCss(step.css, rootClass)}{'\n'}{customStepFallbackCss(rootClass)}</style>
+        <style>{scopeCss(step.css, rootClass)}{'\n'}{customStepFallbackCss(rootClass, step.delayMs)}</style>
         <g className="fx-custom" dangerouslySetInnerHTML={{ __html: sanitizeSvgMarkup(step.markup) }} />
       </g>;
     })}</g></svg>}

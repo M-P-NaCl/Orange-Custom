@@ -124,7 +124,10 @@
 @keyframes float-up { from { opacity: 0; transform: translateY(8px); } 20% { opacity: 1; } 75% { opacity: 1; transform: translateY(-12px); } to { opacity: 0; transform: translateY(-20px); } }
 @keyframes resource-flash { 40% { filter: drop-shadow(0 0 6px #e3b36f); } }
 @keyframes hand-arrive { from { opacity: 0; transform: translateY(20px); } to { opacity: var(--hand-opacity, .85); transform: none; } }
-.motion-reduced *, .motion-reduced .board-pawn { animation: none !important; transition: none !important; }
+/* 自定义特效（DEV-228「每个特效体都要能控制动画」）不吃这道闸门——它是作者用代码设计的一次性特效，
+   节奏拨到「无」／系统减动效也照播照动（与下面 board-fx 那一族同一条口径）；`:not(.board-fx-custom)`
+   连同 `:not(.board-fx-custom *)` 把特效根与里面的形状一起让出去。 */
+.motion-reduced *:not(.board-fx-custom):not(.board-fx-custom *), .motion-reduced .board-pawn { animation: none !important; transition: none !important; }
 .motion-reduced .cue-confetti, .motion-reduced .pawn-landing { display: none; }
 /* FB-120（真人 2026-11-30，DEV-136）：作品「持有期间的展示」——挂在棋子旁边那几颗常驻小徽。
    颗数、合并、每颗多宽、字号与排位全在 `shared/displayEffects.ts` 算（那边只出数据与几何、连颜色都不写），

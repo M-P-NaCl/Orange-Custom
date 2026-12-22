@@ -1,5 +1,19 @@
 # 项目进度与交接
 
+## 2026-12-22 · DEV-228 修「特效体动不起来」：scopeCss 根类选择器漏了点（整条作者动画不匹配）＋形状钉 transform-box/origin＋reveal 改条件式＋三道闸门豁免；AI 文档／CREATION 补「每个特效体都能控动画＋非简单直线」
+
+- 基线：`master` / `9fe65f0`（颜色纯黑兜底之后），接手时工作树带着上一波未提交的镜头时间线改动。真人报（原话）：「自定义特效里每个生成的特效体都需要能够控制动画效果，包括颜色/透明度变化、位置变化、大小变化、角度变化，且要求可以非简单直线」——而实测特效体根本动不起来：段内 `<style>` 里明明有作者的 `.fx-custom-N .mover { animation: … }` 加 `@keyframes`，计算 `animationName` 却是 `none`、`getAnimations()` 空。
+- 实现：
+  - **根因（`customEffectRuntime.ts` `scopeBlock`）**：作用域选择器拼的是 `${rootClass} ${item}`——rootClass 是**类名**（`fx-custom-65-0`）却没带点，产出的规则成了 `fx-custom-65-0 .mover`（类型选择器＋`.mover`），棋盘上没有这种标签，整条作者动画与 fill 全不匹配。补上点（`.${rootClass} ${item}`）后作者规则当场命中（`el.matches` 与 CDP `getMatchedStylesForNode` 双双确认），动画挂上并随真实时间推进；单测把 `.fx-12 .spark` 钉成带点（原 `toContain` 是子串判定、带不带点都过才漏了它）。
+  - **变换盒（`Board.tsx` `customStepFallbackCss`）**：给 `.fx-custom`／`.fx-custom *` 钉 `transform-box: fill-box`＋`transform-origin: center`——SVG transform 默认拿整个 viewBox 当参照系、原点 0 0，scale/rotate 会绕棋盘某处转；钉到形状自己的盒中心后大小／角度／位移（含 `offset-path` 曲线）才绕形状自己走。
+  - **reveal 改条件式**：只有 `delayMs > 0` 的段根节点挂 reveal（backwards 藏到点才显形），`delayMs === 0` 直接 `opacity: 1` 不挂——假时钟下 CSS 动画不推进，挂了 reveal 会停在第一帧的 0 上。
+  - **段内起跑回补**：`customStepFallbackCss` 补回 `.${rootClass} .fx-custom, .${rootClass} .fx-custom * { animation-delay: var(--fx-step-delay); }`（bisect 时删过、它不是病因，但它是段内动画从 delayMs 起跑的排期机制）。
+  - **三道闸门豁免**：减动效、`prefers-reduced-motion`、e2e 夹具三道全局闸门关 animation 时豁免 `.board-fx-custom`，特效动画在减动效与夹具下也跑。
+  - **文档**：AI 文档（`customEffectAi.ts` CSS 段）＋CREATION 补「每个特效体都能控动画：颜色（fill/stroke）／透明度（opacity）／位置（translate）／大小（scale）／角度（rotate），形状钉 transform-box/origin 绕自己中心走；非简单直线给 `offset-path: path(…)`＋`offset-distance 0%→100%`，或多百分比 translate 折线近似」。
+  - **镜头时间线（上一波改动、真人拍板随这次一并提交）**：`useCustomCameraFx` 把带 camera 的段按各自 delayMs 排成**串行**时间线——glide 滑到目标就停在那（不滑回）、shake **软取消**前一颗（镜头留在当前位置接着抖、不被拉回开工原点）、连续 glide 共享同一个「家」，cue 一变或撤下才硬归位——「推近到某格再震屏」于是停在某格上震；`useBoardCamera` 加 `fxOwned`（一颗镜头特效正在驱动镜头时，全图锁定与两段跟随都让开、归它所有，播完归位、全图照旧钉回整盘），`useBoardCameraFx`／`useCustomCameraFx` 的全图 gate 从 `!wholeBoard` 放开成全图期间也播。
+- 验证：tsc／text／nodes／unit 58 文件 **898** 项；custom-effect 单测（scopeCss 带点＋文档关键词）；定向 e2e（presentation-data `--grep=DEV-228`：特效体 `getAnimations()` 挂上、`transformBox: fill-box`、假时钟加真实时间后 transform 横移 >0／opacity <1 都动，第二颗 `offset-path` 曲线位移挂上且生效）；`verify:presentation` 全绿（5 组 56 项）。
+- 状态：开发完成、未打包。口径：作者 CSS 的类选择器经 scopeCss 收进根类作用域后真的命中（漏点是根因）；形状默认绕自己的盒中心变换；段排期由 Board 兜底（reveal＋段内 animation-delay）；曲线位移走 `offset-path`。
+
 ## 2026-12-22 · DEV-228 修「第一版特效颜色纯黑」：Board 给 `.fx-custom` 容器默认 `fill: var(--fx-color)` 靠继承兜底，AI 文档「颜色」改口径
 
 - 基线：`master` / `8715532`（AI 文档示例之后），接手时工作树干净。真人报（原话）：「目前AI反复出现第一版特效颜色纯黑的问题」——确认根因：SVG 形状不写 `fill` 默认是**黑**的，而此前颜色全指望作者 CSS 自觉给形状上 `fill: var(--fx-color)`；AI 第一版多半没上（或选择器没匹配到形状），于是纯黑。

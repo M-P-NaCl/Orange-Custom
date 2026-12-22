@@ -249,8 +249,8 @@ describe('presentation queue', () => {
     expect(board).toContain('pawn-display-orbit-guide');
     // 图像档不垫底板（真人 13:4x 那句），底板只在 marker.plate 时画。
     expect(board).toContain('{marker.plate && (marker.shape === \'circle\'');
-    // 闸门一字未改，这一族只是被点名放出来。
-    expect(css).toContain('.motion-reduced *, .motion-reduced .board-pawn { animation: none !important; transition: none !important; }');
+    // 闸门只是多让开自定义特效那一层（DEV-228 的 `.board-fx-custom`），这一族照旧被它压住、点名放出来。
+    expect(css).toContain('.motion-reduced *:not(.board-fx-custom):not(.board-fx-custom *), .motion-reduced .board-pawn { animation: none !important; transition: none !important; }');
     expect(css).toContain('@keyframes pawn-breathe');
     const global = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
     expect(global).toContain('@media(prefers-reduced-motion:reduce){*:not(.full-motion):not(.full-motion *)');
@@ -356,8 +356,8 @@ describe('presentation queue', () => {
     expect(hook).toContain('FLASH_CONCURRENCY');
     const play = readFileSync(new URL('../src/components/Play.tsx', import.meta.url), 'utf8');
     expect(play).toContain('flashes={presentation.boardFlashes}');
-    // 三道全局闸门本身一字未改，这一族只是被点名放出来（与 FB-120 那条同一判据）。
-    expect(css).toContain('.motion-reduced *, .motion-reduced .board-pawn { animation: none !important; transition: none !important; }');
+    // 三道全局闸门只多让开自定义特效那一层（DEV-228 的 `.board-fx-custom`），这一族照旧被点名压住（与 FB-120 那条同一判据）。
+    expect(css).toContain('.motion-reduced *:not(.board-fx-custom):not(.board-fx-custom *), .motion-reduced .board-pawn { animation: none !important; transition: none !important; }');
     expect(readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8')).toContain('@media(prefers-reduced-motion:reduce){*:not(.full-motion):not(.full-motion *)');
   });
 });
@@ -367,9 +367,10 @@ describe('board camera and app chrome', () => {
     // FB-085 与那颗「全图」的实际拖不动 / 滚轮不动见 tests/e2e/app.spec.ts。这里只钉接线本身还在，
     // 免得哪天把「全图」改回一次性取景、或把图标条那套尺寸当冗余样式删掉，浏览器套件才发现。
     const hook = readFileSync(new URL('../src/components/useBoardCamera.ts', import.meta.url), 'utf8');
-    // 三段闸门：换回合不居中、走格子不跟随、滚轮与拖动都不接。
-    expect(hook).toContain('if (turn && point && !locked)');
-    expect(hook).toContain('if (!turn || !followKey || !point || lockedRef.current) return;');
+    // 三段闸门：换回合不居中、走格子不跟随、滚轮与拖动都不接；前两段还让开一颗正在驱动的镜头特效
+    // （DEV-228 的 fxOwned——特效归镜头所有时不被拉回玩家，见 tests/e2e/presentation-data.spec.ts 的推近再震屏那条）。
+    expect(hook).toContain('if (turn && point && !locked && !fxOwnedRef.current)');
+    expect(hook).toContain('if (!turn || !followKey || !point || lockedRef.current || fxOwnedRef.current) return;');
     expect(hook).toContain('if (!active || locked || !node) return;');
     expect(hook).toContain('if (!active || locked || event.button !== 0) return;');
     const board = readFileSync(new URL('../src/components/Board.tsx', import.meta.url), 'utf8');

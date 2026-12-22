@@ -16,7 +16,7 @@ export function useBoardCamera(
   target?: Point,
   followKey?: string,
   followMs = 380,
-  options: { zoomMin?: number; freeLook?: boolean; origin?: Point; /** FB-086（真人 2026-11-20 15:03）：「全图」开着的时候镜头钉在整盘上，不跟随、也不能平移缩放。 */ locked?: boolean } = {},
+  options: { zoomMin?: number; freeLook?: boolean; origin?: Point; /** FB-086（真人 2026-11-20 15:03）：「全图」开着的时候镜头钉在整盘上，不跟随、也不能平移缩放。 */ locked?: boolean; /** DEV-228（真人 2026-12-22）：一颗镜头特效正在驱动镜头——全图锁定与两段跟随都让开、归这颗特效所有；播完归位、全图照旧钉回整盘。 */ fxOwned?: boolean } = {},
 ) {
   const svg = useRef<SVGSVGElement>(null);
   const origin = options.origin ?? { x: 0, y: 0 };
@@ -27,6 +27,10 @@ export function useBoardCamera(
   // 解锁后由 turn effect 立即回到当前玩家，不重新启动旧落脚点的缓动。
   const lockedRef = useRef(locked);
   lockedRef.current = locked;
+  // DEV-228：镜头特效归所有期间——全图锁定（locked）与两段跟随都让开；计时器／effect 那侧读这份 ref。
+  const fxOwned = !!options.fxOwned;
+  const fxOwnedRef = useRef(fxOwned);
+  fxOwnedRef.current = fxOwned;
   const followTimer = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   // FB-092：全图 reset 之后，已启动的跟随动画也必须取消，不能再覆盖整盘视野。
   useEffect(() => {
@@ -54,20 +58,20 @@ export function useBoardCamera(
 
   useEffect(() => {
     const point = focus.current;
-    if (turn && point && !locked) setCamera(previous => ({ ...point, zoom: manualZoom.current ?? Math.max(previous.zoom, 1.55) }));
+    if (turn && point && !locked && !fxOwnedRef.current) setCamera(previous => ({ ...point, zoom: manualZoom.current ?? Math.max(previous.zoom, 1.55) }));
   }, [turn, locked]);
 
   // FB-006：回合玩家移动期间（followKey 随落脚点变化）全程重新居中，
   // 只移动视野、保留玩家自己调整的缩放；镜头用短时缓动跟上棋子的分步移动。
   useEffect(() => {
     const point = focus.current;
-    if (!turn || !followKey || !point || lockedRef.current) return;
+    if (!turn || !followKey || !point || lockedRef.current || fxOwnedRef.current) return;
     const from = { ...cameraRef.current };
     if (Math.abs(from.x - point.x) < 1 && Math.abs(from.y - point.y) < 1) return;
     const duration = Math.max(80, followMs);
     const started = Date.now();
     const timer = setInterval(() => {
-      if (lockedRef.current) { clearInterval(timer); return; }
+      if (lockedRef.current || fxOwnedRef.current) { clearInterval(timer); return; }
       const ratio = Math.min(1, (Date.now() - started) / duration);
       const ease = 1 - (1 - ratio) ** 2;
       setCamera(previous => ({ ...previous, x: from.x + (point.x - from.x) * ease, y: from.y + (point.y - from.y) * ease }));
@@ -121,19 +125,21 @@ export function useBoardCamera(
   /** 移动类要归位的原点（glide 开工那一刻捕获）；震屏不动镜头本身，用不上这份。 */
   const fxBase = useRef<(Point & { zoom: number }) | undefined>(undefined);
   function clearFxTimer() { if (fxTimer.current !== undefined) { clearInterval(fxTimer.current); fxTimer.current = undefined; } }
-  /** 取消当前镜头特效：停表、震屏偏移清零、移动类归位。**幂等**——没在播时是空操作。 */
-  function cancelFx() {
+  /** 取消当前镜头特效：停表、震屏偏移清零、移动类归位。**幂等**——没在播时是空操作。
+   *  `soft`（DEV-228 自定义特效时间线）：只停表清偏移，**不归位也不清「家」**——镜头留在当前位置，
+   *  「家」留给这条时间线结束那次硬归位（cancelFx 缺省）用。 */
+  function cancelFx(soft = false) {
     clearFxTimer();
     setFxOffset(zero => (zero.x === 0 && zero.y === 0 ? zero : { x: 0, y: 0 }));
     const base = fxBase.current;
-    if (base) { fxBase.current = undefined; setCamera(previous => ({ ...previous, ...base })); }
+    if (base && !soft) { fxBase.current = undefined; setCamera(previous => ({ ...previous, ...base })); }
   }
   /** 震屏：`FLASH_SHAKE_CYCLES` 次摆动、线性衰减，振幅由强度档定（Board 读 `FLASH_SHAKE_AMPLITUDES`）。 */
-  function shake(durationMs: number, amplitude: number) {
-    cancelFx();
+  function shake(durationMs: number, amplitude: number, timeline = false) {
+    cancelFx(timeline);
     const total = Math.max(80, durationMs), started = Date.now();
     fxTimer.current = setInterval(() => {
-      if (lockedRef.current) { clearFxTimer(); setFxOffset({ x: 0, y: 0 }); return; }
+      if (lockedRef.current && !fxOwnedRef.current) { clearFxTimer(); setFxOffset({ x: 0, y: 0 }); return; }
       const ratio = Math.min(1, (Date.now() - started) / total);
       const decay = (1 - ratio) ** 2;
       const angle = ratio * Math.PI * 2 * FLASH_SHAKE_CYCLES;
@@ -141,22 +147,27 @@ export function useBoardCamera(
       if (ratio >= 1) { clearFxTimer(); setFxOffset({ x: 0, y: 0 }); }
     }, 25);
   }
-  /** 移动类（推近／平移／拉远）：ease-out 滑入 → 停留 → smoothstep 滑回原点；原点开工即捕获，到期或被打断都归位。 */
-  function glide(target: Point & { zoom: number }, durationMs: number, holdMs: number) {
-    cancelFx();
+  /** 移动类（推近／平移／拉远）：ease-out 滑入 → 停留 → smoothstep 滑回原点；原点开工即捕获，到期或被打断都归位。
+   *  `timeline`（DEV-228 自定义特效时间线）：滑入到位就**停在那**（不滑回），且软取消前一颗、连续 glide 共享同一个
+   *  「家」；归位交给这条时间线结束那次硬归位。非时间线（展示特效推近／平移／拉远）照旧每颗各归各的位。 */
+  function glide(target: Point & { zoom: number }, durationMs: number, holdMs: number, timeline = false) {
+    cancelFx(timeline);
     const base = { ...cameraRef.current };
-    fxBase.current = base;
+    fxBase.current = timeline && fxBase.current !== undefined ? fxBase.current : base;
     const targetZoom = Math.max(zoomMin, Math.min(MAX_ZOOM, target.zoom));
     const total = Math.max(160, durationMs);
     const inMs = total * FLASH_GLIDE_IN_SHARE, outMs = total * (1 - FLASH_GLIDE_IN_SHARE - FLASH_GLIDE_HOLD_SHARE), hold = Math.max(0, holdMs);
     const started = Date.now();
     const restore = () => { const origin = fxBase.current; if (!origin) return; fxBase.current = undefined; setCamera(previous => ({ ...previous, ...origin })); };
     fxTimer.current = setInterval(() => {
-      if (lockedRef.current) { clearFxTimer(); restore(); return; }
+      if (lockedRef.current && !fxOwnedRef.current) { clearFxTimer(); restore(); return; }
       const elapsed = Date.now() - started;
       if (elapsed < inMs) {
         const ratio = 1 - (1 - elapsed / inMs) ** 2; // ease-out，与上面 FB-006 那段跟随同一把尺
         setCamera(previous => ({ x: base.x + (target.x - base.x) * ratio, y: base.y + (target.y - base.y) * ratio, zoom: base.zoom + (targetZoom - base.zoom) * ratio }));
+      } else if (timeline) {
+        setCamera(() => ({ x: target.x, y: target.y, zoom: targetZoom })); // 时间线：滑到就精确停在这（「家」留在 fxBase 里），后续的震屏／下一颗 glide 软取消接着用。
+        clearFxTimer();
       } else if (elapsed < inMs + hold) {
         // 停留那一截什么都不写：玩家这几百毫秒里自己拖动／缩放照常接管。
       } else if (elapsed < inMs + hold + outMs) {

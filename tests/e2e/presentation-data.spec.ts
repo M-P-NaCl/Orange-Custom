@@ -990,4 +990,46 @@ test('a custom effect plays once on the board layer, waits its returned duration
   await expect(bare).toHaveCount(1);
   expect(await bare.evaluate(el => getComputedStyle(el).fill), '没写 fill 的形状该兜底成这段颜色、不是纯黑').toBe('rgb(217, 161, 58)');
   await page.clock.runFor(500 + 250 + 300);
+  // 时间线「推近到某格再震屏」（真人 2026-12-22「震屏时还会回到回合玩家」）：glide 滑到目标就停在那（timeline hold）、
+  // 震屏软取消前一颗——镜头停在推近的目标上震、不被拉回开工原点；cue 走完才硬归位回开工原点。
+  const centerOf = async () => { const [x, y, w, h] = (await viewBoxOf())!.split(/\s+/).map(Number); return { x: x + w / 2, y: y + h / 2 }; };
+  const home = await centerOf();
+  emit({ type: 'customEffect', actor: seat, durationMs: 1200, steps: [
+    { delayMs: 0, durationMs: 500, markup: '', css: '', color: '#5aa7d9', camera: { glide: { x: 100, y: 100, zoom: 2, holdShare: 0.4 } } },
+    { delayMs: 600, durationMs: 400, markup: '', css: '', color: '#5aa7d9', camera: { shake: { amplitude: 8, cycles: 4 } } },
+  ] });
+  await page.clock.runFor(300); // glide 已滑入到位（inMs＝0.45×500＝225ms）
+  const atGlide = await centerOf();
+  expect(Math.hypot(atGlide.x - 100, atGlide.y - 100), 'glide 该滑到目标格').toBeLessThan(6);
+  await page.clock.runFor(400); // 进入震屏段（delayMs 600）
+  const atShake = await centerOf();
+  expect(Math.hypot(atShake.x - atGlide.x, atShake.y - atGlide.y), '震屏该停在推近的目标上、不被拉回开工原点').toBeLessThan(30);
+  await page.clock.runFor(400 + 250 + 300); // cue 走完（停留 1200＋退场）
+  const afterHome = await centerOf();
+  expect(Math.hypot(afterHome.x - home.x, afterHome.y - home.y), 'cue 走完硬归位回开工原点').toBeLessThan(6);
+  // 动画能力（真人 2026-12-22「每个特效体都要能控制动画：颜色/透明度/位置/大小/角度、非简单直线」）：
+  // 作者 CSS 的 @keyframes 经 scopeCss 收进根类作用域后真的挂在特效体上、随时间推进；形状默认
+  // transform-box: fill-box＋transform-origin: center——大小／角度／位移绕形状自己走，不是绕棋盘。
+  emit({ type: 'customEffect', actor: seat, durationMs: 1000, steps: [{ delayMs: 0, durationMs: 1000, scope: 'board', markup: '<g class="mover"><rect class="box" x="-10" y="-10" width="20" height="20"/></g>', css: '.mover { animation: fx-move 0.8s linear both; } @keyframes fx-move { from { transform: translate(0px,0); opacity: 1; } to { transform: translate(60px,0); opacity: 0.4; } }', color: '#5aa7d9' }] });
+  const mover = page.locator('.board-fx-custom .mover');
+  await expect(mover).toHaveCount(1);
+  // 动画挂上了——scopeCss 漏掉根类的点时选择器成了类型选择器、整条 animation 不匹配，getAnimations 会是空的。
+  expect(await mover.evaluate(el => el.getAnimations().length), '作者动画该挂到特效体上').toBe(1);
+  // 变换盒钉在形状自己的盒中心（SVG 默认拿整个 viewBox 当参照系、原点 0 0——缩放旋转会绕棋盘转而不是绕形状）。
+  expect(await mover.evaluate(el => getComputedStyle(el).transformBox), '变换盒该钉到形状自己的盒').toBe('fill-box');
+  // 动画随时间推进：位置（transform 的横移）与透明度都动。CSS 动画走真实渲染时间、不吃假时钟，
+  // 所以先让真实时间跑一段、等动画起步再读，别在它还没动的时候就断言。
+  await page.clock.runFor(400);
+  await page.waitForTimeout(250);
+  const mid = await mover.evaluate(el => { const m = getComputedStyle(el).transform.match(/matrix\(([^)]+)\)/); return { x: m ? Number(m[1].split(',')[4]) : 0, opacity: Number(getComputedStyle(el).opacity) }; });
+  expect(mid.x, '位置该动').toBeGreaterThan(0);
+  expect(mid.opacity, '透明度该动').toBeLessThan(1);
+  await page.clock.runFor(1000 + 250 + 300); // mover 那一段走完退场，特效队列才空出来
+  // 非简单直线（曲线位移）：offset-path 让形状沿一条弯路径走、offset-distance 0→100% 推进。
+  emit({ type: 'customEffect', actor: seat, durationMs: 800, steps: [{ delayMs: 0, durationMs: 800, scope: 'board', markup: '<g class="curver"><rect x="-4" y="-4" width="8" height="8"/></g>', css: '.curver { offset-path: path("M 0 0 Q 40 -40 80 0"); animation: fx-curve 0.8s linear both; } @keyframes fx-curve { from { offset-distance: 0%; } to { offset-distance: 100%; } }', color: '#d9a13a' }] });
+  const curver = page.locator('.board-fx-custom .curver');
+  await expect(curver).toHaveCount(1);
+  expect(await curver.evaluate(el => el.getAnimations().length), '曲线位移的动画该挂上').toBe(1);
+  expect(await curver.evaluate(el => getComputedStyle(el).offsetPath), 'offset-path 该生效').toContain('path(');
+  await page.clock.runFor(800 + 250 + 300);
 });

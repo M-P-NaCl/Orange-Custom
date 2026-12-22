@@ -47,7 +47,9 @@ export const test = base.extend<{}, { service: Service; nativePresentation: bool
         document.addEventListener('DOMContentLoaded', () => {
           const style = document.createElement('style');
           style.dataset.functionalVerification = 'true';
-          style.textContent = '*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}';
+          // 自定义特效（DEV-228「每个特效体都要能控制动画」）不吃这道夹具闸门——它是作者用代码设计的一次性特效，
+          // 功能性验证下也照播照动；`:not(.board-fx-custom)` 连同 `:not(.board-fx-custom *)` 把特效根与里面的形状让出去。
+          style.textContent = '*:not(.board-fx-custom):not(.board-fx-custom *),*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}';
           document.head.appendChild(style);
         }, { once: true });
       });

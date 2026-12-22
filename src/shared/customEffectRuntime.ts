@@ -242,7 +242,7 @@ export function runCustomScript(script: string, ctx: CustomScriptContext, seed: 
 
 /**
  * 把作者 CSS 收进根类作用域（口径⑤）：
- * - 每条选择器加 `rootClass ` 前缀（逗号列表逐项加；`from`／`to`／百分比关键帧选择器不动——
+ * - 每条选择器加 `.rootClass ` 类前缀（根元素挂的是类、选择器必须带点才点名得到；逗号列表逐项加；`from`／`to`／百分比关键帧选择器不动——
  *   它们只出现在 @keyframes 里，那一层整体跳过）；
  * - `@keyframes 名字` 改成 `rootClass-名字`，并把 `animation` / `animation-name` 声明里
  *   引用到的旧名字一并改掉（跨作品不撞名）；
@@ -282,7 +282,7 @@ function scopeBlock(css: string, rootClass: string, inKeyframes: boolean): strin
     else if (!inKeyframes && prelude.startsWith('@')) output += `${prelude}{${scopeBlock(body, rootClass, false)}}`;
     else if (inKeyframes) output += `${prelude}{${body}}`;
     else {
-      const selectors = prelude.split(',').map(item => item.trim()).filter(Boolean).map(item => `${rootClass} ${item}`);
+      const selectors = prelude.split(',').map(item => item.trim()).filter(Boolean).map(item => `.${rootClass} ${item}`);
       output += selectors.length ? `${selectors.join(',\n')} {${body}}` : `{${body}}`;
     }
     index = cursor;

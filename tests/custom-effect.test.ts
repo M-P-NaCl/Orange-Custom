@@ -130,16 +130,16 @@ describe('DEV-228 重设计 自定义特效：受限运行时', () => {
 
   it('scopeCss：选择器加根类前缀、@keyframes 改名连引用一起改、@media 递归、关键帧选择器不动', () => {
     const scoped = scopeCss('.spark { fill: red; } .a, .b { opacity: 1; } @keyframes spin { from { transform: scale(0); } 50% { opacity: .5; } to { transform: scale(1); } } .spin { animation: spin 1s linear; } @media (max-width: 680px) { .spark { fill: blue; } }', 'fx-12');
-    expect(scoped).toContain('fx-12 .spark { fill: red; }');
-    expect(scoped).toContain('fx-12 .a');
-    expect(scoped).toContain('fx-12 .b');
+    expect(scoped).toContain('.fx-12 .spark { fill: red; }');
+    expect(scoped).toContain('.fx-12 .a');
+    expect(scoped).toContain('.fx-12 .b');
     expect(scoped).toContain('@keyframes fx-12-spin');
     expect(scoped).toContain('animation: fx-12-spin 1s linear');
     expect(scoped).not.toContain('animation: spin 1s');
     expect(scoped).toContain('from { transform: scale(0); }');
     expect(scoped).toContain('to { transform: scale(1); }');
     expect(scoped).toContain('@media (max-width: 680px)');
-    expect(scoped).toContain('fx-12 .spark { fill: blue; }');
+    expect(scoped).toContain('.fx-12 .spark { fill: blue; }');
     expect(scopeCss('', 'fx-1')).toBe('');
   });
 
@@ -172,6 +172,9 @@ describe('DEV-228 重设计 自定义特效：AI 编写（需求文档＋回复 
     expect(document).toContain('.a{}');
     expect(document).toContain('只返回一个 JSON 对象');
     expect(document).toContain('直接填入节点的全部字段');
+    expect(document).toContain('每个特效体都能控动画'); // 动画能力（真人 2026-12-22「每个特效体都要能控制动画：颜色/透明度/位置/大小/角度、非简单直线」）
+    expect(document).toContain('offset-path'); // 非简单直线（曲线位移）的出口
+    expect(document).toContain('transform-box: fill-box'); // 形状绕自己的中心走、不绕整盘
     for (const field of ['paramCount', 'css', 'markup', 'script']) expect(document).toContain(`\`${field}\``);
     // 需求留空也出文档（给一版完整可用的兜底）。
     expect(buildCustomEffectAiDocument({ requirement: '', paramCount: 0 })).toContain('参数数量：0');
