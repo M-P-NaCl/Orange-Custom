@@ -37,7 +37,8 @@
 .board-stage { position: relative; isolation: isolate; }
 .board-stage > .board-svg { display: block; width: 100%; height: 460px; }
 .game-presentation { position: absolute; z-index: 7; inset: 50px 0 0; display: grid; place-items: center; pointer-events: none; overflow: hidden; border-radius: 16px; }
-.presentation-banner-stack{position:absolute;top:92px;right:10px;width:min(272px,calc(100% - 20px));display:flex;flex-direction:column;gap:6px;pointer-events:none;z-index:7}
+/* 横幅 z-index 8 ＞ 中央弹窗／战斗窗口 7：同为绝对定位、战斗窗口在 DOM 后面，同档 7 时会压住横幅。 */
+.presentation-banner-stack{position:absolute;top:92px;right:10px;width:min(272px,calc(100% - 20px));display:flex;flex-direction:column;gap:6px;pointer-events:none;z-index:8}
 .presentation-banner{display:flex;align-items:center;gap:10px;padding:10px 11px;border-radius:11px;border:1px solid #e8e3cd;background:#fffdf4f2;box-shadow:0 10px 28px #47503824,inset 0 0 0 5px #ffffff80;text-align:left;color:#435542;animation:banner-slide-in 200ms ease-out both;will-change:transform}
 .presentation-banner.is-exiting{animation:banner-fade-out 200ms ease-in both}
 .presentation-banner-icon{flex:0 0 auto;width:29px;height:29px;border-radius:8px;background:#efe6c8;display:grid;place-items:center}

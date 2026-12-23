@@ -356,6 +356,33 @@ test('battle presentation holds the original left and right sides for both strik
   await expect(page.locator('.battle-window')).toHaveCount(0);
 });
 
+test('a banner in battle keeps the battle window mounted, but a custom effect collapses it (DEV-239)', async ({ page }) => {
+  const { emit, view } = await match(page);
+  view.battle = undefined;
+  const pair = { attacker: 'u0', defender: 'cpu-2' };
+  emit({ type: 'battle', actor: 'u0', target: 'cpu-2', battle: pair });
+  await expect(page.locator('.battle-window')).toBeVisible();
+  await page.clock.runFor(1600); // 战斗 cue 放完，窗口靠 battleWindow 状态留着
+  await page.locator('.battle-window').evaluate(element => element.setAttribute('data-window-probe', 'same-node'));
+  // 横幅：星星走右上角横幅，战斗窗口不许收起（同一 DOM 节点），中央内容也不许重复横幅。
+  emit({ type: 'resource', actor: 'u0', resource: 'stars', delta: 1 });
+  await expect(page.locator('.presentation-banner--resource')).toBeVisible();
+  await expect(page.locator('.battle-window')).toHaveAttribute('data-window-probe', 'same-node');
+  await expect(page.locator('.battle-window .cue-stage')).not.toContainText('+1');
+  // 横幅层级高于战斗窗口：同档 7 时 DOM 后面的战斗窗口会压住横幅，故横幅栈取 8。
+  const bannerZ = await page.locator('.presentation-banner-stack').evaluate(el => Number(getComputedStyle(el).zIndex));
+  const windowZ = await page.locator('.game-presentation').evaluate(el => Number(getComputedStyle(el).zIndex));
+  expect(bannerZ, '横幅栈 z-index 应高于 .game-presentation（战斗窗口所在层）').toBeGreaterThan(windowZ);
+  await page.clock.runFor(800); // 横幅队列占位 700ms 放完，窗口仍在
+  await expect(page.locator('.battle-window')).toBeVisible();
+  // 自定义特效例外：播放时整窗收起，播完恢复。
+  emit({ type: 'customEffect', actor: 'u0', durationMs: 900, steps: [{ delayMs: 0, durationMs: 900, scope: 'board', markup: '<g class="spark"><circle r="3"/></g>', css: '.spark circle { fill: var(--fx-color); }', color: '#d9a13a' }] });
+  await expect(page.locator('.board-fx-custom')).toHaveCount(1);
+  await expect(page.locator('.battle-window')).toHaveCount(0);
+  await page.clock.runFor(1200);
+  await expect(page.locator('.battle-window')).toBeVisible();
+});
+
 
 // FB-056：手牌卡面上的费用数字与「这张被谁限制」都是引擎随视图下发的（cardCosts / cardBlocked），
 // 界面只负责显示。真人复验时最先看见的正是这两处（费用被改过、某张卡点不动），所以在真浏览器里钉一遍。

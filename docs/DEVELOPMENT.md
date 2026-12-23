@@ -1,5 +1,23 @@
 # 项目进度与交接
 
+## 2026-12-23 · 1.4.0-preview.2 预览包：`1.4.0-preview.1` 之后的新改动（DEV-239）
+
+- 基线：`master` / `47fa78c`（`1.4.0-preview.1` 打包提交，工作树带 DEV-239 未提交改动，保留）。真人要求：「将新的改动打包为新的预览包」。
+- 版本面：`package.json`／`package-lock.json` 升 `1.4.0-preview.2`；`README.md`、`docs/ANDROID.md`、`试玩说明.md` 同步（本版更新只记 DEV-239、版本历史加 `1.4.0-preview.2` 行、保留 `1.4.0-preview.1` 行）。`APP_VERSION`／`RULE_VERSION`／`CONTENT_VERSION`／`PROTOCOL_VERSION` 不动。
+- 包含：DEV-239 战斗中横幅不再收起战斗窗口（横幅只抑制中央内容、保留战斗窗口外壳，自定义特效仍整窗收起），横幅栈 `z-index` 升 8 高于战斗窗口 7。
+- 发行：`npm.cmd run package:all`（内部一次 `verify:full -- --keep-going`，同一构建打 Windows ZIP 与签名 arm64 APK，含包内冒烟与 Android 原生双向 LAN 验收）。full 全绿：verification 23 项、tsc 0 错、词条 3784 条／23 域、节点 129／46、单测 59 文件 910 项、浏览器 233 项（169.2s）；原生 11 项 PASS。耗时提醒保留七组（既有口径）。
+- 产物：Build `b3b0feb3c5baa6fa`。`release/OrangeCustom-1.4.0-preview.2-win-x64.zip` 42,368,436 字节，SHA-256 `610d3ffc09941fe403e2544d94b6abb27566e228154b3f619668ce5b633a018d`；`release/OrangeCustom-1.4.0-preview.2-android-arm64-v8a.apk` 100,181,491 字节，versionCode `104000002`、非 debug、签名 `a3b75c3c…8282`，SHA-256 `eb80f60bf688b7856ea9eed19f75250aa64eb9637e2f918682a16bcf2928264a`；两份侧车与联合清单 `release/OrangeCustom-1.4.0-preview.2-release.json` 一致。发行入口把 6 份旧产物搬进 `release/previous/`；`release/` 并排保留 1.4.0-preview.2／1.4.0-preview.1／1.3.1，已解压交付目录未动。
+- 状态：1.4.0-preview.2 预览包发布完成。本轮改动保留在未提交工作树（`package.json`、`package-lock.json`、`README.md`、`docs/ANDROID.md`、`试玩说明.md`、本条）。arm64 实机等仍待真人复验，模拟器通过不代替实机。包内 `docs/DEVELOPMENT.md` 为打包前快照，不含本条记录。
+
+## 2026-12-23 · DEV-239 修「战斗中横幅弹窗导致战斗窗口收起」：横幅只抑制中央内容、保留战斗窗口外壳；自定义特效仍整窗收起
+
+- 基线：`master` / `47fa78c`（工作树干净）。真人原话：「目前战斗中的横幅弹窗会导致战斗窗口收起，请确定原因并修复。不过，播放自定义特效时需要收起战斗窗口。」
+- 根因：DEV-234 给 `GamePresentation` 中央演出加了 `!bannerCue` 闸门——横幅 cue 一到就把整块 `.presentation-cue`（含战斗窗口外壳）卸载，队列 700ms 后再挂回，战斗窗口表现为收起。自定义特效本就靠 `data?.type !== 'customEffect'` 整窗收起，与横幅共用同一条「收起」条件分不开。
+- 实现：`GamePresentation` 拆开两条——外壳条件改 `battleWindow || (cue && !bannerCue)`（有 `battleWindow` 时横幅不卸载整窗，中央内容由横幅栈接管，`cue-stage` 在 `bannerCue` 时渲染空、不重复横幅）；`customEffect` 的 `data?.type !== 'customEffect'` 闸门不动，播放时仍整窗收起。
+- 验证：`verify:quick` 全绿；`verify -- --e2e=presentation-data --grep=DEV-239` 绿（撤掉修复时判据红在横幅出现那刻 `.battle-window` 节点丢失）；`verify -- --e2e=presentation-data` 27 项全绿；`verify -- --e2e=presentation-choice` 13 项全绿。
+- 状态：开发完成、未打包。开放口径：横幅在战斗中只走右上角横幅栈、中央留空；HP 损失例外（仍走中央 `.battle-damage`）不动。
+- 追记（真人：「目前战斗窗口压在横幅上方，应当让横幅提示更靠上层级」）：横幅栈与 `.game-presentation` 同为 `z-index: 7`，战斗窗口在 DOM 后面便压住横幅；横幅栈升到 `z-index: 8`（`game-presentation.css`），DEV-239 判据钉横幅栈 `z-index` 高于 `.game-presentation`。`verify:quick` 全绿；`verify -- --e2e=presentation-data --grep=DEV-239` 绿。
+
 ## 2026-12-23 · 1.4.0-preview.1 预览包：`1.3.1` 打包后至 `445d711` 的全部内容（DEV-228～DEV-238）
 
 - 基线：`master` / `445d711`（`1.3.1` 打包提交 `933a1bf` 之后 14 个提交，工作树干净）。真人要求：「将 1.3.1 打包后直至现在的内容作为 v1.4.0 的内容打预览包，并简单总结包含的新内容与修复和优化」。
