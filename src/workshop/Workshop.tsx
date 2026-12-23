@@ -117,6 +117,8 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   const [workFilter, setWorkFilter] = useState<WorkFilter>(EMPTY_WORK_FILTER);
   const [filterOpen, setFilterOpen] = useState(false);
   const [tab, setTab] = useState<'properties' | 'effects'>('properties'); const [dirty, setDirty] = useState(false); const [saving, setSaving] = useState(false);
+  // DEV-238 切换守卫只认属性页改动：图内改动切页不丢（切页只换编辑面，草稿在内存里），属性改动才需先保存。
+  const [propertyDirty, setPropertyDirty] = useState(false);
   const [compileError, setCompileError] = useState(''); const [testOpen, setTestOpen] = useState(false); const [seed, setSeed] = useState(42); const [trace, setTrace] = useState<EffectTrace>();
   const [compileBlockId, setCompileBlockId] = useState<string>();
   const [saveLocation, setSaveLocation] = useState<EffectLocation>();
@@ -184,7 +186,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
   function edit(item: Definition) {
     const request = ++editRequest.current;
     setMapProfile(item.kind === 'map' ? Object.keys(item.spawns)[0] ?? '4' : '4');
-    setDraft(structuredClone(item)); setInlineId(''); setDirty(false); setTab('properties'); setCompileError(''); setSaveLocation(undefined); setTrace(undefined); setTestOpen(false); setDraftStatus('');
+    setDraft(structuredClone(item)); setInlineId(''); setDirty(false); setPropertyDirty(false); setTab('properties'); setCompileError(''); setSaveLocation(undefined); setTrace(undefined); setTestOpen(false); setDraftStatus('');
     void readGraphDraft(item.id).then(async saved => {
       if (request !== editRequest.current || !saved || saved.revision < item.revision) return;
       const hasSharedCalls = [saved, ...inlineReservesOf(saved)].some(work => sharedSubgraphDependencies(work.effectGraph).length);
@@ -193,7 +195,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       setDraft(recovered); setDirty(true); setDraftStatus(t('workshop.value_10.3')); notify(t('workshop.value_11.2'));
     }).catch(error => { if (request === editRequest.current) setDraftStatus(error instanceof Error ? error.message : t('workshop.value_12')); });
   }
-  function update(patch: Partial<Definition>) { if (draft?.locked) return; editRequest.current++; setDraft(d => d ? { ...d, ...patch } as Definition : d); setDirty(true); }
+  function update(patch: Partial<Definition>) { if (draft?.locked) return; editRequest.current++; setDraft(d => d ? { ...d, ...patch } as Definition : d); setDirty(true); setPropertyDirty(true); }
   function create(kind: Exclude<ContentKind, 'subgraph'>) {
     if (kind === 'reserve') edit(newReserve());
     else if (kind === 'global') edit({ ...newReserve(), id: newId('global'), kind: 'global', name: t('global.new'), unit: 'chapter' });
@@ -215,8 +217,9 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     setTestSession(undefined);
   }
   function addInlineReserve() {
-    // 兜底：未保存时弹窗提示先保存，OK／取消都留在当前页，先保存后再新建（切换那颗在 JSX 的 onChange 里同款）。
-    if (dirty) { confirm(t('workshop.reserve_new_save_first')); return; }
+    // 兜底：已有内层且未保存时弹窗提示先保存，OK／取消都留在当前页，先保存后再新建（切换那颗在 JSX 的 onChange 里同款）。
+    // 第一次新建（还没有内层）不拦：新建作品本身就 dirty，拦住就永远建不出第一份内层。
+    if (dirty && inlineReserves.length) { confirm(t('workshop.reserve_new_save_first')); return; }
     if (inlineReserves.length >= 16) return;
     const reserve = newReserve();
     update({ inlineReserves: [...inlineReserves, reserve] });
@@ -344,7 +347,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       const existing = library.definitions.find(d => d.id === draft.id);
       const item = { ...draft, revision: existing ? existing.revision + 1 : draft.revision };
       const pack: ContentPack = { format: 'orange-forge', version: CONTENT_VERSION, name: item.name, definitions: [item] };
-      const validated = validatePack(pack); mergePack(catalog, validated, true); await savePack(validated); setDraft(validated.definitions[0]); setDirty(false); await writeGraphDraft(undefined, item.id); setSavedDrafts(previous => previous.filter(d => d.id !== item.id)); setDraftStatus(t('workshop.value_14')); notify(t('workshop.value_15'));
+      const validated = validatePack(pack); mergePack(catalog, validated, true); await savePack(validated); setDraft(validated.definitions[0]); setDirty(false); setPropertyDirty(false); await writeGraphDraft(undefined, item.id); setSavedDrafts(previous => previous.filter(d => d.id !== item.id)); setDraftStatus(t('workshop.value_14')); notify(t('workshop.value_15'));
     } catch (error) {
       if (error instanceof EffectLocationError) {
         const owner = error.location.definitionId;
@@ -703,7 +706,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       {/* FB-054：这块卡内储备编辑器原本只在卡片下渲染，现在角色同样能带——控件一份不改，只放开种类判定。 */}
       {supportsInlineReserves(draft) && <section className="inline-reserve-editor" aria-label={t('workshop.arialabel.3')}>
         <div className="inline-actions">
-          <label><HelpLabel label={t('workshop.text_17')} tip={draft.kind === 'character' ? t('workshop.inline_reserve_hint_character') : undefined} /><select value={inline?.id ?? ''} onChange={event => { if (dirty) { confirm(t('workshop.reserve_switch_save_first')); return; } selectPage(event.target.value); }}>
+          <label><HelpLabel label={t('workshop.text_17')} tip={draft.kind === 'character' ? t('workshop.inline_reserve_hint_character') : undefined} /><select value={inline?.id ?? ''} onChange={event => { if (propertyDirty) { confirm(t('workshop.reserve_switch_save_first')); return; } selectPage(event.target.value); }}>
             <option value="">{draft.kind === 'character' ? t('workshop.text_18.2') : t('workshop.text_18')}</option>
             {inlineReserves.map(reserve => <option key={reserve.id} value={reserve.id}>{reserve.name || t('workshop.value_36')}</option>)}
           </select></label>

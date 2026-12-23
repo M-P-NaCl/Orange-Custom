@@ -1,5 +1,15 @@
 # 项目进度与交接
 
+## 2026-12-23 · 1.4.0-preview.1 预览包：`1.3.1` 打包后至 `445d711` 的全部内容（DEV-228～DEV-238）
+
+- 基线：`master` / `445d711`（`1.3.1` 打包提交 `933a1bf` 之后 14 个提交，工作树干净）。真人要求：「将 1.3.1 打包后直至现在的内容作为 v1.4.0 的内容打预览包，并简单总结包含的新内容与修复和优化」。
+- 版本面：`package.json`／`package-lock.json` 升 `1.4.0-preview.1`；`README.md`、`docs/ANDROID.md`、`试玩说明.md` 同步（本版更新重写为 DEV-228～238 摘要、节点 129／46、协议 5／内容 10、版本历史加行）。`APP_VERSION`／`RULE_VERSION` 不动；`CONTENT_VERSION` 10、`PROTOCOL_VERSION` 5 为 DEV-228 重设计所升。
+- 包含：DEV-228「自定义特效」节点（CSS＋SVG＋受限 JS、参数数量驱动任意值端口、时间线多段、镜头与退出全图、单独 AI 编写）；DEV-229／230／235 地图与全屏特效显示范围钉死；DEV-231 作品级 AI 只留空壳入口；DEV-232 费用与出卡演出合并；DEV-233 删除确认换行；DEV-234 右上角横幅；DEV-236 参数减少自动断线；DEV-237 重连圆点命中半径 16px；DEV-238 保存内置储备共享库取并集。
+- 打包中修：DEV-238 守卫误伤——新建作品本身 `dirty`，第一次「新建卡内储备」被挡（5 项红）；切换守卫改只认属性页改动（新增 `propertyDirty`，图内改动切页不丢），新建守卫只在已有内层时拦。`verify -- --e2e=app-workshop,graph-config` 44 项＋`graph-config` 22 项全绿；FB-129 单跑绿（并行偶发）。
+- 发行：`npm.cmd run package:all`（内部一次 `verify:full -- --keep-going`，同一构建打 Windows ZIP 与签名 arm64 APK，含包内冒烟与 Android 原生双向 LAN 验收）。full 全绿：verification 23 项、tsc 0 错、词条 3784 条／23 域、节点 129／46、单测 59 文件 910 项、浏览器 232 项（176.9s）；原生 11 项 PASS。耗时提醒保留七组（app-library／app-play／app-sandbox／app-workshop／graph-config／presentation-choice／presentation-data，20s 预算既有口径）。
+- 产物：Build `ce8158ea1dea40de`。`release/OrangeCustom-1.4.0-preview.1-win-x64.zip` 42,366,145 字节，SHA-256 `b967b167804806e6e11db5346da4a0104b4dc6c1666d4c8d19188476f5d23cbf`；`release/OrangeCustom-1.4.0-preview.1-android-arm64-v8a.apk` 100,181,511 字节，versionCode `104000001`、非 debug、签名 `a3b75c3c…8282`，SHA-256 `e4affdf3ba312111c09cb13d763d38a5dd056ab7620d3e8d397383568315acdf`；两份侧车与联合清单 `release/OrangeCustom-1.4.0-preview.1-release.json` 一致。发行入口把 6 份旧产物搬进 `release/previous/`；`release/` 并排保留 1.4.0-preview.1／1.3.1／1.3.0，已解压交付目录未动。
+- 状态：1.4.0-preview.1 预览包发布完成。本轮改动保留在未提交工作树（`package.json`、`package-lock.json`、`README.md`、`docs/ANDROID.md`、`src/workshop/Workshop.tsx`、`试玩说明.md`、本条）。arm64 实机等仍待真人复验，模拟器通过不代替实机。包内 `docs/DEVELOPMENT.md` 为打包前快照，不含本条记录。
+
 ## 2026-12-23 · DEV-238 修「编辑并保存内置储备时，主作品没保存的改动被储备页发布挤掉」：共享库取并集保留主作品独有项，勾动态费用时费用图同步进每份卡内储备
 
 - 基线：`master` / `7684a48`（DEV-237 未提交改动在工作树，保留）。真人原话：「目前对一个作品的内置储备效果编辑并保存时，原本作品没保存的改动可能会无法适用，例如引用内容、或是开启动态费用后生成的费用计算子图等。请确认并修改此问题。」
