@@ -9,7 +9,7 @@ import { cardUseRestriction, effectiveCardCost } from '../src/shared/cardUseRule
 import { compileEffectGraph } from '../src/shared/graph/compiler';
 import { createGraph, createNode, t, type EffectGraph, type EffectGraphDocument, type GraphNode, type GraphPort } from '../src/shared/graph/types';
 import { defaultDeck, literal, samplePack, toCatalog } from '../src/shared/sample';
-import type { CardDefinition, GameState, Statement, Value } from '../src/shared/types';
+import type { CardDefinition, GameState, ReserveDefinition, Statement, Value } from '../src/shared/types';
 
 /**
  * 动态费用（真人 2026-11-19 提的这条，复验时改了两处口）。要钉的东西分三层：
@@ -302,6 +302,18 @@ describe('dynamic card cost computed by the card’s own cost subgraph', () => {
     const replaced = { ...reopened, effectGraph: { version: 2 as const, graphs: [], variables: [], records: [] } };
     expect(hasCostGraph(replaced)).toBe(false);
     expect({ ...replaced, ...dynamicCostPatch(replaced, true) }.costGraphId).not.toBe(first.costGraphId);
+  });
+
+  it('puts the generated cost subgraph into inline reserves too, so a reserve-page publish keeps it', () => {
+    // 主作品独有这张图时，切到卡内储备页一挂载、发布就用储备页那份旧文档反写主作品，费用图被挤掉。
+    const reserve: ReserveDefinition = { kind: 'reserve', id: 'dyn-inline', name: '内层', author: '', description: '', revision: 1, unit: 'turn', stacking: 'stack', scripts: [], effectGraph: { version: 2, graphs: [], variables: [], records: [] } };
+    const start = card({ inlineReserves: [reserve] });
+    const first = { ...start, ...dynamicCostPatch(start, true) } as CardDefinition;
+    expect(first.inlineReserves![0].effectGraph!.graphs.map(graph => graph.id)).toEqual([first.costGraphId]);
+    // 再勾一次（认得出原来那张）：储备页那份也补上同一张，不会多出第二张。
+    const second = { ...first, ...dynamicCostPatch(first, true) } as CardDefinition;
+    expect(second.costGraphId).toBe(first.costGraphId);
+    expect(second.inlineReserves![0].effectGraph!.graphs.filter(graph => graph.id === first.costGraphId)).toHaveLength(1);
   });
 
   it('treats every extreme state as zero — free to play, no error, work not disabled', () => {

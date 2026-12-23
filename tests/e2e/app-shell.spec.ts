@@ -213,6 +213,24 @@ test('a connected node input can be dragged to reroute or delete its wire (FB-03
   // 新建卡片的默认图是「入口 → 治疗」：两条连线都在，执行入口是可拖的已连接状态。
   await expect(canvas.locator('.react-flow__edge')).toHaveCount(2);
   await expect(execIn).toHaveClass(/port-linked/);
+  // DEV-237：两端圆点命中半径都 ≥16（r 6 + stroke 20），且圆心处 elementFromPoint
+  // 认得到圆点本身（不是别的连线的交互线）；交互线收窄到 8。
+  const hit = await page.evaluate(() => {
+    const anchors = [...document.querySelectorAll('.react-flow__edgeupdater-source, .react-flow__edgeupdater-target')];
+    return {
+      anchors: anchors.map(a => {
+        const style = getComputedStyle(a);
+        const r = parseFloat(style.getPropertyValue('r'));
+        return { r, hitRadius: r + parseFloat(style.getPropertyValue('stroke-width')) / 2 };
+      }),
+      interaction: document.querySelector('.react-flow__edge-interaction') ? parseFloat(getComputedStyle(document.querySelector('.react-flow__edge-interaction')!).getPropertyValue('stroke-width')) : 0,
+      topmost: anchors.map(a => { const rect = a.getBoundingClientRect(); const top = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2); return top?.classList.contains('react-flow__edgeupdater-source') || top?.classList.contains('react-flow__edgeupdater-target'); }),
+    };
+  });
+  expect(hit.anchors).toHaveLength(4);
+  expect(hit.anchors.every(a => a.hitRadius >= 16)).toBe(true);
+  expect(hit.interaction).toBeLessThanOrEqual(8);
+  expect(hit.topmost.every(Boolean)).toBe(true);
   // 1) 拖到画布空白处松手 → 这条执行连线被删掉
   const pane = await canvas.boundingBox();
   const start = await anchorNear(execIn);

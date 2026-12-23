@@ -136,6 +136,8 @@ export const workshopTexts = {
   'workshop.line_0': '倒序',
   'workshop.s132': '草稿已自动保存',
   'workshop.s133': '有尚未保存的修改，仍要返回作品库吗？',
+  'workshop.reserve_switch_save_first': '有尚未保存的修改，请先保存当前状态后再切换储备。',
+  'workshop.reserve_new_save_first': '有尚未保存的修改，请先保存当前状态后再新建储备。',
   'workshop.s134': '只读',
   'workshop.s135': '未保存',
   'workshop.s136': '已保存',

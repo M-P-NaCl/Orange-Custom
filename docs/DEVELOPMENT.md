@@ -1,5 +1,30 @@
 # 项目进度与交接
 
+## 2026-12-23 · DEV-238 修「编辑并保存内置储备时，主作品没保存的改动被储备页发布挤掉」：共享库取并集保留主作品独有项，勾动态费用时费用图同步进每份卡内储备
+
+- 基线：`master` / `7684a48`（DEV-237 未提交改动在工作树，保留）。真人原话：「目前对一个作品的内置储备效果编辑并保存时，原本作品没保存的改动可能会无法适用，例如引用内容、或是开启动态费用后生成的费用计算子图等。请确认并修改此问题。」
+- 根因：共享库（计算／执行子图、记录、local 变量）只由被编辑那一页的文档反写所有页（`synchronizeCardLibrary` → `shareGraphLibrary`）。勾上动态费用只把费用图并进主作品文档（`dynamicCostPatch` 不走 `synchronizeCardLibrary`），储备页那份旧文档里没有它；切到储备页一挂载、发布就用储备页那份旧文档反写主作品，费用图当场被挤掉（探针实测：勾后主作品有图、储备页发布后 `hasCostGraph` 变 `false`，`costGraphId` 却留在主作品上）。同理，主作品独有的任何共享子图／记录／local 变量都会被储备页发布挤掉。
+- 实现：① `dynamicCostPatch` 勾上时把费用图并进每一份卡内储备的图文档（认得出原图时也补）；② `synchronizeCardLibrary` 检测编辑页（`definition.effectGraph === edited` 当且仅当编辑主作品页），不是主作品页时以主作品那份文档为 `preserve`，`shareGraphLibrary` 用 `shared` 优先、补 `preserve` 里独有的共享项；③ `GraphEditor` 新增 `costGraphId` prop（`Workshop` 从主作品递），发布补回与删图禁用在储备页也认费用图。
+- 验证：`verify:quick` 全绿（59 文件 910 项）；`verify -- --e2e=graph-config --grep=DEV-238` 绿（勾动态费用→切卡内储备页→保存，读回主作品与储备页都留着费用图）；`verify -- --e2e=graph-config,graph-edit` 29 项全绿（graph-config 35.2s 超 20s 预算为既有口径）。
+- 兜底（真人追加）：未保存时切换／新建储备先 `confirm` 弹窗提示「请先保存当前状态」，OK／取消都留在当前页（`Workshop` 的节点页面 `onChange` 与 `addInlineReserve` 守卫，程序内 `selectPage` 不拦）；保存后再切换／新建照常。新增 e2e：勾动态费用后切储备被挡、保存后照常，改内层名后新建被挡且仍只留一份内层。
+- 状态：开发完成、未打包。开放口径：共享库取并集、编辑页同 ID 优先，删共享图只从主作品页生效；费用图在储备页删图禁用、发布补回；未保存切换／新建一律先弹窗、先保存。
+
+## 2026-12-23 · DEV-237 修「节点图断开／重连圆点判定偏低、常被别的连线遮挡」：命中半径 10→16、两端同规格、连线交互线 20→8
+
+- 基线：`master` / `7684a48`（DEV-236 未提交改动在工作树，保留）。真人原话：「目前节点图中，用于断开并重连接的圆点的判定似乎不是很高，有时会被另外的连线遮挡而无法拖动，请调整」。
+- 根因：① `graph-editor.css` 只给 `-target` 一端画实心圆头（r 5 + stroke 10，命中半径 10），`-source` 一端仍是库默认透明 r 10；② 每条连线自带 20px 宽的隐形交互线（`BaseEdge` 默认 `interactionWidth: 20`），每条连线一个 `<svg>` 层、后渲染的整层盖在先渲染的圆点上——圆点看着在上、实际按中却是别的线。
+- 实现：`reconnectRadius={14}`（圆心距端口 14）；两端同规格 `r:6px` + 透明 `stroke-width:20`（命中半径 16，hover r 8），深色配色两端同改；`visibleEdges` 加 `interactionWidth: 8`（仍宽于可见线身 3／1.7，选线手感不变）。
+- 验证：`verify:quick` 全绿（59 文件 908 项）；`verify -- --e2e=app-shell --grep=FB-039` 绿（新增探针：4 个圆点命中半径 ≥16、交互线 ≤8、圆心 `elementFromPoint` 认得到圆点本身）；`verify -- --e2e=graph-edit,graph-config,app-shell` 36 项全绿（graph-config 34.7s 超 20s 预算为既有口径）。
+- 状态：开发完成、未打包。开放口径：命中半径 16px、交互线 8px；圆点视觉仍是小实心圆头（r 6、hover 8），只放大判定、不放大外观。
+
+## 2026-12-23 · DEV-236 修「参数减少后已接连线残留、保存提示不存在的输入」：接受／提供的参数变化时自动断开减少了的部分
+
+- 基线：`master` / `7684a48`（工作树干净）。真人原话：「目前一些根据选项或参数会导致参数变化的节点，在已经连接的连线因此消失后，内部判断仍然存在连线，保存时会提示不存在的输入。将此处改为当接受/提供的参数发生变化时，自动断开减少了的部分」。
+- 根因：`GraphEditor` 的 `setConfig` 只对 `regionConfiguration`（只剪输入线）和 `ranges`／`cases`（只剪 `case*` 输出线）各记一遍剪枝，其余动态端口（`choose` 的「可选」、`action:customEffect` 的 `paramCount`、`list` 的 `count`、`action:showEffect` 的落点／种类、`collection` 的运算、`entry`／`return`／`call` 的签名、`record` 的字段……）改完后旧连线留在图里，`compiler.ts` 按「连接使用了不存在的端口」点名，保存被 `requireCompiledGraph` 拒收。
+- 实现：新增 `src/shared/graph/editing.ts` 的 `pruneStaleConnections(document)`——按当前 `nodeDefinition` 逐节点收输入／输出端口集合，删去落在消失端口上的连线并清掉消失输入端口的 `values`（`literal` 的 `values.value` 例外），迭代到不再删线为止（删一条线可能改 `properties` 的推断、再让它的输出缩小）；`nodeDefinition` 抛错的未配好节点留住连线与值。`GraphEditor.mutate` 的语义编辑后（`reconcilePropertyConnections` 之后）跑一次，`setConfig` 的各处早退与 `SchemaPanel` 改签名都走这条路；`setConfig` 原有两处剪枝保留（结果不变）。
+- 验证：`verify:quick` 全绿（8 文件 166 项，改动闭包）；`verify -- --e2e=graph-config,graph-edit` 27 项绿、1 项偶发（`graph-edit` 的 wheel 视口判据单跑即绿）；新增单测 2 条（`pruneStaleConnections` 覆盖 `choose`／`customEffect`／`list`／`showEffect`／`rangeSwitch`／`collection`／`literal` 例外，`entry` 签名删入参）与 e2e 1 条（关「可选」＋参数数量 2→1 后直接保存、读回无 `chosen`／`skipped`／`param1` 三条线）。
+- 状态：开发完成、未打包。开放口径：参数减少只断多余的线、其余连线与值不动；参数增加不自动接线（仍由作者接）。
+
 ## 2026-12-23 · DEV-235 修「自定义特效全屏段随显示区域比例拉伸」：全屏嵌套 svg 钉死设计空间（高恒 1000、宽＝1000×比例、meet 等比）＋清洗自动把内嵌 `preserveAspectRatio="none"` 改成 `slice`
 
 - 基线：`master` / `72c5ed3`（DEV-234 未提交改动在工作树，保留）。真人原话：「目前使用“自定义特效”节点创建全屏特效时，特效内容会随着显示区域的分辨率（准确说是比例）而拉伸，请想办法解决此问题」。

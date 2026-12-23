@@ -215,6 +215,8 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
     setTestSession(undefined);
   }
   function addInlineReserve() {
+    // 兜底：未保存时弹窗提示先保存，OK／取消都留在当前页，先保存后再新建（切换那颗在 JSX 的 onChange 里同款）。
+    if (dirty) { confirm(t('workshop.reserve_new_save_first')); return; }
     if (inlineReserves.length >= 16) return;
     const reserve = newReserve();
     update({ inlineReserves: [...inlineReserves, reserve] });
@@ -701,7 +703,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
       {/* FB-054：这块卡内储备编辑器原本只在卡片下渲染，现在角色同样能带——控件一份不改，只放开种类判定。 */}
       {supportsInlineReserves(draft) && <section className="inline-reserve-editor" aria-label={t('workshop.arialabel.3')}>
         <div className="inline-actions">
-          <label><HelpLabel label={t('workshop.text_17')} tip={draft.kind === 'character' ? t('workshop.inline_reserve_hint_character') : undefined} /><select value={inline?.id ?? ''} onChange={event => selectPage(event.target.value)}>
+          <label><HelpLabel label={t('workshop.text_17')} tip={draft.kind === 'character' ? t('workshop.inline_reserve_hint_character') : undefined} /><select value={inline?.id ?? ''} onChange={event => { if (dirty) { confirm(t('workshop.reserve_switch_save_first')); return; } selectPage(event.target.value); }}>
             <option value="">{draft.kind === 'character' ? t('workshop.text_18.2') : t('workshop.text_18')}</option>
             {inlineReserves.map(reserve => <option key={reserve.id} value={reserve.id}>{reserve.name || t('workshop.value_36')}</option>)}
           </select></label>
@@ -733,7 +735,7 @@ export function Workshop({ library, initial, faultBlockId, savePack, deleteWorks
           <div className="inline-actions"><code>{inline.id}</code><button className="button secondary" onClick={() => void copyReserveLink(inline)}>{t('workshop.jsx.111')}</button><button className="text-button danger" onClick={removeInlineReserve}>{t('workshop.jsx.146')}</button></div>
         </>}
       </section>}
-      <div className="inline-actions"><button type="button" className="button secondary" onClick={() => setReferenceOpen(true)}>{t('workshop.jsx.108')}</button><HelpTip text={t('workshop.jsx.113')} /></div>{referenceOpen && <WorkPicker mode="copy" title={t('workshop.jsx.108')} entries={referenceEntries} onClose={() => setReferenceOpen(false)} notify={notify} />}<EffectEditor key={aiEpoch} onGuideContext={setGuideContext} catalog={catalog} ref={editor} definition={activeDefinition!} readOnly={!!draft.locked} templates={templates} onSaveTemplates={saveTemplates} templateSourceName={draft.name} ownInlineReserves={inlineReserves} onValidateSnapshot={validateSnapshot} snapshotSharesLibrary={!!inlineReserves.length} onReference={(kind, id) => {
+      <div className="inline-actions"><button type="button" className="button secondary" onClick={() => setReferenceOpen(true)}>{t('workshop.jsx.108')}</button><HelpTip text={t('workshop.jsx.113')} /></div>{referenceOpen && <WorkPicker mode="copy" title={t('workshop.jsx.108')} entries={referenceEntries} onClose={() => setReferenceOpen(false)} notify={notify} />}<EffectEditor key={aiEpoch} onGuideContext={setGuideContext} catalog={catalog} ref={editor} definition={activeDefinition!} readOnly={!!draft.locked} templates={templates} onSaveTemplates={saveTemplates} templateSourceName={draft.name} ownInlineReserves={inlineReserves} costGraphId={draft.kind === 'card' ? draft.costGraphId : undefined} onValidateSnapshot={validateSnapshot} snapshotSharesLibrary={!!inlineReserves.length} onReference={(kind, id) => {
       const work = kind === 'subgraph' ? catalog.subgraphs?.[id] : undefined;
       if (work) setInspection(inspectDefinition(work));
     }} onChange={updateEffectPage} saveLocation={saveLocation} errorMessage={compileError} onError={(message, blockId) => { setCompileError(message); setCompileBlockId(blockId); }} /><div className="effects-footer"><span>{t('workshop.jsxp.16', { p0: tp(activeDefinition!.scripts?.length ?? 0), p1: tp(JSON.stringify(activeDefinition!.scripts ?? []).length) })}</span><span>{t('workshop.jsx.149')}</span></div>{/* FB-105（真人 2026-11-25 01:11：「目前AI编写部分非常占地方且预览和上下折叠会反复改变界面布局。将其放到制作界面最底下（节点图的更下方）」）：

@@ -7,7 +7,7 @@ import { nodeConfigFields } from '../src/shared/graph/configuration';
 import { HOOK_LABELS, STAT_LABELS } from '../src/shared/labels';
 import { compileEffectGraph, requireCompiledGraph, validValue } from '../src/shared/graph/compiler';
 import { migrateLegacyEffects } from '../src/shared/graph/migration';
-import { cloneGraphDocument, extractSubgraph, reconcilePropertyConnections, connectGraphPorts } from '../src/shared/graph/editing';
+import { cloneGraphDocument, extractSubgraph, pruneStaleConnections, reconcilePropertyConnections, connectGraphPorts } from '../src/shared/graph/editing';
 import { decodeGraphFile, encodeGraphFile } from '../src/shared/graph/graphFiles';
 import { synchronizeCardLibrary } from '../src/shared/graph/library';
 import { nodePresentation } from '../src/workshop/nodePresentation';
@@ -757,6 +757,53 @@ describe('typed graph compiler and runtime', () => {
     expect(s.graph.edges).toHaveLength(1); expect(propertyInputType(first, s.graph, s.document)).toEqual(t.object('game'));
     expect(nodeDefinition(second, s.graph, s.document).outputs).toEqual([]);
   });
+  it('prunes wires to ports that vanish when a node option or parameter shrinks (DEV-236)', () => {
+    const s = setup();
+    const chooser = s.node('choose', { optional: true }, { options: ['甲'] });
+    const picked = s.node('action:log', {}, { text: '已选择' }), skipped = s.node('action:log', {}, { text: '未选择' }), after = s.node('action:log', {}, { text: '然后' });
+    s.edge(s.graph.nodes[0], 'next', chooser, 'in', 'exec');
+    s.edge(chooser, 'chosen', picked, 'in', 'exec'); s.edge(chooser, 'skipped', skipped, 'in', 'exec'); s.edge(chooser, 'next', after, 'in', 'exec');
+    const fx = s.node('action:customEffect', { paramCount: 3, css: '', markup: '', script: '' }, { param0: '保住', param1: '多余', param2: '多余' });
+    const context = s.node('context');
+    s.edge(s.graph.nodes[0], 'next', fx, 'in', 'exec');
+    s.edge(context, 'value', fx, 'param0'); s.edge(context, 'value', fx, 'param1'); s.edge(context, 'value', fx, 'param2');
+    const list = s.node('list', { count: 3, itemType: 'any' }, { item1: '多余' });
+    s.edge(context, 'value', list, 'item0'); s.edge(context, 'value', list, 'item1'); s.edge(context, 'value', list, 'item2');
+    const flash = s.node('action:showEffect', { effect: 'burst', anchor: 'unit' });
+    s.edge(s.graph.nodes[0], 'next', flash, 'in', 'exec'); s.edge(s.graph.nodes[0], 'self', flash, 'target');
+    const switcher = s.node('kit:rangeSwitch', { ranges: [{ min: 1, max: 3, label: '1–3' }, { min: 4, max: 6, label: '4–6' }] });
+    const case1 = s.node('action:log', {}, { text: '第二档' });
+    s.edge(switcher, 'case1', case1, 'in', 'exec');
+    const query = s.node('collection', { operation: 'at', functionId: '' });
+    s.edge(context, 'value', query, 'index');
+    const literal = s.node('literal', { valueType: 'finite' }, { value: 5 });
+    chooser.config.optional = false; fx.config.paramCount = 1; list.config.count = 1; flash.config.anchor = 'center';
+    switcher.config.ranges = [{ min: 1, max: 3, label: '1–3' }]; query.config.operation = 'length';
+    pruneStaleConnections(s.document);
+    expect(s.graph.edges).toEqual(expect.arrayContaining([
+      expect.objectContaining({ target: chooser.id, targetPort: 'in' }), expect.objectContaining({ source: chooser.id, sourcePort: 'next', target: after.id }),
+      expect.objectContaining({ target: fx.id, targetPort: 'param0' }), expect.objectContaining({ target: list.id, targetPort: 'item0' }),
+      expect.objectContaining({ target: flash.id, targetPort: 'in' }),
+    ]));
+    expect(s.graph.edges.some(e => e.sourcePort === 'chosen' || e.sourcePort === 'skipped' || e.targetPort === 'param1' || e.targetPort === 'param2' || e.targetPort === 'item1' || e.targetPort === 'item2' || e.targetPort === 'target' || e.sourcePort === 'case1' || e.targetPort === 'index')).toBe(false);
+    expect(fx.values).toEqual({ param0: '保住' }); expect(list.values).toEqual({});
+    expect(literal.values).toEqual({ value: 5 });
+    // 剪掉之后编译不再点名「连接使用了不存在的端口」。
+    expect(compileEffectGraph(s.document, s.definition).diagnostics.filter(d => d.severity === 'error' && d.message.includes('不存在的端口'))).toEqual([]);
+  });
+  it('prunes entry wires when a function signature loses an input port (DEV-236)', () => {
+    const s = setup();
+    const fn = createGraph('function', '函数'); fn.inputs = [{ id: 'p1', label: '甲', type: t.number }, { id: 'p2', label: '乙', type: t.number }];
+    s.document.graphs.push(fn);
+    const entry = fn.nodes[0], first = s.node('capture'), second = s.node('capture');
+    // entry 在别的图里：把 capture 也放进 fn 图。
+    const capture = (target: typeof first) => { fn.nodes.push(target); return target; };
+    const firstInFn = capture(first), secondInFn = capture(second);
+    fn.edges.push({ id: 'fn-1', source: entry.id, sourcePort: 'p1', target: firstInFn.id, targetPort: 'value', kind: 'data' }, { id: 'fn-2', source: entry.id, sourcePort: 'p2', target: secondInFn.id, targetPort: 'value', kind: 'data' });
+    fn.inputs = fn.inputs.filter(p => p.id === 'p1');
+    pruneStaleConnections(s.document);
+    expect(fn.edges).toEqual([expect.objectContaining({ sourcePort: 'p1', target: first.id })]);
+  });
   it('supports custom structures and optional object inputs', () => {
     const s = setup(); s.document.records.push({ id: 'stats', name: '统计', fields: [{ id: 'count', label: '次数', type: t.finite, default: 5 }] });
     const record = s.node('record', { recordId: 'stats' }), properties = s.node('properties'), captured = s.node('capture');
@@ -1092,6 +1139,23 @@ describe('typed graph compiler and runtime', () => {
     expect(requireCompiledGraph(updated.inlineReserves![0].effectGraph!, updated.inlineReserves![0]).scripts[0].body[0]).toMatchObject({ op: 'log', text: '保留此响应' });
   });
   // FB-054：角色也能带卡内储备——主图里的子图 / 结构 / local 变量同样要同步给内层那几份，其余种类原样不动。
+  it('keeps a main-only shared subgraph when a reserve page publishes', () => {
+    // 主作品没保存的改动（开动态费用生成的费用图等）只存在主作品那份文档里：
+    // 储备页发布时不能用储备页那份旧文档把主作品的共享库反写掉。
+    const s = setup();
+    const fn = createGraph('function', '主作品独有子图'); s.document.graphs.push(fn);
+    s.document.records.push({ id: 'rec-main', name: '主作品独有记录', fields: [] });
+    s.document.variables.push({ id: 'var-main', name: '主作品独有局部变量', type: t.number, scope: 'local', default: 0 });
+    s.definition.effectGraph = s.document;
+    s.definition.inlineReserves = [{ id: 'inside', kind: 'reserve', name: '储备', author: '', description: '', revision: 1, unit: 'turn', stacking: 'stack', scripts: [], effectGraph: { version: 2, graphs: [], variables: [], records: [] } }];
+    const reserveDoc = s.definition.inlineReserves[0].effectGraph!;
+    const updated = synchronizeCardLibrary(s.definition, reserveDoc) as CardDefinition;
+    expect(updated.effectGraph!.graphs.some(g => g.id === fn.id)).toBe(true);
+    expect(updated.effectGraph!.records.map(r => r.id)).toContain('rec-main');
+    expect(updated.effectGraph!.variables.map(v => v.id)).toContain('var-main');
+    expect(updated.inlineReserves![0].effectGraph!.graphs.some(g => g.id === fn.id)).toBe(true);
+  });
+
   it('shares the same library with a character own inline reserves', () => {
     const s = setup(), fn = createGraph('function', '共享函数'); s.document.graphs.push(fn);
     const hero = structuredClone(Object.values(s.state.catalog.characters).find(c => c.role === 'player')!) as CharacterDefinition;

@@ -1024,6 +1024,73 @@ test('the dynamic-cost switch binds one prepared subgraph, hides it when off and
   expect((await request.delete('/api/library', { headers, data: { ids: [bound.id, fresh.id] } })).ok()).toBe(true);
 });
 
+// DEV-238：勾上动态费用（未保存）后切到卡内储备页再保存，费用计算子图不能被储备页那份旧文档挤掉。
+test('DEV-238: a cost subgraph generated before a reserve-page edit survives saving from the reserve page', async ({ page, request }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  const inline: ReserveDefinition = { kind: 'reserve', id: 'dev238-inline', name: 'DEV-238 内层储备', author: '', description: '', revision: 1, unit: 'turn', stacking: 'stack', scripts: [], effectGraph: { version: 2, graphs: [], variables: [], records: [] } };
+  const host: CardDefinition = { kind: 'card', cardType: 'boost', id: 'dev238-card', name: 'DEV-238 动态费用宿主', author: '', description: '', revision: 1, cost: 4, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [], variables: [], records: [] }, inlineReserves: [inline] };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const headers = { 'X-Forge-Key': hostKey };
+  expect((await request.post('/api/library', { headers, data: { format: 'orange-forge', version: CONTENT_VERSION, name: host.name, definitions: [host] } })).ok()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: host.name, exact: true }).click();
+  // 先在主作品勾上动态费用（未保存）：当场生成一张费用计算子图。
+  await page.getByRole('checkbox', { name: '费用来自动态计算', exact: true }).check();
+  // 再切到卡内储备页（挂载发布）并保存：费用图要同时留在主作品与储备页里。
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await page.getByLabel('节点页面').selectOption(inline.id);
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  const stored = (await (await request.get('/api/library')).json()).definitions.find((item: { id: string }) => item.id === host.id);
+  expect(stored.dynamicCost).toBe(true);
+  expect(stored.effectGraph.graphs.find((graph: { id: string }) => graph.id === stored.costGraphId)).toMatchObject({ kind: 'function' });
+  expect(stored.inlineReserves[0].effectGraph.graphs.find((graph: { id: string }) => graph.id === stored.costGraphId)).toMatchObject({ kind: 'function' });
+  expect(errors).toEqual([]);
+  expect((await request.delete('/api/library', { headers, data: { ids: [host.id] } })).ok()).toBe(true);
+});
+
+// DEV-238 兜底：未保存时切换／新建储备先弹窗提示先保存，OK／取消都留在当前页，保存后才能切换或新建。
+test('DEV-238: dirty edits block reserve switching and creating until saved', async ({ page, request }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  const inline: ReserveDefinition = { kind: 'reserve', id: 'dev239-inline', name: 'DEV-239 内层储备', author: '', description: '', revision: 1, unit: 'turn', stacking: 'stack', scripts: [], effectGraph: { version: 2, graphs: [], variables: [], records: [] } };
+  const host: CardDefinition = { kind: 'card', cardType: 'boost', id: 'dev239-card', name: 'DEV-239 兜底宿主', author: '', description: '', revision: 1, cost: 4, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [], variables: [], records: [] }, inlineReserves: [inline] };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const headers = { 'X-Forge-Key': hostKey };
+  expect((await request.post('/api/library', { headers, data: { format: 'orange-forge', version: CONTENT_VERSION, name: host.name, definitions: [host] } })).ok()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: host.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  const pageSelect = page.getByLabel('节点页面');
+  // 勾动态费用（未保存）后切储备：弹窗提示先保存，OK 也留在主作品页。
+  await page.getByRole('button', { name: '作品属性', exact: true }).click();
+  await page.getByRole('checkbox', { name: '费用来自动态计算', exact: true }).check();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  await expect(pageSelect).toBeVisible();
+  const switchDialog = page.waitForEvent('dialog');
+  const selecting = pageSelect.evaluate((el, id) => { const select = el as HTMLSelectElement; select.value = id; select.dispatchEvent(new Event('change', { bubbles: true })); }, inline.id);
+  const dialog = await switchDialog;
+  expect(dialog.message()).toContain('请先保存当前状态后再切换储备');
+  await dialog.accept();
+  await selecting;
+  await expect(pageSelect).toHaveValue('');
+  // 保存后切储备照常。
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  await pageSelect.selectOption(inline.id);
+  await expect(pageSelect).toHaveValue(inline.id);
+  // 改内层名（未保存）后新建储备：弹窗提示先保存，OK 也只留一份内层。
+  await page.getByLabel('储备效果名称').fill('DEV-239 改名');
+  const newDialog = page.waitForEvent('dialog');
+  const creating = page.getByRole('button', { name: '新建卡内储备效果', exact: true }).click();
+  const newPrompt = await newDialog;
+  expect(newPrompt.message()).toContain('请先保存当前状态后再新建储备');
+  await newPrompt.accept();
+  await creating;
+  await expect(pageSelect.locator('option')).toHaveCount(2);
+  expect(errors).toEqual([]);
+  expect((await request.delete('/api/library', { headers, data: { ids: [host.id] } })).ok()).toBe(true);
+});
+
 // DEV-133（真人 2026-11-30：「给储备效果的响应事件中增加『获得此效果时』的事件。……同一个储备效果增加层数也算
 // 『获得』，会触发此事件，但需要用一个事件参数进行区分」）：界面这一层钉四条——
 // ① 独立储备作品的「新建图…」里它就是第一条（这条对储备作品最要紧），而「使用此卡时」「获得此卡时」都不出现；
@@ -1313,4 +1380,44 @@ test('the 自定义特效 node exposes the param count, three code fields and th
   await expect(inspector.locator('.custom-code').nth(0)).toHaveValue('/* css */');
   await expect(inspector.locator('.custom-code').nth(1)).toHaveValue('<g class="x"/>');
   await expect(inspector.locator('.custom-code').nth(2)).toHaveValue('return { durationMs: 500 };');
+});
+
+// DEV-236：参数（端口）减少时已接的连线自动断开——关掉「可选」丢掉已选择／未选择两条线、
+// 参数数量 2→1 丢掉 param1 那条线，保存不再点名「连接使用了不存在的端口」。
+test('shrinking ports auto-disconnects wires and saves cleanly (DEV-236)', async ({ page, request }) => {
+  const graph = createGraph('event', '使用此卡时', 'onPlay');
+  const chooser = createNode('choose', { x: 420, y: 80 }); chooser.config.optional = true; chooser.values.options = ['甲', '乙'];
+  const picked = createNode('action:log', { x: 760, y: 80 }); picked.values.text = '已选择';
+  const skipped = createNode('action:log', { x: 760, y: 240 }); skipped.values.text = '未选择';
+  const after = createNode('action:log', { x: 760, y: 400 }); after.values.text = '然后';
+  const fx = createNode('action:customEffect', { x: 420, y: 520 }); fx.config = { paramCount: 2, css: '', markup: '', script: '' };
+  const source = createNode('context', { x: 420, y: 720 });
+  graph.nodes.push(chooser, picked, skipped, after, fx, source);
+  graph.edges.push(
+    { id: 'dev236-entry', source: graph.nodes[0].id, sourcePort: 'next', target: chooser.id, targetPort: 'in', kind: 'exec' },
+    { id: 'dev236-chosen', source: chooser.id, sourcePort: 'chosen', target: picked.id, targetPort: 'in', kind: 'exec' },
+    { id: 'dev236-skipped', source: chooser.id, sourcePort: 'skipped', target: skipped.id, targetPort: 'in', kind: 'exec' },
+    { id: 'dev236-next', source: chooser.id, sourcePort: 'next', target: after.id, targetPort: 'in', kind: 'exec' },
+    { id: 'dev236-after', source: after.id, sourcePort: 'next', target: fx.id, targetPort: 'in', kind: 'exec' },
+    { id: 'dev236-param0', source: source.id, sourcePort: 'value', target: fx.id, targetPort: 'param0', kind: 'data' },
+    { id: 'dev236-param1', source: source.id, sourcePort: 'value', target: fx.id, targetPort: 'param1', kind: 'data' },
+  );
+  const card = { kind: 'card', id: 'dev236-card', name: '自动断线探针', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [graph], records: [], variables: [] } };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: card.name, definitions: [card] } });
+  expect(save.ok(), await save.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  const inspector = page.locator('.graph-inspector');
+  await page.locator(`.react-flow__node[data-id="${chooser.id}"]`).locator('header').click();
+  await inspector.getByLabel('可选', { exact: true }).uncheck();
+  await expect(page.locator('.react-flow__node[data-id="' + chooser.id + '"] .node-port.output', { hasText: '已选择' })).toHaveCount(0);
+  await page.locator(`.react-flow__node[data-id="${fx.id}"]`).locator('header').click();
+  await inspector.getByLabel('参数数量', { exact: true }).fill('1');
+  await expect(page.locator('.react-flow__node[data-id="' + fx.id + '"] .node-port', { hasText: '参数 2' })).toHaveCount(0);
+  await expect(page.locator('.graph-diagnostics')).not.toContainText('不存在的端口');
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  const saved = (await (await request.get('/api/library')).json()).definitions.find((d: { id: string }) => d.id === card.id).effectGraph.graphs[0];
+  expect(saved.edges.map((e: { id: string }) => e.id)).not.toEqual(expect.arrayContaining(['dev236-chosen', 'dev236-skipped', 'dev236-param1']));
+  expect(saved.edges.map((e: { id: string }) => e.id)).toEqual(expect.arrayContaining(['dev236-param0', 'dev236-next']));
 });

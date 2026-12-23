@@ -374,8 +374,8 @@ html[data-theme="dark"] .tag-editor-add:hover:not(:disabled){background:#2f2f2f}
 
 /* FB-039 第三次返工的黑夜配色：拖线小圆头用较亮的橙（纯灰底上一眼能看到），常态 .78、
    鼠标经过拉满，节奏跟浅色一致。 */
-html[data-theme="dark"] .graph-canvas .react-flow__edgeupdater-target{fill:#df8b58;opacity:.78}
-html[data-theme="dark"] .graph-canvas .react-flow__edgeupdater-target:hover{opacity:1}
+html[data-theme="dark"] .graph-canvas .react-flow__edgeupdater-source,html[data-theme="dark"] .graph-canvas .react-flow__edgeupdater-target{fill:#df8b58;opacity:.78}
+html[data-theme="dark"] .graph-canvas .react-flow__edgeupdater-source:hover,html[data-theme="dark"] .graph-canvas .react-flow__edgeupdater-target:hover{opacity:1}
 
 /* FB-040 的黑夜配色：解锁面板与只读标记改用中性灰底 + 琥珀色文字（不是绿色）。 */
 /* FB-040 返工：导出方式弹窗里的提醒改用琥珀色文字（不再有那条勾选项）。 */

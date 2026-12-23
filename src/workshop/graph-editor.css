@@ -37,20 +37,21 @@
 /* FB-021 骰子常驻修正的场合 / 点数勾选框（节点内与属性面板共用） */
 .dice-checks{border:none;margin:6px 0;padding:0 0 6px;display:grid;gap:6px;font-size:12px;color:#3d4d3a}.graph-editor .dice-checks label{display:inline-flex;grid-template-columns:none;gap:3px;align-items:center;margin:0;padding:2px 7px;border:1px solid #c8d6c2;border-radius:999px;background:#f2f6ee;cursor:pointer}.dice-checks label input{margin:0;accent-color:#4d7f43}.dice-check-group{display:flex;flex-wrap:wrap;gap:4px;align-items:center}.dice-check-group>span{color:#61745e;font-size:11px;margin-right:2px}.dice-checks.compact{padding:2px 10px 6px;font-size:10px}.dice-checks.compact .dice-check-group>span{font-size:10px}.dice-checks.compact label{padding:1px 5px}
 /* FB-039 第三次返工：真人从四种画法里选了「丙 · 端口外侧一个小实心圆头」。
-   连线那头不再有个浮出来的圆环，而是把拖线点画成 5px 的实心小圆头，颜色跟连线一致，
+   连线那头不再有个浮出来的圆环，而是把拖线点画成实心小圆头，颜色跟连线一致，
    位置正好在连线的接入点上，看上去就是这条线自己的端头；鼠标经过时它变大变亮。
-   判定区仍是 React Flow 那颗半径 10 的透明端点（位置正好在这个圆头处，所以拖线、改接、
-   删到空白的落点跟前面几版完全一致）：pointer-events:all 显式写死，免得哪天库里的默认值
-   一变又拖不动；touch-action:none 避免手机上一按就跟着页面滚。
    端口自身仍是 pointer-events:none，把事件让给端点；抓取手型也只挂在端点上，
-   那一条整行不能拖，手型铺在行上会骗人（上一版就是这么被当成「点不了」的）。 */
-/* 小圆头由端点自己画：r 是画出来的实心点（5px），stroke 透明但加到 10px 宽，
-   于是判定区仍是半径 10 的一圈（跟前面几版手感一致），而画出来的东西正好落在连线接入点上，
-   不会因为手工偏移随端口尺寸漂几个像素。 */
+   那一条整行不能拖，手型铺在行上会骗人（上一版就是这么被当成「点不了」的）。
+   DEV-237：判定区放大并两端同规格——此前只有 -target 一端画了实心圆头（r 5、
+   stroke 10，命中半径仅 10），-source 一端仍是库默认的透明 r 10；同时每条连线自带
+   20px 宽的隐形交互线，后渲染的连线整层盖在先渲染的端点上，圆点看着在上、
+   实际按中却是别的连线（连线交互线已在 GraphEditor 里收窄到 8）。
+   现在两端都是：实心 r 6 + 透明 stroke 20（命中半径 16，圆心距端口 14），
+   命中区比交互线宽一倍、比旧判定大六成；pointer-events:all 显式写死，
+   touch-action:none 避免手机上一按就跟着页面滚。 */
 .graph-canvas .react-flow__handle.port-linked{pointer-events:none}
-.graph-canvas .react-flow__edgeupdater-target{r:5px;fill:#aa713d;opacity:.6;stroke:transparent;stroke-width:10;cursor:grab;touch-action:none;pointer-events:all;transition:opacity .12s ease}
-.graph-canvas .react-flow__edgeupdater-target:hover{opacity:1;r:6px}
-.graph-canvas .react-flow__edgeupdater-target:active{cursor:grabbing;opacity:1}
+.graph-canvas .react-flow__edgeupdater-source,.graph-canvas .react-flow__edgeupdater-target{r:6px;fill:#aa713d;opacity:.6;stroke:transparent;stroke-width:20;cursor:grab;touch-action:none;pointer-events:all;transition:opacity .12s ease}
+.graph-canvas .react-flow__edgeupdater-source:hover,.graph-canvas .react-flow__edgeupdater-target:hover{opacity:1;r:8px}
+.graph-canvas .react-flow__edgeupdater-source:active,.graph-canvas .react-flow__edgeupdater-target:active{cursor:grabbing;opacity:1}
 .node-library-reason{display:block;margin-top:4px;font-size:10px;line-height:1.5;font-weight:400;white-space:normal}.graph-editor .node-library-item:disabled{cursor:not-allowed;opacity:.7}
 
 .graph-touch-tools{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;padding:9px}.graph-touch-tools button{min-height:36px}.graph-touch-tools small{flex-basis:100%}

@@ -81,6 +81,47 @@ export function reconcilePropertyConnections(previous: EffectGraphDocument, next
 }
 
 /**
+ * DEV-236：接受／提供的参数（端口）随选项或参数变化时（`choose` 的「可选」、`action:customEffect`
+ * 的参数数量、`list` 的项目数、`kit:rangeSwitch`／`kit:enumSwitch` 的分支数、`action:showEffect`
+ * 的落点／种类、`collection` 的运算、`selectArea` 的形状、`call`／`entry`／`return` 的签名、
+ * `record` 的字段……），先前接在消失端口上的连线自动断开，并清掉消失输入端口的 `values`。
+ * 放在 `GraphEditor` 的 `mutate` 语义编辑之后跑一次——`setConfig` 的各处早退与
+ * `SchemaPanel` 改签名都走这条路，不必在每个改配置处各记一遍。
+ * 删一条线可能改 `properties` 的输入推断、再让它的输出缩小，所以迭代到不再删线为止；
+ * 描述不出来的节点（`nodeDefinition` 抛错，诊断另行点名）留住它的线与值，不当成没事发生。
+ */
+export function pruneStaleConnections(document: EffectGraphDocument): void {
+  for (const graph of document.graphs) {
+    let removed = true;
+    while (removed) {
+      removed = false;
+      const specs = new Map<string, { inputs: Set<string>; outputs: Set<string> }>();
+      for (const node of graph.nodes) {
+        try {
+          const spec = nodeDefinition(node, graph, document);
+          specs.set(node.id, { inputs: new Set(spec.inputs.map(p => p.id)), outputs: new Set(spec.outputs.map(p => p.id)) });
+        } catch { /* 未配好：诊断点名，留住连线 */ }
+      }
+      const before = graph.edges.length;
+      graph.edges = graph.edges.filter(edge => {
+        const source = specs.get(edge.source), target = specs.get(edge.target);
+        return (source?.outputs.has(edge.sourcePort) ?? true) && (target?.inputs.has(edge.targetPort) ?? true);
+      });
+      removed = graph.edges.length !== before;
+      for (const node of graph.nodes) {
+        const spec = specs.get(node.id);
+        if (!spec) continue;
+        for (const key of Object.keys(node.values)) {
+          // 「常量」的值不在输入端口上（`literal` 的 `values.value`），别当成多余清掉。
+          if (node.type === 'literal' && key === 'value') continue;
+          if (!spec.inputs.has(key)) delete node.values[key];
+        }
+      }
+    }
+  }
+}
+
+/**
  * `seed`（FB-141）：预先发好的 ID 表——种子命中的 ID 一律沿用种子里的新 ID，没命中的照旧现场发。
  * 复制带卡内储备的作品时，主图与每一页都用同一张种子表，共享子图才不会各页错位。
  */

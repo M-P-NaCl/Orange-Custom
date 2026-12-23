@@ -124,13 +124,21 @@ export function withCostGraphDocument(document: EffectGraphDocument | undefined,
  * 那颗「费用来自动态计算」勾选框要写进作品的补丁（真人复验改的口：始终可勾，勾上就自动备好一张图）。
  * 勾上：认得出原来那张就沿用同一张（里面作者写好的算法不丢），认不出（没生成过，或整图快照替换把它换掉了）
  * 才当场生成一张新的。关掉只写 `dynamicCost: false`——那张图与 `costGraphId` 都留着，只是被工坊藏起来。
+ * 勾上时把这张图也并进每一份卡内储备的图文档（与 `synchronizeCardLibrary` 的共享库口径一致）：
+ * 否则主作品独有这一张图，切换到储备页一挂载、发布就用储备页那份旧文档反写主作品，费用图当场被挤掉。
  */
 export function dynamicCostPatch(definition: CardDefinition, on: boolean): Partial<CardDefinition> {
   if (!on) return { dynamicCost: false };
   const existing = costGraphOf(definition);
-  if (existing) return { dynamicCost: true, costGraphId: existing.id };
-  const created = createCostGraph();
-  return { dynamicCost: true, costGraphId: created.id, effectGraph: withCostGraphDocument(definition.effectGraph, created) };
+  const graph = existing ?? createCostGraph();
+  const patch: Partial<CardDefinition> = { dynamicCost: true, costGraphId: graph.id };
+  if (!existing) patch.effectGraph = withCostGraphDocument(definition.effectGraph, graph);
+  if (definition.inlineReserves?.length) {
+    patch.inlineReserves = definition.inlineReserves.map(reserve => reserve.effectGraph?.graphs.some(item => item.id === graph.id)
+      ? reserve
+      : { ...reserve, effectGraph: withCostGraphDocument(reserve.effectGraph, structuredClone(graph)) });
+  }
+  return patch;
 }
 
 /**
