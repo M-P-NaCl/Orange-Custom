@@ -84,6 +84,34 @@ test('DEV-243 A3: the work details list attached actives right after the descrip
   expect(activeIndex).toBeLessThan(relatedIndex);
 });
 
+// DEV-247（真人 2026-12-25）：主动效果的作品编辑页也加一份卡面预览——复用对局那颗 ActiveCard，
+// 实例照 grantActive 的口径合成（满次数、起始冷却、可用），与局内刚发出的那颗同一副面孔：
+// 次数不亮「不可用」、满次数时冷却行不显示（ActiveCard 自己的口径）。
+test('DEV-247 the active work editor shows an active card-face preview', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  // DEV-248：说明里带上注释与引用链接——卡面那份要渲染成下划线标签，不能漏明文引用格式。
+  const active = { kind: 'active', id: 'preview-active', name: '预览主动效果', author: '', revision: 1, description: '预览走查用说明：获得[星星](note:星辉的报酬)，参阅[环形地图](map:seed-orbit)。', scripts: [], activeType: 'battle', level: 2, cost: 3, maxUses: 5, cooldownAmount: 2, cooldownUnit: 'round' };
+  const res = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: '预览走查', definitions: [active] } });
+  expect(res.ok(), await res.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: '预览主动效果', exact: true }).click();
+  await expect(page.locator('.live-card-preview')).toHaveAttribute('aria-label', '主动效果卡面预览');
+  const preview = page.locator('.live-card-preview .active-card');
+  await expect(preview).toBeVisible();
+  await expect(preview).toContainText('预览主动效果');
+  await expect(preview).toContainText('战斗');
+  await expect(preview).toContainText('✦ 3 · LV.2');
+  await expect(preview).toContainText('5/5');
+  await expect(preview).toContainText('预览走查用说明');
+  // DEV-248：说明里的注释与引用链接渲染成下划线标签（与手牌卡／角色卡卡面同一档），
+  // 明文引用格式（`(note:`／`(map:` 那截）不再漏在卡面上。
+  await expect(preview.locator('.active-desc u')).toHaveText(['星星', '环形地图']);
+  await expect(preview).not.toContainText('(note:');
+  await expect(preview).not.toContainText('(map:');
+  // 满次数 → 冷却行不显示（ActiveCard 自己的口径），与局内刚发出的那颗一致。
+  await expect(preview).not.toContainText('轮次');
+});
+
 test('event graphs expose typed event ports and searchable object properties', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
   const card = { kind: 'card', id: 'event-parameters-card', name: '事件参数测试', author: '', revision: 1, description: '', cardType: 'gift', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [{ event: 'onEffectRoll', body: [{ op: 'log', text: '骰子响应' }] }] };

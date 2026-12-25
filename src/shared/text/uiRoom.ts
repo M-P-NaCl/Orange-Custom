@@ -53,6 +53,8 @@ export const uiRoomTexts = {
   'room.ui.display_list_hint': '只需要确认这份列表的内容，按「确认」继续后续效果。',
   'room.ui.display_list_waiting': '{p0} 正在确认列表…',
   'room.ui.title_card_blocked': '被「{source}」限制，这张卡现在不能用',
+  // DEV-247（真人 2026-12-25）：手牌栏那颗主动效果卡与卡面主动效果一览的每一行，悬停提示长按／右键开明细。
+  'room.ui.title_active_inspect': '长按查看主动效果明细',
   'room.ui.title_same_room': '房间里已经有一字不差的这份，勾上不会改变房间，所以默认没勾。',
   'room.ui.badge_same_workshop': '与工坊里已有内容一字不差',
   'room.ui.title_same_workshop': '本机作品库里已经有一字不差的这份，勾上只是再写一遍，所以默认没勾。',
@@ -119,6 +121,8 @@ export const uiRoomTexts = {
   'workshop.placeholder.8': '搜索对象、操作、属性',
   'workshop.placeholder.9': '使用默认名称',
   'workshop.arialabel.27': '查找画布节点',
+  // DEV-247（真人 2026-12-25）：主动效果的作品编辑页那份卡面预览（与 jsx.190 同一句，照 arialabel.5/6 的成例）。
+  'workshop.arialabel.28': '主动效果卡面预览',
   'workshop.placeholder.10': '输入名称后选择',
   'room.ui.value_0': '角色',
   'room.ui.value_1': '先攻',

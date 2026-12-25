@@ -1,6 +1,7 @@
 import type { Catalog, GameEvent } from '../shared/types';
 import { contentWorkLabel } from '../shared/labels';
 import { findReserve } from '../engine/reserves';
+import { findActiveDefinition } from '../shared/active';
 import { t, tp } from '../shared/text';
 
 /**
@@ -14,8 +15,10 @@ export function logEventSource(event: GameEvent, catalog?: Catalog): string | un
   const fromPresentation = event.presentation ? (event.presentation as { source?: string }).source : undefined;
   if (fromPresentation) return fromPresentation;
   if (!event.sourceId || !catalog) return undefined;
+  // DEV-249：与 helpers.presentationOrigin 同一把查法补上主动效果一档——否则主动效果名下
+  // 那些没有演出数据的纯日志（保留哪一份随从、跳过选择、结算完成……）在日志里不显示来源行。
   const definition = catalog.cards[event.sourceId] ?? catalog.characters[event.sourceId]
-    ?? catalog.maps[event.sourceId] ?? findReserve(catalog, event.sourceId);
+    ?? catalog.maps[event.sourceId] ?? findReserve(catalog, event.sourceId) ?? findActiveDefinition(catalog, event.sourceId);
   return definition ? `${contentWorkLabel(definition)}「${definition.name}」` : undefined;
 }
 

@@ -185,6 +185,13 @@ html[data-theme="dark"] .active-face-block{background:#262a24;border-color:#3c42
 html[data-theme="dark"] .af-badge.normal{background:#7fb08a}
 html[data-theme="dark"] .af-badge.battle{background:#d9a13a}
 html[data-theme="dark"] .af-cd{color:#d7a274}
+/* DEV-247：工坊「主动效果卡面预览」的深色档——与上面 ActiveCard 深色档同值（那套钉在 .game-page 下，预览这边自带一档）。 */
+html[data-theme="dark"] .live-card-preview .active-card{background:#2f2f2f;border-color:#464646}
+html[data-theme="dark"] .live-card-preview .active-card .active-desc{color:#9a9a9a}
+html[data-theme="dark"] .live-card-preview .active-card .badge.normal{background:#7fb08a}
+html[data-theme="dark"] .live-card-preview .active-card .badge.battle{background:#d9a13a}
+html[data-theme="dark"] .live-card-preview .active-card .cd{color:#d7a274}
+html[data-theme="dark"] .live-card-preview .active-card .unusable{color:#ec7063}
 /* FB-052 空白 Hyper 卡：纯深灰下也淡一档，徽标换成冷灰底，别和橙色的手牌标记混成一种东西。 */
 html[data-theme="dark"] .hand-card.is-blank-hyper{background:#282828;box-shadow:inset 0 0 0 1px #4a4a4a}
 html[data-theme="dark"] .blank-hyper-badge{background:#5c615a;color:#e9e9e9}

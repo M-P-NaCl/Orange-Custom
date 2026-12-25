@@ -1,6 +1,10 @@
 import type { ComponentPropsWithoutRef } from 'react';
 import type { ActiveDefinition, ActiveInstance } from '../shared/types';
 import { t } from '../shared/text';
+// DEV-248（真人 2026-12-25）：卡面说明走 CardText——作品说明里的引用链接（[名](card:id) 那六档）
+// 与注释（[名](note:…)）照手牌卡／角色卡卡面同一档渲染成下划线标签；原先裸印 description，
+// 明文引用格式（`(note:`／`(card:` 那截）会直接漏在卡面上。
+import { CardText } from './CardText';
 
 export function ActiveCard({ def, inst, selected, className, ...props }: ComponentPropsWithoutRef<'button'> & {
   def: ActiveDefinition; inst: ActiveInstance; selected?: boolean;
@@ -19,6 +23,6 @@ export function ActiveCard({ def, inst, selected, className, ...props }: Compone
     <span className="active-row3"><span className="uses-num">{usesText}</span>
       {!full && <span className="cd">⏳ {def.cooldownAmount === 'infinite' ? '∞' : inst.cooldownRemaining} {def.cooldownUnit === 'round' ? t('active.round') : t('active.turn')}</span>}
       {exhausted && <span className="unusable">{t('active.unusable')}</span>}</span>
-    <span className="active-desc">{def.description}</span>
+    <span className="active-desc"><CardText text={def.description} /></span>
   </button>;
 }

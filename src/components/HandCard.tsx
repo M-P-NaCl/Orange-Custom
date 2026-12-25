@@ -25,7 +25,7 @@ import { ActiveFaceBlock } from './ActiveFaceBlock';
 import { cardCostText, isDynamicCostCard } from '../shared/cardCost';
 import { t } from '../shared/text';
 
-export function HandCard({ card, selected, marker, showFlavor = false, showRuby = false, showTags = false, resolvedCost, generated, actives, className, ...props }: ComponentPropsWithoutRef<'button'> & {
+export function HandCard({ card, selected, marker, showFlavor = false, showRuby = false, showTags = false, resolvedCost, generated, actives, onInspectActive, className, ...props }: ComponentPropsWithoutRef<'button'> & {
   card: CardDefinition; selected?: boolean; marker?: string; showFlavor?: boolean;
   /** 作品名注音只在完整卡面上显示（缩略卡面与卡片选择弹窗都不给，口径见 shared/types.ts）。 */
   showRuby?: boolean;
@@ -43,6 +43,9 @@ export function HandCard({ card, selected, marker, showFlavor = false, showRuby 
   generated?: boolean;
   /** DEV-243（B1）：这件作品附加的独立主动效果（调用方按 activeIds 解析好后送进来）；有就在卡面说明后单开一块。 */
   actives?: ActiveDefinition[];
+  /** DEV-247：卡面那块主动效果一览的每一行长按（右键／键盘 ContextMenu 同一档）打开它的明细；
+   *  调用方送（手牌栏等），不送就仍是纯展示。 */
+  onInspectActive?: (def: ActiveDefinition) => void;
 }) {
   // FB-052：卡组里那张空白 Hyper 卡数值跟着本席位的 Hyper 卡走，但卡面必须看得出来它还没变成成品卡。
   const blankHyper = isBlankHyperDefinition(card);
@@ -65,7 +68,7 @@ export function HandCard({ card, selected, marker, showFlavor = false, showRuby 
     <div>{!hidden && <span className="small-label"><span className="small-label-type"><CardTypeIcon card={card} />{cardTypeLabel(card)} · LV.{card.level}</span><b>✦ <span className={isDynamicCostCard(card) ? 'cost-dynamic' : undefined}>{cardCostText(card, resolvedCost)}</span></b></span>}
       <h3><NameRuby text={showRuby && !hidden ? card.nameRuby : undefined} />{card.name}</h3><p><CardText text={card.description} /></p>
       {showFlavor && !hidden && <FlavorText text={card.flavorText} />}
-      {!hidden && <ActiveFaceBlock actives={actives ?? []} source="gift" />}
+      {!hidden && <ActiveFaceBlock actives={actives ?? []} source="gift" onInspect={onInspectActive} />}
       {marker && <span className="hand-card-marker" title={t('room.ui.s239')}>{marker}</span>}
       {blankHyper && <span className="blank-hyper-badge">{blankHyperBadge()}</span>}
       {selected && <span className="use-card-label">{t('room.ui.jsx.19')}</span>}

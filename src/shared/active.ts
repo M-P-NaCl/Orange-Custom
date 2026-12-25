@@ -11,6 +11,14 @@ export function activeDefsFor(catalog: Catalog, owner: Definition | undefined): 
   return out;
 }
 export function initialCooldown(def: ActiveDefinition): number { return def.cooldownAmount === 'infinite' ? 1 : def.cooldownAmount; }
+/**
+ * DEV-247（真人 2026-12-25）：工坊「主动效果卡面预览」用——照 `grantActive` 的口径合成一颗实例
+ * （满次数、起始冷却、可用），预览才会和对局里刚发出的那颗同一副面孔：次数不亮「不可用」、
+ * 满次数时冷却行不显示（ActiveCard 自己的口径），无限次数那颗写 `1/∞` 也与局内一致。
+ */
+export function previewActiveInstance(def: ActiveDefinition): ActiveInstance {
+  return { id: `${def.id}-preview`, definitionId: def.id, owner: 'preview', source: { kind: 'gift', sourceId: def.id }, uses: def.maxUses === 'infinite' ? 1 : def.maxUses, cooldownRemaining: initialCooldown(def), usable: true };
+}
 export function isUsesFull(def: ActiveDefinition, inst: ActiveInstance): boolean {
   return def.maxUses !== 'infinite' && !inst.usesInfinite && inst.uses >= def.maxUses;
 }

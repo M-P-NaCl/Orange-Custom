@@ -305,7 +305,7 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
           搬到这里——角色卡右侧那片空白正好用上，一行只有缩略图＋卡名＋数量＋−/＋、整体收紧一档；
           面板窄到放不下时整块折到角色卡下面（flex-wrap，不写媒体查询）。 */}
       <div className="lobby-character-row">
-        {character && <button className="character-card-button" onClick={() => setInspection(inspectDefinition(character))}><CharacterCard character={character} showRuby showTags actives={activeDefsFor(catalog, character)} /></button>}
+        {character && <button className="character-card-button" onClick={() => setInspection(inspectDefinition(character))}><CharacterCard character={character} showRuby showTags actives={activeDefsFor(catalog, character)} onInspectActive={definition => setInspection(inspectDefinition(definition))} /></button>}
         <div className="deck-picked">
           <div className="deck-picked-heading"><span>{t('lobby.deck_picked')}</span></div>
           {pickedRows.length === 0

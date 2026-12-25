@@ -3,12 +3,13 @@ import { validatePack, mergePack } from '../src/shared/content';
 import { createGame, getPlayerView } from '../src/engine/game';
 import { executeEffect } from '../src/engine/effects';
 import { context, grantActive, refreshGiftActives, tickActives } from '../src/engine/helpers';
+import { previewActiveInstance } from '../src/shared/active';
 import { defaultDeck, literal, samplePack, toCatalog, self } from '../src/shared/sample';
 import { ref } from '../src/engine/graphObjects';
 import { createGraph, createNode, type EffectGraphDocument } from '../src/shared/graph/types';
 import { nodeDefinitions } from '../src/shared/graph/registry';
 import { requireCompiledGraph } from '../src/shared/graph/compiler';
-import type { CardDefinition, ContentPack, GameState, Value } from '../src/shared/types';
+import type { CardDefinition, CharacterDefinition, ContentPack, GameState, Statement, Value } from '../src/shared/types';
 
 function activeDef(id: string, extra: Record<string, unknown> = {}) {
   return { id, kind: 'active', name: id, description: 'd', author: 'a', revision: 1, scripts: [], activeType: 'normal', level: 1, cost: 0, maxUses: 3, cooldownAmount: 1, cooldownUnit: 'turn', ...extra };
@@ -212,5 +213,54 @@ describe('gift card actives follow the card (DEV-246)', () => {
     const generated = result.state.players[0].hand.find(c => c.definitionId === 'probe-gift' && c.uid !== 'g1');
     expect(generated).toBeDefined();
     expect(activesOf(result.state, generated!.uid)).toHaveLength(1);
+  });
+});
+
+// DEV-247：工坊「主动效果卡面预览」那份合成实例——照 grantActive 的口径（满次数、起始冷却、可用），
+// 预览才会和对局里刚发出的那颗同一副面孔：次数不亮「不可用」、满次数时冷却行不显示。
+describe('active preview instance (DEV-247)', () => {
+  it('mirrors a freshly granted instance for finite and infinite uses', () => {
+    const finite = previewActiveInstance(activeDef('a1', { maxUses: 3, cooldownAmount: 2 }) as never);
+    expect(finite.definitionId).toBe('a1');
+    expect(finite.uses).toBe(3);
+    expect(finite.cooldownRemaining).toBe(2);
+    expect(finite.usable).toBe(true);
+    const infinite = previewActiveInstance(activeDef('a2', { maxUses: 'infinite', cooldownAmount: 'infinite' }) as never);
+    expect(infinite.uses).toBe(1);
+    expect(infinite.cooldownRemaining).toBe(1);
+  });
+});
+
+// DEV-249（真人 2026-12-25）：用主动效果获得随从时不弹弹窗。根因两处——
+// ① `presentationOrigin` 不认 catalog.actives（主动效果也是一类可署名来源），来源标签解析为空；
+// ② 随从获得／交换／失去那三条演出押在来源标签上（`...(origin && { presentation })`），标签一空整条不弹。
+// 修复：presentationOrigin 补上主动效果一档；那三条改成署名可选（与卡片移交／储备／弹窗提示同一档）。
+describe('follower popup from an active effect (DEV-249)', () => {
+  function followerState(): GameState {
+    const catalog = toCatalog(samplePack());
+    const state = createGame(catalog, 'seed-orbit', [{ id: 'u0', name: '玩家', characterId: 'seed-wanderer', deck: defaultDeck(catalog), cpu: false }], 42);
+    state.catalog.characters['test-follower'] = { ...state.catalog.characters['seed-wild'], id: 'test-follower', name: '随从小队', role: 'follower', hp: 8, atk: 1, def: 1, evd: 0, rec: 2, stars: undefined, scripts: [] } as CharacterDefinition;
+    return state;
+  }
+  const grantBody: Statement[] = [{ op: 'grantFollower', target: self, characterId: 'test-follower' }];
+
+  it('pops the follower cue when an active effect grants a follower, labelled with the active', () => {
+    const s = followerState();
+    (s.catalog.actives ??= {})['probe-a'] = { id: 'probe-a', kind: 'active', name: '探针', description: '', author: 'a', revision: 1, scripts: [{ event: 'onPlay', body: grantBody }], activeType: 'normal', level: 1, cost: 0, maxUses: 3, cooldownAmount: 1, cooldownUnit: 'turn' } as never;
+    const inst = grantActive(s, 'u0', s.catalog.actives['probe-a'], { kind: 'character', sourceId: 'seed-wanderer' });
+    const result = executeEffect(s, { sourceId: 'probe-a', hook: 'onPlay', context: context(s, 'u0'), activeInstanceId: inst.id }, [], true);
+    expect(result.trace.error).toBeUndefined();
+    expect(result.state.players[0].follower).toBeDefined();
+    const cue = result.state.events.find(event => event.presentation?.type === 'follower');
+    expect(cue?.presentation).toMatchObject({ type: 'follower', actor: result.state.players[0].follower!.id, action: 'gain', name: '随从小队', source: '主动效果「探针」' });
+  });
+
+  it('keeps popping the follower cue from a card source with its own label (control)', () => {
+    const s = followerState();
+    s.catalog.cards['test-effect'] = { ...s.catalog.cards['seed-pocket'], id: 'test-effect', name: '测试效果', cost: 0, scripts: [{ event: 'onPlay', body: grantBody }] };
+    const result = executeEffect(s, { sourceId: 'test-effect', hook: 'onPlay', context: context(s, 'u0') }, [], true);
+    expect(result.trace.error).toBeUndefined();
+    const cue = result.state.events.find(event => event.presentation?.type === 'follower');
+    expect(cue?.presentation).toMatchObject({ type: 'follower', action: 'gain', name: '随从小队', source: '卡片「测试效果」' });
   });
 });

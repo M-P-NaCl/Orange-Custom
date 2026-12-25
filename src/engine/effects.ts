@@ -1086,7 +1086,8 @@ function effectRunner(
           const follower: FollowerInstance = { id: uid(s, 'f'), characterId: definition.id, hp: definition.hp, statuses: [], ko: false, recovery: definition.rec, battleMode: mode, scopeDef, scopeAtk, share, swap, revive };
           target.follower = follower;
           const origin = presentationOrigin(s, currentSource);
-          log(s, t('engine.log.follower_gained', { owner: unitName(s, target.id), name: definition.name }), 'info', { player: target.id, sourceId: currentSource, ...(origin && { presentation: { type: 'follower', actor: follower.id, action: 'gain', name: definition.name, source: origin } }) });
+          // DEV-249：弹窗不再押在来源标签上——署名可选（与卡片移交／储备／弹窗提示同一档），来源解析不到也照弹。
+          log(s, t('engine.log.follower_gained', { owner: unitName(s, target.id), name: definition.name }), 'info', { player: target.id, sourceId: currentSource, presentation: { type: 'follower', actor: follower.id, action: 'gain', name: definition.name, ...(origin && { source: origin }) } });
           break;
         }
         // FB-138：「随从交换」——玩家的角色与随从的角色互换（生命各得对方当前的数值、夹在新身体上限内）；
@@ -1106,7 +1107,7 @@ function effectRunner(
           target.ko = asNumber(target.hp) <= 0;
           follower.ko = asNumber(follower.hp) <= 0;
           const origin = presentationOrigin(s, currentSource);
-          log(s, t('engine.log.follower_swapped', { owner: unitName(s, target.id), name: followerName }), 'info', { player: target.id, sourceId: currentSource, ...(origin && { presentation: { type: 'follower', actor: follower.id, action: 'swap', name: followerName, source: origin } }) });
+          log(s, t('engine.log.follower_swapped', { owner: unitName(s, target.id), name: followerName }), 'info', { player: target.id, sourceId: currentSource, presentation: { type: 'follower', actor: follower.id, action: 'swap', name: followerName, ...(origin && { source: origin }) } });
           break;
         }
         // FB-138：「失去随从」——移除这位玩家现有的随从（标 removed：徽标隐藏、查询不返回，
@@ -1117,7 +1118,7 @@ function effectRunner(
           if (!follower) throw new Error(t('engine.error.follower_missing', { name: unitName(s, target.id) }));
           follower.removed = true;
           const origin = presentationOrigin(s, currentSource);
-          log(s, t('engine.log.follower_lost', { owner: unitName(s, target.id), name: unitName(s, follower.id) }), 'info', { player: target.id, sourceId: currentSource, ...(origin && { presentation: { type: 'follower', actor: follower.id, action: 'lose', name: unitName(s, follower.id), source: origin } }) });
+          log(s, t('engine.log.follower_lost', { owner: unitName(s, target.id), name: unitName(s, follower.id) }), 'info', { player: target.id, sourceId: currentSource, presentation: { type: 'follower', actor: follower.id, action: 'lose', name: unitName(s, follower.id), ...(origin && { source: origin }) } });
           break;
         }
         case 'log': log(s, node.text, 'card', { sourceId: currentSource }); break;

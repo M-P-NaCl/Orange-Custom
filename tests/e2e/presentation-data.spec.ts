@@ -614,6 +614,21 @@ test('the active-use banner renders in banner format (DEV-244)', async ({ page }
   await expect(banner).toHaveCount(0);
 });
 
+// DEV-249（真人 2026-12-25）：随从获得／交换／失去各弹一条——弹窗不再押在来源标签上
+// （主动效果这类来源解析不到时整条不弹的旧口径撤掉）；来源解析得到时署名照旧显示。
+test('the follower cue renders gain with its source label (DEV-249)', async ({ page }) => {
+  const { emit } = await match(page);
+  emit({ type: 'follower', actor: 'f-test', action: 'gain', name: '随从小队', source: '主动效果「测试主动」' });
+  await page.clock.runFor(320);
+  const cue = page.locator('.presentation-follower');
+  await expect(cue).toBeVisible();
+  await expect(cue.locator('.cue-eyebrow')).toHaveText('随从');
+  await expect(cue.locator('.cue-notice')).toHaveText('「随从小队」加入了');
+  await expect(cue.locator('.cue-resource-source')).toHaveText('主动效果「测试主动」');
+  await page.clock.runFor(3400);
+  await expect(cue).toHaveCount(0);
+});
+
 // DEV-240：横幅事件在棋子头上浮字，挂在横幅上（cue 推进后仍在）。
 test('banner events float above the pawn after the cue advances (DEV-240)', async ({ page }) => {
   const { emit } = await match(page);

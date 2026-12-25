@@ -1,6 +1,6 @@
 {
   "name": "orange-forge",
-  "version": "1.4.0-preview.2",
+  "version": "1.4.0-preview.3",
   "private": true,
   "type": "module",
   "description": "玩家自由创作的浏览器联机桌游",

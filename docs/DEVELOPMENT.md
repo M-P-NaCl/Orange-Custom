@@ -1,5 +1,38 @@
 # 项目进度与交接
 
+## 2026-12-25 · 1.4.0-preview.3 预览包：`1.4.0-preview.2` 之后的主动效果波（DEV-241～249）
+
+- 基线：`master`／`f67fd64`（preview.2 之后的「主动效果」提交，DEV-241／244／245／246 主体在内），工作树另带快照之后的 DEV-247～249 尾段未提交改动与本轮版本面，保留。真人指令：「将目前的版本打包成新的预览包（版本号仍为1.4.0）」。
+- 版本面：`package.json`／`package-lock.json` 升 `1.4.0-preview.3`（versionCode 派生 `104000003`）；`README.md`、`docs/ANDROID.md`、`试玩说明.md` 同步（本版更新重写为 DEV-241～249 摘要、节点库改 136 种／47 目录、内容版本改 11、版本历史加 `1.4.0-preview.3` 行并保留 `1.4.0-preview.2` 行）。`APP_VERSION`／`RULE_VERSION`／`PROTOCOL_VERSION` 不动；`CONTENT_VERSION` 11 是 DEV-241 所升，本轮打包未动。
+- 包含：DEV-241 主动效果系统（独立作品＋角色／礼物引用 ≤3、B4 三行版式、7 颗节点）；DEV-242 复核修复（引用过编译、`useActive` 节点丢效果、待机选中交不出去、ActiveCard 样式、作品库重复 ID；内置主动效果实装后按真人意见撤掉，仅独立作品一条路）；DEV-243 明细 A3＋卡面 B1 显示；DEV-244 使用横幅＋对局里与手牌同一行（优先在前）；DEV-245 礼物卡幂等重同步＋沙盒开局重刷；DEV-246 实例跟着卡走＋演出快照带 actives；DEV-247 手卡长按明细＋工坊卡面预览；DEV-248 卡面说明走 CardText；DEV-249 随从弹窗不押来源标签＋主动效果来源在弹窗与对局日志认得。
+- 发行：`npm.cmd run package:all`（内部一次 `verify:full -- --keep-going`，同一构建打 Windows ZIP 与签名 arm64 APK，含包内冒烟与 Android 原生双向 LAN 验收）。full 全绿：verification 23 项、tsc 0 错、词条 3834 条／23 域、节点 136／47、单测 60 文件 930 项、浏览器 245 项（122.0s，全程 187.1s）；原生 11 项 PASS。耗时提醒保留七组（app-library／app-play／app-sandbox／app-workshop／graph-config／presentation-choice／presentation-data，20s 预算既有口径）。
+- 产物：Build `3ecd3c0715f724d8`。`release/OrangeCustom-1.4.0-preview.3-win-x64.zip` 42,421,854 字节，SHA-256 `30d6e9d22f219888f4a6eb897e4e02ebf29d9855df80ed3ddf41262ef6de067f`；`release/OrangeCustom-1.4.0-preview.3-android-arm64-v8a.apk` 100,193,447 字节，versionCode `104000003`、非 debug、签名 `a3b75c3c…8282`，SHA-256 `e98c80b79b769c852ba28fddc64474bc0467ce86ff4663827e162c60d181fda3`；两份侧车与联合清单 `release/OrangeCustom-1.4.0-preview.3-release.json` 一致。发行入口把 6 份旧产物（preview.2）搬进 `release/previous/`；`release/` 并排保留 1.4.0-preview.3／1.4.0-preview.2／1.4.0-preview.1，已解压交付目录未动（本次新解压的 `release/OrangeCustom-1.4.0-preview.3-win-x64/` 由打包入口产出）。
+- 状态：1.4.0-preview.3 预览包发布完成。本轮改动保留在未提交工作树（`package.json`、`package-lock.json`、`README.md`、`docs/ANDROID.md`、`试玩说明.md`、本条）。arm64 实机等仍待真人复验，模拟器通过不代替实机。包内 `docs/DEVELOPMENT.md` 为打包前快照，不含本条记录。
+
+## 2026-12-25 · DEV-249 主动效果获得随从不弹弹窗：来源标签解析不认主动效果 ＋ 随从弹窗押在来源标签上
+
+- 基线：`master` / 工作树带 DEV-241…248 未提交改动，保留。真人指令：「目前使用主动效果获得随从时不会弹弹窗。请确认是主动效果的问题还是弹窗的问题。」
+- **复现定位**（引擎级探针，`executeEffect` 直跑）：同一份「获得随从」语句，从**卡片**来源跑有 `type: 'follower'` 演出（弹弹窗）、从**主动效果**来源跑没有。根因两处、两侧各一半：① **主动效果侧**——`presentationOrigin`（`engine/helpers.ts`）只查 cards／characters／maps／reserves 四档，不认 `catalog.actives`；主动效果也是一类可署名来源，来源标签解析为空。② **弹窗侧**——随从获得／交换／失去那三条演出（`engine/effects.ts`）押在来源标签上（`...(origin && { presentation })`），标签一空整条不弹；而卡片移交／储备／弹窗提示都是「署名可选、演出照弹」那一档。待机／战斗选卡打出与「使用主动效果」节点两条主动效果路径都走同一个 `currentSource`＝主动效果定义 ID，所以一并命中。
+- **修复**：① `presentationOrigin` 补 `findActiveDefinition` 一档——主动效果来源解析成「主动效果「X」」（`contentWorkLabel` 的 `active.kind` 词条现成，`helpers.ts` 本就 import 了 `findActiveDefinition`）。② 随从获得／交换／失去三条改成署名可选：演出照弹、`source` 有就带（与卡片移交／储备／弹窗提示同一档）。
+- **追加复核**（真人：「确认其它弹窗/横幅的播放判定与主动效果是否有类似性质的问题」）：逐条核过全部弹窗／横幅的发出判定（`effects.ts` 21 处 `presentation:` ＋ `helpers.ts` 六处资源／抽牌／弃牌／治疗／伤害）——除随从那三条（已修）外，其余全是「演出照发、署名可选」，**没有第二处押注来源标签的**；客户端队列／分组／横幅判定（`presentationQueue`／`playbackSteps`／`isBannerCue`／`blocksChoice`／`GamePresentation` 渲染）全按类型走、与来源无关。**唯一同性质的一处**在日志侧——`logEventSource`（`components/MatchLog.tsx`）的 sourceId 兜底反查同样只查四档、不认 actives：主动效果名下那些没有演出数据的纯日志（保留哪一份随从、跳过选择、结算完成、区域就绪……）在日志里不显示来源行。补上 `findActiveDefinition` 一档即与弹窗同一把查法。`cardConditionMatches`（`engine/cardConditions.ts`）那把同款查法不用动——它的 sourceId 只来自 `passiveSources`（角色／GIFT／随从／野怪／横幅／场地／储备），主动效果根本到不了它那里。
+- 验证：tsc 0 错；`verify:quick` 绿（930 项，`active.test.ts` 新增 DEV-249 两条——主动效果来源弹出带「主动效果「探针」」署名、卡片来源对照照旧）；`presentation.test.ts` 来源标签与日志兜底各补主动效果一档；`verify`（development）绿——e2e 20 组 **193 项全过**（含 app-play／app-sandbox／app-network／presentation-*）；presentation-data 新增「随从弹窗带来源标签」一条（**30 项全绿**）；追加复核后 verify 再绿（8 组 **90 项全过**；app-shell 的 FB-129 并行偶发、单跑绿，与既往口径一致）。
+- 状态：开发完成、未打包。开放口径：随从弹窗的署名是可选字段，来源解析不到时照弹、不显示署名（与卡片移交同档）；主动效果来源的署名统一走「主动效果「X」」。
+
+## 2026-12-25 · DEV-248 主动效果卡面说明走 CardText（引用与注释不再漏明文）
+
+- 基线：`master` / 工作树带 DEV-241…247 未提交改动，保留。真人指令：「目前主动效果卡面中的作品说明没有正常加上各类引用和注释（会显示明文引用格式），将其修改。」
+- **修复**（`components/ActiveCard.tsx`）：这颗主动效果卡（手牌栏那颗与工坊「主动效果卡面预览」那份，同一组件）的 `.active-desc` 原先裸印 `def.description`——作品说明里的引用链接（`[名](card:id)` 那六档）与注释（`[名](note:…)`）以明文引用格式漏在卡面上。改走 `CardText`：与 `HandCard`／`CharacterCard` 卡面同一档，注释与链接渲染成下划线标签（`card-annotation-label`，卡面档不交互）；明细弹窗那侧照旧走它的 interactive 变体，不受影响。`ActiveFaceBlock` 一览行与明细 A3 节本来就不带说明文字，不涉及。
+- 验证：tsc 0 错；`verify:quick` 绿；e2e app-workshop／app-play **40 全绿**——DEV-247 预览那条加钉：说明带注释＋引用链接时预览里是两枚下划线标签（星星／环形地图）、`(note:`／`(map:` 不漏。服务 serving 最新 dist（`index-BGExILsX.js`）。
+- 状态：开发完成、未打包。
+
+## 2026-12-25 · DEV-247 手卡主动效果长按看明细 ＋ 主动效果作品编辑页卡面预览
+
+- 基线：`master` / 工作树带 DEV-241…246 未提交改动，保留。真人指令两条：①「目前手卡中显示的主动效果无法长按查看明细，需要加上。」②「在主动效果的作品编辑页面也加上主动效果的卡面预览。」
+- **手卡主动效果长按明细**：明细弹窗那颗（`ContentDetails`）与长按通道（`useInspectPress`：500ms 长按／右键／键盘 ContextMenu）都是现成的，缺的是接线。① `useInspectPress` 加 `stopPropagation` 档——长按载体嵌在另一颗长按载体里（卡面里的主动效果一览行）时，指针按下与右键都拦住冒泡；不拦的话父级（整张卡面）的定时器／明细会跟着一颗行一起开，两个 inspect 同在 500ms 触发、子级被父级覆盖。② `ActiveFaceBlock` 加可选 `onInspect`：每一行长按开它自己的明细，悬停提示「长按查看主动效果明细」（新词条 `room.ui.title_active_inspect`）；`HandCard`／`CharacterCard` 加可选 `onInspectActive` 透传。③ 接线：`GameHand` 的 `onInspect` 放宽到 `Definition`，手牌栏行里那颗 `ActiveCard` 走同一份 press（长按开明细、点选照旧、长按吞掉那一下点击），`HandCard` 收 `onInspectActive`；`CardChoice`（卡片专用弹窗）同档放宽＋透传；`Play` 等待室「你的角色」那颗 `CharacterCard` 接上。明细内容＝`inspectDefinition(activeDef)`（种类徽章 · LV · 费用 · 次数上限 · 冷却那行＋说明与效果节点）。`FollowerDetails`、`ContentDetails` 内嵌的角色卡面、工坊实时预览照旧纯展示（明细 A3 那一节已覆盖，不重复接线）。
+- **主动效果卡面预览**（`shared/active.ts` ＋ `workshop/Workshop.tsx`）：新增 `previewActiveInstance`——照 `grantActive` 的口径合成一颗实例（满次数、起始冷却、可用；无限次数那颗写 `1/∞`），预览才会和对局里刚发出的那颗同一副面孔（次数不亮「不可用」、满次数时冷却行不显示）。属性页那份 `.live-card-preview`  aside 加第三种（卡片／角色之后）：复用对局那颗 `ActiveCard`＋合成实例，`aria-disabled`／`tabIndex=-1` 照预览档；`card-editor-layout` 的两席网格条件补 `active`。词条 `workshop.arialabel.28`／`workshop.jsx.190`（「主动效果卡面预览」，照 arialabel.5/6 与 jsx.162/163 的成例）。CSS：对局那套 `.active-card` 钉在 `.game-page` 下（game-stage.css／theme-dark.css），预览这边在 `minimal.css` 补 `.live-card-preview .active-card` 同一套值（宽度对齐角色预览那一列 250px、说明默认显示——这是卡面预览不是手牌紧凑档、不可点所以 cursor default），`theme-dark.css` 补深色档同值。
+- 验证：tsc 0 错；check-text 通过（无死 key）；vitest **928 全绿**（`active.test.ts` 新增 previewActiveInstance 一条：有限／无限两档照 grantActive 口径）；`verify:quick` 绿；e2e 三分组 app-play／app-workshop／app-sandbox **65 全绿**——新增 app-workshop「主动效果作品编辑页显示卡面预览」（名字／战斗徽章／✦3·LV.2／5/5／说明／满次数不显示冷却行）＋ app-play 两条「手牌栏那颗主动效果右键开明细」「手卡卡面一览行右键开自己那份明细、整张卡面的长按照旧没被拦掉」。耗时预算＞20s 警告为既有口径。
+- 状态：开发完成、未打包。开放口径：① e2e 点击口径——没进待机选项的手牌整张 `aria-disabled="true"`，Playwright 的 enabled 判据顺着 aria-disabled 链把卡里那一行也判成点不动（测试工具口径，真手指照按）；测试先把那张卡放进选项再按（与 DEV-241 同一档）。② 工坊实时预览与 `FollowerDetails`／`ContentDetails` 内嵌卡面的那一块照旧纯展示（不接长按）；等待室角色卡接了。
+
 ## 2026-12-25 · DEV-246 礼物卡主动效果「跟着卡走」＋演出快照带 actives（沙盒 viewer 回退跟 pending.actor）
 
 - 基线：`master` / 工作树带 DEV-241…245 未提交改动，保留。真人指令：DEV-245 幂等重同步落地后「似乎没有发生变化，移动期间还是会消失」；引擎级复现定位后真人拍板「让礼物卡直接绑定一个主动效果实例跟着走」＋钉住沙盒 viewer。其后真人又补报两条：「用主动效果把礼物卡加进手牌，主动效果没出现」（deckToHand 漏刷，已补发）、「使用卡片期间主动效果似乎还是会临时消失」（演出回放层闪掉，见下）。

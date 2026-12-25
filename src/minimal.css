@@ -420,6 +420,22 @@ html:not([data-theme="dark"]) .app-shell:has(.game-page) .board-area { backgroun
 .af-uses { font-weight: 700; white-space: nowrap; }
 .af-cd { color: #946132; font-weight: 700; white-space: nowrap; }
 .active-sum { display: inline-flex; gap: 5px; align-items: center; flex-wrap: wrap; margin-left: 6px; font-size: 11px; vertical-align: middle; }
+/* DEV-247（真人 2026-12-25）：工坊「主动效果卡面预览」复用对局那颗 ActiveCard——对局那套样式钉在
+   `.game-page` 下（game-stage.css／theme-dark.css），预览这边补同一套值：宽度对齐角色预览那一列、
+   说明默认显示（这是卡面预览，不是手牌里的紧凑卡面）、不可点所以指针回 default。深色档在 theme-dark.css。 */
+.live-card-preview .active-card { display: block; flex: none; width: 250px; max-width: 100%; padding: 6px; border: 1px solid #dce2ce; border-left-width: 4px; border-radius: 9px; background: #fffef8; text-align: left; cursor: default; }
+.live-card-preview .active-card[data-source="character"] { border-left-color: #e8a33d; }
+.live-card-preview .active-card[data-source="gift"] { border-left-color: #e77aa0; }
+.live-card-preview .active-card .active-row1, .live-card-preview .active-card .active-row2, .live-card-preview .active-card .active-row3 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; }
+.live-card-preview .active-card .active-row2, .live-card-preview .active-card .active-row3 { margin-top: 6px; }
+.live-card-preview .active-card .active-icon { font-size: 14px; }
+.live-card-preview .active-card .active-desc { display: block; margin-top: 6px; font-size: 12px; line-height: 1.5; color: #6f7d63; }
+.live-card-preview .active-card .badge { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 7px; color: #fff; white-space: nowrap; }
+.live-card-preview .active-card .badge.normal { background: #2f6f4f; }
+.live-card-preview .active-card .badge.battle { background: #9a4f2f; }
+.live-card-preview .active-card .cost, .live-card-preview .active-card .uses-num { font-weight: 700; white-space: nowrap; }
+.live-card-preview .active-card .cd { font-size: 12px; color: #946132; font-weight: 700; white-space: nowrap; }
+.live-card-preview .active-card .unusable { font-size: 12px; color: #9f4034; font-weight: 700; }
 .reserve-block-link { cursor: pointer; }
 .reserve-block-link:focus-visible { outline: 2px solid #d28d42; }
 .reference-results { max-height: 240px; overflow-y: auto; padding: 0; list-style: none; }

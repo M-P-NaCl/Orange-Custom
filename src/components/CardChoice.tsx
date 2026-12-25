@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CardText } from './CardText';
 import { X } from 'lucide-react';
-import type { Catalog, CardDefinition, PendingChoice } from '../shared/types';
+import type { Catalog, CardDefinition, Definition, PendingChoice } from '../shared/types';
 import { CHOICE_SKIP_VALUE } from '../shared/types';
 import { CARD_ZONE_LABELS } from '../shared/labels';
 import { activeDefsFor } from '../shared/active';
@@ -36,7 +36,7 @@ export function CardChoice({ choice, cards, catalog, enabled, onInspect, onConfi
   /** DEV-243（B1）：解析选项卡面上附加的主动效果用；不传就不显示那一块。 */
   catalog?: Catalog;
   enabled: boolean;
-  onInspect: (card: CardDefinition) => void;
+  onInspect: (definition: Definition) => void;
   /** 单选提交选中那一项；多选提交整组已选（空数组＝「不选择」）。 */
   onConfirm: (values: string[]) => void;
   onClose: () => void;
@@ -96,6 +96,9 @@ export function CardChoice({ choice, cards, catalog, enabled, onInspect, onConfi
         return <div key={option.value} className="card-choice-item">
           <HandCard card={card} selected={isSelected(option.value)} showTags
             actives={catalog ? activeDefsFor(catalog, card) : undefined}
+            // DEV-247：卡面那块主动效果一览的每一行长按（右键同一档）打开它的明细——行嵌在整张卡面
+            // 这颗长按载体里，press 走 stopPropagation 档，卡面那层不会跟着一起开（见 ActiveFaceBlock）。
+            onInspectActive={onInspect}
             aria-pressed={peek || displayOnly ? undefined : isSelected(option.value)}
             // FB-057：只能看那份不给 aria-disabled——它不是「 disabled 的选项」而是一份说明过的展示，
             // 挂了 aria-disabled 会让整张卡变成点不动（长按明细也就跟着点不到了）。「展示列表」同理。

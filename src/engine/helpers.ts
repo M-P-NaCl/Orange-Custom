@@ -413,7 +413,9 @@ export function combatDisplay(s: GameState, id: string): UnitCombat {
  */
 export function presentationOrigin(s: GameState, sourceId: string): string | undefined {
   if (!sourceId || sourceId === '__hook') return undefined;
-  const definition = s.catalog.cards[sourceId] ?? s.catalog.characters[sourceId] ?? s.catalog.maps[sourceId] ?? findReserve(s.catalog, sourceId);
+  // DEV-249：主动效果也是一类可署名来源（catalog.actives）——不认它时来源标签为空，
+  // 押在来源标签上的演出（随从获得／交换／失去那三条）会整条不弹。
+  const definition = s.catalog.cards[sourceId] ?? s.catalog.characters[sourceId] ?? s.catalog.maps[sourceId] ?? findReserve(s.catalog, sourceId) ?? findActiveDefinition(s.catalog, sourceId);
   if (!definition) return undefined;
   return `${contentWorkLabel(definition)}「${definition.name}」`;
 }

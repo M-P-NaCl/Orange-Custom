@@ -31,6 +31,9 @@ describe('presentation queue', () => {
     expect(logEventSource({ ...cue, presentation: undefined, sourceId: 'seed-brave' }, s.catalog)).toBe(origin);
     expect(logEventSource({ ...cue, presentation: undefined }, s.catalog)).toBeUndefined();
     expect(logEventSource({ ...cue, presentation: undefined, sourceId: 'no-such-work' }, s.catalog)).toBeUndefined();
+    // DEV-249：主动效果也是一类可署名来源——日志兜底那条与弹窗的 presentationOrigin 同一把查法。
+    (s.catalog.actives ??= {})['probe-a'] = { id: 'probe-a', kind: 'active', name: '探针', description: '', author: 'a', revision: 1, scripts: [], activeType: 'normal', level: 1, cost: 0, maxUses: 3, cooldownAmount: 1, cooldownUnit: 'turn' } as never;
+    expect(logEventSource({ ...cue, presentation: undefined, sourceId: 'probe-a' }, s.catalog)).toBe('主动效果「探针」');
   });
   it('gives the author notice time to read and never squeezes out the dice cue (FB-032)', () => {
     const short = event(1, { type: 'notice', actor: 'u0', text: '小心陷阱' });
@@ -597,6 +600,9 @@ describe('public presentation facts', () => {
     expect(presentationOrigin(s, 'seed-brave')).toBe(`卡片「${s.catalog.cards['seed-brave'].name}」`);
     expect(presentationOrigin(s, p.characterId)).toBe(`玩家角色「${s.catalog.characters[p.characterId].name}」`);
     expect(presentationOrigin(s, s.mapId)).toBe(`地图「${s.catalog.maps[s.mapId].name}」`);
+    // DEV-249：主动效果也是一类可署名来源（catalog.actives）——不认它时来源标签为空，押在来源上的演出整条不弹。
+    (s.catalog.actives ??= {})['probe-a'] = { id: 'probe-a', kind: 'active', name: '探针', description: '', author: 'a', revision: 1, scripts: [], activeType: 'normal', level: 1, cost: 0, maxUses: 3, cooldownAmount: 1, cooldownUnit: 'turn' } as never;
+    expect(presentationOrigin(s, 'probe-a')).toBe('主动效果「探针」');
     expect(presentationOrigin(s, '__hook')).toBeUndefined();
     expect(presentationOrigin(s, 'missing-id')).toBeUndefined();
     // 不带来源的旧路径（战斗伤害、出卡费用）保持原样。

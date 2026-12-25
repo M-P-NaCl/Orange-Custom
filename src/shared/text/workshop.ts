@@ -580,6 +580,8 @@ export const workshopTexts = {
   'workshop.jsx.187': '传送节点分组',
   'workshop.jsx.188': '双倍效果格（×2）',
   'workshop.jsx.189': '出口',
+  // DEV-247（真人 2026-12-25）：主动效果作品编辑页那块卡面预览的标题（与 arialabel.28 同一句）。
+  'workshop.jsx.190': '主动效果卡面预览',
   'workshop.jsx.191': '出生点配置',
   /* FB-071（真人 11-13 13:31）：地图编辑器重做——取景、框选多选、格子改名、出生点按席位点选。判定都在 shared/mapEditing.ts。 */
   'workshop.map.camera_group': '地图取景',

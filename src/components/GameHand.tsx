@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import type { CardDefinition, PlayerView } from '../shared/types';
+import type { CardDefinition, Definition, PlayerView } from '../shared/types';
 import { HandCard } from './HandCard';
 import { ActiveCard } from './ActiveCard';
 import { useInspectPress } from './useInspectPress';
@@ -20,7 +20,7 @@ const hiddenCard: CardDefinition = {
 
 export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
   game: PlayerView; enabled: boolean; selectedCard?: string;
-  onSelect: (uid: string) => void; onInspect: (card: CardDefinition) => void;
+  onSelect: (uid: string) => void; onInspect: (definition: Definition) => void;
 }) {
   const me = game.players.find(player => player.id === game.you)!;
   const choice = game.pending;
@@ -49,9 +49,12 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
         const def = findActiveDefinition(game.catalog, inst.definitionId);
         if (!def) return null;
         const usable = !!handPick && choice!.options.some(o => o.value === `active:${inst.id}`);
+        // DEV-247：这颗也走长按／右键开明细那条通道（与手牌卡同一份 press）——点选照旧是点选，
+        // 长按只开明细、吞掉那一下点击。明细里是它的定义（种类／LV／费用／次数／冷却＋说明与效果节点）。
         return <ActiveCard key={inst.id} def={def} inst={inst} selected={selectedCard === `active:${inst.id}`}
-          className={usable ? 'usable' : ''} aria-disabled={!usable || !enabled}
-          onClick={() => { if (usable && enabled) onSelect(`active:${inst.id}`); }} />;
+          className={usable ? 'usable' : ''} aria-disabled={!usable || !enabled} title={t('room.ui.title_active_inspect')}
+          onClick={() => { if (usable && enabled) onSelect(`active:${inst.id}`); }}
+          {...press(() => onInspect(def))} />;
       })}
       {me.hand.map(item => {
         const known = game.catalog.cards[item.definitionId];
@@ -66,6 +69,9 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
         return <HandCard key={item.uid} card={card} selected={selectedCard === item.uid}
           // DEV-243（B1）：完整卡面（展开档）才单开这块主动效果一览——紧凑档那张太窄，与风味文本／注音／标签同一档口径。
           actives={mode === 'expanded' ? activeDefsFor(game.catalog, card) : undefined}
+          // DEV-247：那一块里每一行长按（右键同一档）打开这颗主动效果的明细——行嵌在整张卡面
+          // 这颗长按载体里，press 走 stopPropagation 档，卡面那层不会跟着一起开（见 ActiveFaceBlock）。
+          onInspectActive={onInspect}
           // 引擎这一刻算出来的费用：动态卡必须用它，卡面才不会在一局里退回那格静态数字。
           resolvedCost={priced?.cost}
           // FB-147：这份卡片实例是被生成的——卡面最外层边框改虚线（只改边框，透明度与插图照旧）。

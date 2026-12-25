@@ -80,6 +80,57 @@ test('DEV-241 an active effect can be selected and confirmed from the standby wi
   expect(commands.at(-1)?.choiceId).toBe('standby-1');
 });
 
+// DEV-247（真人 2026-12-25）：手卡里显示的主动效果——长按（右键同一档）打开它的明细。
+// 手牌栏里有两处入口：手牌栏行里那颗 ActiveCard，与完整卡面（展开档）上的主动效果一览行——
+// 两处都开自己那份明细；一览行不被整张卡面的长按盖掉（press 走 stopPropagation 档，见 useInspectPress／ActiveFaceBlock）。
+test('DEV-247 the active card in the hand opens its details by long press / right click', async ({ page }) => {
+  const catalog = toCatalog(samplePack());
+  (catalog.actives ??= {})['play-active'] = { id: 'play-active', kind: 'active', name: '测试主动', description: '测试用', author: '', revision: 1, scripts: [], activeType: 'normal', level: 1, cost: 0, maxUses: 3, cooldownAmount: 1, cooldownUnit: 'turn' };
+  catalog.characters['seed-wanderer'].activeIds = ['play-active'];
+  const { view, update } = await match(page, true, false, catalog);
+  const card = page.locator('.hand-cards > .active-card', { hasText: '测试主动' });
+  await expect(card).toBeVisible();
+  await card.click({ button: 'right' });
+  const dialog = page.locator('.content-details');
+  await expect(dialog).toBeVisible();
+  // 明细标题是这颗主动效果，正文带着它定义的档位行（种类 · LV · 费用 · 次数上限 · 冷却）与说明。
+  await expect(dialog.getByRole('heading', { name: '测试主动', exact: true })).toBeVisible();
+  await expect(dialog).toContainText('✦ 0 · 使用次数上限 3');
+  await expect(dialog).toContainText('冷却时间 1 回合');
+  await expect(dialog).toContainText('测试用');
+  await dialog.getByRole('button', { name: '关闭明细', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
+test('DEV-247 the active face items on a hand card open their own details by long press / right click', async ({ page }) => {
+  const catalog = toCatalog(samplePack());
+  (catalog.actives ??= {})['face-active'] = { id: 'face-active', kind: 'active', name: '卡面主动', description: '卡面走查', author: '', revision: 1, scripts: [], activeType: 'normal', level: 1, cost: 0, maxUses: 3, cooldownAmount: 1, cooldownUnit: 'turn' };
+  catalog.cards['face-gift'] = { ...catalog.cards['seed-pocket'], id: 'face-gift', name: '卡面礼物', cardType: 'gift', activeIds: ['face-active'] };
+  const { view, update } = await match(page, true, false, catalog);
+  view.players[0].hand.unshift({ uid: 'face-g1', definitionId: 'face-gift', generated: true });
+  // 这张卡进待机选项（与 DEV-241 同一档）——不进选项时整张卡 aria-disabled="true"，
+  // Playwright 的点击 enabled 判据会顺着 aria-disabled 链把卡里那一行也判成点不动（测试工具的口径，
+  // 真手指照按）；进了选项这张卡才「可用」，卡面那一行也才点得到。
+  view.pending = { id: 'inspect-1', actor: 'u0', kind: 'standby', label: '待机走查', options: [{ value: 'move', label: '掷骰前进' }, { value: 'face-g1', label: '卡面礼物' }] };
+  view.revision++; update();
+  // 卡面那一块只在「展开」档出现——先点开再按。
+  await page.locator('.hand-actions').getByRole('button', { name: '展开', exact: true }).click();
+  const gift = page.locator('.hand-card', { hasText: '卡面礼物' }).first();
+  const item = gift.locator('.active-face-item', { hasText: '卡面主动' });
+  await expect(item).toBeVisible();
+  // 右键一览行：明细是这一行的主动效果、不是整张卡面——行拦住了冒泡（stopPropagation 档）。
+  await item.click({ button: 'right' });
+  const dialog = page.locator('.content-details');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: '卡面主动', exact: true })).toBeVisible();
+  await expect(dialog).toContainText('卡面走查');
+  await dialog.getByRole('button', { name: '关闭明细', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  // 右键卡面的空白处：整张卡面的长按照旧没被一览行拦掉。
+  await gift.locator('h3').click({ button: 'right' });
+  await expect(dialog.getByRole('heading', { name: '卡面礼物', exact: true })).toBeVisible();
+});
+
 test('FB-132 FB-133 FB-135 show map effects, locate banners and open card annotations', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
   const weather = { kind: 'global', id: 'fb133-weather', name: '全场天气', author: '', revision: 1, stacking: 'stack', unit: 'chapter', description: '无持有者天气说明', scripts: [] };
