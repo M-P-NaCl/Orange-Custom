@@ -156,7 +156,7 @@ test('match cues show real values, release choices, and retain the winning board
   }
   emit({ type: 'resource', actor: 'u0', resource: 'hp', delta: -2 });
   await expect(page.locator('.battle-damage')).toContainText('受到 2 点伤害');
-  await expect(page.locator('.pawn-float')).toContainText('-2 HP');
+  await expect(page.locator('.pawn-float')).toContainText('-2 ♥');
   await expect(move).toBeDisabled();
   await page.clock.runFor(1450);
   emit({ type: 'draw', actor: 'cpu-2', count: 2 });
@@ -600,6 +600,53 @@ test('the transfer and generate card popups render the agreed wording (FB-144)',
   await expect(transfer.locator('.presentation-banner-source')).toHaveText('卡片「测试作品」');
   await page.clock.runFor(3400);
   await expect(transfer).toHaveCount(0);
+});
+
+// DEV-244：主动效果使用弹窗（横幅格式）——使用主动效果时右上角横幅栈报一条。
+test('the active-use banner renders in banner format (DEV-244)', async ({ page }) => {
+  const { emit } = await match(page);
+  emit({ type: 'activeUse', actor: 'u0', name: '星辉护佑' });
+  await page.clock.runFor(320);
+  const banner = page.locator('.presentation-banner--activeUse');
+  await expect(banner).toBeVisible();
+  await expect(banner.locator('.presentation-banner-title')).toContainText('使用了主动效果「星辉护佑」');
+  await page.clock.runFor(3400);
+  await expect(banner).toHaveCount(0);
+});
+
+// DEV-240：横幅事件在棋子头上浮字，挂在横幅上（cue 推进后仍在）。
+test('banner events float above the pawn after the cue advances (DEV-240)', async ({ page }) => {
+  const { emit } = await match(page);
+  const pawnFloat = page.locator('[data-player="u0"] .pawn-float');
+  emit({ type: 'draw', actor: 'u0', count: 2 });
+  await page.clock.runFor(320);
+  await expect(pawnFloat).toHaveText('+2 🂡');
+  await page.clock.runFor(900);
+  await expect(pawnFloat).toHaveText('+2 🂡');
+  await page.clock.runFor(2400);
+  emit({ type: 'discard', actor: 'u0', count: 2 });
+  await page.clock.runFor(320);
+  await expect(pawnFloat).toHaveText('-2 🂡');
+  await page.clock.runFor(3400);
+  emit({ type: 'resource', actor: 'u0', resource: 'stars', delta: 2 });
+  await page.clock.runFor(320);
+  await expect(pawnFloat).toHaveText('+2 ✦');
+  await page.clock.runFor(3400);
+  emit({ type: 'resource', actor: 'u0', resource: 'hp', delta: -2 });
+  await page.clock.runFor(320);
+  await expect(pawnFloat).toHaveText('-2 ♥');
+  await page.clock.runFor(3400);
+  emit({ type: 'reserve', actor: 'u0', reserveId: 'r', name: '加速', action: 'gain' });
+  await page.clock.runFor(320);
+  await expect(pawnFloat).toHaveText('+⚑ 加速');
+  await page.clock.runFor(3400);
+  emit({ type: 'cardTransfer', actor: 'u0', from: 'u1' });
+  await page.clock.runFor(320);
+  await expect(pawnFloat).toHaveText('+1 🂡');
+  await page.clock.runFor(3400);
+  emit({ type: 'fieldEvent', actor: '', event: 'sprint', name: '疾行', text: '疾行' });
+  await page.clock.runFor(320);
+  await expect(pawnFloat).toHaveCount(0);
 });
 
 

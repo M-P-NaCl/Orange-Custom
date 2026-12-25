@@ -1,5 +1,72 @@
 # 项目进度与交接
 
+## 2026-12-25 · DEV-246 礼物卡主动效果「跟着卡走」＋演出快照带 actives（沙盒 viewer 回退跟 pending.actor）
+
+- 基线：`master` / 工作树带 DEV-241…245 未提交改动，保留。真人指令：DEV-245 幂等重同步落地后「似乎没有发生变化，移动期间还是会消失」；引擎级复现定位后真人拍板「让礼物卡直接绑定一个主动效果实例跟着走」＋钉住沙盒 viewer。其后真人又补报两条：「用主动效果把礼物卡加进手牌，主动效果没出现」（deckToHand 漏刷，已补发）、「使用卡片期间主动效果似乎还是会临时消失」（演出回放层闪掉，见下）。
+- **复现定位**（引擎级 64 步全链复现，临时脚本已删）：移动／出卡期间引擎实例从不消失、u0 视图每一步都在——根因不在刷新幂等性上。真正的三处：① **滞留／归属押时机**：弃牌／打出／旧式转移节点不刷，实例滞留（回合末弃掉礼物卡后实例还挂着手牌栏照样显示，直到下一次刷新才清），`getPlayerView` 又只按 `owner` 过滤，owner 没跟上就显示在错的人手里；② **演出快照丢 actives**：`capturePresentation` 摊开玩家时没带 `actives`（引擎的 actives 是顶层 `s.actives`、不在玩家身上），逐帧回放（`playbackSteps`）用快照玩家覆盖后手牌栏 `me.actives` 就空了——主动效果在演出期间闪掉、追平后才回来，这是「使用卡片期间临时消失」的真根因（functional 模式 e2e 不逐步回放，所以一直没抓到）；③ **沙盒 viewer 跟 `pending.actor` 走**：战斗里对方被问时手牌栏切到别席——这条后来证明是沙盒「谁来答谁看」的应有口径，不是 bug（见下）。
+- **绑定口径（实例跟着卡走）**：实例的存在与归属绑在卡实例上（`source.sourceUid` 本就是那张卡的 uid）——存在 ⟺ 这张卡在某席手里。补齐全部手牌变动点：踩格拾取进手补发（`game.ts` land 分支）、**「将卡组卡片加入手牌」进手补发（`effects.ts` deckToHand——真人补报的一条漏网：用主动效果把卡组里的礼物卡拉进手牌，它自己的主动效果没出现）**；旧式「转移卡片」节点两边重刷、owner 跟到收件人（`effects.ts`）；回合末弃牌、「弃牌」节点、打出／布防离开手牌即删（`game.ts` discard 分支、`effects.ts` discard 节点与 `executeEffect` 出牌分支）；整件作品移出游戏（`removeDisabled`）一并清。`getPlayerView` 的 `actives` 改按「这张卡在我手里」判（礼物实例），别席非礼物实例照旧按 owner。`refreshGiftActives` 降级为安全网（createGame／startScene 初始同步＋目录改动重同步），幂等口径不动。
+- **演出快照带 actives**（`shared/presentationState.ts`）：`capturePresentation` 玩家 map 补 `actives`（与 `getPlayerView` 同一条：礼物实例按「卡在他手里」、角色按 owner）、`projectPresentation` 按 viewer 过滤——回放步的玩家也带 actives，演出期间手牌栏不再闪掉。`presentation.test.ts` 钉「keeps gift actives on every playback step…(DEV-246)」。
+- **沙盒 viewer 回退钉住**（`workshop/GameSandbox.tsx`）：回到 `pending.actor ?? players[turn]`——战斗里防守方被问时视角切到防守方，那份战斗卡选项（含「不使用卡片」）才渲染得出来（FB-082 那条 e2e 钉的就是它；钉住 `players[turn]` 时防守方被问会显示成「等待」、skip 渲染不出来）。闪掉由「演出快照带 actives」兜住，viewer 跟 pending.actor 是沙盒「谁来答谁看」的应有口径。
+- 验证：tsc 0 错；vitest **927 全绿**（`active.test.ts` DEV-246 五条＋`presentation.test.ts` 回放步带 actives 一条）；`verify:quick` 绿；`verify:presentation` 绿（60 项 e2e 全过，含 FB-082「沙盒战斗掷骰保持手动」）；app-sandbox／app-play／app-workshop e2e 62 全绿。
+- 状态：开发完成、未打包。开放口径：① 手牌「收起」档主动效果跟着一行隐藏——保持现状；② 实例次数／冷却在卡离开手牌即删、抽回时重新发（新实例），跨弃牌堆不保留。
+
+## 2026-12-25 · DEV-245 礼物卡主动效果全量重同步 + 沙盒开局重刷（沙盒里能测礼物卡的主动效果）
+
+- 基线：`master` / 工作树带 DEV-241/242/243/244 未提交改动，保留。真人指令：礼物卡的主动效果只有获得时才会刷新（导致沙盒里无法正常测试），请进行优化。
+- **refreshGiftActives 全量重同步**（`engine/helpers.ts`）：① 礼物卡在手期间 `activeIds` 改动（增／删主动效果）或被引用的主动效果从库里删了，旧实例一并滤掉（原先只滤「礼物卡离开手牌」这一种）；② 删除范围收在本席（`a.owner !== ownerId` 直接保留）——原先按「礼物卡不在本席手里」一刀切，`for (const p of players) refresh…` 循环一遍会把前面几席的实例全删掉，沙盒里就只剩最后一席有主动效果；③ 重同步改成**幂等**：先把这一席手上每张礼物卡当前该有的主动效果收齐成快照，再滤掉多余实例、补发缺的，已存在的实例认下来（次数／冷却不重置）——移动期间引擎反复刷新也不会再多发或漏发，这是礼物卡主动效果「时隐时现、移动期间消失」的根因。
+- **沙盒开局重刷**（`workshop/GameSandbox.tsx` 的 `startScene`）：沙盒把礼物卡直接塞进手牌（不走抽牌），`startScene` 克隆局面后按当前手牌 `refreshGiftActives` 一遍——于是沙盒里把礼物卡搁进手牌再开局就能测到它附加的主动效果，不必先「获得」。
+- 验证：tsc 0 错；vitest **921 全绿**（`active.test.ts` 新增「礼物卡搁进手牌后 refreshGiftActives 发出主动效果、视图带着」一条）；`verify:quick` 绿。e2e：app-sandbox 新增「礼物卡附加的主动效果在沙盒里可用（含掷骰前进移动期间仍在）」；app-sandbox／app-play／app-workshop／app-lobby／presentation-choice／presentation-data／presentation-layout 全绿。
+- 状态：开发完成、未打包。开放口径：沙盒起步卡组本身含这张礼物卡，手上可能不止一张、主动效果不止一颗，e2e 钉「有且可用」。
+
+## 2026-12-25 · DEV-244 主动效果使用横幅 + 对局里主动效果与手牌同一行（优先在前）
+
+- 基线：`master` / 工作树带 DEV-241/242/243 未提交改动，保留。真人指令两条：① 给主动效果增加使用弹窗（横幅格式）；② 对局里把主动效果从手牌区域分离——先议「单独一栏、手牌下方、可单独展开收起」，真人随后改方案为「不单独做区域，与手牌放在同一行、主动效果优先显示在前」。
+- **使用横幅（横幅格式）**：新增演出判别联合变体 `{ type: 'activeUse'; actor; name; source? }`（`shared/types.ts`）。引擎 `effects.ts` 加 `logActiveUse()`——待机／战斗选卡打出主动效果（`executeEffect` 见 `activation.activeInstanceId`）与「使用主动效果」节点（`action:useActive`）都在 onPlay 结算**之前**报一条，于是右上角横幅先出现、效果结算随后。`presentationQueue.ts` 把 `activeUse` 收进 `BANNER_TYPES`（横条栈、队列占位 700ms、停留 3200ms、不压选择、无棋子浮字）；`GamePresentation.tsx` 的 `bannerContent` 加一档（图标 Sparkles、标题走 `active.use_cue`＝「{actor} 使用了主动效果「{name}」」）。词条 `active.use_cue` 进 `shared/text/uiRoom.ts`。
+- **对局手牌栏**：`GameHand.tsx` 把原本单开在手牌上方那一栏 `.active-cards` 撤掉，主动效果卡（`ActiveCard`）直接排进 `.hand-cards` 那一行、**优先排在手牌卡之前**；「空手牌」提示改判成「手牌与主动效果都空」才显示。`.active-card` 自身样式不挂 `.active-cards`（`game-stage.css` 写的是 `.game-page .active-card`），移进 `.hand-cards` 后样式照旧；`.game-page .active-cards` 那条规则随之闲置（留着未删）。手牌「收起」档连这一行一起隐藏——主动效果同随（与「同一行」口径一致）。**真人随后补一条**：主动效果作为选项出现在地图右下角那块选择窗口（操作坞）里的那一份也去掉——`Play.tsx` 的 `actionOptions` 把手牌卡与 `active:` 选项一并滤掉（待机／战斗／弃牌这几档），主动效果只在手牌栏里点选、再按确认键。
+- 验证：tsc 0 错；vitest **920 全绿**（`active.test.ts` 新增「使用主动效果报 activeUse 横幅演出」一条）；`verify:quick` 绿。e2e：presentation-data 新增「activeUse 横幅按横幅格式渲染」、app-play DEV-241 追加「主动效果卡在手牌栏里、排在手牌卡之前」＋「操作坞仍列移动、不列主动效果」断言；app-play／app-sandbox／presentation-choice／presentation-data／presentation-layout／app-lobby 全绿。
+- 状态：开发完成、未打包。开放口径：使用横幅参数沿用 DEV-234（700／3200ms）；手牌「收起」档连主动效果一起隐藏，若要收起时仍留主动效果再说。
+
+## 2026-12-25 · DEV-243 主动效果显示（明细 A3 + 卡面 B1）实装：明细单开一节紧跟卡文、卡面单开一块
+
+- 基线：`master` / 工作树带 DEV-241/242 未提交改动，保留。真人指令：让主动效果显示在角色／卡片的**明细**与**卡面**中——明细按「关联作品」的现成样式处理、卡面单开一块信息显示；先做几版预览、再定方案。预览页 `showcase/active-display.html`（六版，链真实 CSS、带深色开关）。**真人拍板：明细用 A3、卡面用 B1**，并追加「明细窗口中主动效果的位置需要更靠上，紧接着卡文（介绍）」。
+- **数据口径（定义级）**：明细（`ContentDetails` 看 `current.definition`）与卡面（`HandCard` 收 `CardDefinition`、`CharacterCard` 收 `CharacterDefinition`）都没有对局实例，所以状态摘要显示**定义配置**——类型徽章（通常／战斗）+ `✦cost·LV.level` + 次数上限（`maxUses`，`'infinite'`→∞）+ 冷却配置（`cooldownAmount`+`cooldownUnit`，`'infinite'`→∞）。实例态（当前次数／剩余冷却／不可用）由对局那颗 `ActiveCard` 行与明细承担，不在卡面重复。
+- **明细 A3（`ContentDetails.tsx`）**：在「作者说明／卡文」与 FlavorText 之后、「关联储备／关联作品」**之前**单开一节「主动效果」（真人要求更靠上、紧跟卡文）。每项行式同关联作品：`reserve-link` 跳转链接（点开那件主动效果的明细）+ 小字「主动效果」标签（`contentWorkLabel`）+ 行内状态摘要（类型徽章 + `✦cost·LV` + 次数 + 冷却）。`attachedActives` 由 `current.definition` 的 `activeIds` 经 `catalog.actives` 解析。
+- **卡面 B1（`ActiveFaceBlock.tsx` 新组件 + `HandCard.tsx`／`CharacterCard.tsx`）**：描述／介绍文字之后单开一块浅底细框，列缩略 ActiveCard（图标 + 名 + 类型徽章 + `✦cost·LV` + 次数上限 + 冷却配置）；来源左边框色 角色橙黄 `#e8a33d`／礼物粉 `#e77aa0`。两组件加可选 `actives?: ActiveDefinition[]`，调用方用 `activeDefsFor(catalog, definition)` 解析后送进来。
+- **接线**：`GameHand`（仅展开档，紧凑档太窄，与风味文本／注音／标签同档）、`Play`（等待室「你的角色」+ `CardChoice` 加 `catalog` prop）、`Workshop` 实时预览（卡片／角色两处）、`FollowerDetails`。`ContentDetails` 内嵌的 `CharacterCard` 不传（明细那节已覆盖，不重复）。CSS：`minimal.css` 新增 `.active-face-block`／`.active-face-item`／`.af-badge`／`.af-cost`／`.af-uses`／`.af-cd`／`.active-sum`（与 `game-stage.css` 那颗 ActiveCard 同值、不挂 `.game-page`），`theme-dark.css` 补深色档。
+- 验证：tsc 0 错；vitest 919 全绿；`verify:quick` 绿；app-workshop／app-play／app-sandbox e2e 全绿（59＋新增 2）。新增 e2e（`app-workshop.spec.ts`）：DEV-243 B1（工坊实时预览卡面那块）、DEV-243 A3（明细那节紧跟卡文、排在关联作品之前）。服务重启在构建 `8a9433de…`（24566）。
+- 状态：A3 + B1 已实装并验证；预览页保留作参照。
+
+## 2026-12-25 · DEV-242 主动效果复核与修复：节点丢效果／引用过不了编译／待机选中交不出去／ActiveCard 样式／作品库重复 ID；内置主动效果实装后按真人意见撤掉（仅单独作品）
+
+- 基线：`master` / `f7151e4`（工作树带 DEV-241 未提交改动，保留）。真人指令：确认主动效果功能、查功能缺失与实现问题、修复、总结推荐。DEV-241 那波没跑成 `verify:quick`（沙箱 EPERM），这一波把欠账一并清了。真人复核追加：内置主动效果删除（仅单独作品实现）＋「无法连接本地数据服务」排查。
+- 复核发现并修复：
+  1. **引用过不了编译**：`active` / `activeDefinition` 两档对象引用漏在三份白名单外——`shared/graph/compiler.ts` 的 zod 类型枚举与 `validValue` 的 `$ref` 白名单、`shared/content.ts` 的 value 枚举。补上后「使用主动效果」那颗的接线才编得动（探针实测：补前报「输入类型错误：使用主动效果」）。
+  2. **节点丢效果**：`useActive` 那颗递归调 `executeEffect` 并把返回值丢掉——主动效果自己的 onPlay 跑在一份克隆上、当场蒸发。改走 `useCard` 同一条在途通道（`runJob` 交进 effectRunner；新增 `runActiveJob` 归位来源与图位、挂起 NeedChoice 时点名到这份主动效果）。探针实测：补前 +5 星蒸发、补后落账且次数／冷却照扣。
+  3. **待机选中交不出去**：`components/Play.tsx` 的 `selectedCard` 守卫只认「在手牌里」，`active:` 选项被一并挡下——选中后确认键一直禁着、根本交不出去。放开 `active:` 前缀；确认键措辞随选中物换（「使用主动效果」，新词条 `room.ui.confirm_active`）。
+  4. **节点口径对齐**：`useActive` 那颗补上「实例属于操作者／礼物那份还在它手里／过使用卡片限制」三条（与待机候选 `usableActives` 同档）；`activeInstanceId` 在待机／战斗那条 activation 上也绑进上下文（`executeEffect` 与卡片实例同档补绑）。
+  5. **ActiveCard 样式补齐**：徽章／费用／次数／冷却／不可用／选中／可用七档——组件早挂了类名、样式一直没补，对局里是一排裸按钮。照 `showcase/active-effects.html`（B4）补浅色（`game-stage.css`）＋深色（`theme-dark.css`）两套；「不可用」指示照版式补上（新词条 `active.unusable`）。
+- **内置主动效果：实装后撤掉**（真人复核拍板「主动效果仅通过单独作品实现」）：本波先按 DEV-241 文档与词条把 `builtInActive`（角色／礼物卡各带一份内层 `ActiveDefinition`、自动授予实例、按 ID 反查、「最多 3 个」按内置＋引用合计判、工坊属性页新建／删除／改标量、「编辑效果节点」进效果页）补齐；真人复核后整体撤掉——`types.ts` 两档字段、`content.ts` schema 与校验循环、`effectRoots.ts` 递归、`active.ts` 的 `builtInActiveOf` 与 `findActiveDefinition` 内置搜索（收回只查目录 `actives`）、`Workshop.tsx` 属性页内置区块与效果页分流、六条 `active.built_in*` 词条与 `validate.active_too_many`、两条单测与一条 e2e 全部回收。主动效果现在只有 `activeIds` 引用独立作品这一条路。
+- **另修「无法连接本地数据服务」**（真人报打开游戏即提示）：根因不在连接——`server/rooms.ts` 启动时的作品升级循环（`upgradePackGraphs` 回填那一档）的桶三元式没认 `kind: 'active'`，把每件主动效果额外抄进 `subgraphs` 桶；`definitions()` 于是把同一件返回两遍，客户端 `validatePack` 撞「内容 ID 不能重复」，被 App 那颗过宽的 `catch` 报成「无法连接本地数据服务」。给三元式补上 `active → actives` 一档即愈（作品库文件本就干净，是内存目录被抄重）。重启服务后 `GET /api/library` 112 件、0 重复、`validatePack` 通过。
+- **另修「引用的主动效果不存在」**（真人报：给作品附加主动效果后保存即提示）：这条跨作品引用原先收在 `validatePack` 里、拿**单包**的 actives 当全集——工坊保存只送当前这一件、被引的主动效果是作品库里的另一件，于是附加一件就报错。把它收进 `validateReferences`（按目录判，与 `grantReserve`／`giveCard`／`hyperId` 那些跨作品引用同档）；`validatePack` 只留宿主规则与重复检查。顺带给 `importPlan.definitionReferenceIds` 补上 `activeIds`（导入勾选时把被引的主动效果一起带进来）。
+- 顺带清账：`docs/NODES.md` 重生成（DEV-241 加了 7 颗主动效果节点却没重生成；现 136 节点／47 目录）；`node-catalog` e2e 的目录清单补「主动效果」一档；`shared/active.ts` 的默认图名走词条（消掉最后一条未登记中文残留）；删 dead key `active.number`。
+- 验证：`tsc` 0 错；`vitest run` 60 文件 **919** 项全绿（`tests/active.test.ts` 8 项：内容校验／引用按目录解析／引用存包／冷却 tick／`useActive` 节点三连——对照、节点落账、拒别人实例）；`verify:quick` 全绿；e2e `app-workshop` **24** 项全绿（含 DEV-242 附加主动效果保存、DEV-241 待机主动效果选中确认在 `app-play`），`app-sandbox,node-catalog,graph-config,graph-edit,graph-flow,presentation-*` 此前全绿。耗时预算警告（app-workshop ＞20s）为既有口径。
+- 状态：开发完成、未打包；服务已用新构建（`b9eee325…`）重启，`GET /api/library` 干净。
+- **推荐后续**：① CPU／超时接管不会用主动效果（候选过滤只认手牌卡，主动效果一律落空）；② 没有「挑一份主动效果实例」的便捷节点——单位属性 `actives` 是一份列表，`useActive` 要单个实例，作者得自己接列表取下标；③ 主动效果作品在工坊试跑台前没有事件可选（新建时 `scripts` 为空，存过一次编译出 onPlay 才可试）；④ 随从不认 `useActive`／`useCard`（`ctx.self` 是随从时查不到玩家，静默失败）；⑤ 礼物卡被移除时那份主动效果实例要等下一次 `refreshGiftActives` 才清，视图里会短暂多一张（既有口径，非本波引入）。
+
+## 2026-12-24 · DEV-241 主动效果系统：独立作品 + 角色/礼物引用（≤3）+ 内置，B4 三行版式
+
+- 基线：`master` / `f7151e4`（工作树带 DEV-240 未提交改动，保留）。真人拍板：版式先行（`showcase/active-effects.html`），最终 B4 三行（标题 / 费用 / 次数+冷却），来源只用边框色（角色橙黄、礼物粉色），描述不加「使用时」，小图标用字符。
+- 实现：`kind: 'active'`（`activeType`、`icon`、`maxUses`/`cooldownAmount` 可 `∞`）；角色/礼物 `activeIds`（≤3）+ `builtInActive`；`GameState.actives`、待机/战斗 `active:` 选项、冷却扣减、礼物转交继承；节点 `useActive`/`setActiveUses`（含 `infinite`）/`setActiveCooldown`/`setActiveUsable`/查询；`ActiveCard` + 工坊表单；`CONTENT_VERSION` 11。
+- 验证：`tsc` 0 错；`vitest run` 60 文件 914 项全绿；`verify:quick` 受沙箱管道限制未跑（`git ls-files` EPERM），浏览器 e2e 待补。
+- 状态：开发完成、未打包。
+
+## 2026-12-24 · DEV-240 横幅事件棋子浮字：六种横幅（除 `fieldEvent`）在棋子头上浮图标文字，挂在横幅上、按图标与颜色区分增减
+
+- 基线：`master` / `f7151e4`（工作树干净）。真人要求：横幅化后演出不足，参考星星变化的棋子浮字；`showcase/pawn-floats.html` 先预览、确认后实装（字号 27px、描边 5px；每种统一为增减两色中点：星星 `#f3c038`、HP `#ec7063`、卡片 `#5dd390`、储备 `#f37dad`；增加描边浅色白／深色黑，减少纯黑字）。
+- 实现：`presentationQueue.pawnFloatFor()` 映射六种类型（`draw`／`cardTransfer`／`cardGenerated` 统一 `+N 🂡`，`discard` `-N 🂡`，`reserve` `±⚑ {name}`）；`Board` 新增 `floats` prop（横幅列表＋当前 `cue` 去重、同棋子叠高 18px）；`Play` 接线；`game-presentation.css`／`theme-dark.css` 钉字号、描边与双主题增减色。
+- 验证：`verify:quick` 全绿；`verify -- --e2e=presentation-data` 全绿（新增 DEV-240 判据：`cue` 推进 900ms 后浮字仍在、`fieldEvent` 无浮字）；`verify:presentation` 全绿。
+- 状态：开发完成、未打包。
+
 ## 2026-12-23 · 1.4.0-preview.2 预览包：`1.4.0-preview.1` 之后的新改动（DEV-239）
 
 - 基线：`master` / `47fa78c`（`1.4.0-preview.1` 打包提交，工作树带 DEV-239 未提交改动，保留）。真人要求：「将新的改动打包为新的预览包」。

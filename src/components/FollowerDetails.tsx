@@ -3,6 +3,7 @@ import { t } from '../shared/text';
 import { displayValue } from '../shared/effectValues';
 import { STAT_LABELS } from '../shared/labels';
 import type { PlayerView } from '../shared/types';
+import { activeDefsFor } from '../shared/active';
 import { CharacterCard } from './CharacterCard';
 
 /**
@@ -32,7 +33,7 @@ export function FollowerDetails({ game, followerId, close }: { game: PlayerView;
   return <dialog className="content-details follower-details" ref={dialog} aria-labelledby="follower-details-heading" onClose={close} onCancel={event => { event.preventDefault(); close(); }}>
     <header><h2 id="follower-details-heading">{t('room.ui.follower_details', { name: character?.name ?? follower.characterId })}</h2><button className="button secondary" onClick={close}>{t('room.ui.jsx.6')}</button></header>
     <p>{t('room.ui.follower_owner', { name: owner.name })}</p>
-    {character && <CharacterCard character={character} withDescription={false} />}
+    {character && <CharacterCard character={character} withDescription={false} actives={activeDefsFor(game.catalog, character)} />}
     <p><strong>{t('common.stat.hp')}</strong> {displayValue(follower.hp)} / {combat?.maxHp ?? character?.hp ?? 0}{follower.ko ? t('room.ui.follower_ko') : ''}</p>
     <p>{(['atk', 'def', 'evd', 'rec'] as const).map(key => <span key={key}>{t('room.ui.follower_stat', { stat: STAT_LABELS[key], value: displayValue(combat?.[key] ?? character?.[key] ?? 0) })}</span>)}</p>
     {follower.statuses.length > 0 && <section aria-label={t('room.ui.follower_statuses')}><h3>{t('room.ui.follower_statuses')}</h3><ul>{follower.statuses.map(status => <li key={status.id}>{t('room.ui.jsxp.24', { p0: String(status.stat), p1: status.amount >= 0 ? '+' : '', p2: String(status.amount), p3: String(status.remaining), p4: String(status.unit) })}</li>)}</ul></section>}

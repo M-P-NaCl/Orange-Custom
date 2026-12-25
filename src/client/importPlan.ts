@@ -44,6 +44,8 @@ export function definitionReferenceIds(definition: Definition): string[] {
   add(map.bossId); add(map.mineCardId); add(map.hyperId);
   for (const id of map.wildIds ?? []) add(id);
   for (const id of map.sporeCardIds ?? []) add(id);
+  // DEV-241：角色／礼物卡附加的独立主动效果也是跨作品引用——导入勾选时要把被引的那几件一起带进来。
+  for (const id of (definition as { activeIds?: string[] }).activeIds ?? []) add(id);
   for (const id of own) found.delete(id);
   return [...found];
 }

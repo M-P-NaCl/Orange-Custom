@@ -10,7 +10,7 @@ import { mapBoardLayout } from '../shared/mapLayout';
 // 加载与渲染在 components/MapBackground.tsx 一处收口，几何在 shared/mapBackground.ts 一处算；
 // 地图编辑器画布（workshop/MapCanvas.tsx）渲染的是同一份，所以对局内显示与编辑期间相同。
 import { FieldBackgroundLayer, MapBackgroundLayer } from './MapBackground';
-import { movementStepMs } from './presentationQueue';
+import { movementStepMs, pawnFloatFor } from './presentationQueue';
 import { t } from '../shared/text';
 import { bannersOnPanel } from '../shared/bannerStatus';
 import { matchSettingsFieldEvents } from '../shared/matchSettings';
@@ -194,6 +194,8 @@ interface Props { focusRequest?: { panel: string; serial: number }; overlay?: im
   fxExiting?: boolean;
   /** FB-138（真人 2026-12-14）：点棋盘上那颗随从徽标时打开随从明细（对局那边传；地图预览与工坊画布不传）。 */
   onInspectFollower?: (followerId: string) => void;
+  /** DEV-240：横幅事件的浮字源（横幅列表＋当前 cue 去重后由 Board 逐条 `pawnFloatFor`）；不传则不画浮字。 */
+  floats?: GameEvent[];
 }
 /**
  * DEV-228：段级兜底，注入到每段的 <style> 里（真人 2026-12-22「delayMs 不排先后」＋「第一版特效颜色纯黑」
@@ -225,7 +227,7 @@ function customStepFallbackCss(rootClass: string, delayMs: number): string {
     `.${rootClass} .fx-custom { fill: var(--fx-color); }`,
   ].join('\n');
 }
-export function Board({ focusRequest, overlay, selectablePanels = [], selectablePlayers = [], onSelectPlayer, choiceTag, cue, positions, map, game, live, small, selected, onSelect, onMove, showIds, onInspect, cameraTools, marquee, multiSelected = [], onMarqueeSelect, onPanelToggle, spawnSeats, autoOverview, flashes, cameraFlashes, fxExiting, onInspectFollower }: Props) {
+export function Board({ focusRequest, overlay, selectablePanels = [], selectablePlayers = [], onSelectPlayer, choiceTag, cue, positions, map, game, live, small, selected, onSelect, onMove, showIds, onInspect, cameraTools, marquee, multiSelected = [], onMarqueeSelect, onPanelToggle, spawnSeats, autoOverview, flashes, cameraFlashes, fxExiting, onInspectFollower, floats }: Props) {
   const [drag, setDrag] = useState<string>();
   // FB-071：编辑器里的橡皮筋框选（棋盘坐标，画在 svg 里所以跟着镜头一起缩放）与「按住空格平移」的按键状态。
   const [marqueeBox, setMarqueeBox] = useState<{ x0: number; y0: number; x1: number; y1: number; additive: boolean }>();
@@ -883,7 +885,7 @@ export function Board({ focusRequest, overlay, selectablePanels = [], selectable
               : <text className="board-follower-glyph" textAnchor="middle" y="3" fontSize="8.5">{character?.name?.[0] ?? '?'}</text>}
           </g>;
         })()}
-        {cue?.presentation?.type === 'resource' && cue.presentation.actor === player.id && <text key={cue.seq} className={`pawn-float ${cue.presentation.delta < 0 ? 'negative' : ''}`} textAnchor="middle" y="-30">{cue.presentation.delta > 0 ? '+' : ''}{cue.presentation.delta}{cue.presentation.resource === 'hp' ? ' HP' : ' ✦'}</text>}
+        {(() => { const floatsHere: ReturnType<typeof pawnFloatFor>[] = []; const seen = new Set<number>(); for (const event of floats ?? []) { const f = pawnFloatFor(event); if (!f || seen.has(f.seq) || (f.actorId !== player.id && player.follower?.id !== f.actorId)) continue; seen.add(f.seq); floatsHere.push(f); } return floatsHere.map((f, index) => <text key={`float-${f!.seq}`} className={`pawn-float pawn-float--${f!.kind} ${f!.direction}`} textAnchor="middle" y={-30 - index * 18}>{f!.text}</text>); })()}
       </g>;
     })}
     {/* FB-137（真人 2026-12-14「给全局效果增加场地特效」，DEV-192）：场地特效——整张地图的常驻

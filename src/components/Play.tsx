@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, CheckCheck, ChevronRight, Circle, Copy, Dice5, Download, Eye, Flag, Heart, LogOut, Radio, Sparkles, Star, Swords, Timer, Trash2, Upload, UserMinus, Users, Wand2, Wifi, WifiOff } from 'lucide-react';
 import type { ChatMessage, ContentPack, CardType, Definition, PendingChoice, PlayerView } from '../shared/types';
 import { definitions, toCatalog } from '../shared/sample';
+import { activeDefsFor } from '../shared/active';
 import { unavailableCardIds, fieldEvents } from '../shared/content';
 // FB-076（真人 2026-11-13 22:13）：等待室那块「对局设置」的默认值、边界与「场地事件照地图」那份算法。
 // FB-089（真人 2026-11-23 10:43）：同一块里再添「卡组数量」；FB-091（同时 10:51）：再添「游戏节奏」。
@@ -304,7 +305,7 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
           搬到这里——角色卡右侧那片空白正好用上，一行只有缩略图＋卡名＋数量＋−/＋、整体收紧一档；
           面板窄到放不下时整块折到角色卡下面（flex-wrap，不写媒体查询）。 */}
       <div className="lobby-character-row">
-        {character && <button className="character-card-button" onClick={() => setInspection(inspectDefinition(character))}><CharacterCard character={character} showRuby showTags /></button>}
+        {character && <button className="character-card-button" onClick={() => setInspection(inspectDefinition(character))}><CharacterCard character={character} showRuby showTags actives={activeDefsFor(catalog, character)} /></button>}
         <div className="deck-picked">
           <div className="deck-picked-heading"><span>{t('lobby.deck_picked')}</span></div>
           {pickedRows.length === 0
@@ -479,7 +480,9 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
   const canSelectCard = !!cardChoice;
   const selectedCard = canSelectCard && cardSelection?.choiceId === choice.id
     && choice.options.some(option => option.value === cardSelection.uid)
-    && me.hand.some(card => card.uid === cardSelection.uid) ? cardSelection.uid : undefined;
+    // DEV-241：主动效果不在手牌里（它的选项值是 `active:<实例>`），这一道「在手牌里」的守卫
+    // 原先把它一并挡下——选中之后确认键一直禁着、根本交不出去。主动效果照选照确认。
+    && (me.hand.some(card => card.uid === cardSelection.uid) || cardSelection.uid.startsWith('active:')) ? cardSelection.uid : undefined;
 
   function confirmCard() {
     if (!connected || !selectedCard) return;
@@ -566,8 +569,12 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
   const turnHint = game.ended ? t('room.ui.value_11.3') : spectator ? t('room.ui.value_17.2') : !online ? t('room.ui.value_18.2') : battleDecided ? t('room.ui.value_14.3') : !playback.ready ? t('room.ui.value_15.3')
     : myChoice ? t('room.ui.value_21.2') : t('room.ui.value_22.2');
   // 卡片专用选择（弹窗）与多选（FB-149）时都不在操作坞重复列选项；坞里只留重新打开弹窗的入口。
-  const actionOptions = myChoice && !cardChoiceDialog && !multiChoice && !effectBoardKind ? choice.options.filter(option =>
-    !me.hand.some(card => card.uid === option.value) || !['standby', 'battleCard', 'discard'].includes(choice.kind)) : [];
+  // DEV-244：手牌卡与主动效果都排在手牌栏（.hand-cards）里——操作坞（地图右下角那块选择窗口）不再重复列它们；
+  // 主动效果作为选项的那一份去掉，仍可在手牌栏里点选、再按确认键。
+  const actionOptions = myChoice && !cardChoiceDialog && !multiChoice && !effectBoardKind ? choice.options.filter(option => {
+    const inHandRow = me.hand.some(card => card.uid === option.value) || option.value.startsWith('active:');
+    return !inHandRow || !['standby', 'battleCard', 'discard'].includes(choice.kind);
+  }) : [];
   // FB-031：分叉口与虫洞节点都能在棋盘上直接点格子选。候选格由 Board 画成闪动的可点格子，
   // 操作坞里同时补一句提示——棋盘会自动放大跟随棋子（FB-006），候选格有时在视野边上，
   // 只靠格子本身那层描边变化不够显眼。
@@ -591,6 +598,8 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
   const actions = <GameActions label={actionLabel} own={myChoice && !game.ended}
     options={actionOptions} enabled={connected} selectedCard={selectedCard}
     confirmCard={canSelectCard ? confirmCard : undefined}
+    // DEV-241：选中主动效果时确认键换措辞（「使用主动效果」），不再沿用卡片的「使用卡片」。
+    confirmLabel={selectedCard?.startsWith('active:') ? t('room.ui.confirm_active') : undefined}
     openCardPicker={(cardChoiceDialog || multiChoice) && !cardChoiceOpen ? () => setCardChoiceDismissed(undefined) : undefined}
     openDialogLabel={multiChoice ? t('room.ui.choice_open') : undefined}
     hint={boardHint} sendChoice={sendChoice}
@@ -610,7 +619,7 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
       ))}</div>
     </div>
   );
-  return <div aria-busy={!playback.ready} className={`game-page ${game.extraTurn ? 'extra-turn-active ' : ''}${presentation.reduceMotion ? 'motion-reduced' : 'full-motion'}`}><div className="game-toolbar"><div><span className="live-dot" /><strong>{map.name}</strong><span className="subtle">{t('roomx.5260', { p0: tp(game.chapter) })}</span></div><div className="game-controls"><label className="motion-toggle"><input type="checkbox" role="switch" checked={presentation.autoRoll} onChange={event => presentation.setAutoRoll(event.target.checked)} />{t('room.ui.jsx.34')}</label><MusicSwitch allowed={game.settings?.musicAllowed !== false} /><SoundControls /><span className="pace-group"><small className="pace-caption">{t('room.ui.pace_label')}</small><span className="pace-toggle" role="group" aria-label={t('room.ui.pace_label')}>{(['none', 'fast', 'slow'] as const).map(option => <button key={option} type="button" className="button secondary" aria-pressed={presentation.pace === option} aria-label={`${t('room.ui.pace_label')}：${PACE_LABELS[option]}`} title={PACE_HINTS[option]} onClick={() => presentation.setPace(option)}>{PACE_LABELS[option]}</button>)}</span></span>{presentation.followsSystem && <small className="animation-setting-note">{t('room.ui.pace_note', { p0: PACE_LABELS[presentation.pace] })}</small>}<span className="status-pill">{online ? <Wifi size={13} /> : <WifiOff size={13} />}{sandbox ? t('room.ui.s178') : spectator ? t('room.ui.value_12.2') : online ? t('room.ui.s179') : t('room.ui.value_13.3')}</span><button className="icon-button" onClick={onDisconnect} title={spectator ? t('room.ui.s180') : sandbox ? t('room.ui.s181') : t('room.ui.s182')}><LogOut size={17} /></button></div></div>{extraTurnBanner}{online && dropped.length > 0 && <div className="offline-banner" role="status"><WifiOff size={14} /><span><strong>{dropped.map(p => p.name).join('、')}</strong>{t('room.ui.jsx.37')}</span></div>}<div className="game-layout"><section className="board-area"><div className="board-stage"><BannerStack game={game} banners={presentation.banners} /><div className="turn-label"><span className="seat-avatar" style={{ background: SEAT_COLORS[current.seat] }}>{current.seat + 1}</span><div><small>{game.extraTurn ? t('room.ui.extra_turn_active') : t('room.ui.jsx.38')}</small><strong>{current.name}{current.cpu || current.disconnected ? ' · CPU' : ''}</strong><small className="turn-hint" aria-live="polite">{turnHint}</small>{timerLeft !== undefined && <small className={`turn-timer ${timerLeft <= 10 ? 'urgent' : ''}`} aria-live="polite">{t('room.ui.jsxp.19', { p0: tp(timerLeft) })}</small>}</div>{game.bossActive && <span className="boss-alert">{t('room.ui.jsx.39')}</span>}</div><Board focusRequest={focusRequest} autoOverview={!!areaShown || !!effectBoardKind} overlay={areaShown ? <RegionOverlay region={areaShown} panels={map.panels} players={game.players} owner={areaOwner}/> : undefined} cue={cue} flashes={presentation.boardFlashes} cameraFlashes={presentation.cameraFlashes} fxExiting={presentation.exiting} positions={presentation.boardPositions} map={map} game={game} live={incoming} selectablePlayers={selectablePlayers} onSelectPlayer={sendBoardChoice} onInspectFollower={id => setFollowerDetail(id)} selectablePanels={selectablePanels} choiceTag={boardChoiceActive ? (effectBoardKind ? t('room.ui.pick_target') : choice?.kind === 'warpNode' ? t('room.ui.s183') : t('room.ui.s184')) : undefined} onInspect={(panel, type) => setInspection(inspectPanel(map, panel, type, panel.multiplier === 2 || game.activeFieldEvents.includes('miracle'),
+  return <div aria-busy={!playback.ready} className={`game-page ${game.extraTurn ? 'extra-turn-active ' : ''}${presentation.reduceMotion ? 'motion-reduced' : 'full-motion'}`}><div className="game-toolbar"><div><span className="live-dot" /><strong>{map.name}</strong><span className="subtle">{t('roomx.5260', { p0: tp(game.chapter) })}</span></div><div className="game-controls"><label className="motion-toggle"><input type="checkbox" role="switch" checked={presentation.autoRoll} onChange={event => presentation.setAutoRoll(event.target.checked)} />{t('room.ui.jsx.34')}</label><MusicSwitch allowed={game.settings?.musicAllowed !== false} /><SoundControls /><span className="pace-group"><small className="pace-caption">{t('room.ui.pace_label')}</small><span className="pace-toggle" role="group" aria-label={t('room.ui.pace_label')}>{(['none', 'fast', 'slow'] as const).map(option => <button key={option} type="button" className="button secondary" aria-pressed={presentation.pace === option} aria-label={`${t('room.ui.pace_label')}：${PACE_LABELS[option]}`} title={PACE_HINTS[option]} onClick={() => presentation.setPace(option)}>{PACE_LABELS[option]}</button>)}</span></span>{presentation.followsSystem && <small className="animation-setting-note">{t('room.ui.pace_note', { p0: PACE_LABELS[presentation.pace] })}</small>}<span className="status-pill">{online ? <Wifi size={13} /> : <WifiOff size={13} />}{sandbox ? t('room.ui.s178') : spectator ? t('room.ui.value_12.2') : online ? t('room.ui.s179') : t('room.ui.value_13.3')}</span><button className="icon-button" onClick={onDisconnect} title={spectator ? t('room.ui.s180') : sandbox ? t('room.ui.s181') : t('room.ui.s182')}><LogOut size={17} /></button></div></div>{extraTurnBanner}{online && dropped.length > 0 && <div className="offline-banner" role="status"><WifiOff size={14} /><span><strong>{dropped.map(p => p.name).join('、')}</strong>{t('room.ui.jsx.37')}</span></div>}<div className="game-layout"><section className="board-area"><div className="board-stage"><BannerStack game={game} banners={presentation.banners} /><div className="turn-label"><span className="seat-avatar" style={{ background: SEAT_COLORS[current.seat] }}>{current.seat + 1}</span><div><small>{game.extraTurn ? t('room.ui.extra_turn_active') : t('room.ui.jsx.38')}</small><strong>{current.name}{current.cpu || current.disconnected ? ' · CPU' : ''}</strong><small className="turn-hint" aria-live="polite">{turnHint}</small>{timerLeft !== undefined && <small className={`turn-timer ${timerLeft <= 10 ? 'urgent' : ''}`} aria-live="polite">{t('room.ui.jsxp.19', { p0: tp(timerLeft) })}</small>}</div>{game.bossActive && <span className="boss-alert">{t('room.ui.jsx.39')}</span>}</div><Board focusRequest={focusRequest} autoOverview={!!areaShown || !!effectBoardKind} overlay={areaShown ? <RegionOverlay region={areaShown} panels={map.panels} players={game.players} owner={areaOwner}/> : undefined} cue={cue} floats={[...presentation.banners.map(b => b.event), ...(cue ? [cue] : [])]} flashes={presentation.boardFlashes} cameraFlashes={presentation.cameraFlashes} fxExiting={presentation.exiting} positions={presentation.boardPositions} map={map} game={game} live={incoming} selectablePlayers={selectablePlayers} onSelectPlayer={sendBoardChoice} onInspectFollower={id => setFollowerDetail(id)} selectablePanels={selectablePanels} choiceTag={boardChoiceActive ? (effectBoardKind ? t('room.ui.pick_target') : choice?.kind === 'warpNode' ? t('room.ui.s183') : t('room.ui.s184')) : undefined} onInspect={(panel, type) => setInspection(inspectPanel(map, panel, type, panel.multiplier === 2 || game.activeFieldEvents.includes('miracle'),
           // FB-069（真人 11-13 10:30）：这格上插着哪几张旗帜卡交给格子明细列清单，与棋盘那圈席位色外圈同源
           // （`shared/bannerStatus.ts`）。banner 不是隐藏信息，按席位下发的视图里本来就带着 card / owner / panel。
           // FB-080 收尾（真人 2026-11-14 02:14）：顺手把这格上**所有**标记的清单也给明细，让棋盘上那些图标在
@@ -657,7 +666,7 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
     {followerDetail && <FollowerDetails game={game} followerId={followerDetail} close={() => setFollowerDetail(undefined)} />}
     {/* FB-025：「玩家选择」的选项全是卡片时的卡片专用弹窗（卡面 + 长按明细 + 确认选择）；「展示列表」那份只展示不挑选，只留「确认」。
         FB-149：多选（pending 带 multi）也走这份弹窗——切换式点选、个数提示、按 [下限, 上限] 放行「确认选择」，下限 0 另给「不选择」。 */}
-    {cardChoiceOpen && choice && <CardChoice choice={choice} cards={game.catalog.cards} enabled={connected}
+    {cardChoiceOpen && choice && <CardChoice choice={choice} cards={game.catalog.cards} catalog={game.catalog} enabled={connected}
       multi={multiChoice ? choice.multi : undefined}
       onInspect={card => setInspection(inspectDefinition(card))}
       onConfirm={values => multiChoice ? sendChoice(CHOICE_SKIP_VALUE, values) : sendChoice(values[0])}
@@ -667,7 +676,7 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
       displayOnly={choice.displayOnly === true}
       onClose={() => setCardChoiceDismissed(choice.id)} />}
     {/* FB-057：只能看的那一份（公开列表的观众侧 / 没指定选择者那次全员），非模态、只读。 */}
-    {peekChoice && <CardChoice peek choice={peekChoice} cards={game.catalog.cards} enabled={false}
+    {peekChoice && <CardChoice peek choice={peekChoice} cards={game.catalog.cards} catalog={game.catalog} enabled={false}
       watchHint={peekChoice.actor
         ? t('room.ui.hint_public_choice', { name: game.players.find(p => p.id === peekChoice.actor)?.name ?? '' })
         : t('room.ui.hint_public_display')}

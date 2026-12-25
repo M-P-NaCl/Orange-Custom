@@ -8,6 +8,7 @@ import { playPage, fillDeck } from './app.helpers';
 import { SQUARE_WEBP } from './art-fixtures';
 import { CONTENT_VERSION } from '../../src/shared/types';
 import { createGraph, createNode } from '../../src/shared/graph/types';
+import { samplePack, toCatalog } from '../../src/shared/sample';
 
 for (const mobile of [false, true]) test(`FB-136 focused map targets accept another touch after dragging (${mobile ? 'mobile' : 'Windows touch'})`, async ({ browser }) => {
   const context = await browser.newContext({ baseURL: localURL(), hasTouch: true, isMobile: mobile, viewport: mobile ? { width: 390, height: 844 } : { width: 1280, height: 900 } });
@@ -50,6 +51,33 @@ for (const mobile of [false, true]) test(`FB-136 focused map targets accept anot
       expect(commands).toHaveLength(count + 1);
     }
   } finally { await context.close(); }
+});
+
+// DEV-241：待机窗口里的主动效果——选中之后确认键要真的亮起来、交得出去
+// （原先「在手牌里」那道守卫把 `active:` 选项一并挡下，选中后确认一直禁着）。
+test('DEV-241 an active effect can be selected and confirmed from the standby window', async ({ page }) => {
+  const catalog = toCatalog(samplePack());
+  (catalog.actives ??= {})['play-active'] = { id: 'play-active', kind: 'active', name: '测试主动', description: '测试用', author: '', revision: 1, scripts: [], activeType: 'normal', level: 1, cost: 0, maxUses: 3, cooldownAmount: 1, cooldownUnit: 'turn' };
+  catalog.characters['seed-wanderer'].activeIds = ['play-active'];
+  const { view, update, commands } = await match(page, true, false, catalog);
+  const inst = view.players[0].actives![0];
+  expect(inst.definitionId).toBe('play-active');
+  view.pending = { id: 'standby-1', actor: 'u0', kind: 'standby', label: '待机选择', options: [{ value: 'move', label: '移动' }, { value: `active:${inst.id}`, label: '测试主动' }] };
+  view.revision++; update();
+  const card = page.locator('.active-card', { hasText: '测试主动' });
+  await expect(card).toBeVisible();
+  // DEV-244：主动效果与手牌放在同一行、优先排在前面——那颗主动效果卡就在手牌栏（.hand-cards）里、排在手牌卡之前。
+  await expect(page.locator('.hand-cards > .active-card', { hasText: '测试主动' })).toHaveCount(1);
+  await expect(page.locator('.hand-cards > *').first()).toHaveClass(/active-card/);
+  // DEV-244：主动效果不再作为选项出现在地图右下角那块选择窗口（操作坞）里——操作坞仍列「移动」，但不列主动效果。
+  await expect(page.locator('.action-options button', { hasText: '移动' })).toHaveCount(1);
+  await expect(page.locator('.action-options button', { hasText: '测试主动' })).toHaveCount(0);
+  await card.click();
+  const confirm = page.getByRole('button', { name: '使用主动效果', exact: true });
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect.poll(() => commands.at(-1)?.value).toBe(`active:${inst.id}`);
+  expect(commands.at(-1)?.choiceId).toBe('standby-1');
 });
 
 test('FB-132 FB-133 FB-135 show map effects, locate banners and open card annotations', async ({ page, request }) => {

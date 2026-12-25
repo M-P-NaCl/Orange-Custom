@@ -1,4 +1,4 @@
-import type { CharacterDefinition } from '../shared/types';
+import type { ActiveDefinition, CharacterDefinition } from '../shared/types';
 import { t, tp } from '../shared/text';
 import { displayValue } from '../shared/effectValues';
 import { CHARACTER_ROLE_LABELS } from '../shared/labels';
@@ -8,9 +8,11 @@ import { CardTags } from './CardTags';
 import { FlavorText } from './FlavorText';
 import { NameRuby } from './NameRuby';
 import { CardText } from './CardText';
+// DEV-243（B1）：角色卡面说明之后单开的一块——这个角色附加的独立主动效果一览（口径见 ActiveFaceBlock）。
+import { ActiveFaceBlock } from './ActiveFaceBlock';
 
 /** `withDescription` is off inside the details dialog, which renders the same text with jump links. */
-export function CharacterCard({ character, withDescription = true, showFlavor = false, showRuby = false, showTags = false }: {
+export function CharacterCard({ character, withDescription = true, showFlavor = false, showRuby = false, showTags = false, actives }: {
   character: CharacterDefinition; withDescription?: boolean; showFlavor?: boolean;
   /** 作品名注音：完整卡面才给。明细里嵌的这一份不给——那边标题上方已经有同一行注音了。 */
   showRuby?: boolean;
@@ -20,6 +22,8 @@ export function CharacterCard({ character, withDescription = true, showFlavor = 
    * 嵌的那两份照旧不给（明细上方本来就有一排标签胶囊，与 `showRuby` 同一档）。
    */
   showTags?: boolean;
+  /** DEV-243（B1）：这个角色附加的独立主动效果（调用方按 activeIds 解析好后送进来）；有就在卡面说明后单开一块。 */
+  actives?: ActiveDefinition[];
 }) {
   return <div className="character-card">
     {/* DEV-216：角色卡图与正下方那列标签同属左边那一竖条（与 HandCard 的 `.hand-card-media` 同一档；
@@ -34,6 +38,7 @@ export function CharacterCard({ character, withDescription = true, showFlavor = 
       <span className="character-card-stats">HP {character.hp} · ATK {displayValue(character.atk)} · DEF {displayValue(character.def)} · EVD {displayValue(character.evd)} · REC {displayValue(character.rec)}{character.role === 'player' && <>{t('room.ui.jsxp.29', { p0: tp(character.handKeep), p1: tp(character.cardUses) })}</>}</span>
       {withDescription && character.description && <p><CardText text={character.description} /></p>}
       {showFlavor && <FlavorText text={character.flavorText} />}
+      <ActiveFaceBlock actives={actives ?? []} source="character" />
     </div>
   </div>;
 }

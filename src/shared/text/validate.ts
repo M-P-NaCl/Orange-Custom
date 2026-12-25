@@ -36,6 +36,9 @@ export const validateTexts = {
   'validate.character_needs_hyper_card': '{name} 需要一张有效的 Hyper 卡',
   // DEV-205（真人 2026-12-15）：起步卡与 Hyper 卡互斥（工坊那两颗勾选框联动清掉，这里兜住手写的包）。
   'validate.card_starter_hyper_conflict': '「{name}」不能同时是 Hyper 卡与起步卡',
+  'validate.active_attach_host': '「{name}」只能由角色或礼物卡附加主动效果',
+  'validate.active_duplicate': '「{name}」重复附加了同一个主动效果',
+  'validate.active_missing_ref': '「{name}」引用的主动效果不存在',
   'validate.map_boss_invalid': '{name} 的 Boss 无效',
   'validate.map_wild_invalid': '{name} 的野怪无效',
   'validate.map_mine_needs_trap_card': '地雷事件需要指定陷阱卡',

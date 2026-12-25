@@ -171,6 +171,20 @@ html[data-theme="dark"] .game-page .hand-hint{color:#d7a274}
 html[data-theme="dark"] .hand-card{background:#2f2f2f;border-color:#4a4a4a}
 html[data-theme="dark"] .hand-card.usable:hover{background:#363636}
 html[data-theme="dark"] .hand-card.selected,html[data-theme="dark"] .hand-card.selected:hover{border-color:#95a590;outline-color:#95a590;background:#363636}
+/* DEV-241：主动效果卡的深色档——卡底／描边／描述字色，徽章与冷却／不可用的深色配色（照 showcase 的 dark 变量）。
+   减淡与「可用」高亮的透明度规则不分主题（game-stage.css 那两条），这里只换颜色。 */
+html[data-theme="dark"] .game-page .active-card{background:#2f2f2f;border-color:#464646}
+html[data-theme="dark"] .game-page .active-card .active-desc{color:#9a9a9a}
+html[data-theme="dark"] .game-page .active-card .badge.normal{background:#7fb08a}
+html[data-theme="dark"] .game-page .active-card .badge.battle{background:#d9a13a}
+html[data-theme="dark"] .game-page .active-card .cd{color:#d7a274}
+html[data-theme="dark"] .game-page .active-card .unusable{color:#ec7063}
+html[data-theme="dark"] .game-page .active-card.usable{border-color:#5a6b52;box-shadow:0 0 0 2px #ffffff14}
+/* DEV-243（B1/A3）：卡面那块主动效果一览与明细行内摘要的深色档——与上面 ActiveCard 深色档同值。 */
+html[data-theme="dark"] .active-face-block{background:#262a24;border-color:#3c4238}
+html[data-theme="dark"] .af-badge.normal{background:#7fb08a}
+html[data-theme="dark"] .af-badge.battle{background:#d9a13a}
+html[data-theme="dark"] .af-cd{color:#d7a274}
 /* FB-052 空白 Hyper 卡：纯深灰下也淡一档，徽标换成冷灰底，别和橙色的手牌标记混成一种东西。 */
 html[data-theme="dark"] .hand-card.is-blank-hyper{background:#282828;box-shadow:inset 0 0 0 1px #4a4a4a}
 html[data-theme="dark"] .blank-hyper-badge{background:#5c615a;color:#e9e9e9}
@@ -188,6 +202,7 @@ html[data-theme="dark"] .animation-setting-note{color:#8c8c8c}
 html[data-theme="dark"] .presentation-cue{background:#292929f2;border-color:#464646;color:#d5d5d5;box-shadow:0 12px 36px #00000066, inset 0 0 0 5px #ffffff0a}
 html[data-theme="dark"] .presentation-banner{background:#292929f2;border-color:#464646;color:#d5d5d5;box-shadow:0 12px 36px #00000066, inset 0 0 0 5px #ffffff0a}
 html[data-theme="dark"] .presentation-banner-source{color:#9a9a9a}
+html[data-theme="dark"] .pawn-float.gain{stroke:#111}
 html[data-theme="dark"] .cue-die{background:#2f2f2f;border-color:#5b5433;box-shadow:0 7px 0 #35311f;color:#cdd2c8}
 html[data-theme="dark"] .cue-result-final{background:#453d22;color:#ecd9a1}
 html[data-theme="dark"] .cue-result-raw{background:#323232;color:#acacac}

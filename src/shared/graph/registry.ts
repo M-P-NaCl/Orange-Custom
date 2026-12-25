@@ -27,7 +27,7 @@ const unitProperties: [string, string, TypeDescriptor][] = [
   ...identity, ['hp', tx('node.unit_properties_hp'), t.number], ['maxHp', tx('node.unit_properties_max_hp'), t.finite], ['handKeep', STAT_LABELS.handKeep, t.finite], ['stars', tx('node.unit_properties_stars'), t.number],
   ...(['atk', 'def', 'evd', 'rec', 'move'] as const).map(key => [key, STAT_LABELS[key], t.number] as [string, string, TypeDescriptor]),
   ...(['atk', 'def', 'evd', 'rec'] as const).map(key => [`base_${key}`, tx('enginegraph.11124', { p0: STAT_LABELS[key] }), t.number] as [string, string, TypeDescriptor]),
-  ['character', tx('node.unit_properties_character'), t.object('character')], ['reserves', tx('node.unit_properties_reserves'), t.list(t.object('reserve'))],
+  ['character', tx('node.unit_properties_character'), t.object('character')], ['reserves', tx('node.unit_properties_reserves'), t.list(t.object('reserve'))], ['actives', tx('node.unit_properties_actives'), t.list(t.object('active'))],
 ];
 // Unit, player and npc are one merged creature type: every creature reference exposes the same ports,
 // fields that do not apply to the actual kind read as null, and the isPlayer / isWild / boss flags mark the difference.
@@ -54,6 +54,8 @@ export const objectProperties: Record<ObjectKind, ObjectProperty[]> = {
   game: props([['chapter', tx('node.object_properties_chapter'), t.finite], ['extraTurn', tx('node.object_properties_extra_turn'), t.boolean], ['currentPlayer', tx('node.object_properties_current_player'), player], ['players', tx('node.object_properties_players.2'), t.list(player)], ['npcs', tx('node.object_properties_npcs'), t.list(t.object('npc'))], ['map', tx('node.object_properties_map'), t.object('map')], ['battle', tx('node.object_properties_battle'), t.optional(t.object('battle'))], ['fieldCard', tx('node.object_properties_field_card'), t.optional(t.object('card'))], ['fieldEvents', tx('node.object_properties_field_events'), t.list(t.text)], ['movement', tx('node.object_properties_movement'), t.finite], ['deckCount', tx('node.object_properties_deck_count'), t.finite], ['discardCount', tx('node.object_properties_discard_count'), t.finite], ['bossActive', tx('node.object_properties_boss_active'), t.boolean]]),
   event: props(Object.entries(EVENT_FIELD_LABELS).map(([key, label]): [string, string, TypeDescriptor] => [key, label, ['eventHp', 'eventLevel', 'eventRollTotal', 'eventDiceCount', 'eventStacked'].includes(key) ? t.number : key === 'eventMethod' ? t.text : t.optional(t.object(key === 'eventCard' ? 'cardDefinition' : key === 'eventCardUid' ? 'card' : key === 'eventFromPanel' ? 'panel' : 'unit'))]).concat([['amount', tx('node.object_properties_amount'), t.number], ['panel', tx('node.object_properties_panel'), t.optional(t.object('panel'))]])),
   battle: props([['attacker', tx('node.object_properties_attacker'), unit], ['defender', tx('node.object_properties_defender'), unit], ['currentAttacker', tx('node.object_properties_current_attacker'), t.optional(unit)], ['strike', tx('node.object_properties_strike'), t.finite], ['attackRoll', tx('node.object_properties_attack_roll'), t.optional(t.number)], ['revealed', tx('node.object_properties_revealed'), t.boolean]]),
+  active: props([['id', tx('node.object_properties_id'), t.text], ['definition', tx('node.object_properties_definition'), t.object('activeDefinition')], ['owner', tx('node.object_properties_owner.2'), unit], ['uses', tx('node.object_properties_uses'), t.number], ['cooldown', tx('node.object_properties_cooldown'), t.number], ['usable', tx('node.object_properties_usable'), t.boolean]]),
+  activeDefinition: props([...identity, ['activeType', tx('node.object_properties_active_type'), { kind: 'enum', values: ['normal', 'battle'] }], ['icon', tx('node.object_properties_icon'), t.text], ['level', tx('node.creature_properties_level'), t.finite], ['cost', tx('node.object_properties_cost'), t.finite], ['maxUses', tx('node.object_properties_max_uses'), t.number], ['cooldownAmount', tx('node.object_properties_cooldown_amount'), t.number], ['cooldownUnit', tx('node.object_properties_cooldown_unit'), { kind: 'enum', values: ['turn', 'round'] }], ['tags', tx('node.object_properties_tags'), t.list(t.text)]]),
 };
 
 const nodes: NodeDefinition[] = [];
@@ -173,6 +175,28 @@ define('action:useCard', tx('node.actions_use_card'), 'control',
   [port('card', tx('node.actions_use_card_card'), t.optional(t.object('card')), null)],
   [port('success', tx('node.actions_use_card_success'), t.exec), port('failure', tx('node.actions_use_card_failure'), t.exec), next],
   { requireLevel: true, payCost: true }, false, tx('node.actions_use_card_help'));
+define('action:useActive', tx('node.actions_use_active'), 'control',
+  [port('active', tx('node.actions_use_active'), t.optional(t.object('active')), null)],
+  [port('success', tx('node.actions_use_active_success'), t.exec), port('failure', tx('node.actions_use_active_failure'), t.exec), next],
+  { requireLevel: true, payCost: true }, false, tx('node.actions_use_active_help'));
+define('action:setActiveUses', tx('node.actions_set_active_uses'), 'action',
+  [port('target', tx('node.target_target'), t.object('active')), port('amount', tx('node.target_amount'), t.finite, 1)],
+  [result()], { mode: 'set', infinite: false }, false, tx('node.actions_set_active_uses_help'));
+define('action:setActiveCooldown', tx('node.actions_set_active_cooldown'), 'action',
+  [port('target', tx('node.target_target'), t.object('active')), port('amount', tx('node.target_amount'), t.finite, 1)],
+  [result()], {}, false, tx('node.actions_set_active_cooldown_help'));
+define('action:setActiveUsable', tx('node.actions_set_active_usable'), 'action',
+  [port('target', tx('node.target_target'), t.object('active')), port('value', tx('node.define_value.2'), t.boolean, true)],
+  [result()], {}, false, tx('node.actions_set_active_usable_help'));
+define('action:activeUses', tx('node.actions_active_uses'), 'action',
+  [port('target', tx('node.target_target'), t.object('active'))],
+  [result(t.number)], {}, true, tx('node.actions_active_uses_help'));
+define('action:activeCooldown', tx('node.actions_active_cooldown'), 'action',
+  [port('target', tx('node.target_target'), t.object('active'))],
+  [result(t.number)], {}, true, tx('node.actions_active_cooldown_help'));
+define('action:activeUsable', tx('node.actions_active_usable'), 'action',
+  [port('target', tx('node.target_target'), t.object('active'))],
+  [result(t.boolean)], {}, true, tx('node.actions_active_usable_help'));
 // DEV-141（真人 2026-11-30 的 FB-121）：「展示特效」——一次性纯展示的执行节点，与「弹窗提示」「播放音乐」同一个目录。
 // 四个档位（种类／强度／配色／落点）都是节点属性里的代码，取值清单与那条退让梯子只在
 // `shared/effectFlashes.ts` 写一份；三个端口按「落点」与「种类」动态给（见下面 nodeDefinition 那一段）。

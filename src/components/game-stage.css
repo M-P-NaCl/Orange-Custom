@@ -131,6 +131,29 @@
 .game-page .board-stage .hand-expanded .hand-card { flex-basis: 260px; width: 260px; }
 .game-page .board-stage .hand-expanded .hand-card > .hand-card-media { width: 72px; min-width: 72px; }
 .game-page .board-stage .hand-expanded .hand-card p { display: block; max-height: 112px; overflow-y: auto; }
+.game-page .active-cards { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 8px; }
+.game-page .active-card { flex: 0 0 172px; width: 172px; padding: 6px; border: 1px solid #dce2ce; border-left-width: 4px; border-radius: 9px; background: #fffef8; text-align: left; cursor: pointer; }
+.game-page .active-card[data-source="character"] { border-left-color: #e8a33d; }
+.game-page .active-card[data-source="gift"] { border-left-color: #e77aa0; }
+.game-page .active-card .active-row1, .game-page .active-card .active-row2, .game-page .active-card .active-row3 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; }
+.game-page .active-card .active-row2, .game-page .active-card .active-row3 { margin-top: 6px; }
+.game-page .active-card .active-icon { font-size: 14px; }
+.game-page .active-card .active-desc { display: none; margin-top: 6px; font-size: 12px; line-height: 1.5; color: #6f7d63; }
+.game-page .hand-expanded .active-card { flex-basis: 260px; width: 260px; }
+.game-page .hand-expanded .active-card .active-desc { display: block; }
+/* DEV-241：B4 三行版式里徽章／费用／次数／冷却／不可用／选中／可用这七档的样式——组件早就挂了类名，
+   样式却一直没补上，对局里主动效果卡等于一排裸按钮。色值照 showcase/active-effects.html（真人拍板的 B4）。
+   「可用」描边与「非本阶段可用」减淡同一套口径：可用 = 高亮，非可用 = 减淡去饱和（与 .hand-card.restricted 同档）。 */
+.game-page .active-card .badge { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 7px; color: #fff; white-space: nowrap; }
+.game-page .active-card .badge.normal { background: #2f6f4f; }
+.game-page .active-card .badge.battle { background: #9a4f2f; }
+.game-page .active-card .cost { font-weight: 700; white-space: nowrap; }
+.game-page .active-card .uses-num { font-weight: 700; white-space: nowrap; }
+.game-page .active-card .cd { font-size: 12px; color: #946132; font-weight: 700; white-space: nowrap; }
+.game-page .active-card .unusable { font-size: 12px; color: #9f4034; font-weight: 700; }
+.game-page .active-card.selected { outline: 3px solid #77a38a; outline-offset: 1px; }
+.game-page .active-card:not(.usable) { opacity: .5; filter: saturate(.6); }
+.game-page .active-card.usable { border-color: #c8b18a; box-shadow: 0 0 0 2px #ead9b930; opacity: 1; }
 .game-page .hand-hint { font-size: 12px; color: #946132; margin: 6px 0 0; }
 .game-page .board-stage .empty-hand { min-height: 42px; padding: 10px; }
 .game-page .board-stage .board-legend { grid-area: 5 / 1 / 6 / -1; display: block; padding: 4px 12px 8px; background: #f4f5ea; font-size: 10px; }

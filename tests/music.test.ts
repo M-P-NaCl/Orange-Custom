@@ -247,7 +247,7 @@ describe('work music on cards and reserves', () => {
   });
   it('round trips card, reserve and subgraph music through the real content pack', async () => {
     const pack = samplePack();
-    for (const def of pack.definitions) def.music = mapMusic;
+    for (const def of pack.definitions) (def as unknown as Record<string, unknown>).music = mapMusic;
     const withInline = pack.definitions.find((d): d is CardDefinition => d.kind === 'card' && d.inlineReserves?.length !== undefined)!;
     for (const inline of withInline.inlineReserves!) inline.music = mapMusic;
     const fn = createGraph('function', 'fn');

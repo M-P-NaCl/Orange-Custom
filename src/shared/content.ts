@@ -60,7 +60,7 @@ const infinite = z.object({ infinity: z.union([z.literal(1), z.literal(-1)]) }).
 const combatAttribute = z.union([number, infinite]);
 const value: z.ZodType<Value> = z.lazy(() => z.union([
   z.null(), musicValueSchema,
-  z.object({ $ref: z.enum(['unit', 'player', 'npc', 'follower', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle']), id: z.string().max(100) }),
+  z.object({ $ref: z.enum(['unit', 'player', 'npc', 'follower', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle', 'active', 'activeDefinition']), id: z.string().max(100) }),
   z.object({ $record: z.string().max(100), fields: z.record(value) }),
   number, z.string().max(300), z.boolean(),
   infinite,
@@ -212,13 +212,14 @@ const costGraphRef = z.string().min(1).max(100);
 const fieldBackgroundSchema = z.object({
   url: z.string().min(1).max(2000).refine(isValidBackgroundUrl, t('validate.background_url_invalid')),
 }).strict();
-const cardSchema = z.object({ ...base, kind: z.literal('card'), music: musicSchema.optional(), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner', 'field']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), starter: z.boolean().optional(), battleUsable: z.boolean().optional(), dynamicCost: z.boolean().optional(), costGraphId: costGraphRef.optional(), costShowNumber: z.boolean().optional(), fieldFx, background: fieldBackgroundSchema.optional(), inlineReserves: inlineReserveList });
-// FB-077（真人 2026-11-13 22:14）：`stars` 从「所有角色都有的开局星星」改成**只有野怪与 Boss 用的
+const infiniteOrNumber = z.union([z.number().int().min(1).max(1_000_000), z.literal('infinite')]);
+const activeSchema = z.object({ ...base, kind: z.literal('active'), activeType: z.enum(['normal', 'battle']), icon: z.string().max(4).optional(), level: z.number().int().min(1).max(5), cost: number.min(0), maxUses: infiniteOrNumber, cooldownAmount: infiniteOrNumber, cooldownUnit: z.enum(['turn', 'round']) });
+const cardSchema = z.object({ ...base, kind: z.literal('card'), music: musicSchema.optional(), cardType: z.enum(['boost', 'battle', 'trap', 'event', 'gift', 'banner', 'field']), cost: number.min(0), level: z.number().int().min(1).max(5), maxCopies: z.number().int().min(0).max(10), hyper: z.boolean(), starter: z.boolean().optional(), battleUsable: z.boolean().optional(), dynamicCost: z.boolean().optional(), costGraphId: costGraphRef.optional(), costShowNumber: z.boolean().optional(), fieldFx, background: fieldBackgroundSchema.optional(), inlineReserves: inlineReserveList, activeIds: z.array(id).max(3).optional(), });// FB-077（真人 2026-11-13 22:14）：`stars` 从「所有角色都有的开局星星」改成**只有野怪与 Boss 用的 });
 // 「起始持有星星」**——玩家角色那一份在载入时被丢掉（见 validatePack 里的 prepare），真人席位开局几颗星
 // 改由等待室的「对局设置」给（FB-076，src/shared/matchSettings.ts）。字段留着且可选，是为了旧包与旧作品库
 // 里野怪 / Boss 那份照常读，不需要给三类作品各写一套 schema。
-const characterSchema = z.object({ ...base, kind: z.literal('character'), music: musicSchema.optional(), role: z.enum(['player', 'wild', 'boss', 'follower']), hp: number.min(1), handKeep: number.min(1).max(256).default(DEFAULT_HAND_KEEP), cardUses: number.min(1).max(64).default(DEFAULT_CARD_USES), atk: combatAttribute, def: combatAttribute, evd: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0).optional(), inlineReserves: inlineReserveList });
-const mapX = z.number().finite().min(MAP_COORDINATE_LIMITS.left).max(MAP_COORDINATE_LIMITS.right);
+const characterSchema = z.object({ ...base, kind: z.literal('character'), music: musicSchema.optional(), role: z.enum(['player', 'wild', 'boss', 'follower']), hp: number.min(1), handKeep: number.min(1).max(256).default(DEFAULT_HAND_KEEP), cardUses: number.min(1).max(64).default(DEFAULT_CARD_USES), atk: combatAttribute, def: combatAttribute, evd: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0).optional(), inlineReserves: inlineReserveList, activeIds: z.array(id).max(3).optional(), });
+const mapX = z.number().finite().min(MAP_COORDINATE_LIMITS.left).max(MAP_COORDINATE_LIMITS.right);;
 const mapY = z.number().finite().min(MAP_COORDINATE_LIMITS.top).max(MAP_COORDINATE_LIMITS.bottom);
 // DEV-173：地图「背景图片」。作品文件不保存图片本身，只存这条配置——图片是一条网络连接（`url`），
 // 对局与编辑器运行时各自加载；缩放／平铺／位置的几何在 shared/mapBackground.ts 一处算。
@@ -243,6 +244,7 @@ export const definitionSchema = z.discriminatedUnion('kind', [
   z.object({ ...base, kind: z.literal('subgraph'), music: musicSchema.optional(), entryGraphId: z.string().min(1).max(100), effectGraph: graphDocumentSchema }),
   reserveSchema,
   reserveSchema.extend({ kind: z.literal('global') }),
+  activeSchema,
   cardSchema,
   characterSchema,
   z.object({ ...base, kind: z.literal('map'), music: musicSchema.optional(), panels: z.array(z.object({ id, x: mapX, y: mapY, type: z.enum(panelTypes), exits: z.array(id).min(1).max(8), label: z.string().max(40).optional(), warpGroup: z.number().int().min(0).max(3).optional(), multiplier: z.number().int().min(1).max(2).optional() })).min(4).max(256), spawns: z.record(z.array(id).min(4).max(8)), wildIds: z.array(id).min(1).max(16), bossId: id, events: z.array(z.enum(fieldEvents)).max(18), mineCardId: id.optional(), sporeCardIds: z.array(id).max(32).optional(),
@@ -263,7 +265,7 @@ const packLockSchema = z.object({ salt: z.string().min(8).max(64), hash: z.strin
 // FB-143：`CONTENT_VERSION` 升到 8（新卡片种类 field、场地槽与场地背景/特效字段），1～7 继续认——只是不认场地卡的作品。
 // DEV-228 重设计：`CONTENT_VERSION` 升到 10（「自定义特效」改形：参数化＋脚本决定时间线），1～9 继续认——
 // 只是旧那颗节点按新形状读（缺参数＝无端口，视为需重配，不迁移）。
-const packSchema = z.object({ format: z.literal('orange-forge'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(CONTENT_VERSION)]), name, definitions: z.array(definitionSchema).min(1).max(512), lock: packLockSchema.optional() });
+const packSchema = z.object({ format: z.literal('orange-forge'), version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9), z.literal(10), z.literal(CONTENT_VERSION)]), name, definitions: z.array(definitionSchema).min(1).max(512), lock: packLockSchema.optional() });
 const storedCardSchema = cardSchema.extend({
   scripts: z.unknown(),
   inlineReserves: storedInlineReserveList,
@@ -371,6 +373,15 @@ export function validatePack(input: unknown, allowStoredCardScripts = false): Co
   pack.version = CONTENT_VERSION;
   const ids = pack.definitions.flatMap(d => [d.id, ...inlineReservesOf(d).map(reserve => reserve.id)]);
   if (new Set(ids).size !== ids.length) throw new Error(t('validate.definition_id_duplicated'));
+  // DEV-241：activeIds 只许角色与礼物卡带、不许重复（上限 3 个由 activeIds 的 zod .max(3) 兜住）。
+  // 「引用的主动效果不存在」是跨作品引用——工坊保存只送当前这一件、被引的主动效果在作品库里，
+  // 所以这条收在 validateReferences 按目录判（见下），这里不再拿单包里的 actives 当全集。
+  for (const d of pack.definitions) {
+    const owner = d as { kind: string; cardType?: string; activeIds?: string[] };
+    if (!('activeIds' in d) || !d.activeIds?.length) continue;
+    if (owner.kind !== 'character' && !(owner.kind === 'card' && owner.cardType === 'gift')) throw new Error(t('validate.active_attach_host', { name: d.name }));
+    if (new Set(owner.activeIds ?? []).size !== (owner.activeIds ?? []).length) throw new Error(t('validate.active_duplicate', { name: d.name }));
+  }
   for (const definition of pack.definitions) {
     if (!allowStoredCardScripts) validateEffectRoots(definition);
     if (definition.kind === 'map') validateMap(definition);
@@ -543,6 +554,10 @@ export function validateReferences(catalog: Catalog, unavailable: readonly strin
     if (map.events.includes('spores') && (!map.sporeCardIds?.length || map.sporeCardIds.some(id => !catalog.cards[id]))) throw new Error(t('validate.map_spores_needs_custom_cards'));
   }
   for (const definition of definitions(catalog)) {
+    // DEV-241：activeIds 引用的独立主动效果要在目录里找得到——工坊保存只送当前这一件，
+    // 被引的主动效果是作品库里的另一件，得按目录判而不是按单包判。
+    const owner = definition as { activeIds?: string[] };
+    if (owner.activeIds?.some(id => !catalog.actives?.[id])) throw new Error(t('validate.active_missing_ref', { name: definition.name }));
     if (!unavailable.includes(definition.id)) validateScriptReferences(catalog, definition);
   }
 }

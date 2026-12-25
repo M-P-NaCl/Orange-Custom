@@ -21,6 +21,8 @@ import { effectiveStat, type StatAdjustment } from '../shared/statRules';
 // FB-066：「限时属性调整」那份内部储备不弹储备窗，口径集中在 shared/statTuning.ts。
 import { skipsReservePopup } from '../shared/statTuning';
 import { nextChapterReserveTick } from '../shared/turnOrder';
+import { activeDefsFor, findActiveDefinition, initialCooldown, isUsesFull } from '../shared/active';
+import type { ActiveDefinition, ActiveInstance } from '../shared/types';
 
 export interface HookEvent { hook: Hook; context: EffectContext }
 export const bounded = (n: number, min = 0, max = 1_000_000) => Math.max(min, Math.min(max, Math.trunc(n)));
@@ -462,6 +464,7 @@ export function drawCards(s: GameState, id: string, count: number, mode: 'draw' 
   }
   report();
   logRefreshes();
+  refreshGiftActives(s, id);
   // 一行「卡组被重新洗切」对应一次刷新；一次抽牌里洗两轮（卡组 2 张 + 弃牌堆 3 张这种）就写两行。
   function logRefreshes() { for (let i = 0; i < refreshes; i++) log(s, t('engine.plain_34'), 'info'); refreshes = 0; }
 }
@@ -599,6 +602,48 @@ export function removeDisabled(s: GameState, sourceId: string) {
     const removed = new Set([sourceId, ...inlineReservesOf(s.catalog.cards[sourceId] ?? s.catalog.characters[sourceId]).map(reserve => reserve.id)]);
     s.reserves = s.reserves.filter(effect => !removed.has(effect.definitionId));
   }
+  // DEV-246：整件作品移出游戏时，绑在它身上（手牌里那张卡）的礼物卡主动效果实例一并清掉——跟着卡走。
+  for (const p of s.players) refreshGiftActives(s, p.id);
+}
+export function grantActive(s: GameState, owner: string, def: ActiveDefinition, source: ActiveInstance['source']): ActiveInstance {
+  const inst: ActiveInstance = { id: uid(s, 'active-'), definitionId: def.id, owner, source, uses: def.maxUses === 'infinite' ? 1 : def.maxUses, cooldownRemaining: initialCooldown(def), usable: true };
+  (s.actives ??= []).push(inst);
+  return inst;
+}
+export function refreshGiftActives(s: GameState, ownerId: string) {
+  const p = s.players.find(p => p.id === ownerId); if (!p) return;
+  s.actives ??= [];
+  // DEV-245：按（礼物卡实例 uid × definitionId）幂等重同步——先把这一席手上每张礼物卡当前该有的
+  // 主动效果收齐成快照，再滤掉多余实例、补发缺的；已存在的实例认下来（次数／冷却不重置）。
+  // 移动期间引擎会反复刷新，幂等之后就不会再多发或漏发；删除也只动这一席自己的实例（别席的归别席那次刷新管）。
+  const wanted = new Map<string, { defId: string; actives: ActiveDefinition[] }>();
+  for (const card of p.hand) {
+    const def = s.catalog.cards[card.definitionId];
+    if (!def || def.cardType !== 'gift') continue;
+    wanted.set(card.uid, { defId: def.id, actives: activeDefsFor(s.catalog, def) });
+  }
+  s.actives = s.actives.filter(a => {
+    if (a.source.kind !== 'gift') return true;
+    if (a.owner !== ownerId) return true;
+    const entry = wanted.get(a.source.sourceUid ?? '');
+    return !!entry && entry.actives.some(ad => ad.id === a.definitionId);
+  });
+  for (const [uid, entry] of wanted) {
+    for (const ad of entry.actives) {
+      const existing = s.actives.find(a => a.definitionId === ad.id && a.source.sourceUid === uid);
+      if (existing) existing.owner = ownerId;
+      else grantActive(s, ownerId, ad, { kind: 'gift', sourceId: entry.defId, sourceUid: uid });
+    }
+  }
+}
+export function tickActives(s: GameState, scope: 'turn' | 'round') {
+  for (const inst of s.actives ?? []) {
+    const realDef = findActiveDefinition(s.catalog, inst.definitionId);
+    if (!realDef || realDef.cooldownUnit !== scope || realDef.cooldownAmount === 'infinite') continue;
+    if (isUsesFull(realDef, inst)) { inst.cooldownRemaining = realDef.cooldownAmount; continue; }
+    inst.cooldownRemaining--;
+    if (inst.cooldownRemaining <= 0) { inst.uses++; inst.cooldownRemaining = realDef.cooldownAmount; }
+  }
 }
 export function expire(s: GameState, scope: 'turn' | 'chapter' | 'battle', id?: string) {
   for (const p of [...s.players, ...s.npcs, ...followersOf(s)] as Unit[]) {
@@ -609,6 +654,7 @@ export function expire(s: GameState, scope: 'turn' | 'chapter' | 'battle', id?: 
   if (scope === 'turn') {
     expireReserves(s, 'turn', id);
     expireReserves(s, 'eachTurn');
+    tickActives(s, 'turn');
   }
 }
 

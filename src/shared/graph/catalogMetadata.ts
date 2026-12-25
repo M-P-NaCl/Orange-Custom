@@ -51,6 +51,7 @@ export const nodeCategories = [
   { id: 'passive.card', label: tx('node.help.category_card_use') },
   // FB-131：「伤害调整」单独一类（调的不是那七项属性，与属性 / 骰子 / 使用卡片三族都不是一回事）。
   { id: 'passive.damage', label: tx('node.help.category_damage') },
+  { id: 'actives.action', label: tx('active.kind') },
   { id: 'presentation', label: tx('node.help.category_notice') },
   { id: 'debug.log', label: tx('node.help.enrich_node_definition_.7') },
   { id: 'canvas', label: tx('node.help.folders_reroute') },
@@ -94,6 +95,7 @@ const groupedTypes: Record<NodeCategoryId, readonly string[]> = {
   'game.field': ['action:clearField'],
   'cards.handQuery': ['kit:filterHand', 'kit:countHand', 'kit:hasCard'],
   'cards.handAction': ['action:draw', 'action:discard', 'action:giveCard', 'action:transferCard', 'action:discardCard', 'action:setMarker', 'action:useCard'],
+  'actives.action': ['action:useActive', 'action:setActiveUses', 'action:setActiveCooldown', 'action:setActiveUsable', 'action:activeUses', 'action:activeCooldown', 'action:activeUsable'],
   'cards.deckQuery': ['kit:deckTop', 'kit:discardTop'],
   'cards.deckAction': ['action:deckToHand', 'action:deckToDiscard', 'action:addToDeck', 'action:shuffleDeck'],
   'globals.query': ['kit:globalInstances', 'kit:globalLayers'],

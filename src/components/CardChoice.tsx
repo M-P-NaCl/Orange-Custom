@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { CardText } from './CardText';
 import { X } from 'lucide-react';
-import type { CardDefinition, PendingChoice } from '../shared/types';
+import type { Catalog, CardDefinition, PendingChoice } from '../shared/types';
 import { CHOICE_SKIP_VALUE } from '../shared/types';
 import { CARD_ZONE_LABELS } from '../shared/labels';
+import { activeDefsFor } from '../shared/active';
 import { HandCard } from './HandCard';
 import { useInspectPress } from './useInspectPress';
 import { t } from '../shared/text';
@@ -29,9 +30,11 @@ import { t } from '../shared/text';
  * 「确认选择」只在个数落进 [下限, 上限] 时点得动；下限为 0 时另给一枚「不选择」（空结果）。
  * 多选统一走这份弹窗（选项不是卡片也走，按钮档同款切换），不再用操作坞右下角那个小窗口。
  */
-export function CardChoice({ choice, cards, enabled, onInspect, onConfirm, onClose, onSkip, peek, watchHint, displayOnly, multi }: {
+export function CardChoice({ choice, cards, catalog, enabled, onInspect, onConfirm, onClose, onSkip, peek, watchHint, displayOnly, multi }: {
   choice: PendingChoice;
   cards: Record<string, CardDefinition>;
+  /** DEV-243（B1）：解析选项卡面上附加的主动效果用；不传就不显示那一块。 */
+  catalog?: Catalog;
   enabled: boolean;
   onInspect: (card: CardDefinition) => void;
   /** 单选提交选中那一项；多选提交整组已选（空数组＝「不选择」）。 */
@@ -92,6 +95,7 @@ export function CardChoice({ choice, cards, enabled, onInspect, onConfirm, onClo
         </div>;
         return <div key={option.value} className="card-choice-item">
           <HandCard card={card} selected={isSelected(option.value)} showTags
+            actives={catalog ? activeDefsFor(catalog, card) : undefined}
             aria-pressed={peek || displayOnly ? undefined : isSelected(option.value)}
             // FB-057：只能看那份不给 aria-disabled——它不是「 disabled 的选项」而是一份说明过的展示，
             // 挂了 aria-disabled 会让整张卡变成点不动（长按明细也就跟着点不到了）。「展示列表」同理。

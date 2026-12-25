@@ -6,7 +6,7 @@
 
 <!-- node-inventory:start -->
 
-注册表共 **129** 种节点：基础节点 **83** 种、便捷节点（`kit:`）**46** 种；最终目录共 **16** 个大类、**46** 个末级目录。
+注册表共 **136** 种节点：基础节点 **90** 种、便捷节点（`kit:`）**46** 种；最终目录共 **17** 个大类、**47** 个末级目录。
 
 | 当前目录 | 数量 |
 | --- | ---: |
@@ -53,6 +53,7 @@
 | 常驻效果/骰子点数限定 | 1 |
 | 常驻效果/使用卡片 | 2 |
 | 常驻效果/伤害 | 1 |
+| 主动效果 | 7 |
 | 演出与提示 | 4 |
 | 调试/执行记录 | 1 |
 | 画布整理 | 2 |
@@ -183,6 +184,13 @@
 | 常驻效果/使用卡片 | 使用卡片限制 | `action:restrictCardUse` | action | 是 | 常驻专用节点 · 仅常驻生效图可添加 |
 | 常驻效果/使用卡片 | 使用费用修正 | `action:adjustCardCost` | action | 是 | 常驻专用节点 · 仅常驻生效图可添加 |
 | 常驻效果/伤害 | 伤害调整 | `action:adjustDamage` | action | 是 | 常驻专用节点 · 仅常驻生效图可添加 |
+| 主动效果 | 使用主动效果 | `action:useActive` | control | 否 | 普通节点 |
+| 主动效果 | 设置主动效果次数 | `action:setActiveUses` | action | 否 | 普通节点 |
+| 主动效果 | 设置主动效果冷却 | `action:setActiveCooldown` | action | 否 | 普通节点 |
+| 主动效果 | 设置主动效果可用 | `action:setActiveUsable` | action | 否 | 普通节点 |
+| 主动效果 | 主动效果剩余次数 | `action:activeUses` | action | 是 | 普通节点 |
+| 主动效果 | 主动效果剩余冷却 | `action:activeCooldown` | action | 是 | 普通节点 |
+| 主动效果 | 主动效果是否可用 | `action:activeUsable` | action | 是 | 普通节点 |
 | 演出与提示 | 播放音乐 | `action:playMusic` | action | 否 | 普通节点 |
 | 演出与提示 | 弹窗提示 | `action:notice` | action | 否 | 普通节点 |
 | 演出与提示 | 展示特效 | `action:showEffect` | action | 否 | 普通节点 |

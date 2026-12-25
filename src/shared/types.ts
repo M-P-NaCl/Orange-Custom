@@ -13,7 +13,7 @@ import type { StatOperator } from './statRules';
  * 缺参数＝无端口，视为需重配，不迁移）。RULE/APP 不动。
  */
 export const PROTOCOL_VERSION = 5;
-export const CONTENT_VERSION = 10;
+export const CONTENT_VERSION = 11;
 export const RULE_VERSION = 'oj-normal-3.30.1-forge-1';
 export const APP_VERSION = '0.1.0';
 declare const __BUILD_ID__: string;
@@ -26,7 +26,7 @@ export const DEFAULT_HAND_KEEP = 3;
 export const DEFAULT_CARD_USES = 1;
 
 export const GLOBAL_EFFECT_OWNER = '__global';
-export type ContentKind = 'card' | 'character' | 'map' | 'reserve' | 'global' | 'subgraph';
+export type ContentKind = 'card' | 'character' | 'map' | 'reserve' | 'global' | 'subgraph' | 'active';
 export type CardType = 'boost' | 'battle' | 'trap' | 'event' | 'gift' | 'banner' | 'field';
 export type PanelType = 'neutral' | 'bonus' | 'drop' | 'draw' | 'warp' | 'encounter' | 'home' | 'boss' | 'move' | 'moveBonus' | 'moveDrop' | 'slide' | 'ice' | 'warpMove' | 'warpNode' | 'goo' | 'heal' | 'damage';
 // DEV-75（真人 11-19 02:18）：`onAcquire`「获得此卡时」是**只属于这一张卡片实例**的入口，
@@ -326,6 +326,8 @@ export interface CardDefinition extends ContentBase {
    */
   background?: FieldBackground;
   inlineReserves?: ReserveDefinition[];
+  /** DEV-241：附加的独立主动效果（仅礼物卡可带，角色见 CharacterDefinition）。 */
+  activeIds?: string[];
 }
 export interface CharacterDefinition extends ContentBase {
   /**
@@ -342,6 +344,22 @@ export interface CharacterDefinition extends ContentBase {
    * 不在作品库单独成项。旧角色作品缺省即没有，四个版本号一律不动。
    */
   inlineReserves?: ReserveDefinition[];
+  /** DEV-241：附加的独立主动效果（≤3）。 */
+  activeIds?: string[];
+}
+export interface ActiveDefinition extends ContentBase {
+  kind: 'active';
+  /** DEV-241：通常＝待机阶段使用；战斗＝战斗选卡窗口使用。 */
+  activeType: 'normal' | 'battle';
+  /** DEV-241：小图标字符（单字符/emoji，含代理对），不使用作品图片；缺省＝✦。 */
+  icon?: string;
+  level: number;
+  cost: number;
+  /** DEV-241：使用次数上限；'infinite'＝∞。 */
+  maxUses: number | 'infinite';
+  /** DEV-241：冷却时间；'infinite'＝∞（永不自动恢复）。 */
+  cooldownAmount: number | 'infinite';
+  cooldownUnit: 'turn' | 'round';
 }
 export interface Panel { id: string; x: number; y: number; type: PanelType; exits: string[]; label?: string; warpGroup?: number; multiplier?: number }
 export type FieldEvent = 'regeneration' | 'charity' | 'randomWarp' | 'miracle' | 'airRaid' | 'battlefield' | 'mineLayer' | 'sprint' | 'homeRoulette' | 'freeze' | 'goo' | 'amplify' | 'backtrack' | 'bomber' | 'confusion' | 'mystery' | 'treasure' | 'spores';
@@ -426,7 +444,7 @@ export interface SubgraphDefinition extends ContentBase {
   music?: import('./music').Music;
   kind: 'subgraph'; entryGraphId: string; effectGraph: import('./graph/types').EffectGraphDocument;
 }
-export type Definition = CardDefinition | CharacterDefinition | MapDefinition | ReserveDefinition | SubgraphDefinition;
+export type Definition = CardDefinition | CharacterDefinition | MapDefinition | ReserveDefinition | SubgraphDefinition | ActiveDefinition;
 /**
  * FB-040 原作者保护：加密导出时挂在内容包上的口令校验值。
  * 不是加密——包里的作品数据仍是明文 JSON，任何人都能读、能只读导入；
@@ -434,7 +452,7 @@ export type Definition = CardDefinition | CharacterDefinition | MapDefinition | 
  */
 export interface PackLock { salt: string; hash: string }
 export interface ContentPack { format: 'orange-forge'; version: number; name: string; definitions: Definition[]; lock?: PackLock; migrationIssues?: { id: string; message: string }[] }
-export interface Catalog { cards: Record<string, CardDefinition>; characters: Record<string, CharacterDefinition>; maps: Record<string, MapDefinition>; reserves?: Record<string, ReserveDefinition>; subgraphs?: Record<string, SubgraphDefinition> }
+export interface Catalog { cards: Record<string, CardDefinition>; characters: Record<string, CharacterDefinition>; maps: Record<string, MapDefinition>; reserves?: Record<string, ReserveDefinition>; subgraphs?: Record<string, SubgraphDefinition>; actives?: Record<string, ActiveDefinition> }
 export interface CardInstance { uid: string; definitionId: string; blank?: boolean; generated?: boolean; originId?: string; /** FB-020 触发系统：卡片实例随牌堆流转的内部记录（含 __marker 手牌标记），仅宿主与拥有者可见。 */ memory?: Record<string, Value> }
 export interface Status { id: string; sourceId: string; sourcePlayer: string; stat: string; amount: number; remaining: number; unit: 'turn' | 'chapter' | 'battle' }
 /**
@@ -586,6 +604,8 @@ export type PresentationData =
   | { type: 'follower'; actor: string; action: 'gain' | 'lose' | 'swap' | 'revive'; name?: string; source?: string }
   /** FB-022：储备效果的获得 / 结束 / 消耗 / 到期弹窗；name 为结算时快照的展示名。 */
   | { type: 'reserve'; actor: string; reserveId: string; name: string; action: 'gain' | 'end' | 'consume' | 'expire'; amount?: number; detail?: string; source?: string }
+  /** DEV-244：主动效果使用弹窗（横幅格式）。actor＝使用那一席，name＝结算时快照的主动效果名（作品改名不影响旧记录）。 */
+  | { type: 'activeUse'; actor: string; name: string; source?: string }
   /** FB-032：「弹窗提示」节点的演出——作者指定的文字原样显示一次，不影响任何规则结算。
    *  判别联合的新变体：旧客户端读到不认识的类型只是不弹这个窗（与 discard 那次同口径），四个版本号一律不动。 */
   | { type: 'area'; actor: string; region: import('./regions').Region }
@@ -625,8 +645,9 @@ export type EventField = keyof typeof EVENT_FIELD_DEFAULTS;
 export type EventData = Partial<{
   [K in EventField]: typeof EVENT_FIELD_DEFAULTS[K] extends number ? EffectNumber : string;
 }>;
-export interface EffectContext { self: string; target: string; eventPlayer: string; amount: EffectNumber; panel: string; event?: EventData; reserveInstanceId?: string; battleParticipants?: [string, string]; /** FB-020：本次激活绑定的卡片实例（读取卡片记录 / 设置手牌标记时使用）；triggerRecord 表示正在执行在手触发记录（只允许记录类操作）。 */ cardInstanceId?: string; triggerRecord?: boolean }
-export interface Activation { sourceId: string; context: EffectContext; hook: Hook; cardUid?: string; triggeredTrap?: CardInstance; cost?: number; discard?: boolean; place?: 'trap' | 'banner' | 'field' }
+export interface EffectContext { self: string; target: string; eventPlayer: string; amount: EffectNumber; panel: string; event?: EventData; reserveInstanceId?: string; battleParticipants?: [string, string]; /** FB-020：本次激活绑定的卡片实例（读取卡片记录 / 设置手牌标记时使用）；triggerRecord 表示正在执行在手触发记录（只允许记录类操作）。 */ cardInstanceId?: string; triggerRecord?: boolean; activeInstanceId?: string }
+export interface Activation { sourceId: string; context: EffectContext; hook: Hook; cardUid?: string; triggeredTrap?: CardInstance; cost?: number; discard?: boolean; place?: 'trap' | 'banner' | 'field'; activeInstanceId?: string }
+export interface ActiveInstance { id: string; definitionId: string; owner: string; source: { kind: 'character' | 'gift'; sourceId: string; sourceUid?: string }; uses: number; cooldownRemaining: number; usable: boolean; usesInfinite?: boolean }
 export interface EffectSession {
   activation: Activation; answers: string[];
   /** FB-128: replay from the original private state, publishing only the newly executed segment.
@@ -664,6 +685,8 @@ export interface GameState {
    * `engine/fields.ts` 照旧从 `catalog.maps[mapId].events` 读，一行判定都不用改。
    */
   settings?: MatchSettings;
+  /** DEV-241：主动效果实例（角色开局生成，礼物卡跟随卡片实例）。 */
+  actives?: ActiveInstance[];
   battle?: Battle; movement: number; movementSteps: number; movementOrigin?: string;
   /** FB-078（真人 2026-11-13 22:15）：这一次移动（从掷骰到走完）实际走了几步，只在走完时写一条日志用。
    *  与 `movementSteps` 分开——那个是全回合累计的 256 步防死循环计数，一轮不清零，直接用会多数。
@@ -688,7 +711,7 @@ export interface PlayerView extends Omit<GameState, 'capturePresentation' | 'rng
    * 手牌卡面那一枚星星与悬停说明的数据（FB-056）。`cost` 是**修正之后**的实付费用。
    * `dynamic` ＝ 这张卡的费用由它自己的计算子图现算（动态费用，真人 2026-11-19），界面据此换一句悬停说明；
    * `adjusted` ＝ 这份费用另外被常驻的「使用费用修正」改过，`from` 才是改动来源。
-   */ cardCosts?: Record<string, { cost: number; from: string; dynamic?: boolean; adjusted?: boolean }>; cardBlocked?: Record<string, string> })[];
+   */ cardCosts?: Record<string, { cost: number; from: string; dynamic?: boolean; adjusted?: boolean }>; cardBlocked?: Record<string, string>; actives?: ActiveInstance[] })[];
   npcs: (Npc & { combat?: UnitCombat })[];
   deckCount: number; discardCount: number; traps: { panel: string; owner?: string; card?: CardInstance }[];
   battle?: Omit<Battle, 'choices'> & { choices: Record<string, string | null> };

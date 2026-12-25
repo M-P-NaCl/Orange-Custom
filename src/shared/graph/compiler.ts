@@ -23,7 +23,7 @@ import { assignable, t, valueType, type EffectGraphDocument, type EffectGraph, t
 const identifier = z.string().min(1).max(100).refine(v => !['__proto__', 'constructor', 'prototype'].includes(v));
 const typeSchema: z.ZodType<TypeDescriptor> = z.lazy(() => z.union([
   z.object({ kind: z.enum(['any', 'number', 'finite', 'boolean', 'text', 'exec', 'music']) }),
-  z.object({ kind: z.literal('object'), object: z.enum(['unit', 'player', 'npc', 'follower', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle']), alternatives: z.array(z.enum(['unit', 'player', 'npc', 'follower', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle'])).max(15).optional() }),
+  z.object({ kind: z.literal('object'), object: z.enum(['unit', 'player', 'npc', 'follower', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle', 'active', 'activeDefinition']), alternatives: z.array(z.enum(['unit', 'player', 'npc', 'follower', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle', 'active', 'activeDefinition'])).max(15).optional() }),
   z.object({ kind: z.enum(['list', 'optional']), item: typeSchema }), z.object({ kind: z.literal('record'), id: identifier }), z.object({ kind: z.literal('enum'), values: z.array(z.string().max(100)).max(64) }),
 ]));
 const graphPort = z.object({ id: identifier, label: z.string().max(100), type: typeSchema, default: z.unknown().optional() });
@@ -111,7 +111,7 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
       for (const edge of graph.edges.filter(e => e.kind === 'data' && e.target === id)) data(edge.source, new Set(), dataAvailable, new Set(), edge.sourcePort, region);
       // 「可选」的「玩家选择」与「使用卡片」「进入战斗」同一档：两条分支各自是一个执行区，
       // 分支走完再接回「然后」。没设 optional 的照旧只有「然后」一条出口。
-      const branches = node.type.startsWith('kit:') ? kitBranches(node) : node.type === 'choose' && node.config.optional === true ? ['chosen', 'skipped'] : ['action:useCard', 'action:battle'].includes(node.type) ? ['success', 'failure'] : node.type.endsWith(':if') || node.type === 'if' ? ['then', 'else'] : ['repeat', 'forEach', 'while', 'legacy:repeat', 'legacy:forEach', 'legacy:while', 'legacy:scope'].includes(node.type) ? ['condition', 'body'] : [];
+      const branches = node.type.startsWith('kit:') ? kitBranches(node) : node.type === 'choose' && node.config.optional === true ? ['chosen', 'skipped'] : ['action:useCard', 'action:useActive', 'action:battle'].includes(node.type) ? ['success', 'failure'] : node.type.endsWith(':if') || node.type === 'if' ? ['then', 'else'] : ['repeat', 'forEach', 'while', 'legacy:repeat', 'legacy:forEach', 'legacy:while', 'legacy:scope'].includes(node.type) ? ['condition', 'body'] : [];
       for (const port of branches) execution(outgoing(id, port), `${region}/${id}/${port}`, available);
       execution(outgoing(id, 'next'), region, available);
       visiting.delete(id);
@@ -235,7 +235,7 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
         if (node.type.startsWith('kit:') && kitBranches(node).length && kitBranches(node).every(port => returns(outgoing(start, port), new Set(visited)))) return true;
         if (node.type === 'if' && returns(outgoing(start, 'then'), new Set(visited)) && returns(outgoing(start, 'else'), new Set(visited))) return true;
         if (node.type === 'choose' && node.config.optional === true && ['chosen', 'skipped'].every(port => returns(outgoing(start, port), new Set(visited)))) return true;
-        if (['action:useCard', 'action:battle'].includes(node.type) && ['success', 'failure'].every(port => returns(outgoing(start, port), new Set(visited)))) return true;
+        if (['action:useCard', 'action:useActive', 'action:battle'].includes(node.type) && ['success', 'failure'].every(port => returns(outgoing(start, port), new Set(visited)))) return true;
         return returns(outgoing(start, 'next'), visited);
       };
       if (!returns(entries[0]?.id)) issue(tx('engine.plain_67'), graph.id);
@@ -308,7 +308,7 @@ export function validValue(value: Value, type: TypeDescriptor, document: EffectG
     if (!value || typeof value !== 'object') return false;
     if ('$music' in value) return isMusicValue(value);
     if ('$record' in value) return validValue(value, { kind: 'record', id: value.$record }, document, depth + 1);
-    if ('$ref' in value) return typeof value.id === 'string' && identifier.safeParse(value.id).success && ['unit', 'player', 'npc', 'follower', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle'].includes(value.$ref);
+    if ('$ref' in value) return typeof value.id === 'string' && identifier.safeParse(value.id).success && ['unit', 'player', 'npc', 'follower', 'character', 'card', 'cardDefinition', 'panel', 'map', 'reserve', 'reserveDefinition', 'game', 'event', 'battle', 'active', 'activeDefinition'].includes(value.$ref);
     return 'infinity' in value && (value.infinity === 1 || value.infinity === -1) && Object.keys(value).length === 1;
   }
   if (!validValue(value, t.any, document, depth + 1)) return false;

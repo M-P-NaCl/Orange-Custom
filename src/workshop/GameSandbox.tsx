@@ -2,7 +2,7 @@ import { asNumber, displayValue, isInfinite } from '../shared/effectValues';
 import { useState } from 'react';
 import { Game } from '../components/Play';
 import { advance, applyCommand, cpuCommand, createGame, getPlayerView } from '../engine/game';
-import { stat, uid } from '../engine/helpers';
+import { refreshGiftActives, stat, uid } from '../engine/helpers';
 import { grantReserve } from '../engine/reserves';
 import { defaultDeck, definitions } from '../shared/sample';
 import { PANEL_LABELS } from '../shared/labels';
@@ -51,6 +51,9 @@ function runNpcChoices(state: GameState): GameState {
 type Phase = 'chapterStart' | 'turnStart' | 'standby' | 'battle' | 'land';
 function startScene(scene: GameState, actor: string, phase: Phase, opponent: string): GameState {
   const state = structuredClone(scene);
+  // DEV-245：礼物卡的主动效果只在「获得」时刷新过——沙盒把卡片直接塞进手牌（不走抽牌），这里按当前手牌重刷一遍，
+  // 于是沙盒里把礼物卡搁进手牌再开局就能测到它附加的主动效果。
+  for (const p of state.players) refreshGiftActives(state, p.id);
   const index = state.players.findIndex(player => player.id === actor);
   if (state.players[index].ko) throw new Error(t('workshop.s229'));
   if (phase === 'battle' && (actor === opponent || state.players.find(player => player.id === opponent)?.ko)) {
@@ -95,6 +98,8 @@ export function GameSandbox({ draft, initial, close, onFault }: { draft: Definit
   const [openPiles, setOpenPiles] = useState<{ deck: boolean; discard: boolean }>({ deck: false, discard: false });
   const player = scene.players.find(p => p.id === selected)!;
   const map = catalog.maps[scene.mapId];
+  // DEV-246：viewer 跟随等待中的选择（pending.actor），没得选时回退到当前行动者——战斗里防守方被问
+  // 时视角要切到防守方，那份战斗卡选项（含「不使用卡片」）才渲染得出来（FB-082 那条 e2e 钉的就是它）。
   const viewer = state.players.find(p => p.id === state.pending?.actor)?.id ?? state.players[state.turn].id;
 
   function changeBoard(mapId: string, seats: number) {

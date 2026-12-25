@@ -7,6 +7,83 @@ import { artAreas, artAreaProblems, contrastRatio, hueGap, hueInBand, parseRgb, 
 
 
 
+test('active form uses input + infinity checkbox without overrunning the title', async ({ page }) => {
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('button', { name: '新建主动效果', exact: true }).click();
+  await expect(page.locator('.character-attribute input[type="number"]').first()).toBeVisible();
+  const box = await page.locator('.character-attribute input[type="number"]').first().boundingBox();
+  expect(box!.width).toBeLessThan(200);
+  await page.screenshot({ path: '.cache/active-form.png', fullPage: true });
+});
+
+// DEV-242：给作品附加了作品库里的独立主动效果后保存——被引的那件不在「当前这一件」的包里，
+// 也不该报「引用的主动效果不存在」（这条跨作品引用收在 validateReferences 按目录判，而非单包）。
+test('DEV-242 a work attached to a library active saves without a missing-reference error', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const post = (definitions: unknown[]) => request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: '附加走查', definitions } });
+  const active = { kind: 'active', id: 'attach-active', name: '附加用主动效果', author: '', revision: 1, description: '', scripts: [], activeType: 'normal', level: 1, cost: 0, maxUses: 3, cooldownAmount: 1, cooldownUnit: 'turn' };
+  const gift = { kind: 'card', id: 'attach-gift', name: '附加走查礼物', author: '', revision: 1, description: '', cardType: 'gift', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], activeIds: ['attach-active'] };
+  const activeRes = await post([active]);
+  expect(activeRes.ok(), await activeRes.text()).toBe(true);
+  const giftRes = await post([gift]);
+  expect(giftRes.ok(), await giftRes.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: '附加走查礼物', exact: true }).click();
+  await page.getByRole('button', { name: '保存作品', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('作品已保存');
+});
+
+// DEV-243（B1）：卡面（手牌卡 / 角色卡）说明之后单开的一块——作品附加的独立主动效果一览。
+// 这里量工坊实时预览那份角色卡面（等待室「你的角色」与明细里嵌的是同一份组件）。
+test('DEV-243 B1: the card face shows a work\'s attached actives as a separate block', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const post = (definitions: unknown[]) => request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: '卡面走查', definitions } });
+  const active = { kind: 'active', id: 'face-active', name: '卡面主动效果', author: '', revision: 1, description: '', scripts: [], activeType: 'normal', level: 2, cost: 1, maxUses: 3, cooldownAmount: 1, cooldownUnit: 'turn' };
+  const character = { kind: 'character', id: 'face-character', name: '卡面走查角色', author: '', revision: 1, description: '一段介绍。', scripts: [], role: 'player', hp: 5, handKeep: 3, cardUses: 1, atk: 0, def: 0, evd: 0, rec: 5, hyperId: 'seed-hyper', activeIds: ['face-active'] };
+  const res = await post([active, character]);
+  expect(res.ok(), await res.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: '卡面走查角色', exact: true }).click();
+  const block = page.locator('.live-card-preview .active-face-block');
+  await expect(block).toBeVisible();
+  await expect(block).toContainText('卡面主动效果');
+  await expect(block).toContainText('通常');
+  await expect(block).toContainText('✦1 · LV.2');
+  await expect(block).toContainText('3次');
+  await expect(block).toContainText('回合');
+  // 那一块确实是「浅底细框」而不是裸文本：边框与底色都在（宽度不随主题变）。
+  await expect(block).toHaveCSS('border-top-width', '1px');
+  await expect(block).toHaveCSS('border-top-style', 'solid');
+});
+
+// DEV-243（A3）：明细弹窗里单开一节「主动效果」，紧跟卡文（介绍）之后、排在「关联作品」之前；
+// 行式同关联作品（跳转链接 + 小字标签）+ 行内状态摘要。
+test('DEV-243 A3: the work details list attached actives right after the description', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const post = (definitions: unknown[]) => request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: '明细走查', definitions } });
+  const active = { kind: 'active', id: 'detail-active', name: '明细主动效果', author: '', revision: 1, description: '', scripts: [], activeType: 'battle', level: 1, cost: 0, maxUses: 'infinite', cooldownAmount: 2, cooldownUnit: 'round' };
+  const character = { kind: 'character', id: 'detail-character', name: '明细走查角色', author: '', revision: 1, description: '一段介绍。', scripts: [], role: 'player', hp: 5, handKeep: 3, cardUses: 1, atk: 0, def: 0, evd: 0, rec: 5, hyperId: 'seed-hyper', activeIds: ['detail-active'] };
+  const res = await post([active, character]);
+  expect(res.ok(), await res.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  // 右键＝长按同一档（useInspectPress），点开这件作品的明细。
+  await page.locator('.work-card', { hasText: '明细走查角色' }).click({ button: 'right' });
+  const dialog = page.locator('.content-details');
+  await expect(dialog).toBeVisible();
+  const section = dialog.locator('section').filter({ has: page.getByRole('heading', { name: '主动效果', exact: true }) });
+  await expect(section).toContainText('明细主动效果');
+  await expect(section).toContainText('战斗');
+  await expect(section).toContainText('∞次');
+  await expect(section).toContainText('轮次');
+  // 位置：「主动效果」一节紧跟卡文（作者说明）之后、排在「关联作品」之前。
+  const headings = await dialog.locator('h3').allTextContents();
+  const descIndex = headings.indexOf('作者说明');
+  const activeIndex = headings.indexOf('主动效果');
+  const relatedIndex = headings.indexOf('关联作品');
+  expect(activeIndex).toBeGreaterThan(descIndex);
+  expect(activeIndex).toBeLessThan(relatedIndex);
+});
+
 test('event graphs expose typed event ports and searchable object properties', async ({ page, request }) => {
   const { hostKey } = await (await request.get('/api/config')).json();
   const card = { kind: 'card', id: 'event-parameters-card', name: '事件参数测试', author: '', revision: 1, description: '', cardType: 'gift', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [{ event: 'onEffectRoll', body: [{ op: 'log', text: '骰子响应' }] }] };

@@ -158,7 +158,7 @@ test('preset insertion keeps configuration through undo, redo, menus and saving;
   await expect(await choose('连接文本', '文本拼接')).toBeEnabled();
   await search.fill('');
   const folders = await library.locator(':scope > .node-folder > .node-folder-toggle > span').allTextContents();
-  expect(folders.map(name => name.slice(2).trim())).toEqual(['流程', '数值与逻辑', '变量与结构', '列表', '对象', '子图', '我的子图', '子图模板', '随机与选择', '游戏操作', '卡片', '全局效果', '随从', '储备', '演出与提示', '调试', '画布整理']);
+  expect(folders.map(name => name.slice(2).trim())).toEqual(['流程', '数值与逻辑', '变量与结构', '列表', '对象', '子图', '我的子图', '子图模板', '随机与选择', '游戏操作', '卡片', '全局效果', '随从', '储备', '主动效果', '演出与提示', '调试', '画布整理']);
   await page.getByRole('button', { name: '节点指南', exact: true }).click();
   const guide = page.getByRole('dialog', { name: '节点指南', exact: true });
   await expect(guide.getByText('当前图：只读计算', { exact: true })).toBeVisible();

@@ -6,7 +6,7 @@ import { effectTextParts } from '../shared/effectText';
 import { passiveProgram } from '../shared/effectRoots';
 import { hasValidEffectScripts } from '../shared/content';
 import { cardTypeLabel, contentWorkLabel, DURATION_LABELS, PANEL_LABELS, passiveTargetLabel, STAT_LABELS } from '../shared/labels';
-import type { CardType, Catalog, CharacterDefinition, Definition, MapDefinition, Panel, PanelType, Script } from '../shared/types';
+import type { ActiveDefinition, CardType, Catalog, CharacterDefinition, Definition, MapDefinition, Panel, PanelType, Script } from '../shared/types';
 import type { PlacedBannerWork } from '../shared/bannerStatus';
 // FB-080（真人 2026-11-14 02:14）：格子明细里那份「这格上的标记」清单的类型与算法都在这一份里。
 import type { TileMarkerDetailGroup } from '../shared/tileMarkers';
@@ -40,6 +40,7 @@ export function inspectDefinition(definition: Definition): Inspection {
   ].filter(Boolean).join(' · ');
   if ((definition.kind === 'reserve' || definition.kind === 'global')) facts = t('roomx.5284', { p0: definition.stacking === 'cross' ? t('roomx.5282') : t('roomx.5283'), p1: DURATION_LABELS[definition.unit] });
   if (definition.kind === 'subgraph') facts = contentWorkLabel(definition);
+  if (definition.kind === 'active') facts = `${definition.icon ?? '✦'} ${definition.activeType === 'battle' ? t('active.battle') : t('active.normal')} · LV.${definition.level} · ✦ ${definition.cost} · ${t('active.max_uses')} ${definition.maxUses === 'infinite' ? '∞' : definition.maxUses} · ${t('active.cooldown')} ${definition.cooldownAmount === 'infinite' ? '∞' : definition.cooldownAmount} ${definition.cooldownUnit === 'round' ? t('active.round') : t('active.turn')}`;
   const passive = Object.entries(definition.passive ?? {}).filter(([, value]) => value !== 0);
   if (passive.length) facts = [facts, t('roomx.5288', { p0: (definition.kind === 'reserve' || definition.kind === 'global') ? t('room.ui.detail_layered') : t('roomx.5289'), p1: passiveTargetLabel(definition.passiveTarget), p2: passive.map(([key, value]) => `${STAT_LABELS[key]} ${value >= 0 ? '+' : ''}${value}`).join(' · ') })].filter(Boolean).join(' · ');
   return { title: definition.name, titleRuby: definition.nameRuby, description: definition.description, facts, scripts: definition.scripts, cardType: definition.kind === 'card' ? definition.cardType : undefined, character: definition.kind === 'character' ? definition : undefined, definition };
@@ -150,6 +151,10 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
     ...resolveList('character', references.character), ...resolveList('map', references.map), ...resolveList('subgraph', references.subgraph), ...resolveList('global', references.global)];
   const relatedWorks = [...new Map<string, Definition>(
     relatedEntries.map((definition): [string, Definition] => [`${definition.kind}:${definition.id}`, definition])).values()];
+  // DEV-243（A3）：这件作品附加的独立主动效果——明细里单开一节（紧跟卡文之后），按关联作品的行式 + 行内状态摘要。
+  const attachedActives = currentDefinition && 'activeIds' in currentDefinition
+    ? (currentDefinition.activeIds ?? []).map(id => catalog?.actives?.[id]).filter((d): d is ActiveDefinition => !!d)
+    : [];
   function renderParts(parts: ContentLinkPart[], useDefinitionName = false) {
     return parts.map((part, index) => {
       if (typeof part === 'string') return part;
@@ -199,6 +204,8 @@ export function ContentDetails({ item, catalog, close }: { item: Inspection; cat
     })}</ul></section>}
     <h3>{t('room.ui.text_0.3')}</h3><p className="description-text"><CardText text={current.description || t('room.ui.value_19')} interactive plain={text => renderParts(authoredContentLinks(text))} /></p>
     <FlavorText text={currentDefinition?.flavorText} />
+    {attachedActives.length > 0 && <section aria-label={t('active.kind')}><h3>{t('active.kind')}</h3><ul>{attachedActives.map(def =>
+      <li key={def.id}><a className="reserve-link" href={`#active-${def.id}`} onClick={event => { event.preventDefault(); open(def); }}>{def.name}</a><small>　{contentWorkLabel(def)}</small><span className="active-sum"><span className={`af-badge ${def.activeType === 'battle' ? 'battle' : 'normal'}`}>{def.activeType === 'battle' ? t('active.battle') : t('active.normal')}</span><span className="af-cost">✦{def.cost} · LV.{def.level}</span><span className="af-uses">{def.maxUses === 'infinite' ? '∞' : def.maxUses}次</span><span className="af-cd">⏳ {def.cooldownAmount === 'infinite' ? '∞' : def.cooldownAmount} {def.cooldownUnit === 'round' ? t('active.round') : t('active.turn')}</span></span></li>)}</ul></section>}
     {relatedReserves.length > 0 && <section aria-label={t('room.arialabel.2')}><h3>{t('room.arialabel.2')}</h3><ul>{relatedReserves.map(effect =>
       <li key={effect.id}><a className="reserve-link" href={`#reserve-${effect.id}`} onClick={event => { event.preventDefault(); openReserve(effect); }}>{effect.name}</a></li>)}</ul></section>}
     {relatedWorks.length > 0 && <section aria-label={t('room.arialabel.3')}><h3>{t('room.arialabel.3')}</h3><ul>{relatedWorks.map(work =>

@@ -1,9 +1,11 @@
 import { useEffect, useId, useState } from 'react';
 import type { CardDefinition, PlayerView } from '../shared/types';
 import { HandCard } from './HandCard';
+import { ActiveCard } from './ActiveCard';
 import { useInspectPress } from './useInspectPress';
 import { t, tp } from '../shared/text';
 import { HIDDEN_CARD_DEFINITION_ID } from '../shared/hiddenCard';
+import { findActiveDefinition, activeDefsFor } from '../shared/active';
 
 type HandMode = 'collapsed' | 'compact' | 'expanded';
 // FB-025：只有这三类系统选择是「从手牌里挑」；「玩家选择」节点的卡片选项走卡片专用弹窗（CardChoice），
@@ -42,6 +44,15 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
     </div>
     {own && choice.kind === 'discard' && <p className="hand-hint">{t('room.ui.jsx.16')}</p>}
     <div id={cardsId} className="hand-cards" hidden={mode === 'collapsed'}>
+      {/* DEV-244：主动效果与手牌放在同一行、优先排在前面（不再单开一栏）。 */}
+      {me.actives?.map(inst => {
+        const def = findActiveDefinition(game.catalog, inst.definitionId);
+        if (!def) return null;
+        const usable = !!handPick && choice!.options.some(o => o.value === `active:${inst.id}`);
+        return <ActiveCard key={inst.id} def={def} inst={inst} selected={selectedCard === `active:${inst.id}`}
+          className={usable ? 'usable' : ''} aria-disabled={!usable || !enabled}
+          onClick={() => { if (usable && enabled) onSelect(`active:${inst.id}`); }} />;
+      })}
       {me.hand.map(item => {
         const known = game.catalog.cards[item.definitionId];
         // FB-056：卡面上的费用数字、以及「这张卡被谁限制、现在不能用」都由引擎随视图下发
@@ -53,6 +64,8 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
         const card = known ? priced ? { ...known, cost: priced.cost } : known : hiddenCard;
         const usable = !!handPick && choice!.options.some(option => option.value === item.uid);
         return <HandCard key={item.uid} card={card} selected={selectedCard === item.uid}
+          // DEV-243（B1）：完整卡面（展开档）才单开这块主动效果一览——紧凑档那张太窄，与风味文本／注音／标签同一档口径。
+          actives={mode === 'expanded' ? activeDefsFor(game.catalog, card) : undefined}
           // 引擎这一刻算出来的费用：动态卡必须用它，卡面才不会在一局里退回那格静态数字。
           resolvedCost={priced?.cost}
           // FB-147：这份卡片实例是被生成的——卡面最外层边框改虚线（只改边框，透明度与插图照旧）。
@@ -72,7 +85,7 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
           {...press(known ? () => onInspect(card) : undefined)}
           onClick={() => { if (usable && enabled) onSelect(item.uid); }} />;
       })}
-      {!me.hand.length && <div className="empty-hand">{t('room.ui.jsx.17')}</div>}
+      {!me.hand.length && !me.actives?.length && <div className="empty-hand">{t('room.ui.jsx.17')}</div>}
     </div>
   </section>;
 }

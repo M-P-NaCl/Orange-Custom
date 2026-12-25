@@ -115,8 +115,15 @@
 .active-pawn .pawn-halo { opacity: .55; animation: pawn-breathe 1800ms ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
 .pawn-landing { animation: landing-ring 500ms ease-out both; }
 .pawn-body { animation: pawn-hop 300ms ease-out; }
-.pawn-float { font-size: 16px; font-weight: 750; fill: #477d42; paint-order: stroke; stroke: #fffdf5; stroke-width: 3px; animation: float-up 1400ms ease-out both; }
-.pawn-float.negative { fill: #b55748; }
+.pawn-float { font-size: 27px; font-weight: 750; paint-order: stroke; stroke-linejoin: round; stroke-width: 5px; animation: float-up 1400ms ease-out both; }
+.pawn-float--stars.gain { fill: #f3c038; stroke: #fffdf5; }
+.pawn-float--stars.loss { fill: #111; stroke: #f3c038; }
+.pawn-float--hp.gain { fill: #ec7063; stroke: #fffdf5; }
+.pawn-float--hp.loss { fill: #111; stroke: #ec7063; }
+.pawn-float--card.gain { fill: #5dd390; stroke: #fffdf5; }
+.pawn-float--card.loss { fill: #111; stroke: #5dd390; }
+.pawn-float--reserve.gain { fill: #f37dad; stroke: #fffdf5; }
+.pawn-float--reserve.loss { fill: #111; stroke: #f37dad; }
 .pawn-loss .pawn-body { filter: drop-shadow(0 0 7px #da6857); }
 .pawn-gain .pawn-body { filter: drop-shadow(0 0 7px #78aa63); }
 .pawn-cue-revive .pawn-body { animation: revive-glow 650ms ease-out; }

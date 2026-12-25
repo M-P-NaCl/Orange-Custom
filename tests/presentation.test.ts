@@ -2,11 +2,11 @@ import { playbackSteps } from '../src/components/playbackSteps';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { logEventSource } from '../src/components/MatchLog';
-import { enqueuePresentation, blocksChoice, presentationDuration, presentationBattleSides, isBannerCue, BANNER_QUEUE_MS, BANNER_DWELL_MS } from '../src/components/presentationQueue';
+import { enqueuePresentation, blocksChoice, presentationDuration, presentationBattleSides, isBannerCue, BANNER_QUEUE_MS, BANNER_DWELL_MS, pawnFloatFor } from '../src/components/presentationQueue';
 // FB-079（真人 2026-11-13 22:17）：三档「游戏节奏」的停留倍数与「慢」的系数。
 import { SLOW_PACE_MULTIPLIER, paceDwellScale } from '../src/client/presentationPace';
 import { createGame, applyCommand, getPlayerView, advance } from '../src/engine/game';
-import { changeStars, context, damageHp, drawCards, healHp, logDiscard, log, moveUnit, presentationOrigin, stat, type HookEvent } from '../src/engine/helpers';
+import { changeStars, context, damageHp, drawCards, healHp, logDiscard, log, moveUnit, presentationOrigin, refreshGiftActives, stat, type HookEvent } from '../src/engine/helpers';
 import { capturePresentation } from '../src/shared/presentationState';
 import { executeEffect } from '../src/engine/effects';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
@@ -123,6 +123,25 @@ describe('presentation queue', () => {
     expect(broken).toHaveLength(4);
     expect(broken[0].events.at(-1)?.presentation).toMatchObject({ type: 'resource', resource: 'stars', delta: -5 });
     expect(broken[2].events.at(-1)?.presentation).toEqual({ type: 'card', actor: q.id, cardId: 'seed-brave' });
+  });
+  // DEV-246：演出快照的玩家也带主动效果——逐帧回放（playbackSteps）用快照玩家覆盖 `players` 之后，
+  // 手牌栏不会在演出期间把礼物卡附加的主动效果闪掉（那个「使用卡片／移动期间临时消失、追平才回来」）。
+  it('keeps gift actives on every playback step so the hand bar does not flicker (DEV-246)', () => {
+    const catalog = toCatalog(samplePack());
+    (catalog.actives ??= {})['probe-a'] = { id: 'probe-a', kind: 'active', name: '探针', description: '', author: 'a', revision: 1, scripts: [], activeType: 'normal', level: 1, cost: 0, maxUses: 3, cooldownAmount: 1, cooldownUnit: 'turn' } as never;
+    catalog.cards['probe-gift'] = { id: 'probe-gift', kind: 'card', name: '探针礼物', description: '', author: 'a', revision: 1, cardType: 'gift', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], activeIds: ['probe-a'] } as never;
+    const s = createGame(catalog, 'seed-orbit', [{ id: 'u0', name: '测试玩家', characterId: 'seed-wanderer', deck: defaultDeck(catalog, ['probe-gift']) }]);
+    s.players[0].hand = [{ uid: 'g1', definitionId: 'probe-gift', generated: true }];
+    refreshGiftActives(s, 'u0');
+    s.capturePresentation = true;
+    const before = getPlayerView(s, 'u0');
+    log(s, '使用了', 'card', { presentation: { type: 'card', actor: 'u0', cardId: 'seed-brave' } });
+    const steps = playbackSteps(before, getPlayerView(s, 'u0'));
+    expect(steps.length).toBeGreaterThan(1);
+    for (const step of steps) {
+      const me = step.players.find(p => p.id === 'u0')!;
+      expect(me.actives?.some(a => a.definitionId === 'probe-a'), '回放步里 u0 的主动效果不该丢').toBe(true);
+    }
   });
   it('keeps a music card and a field card cost inside the card cue (engine order)', () => {
     // 真引擎顺序：扣星 →（音乐切换日志）→ 出卡；场地卡无音乐时同样隔一条音乐日志。
@@ -277,6 +296,23 @@ describe('presentation queue', () => {
     const css = readFileSync(new URL('../src/components/game-presentation.css', import.meta.url), 'utf8');
     expect(css).toContain('.presentation-banner-stack{position:absolute;top:92px;right:10px');
     expect(css).toContain('animation:banner-shrink 3200ms linear both');
+  });
+  it('floats banner events above the pawn with icon and colour by kind and direction (DEV-240)', () => {
+    expect(pawnFloatFor(event(1, { type: 'resource', actor: 'u0', resource: 'stars', delta: 2 }))).toMatchObject({ actorId: 'u0', kind: 'stars', direction: 'gain', text: '+2 ✦' });
+    expect(pawnFloatFor(event(2, { type: 'resource', actor: 'u0', resource: 'hp', delta: -2 }))).toMatchObject({ kind: 'hp', direction: 'loss', text: '-2 ♥' });
+    expect(pawnFloatFor(event(3, { type: 'draw', actor: 'u0', count: 2 }))).toMatchObject({ kind: 'card', direction: 'gain', text: '+2 🂡' });
+    expect(pawnFloatFor(event(4, { type: 'cardTransfer', actor: 'u0', from: 'u1' }))).toMatchObject({ kind: 'card', direction: 'gain', text: '+1 🂡' });
+    expect(pawnFloatFor(event(5, { type: 'cardGenerated', actor: 'u0', count: 3 }))).toMatchObject({ kind: 'card', direction: 'gain', text: '+3 🂡' });
+    expect(pawnFloatFor(event(6, { type: 'discard', actor: 'u0', count: 2 }))).toMatchObject({ kind: 'card', direction: 'loss', text: '-2 🂡' });
+    expect(pawnFloatFor(event(7, { type: 'reserve', actor: 'u0', reserveId: 'r', name: '加速', action: 'gain' }))).toMatchObject({ kind: 'reserve', direction: 'gain', text: '+⚑ 加速' });
+    expect(pawnFloatFor(event(8, { type: 'reserve', actor: 'u0', reserveId: 'r', name: '加速', action: 'consume', amount: 1 }))).toMatchObject({ kind: 'reserve', direction: 'loss', text: '-⚑ 加速 ×1' });
+    expect(pawnFloatFor(event(9, { type: 'fieldEvent', actor: '', event: '疾行', name: '疾行', text: '疾行' }))).toBeUndefined();
+    expect(pawnFloatFor(event(10, { type: 'card', actor: 'u0', cardId: 'seed-brave' }))).toBeUndefined();
+    const css = readFileSync(new URL('../src/components/game-presentation.css', import.meta.url), 'utf8');
+    expect(css).toContain('.pawn-float { font-size: 27px');
+    expect(css).toContain('stroke-width: 5px');
+    expect(css).toContain('.pawn-float--stars.gain { fill: #f3c038');
+    expect(css).toContain('.pawn-float--card.loss { fill: #111');
   });
   it('keeps the held-work display badges looping through every motion gate (FB-120)', () => {
     // FB-120（真人 2026-11-30 那句「该功能不影响游戏节奏，暂不加开关」，并确认连系统「减少动效」也不压）：

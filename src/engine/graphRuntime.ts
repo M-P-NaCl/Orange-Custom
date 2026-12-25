@@ -332,6 +332,13 @@ export function executeGraph(rootDocument: EffectGraphDocument, graphId: string,
             if (returned) return returned;
             cursor = next(node);
             continue;
+          } else if (node.type === 'action:useActive') {
+            tick(node, values);
+            const success = host.operation('useActive', values, node.config, legacyVars, node.id);
+            const returned = chain(next(node, success ? 'success' : 'failure'), depth + 1);
+            if (returned) return returned;
+            cursor = next(node);
+            continue;
           } else if (node.type === 'action:battle') {
             tick(node, values);
             const success = host.operation('battle', values, node.config, legacyVars, node.id);

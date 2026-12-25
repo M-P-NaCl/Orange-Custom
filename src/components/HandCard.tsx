@@ -1,5 +1,5 @@
 import type { ComponentPropsWithoutRef } from 'react';
-import type { CardDefinition } from '../shared/types';
+import type { ActiveDefinition, CardDefinition } from '../shared/types';
 import { cardTypeLabel } from '../shared/labels';
 import { blankHyperBadge, isBlankHyperDefinition } from '../shared/blankHyper';
 import { isHiddenCard } from '../shared/hiddenCard';
@@ -16,6 +16,8 @@ import { CardTags } from './CardTags';
 import { FlavorText } from './FlavorText';
 import { NameRuby } from './NameRuby';
 import { CardText } from './CardText';
+// DEV-243（B1）：卡面说明之后单开的一块——这件礼物卡附加的独立主动效果一览（口径见 ActiveFaceBlock）。
+import { ActiveFaceBlock } from './ActiveFaceBlock';
 // 动态费用（真人 2026-11-19）：卡面那枚星数由 shared/cardCost.ts 一处决定——局内有现算值就用它，
 // 局外（工坊实时预览、首页随机作品、卡片选择弹窗）读不到就写「不定」，不拿占位数字冒充费用。
 // 真人 2026-11-20 又加一条显示口径：只要这张卡开的是动态费用，这一枚数（不管是具体数字还是「不定」）
@@ -23,7 +25,7 @@ import { CardText } from './CardText';
 import { cardCostText, isDynamicCostCard } from '../shared/cardCost';
 import { t } from '../shared/text';
 
-export function HandCard({ card, selected, marker, showFlavor = false, showRuby = false, showTags = false, resolvedCost, generated, className, ...props }: ComponentPropsWithoutRef<'button'> & {
+export function HandCard({ card, selected, marker, showFlavor = false, showRuby = false, showTags = false, resolvedCost, generated, actives, className, ...props }: ComponentPropsWithoutRef<'button'> & {
   card: CardDefinition; selected?: boolean; marker?: string; showFlavor?: boolean;
   /** 作品名注音只在完整卡面上显示（缩略卡面与卡片选择弹窗都不给，口径见 shared/types.ts）。 */
   showRuby?: boolean;
@@ -39,6 +41,8 @@ export function HandCard({ card, selected, marker, showFlavor = false, showRuby 
    * 卡面最外层边框改虚线——只有 GameHand 传它；卡片选择弹窗与定义级预览（工坊实时预览等）照旧。
    */
   generated?: boolean;
+  /** DEV-243（B1）：这件作品附加的独立主动效果（调用方按 activeIds 解析好后送进来）；有就在卡面说明后单开一块。 */
+  actives?: ActiveDefinition[];
 }) {
   // FB-052：卡组里那张空白 Hyper 卡数值跟着本席位的 Hyper 卡走，但卡面必须看得出来它还没变成成品卡。
   const blankHyper = isBlankHyperDefinition(card);
@@ -61,6 +65,7 @@ export function HandCard({ card, selected, marker, showFlavor = false, showRuby 
     <div>{!hidden && <span className="small-label"><span className="small-label-type"><CardTypeIcon card={card} />{cardTypeLabel(card)} · LV.{card.level}</span><b>✦ <span className={isDynamicCostCard(card) ? 'cost-dynamic' : undefined}>{cardCostText(card, resolvedCost)}</span></b></span>}
       <h3><NameRuby text={showRuby && !hidden ? card.nameRuby : undefined} />{card.name}</h3><p><CardText text={card.description} /></p>
       {showFlavor && !hidden && <FlavorText text={card.flavorText} />}
+      {!hidden && <ActiveFaceBlock actives={actives ?? []} source="gift" />}
       {marker && <span className="hand-card-marker" title={t('room.ui.s239')}>{marker}</span>}
       {blankHyper && <span className="blank-hyper-badge">{blankHyperBadge()}</span>}
       {selected && <span className="use-card-label">{t('room.ui.jsx.19')}</span>}

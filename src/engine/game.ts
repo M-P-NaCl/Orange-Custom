@@ -18,6 +18,8 @@ import { HIDDEN_CARD_DEFINITION_ID } from '../shared/hiddenCard';
 // 默认值就是这条之前的行为（0 星 / 3 张 / 照地图作品的 events），单人沙盒与测试不传即照默认。
 import { DEFAULT_MATCH_SETTINGS, blankHyperCount, matchDeckSize, matchStarterAllowed, tempoBossLevel, tempoDrawCount, tempoNextLevel, tempoStarGain, type MatchSettings } from '../shared/matchSettings';
 import { executeEffect } from './effects';
+import { activeDefsFor, findActiveDefinition, isUsesFull } from '../shared/active';
+import { grantActive, refreshGiftActives, tickActives } from './helpers';
 import { chapterEvents } from './fields';
 import { bounded, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeStars, combatDisplay, context, damageAdjusted, damageHp, discardCard, drawCards, diceProfile, expire, expireReserves, followerOwnerById, handHolder, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
 import { findReserve } from './reserves';
@@ -109,6 +111,7 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
     players: [], deck: [], discard: [], traps: [], banners: [], npcs: [], disabled: unavailable.flatMap(id => [id, ...inlineReservesOf(catalog.cards[id] ?? catalog.characters[id]).map(reserve => reserve.id)]), memory: {}, events: [], nextId: 1, revision: 0,
     tasks: [], movement: 0, movementSteps: 0, chainSteps: 0, panelOverrides: {}, chapterOverrides: {}, activeFieldEvents: [], bombs: [], pickups: [], bossActive: false, bossDefeated: false, bossScheduled: false, ended: false,
     settings: structuredClone(settings),
+    actives: [],
   };
   // FB-076：场地事件的覆盖写进**这份状态自己的地图副本**，`engine/fields.ts` 照旧从
   // `catalog.maps[mapId].events` 读，触发时机、周期与「神秘」抽选项都不必改第二条路。
@@ -120,6 +123,7 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
     // 「对局设置」统一给（要某个角色开局多一点，走它自己的开局效果）。野怪与 Boss 仍读作品里那份，
     // 那一栏在那两种作品上改名叫「起始持有星星」。
     s.players.push({ id: setup.id, name: setup.name, characterId: c.id, seat, cpu: !!setup.cpu, disconnected: false, hp: c.hp, stars: settings.startStars, wins: 0, level: 1, norma: 'stars', position: home, home, hand: [], statuses: [], ko: false, recovery: c.rec, cardsPlayed: 0, turns: 0 });
+    for (const def of activeDefsFor(s.catalog, c)) grantActive(s, setup.id, def, { kind: 'character', sourceId: c.id });
     for (const id of setup.deck) s.deck.push({ uid: uid(s, 'c'), definitionId: id });
     // FB-089：每席往公共牌堆塞几张空白 Hyper 由 `blankHyperCount` 一处算（10 张＝2 张，20 张＝4 张）。
     for (let i = 0; i < blankHyperCount(deckSize); i++) s.deck.push({ uid: uid(s, 'h'), definitionId: BLANK_HYPER_ID, blank: true });
@@ -142,6 +146,7 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
     if (settings.startHand > 1) drawCards(s, p.id, settings.startHand - 1, 'draw', hooks);
     log(s, t('engine.log.starter_placed', { name: p.name, card: s.catalog.cards[setup.starter].name }), 'card', { player: p.id, card: { id: setup.starter, name: s.catalog.cards[setup.starter].name } });
   });
+  for (const p of s.players) refreshGiftActives(s, p.id);
   // FB-095（真人 2026-11-23 14:01：「现在游戏开始时玩家顺序与房间中的顺序一致，应当进行打乱」）：
   // 两个讲究：① 抽排在发牌**之后**，同一颗种子下发给每席的牌一张不变，变的只是谁先动手；
   // ② 走一份**独立**的种子流（不占 `s.rng`），所以之后每一次掷骰、抽卡、分叉与虫洞那些随机数逐点不变，
@@ -205,6 +210,23 @@ function usableCards(s: GameState, id: string, battle = false) {
     return !s.disabled.includes(c.id) && p.level >= c.level && asNumber(p.stars) >= effectiveCardCost(base, cardRules)
       && !cardUseRestriction(cardRules, c, base) && (battle ? usableInBattle(c) : c.cardType !== 'battle');
   });
+}
+function usableActives(s: GameState, id: string, battle = false) {
+  const p = handHolder(s, id); if (!p) return [];
+  const rules = cardPassiveRules(s, id);
+  return (s.actives ?? []).filter(inst => {
+    const def = findActiveDefinition(s.catalog, inst.definitionId);
+    if (!def || inst.owner !== p.id || def.activeType !== (battle ? 'battle' : 'normal') || !inst.usable || (!inst.usesInfinite && inst.uses <= 0)) return false;
+    if (inst.source.kind === 'gift' && !p.hand.some(c => c.uid === inst.source.sourceUid)) return false;
+    return p.level >= def.level && asNumber(p.stars) >= effectiveCardCost(def.cost, rules) && !cardUseRestriction(rules, def as never, def.cost);
+  });
+}
+function activeActivation(s: GameState, id: string, instId: string): Activation {
+  const inst = (s.actives ?? []).find(a => a.id === instId);
+  const def = inst && findActiveDefinition(s.catalog, inst.definitionId);
+  if (!inst || !def) throw new Error(t('engine.error_card_not_in_hand_now'));
+  const rules = cardPassiveRules(s, id);
+  return { sourceId: def.id, hook: 'onPlay', context: context(s, id, s.battle ? (s.battle.attacker === id ? s.battle.defender : s.battle.attacker) : id), cost: effectiveCardCost(def.cost, rules), activeInstanceId: inst.id };
 }
 function activation(s: GameState, id: string, cardUid: string): Activation {
   // FB-138：手牌与费用读「持有人」——随从替战且共用手牌时打的是主人手里的那张
@@ -407,7 +429,7 @@ export function advance(initial: GameState): GameState {
         if (current.ko) { prepend(s, { type: 'endTurn' }); break; }
         // FB-020：移动前的出卡机会由角色「可用卡片次数」属性控制（默认 1，可被效果修正）。
         const canPlayCard = current.cardsPlayed < Number(stat(s, current.id, 'cardUses'));
-        choose(s, current.id, 'standby', canPlayCard ? t('engine.prompt.standby_cards') : t('engine.prompt.standby_move'), [{ value: 'move', label: t('engine.label.roll_move'), primary: true }, ...(canPlayCard ? usableCards(s, current.id).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name })) : [])]); break;
+        choose(s, current.id, 'standby', canPlayCard ? t('engine.prompt.standby_cards') : t('engine.prompt.standby_move'), [{ value: 'move', label: t('engine.label.roll_move'), primary: true }, ...(canPlayCard ? usableCards(s, current.id).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name })) : []), ...usableActives(s, current.id).map(a => ({ value: `active:${a.id}`, label: findActiveDefinition(s.catalog, a.definitionId)?.name ?? a.definitionId }))]); break;
       }
       case 'rollMove': {
         if (current.ko) { prepend(s, { type: 'endTurn' }); break; }
@@ -489,6 +511,8 @@ export function advance(initial: GameState): GameState {
             if (cardId && !s.disabled.includes(cardId)) {
               const card = { uid: uid(s, 'pickup'), definitionId: cardId, generated: true };
               current.hand.push(card);
+              // DEV-246：拾取进手也是「获得」——礼物卡的主动效果实例跟着这张卡发出来。
+              refreshGiftActives(s, current.id);
               // DEV-75：踩格拾取（宝藏 Hyper、孢子）也是「获得此卡时」的一条途径。
               hooks.push(...cardAcquireHookEvents(s, context(s, current.id, current.id, 0, { ...cardEvent(card), eventMethod: 'pickup' })));
             }
@@ -580,12 +604,12 @@ export function advance(initial: GameState): GameState {
         if (followerOwner) {
           const follower = followerOwner.follower!;
           if (!follower.share || follower.ko || followerOwner.ko || asNumber(follower.hp) <= 0) { s.battle.choices[id] = null; break; }
-          choose(s, id, 'battleCard', t('engine.prompt.battle_card'), [{ value: 'skip', label: t('engine.label.no_battle_card') }, ...usableCards(s, followerOwner.id, true).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name }))]);
+          choose(s, id, 'battleCard', t('engine.prompt.battle_card'), [{ value: 'skip', label: t('engine.label.no_battle_card') }, ...usableCards(s, followerOwner.id, true).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name })), ...usableActives(s, followerOwner.id, true).map(a => ({ value: `active:${a.id}`, label: findActiveDefinition(s.catalog, a.definitionId)?.name ?? a.definitionId }))]);
           break;
         }
         const p = s.players.find(p => p.id === id);
         if (!p || p.ko) { s.battle.choices[id] = null; break; }
-        choose(s, id, 'battleCard', t('engine.prompt.battle_card'), [{ value: 'skip', label: t('engine.label.no_battle_card') }, ...usableCards(s, id, true).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name }))]); break;
+        choose(s, id, 'battleCard', t('engine.prompt.battle_card'), [{ value: 'skip', label: t('engine.label.no_battle_card') }, ...usableCards(s, id, true).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name })), ...usableActives(s, id, true).map(a => ({ value: `active:${a.id}`, label: findActiveDefinition(s.catalog, a.definitionId)?.name ?? a.definitionId }))]); break;
       }
       case 'revealCards': {
         if (!s.battle) break; s.battle.revealed = true;
@@ -594,6 +618,15 @@ export function advance(initial: GameState): GameState {
         prepend(s, ...tasks); break;
       }
       case 'playBattleCard': {
+        if (task.cardUid?.startsWith('active:')) {
+          const instId = task.cardUid.slice(7);
+          const inst = (s.actives ?? []).find(a => a.id === instId);
+          if (inst && usableActives(s, id, true).some(a => a.id === instId)) {
+            if (!inst.usesInfinite) { inst.uses--; const d = findActiveDefinition(s.catalog, inst.definitionId); if (d && inst.uses < (d.maxUses === 'infinite' ? Infinity : d.maxUses)) inst.cooldownRemaining = d.cooldownAmount === 'infinite' ? 1 : d.cooldownAmount; }
+            s = executeEffect(s, activeActivation(s, id, instId)).state;
+          }
+          break;
+        }
         // FB-138：随从那一边打的是主人手牌里的那张（共用手牌）——从主人手里移除、按主人判可用。
         const holder = handHolder(s, id);
         if (holder && holder.hand.some(c => c.uid === task.cardUid) && usableCards(s, id, true).some(c => c.uid === task.cardUid)) s = executeEffect(s, activation(s, id, task.cardUid!)).state;
@@ -654,7 +687,7 @@ export function advance(initial: GameState): GameState {
         break;
       }
       // FB-138：章节结束清掉被移除的随从（徽标早已隐藏；这一刀之后它们的 ID 不再被任何读点碰到）。
-      case 'nextChapter': expire(s, 'chapter'); for (const p of s.players) if (p.follower?.removed) delete p.follower; s.turn = turnSeatAt(s, 0); s.chapter++; prepend(s, { type: 'chapterStart' }, { type: 'turnStart' }); break;
+      case 'nextChapter': expire(s, 'chapter'); tickActives(s, 'round'); for (const p of s.players) if (p.follower?.removed) delete p.follower; s.turn = turnSeatAt(s, 0); s.chapter++; prepend(s, { type: 'chapterStart' }, { type: 'turnStart' }); break;
     }
   }
   return s;
@@ -694,7 +727,14 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
       if (!p) throw new Error(t('engine.error_player_missing'));
       s.chainSteps=0;
       if (value === 'move') prepend(s, eventTask('beforeMove', context(s, p.id, p.id, 0, { eventFromPanel: p.position, eventMethod: 'move' })), { type: 'rollMove' });
-      else {
+      else if (value.startsWith('active:')) {
+        const instId = value.slice(7);
+        const inst = (s.actives ?? []).find(a => a.id === instId);
+        if (!inst || !usableActives(s, p.id).some(a => a.id === instId)) throw new Error(t('engine.error_card_uses_exhausted'));
+        if (!inst.usesInfinite) { inst.uses--; const d = findActiveDefinition(s.catalog, inst.definitionId); if (d) inst.cooldownRemaining = d.cooldownAmount === 'infinite' ? 1 : d.cooldownAmount; }
+        prepend(s, { type: 'standby' });
+        s = executeEffect(s, activeActivation(s, p.id, instId)).state;
+      } else {
         if (p.cardsPlayed >= Number(stat(s, p.id, 'cardUses'))) throw new Error(t('engine.error_card_uses_exhausted'));
         const c = p.hand.find(c => c.uid === value)!; const def = s.catalog.cards[c.definitionId]; p.cardsPlayed++;
         prepend(s, { type: 'standby' });
@@ -722,6 +762,8 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
       const card = p.hand.find(c => c.uid === value)!;
       p.hand = p.hand.filter(c => c.uid !== value);
       discardCard(s, card);
+      // DEV-246：回合末弃牌让礼物卡离开手牌，绑在它身上的主动效果实例跟着删。
+      refreshGiftActives(s, p.id);
       logDiscard(s, p.id, 1, t('engine.log.end_turn_discard'));
       prepend(s, eventTask('onDiscard', context(s, p.id, p.id, 0, cardEvent(card))));
     } break;
@@ -788,6 +830,9 @@ export function getPlayerView(s: GameState, viewer: string): PlayerView {
         // 共用的手牌读的是主人的，那份手牌的可见性规则跟着主人走。被移除的不下发。
         ...(p.follower && !p.follower.removed ? { follower: { ...p.follower, combat: combatDisplay(s, p.follower.id) } } : {}),
         hand: p.id === viewer ? p.hand.map(card => confused ? { uid: card.uid, definitionId: HIDDEN_CARD_DEFINITION_ID } : card) : [],
+        // DEV-246：礼物卡实例的可见性按「这张卡在我手里」判（跟着卡走），不再单看 owner——
+        // 卡转到别席、或实例滞留时，视图不会显示在错的人手里；别席的非礼物实例照旧按 owner。
+        actives: p.id === viewer ? (s.actives ?? []).filter(a => a.source.kind === 'gift' ? p.hand.some(c => c.uid === a.source.sourceUid) : a.owner === p.id) : [],
         gifts: [...gifts].map(([definitionId, count]) => ({ definitionId, count })),
         // FB-056：只给看自己手牌的那一位下发「修正后的使用费用」和「被谁限制」，
         // 界面（手牌卡面与悬停说明）不再自己重复一遍规则；迷雾状态下这两份都不必给。

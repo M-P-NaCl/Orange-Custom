@@ -10,6 +10,7 @@ import { BLANK_HYPER_ID, blankHyperDefinition, resolveCardDefinition } from '../
 import { cardBaseCost } from './cardCost';
 import { perspectiveCharacterId, stat } from './helpers';
 import { findReserve } from './reserves';
+import { findActiveDefinition } from '../shared/active';
 
 export const ref = ($ref: ObjectKind, id: string): ObjectReference => ({ $ref, id });
 export function findCard(s: GameState, id: string): { card: CardInstance; owner?: Player; location: string; panel?: string } | undefined {
@@ -38,6 +39,8 @@ export function resolveObject(s: GameState, kind: ObjectKind, id: string, ctx: E
     case 'map': return s.catalog.maps[id];
     case 'reserve': return s.reserves?.find(r => r.id === id);
     case 'reserveDefinition': return findReserve(s.catalog, id);
+    case 'active': return s.actives?.find(a => a.id === id);
+    case 'activeDefinition': return findActiveDefinition(s.catalog, id);
     case 'game': return id === s.id ? s : undefined;
     case 'event': return id === '__event' ? ctx : undefined;
     case 'battle': return id === '__battle' ? s.battle : undefined;
@@ -66,6 +69,7 @@ export function objectProperty(s: GameState, value: Value, key: string, ctx: Eff
     if (key === 'name') return String(object.name ?? s.catalog.characters[String(object.characterId)]?.name ?? id);
     if (key === 'character') return ref('character', String(object.characterId));
     if (key === 'reserves') return (s.reserves ?? []).filter(r => r.owner === id).map(r => ref('reserve', r.id));
+    if (key === 'actives') return (s.actives ?? []).filter(a => a.owner === id).map(a => ref('active', a.id));
     if (key === 'isPlayer') return s.players.some(p => p.id === id);
     if (key === 'isWild' || key === 'boss') { const npc = s.npcs.find(n => n.id === id); return key === 'isWild' ? !!npc && !npc.boss : !!npc?.boss; }
     // FB-138：随从的「主人」与「位置」——主人永远是玩家；位置跟着主人走（随从自己不占格）。
@@ -129,6 +133,13 @@ export function objectProperty(s: GameState, value: Value, key: string, ctx: Eff
     if (key === 'definition') return reference('reserveDefinition', object.definitionId);
     if (key === 'permanent') return object.remaining === 'permanent';
     if (key === 'remaining') return object.remaining === 'permanent' ? { infinity: 1 } : Number(object.remaining);
+  }
+  if (kind === 'active') {
+    if (key === 'definition') return reference('activeDefinition', object.definitionId);
+    if (key === 'owner') return reference('unit', object.owner);
+    if (key === 'uses') return object.usesInfinite ? { infinity: 1 } : Number(object.uses);
+    if (key === 'cooldown') return Number(object.cooldownRemaining);
+    if (key === 'usable') return !!object.usable;
   }
   if (kind === 'game') {
     if (key === 'extraTurn') return s.extraTurn === true;

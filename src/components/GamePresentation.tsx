@@ -41,6 +41,7 @@ export function BannerStack({ game, banners = [] }: { game: PlayerView; banners?
       case 'cardGenerated': return { Icon: Sparkles, title: t('room.ui.card_generate_cue', { p0: tp(d.count) }), source: d.source };
       case 'reserve': return { Icon: Flag, title: t('room.ui.jsxp.6', { p0: tp(name(d.actor)), p1: tp(d.name), p2: tp(d.action === 'gain' ? d.amount ? t('roomx.5292', { p0: d.amount }) : t('roomx.5291') : d.action === 'consume' ? d.amount ? t('roomx.5294', { p0: d.amount, p1: d.detail ?? t('room.ui.s195') }) : t('roomx.5293') : d.action === 'expire' ? t('room.ui.s196') : t('room.ui.s197')) }), source: d.source };
       case 'fieldEvent': return { Icon: Wind, title: d.text, source: d.source };
+      case 'activeUse': return { Icon: Sparkles, title: t('active.use_cue', { actor: name(d.actor), name: d.name }), source: d.source };
       default: return { Icon: Swords, title: event.text, source: undefined };
     }
   };

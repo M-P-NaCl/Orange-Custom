@@ -14,7 +14,7 @@ import { consumeReserves, endReserves, findReserve, grantReserve } from './reser
 import { inlineReserveScope } from '../shared/inlineReserves';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
 import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, isRecordOnlyEvent, passiveRecipient } from '../shared/effectRoots';
-import { bounded, applyWorkMusic, applyFieldMusic, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, isFollowerInstance, logDiscard, moveUnit, log, player, reconcileMaxHp, refreshDeck, removeDisabled, reserveGainHookEvent, roll, stat, presentationOrigin, perspectiveCharacterId, uid, unit, unitName, type HookEvent } from './helpers';
+import { bounded, applyWorkMusic, applyFieldMusic, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, isFollowerInstance, logDiscard, moveUnit, log, player, reconcileMaxHp, refreshDeck, refreshGiftActives, removeDisabled, reserveGainHookEvent, roll, stat, presentationOrigin, perspectiveCharacterId, uid, unit, unitName, type HookEvent } from './helpers';
 import { BLANK_HYPER_ID, resolveCardDefinition } from '../shared/blankHyper';
 import { executeGraph, type GraphTraceData } from './graphRuntime';
 // 动态费用（真人 2026-11-19）：「使用卡片」节点扣星前要取这张卡此刻的基础费用，与 game.ts 出牌那条同源。
@@ -29,8 +29,16 @@ import { CUSTOM_EFFECT_LIMITS, runCustomScript, type CustomGameSnapshot, type Cu
 // FB-066：「限时属性调整」内部那份合成储备的定义与「不弹储备窗」的口径集中在 shared/statTuning.ts。
 import { GLOBAL_EFFECT_OWNER } from '../shared/types';
 import { skipsReservePopup, statTuneDefinition, statTuneId } from '../shared/statTuning';
+// DEV-241：内置主动效果挂在角色／礼物卡身上、不进目录 actives——按 ID 反查收在 shared/active.ts 一处。
+import { findActiveDefinition } from '../shared/active';
 import { findCard, objectId, ref } from './graphObjects';
 import { isReference } from '../shared/graph/types';
+
+// DEV-244：主动效果使用弹窗（横幅格式）。待机／战斗选卡打出主动效果、以及「使用主动效果」节点
+// 都走这一条——在 onPlay 结算之前先报，于是右上角横幅先出现、效果结算随后。
+function logActiveUse(s: GameState, actorId: string, name: string) {
+  log(s, t('active.use_cue', { actor: unitName(s, actorId), name }), 'card', { player: actorId, presentation: { type: 'activeUse', actor: actorId, name } });
+}
 
 export interface TraceStep { blockId?: string; op: string; variables: Record<string, Value>; step: number; sourceId: string; graph?: GraphTraceData }
 export interface EffectTrace { steps: TraceStep[]; operations: number; error?: string; blockId?: string; sourceId?: string; graphDefinitionId?: string; waiting?: boolean }
@@ -49,11 +57,7 @@ class ScriptFault extends Error { constructor(message: string, public sourceId: 
 // FB-021：骰子点数限定的位掩码（1–6 对应 bit 0–5），非法项忽略。
 function diceFacesMask(faces?: string[]): number { return (faces ?? []).reduce((bits, face) => { const value = Number(face); return value >= 1 && value <= 6 ? bits | (1 << (value - 1)) : bits; }, 0); }
 interface Job { source: Definition; hook: Hook; context: EffectContext }
-export function findDefinition(s: GameState, id: string): Definition | undefined { return s.catalog.cards[id] ?? s.catalog.characters[id] ?? s.catalog.maps[id] ?? findReserve(s.catalog, id); }
-/**
- * 「授予储备」那一圈范围：正在执行的这件作品能授予哪些内置储备（判定在 shared/inlineReserves.ts，
- * 静态校验 content.ts 读的是同一份口径）。独立储备效果不在这里判——那一项谁都能授予，调用方先查 `catalog.reserves`。
- */
+export function findDefinition(s: GameState, id: string): Definition | undefined { return s.catalog.cards[id] ?? s.catalog.characters[id] ?? s.catalog.maps[id] ?? findReserve(s.catalog, id) ?? findActiveDefinition(s.catalog, id); }
 function grantableReservesOf(s: GameState, sourceId: string): ReserveDefinition[] {
   return inlineReserveScope(findDefinition(s, sourceId), [...Object.values(s.catalog.cards), ...Object.values(s.catalog.characters)]);
 }
@@ -131,6 +135,12 @@ function listeners(s: GameState, event: HookEvent): Job[] {
   // FB-143：场上唯一生效的场地卡按全功率响应全部事件（展开后不再受在手只读/只响应两条的限制）。
   if (s.field) add(s.field.card.definitionId, s.field.owner, undefined, undefined, true);
   for (const reserve of s.reserves ?? []) add(reserve.definitionId, reserve.owner, reserve.id);
+  for (const inst of s.actives ?? []) {
+    const source = findDefinition(s, inst.definitionId);
+    if (source?.kind === 'active' && event.hook !== 'onPlay' && source.scripts.some(v => v.event === event.hook)) {
+      jobs.push({ source, hook: event.hook, context: { ...event.context, self: inst.owner, triggerRecord: true } });
+    }
+  }
   return jobs;
 }
 
@@ -152,6 +162,9 @@ function effectRunner(
   // FB-020：正在使用、已离开手牌与牌堆的卡片实例（出牌瞬间仍要能读写卡片记录）。
   find: (state: GameState, id: string) => ReturnType<typeof findCard> = findCard,
   useCard: (value: Value, actor: string, config: Record<string, unknown>) => boolean = () => { throw new Error(t('engine.error_operation_not_passive')); },
+  // DEV-241 修复：「使用主动效果」节点要在**当前状态**上就地跑那份 onPlay（与「使用卡片」同一条在途通道）。
+  // 原先它递归调 executeEffect 并把返回值丢掉——主动效果自己的效果跑在一份克隆上、当场蒸发。
+  runJob: (job: Job) => void = () => {},
 ) {
   let answerIndex = 0;
   const numeric = (v: Value) => { if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(t('engine.error_value_not_finite')); return bounded(v, -1_000_000); };
@@ -169,6 +182,7 @@ function effectRunner(
     if (s.disabled.includes(cardId)) return null;
     const card: CardInstance = { uid: uid(s, 'c'), definitionId: cardId, generated: true, ...(blank && { blank: true }) };
     recipient.hand.push(card);
+    refreshGiftActives(s, recipient.id);
     // DEV-75：效果「生成卡片」发到手，同样算这张卡被获得（空白定义生成的那份也一样）。
     hooks.push(...cardAcquireHookEvents(s, context(s, recipient.id, recipient.id, 0, { ...cardEvent(card), eventActor: ctx.self, eventMethod: 'generate' })));
     // FB-144：生成卡片留一条对局日志并弹一次窗（「生成了 N 张卡片」，与抽牌／弃牌同档）。来源标签照 presentationOrigin 那套。
@@ -387,6 +401,53 @@ function effectRunner(
                 const hits = regionHits(region, panels, s.players);
                 return [hits.units.map(id => ref('unit',id)), hits.panels.map(id => ref('panel',id))];
               }
+              if (op === 'useActive') {
+                const inst = (s.actives ?? []).find(a => a.id === objectId(inputs.active));
+                const def = inst && findDefinition(s, inst.definitionId);
+                const p = s.players.find(p => p.id === ctx.self);
+                // DEV-241：与待机候选（game.ts 的 usableActives）同一份口径——实例属于操作者、礼物那份
+                // 还在它手里、过「使用卡片限制」；等级／费用／战斗场合再按节点配置判。原先这颗谁都能
+                // 拿别人的实例、礼物离场了也照用、限制也不看。
+                if (!inst || !def || def.kind !== 'active' || !p || inst.owner !== p.id || !inst.usable || (!inst.usesInfinite && inst.uses <= 0)) return false;
+                if (inst.source.kind === 'gift' && !p.hand.some(c => c.uid === inst.source.sourceUid)) return false;
+                if (def.activeType === 'battle' && !s.battle) return false;
+                const rules = cardPassiveRules(s, ctx.self);
+                if (cardUseRestriction(rules, def as never, def.cost)) return false;
+                if (config.requireLevel !== false && p.level < def.level) return false;
+                const cost = config.payCost === false ? 0 : effectiveCardCost(def.cost, rules);
+                if (cost && asNumber(p.stars) < cost) return false;
+                if (cost) changeStars(p, -cost, s);
+                if (!inst.usesInfinite) { inst.uses--; inst.cooldownRemaining = def.cooldownAmount === 'infinite' ? 1 : def.cooldownAmount; }
+                // DEV-241 修复：就地跑这份 onPlay（runJob 在当前状态上执行、归位来源、挂起时点名），
+                // 不再递归 executeEffect 把结果丢掉。DEV-244：先报一条使用横幅、再结算。
+                logActiveUse(s, ctx.self, def.name);
+                runJob({ source: def, hook: 'onPlay', context: { ...context(s, ctx.self, s.battle ? (s.battle.attacker === ctx.self ? s.battle.defender : s.battle.attacker) : ctx.self), activeInstanceId: inst.id } });
+                return true;
+              }
+              if (op === 'setActiveUses' || op === 'setActiveCooldown' || op === 'setActiveUsable' || op === 'activeUses' || op === 'activeCooldown' || op === 'activeUsable') {
+                const inst = (s.actives ?? []).find(a => a.id === objectId(inputs.target ?? inputs.active));
+                const def = inst && findDefinition(s, inst.definitionId);
+                if (!inst || !def || def.kind !== 'active') return op.startsWith('active') ? (op === 'activeUsable' ? false : 0) : null;
+                if (op === 'activeUses') return inst.usesInfinite ? { infinity: 1 } : inst.uses;
+                if (op === 'activeCooldown') return inst.cooldownRemaining;
+                if (op === 'activeUsable') return inst.usable;
+                if (op === 'setActiveUsable') { inst.usable = !!inputs.value; return null; }
+                if (op === 'setActiveCooldown') { inst.cooldownRemaining = def.cooldownAmount === 'infinite' ? 1 : Math.max(1, Math.min(def.cooldownAmount, Math.trunc(numeric(inputs.amount)))); return null; }
+                if (config.infinite) {
+                  if (config.mode === 'sub') { inst.uses = 0; inst.usesInfinite = false; }
+                  else if (def.maxUses === 'infinite') inst.usesInfinite = true;
+                  else { inst.uses = def.maxUses; inst.usesInfinite = false; }
+                } else {
+                  const amount = Math.trunc(numeric(inputs.amount));
+                  inst.uses = config.mode === 'add' ? inst.uses + amount : config.mode === 'sub' ? inst.uses - amount : amount;
+                  if (def.maxUses !== 'infinite') inst.uses = Math.max(0, Math.min(def.maxUses, inst.uses));
+                  else inst.uses = Math.max(0, inst.uses);
+                  inst.usesInfinite = false;
+                }
+                if (inst.uses >= (def.maxUses === 'infinite' ? Infinity : def.maxUses) || inst.usesInfinite) inst.cooldownRemaining = def.cooldownAmount === 'infinite' ? 1 : def.cooldownAmount;
+                else if (!inst.usesInfinite && inst.uses < (def.maxUses === 'infinite' ? Infinity : def.maxUses)) inst.cooldownRemaining = def.cooldownAmount === 'infinite' ? 1 : def.cooldownAmount;
+                return null;
+              }
               if (op === 'useCard') return useCard(inputs.card, ctx.self, config);
               if (op === 'battle') {
                 // FB-138：战斗对手可以是随从（第三种单位）——「发起战斗」的目标端口认 follower 引用。
@@ -449,13 +510,14 @@ function effectRunner(
                   if (recipient.id === owner.id) return null;
                   if (recipient.hand.length >= 256) throw new Error(t('engine.error_target_hand_overflow'));
                   owner.hand = owner.hand.filter(c => c.uid !== found.card.uid); recipient.hand.push(found.card);
+                  refreshGiftActives(s, owner.id); refreshGiftActives(s, recipient.id);
                   // DEV-75：从别席手里转过来的那一张也认「获得此卡时」（绑收到那一席手里的实例）。
                   hooks.push(...cardAcquireHookEvents(s, context(s, recipient.id, recipient.id, 0, { ...cardEvent(found.card), eventActor: owner.id, eventMethod: 'transfer' })));
                   // FB-144：移交卡片留一条对局日志并弹一次窗（「{recipient} 获得了 {owner} 的卡片」，真人拍板不带卡名）。
                   const origin = presentationOrigin(s, currentSource);
                   log(s, t('engine.log.card_transfered', { recipient: unitName(s, recipient.id), owner: unitName(s, owner.id) }), 'card', { player: recipient.id, sourceId: currentSource, presentation: { type: 'cardTransfer', actor: recipient.id, from: owner.id, ...(origin && { source: origin }) } });
                 } else {
-                  owner.hand = owner.hand.filter(c => c.uid !== found.card.uid); discardCard(s, found.card); logDiscard(s, owner.id, 1, presentationOrigin(s, currentSource));
+                  owner.hand = owner.hand.filter(c => c.uid !== found.card.uid); discardCard(s, found.card); refreshGiftActives(s, owner.id); logDiscard(s, owner.id, 1, presentationOrigin(s, currentSource));
                   hooks.push({ hook: 'onDiscard', context: context(s, owner.id, owner.id, 0, { ...cardEvent(found.card), eventActor: ctx.self }) });
                 }
                 return null;
@@ -760,6 +822,8 @@ function effectRunner(
           if (target.hand.length >= 256) throw new Error(t('engine.error_target_hand_overflow'));
           const [card] = p.hand.splice(index, 1);
           target.hand.push(card);
+          // DEV-246：转移之后两边都重同步——主动效果跟着卡走（owner 跟到收件人）。
+          refreshGiftActives(s, p.id); refreshGiftActives(s, target.id);
           // DEV-75：旧式「转移卡片」语句同样登记这一条（与上面那份 transferCard 同一个途径）。
           hooks.push(...cardAcquireHookEvents(s, context(s, target.id, target.id, 0, { ...cardEvent(card), eventActor: p.id, eventMethod: 'transfer' })));
           // FB-144：旧式「转移卡片」语句同样留日志＋弹窗（与上面那颗节点同档）。
@@ -797,6 +861,8 @@ function effectRunner(
             hooks.push({ hook: 'onDiscard', context: context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self }) });
           }
           // 与抽牌同样只发一条暗牌演出：公布张数，不公布丢弃了哪张卡。
+          // DEV-246：弃掉的礼物卡离开手牌，绑在它身上的主动效果实例跟着删。
+          refreshGiftActives(s, p.id);
           logDiscard(s, p.id, discarded, presentationOrigin(s, currentSource));
           break;
         }
@@ -821,6 +887,8 @@ function effectRunner(
             // DEV-75：「将卡组卡片加入手牌」不占抽牌，但这条不放过（真人 11-19 定的口径：所有进手途径都算）。
             hooks.push(...cardAcquireHookEvents(s, context(s, p.id, p.id, 0, { ...cardEvent(card), eventActor: ctx.self, eventMethod: 'deck' })));
           }
+          // DEV-246：「将卡组卡片加入手牌」也是进手途径——礼物卡的主动效果实例跟着这张卡发出来。
+          refreshGiftActives(s, p.id);
           log(s, t('engine.log.deck_to_hand_cards', { name: p.name, count: picked.length }), 'card', { player: p.id, presentation: { type: 'draw', actor: p.id, count: picked.length, ...(origin && { source: origin }) } });
           break;
         }
@@ -1297,6 +1365,9 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
   if (findDefinition(base, activation.sourceId)?.kind === 'global') activation = { ...activation, context: { ...activation.context, self: GLOBAL_EFFECT_OWNER } };
   // FB-020：卡片实例激活（出牌/陷阱/横幅）时把实例 ID 绑进上下文，脚本可按卡片记录读写。
   if (activation.cardUid && !activation.context.cardInstanceId) activation = { ...activation, context: { ...activation.context, cardInstanceId: activation.cardUid } };
+  // DEV-241：主动效果激活同样把实例 ID 绑进上下文（与卡片实例同档）——待机／战斗那条 activation
+  // 只把它挂在 Activation 上、没进上下文，脚本里便读不到「这次是哪一份主动效果」。
+  if (activation.activeInstanceId && !activation.context.activeInstanceId) activation = { ...activation, context: { ...activation.context, activeInstanceId: activation.activeInstanceId } };
   const checkpoint = base.effect?.checkpoint;
   const origin: GameState = checkpoint ? { ...checkpoint.state, catalog: base.catalog,
     events: base.events.filter(event => event.seq < checkpoint.state.nextId), revision: base.revision,
@@ -1336,7 +1407,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
     if (++trace.operations + origin.chainSteps > EFFECT_LIMIT) throw new ScriptFault(t('engineconv.1046', { p0: EFFECT_LIMIT }), currentSource, currentBlock);
     if (traceEnabled && node?.op && trace.steps.length < 2000) trace.steps.push({ blockId: node.id, op: node.op, variables: structuredClone(vars ?? {}), step: trace.operations, sourceId: currentSource, ...(graph ? { graph: structuredClone(graph) } : {}) });
   };
-  const { run, reserveFor } = effectRunner(s, () => currentSource, tick, hooks, jobs, answers, undefined, findActiveCard, useCard);
+  const { run, reserveFor } = effectRunner(s, () => currentSource, tick, hooks, jobs, answers, undefined, findActiveCard, useCard, runActiveJob);
 
   // FB-143：展开场地——场上同时只能有一个场地；新场地展开时旧场地失效（旧卡走 discardCard，不触发 onDiscard 钩子）。
   // 旧 uid 与新 uid 相同（从场地槽里再次使用同一张卡）时不弃旧，直接原地刷新。
@@ -1460,6 +1531,18 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       }
     }
   }
+  // DEV-241 修复：「使用主动效果」节点这份 onPlay 的在途执行——与 useCard 同档：就地跑、归位来源与图位、
+  // 挂起（NeedChoice）时把来源点名到这份主动效果自己。交进 effectRunner 供 useActive 那颗调用。
+  function runActiveJob(job: Job) {
+    const parentSource = currentSource;
+    const parentBlock = currentBlock;
+    try { runJob(job); } catch (error) {
+      if (error instanceof NeedChoice) error.sourceId ??= job.source.id;
+      throw error;
+    }
+    currentSource = parentSource;
+    currentBlock = parentBlock;
+  }
 
   try {
     if (activation.sourceId === '__hook') {
@@ -1476,10 +1559,14 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
         // 生成的卡片不进弃牌堆，这份引用就作为在途载体承载本次脚本读写记录。
         inFlight.set(card.uid, card);
         placeOrDiscard(card, { ...activation.context, panel: p.position }, activation.place);
+        // DEV-246：打出／布防让这张卡离开手牌，绑在它身上的礼物卡主动效果实例跟着删。
+        refreshGiftActives(s, p.id);
       }
       const activationContext = source.kind === 'card' && activation.hook === 'onPlay'
         ? cardPlayed(source, activation.context, activation.cardUid, activation.place)
         : activation.context;
+      // DEV-244：待机／战斗选卡打出主动效果（activeActivation 带着 activeInstanceId）——先报使用横幅、再结算。
+      if (activation.activeInstanceId) logActiveUse(s, activation.context.self, source.name);
       if (activation.place !== 'trap') jobs.push({ source, hook: activation.hook, context: activationContext });
     }
     while (jobs.length || hooks.length) {

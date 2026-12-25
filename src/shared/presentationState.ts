@@ -51,13 +51,17 @@ export function capturePresentation(s: GameState, combatOf?: (id: string) => Uni
       const cardUses = Math.max(0, Math.min(64, (s.catalog.characters[p.characterId]?.cardUses ?? DEFAULT_CARD_USES)
         + p.statuses.filter(status => status.stat === 'cardUses' && !s.disabled.includes(status.sourceId)).reduce((total, status) => total + status.amount, 0)));
       return { ...p, handCount: p.hand.length, handKeep, cardUses, combat: combatOf?.(p.id) ?? snapshotCombat(s.catalog.characters[p.characterId], p.statuses, s.disabled),
-        gifts: [...gifts].map(([definitionId, count]) => ({ definitionId, count })) };
+        gifts: [...gifts].map(([definitionId, count]) => ({ definitionId, count })),
+        // DEV-246：演出快照的玩家也带主动效果（与 getPlayerView 同一条：礼物实例按「卡在他手里」、角色按 owner）。
+        // 引擎的 actives 是顶层 `s.actives`、不在玩家身上，快照摊开玩家时这一栏会丢——逐帧回放（playbackSteps）
+        // 用快照玩家覆盖后手牌栏的 me.actives 就空了，主动效果在演出期间闪掉、追平后才回来。补上这一栏。
+        actives: (s.actives ?? []).filter(a => a.source.kind === 'gift' ? p.hand.some(c => c.uid === a.source.sourceUid) : a.owner === p.id) };
     }),
   }) as PresentationSnapshot;
 }
 export function projectPresentation(frame: PresentationSnapshot, viewer: string): PresentationSnapshot {
   return { ...frame,
-    players: frame.players.map(p => ({ ...p, hand: p.id !== viewer ? [] : frame.activeFieldEvents.includes('confusion') ? p.hand.map(card => ({ uid: card.uid, definitionId: HIDDEN_CARD_DEFINITION_ID })) : p.hand })),
+    players: frame.players.map(p => ({ ...p, hand: p.id !== viewer ? [] : frame.activeFieldEvents.includes('confusion') ? p.hand.map(card => ({ uid: card.uid, definitionId: HIDDEN_CARD_DEFINITION_ID })) : p.hand, actives: p.id === viewer ? p.actives : [] })),
     battle: frame.battle ? { ...frame.battle, choices: Object.fromEntries(Object.entries(frame.battle.choices).filter(([id]) => frame.battle!.revealed || id === viewer)) } : undefined,
   };
 }

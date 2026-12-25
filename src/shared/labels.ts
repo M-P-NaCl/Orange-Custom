@@ -38,7 +38,7 @@ export function cardTypeLabel({ cardType, hyper, starter, id }: Pick<CardDefinit
   return hyper ? t('common.card_type.hyper_prefix', { label: CARD_LABELS[cardType] }) : CARD_LABELS[cardType];
 }
 export const CONTENT_KIND_LABELS = {
-  card: t('common.content_kind.card'), character: t('common.content_kind.character'), map: t('common.content_kind.map'), reserve: t('common.content_kind.reserve'), global: t('global.kind'), subgraph: t('subgraph.kind'),
+  card: t('common.content_kind.card'), character: t('common.content_kind.character'), map: t('common.content_kind.map'), reserve: t('common.content_kind.reserve'), global: t('global.kind'), subgraph: t('subgraph.kind'), active: t('active.kind'),
 } satisfies Record<ContentKind, string>;
 export const CHARACTER_ROLE_LABELS = {
   player: t('common.character_role.player'), wild: t('common.character_role.wild'), boss: t('common.character_role.boss'), follower: t('common.character_role.follower'),

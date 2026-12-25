@@ -186,6 +186,8 @@ export const graphNodeTexts = {
   'graph.object_label.game': '对局',
   'graph.object_label.event': '事件',
   'graph.object_label.battle': '战斗',
+  'graph.object_label.active': '主动效果',
+  'graph.object_label.active_definition': '主动效果定义',
 // DEV-141（FB-121）：「展示特效」节点那五个下拉的字段名（DEV-153 起多一颗「特效范围」）。
   'graph.field_label.fx_scope': '特效范围',
   'graph.field_label.fx_kind': '特效种类',

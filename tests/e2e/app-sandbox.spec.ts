@@ -1241,6 +1241,28 @@ test('the card condition subgraph gates a hand card in the sandbox (card conditi
   await expect(page.getByLabel('对局日志，最新记录在前')).toContainText('使用了');
 });
 
+// DEV-245：礼物卡的主动效果——沙盒把礼物卡直接搁进手牌（不走抽牌）也能测到它附加的主动效果。
+test('the attached actives of a gift card are available in the sandbox (DEV-245)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const active = { kind: 'active', id: 'sb-active', name: '沙盒主动', author: '', revision: 1, description: '', scripts: [], activeType: 'normal', level: 1, cost: 0, maxUses: 3, cooldownAmount: 1, cooldownUnit: 'turn' };
+  const gift = { kind: 'card', id: 'sb-gift', name: '沙盒礼物', author: '', revision: 1, description: '', cardType: 'gift', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], activeIds: ['sb-active'] };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: '沙盒主动效果验收', definitions: [active, gift] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: gift.name, exact: true }).click();
+  await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  await expect(page.locator('.game-page')).toBeVisible();
+  // 礼物卡在手牌栏里，它附加的主动效果也排在手牌栏里——沙盒直接搁进手牌就能测，不必先「获得」。
+  // （沙盒的起步卡组本身含这张礼物卡，所以手上可能不止一张、主动效果也可能不止一颗；钉「有且可用」就够。）
+  const activeCard = page.locator('.hand-cards > .active-card', { hasText: '沙盒主动' });
+  await expect(activeCard.first()).toBeVisible();
+  await expect(activeCard.first()).toHaveClass(/usable/);
+  // 移动期间（掷骰前进）引擎会连续刷新；幂等重同步之后主动效果照常在手牌栏里，不会忽多忽少。
+  await page.getByRole('button', { name: '掷骰前进' }).click();
+  await expect(activeCard.first()).toBeVisible();
+});
+
 // DEV-173（真人 2026-12-09）：地图「背景图片」——作品只存链接，对局时按链接加载。
 // 这条钉对局那一侧：沙盒棋盘画出与编辑器预览**同一层**（components/MapBackground.tsx）的背景，
 // 几何同一条（shared/mapBackground.ts）——「对局内的显示与编辑期间相同」就落在这两处共用上。

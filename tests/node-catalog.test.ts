@@ -18,7 +18,7 @@ describe('node insertion catalog', () => {
     const guide = createNodeCatalog(document, graph, [], true);
     const library = createNodeCatalog(document, graph);
     const roots = [...new Set(guide.map(item => item.categoryId.split('.')[0]))];
-    expect(roots).toEqual(['flow', 'values', 'variables', 'lists', 'objects', 'subgraphs', 'random', 'game', 'cards', 'globals', 'followers', 'reserves', 'passive', 'presentation', 'debug', 'canvas']);
+    expect(roots).toEqual(['flow', 'values', 'variables', 'lists', 'objects', 'subgraphs', 'random', 'game', 'cards', 'globals', 'followers', 'reserves', 'passive', 'actives', 'presentation', 'debug', 'canvas']);
     expect(library.some(item => item.key === 'entry' || item.identity === 'passive')).toBe(false);
     expect(library.find(item => item.key === 'return')).toEqual(guide.find(item => item.key === 'return'));
     expect(catalogIdentityText(guide.find(item => item.key === 'entry')!)).toContain('自动生成');

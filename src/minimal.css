@@ -406,6 +406,20 @@ html:not([data-theme="dark"]) .app-shell:has(.game-page) .board-area { backgroun
 .inline-reserve-editor .form-columns { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 /* FB-054：角色那条「谁来授予」的说明独占一行，跟着面板走，不与按钮挤在一起。 */
 .reserve-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+/* DEV-243（B1/A3）：卡面说明之后单开的一块主动效果一览（B1，HandCard／CharacterCard），
+   与明细弹窗里那一节的行内状态摘要（A3）。徽章／费用／次数／冷却与对局那颗 ActiveCard 同一套值。 */
+.active-face-block { margin-top: 8px; border: 1px solid #dce2ce; border-radius: 8px; background: #f4f6ec; padding: 6px 7px; display: flex; flex-direction: column; gap: 6px; }
+.active-face-item { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 11px; line-height: 1.4; border-left: 3px solid #e77aa0; padding-left: 6px; }
+.active-face-item[data-source="character"] { border-left-color: #e8a33d; }
+.active-face-icon { font-size: 13px; }
+.active-face-name { font-weight: 600; }
+.af-badge { font-size: 10px; font-weight: 700; border-radius: 999px; padding: 1px 6px; color: #fff; white-space: nowrap; }
+.af-badge.normal { background: #2f6f4f; }
+.af-badge.battle { background: #9a4f2f; }
+.af-cost { font-weight: 700; white-space: nowrap; }
+.af-uses { font-weight: 700; white-space: nowrap; }
+.af-cd { color: #946132; font-weight: 700; white-space: nowrap; }
+.active-sum { display: inline-flex; gap: 5px; align-items: center; flex-wrap: wrap; margin-left: 6px; font-size: 11px; vertical-align: middle; }
 .reserve-block-link { cursor: pointer; }
 .reserve-block-link:focus-visible { outline: 2px solid #d28d42; }
 .reference-results { max-height: 240px; overflow-y: auto; padding: 0; list-style: none; }

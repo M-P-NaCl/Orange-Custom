@@ -42,6 +42,7 @@ export const WORK_KIND_HUES: Record<Exclude<ContentKind, 'card'>, number> = {
   reserve: 44,
   global: 190,
   subgraph: 44,
+  active: 44,
 };
 
 /** 没有种类可认时（缺定义、只读到一件作品的片段）用的底色相，就是改之前 `.card-art` 那格暖色。 */

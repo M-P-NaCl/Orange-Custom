@@ -5,10 +5,25 @@ export function isPresentationEvent(event: GameEvent) {
 }
 export const BANNER_QUEUE_MS = 700;
 export const BANNER_DWELL_MS = 3200;
-const BANNER_TYPES = ['resource', 'draw', 'discard', 'cardTransfer', 'cardGenerated', 'reserve', 'fieldEvent'] as const;
+const BANNER_TYPES = ['resource', 'draw', 'discard', 'cardTransfer', 'cardGenerated', 'reserve', 'fieldEvent', 'activeUse'] as const;
 /** 横条类型：右上角堆叠、单图标，队列占用 700ms、横条停留 3200ms。 */
 export function isBannerCue(event?: GameEvent) {
   return !!event?.presentation && BANNER_TYPES.includes(event.presentation.type as typeof BANNER_TYPES[number]);
+}
+/** DEV-240：横幅事件在棋子头上的浮字。`fieldEvent` 无固定棋主、不出浮字。 */
+export interface PawnFloat { seq: number; actorId: string; kind: 'stars' | 'hp' | 'card' | 'reserve'; direction: 'gain' | 'loss'; text: string }
+export function pawnFloatFor(event?: GameEvent): PawnFloat | undefined {
+  const d = event?.presentation;
+  if (!d || !isBannerCue(event)) return undefined;
+  switch (d.type) {
+    case 'resource': return { seq: event.seq, actorId: d.actor, kind: d.resource, direction: d.delta < 0 ? 'loss' : 'gain', text: `${d.delta > 0 ? '+' : d.delta < 0 ? '-' : ''}${Math.abs(d.delta)} ${d.resource === 'hp' ? '♥' : '✦'}` };
+    case 'draw': return { seq: event.seq, actorId: d.actor, kind: 'card', direction: 'gain', text: `+${d.count} 🂡` };
+    case 'discard': return { seq: event.seq, actorId: d.actor, kind: 'card', direction: 'loss', text: `-${d.count} 🂡` };
+    case 'cardTransfer': return { seq: event.seq, actorId: d.actor, kind: 'card', direction: 'gain', text: '+1 🂡' };
+    case 'cardGenerated': return { seq: event.seq, actorId: d.actor, kind: 'card', direction: 'gain', text: `+${d.count} 🂡` };
+    case 'reserve': return { seq: event.seq, actorId: d.actor, kind: 'reserve', direction: d.action === 'gain' ? 'gain' : 'loss', text: `${d.action === 'gain' ? '+' : '-'}⚑ ${d.name}${d.amount !== undefined ? ` ×${d.amount}` : ''}` };
+    default: return undefined;
+  }
 }
 const priority = (event: GameEvent) => {
   const type = event.presentation?.type;

@@ -141,7 +141,8 @@ describe('AI effect authoring',()=>{
     // DEV-231（2026-12-22）：那颗节点功能过于复杂——作品级 AI 编写把它入口化：第 7 节剔除契约、
     // 目录说明压成入口＋空壳规则（完整契约只留在那颗节点自己的 AI 编写文档里），
     // 实测 75897 字符，预算 76500 不动（余量 603，仍然只是兜底）。
-    expect(prompt.length).toBeLessThan(76500);
+    // DEV-241：再加 7 颗主动效果节点，目录行自动收录，实测约 78586 字符，预算提到 79000，仍然只是兜底。
+    expect(prompt.length).toBeLessThan(79000);
     expect(prompt).toContain('action:customEffect');
     // DEV-231：空壳规则与「明确需求才添加」要写在作品级文档里（AI 才只加空壳、不替它写三段代码）；
     // 具体契约的词剔除出作品级文档——seatColor／durationMs／steps／offset-path 只留在那颗节点的 AI 编写文档里。

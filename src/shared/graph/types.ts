@@ -2,7 +2,7 @@ import type { Hook, Script, PassiveEffect, Value } from '../types';
 import { tx } from '../text';
 import type { NodeCategoryId } from './catalogMetadata';
 
-export type ObjectKind = 'unit' | 'player' | 'npc' | 'follower' | 'character' | 'card' | 'cardDefinition' | 'panel' | 'map' | 'reserve' | 'reserveDefinition' | 'game' | 'event' | 'battle';
+export type ObjectKind = 'unit' | 'player' | 'npc' | 'follower' | 'character' | 'card' | 'cardDefinition' | 'panel' | 'map' | 'reserve' | 'reserveDefinition' | 'game' | 'event' | 'battle' | 'active' | 'activeDefinition';
 export interface ObjectReference { $ref: ObjectKind; id: string }
 export interface RecordValue { $record: string; fields: Record<string, Value> }
 export type TypeDescriptor =
@@ -57,7 +57,7 @@ export function typeLabel(type: TypeDescriptor): string {
   if (type.kind === 'enum') return type.values.join(' / ');
   return ({ any: tx('graph.type.any'), number: tx('graph.type.number'), finite: tx('graph.type.finite'), boolean: tx('graph.type.boolean'), text: tx('graph.type.text'), exec: tx('graph.type.exec'), music: tx('music.label') })[type.kind];
 }
-export const objectLabels: Record<ObjectKind, string> = { unit: tx('graph.object_label.unit'), player: tx('graph.object_label.player'), npc: tx('graph.object_label.npc'), follower: tx('graph.object_label.follower'), character: tx('graph.object_label.character'), card: tx('graph.object_label.card'), cardDefinition: tx('graph.object_label.card_definition'), panel: tx('graph.object_label.panel'), map: tx('graph.object_label.map'), reserve: tx('graph.object_label.reserve'), reserveDefinition: tx('graph.object_label.reserve_definition'), game: tx('graph.object_label.game'), event: tx('graph.object_label.event'), battle: tx('graph.object_label.battle') };
+export const objectLabels: Record<ObjectKind, string> = { unit: tx('graph.object_label.unit'), player: tx('graph.object_label.player'), npc: tx('graph.object_label.npc'), follower: tx('graph.object_label.follower'), character: tx('graph.object_label.character'), card: tx('graph.object_label.card'), cardDefinition: tx('graph.object_label.card_definition'), panel: tx('graph.object_label.panel'), map: tx('graph.object_label.map'), reserve: tx('graph.object_label.reserve'), reserveDefinition: tx('graph.object_label.reserve_definition'), game: tx('graph.object_label.game'), event: tx('graph.object_label.event'), battle: tx('graph.object_label.battle'), active: tx('graph.object_label.active'), activeDefinition: tx('graph.object_label.active_definition') };
 /** Unit, player, npc and follower share one interchangeable creature type; the kind is marked by properties instead of port types. */
 export const creatureKinds: ObjectKind[] = ['unit', 'player', 'npc', 'follower'];
 export function assignable(from: TypeDescriptor, to: TypeDescriptor): boolean {
