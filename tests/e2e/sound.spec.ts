@@ -87,6 +87,10 @@ test('grouped cues play chosen draw/discard/card files once, trap placement and 
   emit([{ type: 'draw', actor: 'u0', count: 3 }, { type: 'discard', actor: 'u0', count: 2 }, { type: 'card', actor: 'u0', cardId: card.id }]);
   await expect.poll(async () => (await probe()).starts.map(s => s.bytes)).toEqual([bytes('draw'), bytes('discard'), bytes('card')]);
   await expect(page.locator('.game-page')).toHaveAttribute('aria-busy', 'false');
+  // DEV-250：「使用主动效果」横幅与使用卡片同一音效（`card` 那条 OGG）。
+  emit([{ type: 'activeUse', actor: 'u0', name: '探针' }]);
+  await expect.poll(async () => (await probe()).starts.slice(-1).map(s => s.bytes)).toEqual([bytes('card')]);
+  await expect(page.locator('.game-page')).toHaveAttribute('aria-busy', 'false');
   const trap = Object.values(view.catalog.cards).find(c => c.cardType === 'trap')!;
   emit([{ type: 'trapPlaced', actor: 'u0', text: 'placed' }, { type: 'card', actor: 'u0', cardId: trap.id }]);
   await expect.poll(async () => (await probe()).starts.slice(-2).map(s => s.bytes)).toEqual([bytes('trapPlace'), bytes('trapTrigger')]);

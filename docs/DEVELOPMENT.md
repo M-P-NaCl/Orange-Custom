@@ -1,5 +1,29 @@
 # 项目进度与交接
 
+## 2026-12-27 · DEV-252 新建主动效果的冷却单位默认值：回合 → 轮次（不影响现有作品）
+
+- 基线：`master` / `125edf4`（工作树带 DEV-250／251 未提交改动，保留）。真人指令：「将主动效果的冷却时间的单位的默认值从回合改为轮次，不要影响现有作品。」
+- **修复**（`workshop/Workshop.tsx` 的 `create('active')`）：新建主动效果作品的默认 `cooldownUnit` 由 `'turn'` 改 `'round'`。默认值只有这一处——schema（`content.ts` 的 `activeSchema`）里 `cooldownUnit` 必填、没有 `.default()`，现有作品各自存着显式的值（导入的作品、内置样本与各测试夹具全是显式给的），一律不改写；`CONTENT_VERSION` 不动。
+- 验证：tsc 0 错；`verify:quick` 绿（60 文件 931 项）；`verify -- --e2e=app-workshop` 绿——「active form」那条追加「新建主动效果的冷却单位默认是轮次」判据（27 项全过，既有判据不动）。途中一个坑：那颗下拉的标签包着 select，`getByLabel` 把选项文字也算进标签文本、exact 对不上——改按可及名称 `getByRole('combobox', { name: '冷却单位' })` 认它。
+- 状态：开发完成、未打包。改动保留在未提交工作树（`src/workshop/Workshop.tsx`、`tests/e2e/app-workshop.spec.ts`、本条）。开放口径：只换新建那一档的默认；作者在下拉里仍可改回「回合」。
+
+## 2026-12-27 · DEV-251 组卡界面／选择作品弹窗：主动效果的紧凑显示（卡文之后一枚带框的效果名）
+
+- 基线：`master` / `125edf4`（工作树带 DEV-250 未提交改动，保留）。真人指令：「在组卡界面/选择作品弹窗中，对于带有主动效果的作品也添加主动效果的显示。不必过于精细，只要有一个带框的效果名显示在卡文后即可。」
+- **定位**：完整的主动效果一览（B1，DEV-243）只挂在手牌卡／角色卡卡面上；组卡界面的构筑行（等待室 `.deck-row`，`components/Play.tsx`）与通用作品选择窗口的紧凑行（`components/WorkPicker.tsx` 单选／多选两档）只有名称／信息行／卡文，附加的主动效果在这一层没有显示。
+- **实现**：`components/ActiveFaceBlock.tsx` 新增 `ActiveNameChips`——紧凑档：卡文之后一排带框的小效果名（图标＋名，图标缺省 ✦），`activeDefsFor` 对目录自行解析；目录没给或这件作品没附主动效果时什么都不渲染（纯展示，不接长按）。接线：① `Play.tsx` 构筑行紧跟 `.deck-card-description` 之后；② `WorkPicker.tsx` 单选／多选行紧跟 `.work-picker-row-desc` 之后，解析池 `pickerCatalog`＝目录在前＋候选行里的主动效果作品在后补位（导入清单：被引的主动效果与礼物卡同在一个包里、目录里还没有它；同 ID 两边都有时以目录那份为准），`Workshop.tsx` 的导入窗口补递 `catalog`。CSS：`minimal.css` 新增 `.active-name-chips`／`.active-name-chip`／`.active-name-chip-icon`（细框＋浅底，与 B1 那块同值），`theme-dark.css` 补深色档同值。
+- **不做**（与「显示在卡文后即可」同一口径）：copy 模式行（没有卡文）、「已携带一览」行与卡组预设编辑行（只有缩略图＋卡名）不加；明细仍由长按／右键开那件作品的明细承担（A3 一节逐颗覆盖，DEV-243）。主动效果作品自己出现在选择窗口里时照旧不带这一层（它没有 `activeIds`）。
+- 验证：tsc 0 错；`verify:quick` 绿（60 文件 931 项，含 DEV-250 的 sound 11 项）；`verify -- --e2e=work-picker,app-lobby` 绿——14 项全过：work-picker 单选追加「礼物行卡文之后带出带框的效果名（边框实线、顶边不低于卡文底边）」、多选包加同包主动效果＋礼物（解析池补位那条路，导入所选与状态行改 4 项）；app-lobby 新增「构筑行显示主动效果签（带框、排在卡文之后；没附的那几行照旧不多这一列）」。`verify -- --e2e=app-library` 绿——20 项全过（FB-042 导入选择窗口那条走递了 catalog 的新路）。
+- 状态：开发完成、未打包。改动保留在未提交工作树（`src/components/ActiveFaceBlock.tsx`、`src/components/Play.tsx`、`src/components/WorkPicker.tsx`、`src/workshop/Workshop.tsx`、`src/minimal.css`、`src/theme-dark.css`、`tests/e2e/work-picker.spec.ts`、`tests/e2e/app-lobby.spec.ts`、本条）。开放口径：效果签纯展示（不跳转、不长按）；解析池同 ID 撞车时以目录版本为准；没有新词条（只有图标＋名字）。
+
+## 2026-12-26 · DEV-250 「使用主动效果」横幅补上与使用卡片相同的音效
+
+- 基线：`master` / `125edf4`（preview.3 打包提交，工作树干净起步）。真人指令：「给“使用主动效果”的弹窗增加和使用卡片一样的音效」。
+- **定位**：弹窗／横幅的音效统一走 `cueSound`（`client/gameSounds.ts`）按演出类型路由——`card` 档已有（普通卡 `card`＝tam-get1、陷阱卡 `trapTrigger`），但 DEV-244 新增的 `activeUse` 档没进这张表，横幅弹出时静默。播放链路本身是通的：横幅 cue 照走 `useGameSounds` 的 result 相位（`SoundCursor` 去重、90ms 同动作节流都现成），缺的只是路由那一行。
+- **修复**：`cueSound` 补 `case 'activeUse': return 'card'`——与使用卡片同一颗音效（`tam-get1`），不新增音频文件（`public/sfx` 22 颗与 credits 不动）。陷阱卡分档不适用：`activeUse` 演出本就不带 `cardId`。
+- 验证：`verify:quick` 绿（tsc／词条／节点／单测）；`vitest` `sound.test.ts` 11 项全绿（新增「activeUse 走普通卡片音效」一条）；`verify -- --e2e=sound` 绿——8 项全过，grouped-cues 那条追加 DEV-250 判据（发 `activeUse` 演出、探针收到 `card` 那颗 OGG 的字节数）。
+- 状态：开发完成、未打包。改动保留在未提交工作树（`src/client/gameSounds.ts`、`tests/sound.test.ts`、`tests/e2e/sound.spec.ts`、本条）。开放口径：横幅音效与来源无关（主动效果「X」无论署名是谁都响同一颗）；若日后想要专属音效，走 sfx-picker 再选一颗即可。
+
 ## 2026-12-25 · 1.4.0-preview.3 预览包：`1.4.0-preview.2` 之后的主动效果波（DEV-241～249）
 
 - 基线：`master`／`f67fd64`（preview.2 之后的「主动效果」提交，DEV-241／244／245／246 主体在内），工作树另带快照之后的 DEV-247～249 尾段未提交改动与本轮版本面，保留。真人指令：「将目前的版本打包成新的预览包（版本号仍为1.4.0）」。

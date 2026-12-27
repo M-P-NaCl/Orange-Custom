@@ -420,6 +420,12 @@ html:not([data-theme="dark"]) .app-shell:has(.game-page) .board-area { backgroun
 .af-uses { font-weight: 700; white-space: nowrap; }
 .af-cd { color: #946132; font-weight: 700; white-space: nowrap; }
 .active-sum { display: inline-flex; gap: 5px; align-items: center; flex-wrap: wrap; margin-left: 6px; font-size: 11px; vertical-align: middle; }
+/* DEV-251（真人 2026-12-27）：主动效果显示的紧凑档——组卡界面的构筑行与通用作品选择窗口的
+   紧凑行（放不下 B1 整块的落点）：卡文之后一排带框的小效果名（图标＋名）。不做明细——
+   长按／右键开那一件作品的明细，A3 一节逐颗覆盖。深色档在 theme-dark.css。 */
+.active-name-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.active-name-chip { display: inline-flex; align-items: center; gap: 3px; border: 1px solid #dce2ce; border-radius: 6px; background: #f4f6ec; padding: 1px 7px; font-size: 10px; line-height: 1.5; color: #5c6a51; }
+.active-name-chip-icon { font-size: 11px; }
 /* DEV-247（真人 2026-12-25）：工坊「主动效果卡面预览」复用对局那颗 ActiveCard——对局那套样式钉在
    `.game-page` 下（game-stage.css／theme-dark.css），预览这边补同一套值：宽度对齐角色预览那一列、
    说明默认显示（这是卡面预览，不是手牌里的紧凑卡面）、不可点所以指针回 default。深色档在 theme-dark.css。 */

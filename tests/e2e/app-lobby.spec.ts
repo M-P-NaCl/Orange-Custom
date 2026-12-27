@@ -434,6 +434,33 @@ test('room deck shows compact card details and combines text search with type fi
   await page.locator('.lobby-setup').screenshot({ path: '.cache/screenshots/dev177/deck-phone.png' });
 });
 
+// DEV-251（真人 2026-12-27）：组卡界面的构筑行——带主动效果的作品在卡文之后显示紧凑的
+// 主动效果签（带框的效果名）；没附的那几行照旧不多这一列。
+test('the deck row shows a work\'s attached actives as framed name chips (DEV-251)', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const posted = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: 'DEV251 组卡主动', definitions: [
+    { kind: 'active', id: 'lobby-active', name: '组卡主动效果', author: '', revision: 1, description: '', scripts: [], activeType: 'normal', level: 1, cost: 0, maxUses: 3, cooldownAmount: 1, cooldownUnit: 'turn' },
+    { kind: 'card', id: 'lobby-gift', name: '组卡礼物卡', author: '', revision: 1, description: '一份礼物。', cardType: 'gift', cost: 1, level: 1, maxCopies: 2, hyper: false, scripts: [], activeIds: ['lobby-active'] },
+  ] } });
+  expect(posted.ok(), await posted.text()).toBe(true);
+  await playPage(page);
+  await page.getByRole('button', { name: '创建房间', exact: true }).click();
+  const rowOf = (name: string) => page.locator('.deck-list .deck-row').filter({ has: page.locator('strong').filter({ hasText: new RegExp(`^${name}$`) }) });
+  const row = rowOf('组卡礼物卡');
+  await expect(row).toBeVisible();
+  await expect(row.locator('.active-name-chips')).toHaveCount(1);
+  const chip = row.locator('.active-name-chip');
+  await expect(chip).toContainText('组卡主动效果');
+  await expect(chip).toHaveCSS('border-top-style', 'solid');
+  const [chipTop, descBottom] = await Promise.all([
+    chip.evaluate(node => node.getBoundingClientRect().top),
+    row.locator('.deck-card-description').evaluate(node => node.getBoundingClientRect().bottom),
+  ]);
+  expect(chipTop, '效果名排在卡文之后').toBeGreaterThanOrEqual(descBottom - 2);
+  // 没附主动效果的那一行照旧不多这一列。
+  await expect(rowOf('恢复').locator('.active-name-chips')).toHaveCount(0);
+});
+
 
 // FB-139（真人 2026-12-14 20:51：「目前构筑卡组只能从列表中选取，卡片多了会很混乱，推荐添加一个新显示区域
 // 用于显示目前已经携带的卡片，且在里面可以调整携带数量」）：「已携带一览」的走查——空态提示、

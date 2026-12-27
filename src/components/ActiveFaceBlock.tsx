@@ -1,4 +1,5 @@
-import type { ActiveDefinition } from '../shared/types';
+import { activeDefsFor } from '../shared/active';
+import type { ActiveDefinition, Catalog, Definition } from '../shared/types';
 import { t } from '../shared/text';
 import { useInspectPress } from './useInspectPress';
 
@@ -28,4 +29,19 @@ export function ActiveFaceBlock({ actives, source, onInspect }: { actives: Activ
       <span className="af-cd">⏳ {def.cooldownAmount === 'infinite' ? '∞' : def.cooldownAmount} {def.cooldownUnit === 'round' ? t('active.round') : t('active.turn')}</span>
     </span>)}
   </span>;
+}
+
+/**
+ * DEV-251（真人 2026-12-27）：主动效果显示的**紧凑档**——组卡界面的构筑行与通用作品选择窗口的
+ * 紧凑行（放不下 B1 整块的那些落点）：卡文之后一排带框的小效果名（图标＋名）。不做明细——
+ * 长按／右键开那一件作品的明细，A3 一节逐颗覆盖。解析走 `activeDefsFor` 对目录自行解析；
+ * 目录没给、或这件作品没附主动效果时什么都不渲染。
+ */
+export function ActiveNameChips({ catalog, owner }: { catalog?: Catalog; owner?: Definition }) {
+  const actives = catalog ? activeDefsFor(catalog, owner) : [];
+  if (!actives.length) return null;
+  return <span className="active-name-chips">{actives.map(def => <span key={def.id} className="active-name-chip">
+    <span className="active-name-chip-icon" aria-hidden="true">{def.icon ?? '✦'}</span>
+    {def.name}
+  </span>)}</span>;
 }

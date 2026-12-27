@@ -13,6 +13,10 @@ test('active form uses input + infinity checkbox without overrunning the title',
   await expect(page.locator('.character-attribute input[type="number"]').first()).toBeVisible();
   const box = await page.locator('.character-attribute input[type="number"]').first().boundingBox();
   expect(box!.width).toBeLessThan(200);
+  // DEV-252（真人 2026-12-27）：新建主动效果的冷却单位默认「轮次」（原先默认「回合」）；
+  // 现有作品各自存着显式的值，只有新建这一档换默认。
+  // （那颗下拉的标签包着 select，getByLabel 会把选项文字也算进标签文本里——按可及名称认它。）
+  await expect(page.getByRole('combobox', { name: '冷却单位', exact: true })).toHaveValue('round');
   await page.screenshot({ path: '.cache/active-form.png', fullPage: true });
 });
 

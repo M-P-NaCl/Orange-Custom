@@ -34,6 +34,9 @@ describe('selected game sounds', () => {
     expect(sound({ type: 'card', actor: 'u0', cardId: card.id })).toBe('card');
     expect(sound({ type: 'trapPlaced', actor: 'u0', text: '' })).toBe('trapPlace');
   });
+  it('routes the active-use banner through the ordinary card sound', () => {
+    expect(sound({ type: 'activeUse', actor: 'u0', name: '探针' })).toBe('card');
+  });
   it('distinguishes successful defense/evasion and actual damage without double impact', () => {
     expect(sound({ type: 'defend', actor: 'u0', target: 'u1', raw: 4, total: 4 })).toBe('block');
     expect(sound({ type: 'evade', actor: 'u0', target: 'u1', raw: 6, total: 6 })).toBe('evade');

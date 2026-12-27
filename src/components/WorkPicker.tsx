@@ -8,7 +8,7 @@ import { cardCostText } from '../shared/cardCost';
 import { contentLinkMarkup } from '../shared/contentLinks';
 import { inlineReservesOf } from '../shared/inlineReserves';
 import { t, tp } from '../shared/text';
-import type { Catalog, CardType, Definition, MapDefinition } from '../shared/types';
+import type { ActiveDefinition, Catalog, CardType, Definition, MapDefinition } from '../shared/types';
 import { EMPTY_WORK_FILTER, collectWorkFilterOptions, matchesWorkFilter, sortWorks, workFilterConditionCount, type WorkFilter, type WorkSort } from '../shared/workshopQuery';
 import { workPickerMatchesQuery, workPickerSummaryText, workPickerTabMatches, workPickerTabs, type WorkPickerSummary, type WorkPickerTab } from '../shared/workPicker';
 import { Board } from './Board';
@@ -18,6 +18,8 @@ import { CardTypeIcon } from './CardTypeIcon';
 // DEV-216（真人 2026-12-17）：卡名那一行的标签——与卡面标签同一颗胶囊，横排顶右边（覆盖在 styles.css 的 `.work-picker-row-tags`）。
 import { CardTags } from './CardTags';
 import { CardText } from './CardText';
+// DEV-251（真人 2026-12-27）：紧凑行卡文之后的主动效果显示（带框的效果名）。
+import { ActiveNameChips } from './ActiveFaceBlock';
 import { ContentDetails, inspectDefinition, type Inspection } from './ContentDetails';
 import { HelpTip } from './HelpTip';
 import { useInspectPress } from './useInspectPress';
@@ -144,6 +146,15 @@ export function WorkPicker({ mode, title, entries, catalog, initialSelected, ini
   const [single, setSingle] = useState<string | null>(initialSelection ?? null);
 
   const works = useMemo(() => entries.map(entry => entry.definition), [entries]);
+  // DEV-251：紧凑档主动效果的解析池——目录在前、候选行里的主动效果作品在后补位
+  // （例如导入清单：被引的主动效果与礼物卡同在一个包里、目录里还没有它）。
+  // 同 ID 两边都有时以目录那份为准。
+  const pickerCatalog = useMemo<Catalog | undefined>(() => {
+    const extra = entries.filter(entry => entry.definition.kind === 'active').map(entry => entry.definition as ActiveDefinition);
+    if (!extra.length) return catalog;
+    const actives = Object.fromEntries(extra.map(def => [def.id, def]));
+    return { ...(catalog ?? { cards: {}, characters: {}, maps: {} }), actives: Object.assign(actives, catalog?.actives) };
+  }, [catalog, entries]);
   const tabs = useMemo(() => workPickerTabs(works), [works]);
   const existing = useMemo(() => new Set(entries.filter(isImportPickExisting).map(entry => entry.definition.id)), [entries]);
   const closureResult = useMemo(() => (closure ? importReferenceClosure(works, picked, existing) : undefined), [closure, works, picked, existing]);
@@ -306,6 +317,7 @@ export function WorkPicker({ mode, title, entries, catalog, initialSelected, ini
                   <small>{definition.kind === 'card' && <CardTypeIcon card={definition} />}{[workPickerMeta(definition, entry.kindLabel), definition.author].filter(Boolean).join(' · ')}</small>
                   {entry.note && <small>{t('workshop.jsxp.10', { p0: tp(entry.note), p1: tp(inlineReservesOf(definition).length ? t('workshopx.9264', { p0: inlineReservesOf(definition).length }) : '') })}</small>}
                   <span className="work-picker-row-desc"><CardText text={definition.description || t('room.ui.s228')} /></span>
+                  <ActiveNameChips catalog={pickerCatalog} owner={definition} />
                 </span>
               </div>
             </li>;
@@ -323,6 +335,7 @@ export function WorkPicker({ mode, title, entries, catalog, initialSelected, ini
                 <small>{definition.kind === 'card' && <CardTypeIcon card={definition} />}{[workPickerMeta(definition, entry.kindLabel), definition.author].filter(Boolean).join(' · ')} · r{definition.revision}</small>
                 {entry.note && <small>{t('workshop.jsxp.10', { p0: tp(entry.note), p1: tp(inlineReservesOf(definition).length ? t('workshopx.9264', { p0: inlineReservesOf(definition).length }) : '') })}</small>}
                 <span className="work-picker-row-desc"><CardText text={definition.description || t('room.ui.s228')} /></span>
+                <ActiveNameChips catalog={pickerCatalog} owner={definition} />
                 {auto.has(definition.id) && <small className="work-picker-forced">{t('workshop.jsxp.11', { p0: tp(by.slice(0, 2).join('、')), p1: tp(by.length > 2 ? '…' : ''), p2: tp(entry.revision !== undefined ? t('workshop.s161') : '') })}</small>}
                 {entry.locked && entry.lockedReason && <small className="work-picker-forced" title={entry.lockedReason}>{t('workshop.jsx.5')}</small>}
                 {renderConflict(entry)}

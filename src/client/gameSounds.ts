@@ -7,6 +7,7 @@ export function cueSound(cue: GameEvent, game: Pick<PlayerView, 'catalog' | 'you
   if (!data) return;
   switch (data.type) {
     case 'card': return game.catalog.cards[data.cardId]?.cardType === 'trap' ? 'trapTrigger' : 'card';
+    case 'activeUse': return 'card';
     case 'trapPlaced': return 'trapPlace';
     case 'battle': return 'battle';
     case 'attack': return data.damage && data.damage.amount > 0 ? 'hurt' : undefined;

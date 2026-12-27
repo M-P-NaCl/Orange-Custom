@@ -16,8 +16,11 @@ test('the work picker in single mode picks a work from an effect node and persis
   graph.nodes.push(literal);
   const owner = { id: 'wp-single-owner', kind: 'card', name: '窗口单选验收', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, maxCopies: 0, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [graph], records: [], variables: [] } };
   const target = { id: 'wp-single-target', kind: 'card', name: '窗口单选目标卡', description: '在窗口里被挑中的那一件', author: '', revision: 1, cardType: 'battle', cost: 1, level: 1, maxCopies: 3, hyper: false, scripts: [], tags: ['窗口标签'] };
+  // DEV-251：带附加主动效果的礼物卡——单选行里要在卡文之后带出带框的效果名。
+  const active = { id: 'wp-single-active', kind: 'active', name: '窗口主动效果', description: '', author: '', revision: 1, scripts: [], activeType: 'normal', level: 1, cost: 0, maxUses: 3, cooldownAmount: 1, cooldownUnit: 'turn' };
+  const gift = { id: 'wp-single-gift', kind: 'card', name: '窗口礼物卡', description: '一份带主动效果的礼物。', author: '', revision: 1, cardType: 'gift', cost: 1, level: 1, maxCopies: 2, hyper: false, scripts: [], activeIds: ['wp-single-active'] };
   const { hostKey } = await (await request.get('/api/config')).json();
-  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: owner.name, definitions: [owner, target] } });
+  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 2, name: owner.name, definitions: [owner, target, active, gift] } });
   expect(save.ok(), await save.text()).toBe(true);
   await page.goto('/');
   await page.getByRole('button', { name: '内容工坊', exact: true }).click();
@@ -46,6 +49,16 @@ test('the work picker in single mode picks a work from an effect node and persis
   expect(tagBoxes.tagTop, '标签与卡名同一行（顶边不高出卡名）').toBeGreaterThanOrEqual(tagBoxes.titleTop - 2);
   expect(tagBoxes.tagBottom, '标签与卡名同一行（底边不低过卡名）').toBeLessThanOrEqual(tagBoxes.titleBottom + 2);
   expect(Math.abs(tagBoxes.tagRight - tagBoxes.titleRight), '标签顶到标题行右缘').toBeLessThanOrEqual(2);
+  // DEV-251：礼物卡那一行在卡文之后显示附加的主动效果——带框的小效果名（图标＋名）。
+  const giftRow = dialog.locator('.work-picker-row-choice').filter({ hasText: gift.name });
+  const chip = giftRow.locator('.active-name-chip');
+  await expect(chip).toContainText('窗口主动效果');
+  await expect(chip).toHaveCSS('border-top-style', 'solid');
+  const [chipTop, descBottom] = await Promise.all([
+    chip.evaluate(node => node.getBoundingClientRect().top),
+    giftRow.locator('.work-picker-row-desc').evaluate(node => node.getBoundingClientRect().bottom),
+  ]);
+  expect(chipTop, '效果名排在卡文之后').toBeGreaterThanOrEqual(descBottom - 2);
   await row.click();
   await expect(dialog).toHaveCount(0);
   await expect(trigger).toHaveText(target.name);
@@ -97,6 +110,9 @@ test('the work picker in multi mode flattens card tabs to the other kinds, keeps
       { id: 'wp-multi-res', kind: 'reserve', name: '窗口多选储备', description: '被新卡片引用', author: '试玩者', revision: 1, stacking: 'cross', unit: 'turn', scripts: [] },
       { id: 'wp-multi-card', kind: 'card', name: '窗口多选卡', description: '要一起带上被引用的储备', author: '试玩者', revision: 1, cardType: 'boost', cost: 1, level: 1, maxCopies: 3, tags: ['多选标签'], hyper: false,
         scripts: [{ event: 'onPlay', id: 's1', body: [{ op: 'grantReserve', target: { op: 'context', key: 'self' }, reserveId: 'wp-multi-res', duration: { op: 'literal', value: 2 }, layers: { op: 'literal', value: 1 } }] }] },
+      // DEV-251：礼物卡带着同包的主动效果——导入窗口的解析池要在候选行里补位（目录里还没有它们）。
+      { id: 'wp-multi-active', kind: 'active', name: '窗口多选主动', description: '', author: '试玩者', revision: 1, scripts: [], activeType: 'normal', level: 1, cost: 0, maxUses: 'infinite', cooldownAmount: 'infinite', cooldownUnit: 'round' },
+      { id: 'wp-multi-gift', kind: 'card', name: '窗口多选礼物', description: '一份带主动效果的礼物。', author: '试玩者', revision: 1, cardType: 'gift', cost: 1, level: 1, maxCopies: 2, hyper: false, scripts: [], activeIds: ['wp-multi-active'] },
     ],
   };
   await page.goto('/');
@@ -130,7 +146,9 @@ test('the work picker in multi mode flattens card tabs to the other kinds, keeps
   await tabs.filter({ hasText: /^储备效果\d*$/ }).click();
   await expect(dialog.locator('.work-picker-row')).toContainText('窗口多选储备');
   await tabs.filter({ hasText: /^全部作品\d*$/ }).click();
-  await expect(dialog.locator('.work-picker-row')).toHaveCount(2);
+  await expect(dialog.locator('.work-picker-row')).toHaveCount(4);
+  // DEV-251：礼物行在卡文之后带出带框的效果名（被引的主动效果与礼物卡同包、目录里还没有它）。
+  await expect(dialog.locator('.work-picker-row').filter({ hasText: '窗口多选礼物' }).locator('.active-name-chip')).toContainText('窗口多选主动');
   // 搜索叠加在页签之上。
   await dialog.getByLabel('按名称、ID、作者、标签或说明搜索').fill('多选储备');
   await expect(dialog.locator('.work-picker-row')).toHaveCount(1);
@@ -147,12 +165,12 @@ test('the work picker in multi mode flattens card tabs to the other kinds, keeps
   await dialog.getByRole('button', { name: '取消勾选当前结果', exact: true }).click();
   await expect(dialog.getByRole('button', { name: /^导入所选（/ })).toBeDisabled();
   await dialog.getByRole('button', { name: '勾选当前结果', exact: true }).click();
-  await expect(dialog.getByRole('button', { name: /^导入所选（/ })).toHaveText('导入所选（2 项）');
+  await expect(dialog.getByRole('button', { name: /^导入所选（/ })).toHaveText('导入所选（4 项）');
   // 390px 手机：窗口与页签都收得进视口，整页不横向溢出
   // （作品库自己那排种类页签在窄屏也得收得住——那是本条走查顺手钉住的既有缺口，`.workshop-filter .tabs` 补了横向滚动）。
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await dialog.getByRole('button', { name: /^导入所选（/ }).click();
-  await expect(page.getByRole('status')).toContainText('已导入 2 项作品');
+  await expect(page.getByRole('status')).toContainText('已导入 4 项作品');
 });

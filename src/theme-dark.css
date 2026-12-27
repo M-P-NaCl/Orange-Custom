@@ -185,6 +185,8 @@ html[data-theme="dark"] .active-face-block{background:#262a24;border-color:#3c42
 html[data-theme="dark"] .af-badge.normal{background:#7fb08a}
 html[data-theme="dark"] .af-badge.battle{background:#d9a13a}
 html[data-theme="dark"] .af-cd{color:#d7a274}
+/* DEV-251：紧凑主动效果签的深色档——与上面主动效果一览那块的深色档同值。 */
+html[data-theme="dark"] .active-name-chip{background:#262a24;border-color:#3c4238;color:#b5bea9}
 /* DEV-247：工坊「主动效果卡面预览」的深色档——与上面 ActiveCard 深色档同值（那套钉在 .game-page 下，预览这边自带一档）。 */
 html[data-theme="dark"] .live-card-preview .active-card{background:#2f2f2f;border-color:#464646}
 html[data-theme="dark"] .live-card-preview .active-card .active-desc{color:#9a9a9a}
