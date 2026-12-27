@@ -1,5 +1,14 @@
 # 项目进度与交接
 
+## 2026-12-27 · 1.4.0-preview.4 预览包：`1.4.0-preview.3` 之后的主动效果波（DEV-250～252）
+
+- 基线：`master` / `72899e4`（主动效果音效&显示优化提交，DEV-250～252 主体在内，真人 19:18 提交），工作树另带本轮版本面，保留。真人指令：「将目前的状态打包为新的1.4.0预览包」。
+- 版本面：`package.json`／`package-lock.json` 升 `1.4.0-preview.4`（versionCode 派生 `104000004`）；`README.md`、`docs/ANDROID.md`、`试玩说明.md` 同步（本版更新重写为 DEV-250～252 摘要、节点库仍 136 种／47 目录、内容版本仍 11、版本历史加 `1.4.0-preview.4` 行并保留 `1.4.0-preview.3` 行）。`APP_VERSION`／`RULE_VERSION`／`PROTOCOL_VERSION` 不动；`CONTENT_VERSION` 11 不动（DEV-251／252 是显示与默认值改动，没有内容形状变化）。
+- 包含：DEV-250「使用主动效果」横幅补上与使用卡片相同的音效（`cueSound` 补 `activeUse` 一档，与来源无关）；DEV-251 组卡界面／选择作品弹窗的主动效果紧凑显示（`ActiveNameChips`：卡文之后带框的效果名，导入清单同包引用由 `pickerCatalog` 解析池补位）；DEV-252 新建主动效果的冷却单位默认值回合 → 轮次（只改新建那一档，现有作品不受影响）。
+- 发行：`npm.cmd run package:all`（内部一次 `verify:full -- --keep-going`，同一构建打 Windows ZIP 与签名 arm64 APK，含包内冒烟与 Android 原生双向 LAN 验收）。full 全绿：verification 23 项、tsc 0 错、词条 3834 条／23 域、节点 136／47、单测 60 文件 931 项、浏览器 246 项（107.1s，全程 174.9s）；原生 11 项 PASS。耗时提醒保留七组（app-library／app-sandbox／app-play／app-workshop／graph-config／presentation-choice／presentation-data，20s 预算既有口径）。
+- 产物：Build `18436313161666fb`。`release/OrangeCustom-1.4.0-preview.4-win-x64.zip` 42,424,425 字节，SHA-256 `8e0f68ca5b37e62114094579b4980fb5fa999b43cce445eebd78d914db2f548a`；`release/OrangeCustom-1.4.0-preview.4-android-arm64-v8a.apk` 100,193,803 字节，versionCode `104000004`、非 debug、签名 `a3b75c3c…8282`，SHA-256 `c4e406b8cc8ebe6a3e14bc0a1d19c62361815d30802688e479232511421294ac`；两份侧车与联合清单 `release/OrangeCustom-1.4.0-preview.4-release.json` 一致。发行入口把 6 份旧产物（preview.1）搬进 `release/previous/`；`release/` 并排保留 1.4.0-preview.4／1.4.0-preview.3／1.4.0-preview.2，已解压交付目录未动（本次新解压的 `release/OrangeCustom-1.4.0-preview.4-win-x64/` 由打包入口产出）。
+- 状态：1.4.0-preview.4 预览包发布完成。本轮改动保留在未提交工作树（`package.json`、`package-lock.json`、`README.md`、`docs/ANDROID.md`、`试玩说明.md`、本条）。arm64 实机等仍待真人复验，模拟器通过不代替实机。包内 `docs/DEVELOPMENT.md` 为打包前快照，不含本条记录。
+
 ## 2026-12-27 · DEV-252 新建主动效果的冷却单位默认值：回合 → 轮次（不影响现有作品）
 
 - 基线：`master` / `125edf4`（工作树带 DEV-250／251 未提交改动，保留）。真人指令：「将主动效果的冷却时间的单位的默认值从回合改为轮次，不要影响现有作品。」
