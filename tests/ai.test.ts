@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { AiService } from '../server/ai';
 import { aiSystemPrompt, decodeAiEffects, effectReferenceIds, encodeAiEffects, parseAiResponse } from '../src/shared/aiEffects';
 import { samplePack } from '../src/shared/sample';
+import { batchStarterDefinition } from '../src/shared/batchAi';
 import { createGraph, createNode, t } from '../src/shared/graph/types';
 import type { Definition } from '../src/shared/types';
 
@@ -217,5 +218,53 @@ describe('AI effect authoring',()=>{
     const ai=service(),d=fixture(),job=ai.importManual({...request(d),response:JSON.stringify(encodeAiEffects(d).effects)});
     expect(ai.cancel(job.id).status).toBe('cancelled');expect(ai.get(job.id).result).toBeUndefined();
     expect(()=>ai.get('missing-job')).toThrow(/任务不存在/);
+  });
+});
+
+describe('batch AI authoring (FB-150 / DEV-255)',()=>{
+  it('builds one confirmation-first document and accepts a complete multi-work response',async()=>{
+    const card=batchStarterDefinition('card','batch-card-1','批量卡','', '测试');
+    const reserve=batchStarterDefinition('reserve','batch-reserve-1','批量储备','', '测试');
+    const text='作品一：卡片，使用时获得 3 星星。作品二：储备，每回合恢复 1 HP。';
+    const ai=service();
+    const document=ai.batchDocument({text,referenceIds:[]}).document;
+    expect(document).toContain('先整理再编写');expect(document).toContain('向创作者提出一次确认');expect(document).toContain(text);expect(document).toContain('### 节点目录');expect(document).not.toContain('### 主作品');expect(document).not.toContain('### 当前效果');
+    const response=JSON.stringify({version:1,works:[{definition:card},{definition:reserve}]});
+    const result=await done(ai,ai.importBatch({text,referenceIds:[],response}).id);
+    expect(result.status).toBe('done');expect(result.result?.candidates).toHaveLength(2);
+  });
+  it('rejects a mismatched batch response without candidates',async()=>{
+    const text='一件卡片，使用时获得 3 星星。';
+    const response=JSON.stringify({version:1,works:[{definition:null}]});
+    const ai=service();const result=await done(ai,ai.importBatch({text,referenceIds:[],response}).id);
+    expect(result.result?.candidates).toBeUndefined();expect(result.result?.diagnostics?.length).toBeGreaterThan(0);
+  });
+  it('fills new-work defaults when AI omits author and revision',async()=>{
+    const definition={kind:'card',name:'默认卡',level:2,cost:4,effectGraph:{version:2,graphs:[],variables:[],records:[]}};
+    const explicit={kind:'reserve',id:'explicit-reserve',name:'显式储备',author:'AI作者',revision:4,stacking:'stack',unit:'battle',effectGraph:{version:2,graphs:[],variables:[],records:[]}};
+    const response=JSON.stringify({version:1,works:[{definition},{definition:explicit}]});
+    const ai=service();const result=await done(ai,ai.importBatch({text:'一件卡片。',referenceIds:[],response,author:'测试作者'}).id);
+    const candidate=result.result?.candidates?.[0];
+    expect(candidate?.author).toBe('测试作者');expect(candidate?.revision).toBe(1);
+    if(candidate?.kind!=='card')throw new Error('expected card');
+    expect(candidate.id).toMatch(/^card-/);expect(candidate.cardType).toBe('boost');expect(candidate.level).toBe(2);expect(candidate.cost).toBe(4);expect(candidate.maxCopies).toBe(3);
+    const other=result.result?.candidates?.[1];
+    if(other?.kind!=='reserve')throw new Error('expected reserve');
+    expect(other?.author).toBe('AI作者');expect(other?.revision).toBe(4);expect(other?.stacking).toBe('stack');expect(other?.unit).toBe('battle');
+  });
+  it('imports the single-work effects snapshot through the batch response',async()=>{
+    const original=fixture(),card=batchStarterDefinition('card','batch-effects-card','批量效果卡','', '测试');
+    const {effects}=encodeAiEffects(original);
+    const response=JSON.stringify({version:1,works:[{definition:{...card,effects}}]});
+    const ai=service();const result=await done(ai,ai.importBatch({text:'一件带效果的卡片。',referenceIds:[],response}).id);
+    expect(result.status).toBe('done');expect(result.result?.diagnostics).toBeUndefined();
+    const candidate=result.result?.candidates?.[0];
+    expect(candidate?.effectGraph?.graphs).toHaveLength(1);expect(candidate?.scripts).toHaveLength(1);
+  });
+  it('accepts a batch reply without requirements text',async()=>{
+    const card=batchStarterDefinition('card','batch-direct-card','直接导入卡','', '测试');
+    const response=JSON.stringify({version:1,works:[{definition:card}]});
+    const ai=service();const result=await done(ai,ai.importBatch({referenceIds:[],response}).id);
+    expect(result.status).toBe('done');expect(result.result?.candidates).toHaveLength(1);
   });
 });

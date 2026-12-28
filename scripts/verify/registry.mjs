@@ -45,6 +45,7 @@ export function areasFor(path) {
   if (path === 'src/shared/types.ts' || /^(server\/|src\/shared\/(?:content|versions|sample|matchSettings|presentationState|turnOrder))/.test(path)) return [...AREAS];
   if (/music/i.test(path)) return ['music'];
   if (/sound|\/sfx\//i.test(path)) return ['sound'];
+  if (/batchAi|BatchAiComposer/.test(path)) return ['ai', 'workshop', 'library'];
   if (/aiEffects|\/ai\.|AiComposer|\/Ai[A-Z]/.test(path)) return ['ai'];
   if (/^src\/shared\/graph\/|^src\/workshop\/(?:Graph|graph|Node|node|EffectEditor|portHelp)/.test(path)) return ['graph', 'workshop', 'sandbox'];
   if (/mapEditing|mapLayout|mapBackground|mapWorkspace|MapEditor|MapCanvas|MapBackground/.test(path)) return ['map', 'sandbox'];

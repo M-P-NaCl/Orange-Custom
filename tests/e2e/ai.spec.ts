@@ -175,3 +175,33 @@ test('the AI panel sits below the node graph and no longer moves it (FB-105)', a
   expect(Math.abs(after.top - before.top), '收起 AI 面板后节点图没回到原位').toBeLessThan(1);
   expect(Math.abs(after.height - before.height), '收起 AI 面板后节点图高度没复原').toBeLessThan(1);
 });
+
+test('batch AI generates a confirmation-first document and saves multiple works (FB-150)', async ({page,request}) => {
+  await page.goto('/');
+  await page.getByRole('button',{name:'内容工坊',exact:true}).click();
+  await page.getByRole('button',{name:'批量 AI 生成',exact:true}).click();
+  const panel=page.locator('.batch-ai-panel');await expect(panel).toBeVisible();
+  const requirements='作品一：卡片，使用时获得 3 星星。作品二：储备，每回合恢复 1 HP。';
+  await panel.locator('input[type=file]').nth(0).setInputFiles({name:'requirements.txt',mimeType:'text/plain',buffer:Buffer.from(requirements)});
+  await expect(panel.getByText('已读取 requirements.txt',{exact:true})).toBeVisible();
+  const download=page.waitForEvent('download');await panel.getByRole('button',{name:'下载批量生成文档',exact:true}).click();expect((await download).suggestedFilename()).toBe('批量效果生成文档.txt');
+  const card={kind:'card',id:'fb150-card',name:'AI 批量卡',effectGraph:{version:2,graphs:[],variables:[],records:[]}};
+  const reserve={kind:'reserve',id:'fb150-reserve',name:'AI 批量储备',effectGraph:{version:2,graphs:[],variables:[],records:[]}};
+  const response=JSON.stringify({version:1,works:[{definition:card},{definition:reserve}]});
+  await panel.getByLabel('上传 AI 回复 JSON').setInputFiles({name:'reply.json',mimeType:'application/json',buffer:Buffer.from(response)});
+  await expect(page.getByText('已批量保存 2 件作品',{exact:true})).toBeVisible();
+  const library=await (await request.get('/api/library')).json();expect(library.definitions.some((d:{id:string})=>d.id==='fb150-card')).toBe(true);expect(library.definitions.some((d:{id:string})=>d.id==='fb150-reserve')).toBe(true);
+});
+
+test('batch AI uploads a JSON reply without requirements text (FB-150)', async ({page,request}) => {
+  await page.goto('/');
+  await page.getByRole('button',{name:'内容工坊',exact:true}).click();
+  await page.getByRole('button',{name:'批量 AI 生成',exact:true}).click();
+  const panel=page.locator('.batch-ai-panel');await expect(panel).toBeVisible();
+  await expect(panel.getByRole('button',{name:'下载批量生成文档',exact:true})).toBeDisabled();
+  const card={kind:'card',id:'fb150-direct-card',name:'AI 直接导入卡',effectGraph:{version:2,graphs:[],variables:[],records:[]}};
+  const response=JSON.stringify({version:1,works:[{definition:card}]});
+  await panel.getByLabel('上传 AI 回复 JSON').setInputFiles({name:'reply.json',mimeType:'application/json',buffer:Buffer.from(response)});
+  await expect(page.getByText('已批量保存 1 件作品',{exact:true})).toBeVisible();
+  const library=await (await request.get('/api/library')).json();expect(library.definitions.some((d:{id:string})=>d.id==='fb150-direct-card')).toBe(true);
+});

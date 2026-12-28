@@ -831,10 +831,28 @@ export const workshopTexts = {
   'workshop.custom_ai.json_hint': '把 AI 回复的 JSON 上传回来：节点的全部字段（参数数量／三段代码）校验后直接填入。',
   'workshop.custom_ai.json_too_large': 'JSON 太大（上限 512 KB）。',
   'workshop.custom_ai.limits': '代码长度上限：CSS {p0}／SVG {p1}／JS {p2} 字符。',
+  // FB-150 / DEV-255：批量 AI 生成面板。
+  'workshop.batch_ai.title': '批量 AI 生成',
+  'workshop.batch_ai.close': '关闭批量 AI 生成',
+  'workshop.batch_ai.intro': '先准备一个包含所有作品需求的文本文件，再可选添加引用作品，生成 AI 文档；AI 先整理并向你确认一次，确认后再编写。作者、revision 等其他参数按新建作品 Defaults 补齐，AI 也可主动指定，校验通过后直接批量保存。',
+  'workshop.batch_ai.text_file': '批量需求文本文件',
+  'workshop.batch_ai.file_loaded': '已读取 {p0}',
+  'workshop.batch_ai.file_required': '请先选择包含所有作品需求的文本文件',
+  'workshop.batch_ai.file_too_large': '文本文件过大，请控制在 100000 字符以内',
+  'workshop.batch_ai.references': '选择引用作品…',
+  'workshop.batch_ai.download': '下载批量生成文档',
+  'workshop.batch_ai.upload': '上传 AI 回复 JSON',
+  'workshop.batch_ai.cancel': '取消生成',
+  'workshop.batch_ai.view_document': '查看批量生成文档',
+  'workshop.batch_ai.document_content': '批量生成文档内容',
+  'workshop.batch_ai.download_again': '再次下载文档',
+  'workshop.batch_ai.saving': '正在批量保存…',
+  'workshop.batch_ai.validating': '正在处理…',
+  'workshop.batch_ai.cancelled': '生成已取消，作品库未改变。',
+  'workshop.batch_ai.pack_name': '批量 AI 生成',
+  'workshop.batch_ai.saved': '已批量保存 {p0} 件作品',
+  'workshop.batch_ai.document_name': '批量效果生成文档.txt',
 } as const;
-
-
-
 
 
 

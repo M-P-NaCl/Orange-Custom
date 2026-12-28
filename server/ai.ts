@@ -3,13 +3,15 @@ import { t } from '../src/shared/text';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import ELK from 'elkjs/lib/elk.bundled.js';
-import { aiDocumentRequestSchema, aiRequestSchema, aiSystemPrompt, decodeAiEffects, effectReferenceIds, parseAiResponse, type AiJob } from '../src/shared/aiEffects';
+import { aiDocumentRequestSchema, aiRequestSchema, aiSystemPrompt, decodeAiEffects, effectReferenceIds, parseAiResponse, type AiExchange, type AiJob } from '../src/shared/aiEffects';
 // DEV-228（真人 2026-12-21）：「自定义特效」节点那颗 AI 编写——需求文档生成（同步、纯字符串，
 // 契约与夹取口径在 customEffectAi／customEffectRuntime 两份里写一次）。
 import { buildCustomEffectAiDocument } from '../src/shared/customEffectAi';
 import { CUSTOM_EFFECT_LIMITS } from '../src/shared/customEffectRuntime';
-import { definitionSchema, validatePack } from '../src/shared/content';
+import { definitionSchema, mergePack, validatePack } from '../src/shared/content';
 import { CONTENT_VERSION, type Definition } from '../src/shared/types';
+import { BATCH_AI_DOCUMENT_GUIDE, BATCH_AI_KINDS, BATCH_AI_TEXT_HEADING, batchDefaultName, batchDocumentRequestSchema, batchImportRequestSchema, batchStarterDefinition, batchSystemPrompt, parseBatchAiResponse, type BatchAiKind } from '../src/shared/batchAi';
+import { samplePack, toCatalog } from '../src/shared/sample';
 import { migrateLegacyEffects } from '../src/shared/graph/migration';
 import { nodeDefinition } from '../src/shared/graph/registry';
 import { inlineReservesOf } from '../src/shared/inlineReserves';
@@ -71,6 +73,54 @@ ${request.requirement}
     }).parse(value);
     return { document: buildCustomEffectAiDocument(input) };
   }
+  batchDocument(value: unknown) {
+    const input = batchDocumentRequestSchema.parse(value);
+    const template = samplePack().definitions.find(d => d.kind === 'card');
+    if (!template) throw new Error(t('server.plain_80'));
+    const { system } = this.prepare({ definition: template, referenceIds: input.referenceIds, requirement: input.text }, aiDocumentRequestSchema);
+    return { document: `${BATCH_AI_DOCUMENT_GUIDE}\n${batchSystemPrompt(system)}\n\n${BATCH_AI_TEXT_HEADING}\n${input.text}` };
+  }
+  importBatch(value: unknown) {
+    const input = batchImportRequestSchema.parse(value);
+    const author = input.author?.trim() ? input.author : t('workshop.value_5.5');
+    return this.startJob(async job => {
+      job.view.phase = 'validating';
+      let currentIndex = -1;
+      try {
+        const response = parseBatchAiResponse(input.response);
+        const available = this.catalog().flatMap(d => [d, ...inlineReservesOf(d)]);
+        const references = input.referenceIds.map(id => {
+          const reference = available.find(d => d.id === id);
+          if (!reference) throw new Error(t('enginegraph.11144', { p0: id }));
+          return reference;
+        });
+        const candidates = response.works.map((item, index) => {
+          currentIndex = index;
+          return normalizeBatchCandidate(item.definition, author, references);
+        });
+        currentIndex = -1;
+        const pack = { format: 'orange-forge' as const, version: CONTENT_VERSION, name: t('server.library.pack_name'), definitions: candidates };
+        const validated = validatePack(pack);
+        const existing = new Set(this.catalog().map(definition => definition.id));
+        if (validated.definitions.some(definition => existing.has(definition.id))) throw new Error(t('ai.batch_id_conflict'));
+        const current = toCatalog({ format: 'orange-forge' as const, version: CONTENT_VERSION, name: t('server.library.pack_name'), definitions: this.catalog() });
+        mergePack(current, validated, true);
+        job.view.phase = 'layout';
+        for (let index = 0; index < validated.definitions.length; index++) {
+          if (job.abort.signal.aborted) return;
+          await layoutCandidate(validated.definitions[index], undefined, job.abort.signal);
+        }
+        if (!job.abort.signal.aborted) job.view.result = { candidates: validated.definitions };
+      } catch (error) {
+        const diagnostics = diagnosticsFor(error).map(diagnostic => currentIndex >= 0 ? {
+          ...diagnostic,
+          message: t('ai.batch_item_failed', { p0: String(currentIndex + 1), p1: diagnostic.message }),
+          path: `works.${currentIndex}${ 'path' in diagnostic && diagnostic.path ? `.${diagnostic.path}` : '' }`,
+        } : diagnostic);
+        job.view.result = { diagnostics };
+      }
+    });
+  }
   importManual(value:unknown) {
     // 直接上传：按这一次提交的作品与引用清单校验，不依赖是否先下载过文档。
     const input=z.object({definition:z.unknown(),referenceIds:z.array(z.string().max(100)).max(128),response:z.string().max(2_000_000)}).parse(value);
@@ -94,16 +144,38 @@ ${request.requirement}
     return this.get(id);
   }
 }
+function normalizeBatchCandidate(raw: unknown, author: string, references: Definition[]): Definition {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(t('ai.batch_definition_mismatch'));
+  const value = raw as Record<string, unknown>;
+  const kind = value.kind as BatchAiKind;
+  if (!BATCH_AI_KINDS.includes(kind)) throw new Error(t('ai.batch_kind_unsupported', { p0: String(value.kind ?? '') }));
+  const id = typeof value.id === 'string' && value.id ? value.id : `${kind}-${randomUUID().slice(0, 12)}`;
+  const name = typeof value.name === 'string' && value.name ? value.name : batchDefaultName(kind);
+  const description = typeof value.description === 'string' ? value.description : '';
+  const starter = batchStarterDefinition(kind, id, name, description, author);
+  const cleaned = Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined));
+  const { effects, ...definitionValue } = cleaned;
+  const merged: Record<string, unknown> = { ...starter, ...definitionValue };
+  if (typeof merged.id !== 'string' || !merged.id) merged.id = id;
+  if (typeof merged.name !== 'string' || !merged.name) merged.name = name;
+  if (typeof merged.author !== 'string' || !merged.author.trim()) merged.author = author;
+  if (effects !== undefined) {
+    // 批量与单件共用 effects 快照；先补 Defaults，再经同一解码器返回内部 effectGraph。
+    const original = definitionSchema.parse({ ...merged, effectGraph: undefined }) as Definition;
+    return decodeAiEffects(effects as AiExchange, original, references);
+  }
+  return definitionSchema.parse(merged) as Definition;
+}
 function diagnosticsFor(error:unknown) {
   return error instanceof z.ZodError ? error.issues.slice(0,12).map(v=>({path:v.path.join('.'),message:v.message})) : [{message:error instanceof Error?error.message:t('server.plain_81'),...(error instanceof EffectLocationError?{graphId:error.location.graphId,nodeId:error.location.nodeId,portId:error.location.portId}:{})}];
 }
-async function layoutCandidate(candidate: Definition, previous: Definition, signal: AbortSignal) {
-  const previousDocs = [previous, ...inlineReservesOf(previous)].map(d => migrateLegacyEffects(d).document);
+async function layoutCandidate(candidate: Definition, previous: Definition | undefined, signal: AbortSignal) {
+  const previousDocs = previous ? [previous, ...inlineReservesOf(previous)].map(d => migrateLegacyEffects(d).document) : [];
   const oldNodes = new Map(previousDocs.flatMap(doc => doc.graphs.flatMap(g => g.nodes.map(n => [n.id,n] as const))));
   const elk = new ELK();
   for (const owner of [candidate,...inlineReservesOf(candidate)]) for (const graph of owner.effectGraph!.graphs) {
     if (signal.aborted) return;
     const layout = await elk.layout({ id:graph.id, layoutOptions:{ 'elk.algorithm':'layered','elk.direction':'RIGHT','elk.spacing.nodeNode':'70','elk.layered.spacing.nodeNodeBetweenLayers':'100' }, children:graph.nodes.map(n => { const spec = nodeDefinition(n,graph,owner.effectGraph!); return { id:n.id,width:290,height:Math.max(spec.inputs.length,spec.outputs.length)*40 + 130 }; }), edges:graph.edges.map(e => ({ id:e.id,sources:[e.source],targets:[e.target] })) });
-    for (const n of graph.nodes) { const old = oldNodes.get(n.id); const same = old && JSON.stringify({type:old.type,config:old.config,values:old.values}) === JSON.stringify({type:n.type,config:n.config,values:n.values}); const pos = layout.children?.find(p => p.id === n.id); n.position = same ? old.position : {x:pos?.x ?? 0,y:pos?.y ?? 0}; }
+    for (const n of graph.nodes) { const old = oldNodes.get(n.id); const same = old && JSON.stringify({type:old.type,config:old.config,values:old.values}) === JSON.stringify({type:n.type,config:n.config,values:n.values}); const pos = layout.children?.find(p => p.id === n.id); const oldPosition = same ? old?.position : undefined; n.position = oldPosition ?? {x:pos?.x ?? 0,y:pos?.y ?? 0}; }
   }
 }

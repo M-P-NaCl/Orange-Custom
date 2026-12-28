@@ -566,3 +566,9 @@ FB-136 触屏追加（DEV-186）：Board 在 SVG 的 pointerdown 捕获阶段，
 - **落点**：工坊导入（多选＋闭包＋冲突）、工坊「查找作品 ID」（复制模式，候选池＝当前草稿＋全库＋卡内储备）、AI 编写引用（多选，必需引用锁住）、节点常量／列表项的作品定义（单选）、属性表单的角色 Hyper 卡／野怪／Boss／地雷／孢子（`WorkPickerField`）、等待室角色与地图、沙盒的场景地图／玩家角色／添加手牌、房间提交与接纳三处（多选＋闭包）。`ImportPicker.tsx` 与 `ReferenceBrowser.tsx` 删除；`ai.css` 里内嵌清单的样式一并撤掉。
 - **判据**：单测 `tests/work-picker.test.ts` 钉页签派生／匹配／搜索／摘要；浏览器 `tests/e2e/work-picker.spec.ts`（登记分组 `work-picker`，区域 workshop＋library）钉三种模式各一条与 390px 不溢出；各落点的集成由所在分组既有用例承接（app-library FB-042、room-share、ai FB-043、graph-config、app-play、app-sandbox、app-network、app-mobile）。
 - **清除空选择（DEV-254）**：`WorkPicker` 的 `allowClear` 扩展到多选，空选择确认直接回调 `onConfirm([])`，确认按钮按同一标记放行；空包不经过 `pickPack`，避免只关窗口而没有清掉原值。工坊“附加主动效果”字段开启该能力，其他多选落点不变。
+
+## 批量 AI 创建（FB-150 / DEV-255）
+
+批量面板复用单作品 AI 的“生成文档＋上传 JSON＋异步任务”通道，不引入第三方直连或游戏端对话状态。`src/shared/batchAi.ts` 只负责批量请求／回复 schema、起手 Definition 和给模型看的确认指令；`server/ai.ts` 的 `batchDocument`／`importBatch` 复用现有 `prepare`、`decodeAiEffects`、`validatePack`、`mergePack` 和 `layoutCandidate`。批量作品可携带与单件通道相同的 `effects` 快照，服务端先补 Defaults，再统一解码为内部的 `effectGraph`，因此响应中的候选直接带完整效果。
+
+工坊只接收一个包含全部需求的文本文件和可选引用清单，AI 回复按数组返回作品草稿；服务端用新建作品 Defaults 补齐 `id`、`revision` 等深层字段，并保留 AI 主动指定的工坊可触及属性。服务端先逐项校验 ID／种类，再把整批与当前 catalog 经 `mergePack` 检查跨引用和重复 ID，布局通过后才返回候选。工坊在全部通过后调用现有 `savePack` 一次落库；任何一项失败均不保存。确认由 AI 在自己的对话中先整理并请用户确认，再写最终 JSON，游戏端协议、存档和内容版本均不动。直接上传 AI 回复 JSON 不要求先上传需求文本，只有生成文档需要文本。

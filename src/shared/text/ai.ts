@@ -15,4 +15,8 @@ export const aiTexts = {
   'ai.job_missing': '生成任务不存在',
   'ai.references_over_limit': '引用作品数量超过 128',
   'ai.too_many_jobs': '已有两个 AI 任务正在进行，请先完成或取消',
+  'ai.batch_kind_unsupported': '批量 AI 暂不支持这种作品种类：{p0}',
+  'ai.batch_definition_mismatch': '批量 AI 回复的作品定义不是有效对象',
+  'ai.batch_id_conflict': '批量 AI 生成的作品 ID 与已有作品冲突',
+  'ai.batch_item_failed': '{p0}：{p1}',
 } as const;

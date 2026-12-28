@@ -19,7 +19,7 @@ import { inlineReservesOf, isOwnInlineReserve, supportsInlineReserves } from './
 // 重设计（真人 2026-12-12）：游戏端只做「生成文档」与「校验上传的 JSON」，对话概念整个去掉——
 // 没有消息列表、没有候选历史，也没有 clarify / unsupported 两种 JSON 回复：关键条件不清楚时，
 // AI 直接在它自己的对话里问创作者。上传的文件就是效果快照本身（AiExchange），没有 kind / message 外壳。
-export interface AiResult { candidate?: Definition; diagnostics?: { message:string; graphId?:string; nodeId?:string; portId?:string; path?:string }[] }
+export interface AiResult { candidate?: Definition; candidates?: Definition[]; diagnostics?: { message:string; graphId?:string; nodeId?:string; portId?:string; path?:string }[] }
 export interface AiJob { id: string; status: 'running' | 'done' | 'error' | 'cancelled'; phase?: 'validating' | 'layout'; result?: AiResult; error?: string }
 export const aiRequestSchema = z.object({ definition: z.unknown(), referenceIds: z.array(z.string().max(100)).max(128) });
 export const aiDocumentRequestSchema = aiRequestSchema.extend({ requirement: z.string().max(100_000) });

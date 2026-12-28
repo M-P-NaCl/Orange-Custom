@@ -19,3 +19,5 @@
    只把字号压到与标题行相称，并让它跟着整行的字色走。 */
 .ai-collapse-tip{width:16px;height:16px;margin-left:2px;background:transparent;color:#6f7f66}
 .ai-collapse-tip:hover,.ai-collapse-tip:focus-visible{background:#dbe4d0;color:#41532f}
+/* FB-150 / DEV-255：批量 AI 使用一个文本文件集中提供全部需求。 */
+.batch-ai-panel{margin:16px 0}
