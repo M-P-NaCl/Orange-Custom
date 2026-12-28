@@ -20,8 +20,11 @@ export interface GraphNode {
 export interface GraphEdge { id: string; source: string; sourcePort: string; target: string; targetPort: string; kind: 'exec' | 'data' }
 export interface GraphVariable { id: string; name: string; type: TypeDescriptor; scope: 'local' | 'memory' | 'reserve' | 'card'; default: Value }
 export interface GraphRecord { id: string; name: string; fields: (GraphPort & { default: Value })[] }
+export type GraphTriggerLocation = 'field' | 'hand';
 export interface EffectGraph {
   id: string; name: string; kind: 'event' | 'passive' | 'function' | 'procedure'; hook?: Hook;
+  /** 旗帜/场地卡的标准事件图可选择场上全功率响应，或手牌只读记录响应。 */
+  triggerLocation?: GraphTriggerLocation;
   nodes: GraphNode[]; edges: GraphEdge[]; inputs: GraphPort[]; outputs: GraphPort[];
   viewport?: { x: number; y: number; zoom: number };
 }

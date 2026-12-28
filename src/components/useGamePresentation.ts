@@ -159,7 +159,11 @@ export function useGamePresentation(game: PlayerView, online: boolean, hidden: b
       return () => clearTimeout(queueTimer);
     }
     if (waitingForRoll || rolling) return;
-    const exitDuration = reduceMotion || cue.presentation?.type === 'move' || (battleWindow && !['battleEnd', 'ko'].includes(cue.presentation?.type ?? '')) ? 0 : PRESENTATION_EXIT_MS;
+    // area 没有中央弹窗，范围叠加层由队列定时器直接撤除，不额外附加退场兜底。
+    const exitDuration = reduceMotion
+      || cue.presentation?.type === 'move'
+      || cue.presentation?.type === 'area'
+      || (battleWindow && !['battleEnd', 'ko'].includes(cue.presentation?.type ?? '')) ? 0 : PRESENTATION_EXIT_MS;
     const duration = presentationDuration(cue, reduceMotion, dwellScale);
     const exitTimer = setTimeout(() => setExitingSeq(cue.seq), Math.max(0, duration - exitDuration));
     const finishTimer = setTimeout(() => {

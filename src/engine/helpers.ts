@@ -81,6 +81,24 @@ export function sharedFollowerOwner(s: GameState, recipient: Unit): Player | und
 export function handHolder(s: GameState, id: string): Player | undefined {
   return s.players.find(p => p.id === id) ?? followerOwnerById(s, id);
 }
+/** 主动效果是否属于这次操作的单位；共用内容的随从同时认主人，不共用时只认随从自己。 */
+export function activeAvailableTo(s: GameState, inst: ActiveInstance, actorId: string, battle = false): boolean {
+  const actor = s.players.find(p => p.id === actorId);
+  const followerOwner = s.players.find(p => p.follower?.id === actorId);
+  const follower = followerOwner?.follower;
+  if (followerOwner && follower) {
+    if (follower.removed) return false;
+    if (inst.source.kind === 'gift') return follower.share && followerOwner.hand.some(card => card.uid === inst.source.sourceUid);
+    if (inst.owner === follower.id) return s.catalog.characters[follower.characterId]?.id === inst.source.sourceId;
+    return follower.share && inst.owner === followerOwner.id;
+  }
+  if (!actor) return false;
+  if (inst.source.kind === 'gift') return actor.hand.some(card => card.uid === inst.source.sourceUid);
+  if (inst.owner === actor.id) return true;
+  // 随从没有待机回合，但其通常型主动效果可由主人在待机阶段使用；战斗型只在随从参战时认它。
+  if (battle || !actor.follower || actor.follower.removed || inst.owner !== actor.follower.id) return false;
+  return s.catalog.characters[actor.follower.characterId]?.id === inst.source.sourceId;
+}
 export function unit(s: GameState, id: string): Unit { const p = s.players.find(p => p.id === id) ?? s.npcs.find(n => n.id === id) ?? followersOf(s).find(f => f.id === id); if (!p) throw new Error(t('engine.error.unit_missing', { id })); return p; }
 export function unitName(s: GameState, id: string) { if (id === '__global') return t('global.owner'); const p = unit(s, id); return 'name' in p ? p.name : s.catalog.characters[p.characterId].name; }
 /**
@@ -611,6 +629,23 @@ export function grantActive(s: GameState, owner: string, def: ActiveDefinition, 
   const inst: ActiveInstance = { id: uid(s, 'active-'), definitionId: def.id, owner, source, uses: def.maxUses === 'infinite' ? 1 : def.maxUses, cooldownRemaining: initialCooldown(def), usable: true };
   (s.actives ??= []).push(inst);
   return inst;
+}
+export function removeFollowerActives(s: GameState, followerId: string) {
+  s.actives = (s.actives ?? []).filter(active => active.owner !== followerId);
+}
+/** 随从角色的主动效果随当前角色同步；保留已存在实例的次数与冷却，只补发或删除变化那一档。 */
+export function refreshFollowerActives(s: GameState, ownerId: string) {
+  const p = s.players.find(player => player.id === ownerId);
+  const follower = p?.follower;
+  if (!p || !follower) return;
+  const definition = s.catalog.characters[follower.characterId];
+  const wanted = follower.removed ? [] : activeDefsFor(s.catalog, definition);
+  s.actives = (s.actives ?? []).filter(active => active.owner !== follower.id || wanted.some(def => def.id === active.definitionId));
+  for (const def of wanted) {
+    const existing = s.actives.find(active => active.owner === follower.id && active.definitionId === def.id && active.source.kind === 'character');
+    if (existing) existing.source = { kind: 'character', sourceId: follower.characterId };
+    else grantActive(s, follower.id, def, { kind: 'character', sourceId: follower.characterId });
+  }
 }
 export function refreshGiftActives(s: GameState, ownerId: string) {
   const p = s.players.find(p => p.id === ownerId); if (!p) return;

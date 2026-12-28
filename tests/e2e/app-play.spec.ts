@@ -80,6 +80,28 @@ test('DEV-241 an active effect can be selected and confirmed from the standby wi
   expect(commands.at(-1)?.choiceId).toBe('standby-1');
 });
 
+test('a follower-held active can be selected from the follower battle choice', async ({ page }) => {
+  const catalog = toCatalog(samplePack());
+  (catalog.actives ??= {})['follower-ui-active'] = { id: 'follower-ui-active', kind: 'active', name: '随从主动', description: '测试用', author: '', revision: 1, scripts: [], activeType: 'battle', level: 1, cost: 0, maxUses: 3, cooldownAmount: 1, cooldownUnit: 'turn' };
+  catalog.characters['follower-ui-character'] = { ...catalog.characters['seed-wild'], id: 'follower-ui-character', name: '随从角色', role: 'follower', activeIds: ['follower-ui-active'] };
+  const { view, update, commands } = await match(page, false, false, catalog);
+  const follower = { id: 'follower-ui-instance-owner', characterId: 'follower-ui-character', hp: 8, statuses: [], ko: false, recovery: 2, battleMode: 'forced' as const, scopeDef: true, scopeAtk: true, share: false, swap: false, revive: true };
+  view.players[0].follower = follower;
+  view.players[0].actives = [{ id: 'follower-ui-active-instance', definitionId: 'follower-ui-active', owner: follower.id, source: { kind: 'character', sourceId: follower.characterId }, uses: 3, cooldownRemaining: 1, usable: true }];
+  const defender = view.players[1].id;
+  view.battle = { attacker: follower.id, defender, choices: { [follower.id]: null, [defender]: null }, revealed: false, strike: 0 };
+  view.pending = { id: 'follower-battle-choice', actor: follower.id, kind: 'battleCard', label: '选择战斗卡', options: [{ value: 'skip', label: '不使用卡片' }, { value: 'active:follower-ui-active-instance', label: '随从主动' }] };
+  view.revision++; update();
+  const card = page.locator('.hand-cards > .active-card', { hasText: '随从主动' });
+  await expect(card).toBeVisible();
+  await card.click();
+  const confirm = page.getByRole('button', { name: '使用主动效果', exact: true });
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
+  await expect.poll(() => commands.at(-1)?.value).toBe('active:follower-ui-active-instance');
+  expect(commands.at(-1)?.choiceId).toBe('follower-battle-choice');
+});
+
 // DEV-247（真人 2026-12-25）：手卡里显示的主动效果——长按（右键同一档）打开它的明细。
 // 手牌栏里有两处入口：手牌栏行里那颗 ActiveCard，与完整卡面（展开档）上的主动效果一览行——
 // 两处都开自己那份明细；一览行不被整张卡面的长按盖掉（press 走 stopPropagation 档，见 useInspectPress／ActiveFaceBlock）。

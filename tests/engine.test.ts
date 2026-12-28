@@ -243,6 +243,93 @@ describe('normal rules and deterministic games', () => {
     const afterPlace = fire(placed);
     expect(asNumber(afterPlace.players[0].hp)).toBe(placedHp + 1);
   });
+  it('lets a hand-selected banner graph record in hand and stop responding after placement', () => {
+    let s = game(1);
+    const graph = createGraph('event', '手牌记录', 'onDamage'); graph.triggerLocation = 'hand';
+    const definition: CardDefinition = { ...s.catalog.cards['seed-pocket'], id: 'test-hand-banner', name: '手牌旗帜', cardType: 'banner', effectGraph: { version: 2, graphs: [graph], variables: [], records: [] }, scripts: [{ event: 'onDamage', id: graph.id, body: [
+      { op: 'remember', scope: 'card', name: 'count', value: { op: 'literal', value: 1 } },
+      { op: 'setMarker', value: { op: 'literal', value: '手牌标记' } },
+      { op: 'change', target: { op: 'context', key: 'self' }, stat: 'stars', amount: { op: 'literal', value: 100 } },
+    ] }] };
+    s.catalog.cards[definition.id] = definition;
+    s.players[0].hand = [{ uid: 'hand-banner', definitionId: definition.id }];
+    const fire = (state: GameState) => executeEffect(state, { sourceId: '__hook', hook: 'onDamage', context: context(state, 'u0') }, [], true).state;
+    const stars = asNumber(s.players[0].stars);
+    s = fire(s);
+    expect(s.players[0].hand[0].memory?.count).toBe(1);
+    expect(s.players[0].hand[0].memory?.__marker).toBe('手牌标记');
+    expect(asNumber(s.players[0].stars)).toBe(stars);
+    const played = executeEffect(s, { sourceId: definition.id, hook: 'onPlay', context: context(s, 'u0'), cardUid: 'hand-banner', discard: true, place: 'banner' }, [], true);
+    s = played.state;
+    s = fire(s);
+    expect(s.banners[0].card.memory?.count).toBe(1);
+    expect(s.banners[0].card.memory?.__marker).toBe('手牌标记');
+    expect(asNumber(s.players[0].stars)).toBe(stars);
+  });
+
+  it('lets a hand-selected field graph record before unfolding', () => {
+    let s = game(1);
+    const graph = createGraph('event', '手牌场地记录', 'onDamage'); graph.triggerLocation = 'hand';
+    const definition: CardDefinition = { ...s.catalog.cards['seed-pocket'], id: 'test-hand-field', name: '手牌场地', cardType: 'field', effectGraph: { version: 2, graphs: [graph], variables: [], records: [] }, scripts: [{ event: 'onDamage', id: graph.id, body: [
+      { op: 'remember', scope: 'card', name: 'count', value: { op: 'literal', value: 1 } },
+      { op: 'setMarker', value: { op: 'literal', value: '手牌标记' } },
+      { op: 'change', target: { op: 'context', key: 'self' }, stat: 'stars', amount: { op: 'literal', value: 100 } },
+    ] }] };
+    s.catalog.cards[definition.id] = definition;
+    s.players[0].hand = [{ uid: 'hand-field', definitionId: definition.id }];
+    const stars = asNumber(s.players[0].stars);
+    s = executeEffect(s, { sourceId: '__hook', hook: 'onDamage', context: context(s, 'u0') }, [], true).state;
+    expect(s.players[0].hand[0].memory?.count).toBe(1);
+    expect(s.players[0].hand[0].memory?.__marker).toBe('手牌标记');
+    expect(asNumber(s.players[0].stars)).toBe(stars);
+  });
+
+  it('keeps a field-selected field graph off hand and full-power after unfolding', () => {
+    let s = game(1);
+    const graph = createGraph('event', '场地伤害', 'onDamage');
+    const definition: CardDefinition = { ...s.catalog.cards['seed-pocket'], id: 'test-field-location', name: '场上场地', cardType: 'field', effectGraph: { version: 2, graphs: [graph], variables: [], records: [] }, scripts: [{ event: 'onDamage', id: graph.id, body: [
+      { op: 'change', target: { op: 'context', key: 'self' }, stat: 'stars', amount: { op: 'literal', value: 2 } },
+    ] }] };
+    s.catalog.cards[definition.id] = definition;
+    s.players[0].hand = [{ uid: 'field-card', definitionId: definition.id }];
+    const fire = (state: GameState) => executeEffect(state, { sourceId: '__hook', hook: 'onDamage', context: context(state, 'u0') }, [], true).state;
+    const stars = asNumber(s.players[0].stars);
+    s = fire(s);
+    expect(asNumber(s.players[0].stars)).toBe(stars);
+    const played = executeEffect(s, { sourceId: definition.id, hook: 'onPlay', context: context(s, 'u0'), cardUid: 'field-card', discard: true, place: 'field' }, [], true);
+    s = played.state;
+    s = fire(s);
+    expect(asNumber(s.players[0].stars)).toBe(stars + 2);
+  });
+
+  it('dispatches hand and field graphs for the same event independently', () => {
+    let s = game(1);
+    const hand = createGraph('event', '手牌响应', 'onDamage'); hand.triggerLocation = 'hand';
+    const field = createGraph('event', '场上响应', 'onDamage'); field.triggerLocation = 'field';
+    const definition: CardDefinition = { ...s.catalog.cards['seed-pocket'], id: 'test-multiple-runtime-graphs', name: '多图旗帜', cardType: 'banner', effectGraph: { version: 2, graphs: [hand, field], variables: [], records: [] }, scripts: [
+      { event: 'onDamage', id: hand.id, body: [
+        { op: 'remember', scope: 'card', name: 'count', value: { op: 'literal', value: 1 } },
+        { op: 'setMarker', value: { op: 'literal', value: '手牌标记' } },
+      ] },
+      { event: 'onDamage', id: field.id, body: [
+        { op: 'change', target: { op: 'context', key: 'self' }, stat: 'stars', amount: { op: 'literal', value: 2 } },
+      ] },
+    ] };
+    s.catalog.cards[definition.id] = definition;
+    s.players[0].hand = [{ uid: 'multi-graph-banner', definitionId: definition.id }];
+    const fire = (state: GameState) => executeEffect(state, { sourceId: '__hook', hook: 'onDamage', context: context(state, 'u0') }, [], true).state;
+    const stars = asNumber(s.players[0].stars);
+    s = fire(s);
+    expect(s.players[0].hand[0].memory?.count).toBe(1);
+    expect(s.players[0].hand[0].memory?.__marker).toBe('手牌标记');
+    expect(asNumber(s.players[0].stars)).toBe(stars);
+    const played = executeEffect(s, { sourceId: definition.id, hook: 'onPlay', context: context(s, 'u0'), cardUid: 'multi-graph-banner', discard: true, place: 'banner' }, [], true);
+    s = played.state;
+    s = fire(s);
+    expect(s.banners[0].card.memory?.count).toBe(1);
+    expect(asNumber(s.players[0].stars)).toBe(stars + 2);
+  });
+
   // FB-143（真人 2026-12-16）：场地卡展开/替换/全功率响应与「没有 onPlay 效果也展开」。
   it('unfolds a field card on play, replaces the old field, and makes the field respond to all events (FB-143)', () => {
     let s = game(2);

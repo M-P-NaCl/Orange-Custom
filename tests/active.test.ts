@@ -75,10 +75,10 @@ describe('active useActive node', () => {
     const graph = createGraph('event', '使用此卡时', 'onPlay');
     const document: EffectGraphDocument = { version: 2, graphs: [graph], records: [], variables: [] };
     const node = (type: string, values: Record<string, Value> = {}) => { const n = createNode(type); n.config = { ...nodeDefinitions.find(n => n.type === type)?.config }; n.values = values; graph.nodes.push(n); return n; };
-    const run = (answers: string[] = []) => {
+    const run = (answers: string[] = [], actor = 'u0') => {
       const compiled = requireCompiledGraph(document, definition);
       state.catalog.cards[definition.id] = { ...definition, effectGraph: document, scripts: compiled.scripts, passiveEffect: compiled.passiveEffect };
-      return executeEffect(state, { sourceId: definition.id, hook: 'onPlay', context: context(state, 'u0') }, answers, true);
+      return executeEffect(state, { sourceId: definition.id, hook: 'onPlay', context: context(state, actor) }, answers, true);
     };
     return { state, definition, graph, document, node, run, inst };
   }
@@ -118,6 +118,24 @@ describe('active useActive node', () => {
     const result = s.run();
     expect(result.trace.error).toBeUndefined();
     expect(Number(result.state.players[0].stars)).toBe(before);
+  });
+  it('allows the useActive node when self is a follower', () => {
+    const s = setup();
+    const follower = { id: 'follower-node', characterId: 'seed-wild', hp: 8, statuses: [], ko: false, recovery: 2, battleMode: 'forced', scopeDef: true, scopeAtk: true, share: false, swap: false, revive: true };
+    s.state.players[0].follower = follower as never;
+    (s.state.catalog.actives ??= {})['follower-node-active'] = {
+      id: 'follower-node-active', kind: 'active', name: '随从节点探针', description: '', author: 'a', revision: 1,
+      scripts: [{ event: 'onPlay', body: [{ op: 'change', target: literal('u0'), stat: 'stars', amount: { op: 'literal', value: 5 } }] }],
+      activeType: 'normal', level: 1, cost: 0, maxUses: 3, cooldownAmount: 1, cooldownUnit: 'turn',
+    } as never;
+    const inst = grantActive(s.state, follower.id, s.state.catalog.actives['follower-node-active'], { kind: 'character', sourceId: follower.characterId });
+    const use = s.node('action:useActive', { active: { $ref: 'active', id: inst.id } });
+    s.document.graphs[0].edges.push({ id: 'e-follower', source: s.graph.nodes[0].id, sourcePort: 'next', target: use.id, targetPort: 'in', kind: 'exec' });
+    const before = Number(s.state.players[0].stars);
+    const result = s.run([], follower.id);
+    expect(result.trace.error).toBeUndefined();
+    expect(Number(result.state.players[0].stars)).toBe(before + 5);
+    expect(result.state.actives!.find(active => active.id === inst.id)?.uses).toBe(2);
   });
 });
 

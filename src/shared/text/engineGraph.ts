@@ -38,6 +38,7 @@ export const engineGraphTexts = {
   'engine.compile_record_recursive': '自定义结构不能递归',
   'engine.compile_hook_unsupported': '此作品不支持该事件入口',
   'engine.compile_hook_graph_duplicated': '同一种事件只能有一张主图',
+  'engine.compile_hook_location_duplicated': '同一事件的同一触发位置只能有一张主图',
   'engine.compile_passive_unsupported': '此作品不支持常驻效果',
   'engine.compile_passive_graph_duplicated': '只能有一张常驻图',
   // 动态费用（真人 2026-11-19）：形状在编译期点名，跑起来那一头仍按 0 兜底（极端状态视为 0，避免报错）。

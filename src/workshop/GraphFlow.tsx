@@ -103,6 +103,9 @@ function RowView({ row, loose = false, ctx }: { row: FlowRow; loose?: boolean; c
   const reference = props.onReference ? referenceTargetOf(node) : undefined;
   // DEV-198：整行可点选中。竖屏档再叠「点开内联详情」；点在按钮／输入件上只选不展开。
   const rowClick = (event: MouseEvent) => {
+    // 「数据来源」与分支中的行嵌在父节点行内；只让最近的行处理点击，
+    // 避免事件冒泡到父行后，外层节点覆盖掉刚刚选中的内层节点。
+    event.stopPropagation();
     props.onSelect([node.id]);
     if (props.narrow && !(event.target as HTMLElement).closest('button, input, select, textarea, label, a')) ctx.setOpenDetails(ctx.openDetails === node.id ? undefined : node.id);
   };

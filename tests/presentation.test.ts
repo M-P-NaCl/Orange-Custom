@@ -8,6 +8,7 @@ import { SLOW_PACE_MULTIPLIER, paceDwellScale } from '../src/client/presentation
 import { createGame, applyCommand, getPlayerView, advance } from '../src/engine/game';
 import { changeStars, context, damageHp, drawCards, healHp, logDiscard, log, moveUnit, presentationOrigin, refreshGiftActives, stat, type HookEvent } from '../src/engine/helpers';
 import { capturePresentation } from '../src/shared/presentationState';
+import { DEFAULT_REGION } from '../src/shared/regions';
 import { executeEffect } from '../src/engine/effects';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
 // FB-120 第二轮：动作层的候选就是这张表——加了动作却忘了配套 CSS 豁免，下面那条走查会当场红。
@@ -251,6 +252,12 @@ describe('presentation queue', () => {
     expect(presentationDuration(walk, true)).toBe(0);
     // 不传第三个参数就是原来的时长：FB-032 / FB-057 / FB-065 那些口径一个都没动。
     expect(presentationDuration(roll, false)).toBe(1350);
+  });
+  it('uses the requested area durations for none, fast and slow (2026-12-28)', () => {
+    const area = event(1, { type: 'area', actor: 'u0', region: { ...DEFAULT_REGION, x: 450, y: 380, angle: 0, size: 180, aperture: 120, width: 48 } });
+    expect(presentationDuration(area, true, paceDwellScale('none'))).toBe(750);
+    expect(presentationDuration(area, false, paceDwellScale('fast'))).toBe(1000);
+    expect(presentationDuration(area, false, paceDwellScale('slow'))).toBe(1750);
   });
   it('runs the common draw / discard / reserve popups on the same clock as stars and HP (FB-065)', () => {
     // 真人 11-13 01:18：这三类一局里最常见，整体时长与星星、HP 那档统一。

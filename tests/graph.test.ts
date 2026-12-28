@@ -1402,6 +1402,44 @@ describe('convenience graph integration', () => {
     const giftDefinition: CardDefinition = { ...definition, cardType: 'gift' };
     expect(compileEffectGraph(document, giftDefinition).diagnostics.some(d => d.severity === 'error' && /在手记录图/.test(d.message))).toBe(false);
   });
+  it('uses per-graph trigger location for banner and field cards', () => {
+    const catalog = toCatalog(samplePack());
+    const graph = createGraph('event', '手牌受伤记录', 'onDamage');
+    graph.triggerLocation = 'hand';
+    const document: EffectGraphDocument = { version: 2, graphs: [graph], records: [], variables: [] };
+    const marker = createNode('action:setMarker'); marker.values.value = '手牌标记'; graph.nodes.push(marker);
+    const entry = graph.nodes.find(node => node.type === 'entry')!;
+    graph.edges.push({ id: 'e-marker', source: entry.id, sourcePort: 'next', target: marker.id, targetPort: 'in', kind: 'exec' });
+    const definition: CardDefinition = { ...catalog.cards['seed-pocket'], id: 'test-trigger-location', name: '触发位置', cardType: 'banner', scripts: [], effectGraph: document };
+    const errors = (target: CardDefinition) => compileEffectGraph(target.effectGraph!, target).diagnostics.filter(issue => issue.severity === 'error').map(issue => issue.message);
+    expect(errors(definition)).toEqual([]);
+    const heal = createNode('action:heal'); heal.values.amount = 1; graph.nodes.push(heal);
+    graph.edges.push(
+      { id: 'e-heal', source: marker.id, sourcePort: 'next', target: heal.id, targetPort: 'in', kind: 'exec' },
+      { id: 'e-heal-target', source: entry.id, sourcePort: 'self', target: heal.id, targetPort: 'target', kind: 'data' },
+    );
+    expect(errors(definition).some(message => /在手记录图只能记录或标记/.test(message))).toBe(true);
+    expect(errors({ ...definition, cardType: 'field' }).some(message => /在手记录图只能记录或标记/.test(message))).toBe(true);
+    const legacyGraph = { ...graph }; delete legacyGraph.triggerLocation;
+    const legacyDocument = { ...document, graphs: [legacyGraph] };
+    expect(errors({ ...definition, effectGraph: legacyDocument }).some(message => /在手记录图只能记录或标记/.test(message))).toBe(false);
+  });
+
+  it('allows one hand and one field graph for the same banner or field event', () => {
+    const catalog = toCatalog(samplePack());
+    const hand = createGraph('event', '手牌响应', 'onDamage'); hand.triggerLocation = 'hand';
+    const field = createGraph('event', '场上响应', 'onDamage'); field.triggerLocation = 'field';
+    const document: EffectGraphDocument = { version: 2, graphs: [hand, field], records: [], variables: [] };
+    const banner: CardDefinition = { ...catalog.cards['seed-pocket'], id: 'test-multiple-event-graphs', name: '多图事件', cardType: 'banner', scripts: [], effectGraph: document };
+    const compiled = compileEffectGraph(document, banner);
+    expect(compiled.diagnostics.filter(issue => issue.severity === 'error')).toEqual([]);
+    expect(compiled.scripts.filter(script => script.event === 'onDamage')).toHaveLength(2);
+    const duplicateHand = createGraph('event', '重复手牌响应', 'onDamage'); duplicateHand.triggerLocation = 'hand';
+    const duplicateDocument = { ...document, graphs: [hand, field, duplicateHand] };
+    expect(compileEffectGraph(duplicateDocument, banner).diagnostics.some(issue => /同一触发位置/.test(issue.message))).toBe(true);
+    expect(compileEffectGraph(document, { ...banner, cardType: 'boost' }).diagnostics.some(issue => /同一种事件只能有一张主图/.test(issue.message))).toBe(true);
+  });
+
   // DEV-75（真人 2026-11-19 02:18）：新增事件入口「获得此卡时」（`onAcquire`）。
   // 编译期这一层要钉四件事：卡片本体能用（且入口带上那四颗参数端口）、别的作品种类都不能用、
   // 卡片这条仍按「在手只读记录」限制、旗帜卡这一条也只读而 GIFT 照旧全功率。

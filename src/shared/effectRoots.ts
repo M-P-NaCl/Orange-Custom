@@ -1,10 +1,11 @@
-import type { CardType, Definition, Expr, Hook, PassiveEffect, PassiveTarget, Statement } from './types';
+import type { CardType, Definition, Expr, Hook, PassiveEffect, PassiveTarget, Script, Statement } from './types';
 import { t } from './text';
 import { walkEffectNodes } from './effectNodes';
 import { EffectLocationError, type EffectPath } from './effectErrors';
 import { validateEffectInputs } from './effectInputs';
 import { inlineReservesOf } from './inlineReserves';
 import { nodeMetadata } from './graph/catalogMetadata';
+import type { EffectGraph, GraphTriggerLocation } from './graph/types';
 
 export function effectRoots(definition: Definition) {
   const sustainedCard = definition.kind === 'card' && (definition.cardType === 'gift' || definition.cardType === 'banner' || definition.cardType === 'field');
@@ -22,6 +23,29 @@ export function isRecordOnlyCard(definition: Definition) {
   return definition.kind === 'card' && definition.cardType !== 'gift' && definition.cardType !== 'banner' && definition.cardType !== 'field';
 }
 
+/** 旧图没有该字段时一律按“场上”处理，保持既有作品行为。 */
+export function graphTriggerLocation(graph?: EffectGraph): GraphTriggerLocation {
+  return graph?.triggerLocation ?? 'field';
+}
+
+export function supportsGraphTriggerLocation(definition: Definition) {
+  return definition.kind === 'card' && (definition.cardType === 'banner' || definition.cardType === 'field');
+}
+
+export function allowsMultipleEventGraphs(definition: Definition, hook: Hook) {
+  return !!hook && supportsGraphTriggerLocation(definition) && hook !== 'onPlay' && hook !== 'onAcquire';
+}
+
+export function eventGraphsForHook(definition: Definition, hook: Hook): EffectGraph[] {
+  return definition.effectGraph?.graphs.filter(graph => graph.kind === 'event' && graph.hook === hook) ?? [];
+}
+
+export function eventGraphForScript(definition: Definition, script: Script): EffectGraph | undefined {
+  const graphs = eventGraphsForHook(definition, script.event);
+  const graphId = script.body.find((node): node is Extract<Statement, { op: 'graph' }> => node.op === 'graph')?.graphId;
+  return graphs.find(graph => graph.id === script.id || graph.id === graphId || graph.nodes.some(node => node.id === script.id)) ?? graphs[0];
+}
+
 /**
  * DEV-75（真人 11-19 02:18）：这件作品的这个事件入口是否按「只读记录」执行。
  * 口径与普通卡片那条一致（只能写卡片记录 / 设置手牌标记 / 日志 / 弹窗提示），但多覆盖一种情形：
@@ -31,12 +55,14 @@ export function isRecordOnlyCard(definition: Definition) {
  * 编译器（shared/graph/compiler.ts）、共享子图调用检查（shared/graph/sharedSubgraphs.ts）与引擎派发
  * （engine/effects.ts 的 listeners）三处都读这一条判定，免得界面放行、跑起来才报错。
  */
-export function isRecordOnlyEvent(definition: Definition, hook?: Hook) {
+export function isRecordOnlyEvent(definition: Definition, hook?: Hook, graph?: EffectGraph) {
   if (!hook || hook === 'onPlay') return false;
   if (isRecordOnlyCard(definition)) return true;
-  // FB-143：场地卡在手未展开时与旗帜同口径——只响应 onPlay/onAcquire，其中 onAcquire 按只读记录；
-  // 展开场地后全功率响应全部事件（引擎 listeners 把场地源按全功率挂上）。
-  return definition.kind === 'card' && (definition.cardType === 'banner' || definition.cardType === 'field') && hook === 'onAcquire';
+  if (!supportsGraphTriggerLocation(definition)) return false;
+  // onAcquire 是既有的卡片专属只读入口，不因新的位置设置改变。
+  if (hook === 'onAcquire') return true;
+  // 标准事件图可分别选择手牌只读记录或场上全功率响应；缺字段按场上。
+  return graphTriggerLocation(graph) === 'hand';
 }
 
 // FB-024：只在「常驻生效」图里有意义的专用节点（执行时要求常驻上下文，放进事件 / 子图必然报错）。

@@ -75,7 +75,7 @@ export function nodeInsertionProblem(item: Pick<NodeCatalogItem, 'type' | 'confi
   try { spec = nodeDefinition(node, graph, schema); } catch { /* Unconfigured variable, record or call stays addable. */ }
   const placement = nodePlacementProblems(node, spec, graph, definition)[0];
   if (placement) return placement;
-  if (graph.kind === 'event' && isRecordOnlyEvent(definition, graph.hook)) {
+  if (graph.kind === 'event' && isRecordOnlyEvent(definition, graph.hook, graph)) {
     const problem = recordNodeProblem(item.type);
     if (problem) return problem;
     if (item.type === 'call') {

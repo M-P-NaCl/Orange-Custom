@@ -18,10 +18,10 @@ import { HIDDEN_CARD_DEFINITION_ID } from '../shared/hiddenCard';
 // 默认值就是这条之前的行为（0 星 / 3 张 / 照地图作品的 events），单人沙盒与测试不传即照默认。
 import { DEFAULT_MATCH_SETTINGS, blankHyperCount, matchDeckSize, matchStarterAllowed, tempoBossLevel, tempoDrawCount, tempoNextLevel, tempoStarGain, type MatchSettings } from '../shared/matchSettings';
 import { executeEffect } from './effects';
-import { activeDefsFor, findActiveDefinition, isUsesFull } from '../shared/active';
-import { grantActive, refreshGiftActives, tickActives } from './helpers';
+import { activeDefsFor, findActiveDefinition, isUsesFull, visibleActivesForPlayer } from '../shared/active';
+import { grantActive, refreshGiftActives, removeFollowerActives, tickActives } from './helpers';
 import { chapterEvents } from './fields';
-import { bounded, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeStars, combatDisplay, context, damageAdjusted, damageHp, discardCard, drawCards, diceProfile, expire, expireReserves, followerOwnerById, handHolder, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
+import { activeAvailableTo, bounded, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeStars, combatDisplay, context, damageAdjusted, damageHp, discardCard, drawCards, diceProfile, expire, expireReserves, followerOwnerById, handHolder, healHp, logDiscard, moveUnit, log, player, roll, stat, uid, unit, unitName, type HookEvent } from './helpers';
 import { findReserve } from './reserves';
 import { cardCostSources, cardUseRestriction, effectiveCardCost, usableInBattle } from '../shared/cardUseRules';
 // 动态费用（真人 2026-11-19）：取一张卡**此刻**的基础费用，再过 FB-056 那笔修正。
@@ -216,8 +216,7 @@ function usableActives(s: GameState, id: string, battle = false) {
   const rules = cardPassiveRules(s, id);
   return (s.actives ?? []).filter(inst => {
     const def = findActiveDefinition(s.catalog, inst.definitionId);
-    if (!def || inst.owner !== p.id || def.activeType !== (battle ? 'battle' : 'normal') || !inst.usable || (!inst.usesInfinite && inst.uses <= 0)) return false;
-    if (inst.source.kind === 'gift' && !p.hand.some(c => c.uid === inst.source.sourceUid)) return false;
+    if (!def || !activeAvailableTo(s, inst, id, battle) || def.activeType !== (battle ? 'battle' : 'normal') || !inst.usable || (!inst.usesInfinite && inst.uses <= 0)) return false;
     return p.level >= def.level && asNumber(p.stars) >= effectiveCardCost(def.cost, rules) && !cardUseRestriction(rules, def as never, def.cost);
   });
 }
@@ -603,8 +602,12 @@ export function advance(initial: GameState): GameState {
         const followerOwner = followerOwnerById(s, id);
         if (followerOwner) {
           const follower = followerOwner.follower!;
-          if (!follower.share || follower.ko || followerOwner.ko || asNumber(follower.hp) <= 0) { s.battle.choices[id] = null; break; }
-          choose(s, id, 'battleCard', t('engine.prompt.battle_card'), [{ value: 'skip', label: t('engine.label.no_battle_card') }, ...usableCards(s, followerOwner.id, true).map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name })), ...usableActives(s, followerOwner.id, true).map(a => ({ value: `active:${a.id}`, label: findActiveDefinition(s.catalog, a.definitionId)?.name ?? a.definitionId }))]);
+          if (follower.ko || followerOwner.ko || asNumber(follower.hp) <= 0) { s.battle.choices[id] = null; break; }
+          const actives = usableActives(s, id, true);
+          // 不共用内容的随从本来不选战斗卡；只要它自己的战斗型主动效果可用，也弹这次选择。
+          if (!follower.share && !actives.length) { s.battle.choices[id] = null; break; }
+          const cards = follower.share ? usableCards(s, followerOwner.id, true) : [];
+          choose(s, id, 'battleCard', t('engine.prompt.battle_card'), [{ value: 'skip', label: t('engine.label.no_battle_card') }, ...cards.map(c => ({ value: c.uid, label: s.catalog.cards[c.definitionId].name })), ...actives.map(a => ({ value: `active:${a.id}`, label: findActiveDefinition(s.catalog, a.definitionId)?.name ?? a.definitionId }))]);
           break;
         }
         const p = s.players.find(p => p.id === id);
@@ -687,7 +690,7 @@ export function advance(initial: GameState): GameState {
         break;
       }
       // FB-138：章节结束清掉被移除的随从（徽标早已隐藏；这一刀之后它们的 ID 不再被任何读点碰到）。
-      case 'nextChapter': expire(s, 'chapter'); tickActives(s, 'round'); for (const p of s.players) if (p.follower?.removed) delete p.follower; s.turn = turnSeatAt(s, 0); s.chapter++; prepend(s, { type: 'chapterStart' }, { type: 'turnStart' }); break;
+      case 'nextChapter': expire(s, 'chapter'); tickActives(s, 'round'); for (const p of s.players) if (p.follower?.removed) { removeFollowerActives(s, p.follower.id); delete p.follower; } s.turn = turnSeatAt(s, 0); s.chapter++; prepend(s, { type: 'chapterStart' }, { type: 'turnStart' }); break;
     }
   }
   return s;
@@ -832,7 +835,7 @@ export function getPlayerView(s: GameState, viewer: string): PlayerView {
         hand: p.id === viewer ? p.hand.map(card => confused ? { uid: card.uid, definitionId: HIDDEN_CARD_DEFINITION_ID } : card) : [],
         // DEV-246：礼物卡实例的可见性按「这张卡在我手里」判（跟着卡走），不再单看 owner——
         // 卡转到别席、或实例滞留时，视图不会显示在错的人手里；别席的非礼物实例照旧按 owner。
-        actives: p.id === viewer ? (s.actives ?? []).filter(a => a.source.kind === 'gift' ? p.hand.some(c => c.uid === a.source.sourceUid) : a.owner === p.id) : [],
+        actives: p.id === viewer ? visibleActivesForPlayer(s, p) : [],
         gifts: [...gifts].map(([definitionId, count]) => ({ definitionId, count })),
         // FB-056：只给看自己手牌的那一位下发「修正后的使用费用」和「被谁限制」，
         // 界面（手牌卡面与悬停说明）不再自己重复一遍规则；迷雾状态下这两份都不必给。

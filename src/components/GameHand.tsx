@@ -24,7 +24,8 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
 }) {
   const me = game.players.find(player => player.id === game.you)!;
   const choice = game.pending;
-  const own = choice?.actor === me.id;
+  // FB-138：随从替战时 pending 的 actor 是随从实例 ID，主人仍是这份手牌栏的操作者。
+  const own = !!choice && (choice.actor === me.id || choice.actor === me.follower?.id);
   const handPick = !!own && !!choice && HAND_PICK_KINDS.includes(choice.kind);
   const needsHand = !!handPick && !!choice && choice.options.some(option => me.hand.some(card => card.uid === option.value));
   const [mode, setMode] = useState<HandMode>('compact');

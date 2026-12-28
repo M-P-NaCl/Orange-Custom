@@ -478,3 +478,57 @@ describe('FB-138 follower views', () => {
     expect(lookupObject(granted, 'follower', follower.id, context(granted, 'u0'))).toBeDefined();
   });
 });
+
+describe('follower character active effects', () => {
+  function activeState(activeType: 'normal' | 'battle' = 'battle'): GameState {
+    const s = game(2);
+    (s.catalog.actives ??= {})['follower-probe'] = {
+      id: 'follower-probe', kind: 'active', name: '随从探针', description: '', author: 'a', revision: 1,
+      scripts: [{ event: 'onPlay', body: [{ op: 'log', text: '随从主动已执行' }] }],
+      activeType, level: 1, cost: 0, maxUses: 3, cooldownAmount: 1, cooldownUnit: 'turn',
+    } as never;
+    character(s, 'test-follower', '携带主动的随从', { activeIds: ['follower-probe'] });
+    return s;
+  }
+  function grantedActiveState(activeType: 'normal' | 'battle' = 'battle'): GameState {
+    return run(activeState(activeType), [grant('test-follower', { battleMode: 'forced' })]).state;
+  }
+
+  it('grants the follower character actives and carries them in the owner view', () => {
+    const state = grantedActiveState();
+    const follower = state.players[0].follower!;
+    const inst = state.actives?.find(active => active.owner === follower.id);
+    expect(inst).toMatchObject({ definitionId: 'follower-probe', owner: follower.id, source: { kind: 'character', sourceId: 'test-follower' } });
+    const view = getPlayerView(state, 'u0');
+    expect(view.players[0].actives?.some(active => active.id === inst?.id)).toBe(true);
+  });
+
+  it('lets a non-shared follower use its battle active and run the corresponding onPlay', () => {
+    const state = grantedActiveState('battle');
+    state.tasks = [{ type: 'beginBattle', player: 'u0', target: 'u1' }];
+    delete state.pending;
+    const fought = advance(state);
+    expect(fought.pending?.kind).toBe('battleCard');
+    const option = fought.pending!.options.find(item => item.value.startsWith('active:'));
+    expect(option).toBeDefined();
+    let step = applyCommand(fought, 'u0', { id: 'follower-active', choiceId: fought.pending!.id, value: option!.value });
+    // 另一方的战斗卡选择先跳过，才会到 revealCards 结算这份主动效果。
+    for (let guard = 0; guard < 4 && step.pending?.kind === 'battleCard'; guard++) {
+      const pending = step.pending;
+      step = applyCommand(step, pending.actor, { id: `follower-skip-${guard}`, choiceId: pending.id, value: 'skip' });
+    }
+    expect(step.events.some(event => event.text === '随从主动已执行')).toBe(true);
+    const inst = step.actives?.find(active => active.id === option!.value.slice(7));
+    expect(inst?.uses).toBe(2);
+  });
+
+  it('lets the owner use a normal follower active during standby', () => {
+    const state = grantedActiveState('normal');
+    const follower = state.players[0].follower!;
+    const inst = state.actives!.find(active => active.owner === follower.id)!;
+    state.pending = { id: 'standby-follower-active', actor: 'u0', kind: 'standby', label: '待机选择', options: [{ value: 'move', label: '移动' }, { value: `active:${inst.id}`, label: '随从探针' }] };
+    const result = applyCommand(state, 'u0', { id: 'standby-follower-active-command', choiceId: state.pending.id, value: `active:${inst.id}` });
+    expect(result.events.some(event => event.text === '随从主动已执行')).toBe(true);
+    expect(result.actives?.find(active => active.id === inst.id)?.uses).toBe(2);
+  });
+});

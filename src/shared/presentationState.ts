@@ -6,6 +6,7 @@ import { HIDDEN_CARD_DEFINITION_ID } from './hiddenCard';
 // FB-095 追加（真人 2026-11-23 18:22：「开局后第一个玩家完成回合后，玩家列表部分会更改显示顺序」）：
 // 名单按出手次序排、`turn` 是那份名单里的位次——这一对口径必须与实时视图同源，见下面 capturePresentation 里那段。
 import { orderedRoster, turnOrderOf } from './turnOrder';
+import { visibleActivesForPlayer } from './active';
 export const presentationFields = ['areaDisplay', 'music', 'chapter', 'turn', 'players', 'npcs', 'battle', 'bossActive', 'bossDefeated', 'bossScheduled', 'movement', 'movementSteps', 'panelOverrides', 'chapterOverrides', 'activeFieldEvents', 'bombs', 'pickups', 'banners', 'reserves', 'field', 'winner', 'ended', 'deckCount', 'discardCount'] as const;
 export type PresentationSnapshot = Pick<PlayerView, typeof presentationFields[number]>;
 const statusTotal = (statuses: Status[], key: string, disabled: string[]) => statuses.filter(status => status.stat === key && !disabled.includes(status.sourceId)).reduce((total, status) => total + status.amount, 0);
@@ -55,7 +56,7 @@ export function capturePresentation(s: GameState, combatOf?: (id: string) => Uni
         // DEV-246：演出快照的玩家也带主动效果（与 getPlayerView 同一条：礼物实例按「卡在他手里」、角色按 owner）。
         // 引擎的 actives 是顶层 `s.actives`、不在玩家身上，快照摊开玩家时这一栏会丢——逐帧回放（playbackSteps）
         // 用快照玩家覆盖后手牌栏的 me.actives 就空了，主动效果在演出期间闪掉、追平后才回来。补上这一栏。
-        actives: (s.actives ?? []).filter(a => a.source.kind === 'gift' ? p.hand.some(c => c.uid === a.source.sourceUid) : a.owner === p.id) };
+        actives: visibleActivesForPlayer(s, p) };
     }),
   }) as PresentationSnapshot;
 }

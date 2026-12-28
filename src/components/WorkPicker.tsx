@@ -77,7 +77,7 @@ interface WorkPickerProps {
   initialSelected?: string[];
   /** 单选：当前值；不在候选池里时钉一行禁用项保住它，直到换选或清除。 */
   initialSelection?: string | null;
-  /** 单选：给「清除选择」（把值留空）。 */
+  /** 单选／多选：允许把值留空；多选空选择时确认也提交空清单。 */
   allowClear?: boolean;
   /** 多选：确认按钮的基础文案，窗口渲染成「文案（N 项）」。 */
   confirmLabel?: string;
@@ -213,6 +213,8 @@ export function WorkPicker({ mode, title, entries, catalog, initialSelected, ini
     });
   }
   function confirmMulti() {
+    // allowClear 的多选字段允许空选择；空包不能走 pickPack，否则只关窗不会清掉原值。
+    if (!effective.size && allowClear) { onConfirm?.([]); onClose(); return; }
     // 与导入清单同一道闸：选中项先过一遍 validatePack，合成不出包就不动目标。
     const pack = pickPack(t('workshop.value_3.3'), selectedWorks, effective);
     if (!pack) { onClose(); return; }
@@ -348,7 +350,7 @@ export function WorkPicker({ mode, title, entries, catalog, initialSelected, ini
       {mode === 'multi' && <p className="subtle work-picker-summary" role="status">{workPickerSummaryText({ selected: effective.size, overwrittenSelected, sameSelected, forced: auto.size, readonlySelected, conflicts: conflictSelected, keepingBoth, target: badgeTarget })}</p>}
       {mode === 'copy' && copyStatus && <p className="subtle work-picker-summary" role="status">{copyStatus}</p>}
       <div className="inline-actions">
-        {mode === 'multi' && <button type="button" className="button primary" disabled={!effective.size} onClick={confirmMulti}>{t('workshop.jsxp.14', { p0: tp(confirmLabel ?? t('workshop.jsx.128')), p1: tp(effective.size) })}</button>}
+        {mode === 'multi' && <button type="button" className="button primary" disabled={!effective.size && !allowClear} onClick={confirmMulti}>{t('workshop.jsxp.14', { p0: tp(confirmLabel ?? t('workshop.jsx.128')), p1: tp(effective.size) })}</button>}
         {mode === 'single' && allowClear && single !== null && <button type="button" className="button secondary" title={t('workpicker.clear_hint')} onClick={() => { onConfirm?.([]); onClose(); }}>{t('workpicker.clear')}</button>}
         <button type="button" className="button secondary" onClick={onClose}>{mode === 'multi' ? t('workshop.jsx.103') : t('workpicker.close')}</button>
       </div>

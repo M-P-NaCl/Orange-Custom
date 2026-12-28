@@ -145,6 +145,16 @@ test('branch sections collapse, empty branches fill, comments and loose nodes st
   await expect(sourcesSection.locator('.flow-row')).toHaveCount(0);
   await sourcesSection.locator('.flow-section-head').click();
   await expect(sourcesSection.locator('.flow-row-title strong')).toHaveText(['常量']);
+  // 嵌套在父节点行里的分支／数据来源节点也要各自选中，点击不能冒泡到外层行。
+  const branchRow = flow.locator(`[data-node="${branch.id}"]`);
+  const branchThenRow = flow.locator(`[data-node="${then.id}"]`);
+  await branchThenRow.locator('.flow-row-title').first().click();
+  await expect(branchThenRow).toHaveClass(/selected/);
+  await expect(branchRow).not.toHaveClass(/selected/);
+  const sourceRow = flow.locator(`[data-node="${literal.id}"]`);
+  await sourceRow.locator('.flow-row-title').first().click();
+  await expect(sourceRow).toHaveClass(/selected/);
+  await expect(branchThenRow).not.toHaveClass(/selected/);
   // DEV-196：没接线的输出口写「未接」——入口那几颗对象输出都在这一档。
   await expect(flow.locator('.flow-chip.idle').first()).toBeVisible();
   // DEV-201：行内下拉点开即用——点完焦点在 select 上、改值落回文档。

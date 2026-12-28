@@ -166,11 +166,11 @@ effects = {"version":1,"effect":节点文档,"reserves":[卡内储备,…]}
 - version 固定写数字 2；三个数组都必须出现，没有内容时写空数组。
 - 不要输出 scripts、passiveEffect、workspace 等编译结果，它们由游戏从节点图生成。
 
-graph = {"id","name","kind","hook"?,"inputs":[…],"outputs":[…],"nodes":[…],"edges":[…]}
+graph = {"id","name","kind","hook"?,"triggerLocation"?,"inputs":[…],"outputs":[…],"nodes":[…],"edges":[…]}
 
-- 除 hook 外都要写；name 可以是空字符串。
+- 除 hook、triggerLocation 外都要写；name 可以是空字符串。triggerLocation 是可选图设置，只旗帜/场地卡的标准事件图使用，取 "field"｜"hand"，缺省按 "field"。
 - kind 取值：
-  - "event" 事件主图：必须写 hook，且 hook 取自第 13 节「主作品」里的 hooks；同一种事件只能有一张图。
+  - "event" 事件主图：必须写 hook，且 hook 取自第 13 节「主作品」里的 hooks；其他卡种同一种事件只能有一张图，旗帜/场地卡的标准事件可分别有手卡、场上两张图（同一触发位置只允许一张）。
   - "passive" 常驻图：最多一张，且本作品要支持常驻效果。
   - "function" 计算子图：只读，见第 9 节。
   - "procedure" 执行子图：组织一串操作，见第 9 节。
@@ -356,7 +356,7 @@ ${JSON.stringify(references.map(referenceSummary))}
 
 ### 事件目录
 
-每行一个事件；hook 写进事件图的 hook 字段，parameters 按 [端口id, 中文名] 列出该事件在 entry 上额外的参数端口。可用范围由上一节 roots / hooks 与卡内储备规则决定。非 GIFT / BANNER / FIELD 的普通卡片也能订阅这些事件，但手牌期间只能「只读记录」：事件图只能用变量（本地 / 卡片记录）、设置手牌标记、记录日志、条件分支与纯计算节点，改变游戏状态的节点会被校验拒绝（记录可在 onPlay 时用「卡片记录」变量读取）。onAcquire「获得此卡时」是卡片专属：只有**这张实例自己**进手时触发（开局发牌、抽牌、取牌、效果给卡与生成、别席转交、卡组加入手牌、踩格拾取都算），游戏已按实例筛过，不必再比对 eventCardUid 与「这张卡片实例的 ID」；BANNER 手牌只响应 onPlay 与 onAcquire（onAcquire 只读）；FIELD 手牌也只响应 onPlay 与 onAcquire（onAcquire 只读），其余事件展开场地后才全功率生效，展开会替换旧场地（场上同时只能有一个场地）。onReserveGain「获得此效果时」是储备效果专属（独立与卡内都算）：**每次授予都触发一次**，游戏已按储备实例筛过，只有刚获得的那一份响应，同定义另一份与别的作品不连带。参数只有「授予者」与「是否叠层」（eventStacked，数值）：0＝新获得一份实例，1＝同一持有者已有实例叠层刷新时长（叠加型再授予一次）；交叉型每次都是 0，每份实例各自响一次。持有者不必从参数拿——实例拥有者就是入口 self，当前层数从「上下文 → 当前储备实例」的储备对象读「层数」属性（叠层读到叠完后的层数）。消耗层数、结束实例与到期不算获得，不补触发。
+每行一个事件；hook 写进事件图的 hook 字段，parameters 按 [端口id, 中文名] 列出该事件在 entry 上额外的参数端口。可用范围由上一节 roots / hooks 与卡内储备规则决定。非 GIFT / BANNER / FIELD 的普通卡片也能订阅这些事件，但手牌期间只能「只读记录」：事件图只能用变量（本地 / 卡片记录）、设置手牌标记、记录日志、条件分支与纯计算节点，改变游戏状态的节点会被校验拒绝（记录可在 onPlay 时用「卡片记录」变量读取）。onAcquire「获得此卡时」是卡片专属：只有**这张实例自己**进手时触发（开局发牌、抽牌、取牌、效果给卡与生成、别席转交、卡组加入手牌、踩格拾取都算），游戏已按实例筛过，不必再比对 eventCardUid 与「这张卡片实例的 ID」；BANNER 手牌只响应 onPlay 与 onAcquire（onAcquire 只读）；FIELD 手牌也只响应 onPlay 与 onAcquire（onAcquire 只读），其余事件展开场地后才全功率生效，展开会替换旧场地（场上同时只能有一个场地）。旗帜/场地卡的标准事件图还可在图设置中写 triggerLocation："hand" 表示仅在手牌中按只读记录响应，设置/展开后不再响应；"field" 表示仅在设置/展开后全功率响应，缺省即 "field"。同一事件可同时保留手卡与场上两张图。onPlay 与 onAcquire 沿用既有专属入口，不因 triggerLocation 改变。onReserveGain「获得此效果时」是储备效果专属（独立与卡内都算）：**每次授予都触发一次**，游戏已按储备实例筛过，只有刚获得的那一份响应，同定义另一份与别的作品不连带。参数只有「授予者」与「是否叠层」（eventStacked，数值）：0＝新获得一份实例，1＝同一持有者已有实例叠层刷新时长（叠加型再授予一次）；交叉型每次都是 0，每份实例各自响一次。持有者不必从参数拿——实例拥有者就是入口 self，当前层数从「上下文 → 当前储备实例」的储备对象读「层数」属性（叠层读到叠完后的层数）。消耗层数、结束实例与到期不算获得，不补触发。
 
 \`\`\`json
 ${events.map(item => JSON.stringify(item)).join('\n')}

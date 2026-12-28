@@ -1421,3 +1421,39 @@ test('shrinking ports auto-disconnects wires and saves cleanly (DEV-236)', async
   expect(saved.edges.map((e: { id: string }) => e.id)).not.toEqual(expect.arrayContaining(['dev236-chosen', 'dev236-skipped', 'dev236-param1']));
   expect(saved.edges.map((e: { id: string }) => e.id)).toEqual(expect.arrayContaining(['dev236-param0', 'dev236-next']));
 });
+
+test('trigger location is available only for banner and field event graphs', async ({ page, request }) => {
+  const graph = createGraph('event', '受伤记录', 'onDamage');
+  const makeCard = (id: string, name: string, cardType: string) => ({ kind: 'card', id, name, author: '', revision: 1, description: '', cardType, cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [structuredClone(graph)], variables: [], records: [] } });
+  const banner = makeCard('trigger-location-banner', '位置旗帜', 'banner');
+  const field = makeCard('trigger-location-field', '位置场地', 'field');
+  const boost = makeCard('trigger-location-boost', '位置普通卡', 'boost');
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: '触发位置', definitions: [banner, field, boost] } });
+  expect(save.ok(), await save.text()).toBe(true);
+  const open = async (work: { name: string }) => {
+    await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+    await page.getByRole('heading', { name: work.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+    const editor = page.getByLabel('能力节点编辑器');
+    await editor.getByRole('button', { name: '图设置', exact: true }).click();
+    return editor;
+  };
+  for (const work of [banner, field]) {
+    const editor = await open(work);
+    const location = editor.getByRole('combobox', { name: '触发位置' });
+    await expect(location).toBeVisible();
+    await expect(location.locator('option')).toHaveText(['场上', '手卡']);
+    if (work === banner) {
+      await location.selectOption('hand');
+      await editor.getByLabel('新建图').selectOption('onDamage');
+      await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+      const library = await (await request.get('/api/library')).json();
+      const graphs = library.definitions.find((d: { id: string }) => d.id === banner.id).effectGraph.graphs;
+      expect(graphs).toHaveLength(2);
+      expect(graphs.map((g: { triggerLocation?: string }) => g.triggerLocation ?? 'field').sort()).toEqual(['field', 'hand']);
+    }
+  }
+  const editor = await open(boost);
+  await expect(editor.getByRole('combobox', { name: '触发位置' })).toHaveCount(0);
+  await expect(editor.getByLabel('新建图').locator('option[value="onDamage"]')).toHaveCount(0);
+});

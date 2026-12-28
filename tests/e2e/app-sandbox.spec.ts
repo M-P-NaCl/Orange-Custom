@@ -1518,3 +1518,34 @@ test('FB-143 field cards unfold, replace old fields, list at top and render fiel
   expect((await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: restoreMap.name, definitions: [restoreMap] } })).ok()).toBe(true);
   expect((await request.delete('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { ids: [globalRain.id, fieldA.id, fieldB.id] } })).ok()).toBe(true);
 });
+
+test('hand-selected banner graphs can set a marker from a standard event in the sandbox', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const bannerGraph = createGraph('event', '手牌受伤记录', 'onDamage'); bannerGraph.triggerLocation = 'hand';
+  const marker = createNode('action:setMarker'); marker.values.value = '手牌标记'; bannerGraph.nodes.push(marker);
+  bannerGraph.edges.push({ id: 'trigger-location-marker', source: bannerGraph.nodes[0].id, sourcePort: 'next', target: marker.id, targetPort: 'in', kind: 'exec' });
+  const banner = { kind: 'card', id: 'trigger-location-sandbox-banner', name: '手牌标记旗帜', author: '', revision: 1, description: '', cardType: 'banner', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [bannerGraph], variables: [], records: [] } };
+  const damageGraph = createGraph('event', '造成伤害', 'onPlay');
+  const damage = createNode('action:damage'); damage.values.amount = 1; damageGraph.nodes.push(damage);
+  damageGraph.edges.push(
+    { id: 'trigger-location-damage-exec', source: damageGraph.nodes[0].id, sourcePort: 'next', target: damage.id, targetPort: 'in', kind: 'exec' },
+    { id: 'trigger-location-damage-target', source: damageGraph.nodes[0].id, sourcePort: 'self', target: damage.id, targetPort: 'target', kind: 'data' },
+  );
+  const booster = { kind: 'card', id: 'trigger-location-sandbox-booster', name: '触发伤害卡', author: '', revision: 1, description: '', cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [damageGraph], variables: [], records: [] } };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: '手牌触发位置', definitions: [banner, booster] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: booster.name, exact: true }).click(); await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
+  const setup = page.locator('.sandbox-setup');
+  await setup.locator('.sandbox-hand .work-picker-trigger').click();
+  const dialog = page.getByRole('dialog', { name: '添加手牌', exact: true });
+  await dialog.locator('.work-picker-row-choice').filter({ has: page.locator('strong', { hasText: banner.name }) }).click();
+  await expect(dialog).toHaveCount(0);
+  await setup.getByRole('button', { name: '加入手牌', exact: true }).click();
+  await setup.getByRole('button', { name: '应用局面', exact: true }).click();
+  await page.locator('.hand-card', { hasText: booster.name }).first().click();
+  await page.getByRole('button', { name: '使用卡片', exact: true }).click();
+  const bannerCard = page.locator('.hand-card', { hasText: banner.name }).first();
+  await expect(bannerCard.locator('.hand-card-marker')).toHaveText('手牌标记');
+  expect((await request.delete('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { ids: [banner.id, booster.id] } })).ok()).toBe(true);
+});

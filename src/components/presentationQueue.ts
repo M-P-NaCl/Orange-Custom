@@ -84,6 +84,8 @@ export function presentationDuration(event: GameEvent, reduced: boolean, paceSca
   // 倍数**：它是特效不是弹窗阅读时间（真人拍板「duration 由代码返回」）；「无」那一档照旧走
   // 1000ms 总闸。priority 与 blocksChoice 都不进豁免清单：普通档可裁剪、压住待选择。
   if (event.presentation?.type === 'customEffect') return reduced ? 1000 : event.presentation.durationMs;
+  // 范围叠加层没有中央弹窗，单独固定三档时长：无 750、快 1000、慢 1750 毫秒。
+  if (event.presentation?.type === 'area') return reduced ? 750 : paceScale === 1.5 ? 1750 : 1000;
   if (reduced) return 1000;
   const hold = popupHoldMs(event);
   return paceScale === 1 ? hold : Math.round(hold * paceScale);

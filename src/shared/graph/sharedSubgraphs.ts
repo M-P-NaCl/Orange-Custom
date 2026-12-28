@@ -136,7 +136,7 @@ function validateSharedRecordCalls(definitions: Definition[], catalog: Pick<Cata
     if (work.kind !== 'card') continue;
     const graphs = work.effectGraph?.graphs ?? [];
     const scanned = new Set<EffectGraph>();
-    const queue = graphs.filter(graph => graph.kind === 'event' && isRecordOnlyEvent(work, graph.hook));
+    const queue = graphs.filter(graph => graph.kind === 'event' && isRecordOnlyEvent(work, graph.hook, graph));
     for (const graph of queue) {
       if (scanned.has(graph)) continue;
       scanned.add(graph);

@@ -23,7 +23,7 @@ export function nodePlacementProblems(node: GraphNode, spec: NodeDefinition, gra
   if ((graph.kind === 'passive' || graph.kind === 'function') && !spec.passive) problems.push(tx('engine.plain_54'));
   if (graph.kind !== 'passive' && (node.type === 'action:passiveModifier' || node.type === 'action:fixStat')) problems.push(tx('engine.plain_55'));
   if (['function', 'procedure'].includes(graph.kind) && node.type === 'context') problems.push(tx('engine.plain_61'));
-  if (graph.kind === 'event' && isRecordOnlyEvent(definition, graph.hook)) {
+  if (graph.kind === 'event' && isRecordOnlyEvent(definition, graph.hook, graph)) {
     if (node.type.startsWith('action:') && !recordActions.has(node.type)) problems.push(tx('engine.plain_64'));
     // Retain the existing direct-graph diagnostics; insertion and shared-call checks also
     // exclude non-readonly convenience nodes without revalidating or rewriting old graphs.

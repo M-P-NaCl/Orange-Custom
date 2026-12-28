@@ -2,8 +2,8 @@ import { isMusicValue } from '../music';
 import { kitBranches } from './convenience';
 import { tx } from '../text';
 import { z } from 'zod';
-import type { Definition, PassiveStat, Value } from '../types';
-import { acceptsEffectHook, effectRoots, passiveStats, validateEffectProgram } from '../effectRoots';
+import type { Definition, Hook, PassiveStat, Value } from '../types';
+import { acceptsEffectHook, allowsMultipleEventGraphs, effectRoots, graphTriggerLocation, passiveStats, validateEffectProgram } from '../effectRoots';
 import { nodePlacementProblems } from './placement';
 // 动态费用：入参端口与输出端口的形状判定集中在这里一份，引擎跑起来时按同一张表喂参数。
 import { costInputProblem, costOutputUsable } from '../cardCost';
@@ -30,7 +30,7 @@ const graphPort = z.object({ id: identifier, label: z.string().max(100), type: t
 const sharedSignatureSchema = subgraphReferenceSchema(graphPort);
 export const graphDocumentSchema = z.object({
   version: z.literal(2),
-  graphs: z.array(z.object({ id: identifier, name: z.string().max(100), kind: z.enum(['event', 'passive', 'function', 'procedure']), hook: z.string().optional(),
+  graphs: z.array(z.object({ id: identifier, name: z.string().max(100), kind: z.enum(['event', 'passive', 'function', 'procedure']), hook: z.string().optional(), triggerLocation: z.enum(['field', 'hand']).optional(),
     nodes: z.array(z.object({ id: identifier, type: z.string().max(100), position: z.object({ x: z.number().finite(), y: z.number().finite() }), config: z.record(z.unknown()), values: z.record(z.unknown()), label: z.string().max(100).optional(), comment: z.string().max(2000).optional(), group: identifier.optional(), collapsed: z.boolean().optional() })).max(2048),
     edges: z.array(z.object({ id: identifier, source: identifier, sourcePort: identifier, target: identifier, targetPort: identifier, kind: z.enum(['data', 'exec']) })).max(8192), inputs: z.array(graphPort).max(64), outputs: z.array(graphPort).max(64), viewport: z.object({ x: z.number().finite(), y: z.number().finite(), zoom: z.number().positive() }).optional(),
   })).max(128),
@@ -77,13 +77,15 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
     checkedRecords.add(id);
   }
   document.records.forEach(r => recordCycle(r.id, []));
-  const hooks = new Set<string>();
+  const hookKeys = new Set<string>();
   for (const graph of document.graphs) {
     unique(graph.id);
     if (graph.kind === 'event') {
       if (!graph.hook || !Object.hasOwn(HOOK_LABELS, graph.hook) || !acceptsEffectHook(definition, graph.hook)) issue(tx('engine.compile_hook_unsupported'), graph.id);
-      if (hooks.has(graph.hook ?? '')) issue(tx('engine.compile_hook_graph_duplicated'), graph.id);
-      hooks.add(graph.hook ?? '');
+      const multiple = allowsMultipleEventGraphs(definition, graph.hook as Hook);
+      const hookKey = multiple ? `${graph.hook}:${graphTriggerLocation(graph)}` : graph.hook ?? '';
+      if (hookKeys.has(hookKey)) issue(multiple ? tx('engine.compile_hook_location_duplicated') : tx('engine.compile_hook_graph_duplicated'), graph.id);
+      hookKeys.add(hookKey);
       if (graph.hook) compilation.scripts.push({ event: graph.hook, id: graph.id, body: [{ op: 'graph', graphId: graph.id, id: graph.id }] });
     }
     if (graph.kind === 'passive') {
@@ -279,7 +281,10 @@ export function compileEffectGraph(document: EffectGraphDocument, definition: De
         const legacy = lowerLegacyGraph(graph);
         if (!legacy) continue;
         validateEffectProgram({ ...definition, scripts: legacy.scripts, passiveEffect: legacy.passive });
-        if (graph.kind === 'event') compilation.scripts.splice(compilation.scripts.findIndex(s => s.event === graph.hook), 1, ...legacy.scripts);
+        if (graph.kind === 'event') {
+          const index = compilation.scripts.findIndex(s => s.id === graph.id);
+          if (index >= 0) compilation.scripts.splice(index, 1, ...legacy.scripts);
+        }
         else compilation.passiveEffect = legacy.passive;
       } catch (error) { issue(error instanceof Error ? error.message : tx('engine.plain_69'), graph.id, error instanceof EffectLocationError ? error.location.nodeId ?? error.location.blockId : undefined); }
     }

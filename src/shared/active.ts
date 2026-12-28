@@ -1,4 +1,4 @@
-import type { ActiveDefinition, ActiveInstance, Catalog, Definition } from './types';
+import type { ActiveDefinition, ActiveInstance, Catalog, Definition, GameState, Player } from './types';
 import { t } from './text';
 
 export function findActiveDefinition(catalog: Catalog, id: string): ActiveDefinition | undefined {
@@ -9,6 +9,17 @@ export function activeDefsFor(catalog: Catalog, owner: Definition | undefined): 
   const out: ActiveDefinition[] = [];
   for (const id of owner.activeIds ?? []) { const d = catalog.actives?.[id]; if (d) out.push(d); }
   return out;
+}
+/** 对局视图与演出快照共用：玩家能看到自己角色、手里礼物卡和当前随从的主动效果。 */
+export function visibleActivesForPlayer(s: GameState, p: Player): ActiveInstance[] {
+  const follower = p.follower && !p.follower.removed ? p.follower : undefined;
+  return (s.actives ?? []).filter(inst => {
+    if (inst.source.kind === 'gift') return p.hand.some(card => card.uid === inst.source.sourceUid);
+    if (inst.owner === p.id) return true;
+    if (!follower || inst.owner !== follower.id) return false;
+    // 随从换角色后，只保留当前角色实际附加的那份主动效果。
+    return s.catalog.characters[follower.characterId]?.id === inst.source.sourceId;
+  });
 }
 export function initialCooldown(def: ActiveDefinition): number { return def.cooldownAmount === 'infinite' ? 1 : def.cooldownAmount; }
 /**

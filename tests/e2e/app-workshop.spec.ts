@@ -37,6 +37,35 @@ test('DEV-242 a work attached to a library active saves without a missing-refere
   await expect(page.getByRole('status')).toContainText('作品已保存');
 });
 
+test('attached active effects can be cleared after deselecting all', async ({ page, request }) => {
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const active = { kind: 'active', id: 'clear-attach-active', name: '清除附连用主动效果', author: '', revision: 1, description: '', scripts: [], activeType: 'normal', level: 1, cost: 0, maxUses: 3, cooldownAmount: 1, cooldownUnit: 'turn' };
+  const gift = { kind: 'card', id: 'clear-attach-gift', name: '清除附连用礼物', author: '', revision: 1, description: '', cardType: 'gift', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], activeIds: [active.id] };
+  const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: 1, name: '清除附连用走查', definitions: [active, gift] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: gift.name, exact: true }).click();
+  const trigger = page.locator('.work-picker-trigger').filter({ hasText: active.name });
+  await trigger.click();
+  const dialog = page.getByRole('dialog', { name: '附加主动效果（最多 3 个）', exact: true });
+  await expect(dialog).toBeVisible();
+  const checkbox = dialog.getByRole('checkbox', { name: `选择 ${active.name}`, exact: true });
+  await expect(checkbox).toBeChecked();
+  await checkbox.uncheck();
+  const apply = dialog.getByRole('button', { name: '完成（0 项）', exact: true });
+  await expect(apply).toBeEnabled();
+  await apply.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '附加主动效果（最多 3 个） 选择独立主动效果作品', exact: true })).toHaveText('选择独立主动效果作品');
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/api/library') && response.request().method() === 'POST' && response.ok()),
+    page.getByRole('button', { name: '保存作品', exact: true }).click(),
+  ]);
+  const library = await (await request.get('/api/library')).json();
+  const stored = library.definitions.find((definition: { id: string }) => definition.id === gift.id);
+  expect(stored.activeIds ?? []).toEqual([]);
+});
+
 // DEV-243（B1）：卡面（手牌卡 / 角色卡）说明之后单开的一块——作品附加的独立主动效果一览。
 // 这里量工坊实时预览那份角色卡面（等待室「你的角色」与明细里嵌的是同一份组件）。
 test('DEV-243 B1: the card face shows a work\'s attached actives as a separate block', async ({ page, request }) => {

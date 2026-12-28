@@ -142,7 +142,8 @@ describe('AI effect authoring',()=>{
     // 目录说明压成入口＋空壳规则（完整契约只留在那颗节点自己的 AI 编写文档里），
     // 实测 75897 字符，预算 76500 不动（余量 603，仍然只是兜底）。
     // DEV-241：再加 7 颗主动效果节点，目录行自动收录，实测约 78586 字符，预算提到 79000，仍然只是兜底。
-    expect(prompt.length).toBeLessThan(79000);
+    // 本轮同一事件手卡／场上双图说明：实测 79040 字符，预算提到 79500，仍然只是兜底。
+    expect(prompt.length).toBeLessThan(79500);
     expect(prompt).toContain('action:customEffect');
     // DEV-231：空壳规则与「明确需求才添加」要写在作品级文档里（AI 才只加空壳、不替它写三段代码）；
     // 具体契约的词剔除出作品级文档——seatColor／durationMs／steps／offset-path 只留在那颗节点的 AI 编写文档里。
@@ -154,6 +155,9 @@ describe('AI effect authoring',()=>{
     // FB-143：场地卡在手只响应 onPlay/onAcquire、展开后全功率与音乐回退链要写进说明书。
     expect(prompt).toContain('FIELD 手牌也只响应 onPlay 与 onAcquire');
     expect(prompt).toContain('场地卡＝展开场地时按卡片音乐→使用者角色音乐→地图音乐→停止回退');
+    expect(prompt).toContain('triggerLocation');
+    expect(prompt).toContain('"hand" 表示仅在手牌中按只读记录响应');
+    expect(prompt).toContain('同一触发位置只允许一张');
     // DEV-214：场地卡属性与「清除场地」节点要进目录（AI 才写得出「清除场地」「读对局场地卡」）。
     expect(prompt).toContain('action:clearField');expect(prompt).toContain('fieldCard');
     // FB-138：随那一节与「获得随从」那颗节点的口径要都在（AI 才会把代替战斗 / 共用 / 交换写对）。

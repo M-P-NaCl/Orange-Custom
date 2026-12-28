@@ -1,6 +1,6 @@
 import { resolveRegion, regionHits, regionAnswer, transformedRegion, type Region } from '../shared/regions';
 import { isMusicValue, containsMusic } from '../shared/music';
-import { COMMAND_VALUE_LIMIT, CHOICE_SKIP_VALUE, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type CardDefinition, type CardZone, type CustomEffectCueStep, type CustomEffectStep, type Definition, type EffectContext, type EffectNumber, type EventField, type Expr, type FollowerInstance, type GameState, type Hook, type PassiveEffect, type PassiveStat, type ReserveDefinition, type Statement, type Value } from '../shared/types';
+import { COMMAND_VALUE_LIMIT, CHOICE_SKIP_VALUE, EFFECT_LIMIT, EVENT_FIELD_DEFAULTS, type Activation, type CardInstance, type CardDefinition, type CardZone, type CustomEffectCueStep, type CustomEffectStep, type Definition, type EffectContext, type EffectNumber, type EventField, type Expr, type FollowerInstance, type GameState, type Hook, type PassiveEffect, type PassiveStat, type ReserveDefinition, type Script, type Statement, type Value } from '../shared/types';
 import { cardUseRestriction, effectiveCardCost, emptyCardPassiveRules, type CardPassiveRules } from '../shared/cardUseRules';
 // FB-058：「属性固定」能钉哪些属性、固定值怎么夹，判定与措辞都在 shared/statFixes.ts（与 cardUseRules 同一个思路）。
 import { emptyStatFixes, type StatFixes } from '../shared/statFixes';
@@ -13,8 +13,8 @@ import { integer, shuffle } from '../shared/random';
 import { consumeReserves, endReserves, findReserve, grantReserve } from './reserves';
 import { inlineReserveScope } from '../shared/inlineReserves';
 import { addNumbers, asNumber, displayValue, isInfinite, storeNumber } from '../shared/effectValues';
-import { acceptsEffectHook, acceptsPassiveNode, hasOwnTurn, isRecordOnlyEvent, passiveRecipient } from '../shared/effectRoots';
-import { bounded, applyWorkMusic, applyFieldMusic, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, isFollowerInstance, logDiscard, moveUnit, log, player, reconcileMaxHp, refreshDeck, refreshGiftActives, removeDisabled, reserveGainHookEvent, roll, stat, presentationOrigin, perspectiveCharacterId, uid, unit, unitName, type HookEvent } from './helpers';
+import { acceptsEffectHook, acceptsPassiveNode, eventGraphForScript, eventGraphsForHook, graphTriggerLocation, hasOwnTurn, isRecordOnlyEvent, passiveRecipient } from '../shared/effectRoots';
+import { activeAvailableTo, bounded, applyWorkMusic, applyFieldMusic, cardAcquireHookEvents, cardEvent, cardPassiveRules, changeHp, changeStars, context, damageHp, discardCard, drawCards, healHp, handHolder, isFollowerInstance, logDiscard, moveUnit, log, player, reconcileMaxHp, refreshDeck, refreshFollowerActives, refreshGiftActives, removeDisabled, removeFollowerActives, reserveGainHookEvent, roll, stat, presentationOrigin, perspectiveCharacterId, uid, unit, unitName, type HookEvent } from './helpers';
 import { BLANK_HYPER_ID, resolveCardDefinition } from '../shared/blankHyper';
 import { executeGraph, type GraphTraceData } from './graphRuntime';
 // 动态费用（真人 2026-11-19）：「使用卡片」节点扣星前要取这张卡此刻的基础费用，与 game.ts 出牌那条同源。
@@ -56,7 +56,7 @@ class NeedChoice extends Error {
 class ScriptFault extends Error { constructor(message: string, public sourceId: string, public blockId?: string) { super(message); } }
 // FB-021：骰子点数限定的位掩码（1–6 对应 bit 0–5），非法项忽略。
 function diceFacesMask(faces?: string[]): number { return (faces ?? []).reduce((bits, face) => { const value = Number(face); return value >= 1 && value <= 6 ? bits | (1 << (value - 1)) : bits; }, 0); }
-interface Job { source: Definition; hook: Hook; context: EffectContext }
+interface Job { source: Definition; hook: Hook; context: EffectContext; script?: Script }
 export function findDefinition(s: GameState, id: string): Definition | undefined { return s.catalog.cards[id] ?? s.catalog.characters[id] ?? s.catalog.maps[id] ?? findReserve(s.catalog, id) ?? findActiveDefinition(s.catalog, id); }
 function grantableReservesOf(s: GameState, sourceId: string): ReserveDefinition[] {
   return inlineReserveScope(findDefinition(s, sourceId), [...Object.values(s.catalog.cards), ...Object.values(s.catalog.characters)]);
@@ -115,12 +115,26 @@ function listeners(s: GameState, event: HookEvent): Job[] {
     // 旗子在手里能给自己打个标记，仍然改不了血、扣不了星，不与 FB-062 打架。
     // FB-143：场地卡在手未展开时与旗帜同口径——只响应 onPlay/onAcquire（onAcquire 只读记录）；
     // 展开场地后由下面 `s.field` 那条循环按全功率挂上，其余事件才生效。
-    if (cardInstanceId !== undefined && source?.kind === 'card' && (source.cardType === 'banner' || source.cardType === 'field') && event.hook !== 'onPlay' && event.hook !== 'onAcquire') return;
-    if (source && !s.disabled.includes(id) && acceptsEffectHook(source, event.hook) && source.scripts.some(v => v.event === event.hook)) {
+    const specialHook = event.hook === 'onPlay' || event.hook === 'onAcquire';
+    const placedCard = source?.kind === 'card' && (source.cardType === 'banner' || source.cardType === 'field');
+    const graphs = source?.kind === 'card' ? eventGraphsForHook(source, event.hook) : [];
+    // 新选项按事件图区分响应位置；onPlay/onAcquire 沿用既有专属入口，不做位置过滤。
+    if (source && !s.disabled.includes(id) && acceptsEffectHook(source, event.hook)) {
+      const scripts = source.scripts.filter(v => v.event === event.hook);
+      if (!scripts.length) return;
       // FB-020（第三轮返工）：手牌里的普通卡片（非 GIFT / BANNER）也订阅标准事件，但以「只读记录」模式执行：
       // 绑定这张实例（卡片记录写它自己），triggerRecord 门控禁一切改变游戏状态的操作。GIFT 一并绑定实例便于记录。
       const bind = cardInstanceId !== undefined && (source.kind === 'card');
-      jobs.push({ source, hook: event.hook, context: { ...event.context, self, reserveInstanceId, ...(bind ? { cardInstanceId } : {}), ...(bind && isRecordOnlyEvent(source, event.hook) ? { triggerRecord: true } : {}) } });
+      // 同一事件的手卡／场上两张图分别生成 Job，避免运行时只认第一张同 hook 的图。
+      const split = graphs.length > 1 && !specialHook;
+      const candidates = split
+        ? scripts.map(script => ({ script, graph: eventGraphForScript(source, script) }))
+        : [{ script: undefined, graph: graphs[0] }];
+      for (const candidate of candidates) {
+        const triggerLocation = graphTriggerLocation(candidate.graph);
+        if (placedCard && !specialHook && ((cardInstanceId !== undefined && triggerLocation !== 'hand') || (cardInstanceId === undefined && triggerLocation !== 'field'))) continue;
+        jobs.push({ source, hook: event.hook, context: { ...event.context, self, reserveInstanceId, ...(bind ? { cardInstanceId } : {}), ...(bind && isRecordOnlyEvent(source, event.hook, candidate.graph) ? { triggerRecord: true } : {}) }, ...(candidate.script ? { script: candidate.script } : {}) });
+      }
     }
   };
   for (const p of s.players) {
@@ -404,12 +418,12 @@ function effectRunner(
               if (op === 'useActive') {
                 const inst = (s.actives ?? []).find(a => a.id === objectId(inputs.active));
                 const def = inst && findDefinition(s, inst.definitionId);
-                const p = s.players.find(p => p.id === ctx.self);
+                const p = handHolder(s, ctx.self);
                 // DEV-241：与待机候选（game.ts 的 usableActives）同一份口径——实例属于操作者、礼物那份
                 // 还在它手里、过「使用卡片限制」；等级／费用／战斗场合再按节点配置判。原先这颗谁都能
                 // 拿别人的实例、礼物离场了也照用、限制也不看。
-                if (!inst || !def || def.kind !== 'active' || !p || inst.owner !== p.id || !inst.usable || (!inst.usesInfinite && inst.uses <= 0)) return false;
-                if (inst.source.kind === 'gift' && !p.hand.some(c => c.uid === inst.source.sourceUid)) return false;
+                if (!inst || !def || def.kind !== 'active' || !p) return false;
+                if (!activeAvailableTo(s, inst, ctx.self, !!s.battle) || !inst.usable || (!inst.usesInfinite && inst.uses <= 0)) return false;
                 if (def.activeType === 'battle' && !s.battle) return false;
                 const rules = cardPassiveRules(s, ctx.self);
                 if (cardUseRestriction(rules, def as never, def.cost)) return false;
@@ -1081,10 +1095,15 @@ function effectRunner(
               log(s, t('engine.log.follower_keep_current', { name: unitName(s, current.id) }), 'info', { player: target.id, sourceId: currentSource });
               break;
             }
+            removeFollowerActives(s, current.id);
             target.follower = undefined; // 保留新的：落选那份丢弃。
+          } else if (target.follower) {
+            // 已移除但尚未清理的旧随从，换新随从时一并清掉它的主动效果。
+            removeFollowerActives(s, target.follower.id);
           }
           const follower: FollowerInstance = { id: uid(s, 'f'), characterId: definition.id, hp: definition.hp, statuses: [], ko: false, recovery: definition.rec, battleMode: mode, scopeDef, scopeAtk, share, swap, revive };
           target.follower = follower;
+          refreshFollowerActives(s, target.id);
           const origin = presentationOrigin(s, currentSource);
           // DEV-249：弹窗不再押在来源标签上——署名可选（与卡片移交／储备／弹窗提示同一档），来源解析不到也照弹。
           log(s, t('engine.log.follower_gained', { owner: unitName(s, target.id), name: definition.name }), 'info', { player: target.id, sourceId: currentSource, presentation: { type: 'follower', actor: follower.id, action: 'gain', name: definition.name, ...(origin && { source: origin }) } });
@@ -1102,6 +1121,7 @@ function effectRunner(
           const ownerCharacter = target.characterId;
           target.characterId = follower.characterId;
           follower.characterId = ownerCharacter;
+          refreshFollowerActives(s, target.id);
           target.hp = bounded(Math.min(followerHp, Number(stat(s, target.id, 'maxHp'))));
           follower.hp = bounded(Math.min(ownerHp, Number(stat(s, follower.id, 'maxHp'))));
           target.ko = asNumber(target.hp) <= 0;
@@ -1520,7 +1540,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
     tick();
     const vars: Record<string, Value> = Object.create(null);
     for (const script of job.source.scripts) {
-      if (script.event !== job.hook) continue;
+      if (script.event !== job.hook || (job.script && script !== job.script)) continue;
       if (job.hook !== 'onPlay' && script.turnScope && script.turnScope !== 'all') {
         const ownTurn = hasOwnTurn(job.source) && job.context.self === s.players[s.turn]?.id;
         if ((script.turnScope === 'self') !== ownTurn) continue;
@@ -1552,9 +1572,9 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       const source = findDefinition(s, activation.sourceId);
       if (!source) throw new Error(t('engine.error_effect_source_missing'));
       if (s.disabled.includes(source.id) || !acceptsEffectHook(source, activation.hook)) return { state: s, trace };
-      if (activation.cost) { const p = player(s, activation.context.self); if (asNumber(p.stars) < activation.cost) throw new Error(t('engine.error_stars_insufficient')); changeStars(p, -activation.cost, s); }
+      if (activation.cost) { const p = handHolder(s, activation.context.self) ?? player(s, activation.context.self); if (asNumber(p.stars) < activation.cost) throw new Error(t('engine.error_stars_insufficient')); changeStars(p, -activation.cost, s); }
       if ((activation.discard || activation.place) && activation.cardUid) {
-        const p = player(s, activation.context.self); const i = p.hand.findIndex(c => c.uid === activation.cardUid);
+        const p = handHolder(s, activation.context.self) ?? player(s, activation.context.self); const i = p.hand.findIndex(c => c.uid === activation.cardUid);
         if (i < 0) throw new Error(t('engine.error_card_not_in_hand_now')); const [card] = p.hand.splice(i, 1);
         // 引用移出的那张实例本身：非生成卡片会随它进弃牌堆 / 布防区，记录照常留在状态里；
         // 生成的卡片不进弃牌堆，这份引用就作为在途载体承载本次脚本读写记录。

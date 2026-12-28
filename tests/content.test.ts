@@ -35,6 +35,21 @@ describe('portable, validated content',()=>{
     expect(validatePack(legacy).definitions.every(item=>item.kind!=='card'||!('battleUsable' in item))).toBe(true);
   });
 
+  it('round trips the optional graph trigger location without rewriting legacy graphs',()=>{
+    const pack=structuredClone(samplePack());
+    const card=pack.definitions.find(item=>item.kind==='card') as CardDefinition;
+    card.cardType='banner'; card.scripts=[];
+    const graph=createGraph('event','手牌记录','onDamage'); graph.triggerLocation='hand';
+    card.effectGraph={version:2,graphs:[graph],variables:[],records:[]};
+    const validated=validatePack(pack);
+    const saved=validated.definitions.find(item=>item.id===card.id) as CardDefinition;
+    expect(saved.effectGraph?.graphs[0].triggerLocation).toBe('hand');
+    const round=decodePack(encodePack(validated));
+    expect((round.definitions.find(item=>item.id===card.id) as CardDefinition).effectGraph?.graphs[0].triggerLocation).toBe('hand');
+    const legacy=structuredClone(samplePack());
+    expect(validatePack(legacy).definitions.every(item=>item.kind!=='card'||!item.effectGraph?.graphs.some(graph=>graph.triggerLocation!==undefined))).toBe(true);
+  });
+
   it('carries the follower statements and the follower role through saving (FB-138)',()=>{
     // FB-138（真人 2026-12-14「引入随从功能」）：随从是第三种单位——role 枚举多一档，
     // 三颗随从语句（获得 / 交换 / 失去）走与其他语句同一条校验与字节往返。
