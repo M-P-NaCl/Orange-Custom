@@ -1,5 +1,13 @@
 # 项目进度与交接
 
+## 2026-12-29 · GitHub v1.4.0 Release 发布
+
+- 基线：`master` / `572e66e`（1.4.0正式版打包），保留未跟踪文件 `in`。
+- 确认：GitHub `M-P-NaCl/Orange-Custom` 的 releases 页已有 `v1.3.1小更新`、`v1.3.0`、`v1.2.0`、`v1.1.0 Release`，此前无 `v1.4.0`。
+- 发布：推送 `master` 与标签 `v1.4.0`，通过 GitHub API 创建标题 `v1.4.0` 的正式 Release，采用真人提供的「v1.4.0新功能／修复&优化」文案；上传 ZIP／APK 及 sidecar／联合清单，共 6 个附件。
+- 验证：API 复核 `draft=false`、`prerelease=false`、`target_commitish=572e66ebdba92fbc4c0e25cf75e6b84498414415`，附件名称与大小和本地一致。Release：https://github.com/M-P-NaCl/Orange-Custom/releases/tag/v1.4.0。
+- 状态：GitHub Release 发布完成；`in` 为先前 API 错误响应的未跟踪文件，不纳入发布提交。
+
 ## 2026-12-28 · 1.4.0 正式版：1.3.1 打包后至 544b690 的联合发行
 
 - 基线：`master` / `544b690`（1.3.1 打包提交 `933a1bf` 之后的全部提交，含 preview.4 之后的 `87ee560`／`544b690`）。真人指令：「将项目目前状态打包为1.4.0正式版，并总结从1.3.1版本打包后到现在的新功能与优化·修复」
