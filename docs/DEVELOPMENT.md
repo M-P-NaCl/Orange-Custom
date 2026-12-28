@@ -1,5 +1,16 @@
 # 项目进度与交接
 
+## 2026-12-28 · 1.4.0 正式版：1.3.1 打包后至 544b690 的联合发行
+
+- 基线：`master` / `544b690`（1.3.1 打包提交 `933a1bf` 之后的全部提交，含 preview.4 之后的 `87ee560`／`544b690`）。真人指令：「将项目目前状态打包为1.4.0正式版，并总结从1.3.1版本打包后到现在的新功能与优化·修复」
+- 版本面：`package.json`／`package-lock.json` 从 `1.4.0-preview.4` 升 `1.4.0`；`README.md`、`docs/ANDROID.md`、`试玩说明.md` 同步，版本历史补 1.4.0 行并保留预览版行。`APP_VERSION`／`RULE_VERSION`／`PROTOCOL_VERSION` 不动（仍为 `0.1.0`／`oj-normal-3.30.1-forge-1`／5），`CONTENT_VERSION` 11 不动（相对 1.3.1 已在之前预览波升级）；Android versionCode 为 `104009999`。
+- 包含：DEV-228 自定义特效节点（CSS＋SVG＋受限 JS、动态参数、多段时间线、镜头与退出全图、AI JSON 填入，并修复动画／颜色／排期／截断／全屏范围与大型 CSS 性能问题）；DEV-239／240 右上角横幅、战斗窗口保留与棋子浮字；DEV-241～252 主动效果系统及引用、节点、选择、显示、礼物卡同步和音效修复；DEV-255 批量 AI 生成（最多 16 件、先确认、整批保存、效果字段统一、直接上传 JSON 无需需求文本）；旗帜／场地卡“场上／手卡”触发位置与同一事件双图、范围效果三档时长、随从持有主动效果可用、附加主动效果清空选择、流程视图嵌套节点选中，以及地图、费用弹窗、删除确认、参数断线、重连圆点和内置储备共享库修复。
+- 发行：`npm.cmd run package:all`（内部一次 `verify:full -- --keep-going`，同一构建打 Windows ZIP 与签名 arm64 APK，含包内冒烟与 Android 原生双向 LAN 验收）。full 全绿：verification 23 项、tsc 0 错、词条 3862 条／23 域、节点 136 种／47 目录、单测 60 文件 948 项、浏览器 252 项（105.6s，全程 158.8s）；原生 11 项 PASS。耗时提醒保留既有口径，未裁覆盖；`.cache/verify/latest.json` 为 `complete=true`。
+- 产物：Build `2da53f4c8c9e610f`。`release/OrangeCustom-1.4.0-win-x64.zip` 42,461,769 字节，SHA-256 `6493dda8e78825eb6e8c48753b3855333043c6c4de43aac5825567df38b945a8`；`release/OrangeCustom-1.4.0-android-arm64-v8a.apk` 100,201,467 字节，versionCode `104009999`、非 debug、签名 `a3b75c3c…8282`，SHA-256 `47450786464fec183b0200fe75b6f2f3f494150e3fa17705875cbdef568d819f`；两份侧车与联合清单 `release/OrangeCustom-1.4.0-release.json` 一致。
+- 原生与冒烟：Windows 包内独立启动冒烟通过（空 PATH、包内 node.exe 启动；网页、内容、离线图标、房主端口、权限与退出均正常）；APK 签名及 16 KB ZIP／ELF 对齐通过；专用 x86_64 模拟器 11 项全部 PASS（隔离测试应用与原生服务、WebView 工坊、原生桥文件往返、系统文档保存往返、离线开局、完整备份恢复、Android／Windows 双向 LAN 与私有状态、后台与 Activity 重建、同签名覆盖安装与续存），报告 `.cache/android/verification.json`（`hardwarePending: true`）。
+- 归档：发行入口把 6 份旧产物（preview.2）搬进 `release/previous/`；`release/` 并排保留 1.4.0／1.4.0-preview.4／1.4.0-preview.3，已解压交付目录未动。
+- 状态：1.4.0 正式版发布完成。版本面与本条记录提交为「1.4.0正式版打包」。arm64 实机、最低 Android 版本、真实音视频与厂商后台策略仍待真人复验，模拟器通过不代替实机。包内 `docs/DEVELOPMENT.md` 为打包前快照，不含本条记录；完整结果以仓库本条与联合清单为准。
+
 ## 2026-12-28 · 批量 AI 直接上传 JSON 无需先上传需求文本
 
 - 基线：`master` / `87ee560`，保留此前其他会话的改动。真人指令：「另外解除批量生成时上传json需要先上传作品需求的限制」
