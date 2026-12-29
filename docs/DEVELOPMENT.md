@@ -1,5 +1,16 @@
 # 项目进度与交接
 
+## 2026-12-29 · 1.5.0-preview.1 预览包：`1.4.0` 正式版之后的全屏视图波、场地卡蒙版与 Cloudflare 公网联机（DEV-256～284）
+
+- 基线：`master` / `460f514`（1.4.0 打包 `572e66e` 之后的全部 6 个提交：全屏布局 v1～v3、场地卡背景优化、公网联机 cloudflare），接手时工作树干净。真人指令：「打包当前的项目状态作为1.5.0预览包，并总结1.4.0正式版之后至现在的新功能以及优化与修复」。
+- 版本面：`package.json`／`package-lock.json` 升 `1.5.0-preview.1`（versionCode 派生 `105000001`）；`README.md`、`docs/ANDROID.md`、`试玩说明.md` 同步（本版更新重写为 DEV-256～284 摘要、版本历史加 `1.5.0-preview.1` 行并保留 `1.4.0` 行、联机一节补 Cloudflare 公网中转、创作一节补场地卡蒙版、对局一节加全屏视图）。`APP_VERSION`／`RULE_VERSION`／`PROTOCOL_VERSION`／`CONTENT_VERSION` 全部不动（`0.1.0`／`oj-normal-3.30.1-forge-1`／5／11）——本版没有内容形状变化，规则、作品包与存档格式不变。
+- 包含：DEV-256～281 对局全屏视图波——网页沉浸全屏（不请求原生 Fullscreen API）；标准全屏浮窗版式（棋盘铺满、玩家列表浮窗含场地效果、日志／聊天浮窗可收起展开、展开手牌更大卡面、操作坞固定中点、音乐隐藏布局仍播放）；精简全屏（`max-width:600px` 或 `max-height:500px` 分辨率默认进入、地图占主体、玩家／手卡／日志／聊天收进页签侧栏／底栏、滑块式「标准／精简」切换、冷灰白底）；设置浮窗默认收起、镜头紧凑版式与窄屏隐藏滑条、对局日志加长、玩家列表去折叠改内层滚动、手卡背景两档口径统一、效果决定改弹窗（正常视图与全屏，棋盘目标选择仍留在地图）；DEV-259 场地卡背景颜色蒙版与工坊预览；DEV-282～284 Cloudflare 公网联机（Worker＋Durable Object 中转、正式部署写入发行默认地址、16 位公网码、联机指南索引）。
+- 打包中修（三处，均为环境或验证缺口，不改玩法）：① `scripts/android/emulator.mjs`——工具链冷缓存重建后 avdmanager 报 ClassNotFoundException：当前 cmdline-tools 的类是 `com.android.sdklib.tool.AvdManagerCli`（旧包路径 `…tool.avdmanager.…` 已不存在）且需要 `-Dcom.android.sdkmanager.toolsdir`；暖缓存下这段从不执行，所以既往打包没有暴露。② `tests/e2e/presentation-layout.spec.ts`——「board HUD stays inside the map」四个视口全部 45s 超时：DEV-274 把效果决定改走 CardChoice 弹窗（showModal 遮罩挡住身后的手牌「展开」点击），该波没跑 presentation-layout 所以没抓到；用例改为先钉弹窗 12 项、点 X 关掉再展开，单组 14 项全绿（~730ms/项）。③ `scripts/smoke-package.mjs`——当前 Windows 构建里 cmd 的裸名解析不再认当前目录批处理（空满 PATH、中英文文件名一律「不是内部或外部命令」，旧 1.4.0 目录同样失败；`.\\` 前缀与绝对路径正常），冒烟改 `call .\\启动游戏.cmd`，冒烟口径不变（空 PATH、包内 node.exe 启动）。
+- 发行：`npm.cmd run package:all`（内部一次 `verify:full -- --keep-going`，同一构建打 Windows ZIP 与签名 arm64 APK，含包内冒烟与 Android 原生双向 LAN 验收）。full 全绿：verification 23 项、tsc 0 错、词条 3891 条／24 域、节点 136／47、单测 61 文件 951 项、浏览器 261 项／25 组（108.1s，全程 168.5s）；原生 11 项 PASS。耗时提醒保留七组（app-library／app-sandbox／app-play／app-workshop／graph-config／presentation-choice／presentation-data，20s 预算既有口径）。
+- 产物：Build `06a1a358c511ef2e`。`release/OrangeCustom-1.5.0-preview.1-win-x64.zip` 47,456,277 字节，SHA-256 `1cea69a99b36724090f88088aa76d460e9d396fd90229865eee738dc40dd2aee`；`release/OrangeCustom-1.5.0-preview.1-android-arm64-v8a.apk` 100,221,047 字节，versionCode `105000001`、非 debug、签名 `a3b75c3c…8282`，SHA-256 `e37afe910f03e69ee25253ff29306dd93f659ddc70a35f4a206367f0d87e9482`；两份侧车与联合清单 `release/OrangeCustom-1.5.0-preview.1-release.json` 一致。发行入口把 6 份旧产物（preview.3）搬进 `release/previous/`；`release/` 并排保留 1.5.0-preview.1／1.4.0／1.4.0-preview.4，已解压交付目录未动。
+- 原生与冒烟：Windows 包内独立启动冒烟通过（空 PATH、包内 node.exe 启动；配置与构建号、首页、内置库 11 件与节点图保存重建走查均正常）；APK 签名及 16 KB ZIP／ELF 对齐通过；专用 x86_64 模拟器 11 项全部 PASS（隔离测试应用与原生服务、WebView 工坊、原生桥文件往返、系统文档保存往返、离线开局、完整备份恢复、Android／Windows 双向 LAN 与私有状态、后台与 Activity 重建、同签名覆盖安装与续存），报告 `.cache/android/verification.json`（`hardwarePending: true`）。
+- 状态：1.5.0-preview.1 预览包发布完成。版本面与 emulator／presentation-layout 两处中修由真人先提交为「1.5.0预览1」（`c652a2e`），冒烟中修与本条记录随后提交为「1.5.0-preview.1 预览包」。arm64 实机、跨网络公网联机的 Windows／Android 真机双向验收仍待真人复验，模拟器通过不代替实机。包内 `docs/DEVELOPMENT.md` 为打包前快照，不含本条记录。
+
 ## 2026-12-29 · DEV-284 · 联机文档索引
 
 - 基线：`master` / `07f736d`，保留 DEV-282～283 未提交改动。

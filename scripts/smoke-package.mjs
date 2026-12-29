@@ -7,7 +7,9 @@ const root=resolve(process.argv[2] ?? `release/OrangeCustom-${version}-win-x64`)
 mkdirSync('.cache', { recursive: true });
 assert.equal(existsSync(resolve(root, '停止游戏.cmd')), false);
 const cmd = process.env.ComSpec ?? resolve(process.env.SystemRoot ?? 'C:/Windows', 'System32/cmd.exe');
-const child=spawn(cmd,['/d','/c','call','启动游戏.cmd'],{cwd:root,windowsHide:true,env:{...process.env,PATH:'',FORGE_NO_BROWSER:'1',FORGE_PORT:'24766',FORGE_ROOM_PORT:'24767',FORGE_DATA_DIR:mkdtempSync(resolve('.cache/package-smoke-'))},stdio:['ignore','pipe','pipe']});
+// 当前 Windows 构建里 cmd 的裸名解析不再认「当前目录里的批处理」（PATH 空满都一样），`call X.cmd` 报
+// 「不是内部或外部命令」；加 `.\` 前缀走路径限定查找即可。冒烟口径不变：空 PATH、包内 node.exe 启动。
+const child=spawn(cmd,['/d','/c','call','.\\启动游戏.cmd'],{cwd:root,windowsHide:true,env:{...process.env,PATH:'',FORGE_NO_BROWSER:'1',FORGE_PORT:'24766',FORGE_ROOM_PORT:'24767',FORGE_DATA_DIR:mkdtempSync(resolve('.cache/package-smoke-'))},stdio:['ignore','pipe','pipe']});
 let output='';child.stdout.on('data',d=>output+=d);child.stderr.on('data',d=>output+=d);
 try{
   let config;
