@@ -1,0 +1,16 @@
+export const relayTexts = {
+  'relay.public': '公网联机',
+  'relay.lan': '局域网联机',
+  'relay.code': '公网房间码',
+  'relay.enable': '开启公网联机',
+  'relay.disable': '关闭公网联机',
+  'relay.unconfigured': '当前版本尚未配置公网联机服务。',
+  'relay.online': '公网联机已开启',
+  'relay.connecting': '正在连接公网服务',
+  'relay.reconnecting': '公网连接中断，正在重连',
+  'relay.unavailable': '公网房间暂不可用，请确认房主在线且已开启公网联机。',
+  'relay.hint': '将公网房间码发给使用游戏客户端的朋友。房主需保持游戏运行。',
+  'relay.copy': '复制公网房间码',
+  'relay.copied': '公网房间码已复制',
+  'relay.failed': '公网联机操作失败',
+} as const;

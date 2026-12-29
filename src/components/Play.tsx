@@ -61,6 +61,8 @@ import { ContentDetails, inspectDefinition, inspectPanel, type Inspection } from
 import { FollowerDetails } from './FollowerDetails';
 import { useInspectPress } from './useInspectPress';
 import { WebInvite } from './WebInvite';
+import { RelayPanel } from './RelayPanel';
+import { RELAY_CODE, relaySocket } from '../shared/relay';
 import { useSynchronizedPresentation } from './useSynchronizedPresentation';
 import { BannerStack, GamePresentation } from './GamePresentation';
 import './game-presentation.css';
@@ -115,6 +117,8 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
   const pressRow = useInspectPress<HTMLDivElement>();
   const [name, setName] = useState(localStorage.getItem('forge-name') ?? t('room.ui.text_16'));
   const [address, setAddress] = useState(localStorage.getItem('forge-address') ?? ''); const [code, setCode] = useState(guest?.inviteCode ?? ''); const [busy, setBusy] = useState(false);
+  const [publicMode, setPublicMode] = useState(false);
+  const [publicCode, setPublicCode] = useState('');
   const [resumeId, setResumeId] = useState<string>();
   const [hostRooms, setHostRooms] = useState<SavedHostRoom[]>([]);
   // FB-088（真人 2026-11-23 10:41）：卡组预设存在**这台浏览器**的站点数据里（它不是作品、不进服务端也不进房间
@@ -166,6 +170,13 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
       network.connect(guest ? location.origin : address, name, watchMode ? { type: 'watch', roomId: code } : { type: 'join', roomId: code });
     } catch (error) { notify(error instanceof Error ? error.message : t('room.ui.value_5.4')); }
   }
+  function joinPublic(watchMode = false) {
+    try {
+      if (!config?.relayUrl || !RELAY_CODE.test(publicCode)) throw new Error(t('relay.unavailable'));
+      network.connect(relaySocket(config.relayUrl, 'client', publicCode), name,
+        watchMode ? { type: 'watch', roomId: publicCode } : { type: 'join', roomId: publicCode });
+    } catch (error) { notify(error instanceof Error ? error.message : t('relay.failed')); }
+  }
   async function copyRoomCode(roomId: string) {
     try { await writeClipboard(roomId); notify(t('room.ui.value_6.3')); }
     catch { notify(roomId); }
@@ -209,7 +220,23 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
       <button className="button secondary wide" disabled={busy || !name.trim()} onClick={() => void openHostRoom(selectedRoom.token)}>{t('room.ui.jsx.27')}</button>
       <button className="text-button clear-rooms" disabled={busy} onClick={() => void clearSavedRooms()}><Trash2 size={13} />{t('room.ui.jsxp.11', { p0: tp(hostRooms.length) })}</button>
     </>}
-    <div className="connect-divider" /><h3>{t('room.ui.text_0.2')}</h3><label>{t('room.ui.text_11')}<input value={address} onChange={e => setAddress(e.target.value)} placeholder={t('room.placeholder.2')} /></label><label>{t('room.ui.text_2')}<input value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder={t('room.placeholder.3')} maxLength={6} /></label><button className="button secondary wide" disabled={!address || !code || !name.trim()} onClick={() => join()}><Users size={17} />{t('room.ui.text_0.2')}<ArrowRight size={17} /></button><button className="button secondary wide" disabled={!address || !code || !name.trim()} onClick={() => join(true)}><Eye size={16} />{t('room.ui.jsx.28')}<ArrowRight size={16} /></button>{network.status !== t('room.ui.value_10.3') && <p className="connection-message">{network.status}</p>}</div></div></div>;
+    <div className="connect-divider" /><h3>{t('room.ui.text_0.2')}</h3>
+    <div role="group" aria-label={t('room.ui.text_0.2')}>
+      <button className="button secondary" aria-pressed={!publicMode} onClick={() => setPublicMode(false)}>{t('relay.lan')}</button>
+      <button className="button secondary" aria-pressed={publicMode} onClick={() => setPublicMode(true)}>{t('relay.public')}</button>
+    </div>
+    {publicMode ? <>
+      {!config?.relayUrl && <p className="subtle">{t('relay.unconfigured')}</p>}
+      <label>{t('relay.code')}<input value={publicCode} onChange={e => setPublicCode(e.target.value.toUpperCase().replace(/[^A-F0-9]/g, '').slice(0, 16))} maxLength={16} spellCheck={false} /></label>
+      <button className="button secondary wide" disabled={!config?.relayUrl || !RELAY_CODE.test(publicCode) || !name.trim()} onClick={() => joinPublic()}><Users size={17} />{t('room.ui.text_0.2')}<ArrowRight size={17} /></button>
+      <button className="button secondary wide" disabled={!config?.relayUrl || !RELAY_CODE.test(publicCode) || !name.trim()} onClick={() => joinPublic(true)}><Eye size={16} />{t('room.ui.jsx.28')}<ArrowRight size={17} /></button>
+    </> : <>
+      <label>{t('room.ui.text_11')}<input value={address} onChange={e => setAddress(e.target.value)} placeholder={t('room.placeholder.2')} /></label>
+      <label>{t('room.ui.text_2')}<input value={code} onChange={e => setCode(e.target.value.toUpperCase())} placeholder={t('room.placeholder.3')} maxLength={6} /></label>
+      <button className="button secondary wide" disabled={!address || !code || !name.trim()} onClick={() => join()}><Users size={17} />{t('room.ui.text_0.2')}<ArrowRight size={17} /></button>
+      <button className="button secondary wide" disabled={!address || !code || !name.trim()} onClick={() => join(true)}><Eye size={16} />{t('room.ui.jsx.28')}<ArrowRight size={17} /></button>
+    </>}
+    {network.status !== t('room.ui.value_10.3') && <p className="connection-message">{network.status}</p>}</div></div></div>;
   const isHost = !guest && playerId === room.hostId; const catalog = room.catalog;
   const unavailableCards = room.unavailableCards ?? [];
   // FB-076（真人 2026-11-13 22:13）：这块「对局设置」只摊控件——夹边界、认不出退回默认、开局后锁死
@@ -397,6 +424,7 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
       </section>
       <section className="panel lobby-map"><div className="section-heading"><h2>{t('room.ui.text_23')}</h2><span className="subtle">{isHost ? t('room.ui.s176') : t('room.ui.s177')}</span></div><WorkPickerField hideLabel label={t('room.ui.text_23')} mode="single" entries={Object.values(catalog.maps).map(m => ({ definition: m }))} catalog={catalog} value={room.mapId || null} onChange={ids => { if (ids[0]) send({ type: 'map', mapId: ids[0] }); }} disabled={!isHost} /></section>
       {isHost && config && <WebInvite roomId={room.id} port={config.roomPort} notify={notify} />}
+      {isHost && config && <RelayPanel roomId={room.id} hostKey={config.hostKey} notify={notify} />}
       {/* FB-047：分享拆成两块——提案（参与者提交 / 房主两种落点）与房间作品（房主挑进工坊、下载）。
           只有未开局时可操作；手机访客页（guest）没有作品库，本来也不显示这两块。 */}
       {!guest && library && savePack && <>

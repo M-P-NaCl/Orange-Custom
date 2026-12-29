@@ -10,6 +10,8 @@ import { definitions } from '../src/shared/sample';
 import { EffectLocationError } from '../src/shared/effectErrors';
 import { t } from '../src/shared/text';
 import { incoming } from './incoming';
+import { RelayHost } from './relayHost';
+import { configuredRelay } from './relayConfig';
 
 export interface GameServiceOptions {
   root?: string; dataDir?: string; clientDir?: string; localPort?: number; roomPort?: number; cpuMs?: number; dev?: boolean; platform?: 'desktop' | 'android';
@@ -23,6 +25,7 @@ export async function startGameService(options: GameServiceOptions = {}): Promis
   const dataDir = resolve(options.dataDir ?? process.env.FORGE_DATA_DIR ?? join(root, 'data'));
   mkdirSync(dataDir, { recursive: true });
   const manager = new RoomManager(dataDir);
+  const relay = new RelayHost(manager, configuredRelay());
   const ai = new AiService(() => definitions(manager.library));
   let localPort = options.localPort ?? Number(process.env.FORGE_PORT ?? 24566);
   let roomPort = options.roomPort ?? Number(process.env.FORGE_ROOM_PORT ?? 24567);
@@ -93,7 +96,7 @@ export async function startGameService(options: GameServiceOptions = {}): Promis
       connection.alive = false; ws.ping();
     }
   }, 5000);
-  const cpuTimer = setInterval(() => manager.tick(), options.cpuMs ?? Number(process.env.FORGE_CPU_MS ?? 800));
+  const cpuTimer = setInterval(() => { manager.tick(); relay.sweep(); }, options.cpuMs ?? Number(process.env.FORGE_CPU_MS ?? 800));
 
   async function body(req: IncomingMessage): Promise<unknown> {
     const chunks: Buffer[] = []; let length = 0;
@@ -128,7 +131,15 @@ export async function startGameService(options: GameServiceOptions = {}): Promis
         if (url.pathname === '/api/ai/manual/import' && req.method === 'POST') { json(res, 202, ai.importManual(await body(req))); return; }
         if (url.pathname === '/api/ai/batch/import' && req.method === 'POST') { json(res, 202, ai.importBatch(await body(req))); return; }
         if (url.pathname.startsWith('/api/ai/jobs/')) { const id = url.pathname.slice('/api/ai/jobs/'.length); if (req.method === 'GET') { json(res, 200, ai.get(id)); return; } if (req.method === 'DELETE') { json(res, 200, ai.cancel(id)); return; } }
-        if (url.pathname === '/api/config' && req.method === 'GET') { json(res, 200, { hostKey: manager.hostKey, networkListening, localPort, roomPort, build: BUILD_ID, version: APP_VERSION, protocol: PROTOCOL_VERSION, rules: RULE_VERSION, platform: options.platform ?? 'desktop' }); return; }
+        if (url.pathname === '/api/config' && req.method === 'GET') { json(res, 200, { hostKey: manager.hostKey, networkListening, localPort, roomPort, relayUrl: relay.base, build: BUILD_ID, version: APP_VERSION, protocol: PROTOCOL_VERSION, rules: RULE_VERSION, platform: options.platform ?? 'desktop' }); return; }
+        if (url.pathname === '/api/relay/status' && req.method === 'GET') { json(res, 200, relay.status(url.searchParams.get('roomId') ?? undefined)); return; }
+        if ((url.pathname === '/api/relay/start' || url.pathname === '/api/relay/stop') && req.method === 'POST') {
+          const { roomId } = z.object({ roomId: z.string().regex(/^[A-F0-9]{6}$/) }).parse(await body(req));
+          if (!manager.rooms.has(roomId)) throw new Error(t('server.room.not_found'));
+          if (url.pathname.endsWith('/start')) json(res, 200, relay.start(roomId));
+          else { relay.stop(roomId); json(res, 200, relay.status(roomId)); }
+          return;
+        }
         if (url.pathname === '/api/library' && req.method === 'GET') { json(res, 200, { format: 'orange-forge', version: CONTENT_VERSION, name: t('server.library.pack_name'), definitions: definitions(manager.library), migrationIssues: manager.migrationIssues }); return; }
         if (url.pathname === '/api/library' && req.method === 'POST') { manager.saveLibrary(await body(req) as import('../src/shared/types').ContentPack); json(res, 200, { ok: true }); return; }
         if (url.pathname === '/api/subgraph-templates') {
@@ -175,7 +186,7 @@ export async function startGameService(options: GameServiceOptions = {}): Promis
   let stopping: Promise<void> | undefined;
   function stop(): Promise<void> {
     return stopping ??= (async () => {
-      manager.save(); clearInterval(heartbeat); clearInterval(cpuTimer);
+      relay.close(); manager.save(); clearInterval(heartbeat); clearInterval(cpuTimer);
       for (const ws of wss.clients) ws.terminate();
       const close = (server: ReturnType<typeof createServer>) => new Promise<void>((done, reject) => {
         if (!server.listening) return done();

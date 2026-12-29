@@ -1,5 +1,28 @@
 # 项目进度与交接
 
+## 2026-12-29 · DEV-284 · 联机文档索引
+
+- 基线：`master` / `07f736d`，保留 DEV-282～283 未提交改动。
+- 进展：新增 [联机指南与维护索引](NETWORKING.md)，汇总 LAN、网页邀请、Cloudflare 公网、代码入口、排查及验证步骤。
+- 验证：核对当前源码、部署配置和已有联调记录；本次仅调整文档。
+- 状态：文档完成。跨网络 Windows／Android 真机验收仍待进行。
+
+## 2026-12-29 · DEV-283 · Cloudflare 公网中转正式部署
+
+- 基线：`master` / `07f736d`，保留 DEV-282 未提交改动。
+- 实现：部署 `orange-custom-relay`，将 `https://orange-custom-relay.mapignonnacl.workers.dev` 写入 `server/relayConfig.ts` 的发行默认地址。
+- 验证：Wrangler 部署成功，版本 `ceee6b4b-5203-4fe8-8a22-b68569997cb2`。通过 `FORGE_TEST_RELAY_URL` 指向正式地址运行 `npm.cmd run relay:verify`，隔离数据联调通过。
+- 状态：正式 Worker 已上线，游戏源码已配置，未打包。待不同网络的 Windows／Android 真机双向验收与使用量观察。部署及复验步骤见 `cloudflare/README.md`。
+
+## 2026-12-29 · DEV-282 · Cloudflare 公网联机
+
+- 基线：`master` / `07f736d`，保留已有工作树改动。
+- 需求：项目统一部署 Cloudflare 中转，游戏客户端支持公网联机，房主继续负责结算与存档。
+- 实现：`cloudflare/` 提供 Worker 与 Durable Object；`server/relayHost.ts` 将远端连接映射到本地房间；等待室可开启、关闭和复制公网码，联机入口保留 LAN 并增加公网模式。服务地址由开发配置指定。
+- 兼容：规则、作品包和存档格式不变。房主退出后不提供云端接管。网页访客不纳入公网首版。
+- 验证：`npm.cmd run verify:quick` 通过（61 文件、951 项单测）；`npm.cmd run verify -- --e2e=app-network,app-lobby` 通过（16 项浏览器，含构建）。本地 Wrangler 与 `npm.cmd run relay:verify` 联调通过。步骤见 `cloudflare/README.md`。
+- 状态：开发完成，未部署、未打包。待运营方配置正式 Worker 地址，并用不同网络的 Windows／Android 设备双向验收及记录实际额度。
+
 ## 2026-12-29 · DEV-281 · 全屏两侧漏出上层窗口排查修复
 
 - 基线：`master` / `80accd9`。

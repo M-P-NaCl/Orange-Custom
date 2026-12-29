@@ -7,6 +7,29 @@ import { PROTOCOL_VERSION, RULE_VERSION } from '../../src/shared/types';
 
 import { playPage, fillDeck } from './app.helpers';
 
+test('public relay controls and client entry', async ({ page }) => {
+  let phase = 'closed';
+  const code = 'ABCDEF0123456789';
+  await page.route('**/api/config', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), relayUrl: 'https://relay.example.test' } });
+  });
+  await page.route('**/api/relay/status?*', route => route.fulfill({ json: { configured: true, phase, ...(phase === 'online' ? { code } : {}) } }));
+  await page.route('**/api/relay/start', route => { phase = 'online'; return route.fulfill({ json: { configured: true, phase, code } }); });
+  await page.route('**/api/relay/stop', route => { phase = 'closed'; return route.fulfill({ json: { configured: true, phase } }); });
+  await playPage(page);
+  await page.getByRole('button', { name: '公网联机', exact: true }).click();
+  await page.getByLabel('公网房间码').fill('abcdef0123456789');
+  await expect(page.getByLabel('公网房间码')).toHaveValue(code);
+  await expect(page.getByRole('button', { name: '加入房间', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: '局域网联机', exact: true }).click();
+  await page.getByRole('button', { name: '创建房间', exact: true }).click();
+  await page.getByRole('button', { name: '开启公网联机', exact: true }).click();
+  await expect(page.getByLabel('公网房间码')).toHaveValue(code);
+  await page.getByRole('button', { name: '关闭公网联机', exact: true }).click();
+  await expect(page.getByRole('button', { name: '开启公网联机', exact: true })).toBeVisible();
+});
+
 test('two players connect, synchronize custom content, start and reconnect', { tag: '@smoke' }, async ({ browser }) => {
   const hostContext = await browser.newContext(); const guestContext = await browser.newContext();
   const host = await hostContext.newPage();const guest = await guestContext.newPage();

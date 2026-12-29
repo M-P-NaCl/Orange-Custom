@@ -5,12 +5,13 @@ import { contentHash } from '../shared/content';
 import { toCatalog } from '../shared/sample';
 import { forgetHostRoom, readCache, rememberHostRoom, writeCache } from './storage';
 
-export interface LocalConfig { hostKey: string; localPort: number; roomPort: number; networkListening: boolean; build: string; version?: string; protocol: number; rules: string }
+export interface LocalConfig { hostKey: string; localPort: number; roomPort: number; networkListening: boolean; relayUrl?: string; build: string; version?: string; protocol: number; rules: string }
 export const CREATE_AFTER_RELOAD = 'orange-custom:create-after-reload';
 export function socketAddress(input: string, guest = false) {
   const value = input.trim(); const url = new URL(/^\w+:\/\//.test(value) ? value : `ws://${value}`);
   if (!['http:', 'https:', 'ws:', 'wss:'].includes(url.protocol)) throw new Error(t('lobby.address_invalid'));
-  url.protocol = ['https:', 'wss:'].includes(url.protocol) ? 'wss:' : 'ws:'; url.pathname = guest ? '/guest-room' : '/room'; url.search = ''; url.hash = ''; return url.toString();
+  const relayPath = !guest && /^\/relay\/client\/[A-F0-9]{16}$/.test(url.pathname);
+  url.protocol = ['https:', 'wss:'].includes(url.protocol) ? 'wss:' : 'ws:'; if (!relayPath) url.pathname = guest ? '/guest-room' : '/room'; url.search = ''; url.hash = ''; return url.toString();
 }
 export function useRoom(config: LocalConfig | undefined, notify: (message: string) => void, guest = false) {
   const [room, setRoom] = useState<RoomView>(); const [connected, setConnected] = useState(false);
@@ -107,8 +108,14 @@ export function useRoom(config: LocalConfig | undefined, notify: (message: strin
           if (message.message.includes(t('lobby.plain_8')) || (goal.hosting && goal.after?.type === 'create')) { desired.current = undefined; ws.close(); }
         }
       }).catch(error => notifyRef.current(error instanceof Error ? error.message : t('lobby.plain_9'))); };
-      ws.onclose = () => { setConnected(false); setStatus(desired.current ? t('lobby.plain_10') : t('lobby.plain_11')); if (desired.current) reconnect.current = setTimeout(open, 2000); };
-      ws.onerror = () => setStatus(t('lobby.plain_12'));
+      const publicRelay = new URL(goal.url).pathname.startsWith('/relay/client/');
+      ws.onclose = event => {
+        setConnected(false);
+        setStatus(publicRelay ? t('relay.unavailable') : desired.current ? t('lobby.plain_10') : t('lobby.plain_11'));
+        if (publicRelay && event.code === 1001) { desired.current = undefined; setRoom(undefined); notifyRef.current(t('relay.unavailable')); return; }
+        if (desired.current) reconnect.current = setTimeout(open, 2000);
+      };
+      ws.onerror = () => setStatus(publicRelay ? t('relay.unavailable') : t('lobby.plain_12'));
     }
     open();
   }, [config, guest]);

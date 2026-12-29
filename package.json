@@ -30,6 +30,9 @@
     "package:android": "node scripts/package-release.mjs --android",
     "package:all": "node scripts/package-release.mjs",
     "release:archive": "node scripts/release-archive.mjs",
+    "relay:dev": "wrangler dev --config cloudflare/wrangler.jsonc --port 8787",
+    "relay:deploy": "wrangler deploy --config cloudflare/wrangler.jsonc",
+    "relay:verify": "node --import tsx --test tests/relay.integration.ts",
     "android:emulator": "node scripts/android/emulator.mjs"
   },
   "dependencies": {
@@ -54,6 +57,7 @@
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vite": "^6.1.0",
-    "vitest": "^3.0.5"
+    "vitest": "^3.0.5",
+    "wrangler": "^4.177.0"
   }
 }
