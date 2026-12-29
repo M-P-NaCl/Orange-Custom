@@ -783,6 +783,11 @@ test('fullscreen view keeps the match interactive and supports the web fallback'
   const toggle = page.getByRole('button', { name: '全屏视图', exact: true });
   await toggle.click();
   await expect(root).toHaveClass(/fullscreen-view/);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const wideBox = (await root.boundingBox())!;
+  expect(wideBox.x).toBe(0);
+  expect(wideBox.width).toBe(1920);
+  await page.setViewportSize({ width: 1280, height: 900 });
   await expect(page.getByRole('button', { name: '退出全屏', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const settingsPanel = page.locator('.fullscreen-settings');
   await expect(settingsPanel).toBeHidden();
