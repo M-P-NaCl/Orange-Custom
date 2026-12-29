@@ -747,3 +747,215 @@ test('shows the GIFT badge while the card is in hand and drops it the moment the
   await expect(badge, '脱手那一刻这一席的徽标当场没了').toHaveCount(0);
   expect(await otherSeats(), '别的席位若还握着这张，那颗照旧在场').toBe(othersBefore);
 });
+
+test('fullscreen view keeps the match interactive and supports the web fallback', async ({ page }) => {
+  // Fullscreen API 被拒绝时，同一份全屏版式仍须可用，不把浏览器能力当成游戏功能前提。
+  await page.addInitScript(() => {
+    Element.prototype.requestFullscreen = function () { return Promise.reject(new Error('fullscreen fallback')); };
+  });
+  await match(page);
+  const root = page.locator('.game-page');
+  const toggle = page.getByRole('button', { name: '全屏视图', exact: true });
+  await toggle.click();
+  await expect(root).toHaveClass(/fullscreen-view/);
+  await expect(page.getByRole('button', { name: '退出全屏', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  mkdirSync('.cache/screenshots/fullscreen', { recursive: true });
+  await page.screenshot({ path: '.cache/screenshots/fullscreen/desktop-fallback.png' });
+  const chat = page.locator('.chat-panel'), log = page.locator('.match-log');
+  await expect(chat).not.toHaveAttribute('open');
+  await expect(log).not.toHaveAttribute('open');
+  await chat.locator('summary').click();
+  await expect(chat).toHaveAttribute('open', '');
+  await expect(chat.locator('.chat-log')).toBeVisible();
+  await log.locator('summary').click();
+  await expect(log).toHaveAttribute('open', '');
+  await expect(log.locator('.event-log')).toBeVisible();
+  const chatBox = (await chat.boundingBox())!, logBox = (await log.boundingBox())!;
+  expect(chatBox.y).toBeLessThan(120);
+  expect(logBox.x + logBox.width).toBeGreaterThan((page.viewportSize()!.width - 20));
+  await chat.locator('summary').click();
+  await expect(chat).not.toHaveAttribute('open');
+  await log.locator('summary').click();
+  await expect(log).not.toHaveAttribute('open');
+  await page.getByRole('button', { name: '展开', exact: true }).click();
+  const expandedCard = page.locator('.hand-card').first();
+  expect((await expandedCard.boundingBox())!.width).toBeGreaterThanOrEqual(340);
+  await expect(expandedCard.locator('p').first()).toBeVisible();
+  await page.screenshot({ path: '.cache/screenshots/fullscreen/desktop-expanded.png' });
+  // 玩家仍是列表，而不是被强行拆成四角；列表里的详情入口照旧可用。
+  expect(await page.locator('.player-list').evaluate(element => getComputedStyle(element).display)).toBe('grid');
+  await page.locator('.player-status').first().click();
+  await expect(page.locator('.status-details')).toBeVisible();
+  await page.getByRole('button', { name: '退出全屏', exact: true }).click();
+  await expect(root).not.toHaveClass(/fullscreen-view/);
+});
+
+test('fullscreen view uses a scrollable player list and touch-sized controls on mobile', async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: localURL(), hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  try {
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      Element.prototype.requestFullscreen = function () { return Promise.reject(new Error('fullscreen fallback')); };
+    });
+    const catalog = toCatalog(samplePack());
+    catalog.cards['fullscreen-field'] = { ...catalog.cards['seed-pocket'], id: 'fullscreen-field', name: '全屏场地卡', cardType: 'field' };
+    catalog.cards['fullscreen-banner'] = { ...catalog.cards['seed-pocket'], id: 'fullscreen-banner', name: '全屏旗帜', cardType: 'banner' };
+    catalog.reserves ??= {};
+    catalog.reserves['fullscreen-global'] = { kind: 'global', id: 'fullscreen-global', name: '全屏全局效果', author: '', revision: 1, stacking: 'stack', unit: 'chapter', description: '', scripts: [] };
+    const { view, update } = await match(page, true, false, catalog);
+    const panel = view.players[0].position;
+    view.field = { card: { uid: 'fullscreen-field-instance', definitionId: 'fullscreen-field' }, owner: 'u0' };
+    view.banners = [{ card: { uid: 'fullscreen-banner-instance', definitionId: 'fullscreen-banner' }, owner: 'u0', panel, hidden: false }];
+    view.reserves = [{ id: 'fullscreen-global-instance', definitionId: 'fullscreen-global', owner: '__global', remaining: 'permanent', layers: 2 }];
+    // 原作四席之外也走同一列表，避免额外席位被四角布局挤掉。
+    for (let seat = view.players.length; seat < 8; seat++) {
+      const extra = structuredClone(view.players[0]);
+      extra.id = `fullscreen-extra-${seat}`;
+      extra.seat = seat;
+      extra.name = `扩展玩家${seat + 1}`;
+      view.players.push(extra);
+    }
+    view.revision++; update();
+    const toggle = page.getByRole('button', { name: '全屏视图', exact: true });
+    await toggle.tap();
+    const root = page.locator('.game-page');
+    await expect(root).toHaveClass(/fullscreen-view/);
+    await expect(root).toHaveClass(/players-over-four/);
+    const fieldEffects = page.locator('.map-active-effects');
+    await expect(fieldEffects).toBeVisible();
+    await fieldEffects.locator('summary').click();
+    await expect(fieldEffects).toHaveAttribute('open', '');
+    await expect(fieldEffects).toContainText('全屏场地卡');
+    await expect(fieldEffects).toContainText('全屏旗帜');
+    await expect(fieldEffects).toContainText('全屏全局效果');
+    const list = page.locator('.player-list');
+    expect(await list.evaluate(element => getComputedStyle(element).display)).toBe('flex');
+    expect(await list.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+    expect((await page.getByRole('button', { name: '退出全屏', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    const actionBox = (await page.locator('.board-action-dock .action-panel').boundingBox())!;
+    const handBox = (await page.locator('.board-stage .hand-section').boundingBox())!;
+    expect(actionBox.y + actionBox.height).toBeLessThanOrEqual(handBox.y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    mkdirSync('.cache/screenshots/fullscreen', { recursive: true });
+    await page.screenshot({ path: '.cache/screenshots/fullscreen/mobile-eight-players.png' });
+    await page.getByRole('button', { name: '展开', exact: true }).tap();
+    const mobileCard = page.locator('.hand-card').first();
+    expect((await mobileCard.boundingBox())!.width).toBeGreaterThanOrEqual(260);
+    await expect(mobileCard.locator('p').first()).toBeVisible();
+    const expandedActionBox = (await page.locator('.board-action-dock .action-panel').boundingBox())!;
+    const expandedHandBox = (await page.locator('.board-stage .hand-section').boundingBox())!;
+    const mobileLogBox = (await page.locator('.match-log').boundingBox())!;
+    expect(expandedActionBox.y + expandedActionBox.height).toBeLessThanOrEqual(expandedHandBox.y);
+    expect(mobileLogBox.y + mobileLogBox.height).toBeLessThanOrEqual(expandedActionBox.y);
+    await page.screenshot({ path: '.cache/screenshots/fullscreen/mobile-expanded.png' });
+  } finally { await context.close(); }
+});
+
+test('fullscreen view uses the webpage immersive layout without requesting native fullscreen', async ({ page }) => {
+  await match(page);
+  await page.evaluate(() => {
+    const probe = window as unknown as { nativeFullscreenRequests: number };
+    probe.nativeFullscreenRequests = 0;
+    Element.prototype.requestFullscreen = function () {
+      probe.nativeFullscreenRequests++;
+      return Promise.resolve();
+    };
+  });
+  await page.getByRole('button', { name: '全屏视图', exact: true }).click();
+  const root = page.locator('.game-page');
+  await expect(root).toHaveClass(/fullscreen-view/);
+  expect(await page.evaluate(() => (window as unknown as { nativeFullscreenRequests: number }).nativeFullscreenRequests)).toBe(0);
+  expect(await root.evaluate(element => getComputedStyle(element).position)).toBe('fixed');
+  await page.getByRole('button', { name: '退出全屏', exact: true }).click();
+  await expect(root).not.toHaveClass(/fullscreen-view/);
+});
+
+test('fullscreen hand overflow keeps active, hand cards and action buttons reachable', async ({ page }) => {
+  await page.addInitScript(() => {
+    Element.prototype.requestFullscreen = function () { return Promise.reject(new Error('fullscreen fallback')); };
+  });
+  const catalog = toCatalog(samplePack());
+  catalog.actives ??= {};
+  catalog.actives['overflow-active'] = { id: 'overflow-active', kind: 'active', name: '溢出主动', description: '溢出走查', author: '', revision: 1, scripts: [], activeType: 'normal', level: 1, cost: 0, maxUses: 3, cooldownAmount: 1, cooldownUnit: 'turn' };
+  catalog.characters['seed-wanderer'].activeIds = ['overflow-active'];
+  const { view, update } = await match(page, true, false, catalog);
+  view.players[0].hand = Array.from({ length: 4 }, (_, index) => ({ uid: `overflow-hand-${index}`, definitionId: 'seed-pocket' }));
+  view.players[0].handCount = 4;
+  view.pending = { id: 'overflow-choice', actor: 'u0', kind: 'standby', label: '待机选择', options: [{ value: 'move', label: '移动', primary: true }, { value: 'overflow-hand-0', label: '获得星星' }] };
+  view.revision++; update();
+  await page.getByRole('button', { name: '全屏视图', exact: true }).click();
+  const actionPanel = page.locator('.board-action-dock .action-panel');
+  const compactActionBox = (await actionPanel.boundingBox())!;
+  const readButtonStyles = () => page.evaluate(() => Array.from(document.querySelectorAll<HTMLButtonElement>('.action-options button')).map(button => ({
+    text: button.textContent,
+    disabled: button.disabled,
+    opacity: getComputedStyle(button).opacity,
+    background: getComputedStyle(button).backgroundColor,
+    color: getComputedStyle(button).color,
+  })));
+  const compactButtons = await readButtonStyles();
+  expect(compactButtons.find(button => button.text === '使用卡片')?.opacity).toBe('0.45');
+  expect(new Set(compactButtons.map(button => button.background)).size).toBe(1);
+  expect(new Set(compactButtons.map(button => button.color)).size).toBe(1);
+  expect(compactButtons.every(button => button.background === 'rgb(255, 255, 255)')).toBe(true);
+  expect(compactButtons.every(button => button.color === 'rgb(33, 37, 43)')).toBe(true);
+
+  const strip = page.locator('.board-stage .hand-cards');
+  await expect(strip.locator(':scope > *')).toHaveCount(5);
+  const metrics = await strip.evaluate(element => {
+    const bounds = element.getBoundingClientRect();
+    const first = element.children[0].getBoundingClientRect();
+    return { clientWidth: element.clientWidth, scrollWidth: element.scrollWidth, boundsLeft: bounds.left, firstLeft: first.left };
+  });
+  expect(metrics.scrollWidth).toBeGreaterThan(metrics.clientWidth);
+  expect(metrics.firstLeft).toBeGreaterThanOrEqual(metrics.boundsLeft - 1);
+  await strip.evaluate(element => { element.scrollLeft = element.scrollWidth; });
+  const endMetrics = await strip.evaluate(element => {
+    const bounds = element.getBoundingClientRect();
+    const last = element.lastElementChild!.getBoundingClientRect();
+    return { scrollLeft: element.scrollLeft, boundsRight: bounds.right, lastRight: last.right };
+  });
+  expect(endMetrics.scrollLeft).toBeGreaterThan(0);
+  expect(endMetrics.lastRight).toBeLessThanOrEqual(endMetrics.boundsRight + 1);
+
+  const readExpanded = () => page.evaluate(() => {
+    const action = document.querySelector('.board-action-dock .action-panel')!;
+    const hand = document.querySelector('.hand-section')!;
+    const actionBounds = action.getBoundingClientRect();
+    const handBounds = hand.getBoundingClientRect();
+    return {
+      actionBottom: actionBounds.bottom,
+      handTop: handBounds.top,
+      handBackground: getComputedStyle(hand).backgroundColor,
+      actionBackground: getComputedStyle(action).backgroundColor,
+    };
+  });
+  await page.getByRole('button', { name: '展开', exact: true }).click();
+  const expandedActionBox = (await actionPanel.boundingBox())!;
+  expect(expandedActionBox).toEqual(compactActionBox);
+  await page.locator('.board-stage .hand-card').first().click();
+  const expandedButtons = await readButtonStyles();
+  expect(new Set(expandedButtons.map(button => button.background)).size).toBe(1);
+  expect(new Set(expandedButtons.map(button => button.color)).size).toBe(1);
+  expect(expandedButtons.find(button => button.text === '使用卡片')?.opacity).toBe('1');
+  await expect(page.getByRole('button', { name: '使用卡片', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '移动', exact: true })).toBeVisible();
+  const desktopExpanded = await readExpanded();
+  expect(desktopExpanded.actionBottom).toBeLessThanOrEqual(desktopExpanded.handTop);
+  expect(desktopExpanded.handBackground).toBe('rgba(0, 0, 0, 0)');
+  expect(desktopExpanded.actionBackground).toBe('rgba(0, 0, 0, 0)');
+  const expectedDesktopBottom = await page.evaluate(() => innerHeight - (21 * innerHeight / 100 + 87));
+  expect(desktopExpanded.actionBottom).toBeCloseTo(expectedDesktopBottom, 1);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileExpanded = await readExpanded();
+  expect(mobileExpanded.actionBottom).toBeLessThanOrEqual(mobileExpanded.handTop);
+  const expectedMobileBottom = await page.evaluate(() => innerHeight - (21 * innerHeight / 100 + 100));
+  expect(mobileExpanded.actionBottom).toBeCloseTo(expectedMobileBottom, 1);
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  const darkButtons = await readButtonStyles();
+  expect(new Set(darkButtons.map(button => button.background)).size).toBe(1);
+  expect(new Set(darkButtons.map(button => button.color)).size).toBe(1);
+  expect(darkButtons.every(button => button.background === 'rgb(40, 40, 40)')).toBe(true);
+  expect(darkButtons.every(button => button.color === 'rgb(218, 218, 218)')).toBe(true);
+});

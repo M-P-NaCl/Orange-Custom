@@ -656,6 +656,10 @@ export const uiRoomTexts = {
   'room.ui.overview_on': '开启全图：镜头装下整张地图并钉住，不再跟随玩家；再点一次恢复跟随。',
   'room.ui.overview_off': '关闭全图：镜头回到当前玩家，继续跟随。',
   'room.ui.overview_zoom_off': '全图开着时镜头钉在整盘上，不能缩放；先关掉全图。',
+  // 全屏视图：参考原作「棋盘占满画面、信息浮在棋盘上、底部大按钮」的用空间方式；始终使用网页沉浸版，不请求原生全屏。
+  'room.ui.fullscreen_view': '全屏视图',
+  'room.ui.fullscreen_exit': '退出全屏',
+  'room.ui.fullscreen_hint': '进入参考《100% Orange Juice》原作版式的网页全屏对局视图。',
   // DEV-169（真人 2026-12-09）：对局镜头工具条那根缩放滑条（取代放大／缩小两颗按钮）。
   'room.ui.zoom_slider': '镜头缩放',
   'room.ui.zoom_hint': '拖动滑条调整镜头放大倍率：100%＝看得见整盘，最高 800%；Ctrl＋滚轮或双指捏合同样能缩放。全图开着时镜头钉在整盘上，滑条不可调，先关掉全图。',

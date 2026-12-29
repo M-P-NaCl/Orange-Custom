@@ -220,3 +220,18 @@ test('retained direct configurations never load media or expose an original-site
   expect(saved.definitions.find((d: { id: string }) => d.id === role.id).music).toEqual(direct);
   expect(external).toEqual([]);
 });
+
+test('fullscreen hides the music panel without unmounting playback', async ({ page }) => {
+  const { probe } = await match(page);
+  await expect.poll(async () => (await probe()).includes('youtube:create')).toBe(true);
+  await page.evaluate(() => {
+    Element.prototype.requestFullscreen = function () { return Promise.reject(new Error('fullscreen fallback')); };
+  });
+  await page.getByRole('button', { name: '全屏视图', exact: true }).click();
+  const root = page.locator('.game-page');
+  await expect(root).toHaveClass(/fullscreen-view/);
+  const panel = page.locator('.game-page > .music-panel');
+  await expect(panel).toHaveCount(1);
+  await expect(panel).toBeHidden();
+  expect((await probe()).filter(value => value === 'youtube:create')).toHaveLength(1);
+});

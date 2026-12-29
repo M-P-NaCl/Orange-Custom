@@ -9,14 +9,18 @@ import { t, tp } from '../shared/text';
  * 所以正在播放弹窗时也能打字发送，不会被「等待中…」挡住。
  * 沙盒（工坊对局沙盒）没有联机通道，不渲染这个面板。
  */
-export function GameChat({ messages, me, canSend, onSend }: {
+export function GameChat({ messages, me, canSend, onSend, open = true }: {
   messages: ChatMessage[];
   /** 当前连接的席位 ID，用来把自己的发言标出来。 */
   me?: string;
   canSend: boolean;
   onSend: (text: string) => void;
+  /** 全屏视图默认收起浮窗；标准视图保持原有展开状态。 */
+  open?: boolean;
 }) {
   const [draft, setDraft] = useState('');
+  const [expanded, setExpanded] = useState(open);
+  useEffect(() => setExpanded(open), [open]);
   const list = useRef<HTMLDivElement>(null);
   const newest = messages.at(-1)?.id;
   // 只在真的来了新消息时滚到底，玩家往上翻记录时不会被强行拽回去。
@@ -27,7 +31,7 @@ export function GameChat({ messages, me, canSend, onSend }: {
     onSend(text.slice(0, 200));
     setDraft('');
   }
-  return <details className="panel chat-panel" open>
+  return <details className="panel chat-panel" open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
     <summary>{t('room.ui.jsx.11')}<span>{t('room.ui.jsxp', { p0: tp(messages.length) })}</span></summary>
     <div className="chat-log" ref={list} tabIndex={0} aria-label={t('room.ui.s234')}>
       {messages.length === 0 && <p>{t('room.ui.jsx.12')}</p>}
