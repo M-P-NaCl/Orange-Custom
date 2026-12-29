@@ -188,6 +188,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
       options: Array.from({ length: 12 }, (_, i) => ({ value: `option-${i}`, label: `选项 ${i} · 很长的选项描述需要自动换行，不能挤出地图界面` })) };
     update();
     await expect(page.locator('.hand-card')).toHaveCount(8);
+    // DEV-274：效果决定（含按钮选项）一律走 CardChoice 弹窗——挂载即 showModal，遮罩挡住身后的点击，
+    // 手牌「展开」要等弹窗关掉（X）才点得到；关掉后操作坞保留「打开选择」的重开入口（openCardPicker）。
+    const choiceDialog = page.locator('.card-choice');
+    await expect(choiceDialog).toBeVisible();
+    await expect(choiceDialog.locator('.card-choice-item')).toHaveCount(12);
     const checkLayout = async () => {
       const bounds = await page.locator('.board-stage').evaluate(stage => {
         const rect = (element: Element) => { const r = element.getBoundingClientRect(); return { x: r.x, y: r.y, right: r.right, bottom: r.bottom }; };
@@ -205,6 +210,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
       expect(bounds.action.bottom).toBeLessThanOrEqual(bounds.hand.y);
     };
     await checkLayout();
+    await choiceDialog.locator('.icon-button').click();
+    await expect(choiceDialog).toHaveCount(0);
     await page.getByRole('button', { name: '展开', exact: true }).click();
     await checkLayout();
     view.battle = { attacker: 'u0', defender: 'cpu-2', choices: {}, revealed: false, strike: 0, attackRoll: 6 };

@@ -14,7 +14,7 @@ export async function ensureEmulator() {
   const port=Number(serial.slice('emulator-'.length)); if(port<5554||port>5682||port%2)throw new Error('Use an even emulator port between 5554 and 5682');
   const avd=join(cache,'avd');mkdirSync(avd,{recursive:true});const env={...toolEnv,ANDROID_AVD_HOME:avd};
   const name='OrangeCustomPortTest';
-  if(!existsSync(join(avd,name+'.avd'))){const tools=join(sdk,'cmdline-tools/latest');run(java,['-cp',join(tools,'lib/*'),'com.android.sdklib.tool.avdmanager.AvdManagerCli','create','avd','--name',name,'--package','system-images;android-36;google_apis;x86_64','--device','pixel_6'],{env,input:'no\n',stdio:['pipe','inherit','inherit']});}
+  if(!existsSync(join(avd,name+'.avd'))){const tools=join(sdk,'cmdline-tools/latest');run(java,['-Dcom.android.sdkmanager.toolsdir='+tools,'-cp',join(tools,'lib/*'),'com.android.sdklib.tool.AvdManagerCli','create','avd','--name',name,'--package','system-images;android-36;google_apis;x86_64','--device','pixel_6'],{env,input:'no\n',stdio:['pipe','inherit','inherit']});}
   const fd=openSync(join(cache,'emulator.log'),'a');
   const child=spawn(join(sdk,'emulator',process.platform==='win32'?'emulator.exe':'emulator'),['-avd',name,'-port',String(port),'-no-window','-no-audio','-no-boot-anim','-gpu','swiftshader_indirect','-no-snapshot','-no-metrics'],{env,windowsHide:true,detached:true,stdio:['ignore',fd,fd]});closeSync(fd);child.unref();
   let spawnError;child.once('error',error=>spawnError=error);
