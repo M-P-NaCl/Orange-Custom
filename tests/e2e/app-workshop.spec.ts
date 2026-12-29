@@ -806,7 +806,19 @@ test('FB-143 field cards expose fieldFx and field background editors and save th
   const bgUrl = page.locator('.field-background-editor').getByLabel('图片链接');
   await bgUrl.fill('https://bg.example/field-bg.png');
   await bgUrl.press('Enter');
-  await expect(page.locator('.field-background-editor [role="status"]')).toContainText('图片原始尺寸 1 × 1');
+  const backgroundEditor = page.locator('.field-background-editor');
+  await expect(backgroundEditor.locator('[role="status"]')).toContainText('图片原始尺寸 1 × 1');
+  const preview = backgroundEditor.locator('svg.field-background-preview');
+  await expect(preview).toBeVisible();
+  await expect(preview.locator('image.field-background')).toHaveAttribute('href', 'https://bg.example/field-bg.png');
+  // 与地图背景同口径：勾上颜色蒙版即在同一份预览层出矩形，强度可直接调整。
+  await backgroundEditor.getByLabel('颜色蒙版').check();
+  const previewTint = preview.locator('rect.field-background-tint');
+  await expect(previewTint).toHaveCount(1);
+  await expect(previewTint).toHaveAttribute('fill', '#dc8555');
+  await expect(previewTint).toHaveAttribute('opacity', '0.5');
+  await backgroundEditor.getByLabel('蒙版强度（%）').fill('30');
+  await expect(previewTint).toHaveAttribute('opacity', '0.3');
   // 无效链接当场点名，不落进作品。
   await bgUrl.fill('field.png');
   await bgUrl.press('Enter');
@@ -819,7 +831,7 @@ test('FB-143 field cards expose fieldFx and field background editors and save th
   const saved = library.definitions.find((d: { name: string }) => d.name === '工坊场地卡');
   expect(saved.cardType).toBe('field');
   expect(saved.fieldFx).toMatchObject({ kind: 'rain', tone: 'seat', source: 'image' });
-  expect(saved.background).toEqual({ url: 'https://bg.example/field-bg.png' });
+  expect(saved.background).toEqual({ url: 'https://bg.example/field-bg.png', tint: { color: '#dc8555', opacity: 0.3 } });
 });
 
 // FB-120（真人 2026-11-30，DEV-136）：工坊里那一节「持有期间的展示」——控件摆在哪、覆盖哪几类作品、

@@ -404,11 +404,15 @@ export interface MapBackground {
   tint?: MapBackgroundTint;
 }
 /**
- * FB-143：场地卡的「场地背景图片」——只存一条网络/绝对路径链接（复用地图背景的 URL 校验口径），
+ * FB-143：场地卡的「场地背景图片」——只存一条网络/绝对路径链接与可选的颜色蒙版（复用地图背景的校验口径），
  * 展开场地后按显示区域等比放大铺满（长边贴合、居中裁切），不随地图拖动；层级高于地图背景、
  * 低于棋盘内容。可选字段，旧作品与旧内容包没有照常通过校验。
  */
-export interface FieldBackground { url: string }
+export interface FieldBackground {
+  url: string;
+  /** 与地图背景同一口径：缺省＝不蒙版，强度缺省 0.5。 */
+  tint?: MapBackgroundTint;
+}
 export interface MapDefinition extends ContentBase {
   music?: import('./music').Music;
   kind: 'map'; panels: Panel[]; spawns: Record<string, string[]>; wildIds: string[]; bossId: string; events: FieldEvent[]; mineCardId?: string; sporeCardIds?: string[];

@@ -226,7 +226,8 @@ export const workshopTexts = {
   'workshop.fieldfx.inline_image_missing': '主作品「{p0}」还没上传图，所以这一档暂时用这件作品名的第一个字顶上——给主作品导入图片，这里立刻跟着变。',
   // FB-143：场地卡的「场地背景图片」一节。
   'workshop.field_background.section': '场地背景图片',
-  'workshop.field_background.hint': '场地卡展开后，这张图片按等比例放大铺满整个游戏显示区域（长边贴合、居中裁切），不随地图拖动；层级高于地图背景图片、低于棋盘内容。作品文件只存链接，运行时按链接加载。',
+  'workshop.field_background.hint': '场地卡展开后，这张图片按等比例放大铺满整个游戏显示区域（长边贴合、居中裁切），不随地图拖动；层级高于地图背景图片、低于棋盘内容。作品文件只存链接与可选的颜色蒙版，运行时按链接加载；预览与对局共用同一图层。',
+  'workshop.field_background.preview': '场地背景预览',
   'workshop.field_background.url': '图片链接',
   'workshop.field_background.reset': '清除场地背景',
   'workshop.field_background.none': '没有场地背景。',

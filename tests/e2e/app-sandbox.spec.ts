@@ -1417,7 +1417,7 @@ test('FB-143 field cards unfold, replace old fields, list at top and render fiel
   grant.values = { definition: { $ref: 'reserveDefinition', id: globalRain.id }, duration: 3, layers: 2 };
   graph.nodes.push(grant);
   graph.edges.push({ id: 'fb143-grant', source: graph.nodes[0].id, sourcePort: 'next', target: grant.id, targetPort: 'in', kind: 'exec' });
-  const fieldA = { kind: 'card', id: 'fb143-field-a', name: '场地甲', author: '', revision: 1, description: '', cardType: 'field', cost: 0, level: 1, maxCopies: 0, hyper: false, scripts: [], fieldFx: { kind: 'rain', tone: 'seat', source: 'image' }, background: { url: 'https://bg.example/field-bg-a.png' }, effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
+  const fieldA = { kind: 'card', id: 'fb143-field-a', name: '场地甲', author: '', revision: 1, description: '', cardType: 'field', cost: 0, level: 1, maxCopies: 0, hyper: false, scripts: [], fieldFx: { kind: 'rain', tone: 'seat', source: 'image' }, background: { url: 'https://bg.example/field-bg-a.png', tint: { color: '#dc8555', opacity: 0.6 } }, effectGraph: { version: 2, graphs: [graph], variables: [], records: [] } };
   const fieldB = { kind: 'card', id: 'fb143-field-b', name: '场地乙', author: '', revision: 1, description: '', cardType: 'field', cost: 0, level: 1, maxCopies: 0, hyper: false, scripts: [], fieldFx: { kind: 'snow', tone: 'seat', source: 'image' }, background: { url: 'https://bg.example/field-bg-b.png' } };
   const saved = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: 'FB-143', definitions: [globalRain, fieldA, fieldB] } });
   expect(saved.ok(), await saved.text()).toBe(true);
@@ -1461,6 +1461,10 @@ test('FB-143 field cards unfold, replace old fields, list at top and render fiel
   const bgA = page.locator('.game-board .field-background-layer image.field-background');
   await expect(bgA).toHaveAttribute('href', 'https://bg.example/field-bg-a.png');
   await expect(bgA).toHaveAttribute('data-field-background', 'cover');
+  const fieldTint = page.locator('.game-board .field-background-layer rect.field-background-tint');
+  await expect(fieldTint).toHaveCount(1);
+  await expect(fieldTint).toHaveAttribute('fill', '#dc8555');
+  await expect(fieldTint).toHaveAttribute('opacity', '0.6');
   // 地图背景层也要等图片 ready 才落进 SVG（MapBackgroundLayer 在 ready 之前整层不画）。先钉住它已渲染，
   // 再读层级顺序，免得 full 那次 --workers=1 满载时这一层还没提交、map-background-layer 找不到。
   const mapBg = page.locator('.game-board .map-background-layer image.map-background');
@@ -1506,6 +1510,7 @@ test('FB-143 field cards unfold, replace old fields, list at top and render fiel
   const snowColor = await page.locator('[data-field-fx-kind="snow"]').evaluate(node => getComputedStyle(node as Element).getPropertyValue('--field-fx-color').trim());
   expect(snowColor).toBe('#e98349');
   await expect(page.locator('.game-board .field-background-layer image.field-background')).toHaveAttribute('href', 'https://bg.example/field-bg-b.png');
+  await expect(page.locator('.game-board .field-background-layer rect.field-background-tint')).toHaveCount(0);
   await expect(effects.locator('summary small')).toHaveText('2');
   await effects.locator('summary').click();
   await expect(effects.locator('.map-active-list')).toBeVisible();

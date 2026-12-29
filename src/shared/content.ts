@@ -208,9 +208,14 @@ const storedInlineReserveList = z.array(z.union([reserveSchema.extend({ scripts:
 // 旧作品与旧内容包没有这两条 ＝ 固定费用，四个版本号与 CONTENT_VERSION 一律不动（旧版读到只会把这两条剥掉）。
 // FB-148（真人 2026-12-21）：`costShowNumber` 是动态费用的「显示数字」子设置（只在动态费用勾上时读），同样是可选字段。
 const costGraphRef = z.string().min(1).max(100);
-// FB-143：场地卡的「场地背景图片」只存一条链接，复用地图背景的 URL 校验口径；旧作品与旧内容包没有照常通过。
+const backgroundTintSchema = z.object({
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  opacity: z.number().finite().min(0).max(1).default(0.5),
+});
+// FB-143：场地卡的「场地背景图片」只存一条链接与可选的颜色蒙版，复用地图背景的校验口径；旧作品与旧内容包没有照常通过。
 const fieldBackgroundSchema = z.object({
   url: z.string().min(1).max(2000).refine(isValidBackgroundUrl, t('validate.background_url_invalid')),
+  tint: backgroundTintSchema.optional(),
 }).strict();
 const infiniteOrNumber = z.union([z.number().int().min(1).max(1_000_000), z.literal('infinite')]);
 const activeSchema = z.object({ ...base, kind: z.literal('active'), activeType: z.enum(['normal', 'battle']), icon: z.string().max(4).optional(), level: z.number().int().min(1).max(5), cost: number.min(0), maxUses: infiniteOrNumber, cooldownAmount: infiniteOrNumber, cooldownUnit: z.enum(['turn', 'round']) });
@@ -227,10 +232,6 @@ const mapY = z.number().finite().min(MAP_COORDINATE_LIMITS.top).max(MAP_COORDINA
 // DEV-174 追加两项可选的简单调整（整体透明度／颜色蒙版）——都不带默认值，缺省即「不动」，
 // 渲染那一侧（components/MapBackground.tsx）按 normalizeBackground 补 1／无蒙版。
 // （同一波加过的 `brightness` 亮度在 DEV-175 整条移除——真人复验「没有反应……必要性不大」。）
-const backgroundTintSchema = z.object({
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
-  opacity: z.number().finite().min(0).max(1).default(0.5),
-});
 const backgroundSchema = z.object({
   url: z.string().min(1).max(2000).refine(isValidBackgroundUrl, t('validate.background_url_invalid')),
   scale: z.number().finite().min(BACKGROUND_SCALE_MIN).max(BACKGROUND_SCALE_MAX).default(1),

@@ -110,5 +110,8 @@ export function FieldBackgroundLayer({ background, rect }: { background?: FieldB
     <image className="field-background" data-field-background="cover" href={background.url}
       x={geometry.x} y={geometry.y} width={geometry.width} height={geometry.height}
       preserveAspectRatio="none" pointerEvents="none" aria-hidden />
+    {background.tint && <rect className="field-background-tint" x={geometry.x} y={geometry.y}
+      width={geometry.width} height={geometry.height} fill={background.tint.color}
+      opacity={background.tint.opacity} pointerEvents="none" aria-hidden />}
   </g>;
 }

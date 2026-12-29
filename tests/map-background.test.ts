@@ -166,4 +166,19 @@ describe('FB-143：场地背景图片的等比铺满几何与保存校验', () =
     expect(() => validatePack({ ...pack, definitions: [fieldCard({ background: { url: 'field.png' } })] })).toThrow('背景图片的链接无效');
     expect(() => validatePack({ ...pack, definitions: [fieldCard({ background: { url: 'https://example.com/field.png', tile: true } })] })).toThrow();
   });
+
+  it('round-trips the map-style color mask and fills its default strength', () => {
+    const pack = { format: 'orange-forge' as const, version: 8, name: 'field background tint', definitions: [
+      fieldCard({ background: { url: 'https://example.com/field.png', tint: { color: '#dc8555', opacity: 0.6 } } }),
+    ] };
+    const validated = validatePack(pack);
+    expect((validated.definitions.find(item => item.id === 'fb143-field') as CardDefinition).background)
+      .toEqual({ url: 'https://example.com/field.png', tint: { color: '#dc8555', opacity: 0.6 } });
+
+    const defaulted = validatePack({ ...pack, definitions: [fieldCard({ background: { url: 'https://example.com/field.png', tint: { color: '#dc8555' } } })] });
+    expect((defaulted.definitions.find(item => item.id === 'fb143-field') as CardDefinition).background?.tint)
+      .toEqual({ color: '#dc8555', opacity: BACKGROUND_TINT_DEFAULT_OPACITY });
+    expect(() => validatePack({ ...pack, definitions: [fieldCard({ background: { url: 'https://example.com/field.png', tint: { color: 'orange', opacity: 0.5 } } })] })).toThrow();
+    expect(() => validatePack({ ...pack, definitions: [fieldCard({ background: { url: 'https://example.com/field.png', tint: { color: '#dc8555', opacity: 1.5 } } })] })).toThrow();
+  });
 });
