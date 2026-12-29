@@ -53,7 +53,10 @@ test('FB-136 chooses players and panels on the board and keeps mixed choices gen
   await dock.getByRole('button', { name: '不选择', exact: true }).click();
   await expect(dock).toContainText('混合选择');
   await expect(page.locator('.board-panel.choice')).toHaveCount(0);
-  await dock.getByRole('button', { name: '另一个选项', exact: true }).click();
+  const mixedDialog = page.getByRole('dialog', { name: '混合选择', exact: true });
+  await expect(mixedDialog).toBeVisible();
+  await mixedDialog.getByRole('button', { name: '另一个选项', exact: true }).click();
+  await mixedDialog.getByRole('button', { name: '确认选择', exact: true }).click();
   await expect(dock).not.toContainText('混合选择');
   await expect(page.getByLabel('对局日志，最新记录在前')).not.toContainText('已禁用');
 });
@@ -474,11 +477,12 @@ test('the optional 玩家选择 can be completed without picking anything (可�
   await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
   await page.locator('.hand-card', { hasText: card.name }).first().click();
   await page.getByRole('button', { name: '使用卡片', exact: true }).click();
-  // 操作坞列出两个选项，外加一枚「不选择」。
-  await expect(page.getByRole('button', { name: '甲', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '乙', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '不选择', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '不选择', exact: true }).click();
+  // 弹窗列出两个选项，外加一枚「不选择」。
+  const optionalDialog = page.getByRole('dialog', { name: '挑一个', exact: true });
+  await expect(optionalDialog.getByRole('button', { name: '甲', exact: true })).toBeVisible();
+  await expect(optionalDialog.getByRole('button', { name: '乙', exact: true })).toBeVisible();
+  await expect(optionalDialog.getByRole('button', { name: '不选择', exact: true })).toBeVisible();
+  await optionalDialog.getByRole('button', { name: '不选择', exact: true }).click();
   const log = page.getByLabel('对局日志，最新记录在前');
   await expect(log).toContainText('走了未选择');
   await expect(log).toContainText('然后走到');
@@ -608,11 +612,12 @@ test('the 展示列表 waits in the action dock and finishes on 确认, defaulti
   await page.getByRole('button', { name: '对局沙盒', exact: true }).click();
   await page.locator('.hand-card', { hasText: card.name }).first().click();
   await page.getByRole('button', { name: '使用卡片', exact: true }).click();
-  // 操作坞列出两个选项的内容（点不动），外加一枚「确认」。
-  await expect(page.locator('.action-options button', { hasText: /^甲$/ })).toBeDisabled();
-  await expect(page.locator('.action-options button', { hasText: /^乙$/ })).toBeDisabled();
-  await expect(page.getByRole('button', { name: '确认', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: '确认', exact: true }).click();
+  // 弹窗列出两个选项的内容（点不动），外加一枚「确认」。
+  const listDialog = page.getByRole('dialog', { name: '看看', exact: true });
+  await expect(listDialog.locator('.card-choice-item button', { hasText: /^甲$/ })).toBeDisabled();
+  await expect(listDialog.locator('.card-choice-item button', { hasText: /^乙$/ })).toBeDisabled();
+  await expect(listDialog.getByRole('button', { name: '确认', exact: true })).toBeEnabled();
+  await listDialog.getByRole('button', { name: '确认', exact: true }).click();
   const log = page.getByLabel('对局日志，最新记录在前');
   await expect(log).toContainText('确认后走到');
   await expect(log).toContainText('确认了展示列表');

@@ -1,5 +1,82 @@
 # 项目进度与交接
 
+## 2026-12-29 · DEV-280 · 手卡背景口径统一＋精简去掉收起档
+
+- 基线：`master` / `80accd9`。
+- 需求：真人「标准模式下手卡部分在『展开』状态下会失去背景，精简模式下手卡部分在另外两个状态时仍会显示背景。应当让标准模式下都显示背景，精简模式下都不显示背景。另外，精简模式下手卡部分去掉『收起』状态，如果已经收起了在切换至精简模式时自动切换到『展开』」。
+- 实现：`src/components/game-fullscreen.css` 把 `.hand-expanded` 的透明背景／去边框限定到 `.compact-view`，标准全屏展开档恢复手卡面板背景；精简 `.board-stage .hand-section` 用 `!important` 强制透明（压过 `minimal.css` 的 `html:not([data-theme=dark]) .app-shell:has(.game-page) .board-stage .hand-section` 高权重底色）。`src/components/GameHand.tsx` 新增 `compact` prop：精简下过滤掉「收起」按钮，且 `compact` 变真时若仍是 `collapsed` 自动切到 `expanded`；`src/components/Play.tsx` 传 `compact={fullscreenView && compactView}`。
+- 落点：2 个组件、1 个全屏 CSS 与 1 个 E2E 文件；交接、架构与创作说明同步。
+- 兼容：手卡三档（标准）与两档（精简）、选择弹窗、操作坞、页签与两种全屏版式不变；不改规则、协议、存档或内容版本。
+- 判据：标准全屏收起／紧凑／展开三档都有手卡面板背景；精简三档（实际两档）都透明；精简手卡栏只有「紧凑／展开」两枚按钮且切进精简时不残留收起档；E2E 断言背景与按钮数。
+- 验证：`npm.cmd run verify:quick` 全绿（56 文件 939 项单测、文本 3877 条）；`npm.cmd run verify -- --e2e=app-play --grep="hand overflow|compact|web fallback"` 全绿（4 项浏览器）；`npm.cmd run verify -- --e2e=app-play,music,app-sandbox` 全绿（58 项浏览器，并含构建）。
+- 状态：开发完成、未提交、未打包；待真人在源码版复验。观感项：精简手卡透明后与页底的对比。
+
+## 2026-12-29 · DEV-279 · 精简操作按钮去截断
+
+- 基线：`master` / `80accd9`。
+- 需求：真人「精简模式下的操作按钮下方像是被截掉了一部分，标准模式没有问题」（附图按钮下缘被裁）。
+- 实现：`src/components/game-fullscreen.css` 把精简 `.board-action-dock .action-options` 从 `overflow-x: auto` 改为 `overflow: visible`——`overflow-x:auto` 会把另一轴的 `visible` 压成 `auto`，裁掉按钮下缘与阴影；精简选项数量少，无需横滚。标准模式操作坞本就不裁，保持不变。
+- 落点：1 个全屏 CSS；交接、架构与创作说明同步。
+- 兼容：精简／标准版式、页签、侧栏定宽、操作坞离底、镜头、设置浮窗与效果决定弹窗不变；不改规则、协议、存档或内容版本。
+- 判据：精简操作按钮完整显示、下缘与阴影不被裁；截图复核通过。
+- 验证：`npm.cmd run verify:quick` 全绿（56 文件 939 项单测、文本 3877 条）；`npm.cmd run verify -- --e2e=app-play --grep=compact` 全绿（2 项浏览器，并含构建）。
+- 状态：开发完成、未提交、未打包；待真人在源码版复验。
+
+## 2026-12-29 · DEV-278 · 标准档切换修复＋网络状态入设置浮窗＋精简侧栏定宽＋操作坞离底
+
+- 基线：`master` / `80accd9`。
+- 需求：真人「标准/精简的切换开关在精简模式下显示正常，标准模式下显示不对，请进行排查。另外全屏布局下网络状态也需要放在设置浮窗中，现在虽然收起时不会显示但展开后仍显示在顶栏中。以及，精简模式下，侧栏目前会随分辨率而变宽变窄，应当显示为固定宽度。精简模式下地图区域下方的按钮目前贴着底，应当空出一小段空隙。」
+- 实现：`src/components/game-fullscreen.css` 把 `.compact-toggle.layout-switch` 容器样式从 `.compact-view` 限定改为整个 `.fullscreen-view`，标准档也有边框与底（排查发现标准档缺容器样式）；网络状态 `status-pill` 移进 `Play.tsx` 的 `.fullscreen-settings` 包裹，随设置浮窗收起／展开；精简侧栏横屏 grid 列改固定 `280px`、竖屏底栏行改固定 `240px`，不再随 `vw`／`dvh` 变宽窄；精简操作坞加 `margin-bottom: 10px` 离底。
+- 落点：1 个组件、1 个全屏 CSS 与 1 个 E2E 文件；交接、架构与创作说明同步。
+- 兼容：精简／标准版式、页签、镜头、日志、聊天、效果决定弹窗与音乐面板不变；不改规则、协议、存档或内容版本。
+- 判据：标准全屏切换有容器边框且当前档右移高亮；展开设置时网络状态在浮窗内、顶栏不再有 `status-pill`；精简侧栏定宽；操作坞离底 10px。
+- 验证：`npm.cmd run verify:quick` 全绿（56 文件 939 项单测、文本 3877 条）；`npm.cmd run verify -- --e2e=app-play --grep="web fallback|compact"` 全绿（3 项浏览器）；`npm.cmd run verify -- --e2e=app-play,music,app-sandbox` 全绿（58 项浏览器，并含构建）。
+- 状态：开发完成、未提交、未打包；待真人在源码版复验。观感项：侧栏 280px／底栏 240px 与操作坞离底 10px。
+
+## 2026-12-29 · DEV-277 · 镜头窄时隐藏缩放滑条
+
+- 基线：`master` / `80accd9`。
+- 需求：真人「当镜头缩放滑条长度低于一定程度时则不显示滑条，只显示百分比和两个按钮」。
+- 实现：`src/components/game-fullscreen.css` 在 `@media (max-width: 799px)` 隐藏全屏镜头滑条的 `input[type=range]`，保留百分比读数与「全图／当前玩家」按钮；镜头 `max-width: min(300px, 32vw)` 使窄视口下滑条变短，799px 即触发隐藏。容器查询方案（`container`＋`@container`）因镜头实际内容宽小于预期而弃用，改用视口宽度阈值。
+- 落点：1 个全屏 CSS 与 1 个 E2E 文件；交接、架构与创作说明同步。
+- 兼容：镜头缩放、全图／当前玩家按钮、百分比读数、玩家列表、日志、聊天、设置浮窗与两种全屏版式不变；不改规则、协议、存档或内容版本。
+- 判据：900×700 滑条可见、700×650 滑条隐藏且百分比与按钮仍可见；E2E 在缩视口用例断言两种状态。
+- 验证：`npm.cmd run verify:quick` 全绿（56 文件 939 项单测、文本 3877 条）；`npm.cmd run verify -- --e2e=app-play --grep="viewport shrinks"` 全绿；`npm.cmd run verify -- --e2e=app-play,music,app-sandbox` 全绿（58 项浏览器，并含构建）。
+- 状态：开发完成、未提交、未打包；待真人在源码版复验。观感项：隐藏阈值 799px 与窄屏镜头按钮排布。
+
+## 2026-12-29 · DEV-276 · 布局切换改滑块式小按钮
+
+- 基线：`master` / `80accd9`。
+- 需求：真人「感觉这样占位置比较大，推荐减少字数（标准/精简），并且做成那种滑块儿式的切换按钮」。
+- 实现：`src/shared/text/uiRoom.ts` 新增 `room.ui.compact_short`＝精简、`room.ui.standard_short`＝标准（3875→3877）；`src/components/Play.tsx` 把精简／标准切换改成 `.layout-switch` 滑块组（`role="group"`＋`data-active`，两枚短文本按钮＋`aria-hidden` 滑块）；`src/components/game-fullscreen.css` 画圆角滑块容器与可滑动 thumb（`pointer-events:none`，避免挡住工具条点击），激活档用 `--sage`／深色 `#334d3a`。全屏 `.game-controls` 加横向滚动、退出全屏 sticky 右，保证切换组变宽后其余按钮仍可达。
+- 落点：1 个组件、1 个文本域、1 个全屏 CSS 与 1 个 E2E 文件；交接、架构与创作说明同步。
+- 兼容：精简／标准版式、页签、侧栏／底栏、设置浮窗、镜头／日志与效果决定弹窗不变；不改规则、协议、存档或内容版本。
+- 判据：竖屏／横屏精简确认切换组为「精简／标准」滑块且当前档 `aria-pressed=true`、占位明显小于按钮组；工具条横向滚动后退出全屏仍 sticky 可见；E2E 断言按钮组状态与背景。
+- 验证：`npm.cmd run verify:quick` 全绿（56 文件 939 项单测、文本 3877 条）；`npm.cmd run verify -- --e2e=app-play --grep=compact` 全绿（2 项浏览器）；`npm.cmd run verify -- --e2e=app-play --grep="web fallback"` 全绿；`npm.cmd run verify -- --e2e=app-play,music,app-sandbox` 全绿（58 项浏览器，并含构建）。
+- 状态：开发完成、未提交、未打包；待真人在源码版复验。观感项：滑块尺寸与激活色。
+
+## 2026-12-29 · DEV-275 · 精简全屏底色改冷灰白＋布局切换式按钮组
+
+- 基线：`master` / `80accd9`。
+- 需求：真人「全屏精简模式的背景还是明显偏黄褐色，需要调整。另外，将精简模式和普通模式的切换改成切换式按钮（和对局节奏那个一样）。」
+- 实现：`src/components/game-fullscreen.css` 把 `.compact-view` 背景从全屏黄白 `#f7f7ef` 改为非对局页同款冷灰白 `#fafbfc`（深色 `#1c1c1c`），地图区仍透明；`.compact-toggle` 从单按钮改为 `pace-toggle` 同款按钮组（`role="group"`，两枚 `button secondary`＋`aria-pressed`），`src/components/Play.tsx` 渲染「精简布局／标准布局」两枚切换按钮，点击直接置 `compactView`。CSS 把按钮组与组内按钮尺寸分开。
+- 落点：1 个组件、1 个全屏 CSS 与 1 个 E2E 文件；交接、架构与创作说明同步。
+- 兼容：精简／标准版式、页签、侧栏／底栏、设置浮窗、镜头／日志与效果决定弹窗不变；不改规则、协议、存档或内容版本。
+- 判据：竖屏／横屏精简确认背景为 `rgb(250, 251, 252)`、切换组两枚按钮且当前模式 `aria-pressed=true`；E2E 断言背景色与按钮组状态。
+- 验证：`npm.cmd run verify:quick` 全绿；`npm.cmd run verify -- --e2e=app-play --grep=compact` 全绿（2 项浏览器）；`npm.cmd run verify -- --e2e=app-play,music,app-sandbox` 全绿（58 项浏览器，并含构建）。
+- 状态：开发完成、未提交、未打包；待真人在源码版复验。观感项：冷灰白底色值与切换按钮组激活色。
+
+## 2026-12-29 · DEV-274 · 效果决定改用弹窗（正常视图与全屏）
+
+- 基线：`master` / `80accd9`，工作树在接手时干净。
+- 需求：真人「全屏模式下，当玩家需要效果进行选择时，原本要显示的选择有关的内容会仅剩下选项，无法显示标题文本。将效果决定的选择改为使用弹窗进行（参考多选弹窗，正常视图也这么修改）。」
+- 实现：`src/components/Play.tsx` 把 `cardChoiceDialog` 从「效果选择且选项全是卡片」放宽为「效果选择且有选项且不是棋盘目标选择」，于是效果决定的按钮选项也走 `CardChoice` 弹窗（多选弹窗同款），正常视图与全屏都显示标题、触发说明、选项与确认／不选择；棋盘目标选择仍留在地图与操作坞，避免弹窗挡住棋盘点选。`CardChoice` 本身已支持非卡片按钮选项，无需改组件。
+- 落点：1 个组件与 3 个 E2E 文件（app-play 新增 DEV-274 用例；presentation-choice 与 app-sandbox 的既有选择用例改点弹窗）；交接、架构与创作说明同步。
+- 兼容：卡片选项、多选、展示列表、可选／不选择、棋盘目标、待机出卡与战斗卡手牌拾取口径不变；不改规则、协议、存档或内容版本。
+- 判据：正常视图与全屏都确认效果决定弹窗显示标题与说明并能提交；棋盘目标选择仍走地图；可选与展示列表在弹窗内完成；相关浏览器组全绿。
+- 验证：`npm.cmd run verify:quick` 全绿（56 文件 939 项单测、文本 3875 条）；`npm.cmd run verify -- --e2e=app-play --grep="DEV-274"` 全绿（1 项浏览器）；`npm.cmd run verify -- --e2e=app-play,presentation-choice,music,app-sandbox` 全绿（71 项浏览器，并含构建）。
+- 状态：开发完成、未提交、未打包；待真人在源码版复验。观感项：弹窗在窄屏的宽高与按钮排布。
+
 ## 2026-12-29 · DEV-273 · 去掉精简全屏浅黄底与栏内内层底
 
 - 基线：`master` / `0ae58b9`，保留 DEV-256～272 的未提交全屏改动。
@@ -2805,6 +2882,13 @@ FB-047 的根因与口径、FB-041 的反证过程都逐字写在台账 `cli.mjs
 局部修改目标 30–60 秒，跨模块目标 60–120 秒。超预算只提示诊断，不裁掉覆盖。定向跑（`--e2e`／`--grep`／`--files`／`--areas`）不推进自动基线也不写通过记录，攒下的改动会在下一次默认 verify 或 full 里一并覆盖；反过来，跑过某一分组不代表同一次改动的其它面已被验过。报告、历史与缓存均在 .cache/verify/；REUSE 表示之前通过，不能宣称本轮执行。详细验收记录见本轮交接。
 
 ## 待办
+- **DEV-280（已完成，待真人复验）**：手卡背景口径统一（标准都有底、精简都透明）；精简去掉收起档并自动展开。
+- **DEV-279（已完成，待真人复验）**：精简操作按钮去截断（`overflow: visible`）。
+- **DEV-278（已完成，待真人复验）**：标准档切换修复；网络状态入设置浮窗；精简侧栏定宽；操作坞离底。
+- **DEV-277（已完成，待真人复验）**：镜头窄（≤799px）隐藏缩放滑条，只留百分比与两个按钮。
+- **DEV-276（已完成，待真人复验）**：精简／标准切换改滑块式小按钮（精简／标准短文本），占位更小。
+- **DEV-275（已完成，待真人复验）**：精简全屏背景改冷灰白 `#fafbfc`；精简／标准切换改为 pace-toggle 同款按钮组。
+- **DEV-274（已完成，待真人复验）**：效果决定改用弹窗（正常视图与全屏），标题与触发说明不再只剩选项。
 - **DEV-273（已完成，待真人复验）**：去掉精简全屏浅黄底与玩家列表／地图效果等栏内内层底，回到标准底色。
 - **DEV-272（已完成，待真人复验）**：精简全屏统一浅黄底、地图背景同标准，信息栏改为正经页签与侧栏／底栏。
 - **DEV-271（已完成，待真人复验）**：标准全屏对局日志加长，至少不短于玩家列表高度；横屏小分辨率同步放开内限。

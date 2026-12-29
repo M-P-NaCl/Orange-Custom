@@ -80,6 +80,31 @@ test('DEV-241 an active effect can be selected and confirmed from the standby wi
   expect(commands.at(-1)?.choiceId).toBe('standby-1');
 });
 
+test('DEV-274 effect choices use the popup with title in normal and fullscreen', async ({ page }) => {
+  const catalog = toCatalog(samplePack());
+  const { view, update, commands } = await match(page, true, false, catalog);
+  view.pending = { id: 'effect-decision', actor: 'u0', kind: 'effect', label: '效果决定', description: '触发这次选择的说明。', options: [{ value: 'choice-a', label: '选项甲' }, { value: 'choice-b', label: '选项乙' }] };
+  view.revision++; update();
+  const dialog = page.getByRole('dialog', { name: '效果决定', exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('触发这次选择的说明。');
+  await dialog.getByRole('button', { name: '选项甲', exact: true }).click();
+  await dialog.getByRole('button', { name: '确认选择', exact: true }).click();
+  await expect.poll(() => commands.at(-1)?.value).toBe('choice-a');
+  expect(commands.at(-1)?.choiceId).toBe('effect-decision');
+  view.pending = undefined;
+  view.revision++; update();
+  await page.getByRole('button', { name: '全屏视图', exact: true }).click();
+  view.pending = { id: 'effect-decision-fullscreen', actor: 'u0', kind: 'effect', label: '全屏效果决定', description: '全屏也要显示标题。', options: [{ value: 'choice-b', label: '选项乙' }] };
+  view.revision++; update();
+  const fullDialog = page.getByRole('dialog', { name: '全屏效果决定', exact: true });
+  await expect(fullDialog).toBeVisible();
+  await expect(fullDialog).toContainText('全屏也要显示标题。');
+  await fullDialog.getByRole('button', { name: '选项乙', exact: true }).click();
+  await fullDialog.getByRole('button', { name: '确认选择', exact: true }).click();
+  await expect.poll(() => commands.at(-1)?.value).toBe('choice-b');
+});
+
 test('a follower-held active can be selected from the follower battle choice', async ({ page }) => {
   const catalog = toCatalog(samplePack());
   (catalog.actives ??= {})['follower-ui-active'] = { id: 'follower-ui-active', kind: 'active', name: '随从主动', description: '测试用', author: '', revision: 1, scripts: [], activeType: 'battle', level: 1, cost: 0, maxUses: 3, cooldownAmount: 1, cooldownUnit: 'turn' };
@@ -765,6 +790,8 @@ test('fullscreen view keeps the match interactive and supports the web fallback'
   await expect(page.getByRole('button', { name: '退出全屏', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '展开设置', exact: true }).click();
   await expect(page.getByRole('switch', { name: '自动掷骰', exact: true })).toBeVisible();
+  await expect(page.locator('.fullscreen-settings .status-pill')).toBeVisible();
+  await expect(page.locator('.game-controls > .status-pill')).toHaveCount(0);
   await expect(settingsPanel).toBeVisible();
   expect(await settingsPanel.locator('.motion-toggle').count()).toBeGreaterThanOrEqual(1);
   const settingsBox = (await settingsPanel.boundingBox())!;
@@ -800,6 +827,7 @@ test('fullscreen view keeps the match interactive and supports the web fallback'
   const expandedCard = page.locator('.hand-card').first();
   expect((await expandedCard.boundingBox())!.width).toBeGreaterThanOrEqual(340);
   await expect(expandedCard.locator('p').first()).toBeVisible();
+  expect(await page.locator('.hand-section').evaluate(element => getComputedStyle(element).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
   await page.screenshot({ path: '.cache/screenshots/fullscreen/desktop-expanded.png' });
   // 玩家仍是列表，而不是被强行拆成四角；列表里的详情入口照旧可用。
   expect(await page.locator('.player-list').evaluate(element => getComputedStyle(element).display)).toBe('grid');
@@ -848,7 +876,11 @@ test('fullscreen compact layout keeps the map dominant and switches one informat
     expect(await page.locator('.game-layout').evaluate(element => getComputedStyle(element).display)).toBe('grid');
     expect(await page.locator('.board-area').evaluate(element => getComputedStyle(element).display)).toBe('contents');
     expect(await page.locator('.board-stage').evaluate(element => getComputedStyle(element).display)).toBe('contents');
-    expect(await root.evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(247, 247, 239)');
+    expect(await root.evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(250, 251, 252)');
+    const layoutToggle = page.locator('.compact-toggle');
+    await expect(layoutToggle.getByRole('button')).toHaveCount(2);
+    await expect(layoutToggle.getByRole('button', { name: '精简', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(layoutToggle.getByRole('button', { name: '标准', exact: true })).toHaveAttribute('aria-pressed', 'false');
     expect(await page.locator('.game-sidebar').evaluate(element => getComputedStyle(element).borderTopWidth)).toBe('1px');
     expect(await page.locator('.player-list').evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
     const tabs = page.locator('.compact-tabs .compact-tab');
@@ -884,6 +916,9 @@ test('fullscreen compact layout keeps the map dominant and switches one informat
     await expect(page.locator('.board-stage .hand-section')).toBeVisible();
     await expect(page.locator('.game-sidebar')).toBeHidden();
     expect(await page.locator('.hand-cards').evaluate(element => getComputedStyle(element).display)).toBe('grid');
+    await expect(page.locator('.hand-section .hand-actions button')).toHaveCount(2);
+    await expect(page.locator('.hand-section')).not.toHaveClass(/hand-collapsed/);
+    expect(await page.locator('.hand-section').evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
     await page.screenshot({ path: '.cache/screenshots/fullscreen/mobile-compact-hand.png' });
     await tabs.nth(2).tap();
     await expect(page.locator('.match-log')).toBeVisible();
@@ -973,6 +1008,10 @@ test('fullscreen desktop view scales panels before overlapping when viewport shr
       expect(boxes.playerInfo.bottom).toBeLessThanOrEqual(boxes.hand.top + 1);
       expect(boxes.log.bottom).toBeLessThanOrEqual(boxes.hand.top + 1);
       expect(boxes.action.bottom).toBeLessThanOrEqual(boxes.hand.top + 1);
+      const zoomRange = page.locator('.board-stage > .board-camera .zoom-slider input[type="range"]');
+      const zoomReadout = page.locator('.board-stage > .board-camera .map-zoom-readout');
+      await expect(zoomReadout).toBeVisible();
+      expect(await zoomRange.isVisible()).toBe(viewport.width >= 800);
       await page.screenshot({ path: `.cache/screenshots/fullscreen/desktop-compact-${viewport.width}x${viewport.height}.png` });
     }
   } finally { await context.close(); }
@@ -1069,7 +1108,7 @@ test('fullscreen hand overflow keeps active, hand cards and action buttons reach
   await expect(page.getByRole('button', { name: '移动', exact: true })).toBeVisible();
   const desktopExpanded = await readExpanded();
   expect(desktopExpanded.actionBottom).toBeLessThanOrEqual(desktopExpanded.handTop);
-  expect(desktopExpanded.handBackground).toBe('rgba(0, 0, 0, 0)');
+  expect(desktopExpanded.handBackground).not.toBe('rgba(0, 0, 0, 0)');
   expect(desktopExpanded.actionBackground).toBe('rgba(0, 0, 0, 0)');
   const expectedDesktopBottom = await page.evaluate(() => innerHeight - (21 * innerHeight / 100 + 87));
   expect(desktopExpanded.actionBottom).toBeCloseTo(expectedDesktopBottom, 1);

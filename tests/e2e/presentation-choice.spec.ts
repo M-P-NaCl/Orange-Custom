@@ -82,11 +82,14 @@ test('effects alternate real executed segments with card and ordinary choices (F
   await untilVisible('.presentation-notice');
   await expect(page.locator('.presentation-notice')).toContainText('第二段提示');
   await expect(page.locator('.card-choice')).toHaveCount(0);
-  const next = page.getByRole('button', { name: '继续结算', exact: true });
+  await untilVisible('.card-choice');
+  const next = page.locator('.card-choice').getByRole('button', { name: '继续结算', exact: true });
   for (let i = 0; i < 60 && !(await next.count() && await next.isEnabled()); i++) await page.clock.runFor(250);
   await expect(next).toBeEnabled();
   await expect(page.locator('.presentation-cue')).toHaveCount(0);
-  await next.click(); await answer(2);
+  await next.click();
+  await page.locator('.card-choice').getByRole('button', { name: '确认选择' }).click();
+  await answer(2);
   await untilVisible('.presentation-notice');
   await expect(page.locator('.presentation-notice')).toContainText('第三段提示');
   await page.screenshot({ path: '.cache/screenshots/fb128-sequence.png' });
@@ -194,7 +197,14 @@ test('board actions submit authoritative values for every non-combat choice', as
   for (const kind of ['standby', 'recover', 'challenge', 'home', 'norma', 'effect'] as const) {
     view.pending = { id: `ui-${kind}`, actor: 'u0', kind, label: `测试 ${kind}`, options: [{ value: `value-${kind}`, label: `提交 ${kind}` }] };
     update();
-    await page.locator('.board-stage .board-action-dock').getByRole('button', { name: `提交 ${kind}`, exact: true }).click();
+    if (kind === 'effect') {
+      const dialog = page.getByRole('dialog', { name: `测试 ${kind}`, exact: true });
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole('button', { name: `提交 ${kind}`, exact: true }).click();
+      await dialog.getByRole('button', { name: '确认选择', exact: true }).click();
+    } else {
+      await page.locator('.board-stage .board-action-dock').getByRole('button', { name: `提交 ${kind}`, exact: true }).click();
+    }
     await expect.poll(() => commands.at(-1)?.value).toBe(`value-${kind}`);
     expect(commands.at(-1)?.choiceId).toBe(`ui-${kind}`);
     expect(commands.at(-1)?.id).toBeTruthy();
@@ -225,7 +235,10 @@ test('path and warp targets support keyboard and pointer without confusing arbit
   }
   view.pending = { ...view.pending!, id: 'ui-effect', kind: 'effect' }; update();
   await expect(page.locator('.board-panel[role="button"]')).toHaveCount(0);
-  await page.locator('.board-action-dock').getByRole('button', { name: '选此格' }).click();
+  const effectDialog = page.getByRole('dialog', { name: '选择目的地 warpNode', exact: true });
+  await expect(effectDialog).toBeVisible();
+  await effectDialog.getByRole('button', { name: '选此格', exact: true }).click();
+  await effectDialog.getByRole('button', { name: '确认选择', exact: true }).click();
   await expect.poll(() => commands.at(-1)?.choiceId).toBe('ui-effect');
 });
 
@@ -304,8 +317,8 @@ test('hand modes retain inspection and confirmation, reopen on a new choice and 
   await expect(page.locator('.card-choice')).toBeVisible();
   // 选项不是卡片时维持原通用按钮弹窗。
   view.pending = { id: 'ui-effect-text', actor: 'u0', kind: 'effect', label: '选一个', options: [{ value: 'a', label: '甲' }, { value: 'b', label: '乙' }] }; update();
-  await expect(page.locator('.card-choice')).toHaveCount(0);
-  await expect(page.locator('.action-options button', { hasText: '甲' })).toBeVisible();
+  await expect(page.locator('.card-choice')).toBeVisible();
+  await expect(page.locator('.card-choice').locator('button', { hasText: '甲' })).toBeVisible();
   await expect(page.getByRole('button', { name: '选择卡片' })).toHaveCount(0);
   view.players[0].hand[0].definitionId = '__hidden'; update();
   await expect(card).toContainText('未知卡片');

@@ -13,6 +13,8 @@
   flex: 0 0 auto; min-height: 48px; margin: 0; padding: 6px 12px;
   border-bottom: 1px solid #dce2ce; background: #f7f7efe8; z-index: 20;
 }
+.game-page.fullscreen-view .game-controls { min-width: 0; overflow-x: auto; overscroll-behavior: contain; }
+.game-page.fullscreen-view .fullscreen-toggle { position: sticky; right: 0; z-index: 1; background: var(--paper); }
 .game-page.fullscreen-view > .extra-turn-banner,
 .game-page.fullscreen-view > .offline-banner { position: absolute; top: 52px; left: 12px; right: 12px; z-index: 30; }
 .game-page.fullscreen-view .game-layout {
@@ -125,8 +127,13 @@ html[data-theme="dark"] .game-page.fullscreen-view .board-stage .hand-section { 
 .game-page.fullscreen-view .board-stage > .game-presentation { inset: 140px 0 130px; }
 .game-page.fullscreen-view .board-stage .hand-expanded {
   width: min(1080px, calc(100% - 24px)); max-height: 42dvh; overflow-y: auto;
+}
+.game-page.fullscreen-view.compact-view .board-stage .hand-expanded {
   /* 展开后的手牌只保留卡面背景，不再用整块面板遮住上方操作按钮。 */
   background: transparent !important; border: 0 !important; box-shadow: none;
+}
+.game-page.fullscreen-view.compact-view .board-stage .hand-section {
+  background: transparent !important; border: 0 !important; box-shadow: none !important;
 }
 .game-page.fullscreen-view .board-stage .hand-expanded .hand-cards {
   justify-content: flex-start; max-height: 34dvh; overflow-y: auto;
@@ -202,6 +209,9 @@ html[data-theme="dark"] .game-page.fullscreen-view .fullscreen-settings { backgr
 .game-page.fullscreen-view .board-stage > .board-camera {
   flex-wrap: nowrap; align-items: center; gap: 4px; padding: 4px 6px;
   max-width: min(300px, 32vw); overflow-x: auto; overscroll-behavior: contain;
+}
+@media (max-width: 799px) {
+  .game-page.fullscreen-view .board-stage > .board-camera .zoom-slider input[type="range"] { display: none; }
 }
 .game-page.fullscreen-view .board-stage > .board-camera .zoom-slider { width: auto; flex: 1 1 88px; min-width: 72px; gap: 4px; }
 .game-page.fullscreen-view .board-stage > .board-camera .zoom-slider input[type="range"] { height: 16px; }
@@ -301,12 +311,29 @@ html[data-theme="dark"] .game-page.fullscreen-view .match-log {
 
 /* 精简全屏布局：地图占主体，信息收进统一一栏并用页签切换。
    横屏信息栏在右方，竖屏信息栏在下方；地图只保留当回合玩家与镜头操作。 */
+.game-page.fullscreen-view.compact-view { background: #fafbfc; }
+html[data-theme="dark"] .game-page.fullscreen-view.compact-view { background: #1c1c1c; }
 .game-page.fullscreen-view.compact-view .board-area,
 .game-page.fullscreen-view.compact-view .board-stage { background: transparent; }
-.game-page.fullscreen-view.compact-view .compact-toggle {
-  display: inline-flex; align-items: center; gap: 6px;
-  min-height: 36px; padding: 6px 10px; font-size: 13px;
+.game-page.fullscreen-view .compact-toggle.layout-switch {
+  position: relative; display: inline-flex; align-items: center; flex: 0 0 auto; min-height: 32px; padding: 2px;
+  border: 1px solid #dce2ce; border-radius: 999px; background: var(--paper); overflow: hidden;
 }
+.game-page.fullscreen-view .layout-switch-thumb {
+  position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc(50% - 2px);
+  border-radius: 999px; background: var(--sage); transition: transform .18s ease;
+  pointer-events: none;
+}
+.game-page.fullscreen-view .layout-switch[data-active="standard"] .layout-switch-thumb { transform: translateX(100%); }
+.game-page.fullscreen-view .layout-switch-button {
+  position: relative; z-index: 1; flex: 0 0 auto; border: 0; background: transparent;
+  min-height: 28px; padding: 4px 12px; font-size: 12px; font-weight: 650; color: var(--ink);
+}
+.game-page.fullscreen-view .layout-switch-button[aria-pressed="true"] { color: var(--green); }
+html[data-theme="dark"] .game-page.fullscreen-view .compact-toggle.layout-switch { border-color: #3f3f3f; background: #272727; }
+html[data-theme="dark"] .game-page.fullscreen-view .layout-switch-thumb { background: #334d3a; }
+html[data-theme="dark"] .game-page.fullscreen-view .layout-switch-button { color: #dadada; }
+html[data-theme="dark"] .game-page.fullscreen-view .layout-switch-button[aria-pressed="true"] { color: #a8d0ae; }
 .game-page.fullscreen-view.compact-view > .game-toolbar {
   min-height: 40px; padding: 4px 8px; font-size: 12px;
   flex-wrap: nowrap; overflow: visible;
@@ -339,7 +366,7 @@ html[data-theme="dark"] .game-page.fullscreen-view .match-log {
 @media (orientation: landscape) {
   .game-page.fullscreen-view.compact-view .game-layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(240px, 32vw);
+    grid-template-columns: minmax(0, 1fr) 280px;
     grid-template-rows: auto minmax(0, 1fr);
     grid-template-areas: "map tabs" "map panel";
     gap: 8px; padding: 8px;
@@ -353,7 +380,7 @@ html[data-theme="dark"] .game-page.fullscreen-view .match-log {
   .game-page.fullscreen-view.compact-view .game-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto minmax(0, 38dvh);
+    grid-template-rows: minmax(0, 1fr) auto minmax(0, 240px);
     grid-template-areas: "map" "tabs" "panel";
     gap: 8px; padding: 8px;
   }
@@ -410,13 +437,13 @@ html[data-theme="dark"] .game-page.fullscreen-view.compact-view .game-sidebar .g
 html[data-theme="dark"] .game-page.fullscreen-view.compact-view .player-status,
 html[data-theme="dark"] .game-page.fullscreen-view.compact-view .map-active-effects { background: transparent; border-color: transparent; }
 .game-page.fullscreen-view.compact-view .board-action-dock {
-  grid-area: map; align-self: end; justify-self: center;
+  grid-area: map; align-self: end; justify-self: center; margin-bottom: 10px;
   position: relative; left: auto; bottom: auto; display: flex; z-index: 7;
   width: auto; max-width: min(560px, 92%); transform: none; padding: 0;
   background: transparent; border: 0; box-shadow: none;
 }
 .game-page.fullscreen-view.compact-view .board-action-dock .action-options {
-  flex-wrap: nowrap; justify-content: center; overflow-x: auto; overscroll-behavior: contain;
+  flex-wrap: nowrap; justify-content: center; overflow: visible; overscroll-behavior: contain;
 }
 .game-page.fullscreen-view.compact-view .board-action-dock .action-options .button {
   flex: 0 0 auto; min-width: 92px; min-height: 40px; padding: 6px 10px; font-size: 13px;

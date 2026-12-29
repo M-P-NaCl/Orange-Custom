@@ -664,6 +664,8 @@ export const uiRoomTexts = {
   'room.ui.settings_expand': '展开设置',
   'room.ui.compact_view': '精简布局',
   'room.ui.standard_view': '标准布局',
+  'room.ui.compact_short': '精简',
+  'room.ui.standard_short': '标准',
   'room.ui.compact_panel': '精简信息栏',
   'room.ui.compact_tab_players': '玩家',
   'room.ui.compact_tab_hand': '手卡',

@@ -18,9 +18,10 @@ const hiddenCard: CardDefinition = {
   author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [],
 };
 
-export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
+export function GameHand({ game, enabled, selectedCard, onSelect, onInspect, compact }: {
   game: PlayerView; enabled: boolean; selectedCard?: string;
   onSelect: (uid: string) => void; onInspect: (definition: Definition) => void;
+  compact?: boolean;
 }) {
   const me = game.players.find(player => player.id === game.you)!;
   const choice = game.pending;
@@ -34,11 +35,17 @@ export function GameHand({ game, enabled, selectedCard, onSelect, onInspect }: {
   useEffect(() => {
     if (needsHand) setMode(previous => previous === 'collapsed' ? 'compact' : previous);
   }, [choice?.id, needsHand]);
+  // DEV-280：精简模式没有「收起」档；切进精简时若还收着，自动展开。
+  useEffect(() => {
+    if (compact) setMode(previous => previous === 'collapsed' ? 'expanded' : previous);
+  }, [compact]);
 
   return <section className={`hand-section hand-${mode}`} aria-label={t('room.ui.s221')}>
     <div className="hand-heading"><h3>{t('room.ui.jsx.15')}<span>{t('room.ui.jsxp.2', { p0: tp(me.handCount), p1: tp(me.handKeep) })}</span></h3>
       <div className="hand-actions" role="group" aria-label={t('room.ui.s222')}>
-        {([['collapsed', t('room.ui.s223')], ['compact', t('room.ui.s224')], ['expanded', t('room.ui.s225')]] as const).map(([value, label]) =>
+        {([['collapsed', t('room.ui.s223')], ['compact', t('room.ui.s224')], ['expanded', t('room.ui.s225')]] as const)
+          .filter(([value]) => !(compact && value === 'collapsed'))
+          .map(([value, label]) =>
           <button key={value} type="button" className="button secondary" aria-pressed={mode === value}
             aria-controls={cardsId} onClick={() => setMode(value)}>{label}</button>)}
       </div>
