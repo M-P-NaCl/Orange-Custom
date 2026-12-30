@@ -20,6 +20,15 @@ test('connects execution and object ports, undoes changes, saves and reloads the
   await expect(page.locator('.react-flow__node')).toHaveCount(2);
   // FB-127: ordinary wheel/trackpad scrolling is not graph zoom.
   const graphViewport = page.locator('.react-flow__viewport');
+  // 挂载时 fitView 会异步写一次视口，画布尺寸可能还没落定：先等变换稳定再取基线，
+  // 否则滚轮缩放断言会跟初始 fit 竞态（基线拿到的是 fit 之前的中间态）。
+  let settledStyle = '';
+  await expect.poll(async () => {
+    const now = (await graphViewport.getAttribute('style')) ?? '';
+    const stable = now !== '' && now === settledStyle;
+    settledStyle = now;
+    return stable;
+  }, { timeout: 10000 }).toBe(true);
   const beforeWheel = await graphViewport.getAttribute('style');
   expect(await page.locator('.react-flow__pane').evaluate(node => !node.dispatchEvent(new WheelEvent('wheel', { deltaY: 38.5, bubbles: true, cancelable: true })))).toBe(false);
   await expect(graphViewport).toHaveAttribute('style', beforeWheel!);

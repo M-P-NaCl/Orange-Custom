@@ -1,5 +1,16 @@
 # 项目进度与交接
 
+## 2026-12-30 · 1.5.0-preview.2 预览包：预览1 之后的星星事件与 0 点伤害波、AI 动态费用修复、音乐扩展与全屏默认档（DEV-285～290）
+
+- 基线：`master` / `8b81238`（星星事件），接手时工作树干净。真人指令：「将项目目前状态打包为新的预览包，并总结与预览1的差异（新内容/修复/优化）」。
+- 版本面：`package.json`／`package-lock.json` 升 `1.5.0-preview.2`（versionCode 派生 `105000002`）；`README.md`、`docs/ANDROID.md`、`试玩说明.md` 同步（本版更新重写为 DEV-285～290 摘要、版本历史加 `1.5.0-preview.2` 行并保留 `1.5.0-preview.1` 行、音乐一句补播客节目与分 P、对局一节全屏默认档改按设备分类）。`APP_VERSION`／`RULE_VERSION`／`PROTOCOL_VERSION`／`CONTENT_VERSION` 全部不动（`0.1.0`／`oj-normal-3.30.1-forge-1`／5／11）——本版没有内容形状变化，规则、作品包与存档格式不变；「玩家星星变化时」只是新增事件枚举，旧作品照常通过校验。
+- 包含：DEV-285～290——「玩家星星变化时」事件（带符号变化量与变化后的星星，三颗参数，登记点只有 `helpers.changeStars` 一个漏斗）；游戏逻辑「0 点伤害」（一笔伤害落在 0 上照发日志、`onDamage` 与演出、不倒地；闪避成功完全不产生伤害、双方调整不参与）；手卡上限与用卡次数可以等于 0；网易云播客节目与 Bilibili 分 P 音乐；AI 动态费用卡「找不到费用计算子图」修复（`bindCostGraph` 补回单件与批量两条入口的绑定，`rewrite` 键表补 `conditionGraphId`）；全屏默认档按设备显示效果分类（手机竖屏、手机横屏／矮窗口与平板竖屏默认精简）。
+- 打包中修（两处，均为验证缺口，不改玩法）：① `tests/e2e/graph-edit.spec.ts`——FB-127 滚轮缩放用例跟挂载时 fitView 竞态：画布尺寸未落定时初始 fit 会缩出视口写变换，`beforeWheel` 拿到 fit 之前的中间态，「滚轮不缩放」确定性失败（两次运行同值；回退 `src/engine/helpers.ts` 或 `src/client/musicPlayer.ts` 任一处——bundle 时序——即通过，证明是时序缺口不是行为变化）。改为先等视口变换稳定（连续两次采样相同）再取基线。② `tests/e2e/app-shell.spec.ts`——FB-129 的 390×600 一段：触摸编辑档默认收起检查器（`inspectorOpen` 默认 false），原用例用瞬时 `marker.isVisible()` 把关开关，跟 compact 档切换竞态（把关时面板还开着、随后被档切换收起，scrollIntoView 重试 81 次 45s 超时）。改按「节点属性／收起属性」按钮的 `aria-expanded` 把关、点开后 `expect(marker).toBeVisible()`。
+- 发行：`npm.cmd run package:all`（内部一次 `verify:full -- --keep-going`，同一构建打 Windows ZIP 与签名 arm64 APK，含包内冒烟与 Android 原生双向 LAN 验收）。full 全绿：verification 23 项、tsc 0 错、词条 3899 条／24 域、节点 136／47、单测 61 文件 971 项、浏览器 263 项／25 组（131.3s，全程 192.8s）；原生 11 项 PASS。耗时提醒保留八组（app-library／app-network／app-play／app-sandbox／app-workshop／graph-config／presentation-choice／presentation-data，20s 预算既有口径；app-network 31.5s 为本次新超）。慢测试提醒两条照旧（kicks／spectating 22.1s、FB-136 手机 13.0s）。
+- 产物：Build `f2bc16027eefdd7c`。`release/OrangeCustom-1.5.0-preview.2-win-x64.zip` 42,550,465 字节，SHA-256 `8eed6872f77e687f5f264bc9d097eefbf45c4ecf670c232a2255f35d1c3d3e0f`；`release/OrangeCustom-1.5.0-preview.2-android-arm64-v8a.apk` 100,223,859 字节，versionCode `105000002`、非 debug、签名 `a3b75c3c…8282`（与 preview.1 同钥，可覆盖安装），SHA-256 `03109e00123d827e1ce644aafccd60714e467c025d39651224dfbf414549a1b9`；两份侧车与联合清单 `release/OrangeCustom-1.5.0-preview.2-release.json` 一致。发行入口把 6 份旧产物（preview.4）搬进 `release/previous/`；`release/` 并排保留 1.5.0-preview.2／1.5.0-preview.1／1.4.0，已解压交付目录未动。
+- 原生与冒烟：Windows 包内独立启动冒烟通过（空 PATH、包内 node.exe 启动；网页、内容、离线图标、房主端口、权限与退出均正常）；APK 签名及 16 KB ZIP／ELF 对齐通过；专用 x86_64 模拟器 11 项全部 PASS（隔离测试应用与原生服务、WebView 工坊、原生桥文件往返、系统文档保存往返、离线开局、完整备份恢复、Android／Windows 双向 LAN 与私有状态、后台与 Activity 重建、同签名覆盖安装与续存）。
+- 状态：1.5.0-preview.2 预览包发布完成。版本面提交为「1.5.0预览2」（`4af635e`）；两处打包中修与本条记录随后提交为「1.5.0-preview.2 预览包」。arm64 实机、跨网络公网联机的 Windows／Android 真机双向验收仍待真人复验，模拟器通过不代替实机。包内 `docs/DEVELOPMENT.md` 为打包前快照，不含本条记录。
+
 ## 2026-12-30 · DEV-290 · 增加「玩家星星变化时」的事件与对应图
 
 - 基线：`master` / `8de3341`，接手时工作树带着 DEV-289（0 点伤害波）的未提交改动，保留不动。

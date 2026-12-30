@@ -46,7 +46,11 @@ test('explanation popups escape the clipped inspector and stay readable at viewp
   await page.screenshot({ path: '.cache/screenshots/fb129-inspector.png' });
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 390, height: 600 });
-  if (!await marker.isVisible()) await page.getByRole('button', { name: '节点属性', exact: true }).click();
+  // 触摸编辑档默认收起检查器（inspectorOpen 默认 false）：用「节点属性／收起属性」按钮打开，
+  // 并以 aria-expanded 把关、再等 marker 可见——用瞬时 isVisible 会把关跟 compact 档切换竞态。
+  const inspectorToggle = page.getByRole('button', { name: /^(节点属性|收起属性)$/ });
+  if (await inspectorToggle.getAttribute('aria-expanded') !== 'true') await inspectorToggle.click();
+  await expect(marker).toBeVisible();
   await marker.scrollIntoViewIfNeeded();
   await marker.click();
   await expect.poll(readable).toBe(true);
