@@ -121,9 +121,11 @@ export function mountMusic(container: HTMLElement, music: Music, report: (status
       });
     }).catch(() => ready('failed'));
   } else if (music.source === 'bilibili') {
-    iframe(`https://player.bilibili.com/player.html?${new URLSearchParams({ bvid: parsed.key.split(':')[1], p: '1', autoplay: '1', danmaku: '0' })}`);
+    const video = new URL(parsed.url);
+    iframe(`https://player.bilibili.com/player.html?${new URLSearchParams({ bvid: parsed.key.split(':')[1], p: video.searchParams.get('p') ?? '1', autoplay: '1', danmaku: '0' })}`);
   } else {
-    iframe(`https://music.163.com/outchain/player?${new URLSearchParams({ type: '2', id: parsed.key.split(':')[1], auto: '1', height: '66' })}`);
+    const track = new URL(parsed.url);
+    iframe(`https://music.163.com/outchain/player?${new URLSearchParams({ type: track.pathname === '/program' ? '4' : '2', id: track.searchParams.get('id')!, auto: '1', height: '66' })}`);
   }
   return { dispose, play() { if (active) play(); }, pause() { if (active) pause(); } };
 }

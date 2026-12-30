@@ -166,6 +166,12 @@ describe('normal rules and deterministic games', () => {
     q.statuses.push({ id: 'st-cu', sourceId: 'test-lock', sourcePlayer: 'u0', stat: 'cardUses', amount: -1, remaining: 3, unit: 'turn' });
     standby();
     expect(s.pending?.options.map(o => o.value)).toEqual(['move']);
+    // DEV-287：属性本身写成 0（不靠修正压）——待机同样完全不给出卡项。
+    u0().statuses = u0().statuses.filter(st => st.id !== 'st-cu');
+    s.catalog.characters['seed-wanderer'].cardUses = 0;
+    u0().cardsPlayed = 0; u0().stars = 99;
+    standby();
+    expect(s.pending?.options.map(o => o.value)).toEqual(['move']);
   });
   it('records standard-event subscriptions on ordinary cards while in hand (FB-020)', () => {
     let s = game(1);
@@ -1110,6 +1116,20 @@ describe('normal rules and deterministic games', () => {
     }
     expect(after.players[0].hand).toHaveLength(1);
     expect(after.pending?.kind).not.toBe('discard');
+
+    // DEV-287：手牌上限本身写成 0——回合结束逐张弃到空手为止，之后照常走回合结束结算。
+    const zero = game();
+    zero.catalog.characters['seed-wanderer'].handKeep = 0;
+    expect(stat(zero, 'u0', 'handKeep')).toBe(0);
+    let z = finish(zero);
+    expect(z.pending?.kind).toBe('discard');
+    expect(z.pending?.label).toBe('手牌 3/0，选择一张丢弃');
+    for (let discarded = 0; discarded < 3; discarded++) {
+      expect(z.pending?.kind).toBe('discard');
+      z = choose(z, z.players[0].hand[0].uid);
+    }
+    expect(z.players[0].hand).toHaveLength(0);
+    expect(z.pending?.kind).not.toBe('discard');
 
     // FB-061（真人 11-12 22:49）：手牌上限不再归「调整属性」管。旧作品或旧存档里真读到这一项，
     // 执行时按错误报出来（内容与编译期校验本来就拦这一项），不会悄悄落到胜利数上。

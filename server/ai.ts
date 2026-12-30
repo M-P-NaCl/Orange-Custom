@@ -9,6 +9,7 @@ import { aiDocumentRequestSchema, aiRequestSchema, aiSystemPrompt, decodeAiEffec
 import { buildCustomEffectAiDocument } from '../src/shared/customEffectAi';
 import { CUSTOM_EFFECT_LIMITS } from '../src/shared/customEffectRuntime';
 import { definitionSchema, mergePack, validatePack } from '../src/shared/content';
+import { bindCostGraph } from '../src/shared/cardCost';
 import { CONTENT_VERSION, type Definition } from '../src/shared/types';
 import { BATCH_AI_DOCUMENT_GUIDE, BATCH_AI_KINDS, BATCH_AI_TEXT_HEADING, batchDefaultName, batchDocumentRequestSchema, batchImportRequestSchema, batchStarterDefinition, batchSystemPrompt, parseBatchAiResponse, type BatchAiKind } from '../src/shared/batchAi';
 import { samplePack, toCatalog } from '../src/shared/sample';
@@ -162,9 +163,15 @@ function normalizeBatchCandidate(raw: unknown, author: string, references: Defin
   if (effects !== undefined) {
     // 批量与单件共用 effects 快照；先补 Defaults，再经同一解码器返回内部 effectGraph。
     const original = definitionSchema.parse({ ...merged, effectGraph: undefined }) as Definition;
-    return decodeAiEffects(effects as AiExchange, original, references);
+    return bindCostGraphIfNeeded(decodeAiEffects(effects as AiExchange, original, references));
   }
-  return definitionSchema.parse(merged) as Definition;
+  return bindCostGraphIfNeeded(definitionSchema.parse(merged) as Definition);
+}
+// 费用图绑定（DEV-288）：批量通道里 AI 直接给 effectGraph（或不带 effects）时，decodeAiEffects 那条补回
+// 逻辑不走——这里按同一套口径把「费用来自动态计算」的绑定补上，否则开了动态费用却没绑费用图的作品
+// 当场报「找不到费用计算子图」。effects 那条已经补过，这里认得出就原样返回。
+function bindCostGraphIfNeeded(definition: Definition): Definition {
+  return definition.kind === 'card' && definition.dynamicCost ? bindCostGraph(definition) : definition;
 }
 function diagnosticsFor(error:unknown) {
   return error instanceof z.ZodError ? error.issues.slice(0,12).map(v=>({path:v.path.join('.'),message:v.message})) : [{message:error instanceof Error?error.message:t('server.plain_81'),...(error instanceof EffectLocationError?{graphId:error.location.graphId,nodeId:error.location.nodeId,portId:error.location.portId}:{})}];

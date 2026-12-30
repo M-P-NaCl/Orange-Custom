@@ -152,6 +152,8 @@ FB-120（真人 2026-11-30）给「这位玩家身上挂着某份储备效果／
 
 ## 音乐状态与播放器（DEV-90）
 
+DEV-286 扩展网易云节目 `/program?id=…` 的规范化与外链播放器 `type=4`，单曲继续使用 `type=2`。Bilibili 保留正整数 `p` 参数并传给嵌入播放器；省略与 `p=1` 共用原有资源标识，其余分 P 各有独立标识。两项均沿用 `{source,url}` 存储结构。
+
 地图／角色增加可选 `music: {source,url}`，六来源的纯 URL 校验与资源身份规范化位于 `src/shared/music.ts`。运行期使用带 `$music` 标记的专门值与 `{kind:'music'}` 端口类型；图编译、变量／容器／子图、内容包与存档值校验共用该类型。音乐的空值为 null，不增加音乐常量创建 UI，不转为文本／数值。新增 `playMusic` 动作与角色／地图的音乐属性；AI 交换和节点清单同步。
 
 DEV-93：`DIRECT_MUSIC_ENABLED=false` 暂停直链开放，`availableMusicSources` 控制创作菜单；MusicPanel 和低层 mountMusic 在加载前共同检查来源开关，已有直链即使经开局、升级、节点或导入内容选中也不会请求资源，不提供试听／原站操作。保留 direct 类型、URL 校验、存储与原生适配器，不删除或迁移既有作品。将来需要开放时统一调整此常量并复验直链；不提供客户端可自行绕过的开关。
@@ -391,7 +393,7 @@ FB-057 定了「公开列表」的可见性与兼容口径，核心是一条：�
 
 FB-058 定了常驻「属性固定」的结算位置，它和「常驻属性修正」只差这一步，写在这里防止将来又出现「两条都改了、读数却说不清是谁赢」：
 
-- **固定只改写 `stat()` 里的那一笔修正，不新增第二条读数通道**。`helpers.stat()` 仍是攻防躲 / 恢复 / 移动 / 手牌上限 / 可用卡片次数这些读数的唯一出口：FB-058 把「这笔修正」换算成「固定值 − 基础值」，于是下面各条既有的上下限与写法（生命上限 / 恢复至少 1、手牌上限至少留一张、可用卡片次数 0..64、攻防躲 −100 万..9、旧作品缺字段按默认值）**一条都不用改**，固定不会绕过它们造出界外数值。当初先试的是「加一个提前 return 把合计顶掉」，那会把上下限复制成两份、还会漏掉 `move` 这种「合计本身就是结果」的属性——现在这个写法经实测在固定值写 0、写 500、写 999 这些边角上都落在既有边界内。
+- **固定只改写 `stat()` 里的那一笔修正，不新增第二条读数通道**。`helpers.stat()` 仍是攻防躲 / 恢复 / 移动 / 手牌上限 / 可用卡片次数这些读数的唯一出口：FB-058 把「这笔修正」换算成「固定值 − 基础值」，于是下面各条既有的上下限与写法（生命上限 / 恢复至少 1、手牌上限与可用卡片次数至少 0（可用卡片次数最多 64）、攻防躲 −100 万..9、旧作品缺字段按默认值）**一条都不用改**，固定不会绕过它们造出界外数值。当初先试的是「加一个提前 return 把合计顶掉」，那会把上下限复制成两份、还会漏掉 `move` 这种「合计本身就是结果」的属性——现在这个写法经实测在固定值写 0、写 500、写 999 这些边角上都落在既有边界内。
 - **没钉这条属性时必须答 `undefined`，不能交回合计**。`shared/statFixes.ts` 的 `pinnedStatValue` 用 `undefined` 表达「没有固定」；第一版让它「没固定就返回传进来的合计」，结果每个属性都被当成钉住（手牌上限 3 被算成 `3 + (0 − 3)`＝1、恢复 5 变 1），单测 `tests/stat-fixes.test.ts` 第一条里那句 `pinnedStatValue({}, 'atk') === undefined` 就是钉这个区别的。
 - **收集是第三条只读通道，遍历仍是 `passiveSources` 那一份**。`effects.ts` 的 `evaluatePassiveStatFixes` 与 `evaluatePassiveModifier` / `evaluatePassiveCardRules` 同一套（`stat: 'statFixes'`、累加器 `passive.fixes`），图里任何一步出错都只当「这份作品这次没贡献固定」，不把整局带崩；顺序语义「同一个属性以最晚结算到的为准」沿用 FB-021 骰子点数限定那条：同一条来源里后写的语句覆盖前写的，多个来源之间按 `passiveSources` 的固定遍历顺序（手牌顺序）后者覆盖前者。
 - **可固定的属性只有那七项，骰子三项不参与**。清单只在 `shared/statFixes.ts` 的 `FIXABLE_STATS` 写一次，zod（`content.ts`）、编译期检查（`compiler.ts`）、属性页下拉（`graph/configuration.ts`）与引擎结算都读它。骰子的数量 / 倍率 / 点数各有 FB-021 定的合并口径（累加、相乘、点数限定以最后为准），不走进属性读数，硬套「固定」会和那套打架；要限定骰子点数仍用「限制骰子点数」。
@@ -585,6 +587,6 @@ FB-136 触屏追加（DEV-186）：Board 在 SVG 的 pointerdown 捕获阶段，
 
 ## 批量 AI 创建（FB-150 / DEV-255）
 
-批量面板复用单作品 AI 的“生成文档＋上传 JSON＋异步任务”通道，不引入第三方直连或游戏端对话状态。`src/shared/batchAi.ts` 只负责批量请求／回复 schema、起手 Definition 和给模型看的确认指令；`server/ai.ts` 的 `batchDocument`／`importBatch` 复用现有 `prepare`、`decodeAiEffects`、`validatePack`、`mergePack` 和 `layoutCandidate`。批量作品可携带与单件通道相同的 `effects` 快照，服务端先补 Defaults，再统一解码为内部的 `effectGraph`，因此响应中的候选直接带完整效果。
+批量面板复用单作品 AI 的“生成文档＋上传 JSON＋异步任务”通道，不引入第三方直连或游戏端对话状态。`src/shared/batchAi.ts` 只负责批量请求／回复 schema、起手 Definition 和给模型看的确认指令；`server/ai.ts` 的 `batchDocument`／`importBatch` 复用现有 `prepare`、`decodeAiEffects`、`validatePack`、`mergePack` 和 `layoutCandidate`。批量作品可携带与单件通道相同的 `effects` 快照，服务端先补 Defaults，再统一解码为内部的 `effectGraph`，因此响应中的候选直接带完整效果。DEV-288（真人 2026-12-30：「AI 生成动态费用的卡片会出现『找不到费用计算子图』」，复验又补「批量生成仍然会报」）：AI 通道重建候选时图 ID 全部重编号，但费用图绑定没人补——单件继承草稿的 `costGraphId`、快照一旦丢掉那张图就悬空；批量带 `effects` 的用空 effectGraph 的起手 Definition 当 original、ID 表为空、快照里所有图都被换成新 ID 而 `costGraphId` 仍是旧值或 undefined，**批量直接给 `effectGraph`（不走 `decodeAiEffects`）的那条更是从头没人绑**。现在收口在 `shared/cardCost.ts` 的 `bindCostGraph`（开了 `dynamicCost` 就按「认得出沿用、认不出生成」补回，复用 `dynamicCostPatch`）：`decodeAiEffects` 的 `convert` 编译前调它，`normalizeBatchCandidate` 两条分支返回前也都过一遍；`rewrite` 的重编号键表同时补上 `conditionGraphId`（「卡片条件」那颗计算子图，此前同样会悬空）。
 
 工坊只接收一个包含全部需求的文本文件和可选引用清单，AI 回复按数组返回作品草稿；服务端用新建作品 Defaults 补齐 `id`、`revision` 等深层字段，并保留 AI 主动指定的工坊可触及属性。服务端先逐项校验 ID／种类，再把整批与当前 catalog 经 `mergePack` 检查跨引用和重复 ID，布局通过后才返回候选。工坊在全部通过后调用现有 `savePack` 一次落库；任何一项失败均不保存。确认由 AI 在自己的对话中先整理并请用户确认，再写最终 JSON，游戏端协议、存档和内容版本均不动。直接上传 AI 回复 JSON 不要求先上传需求文本，只有生成文档需要文本。

@@ -1,6 +1,6 @@
 export const musicTexts = {
   'music.label': '音乐', 'music.direct': '直链', 'music.netease': '网易云音乐',
-  'music.source': '音乐来源', 'music.url': '音乐链接', 'music.invalid': '请提供与来源匹配的完整 HTTPS 单曲／视频链接；不支持短链、列表或网页分享直链。',
+  'music.source': '音乐来源', 'music.url': '音乐链接', 'music.invalid': '请提供与来源匹配的完整 HTTPS 单曲、播客节目或视频链接；不支持短链、列表或网页分享直链。',
   'music.preview': '试听', 'music.stop': '停止', 'music.retry': '重试', 'music.open': '打开原站',
   'music.enabled': '播放音乐', 'music.allowed': '允许音乐', 'music.forbidden': '房主已禁止本局音乐',
   'music.help': '音乐由每位玩家直接加载。关闭后不加载外部播放器；浏览器可能仍需点击播放。',

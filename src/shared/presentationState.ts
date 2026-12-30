@@ -47,7 +47,7 @@ export function capturePresentation(s: GameState, combatOf?: (id: string) => Uni
       const gifts = new Map<string, number>();
       for (const card of p.hand) if (s.catalog.cards[card.definitionId]?.cardType === 'gift') gifts.set(card.definitionId, (gifts.get(card.definitionId) ?? 0) + 1);
       // 快照里的战斗属性优先取引擎实时结算；手牌上限与可用卡片次数仍按角色属性加状态与常驻近似。
-      const handKeep = Math.max(1, (s.catalog.characters[p.characterId]?.handKeep ?? DEFAULT_HAND_KEEP)
+      const handKeep = Math.max(0, (s.catalog.characters[p.characterId]?.handKeep ?? DEFAULT_HAND_KEEP)
         + p.statuses.filter(status => status.stat === 'handKeep' && !s.disabled.includes(status.sourceId)).reduce((total, status) => total + status.amount, 0));
       const cardUses = Math.max(0, Math.min(64, (s.catalog.characters[p.characterId]?.cardUses ?? DEFAULT_CARD_USES)
         + p.statuses.filter(status => status.stat === 'cardUses' && !s.disabled.includes(status.sourceId)).reduce((total, status) => total + status.amount, 0)));

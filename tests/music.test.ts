@@ -38,6 +38,8 @@ describe('music sources and content', () => {
     { source: 'bilibili', url: 'https://www.bilibili.com/video/BV1B7411m7LV' },
     { source: 'spotify', url: 'https://open.spotify.com/intl-zh/track/0Lr4kGOYn9l83EjuK6cZFQ?si=abc' },
     { source: 'netease', url: 'https://music.163.com/#/song?id=347230' },
+    { source: 'netease', url: 'https://music.163.com/#/program?id=2518062432' },
+    { source: 'bilibili', url: 'https://www.bilibili.com/video/BV1B7411m7LV?p=2' },
   ] as Music[])('accepts and normalizes $source without network access', music => {
     expect(musicSchema.safeParse(music).success).toBe(true);
     expect(parseMusic(music).key).toContain(`${music.source}:`);
@@ -47,10 +49,25 @@ describe('music sources and content', () => {
     expect(parseMusic(mapMusic).url).toBe(mapMusic.url);
     expect(musicKey({ source: 'netease', url: 'https://music.163.com/song?id=347230' })).toBe(musicKey({ source: 'netease', url: 'https://music.163.com/#/song?id=347230' }));
   });
+  it('keeps podcast and video page identities distinct and normalizes equivalent links', () => {
+    const netease = (url: string) => musicKey({ source: 'netease', url });
+    const bili = (url: string) => musicKey({ source: 'bilibili', url });
+    const video = 'https://www.bilibili.com/video/BV1B7411m7LV';
+    expect(netease('https://music.163.com/#/program?id=123')).toBe(netease('https://music.163.com/m/program?id=123'));
+    expect(netease('https://music.163.com/program?id=123')).not.toBe(netease('https://music.163.com/song?id=123'));
+    expect(bili(video)).toBe(bili(`${video}?p=1`));
+    expect(bili(`${video}?p=2&share=abc`)).toBe(bili('https://m.bilibili.com/video/BV1B7411m7LV?p=2'));
+    expect(bili(`${video}?p=2`)).not.toBe(bili(video));
+    expect(parseMusic({ source: 'bilibili', url: `${video}?p=2` }).url).toBe(`${video}?p=2`);
+  });
   it.each([
     ['youtube', 'https://youtube.com/playlist?list=abc'], ['soundcloud', 'https://soundcloud.com/forss/sets/test'],
     ['spotify', 'https://open.spotify.com/album/0Lr4kGOYn9l83EjuK6cZFQ'], ['bilibili', 'https://b23.tv/example'],
     ['netease', 'https://music.163.com/playlist?id=123'], ['direct', 'https://127.0.0.1/test.mp3'],
+    ['netease', 'https://music.163.com/djradio?id=123'], ['netease', 'https://music.163.com/program?id=abc'],
+    ['bilibili', 'https://www.bilibili.com/video/BV1B7411m7LV?p=0'],
+    ['bilibili', 'https://www.bilibili.com/video/BV1B7411m7LV?p=-2'],
+    ['bilibili', 'https://www.bilibili.com/video/BV1B7411m7LV?p=2&p=3'],
     ['direct', 'https://[::1]/test.mp3'], ['direct', 'http://media.example.test/a.mp3'],
     ['youtube', 'https://www.youtube.com.attacker.test/watch?v=M7lc1UVf-VE'], ['direct', 'https://music.163.com/song?id=123'],
   ])('rejects mismatched or unsupported %s links', (source, url) => {

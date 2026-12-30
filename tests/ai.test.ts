@@ -3,8 +3,9 @@ import { AiService } from '../server/ai';
 import { aiSystemPrompt, decodeAiEffects, effectReferenceIds, encodeAiEffects, parseAiResponse } from '../src/shared/aiEffects';
 import { samplePack } from '../src/shared/sample';
 import { batchStarterDefinition } from '../src/shared/batchAi';
-import { createGraph, createNode, t } from '../src/shared/graph/types';
-import type { Definition } from '../src/shared/types';
+import { dynamicCostPatch } from '../src/shared/cardCost';
+import { createGraph, createNode, t, type EffectGraph } from '../src/shared/graph/types';
+import type { CardDefinition, Definition } from '../src/shared/types';
 
 function fixture() {
   const definition = structuredClone(samplePack().definitions.find(d=>d.kind==='card')!);
@@ -229,6 +230,8 @@ describe('batch AI authoring (FB-150 / DEV-255)',()=>{
     const ai=service();
     const document=ai.batchDocument({text,referenceIds:[]}).document;
     expect(document).toContain('先整理再编写');expect(document).toContain('向创作者提出一次确认');expect(document).toContain(text);expect(document).toContain('### 节点目录');expect(document).not.toContain('### 主作品');expect(document).not.toContain('### 当前效果');
+    // DEV-288：批量是新建作品、没有「当前效果」可改——文档开头那几句不能留着单件通道的「改当前效果／先读主作品与当前效果」。
+    expect(document).toContain('为每件作品编写效果快照');expect(document).toContain('先读文末的「需求」一节与上面的批量回复格式');expect(document).not.toContain('修改第 13 节「当前效果」');expect(document).not.toContain('先读文末的主作品、当前效果');
     const response=JSON.stringify({version:1,works:[{definition:card},{definition:reserve}]});
     const result=await done(ai,ai.importBatch({text,referenceIds:[],response}).id);
     expect(result.status).toBe('done');expect(result.result?.candidates).toHaveLength(2);
@@ -266,5 +269,95 @@ describe('batch AI authoring (FB-150 / DEV-255)',()=>{
     const response=JSON.stringify({version:1,works:[{definition:card}]});
     const ai=service();const result=await done(ai,ai.importBatch({referenceIds:[],response}).id);
     expect(result.status).toBe('done');expect(result.result?.candidates).toHaveLength(1);
+  });
+});
+
+// 真人反馈：AI 生成的动态费用卡当场报「找不到费用计算子图」。AI 通道（单件与批量）重建候选时，
+// 那张专属费用图可能丢了、换了 id，或（批量）根本没绑 costGraphId——解码侧要按「认得出沿用、认不出生成」补回。
+describe('AI dynamic-cost binding',()=>{
+  const dynamicFixture = () => {
+    const card = fixture();
+    if (card.kind !== 'card') throw new Error('expected card');
+    card.dynamicCost = true;
+    Object.assign(card, dynamicCostPatch(card, true));
+    return card;
+  };
+  const costPorts = (card: CardDefinition) => card.effectGraph!.graphs.find(graph => graph.id === card.costGraphId);
+  it('regenerates the cost subgraph when the returned snapshot drops it (single)', () => {
+    const card = dynamicFixture();
+    const { effects } = encodeAiEffects(card);
+    const stripped = { ...effects, effect: { ...effects.effect, graphs: effects.effect.graphs.filter(graph => graph.kind !== 'function') } };
+    const result = decodeAiEffects(stripped, card, []);
+    if (result.kind !== 'card') throw new Error('expected card');
+    expect(result.dynamicCost).toBe(true);
+    expect(result.costGraphId).toBeTruthy();
+    const costGraph = costPorts(result);
+    expect(costGraph?.kind).toBe('function');
+    expect(costGraph?.inputs.map(port => port.id)).toEqual(['user', 'card', 'base', 'game']);
+    expect(costGraph?.outputs[0].id).toBe('cost');
+  });
+  it('keeps the same cost subgraph when the snapshot carries it back (single)', () => {
+    const card = dynamicFixture();
+    const result = decodeAiEffects(encodeAiEffects(card).effects, card, []);
+    if (result.kind !== 'card') throw new Error('expected card');
+    expect(result.costGraphId).toBe(card.costGraphId);
+    expect(result.effectGraph!.graphs.filter(graph => graph.kind === 'function')).toHaveLength(1);
+  });
+  it('binds a fresh cost subgraph for a dynamic-cost card in a batch reply', async () => {
+    const card = batchStarterDefinition('card', 'batch-dyn-card', '批量动态卡', '', '测试');
+    const effects = { version: 1 as const, effect: { version: 2 as const, graphs: [createGraph('event', '使用此卡', 'onPlay')], variables: [], records: [] }, reserves: [] };
+    const response = JSON.stringify({ version: 1, works: [{ definition: { ...card, dynamicCost: true, effects } }] });
+    const ai = service();
+    const result = await done(ai, ai.importBatch({ text: '一张动态费用卡。', referenceIds: [], response }).id);
+    expect(result.status).toBe('done');
+    expect(result.result?.diagnostics).toBeUndefined();
+    const candidate = result.result?.candidates?.[0];
+    if (candidate?.kind !== 'card') throw new Error('expected card');
+    expect(candidate.dynamicCost).toBe(true);
+    expect(candidate.costGraphId).toBeTruthy();
+    const costGraph = costPorts(candidate);
+    expect(costGraph?.kind).toBe('function');
+    expect(costGraph?.inputs.map(port => port.id)).toEqual(['user', 'card', 'base', 'game']);
+    expect(costGraph?.outputs[0].id).toBe('cost');
+  });
+  it('binds a fresh cost subgraph when a batch card supplies effectGraph directly (no effects snapshot)', async () => {
+    // 批量通道里 AI 直接给 effectGraph（不走 decodeAiEffects）时，normalizeBatchCandidate 也要补回绑定。
+    const card = batchStarterDefinition('card', 'batch-dyn-direct', '批量直供卡', '', '测试');
+    const definition = { ...card, dynamicCost: true, effectGraph: { version: 2 as const, graphs: [createGraph('event', '使用此卡', 'onPlay')], variables: [], records: [] } };
+    const response = JSON.stringify({ version: 1, works: [{ definition }] });
+    const ai = service();
+    const result = await done(ai, ai.importBatch({ text: '一张动态费用卡。', referenceIds: [], response }).id);
+    expect(result.status).toBe('done');
+    expect(result.result?.diagnostics).toBeUndefined();
+    const candidate = result.result?.candidates?.[0];
+    if (candidate?.kind !== 'card') throw new Error('expected card');
+    expect(candidate.dynamicCost).toBe(true);
+    expect(candidate.costGraphId).toBeTruthy();
+    const costGraph = costPorts(candidate);
+    expect(costGraph?.kind).toBe('function');
+    expect(costGraph?.inputs.map(port => port.id)).toEqual(['user', 'card', 'base', 'game']);
+    expect(costGraph?.outputs[0].id).toBe('cost');
+  });
+  it('remaps the card-condition subgraph reference (conditionGraphId)', () => {
+    const document = { version: 2 as const, graphs: [] as EffectGraph[], variables: [], records: [] };
+    const card: CardDefinition = { kind: 'card', cardType: 'boost', id: 'cond-card', name: '条件卡', author: '', description: '', revision: 1,
+      cost: 3, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: document };
+    const event = createGraph('event', '使用此卡', 'onPlay');
+    const condition = createGraph('function', '条件');
+    condition.inputs = [{ id: 'card', label: '卡片', type: t.optional(t.object('card')) }];
+    condition.outputs = [{ id: 'ok', label: '满足', type: t.boolean }];
+    const returns = createNode('return'); returns.values.ok = true;
+    condition.nodes.push(returns);
+    condition.edges.push({ id: 'c-next', kind: 'exec', source: condition.nodes[0].id, sourcePort: 'next', target: returns.id, targetPort: 'in' });
+    const limit = createNode('action:restrictCardUse'); limit.config.conditionGraphId = condition.id;
+    event.nodes.push(limit);
+    event.edges.push({ id: 'c-exec', kind: 'exec', source: event.nodes[0].id, sourcePort: 'next', target: limit.id, targetPort: 'in' });
+    event.edges.push({ id: 'c-target', kind: 'data', source: event.nodes[0].id, sourcePort: 'self', target: limit.id, targetPort: 'target' });
+    document.graphs.push(event, condition);
+    const result = decodeAiEffects(encodeAiEffects(card).effects, card, []);
+    if (result.kind !== 'card') throw new Error('expected card');
+    const node = result.effectGraph!.graphs.flatMap(graph => graph.nodes).find(item => item.type === 'action:restrictCardUse');
+    expect(node?.config.conditionGraphId).toBeTruthy();
+    expect(result.effectGraph!.graphs.some(graph => graph.id === node?.config.conditionGraphId)).toBe(true);
   });
 });

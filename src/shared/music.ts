@@ -45,7 +45,10 @@ export function parseMusic(music: Music): { url: string; key: string; video: boo
   if (music.source === 'bilibili') {
     const id = u.pathname.match(/^\/video\/(BV[\w]{10})\/?$/)?.[1];
     if (!['bilibili.com', 'www.bilibili.com', 'm.bilibili.com'].includes(host) || !id) return fail();
-    return clean(`https://www.bilibili.com/video/${id}`, id, true);
+    const pages = u.searchParams.getAll('p');
+    const page = pages[0] ?? '1';
+    if (pages.length > 1 || !/^[1-9]\d{0,8}$/.test(page)) return fail();
+    return clean(`https://www.bilibili.com/video/${id}${page === '1' ? '' : `?p=${page}`}`, page === '1' ? id : `${id}:p${page}`, true);
   }
   if (music.source === 'spotify') {
     const id = u.pathname.match(/^\/(?:intl-[a-z-]+\/)?track\/([A-Za-z0-9]{22})\/?$/)?.[1];
@@ -54,8 +57,9 @@ export function parseMusic(music: Music): { url: string; key: string; video: boo
   }
   const route = u.hash.startsWith('#/') ? new URL(u.hash.slice(1), u.origin) : u;
   const id = route.searchParams.get('id');
-  if (host !== 'music.163.com' || !['/song', '/m/song'].includes(route.pathname) || !id || !/^\d{1,20}$/.test(id)) return fail();
-  return clean(`https://music.163.com/song?id=${id}`, id);
+  const kind = route.pathname.match(/^\/(?:m\/)?(song|program)$/)?.[1];
+  if (host !== 'music.163.com' || !kind || !id || !/^\d{1,20}$/.test(id)) return fail();
+  return clean(`https://music.163.com/${kind}?id=${id}`, kind === 'song' ? id : `program:${id}`);
 }
 
 export const musicSchema = z.object({ source: z.enum(musicSources), url: z.string().max(2048) }).strict()

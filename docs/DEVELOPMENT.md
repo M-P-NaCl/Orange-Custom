@@ -1,5 +1,34 @@
 # 项目进度与交接
 
+## 2026-12-30 · DEV-288 · 修「AI 生成的动态费用卡报『找不到费用计算子图』」：解码侧补回费用图绑定
+
+- 基线：`master` / `2c822e7`，接手时工作树带着 DEV-286（网易云播客与 B 站分 P）与 DEV-287（手卡上限与用卡次数可等于 0）的未提交改动，保留不动。
+- 需求：真人「目前 AI 生成动态费用的卡片会出现『找不到费用计算子图』的问题，请确认是哪里造成的问题」；第一轮修完后真人复验「**批量生成仍然会报找不到费用计算子图，无法生成作品**」，第二轮补上批量的第二条入口。
+- 根因（都在 AI 通道重建候选时**没人把「费用来自动态计算」那张专属子图的绑定补回来**，编译器 `shared/graph/compiler.ts` 按 `costGraphId` 找不到图，当场报「找不到这张卡的费用计算子图」）：① **单件**（「AI 编写效果」）：`decodeAiEffects` 从 AI 快照重建效果文档、图 ID 全部重编号，候选继承草稿的 `costGraphId`，但快照一旦把那张费用图丢了或换了 ID，绑定就悬空。② **批量**（「批量 AI 生成」）有**两条入口**：带 `effects` 快照的走 `decodeAiEffects`（同①，且 `normalizeBatchCandidate` 拿空 effectGraph 的 `batchStarterDefinition` 当 original，ID 表为空、快照里所有图都被换成新 `ai-…` ID，`costGraphId` 仍是旧值或 undefined）；**直接给 `effectGraph`（或不带 effects）的走 `definitionSchema.parse`，根本不经过 `decodeAiEffects`**——开了 `dynamicCost` 却没绑费用图的作品当场报错，`costGraphId` 为 undefined 时还会先在词条插值上抛「词条 engine.cost_graph_missing 缺少占位符参数：id」。真人第二轮撞上的正是这条不走解码器的入口。
+- 同族第二处：AI 通道 `rewrite` 的重编号键表漏了 `conditionGraphId`（「使用卡片限制／费用修正」的「卡片条件」那颗计算子图），快照里的条件子图引用同样会悬空——一并补进键表（与 `shared/graph/editing.ts` 的 `cloneGraphDocument` 键表对齐）。
+- 实现：`shared/cardCost.ts` 新增 `bindCostGraph(definition)`——开了 `dynamicCost` 就按「认得出沿用、认不出生成」补回绑定（复用 `dynamicCostPatch`，含卡内储备同步），认得出时原样返回。两处接上：`aiEffects.ts` 的 `decodeAiEffects` 在 `convert` 编译前调用（覆盖单件与批量的 effects 那条）；`server/ai.ts` 的 `normalizeBatchCandidate` 在两条分支返回前都过一遍（覆盖批量直接给 `effectGraph` 的那条）。`rewrite` 键表补 `conditionGraphId`。
+- 批量文档同步（真人第三问「确认批量 AI 生成的文档在改动后……是否需要更新」）：**两处改动本身都不需要动文档**——费用图绑定是解码／服务端侧，文档第 9 节本就写着那张图自动生成并绑定；效果字段统一（此前另修的「效果不存在」）后文档第 2 节本就描述 `effects` 快照。但批量文档开头沿用单件说明书的「修改第 13 节『当前效果』／先读文末的主作品、当前效果」，而 `batchSystemPrompt` 早已把这两节去掉、批量又是新建作品——AI 会去找不存在的章节。`batchSystemPrompt` 把这两句换成新建口径（「为每件作品编写效果快照」「先读文末的『需求』一节与上面的批量回复格式」），单件说明书不动；「开始编写前」那句「第 1 节的那一个 JSON 对象」靠批量回复格式里「整批最终只返回上面的 works 数组」兜住，未另改。
+- 验证：`npm.cmd run verify:quick` 全绿（tsc 0 错、词条／节点核对、61 文件 965 项单测）；`npm.cmd run verify -- --e2e=ai --keep-going` 全绿（6 项浏览器，含构建）。单测新增 5 条（`tests/ai.test.ts`）：单件丢图重生成、单件带回沿用同一张（只有一张费用图）、批量 effects 无绑定生成新图、**批量直接给 effectGraph 无绑定生成新图**（四入参 `user/card/base/game` ＋ 数值输出 `cost`）、`conditionGraphId` 重编号后仍指得到；批量文档那条补两条断言钉「为每件作品编写效果快照／先读文末的『需求』一节」进、旧两句不出。另用 `.cache/batch-repro.ts` 把批量四种形状（effects 带／不带费用图、effectGraph 带／不带费用图）逐一跑通。
+- 状态：开发完成、未提交、未打包；待真人在源码版复验。观感项：批量 AI 若在 effects 快照里自带一张费用图，候选会同时留下 AI 那张（端口已被重编号、认不回）与新生成的一张，图列表里会出现两张「费用计算」——不影响结算，要清理再说一声（直接给 effectGraph 那条会认得出并沿用同一张，不会多）。
+
+## 2026-12-30 · DEV-287 · 手卡上限与用卡次数可以等于 0
+
+- 基线：`master` / `2c822e7`，接手时工作树带着 DEV-286（网易云播客与 B 站分 P）的未提交改动，保留不动。
+- 需求：真人「让玩家的手卡上限和用卡次数可以等于 0」。
+- 实现：角色导出字段 `handKeep`／`cardUses` 的下限从 1 放开到 0（`src/shared/content.ts`，上限 256／64 不变）；引擎 `stat()` 手牌上限下限 1→0（`src/engine/helpers.ts`，可用卡片次数原本就是 0..64）；演出快照里手牌上限的近似 `Math.max(1)`→`Math.max(0)`（`src/shared/presentationState.ts`）；工坊角色表单两颗数字字段的 min 跟着放开（`src/workshop/Workshop.tsx`）；提示与文档同步（`workshop.s144`／`workshop.s145`、`graph.hint.stat_merge`、`statRules.ts` 注释、RULES／CREATION／ARCHITECTURE）。
+- 行为：手卡上限 0＝回合结束逐张弃牌到空手为止、之后照常走回合结束结算；用卡次数 0＝待机不给任何出卡选项（战斗卡仍每窗口一张、不受影响）。抽牌、生成与转交照旧不受上限阻断，只受 256 张安全上限约束。旧作品缺字段仍按默认三张上限／一次出卡结算；「属性固定」「常驻修正」「限时调整」钉负数都按新下限收口（钉 0 就是 0）。
+- 验证：`npm.cmd run verify:quick` 全绿（tsc 0 错、词条 3891 条／24 域、节点 136／47、61 文件 960 项单测）；`npm.cmd run verify -- --e2e=app-sandbox,app-workshop --keep-going` 全绿（54 项浏览器，含构建；app-sandbox 新角色草稿用例补两枚字段 `min=0` 断言）。单测新增与改写：content.test 加 0 值保存／字节往返用例；engine.test 加 cardUses=0 待机不出卡与 handKeep=0 回合弃空用例；stat-fixes／stat-rules 的 fixStat 下限用例改成钉负数按 0 结算。
+- 状态：开发完成、未提交、未打包；待真人在源码版复验。观感项：无（对局侧栏「▤ 手牌／上限」与「🎴 已用／次数」在 0 值下照实显示）。
+
+## 2026-12-30 · DEV-286 · 网易云播客与 Bilibili 分 P
+
+- 基线：`master` / `2c822e7`，接手时工作树干净。
+- 需求：支持网易云播客节目与 Bilibili 多 P 视频的指定分 P。
+- 实现：`src/shared/music.ts` 接受网易云 `program` 链接并区分节目与单曲身份；Bilibili 保留正整数 `p`，不同分 P 使用不同身份，省略与 `p=1` 等价。`src/client/musicPlayer.ts` 分别使用网易云 `type=4` 和 Bilibili 对应 `p` 参数。创作说明与链接提示同步。
+- 兼容：旧单曲与第一 P 保持原有行为，内容和存档继续使用 `{source,url}`。
+- 验证：`npm.cmd run verify:quick` 通过（54 文件、932 项单测）；`npm.cmd run verify -- --e2e=music --grep="available sources use native loops|workshop preview validates" --keep-going` 通过（2 项浏览器，含构建）。沙箱内 Vitest 读取依赖时报 EPERM，沙箱外重跑通过。浏览器测试使用模拟外站，尚未验证真实节目播放。
+- 状态：开发完成、未提交、未打包。网易云节目及 B 站分 P 的实际播放仍需在可访问平台的设备上复验。
+
 ## 2026-12-30 · DEV-285 · 全屏默认档按设备显示效果分类
 
 - 基线：`master` / `679d38c`（1.5.0-preview.1 预览包），接手时工作树干净。

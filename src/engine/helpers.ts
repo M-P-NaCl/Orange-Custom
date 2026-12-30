@@ -286,7 +286,7 @@ export function stat(s: GameState, id: string, key: Stat, includePassive = true)
   // FB-058（真人 11-12 18:16）：「属性固定」排在这笔合计之后——常驻生效期间这一项属性就该是你填的那个数，
   // 临时状态修正与常驻属性修正都不再改变它（不是四则，是整体替换，所以叫「固定」）。
   // 做法是把合计换算成「基础值 + 修正」里的那个修正（固定值 − 基础值），这样下面各条既有的上下限与写法
-  // 一条都不用改：生命上限 / 恢复至少 1、手牌上限至少留一张、可用卡片次数 0..64、攻防躲 −100 万..9，
+  // 一条都不用改：生命上限 / 恢复至少 1、手牌上限与可用卡片次数至少 0（可用卡片次数最多 64）、攻防躲 −100 万..9，
   // 固定不会绕过它们。「以最晚的一个为准」在收集期就定了（effects.ts 后写覆盖前写）。
   // 只在 includePassive 时参与：常驻图里的属性查询读的是「固定之前」的值，与下面那句同一条防递归口径。
   const fixable = key === 'atk' || key === 'def' || key === 'evd' || key === 'rec' || key === 'move' || key === 'handKeep' || key === 'cardUses';
@@ -309,8 +309,8 @@ export function stat(s: GameState, id: string, key: Stat, includePassive = true)
     if (pinned !== undefined && Number.isFinite(asNumber(base))) modifier = pinned - asNumber(base);
   }
   if (key === 'maxHp') return bounded(c.hp + modifier, 1);
-  // 手牌上限 = 回合结束时可保留的张数（不是同时持有的容量）：角色属性加上状态与常驻修正，至少保留一张。旧作品缺字段时按默认三张结算。
-  if (key === 'handKeep') return bounded(asNumber(base) + modifier, 1);
+  // 手牌上限 = 回合结束时可保留的张数（不是同时持有的容量）：角色属性加上状态与常驻修正，最少 0（0＝回合结束全部弃牌）。旧作品缺字段时按默认三张结算。
+  if (key === 'handKeep') return bounded(asNumber(base) + modifier, 0);
   // FB-020：每回合移动前可用卡次数 = 角色属性 + 状态/常驻修正，最少 0（禁用出卡）最多 64。旧作品缺字段时按默认一次结算。
   if (key === 'cardUses') return bounded(asNumber(base) + modifier, 0, 64);
   if (key === 'atk' || key === 'def' || key === 'evd' || key === 'rec') {

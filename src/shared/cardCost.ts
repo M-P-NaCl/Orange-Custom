@@ -142,6 +142,16 @@ export function dynamicCostPatch(definition: CardDefinition, on: boolean): Parti
 }
 
 /**
+ * 把「费用来自动态计算」的绑定补回一件卡片作品（DEV-288）：认得出 `costGraphId` 那张计算子图就沿用，
+ * 认不出（没生成过、被整图快照换掉、或 AI 通道根本没绑）就生成一张新的并绑上——与上面那颗勾选框
+ * 同一套口径（`dynamicCostPatch`，含卡内储备同步）。本来就认得出时原样返回、不改任何字段；
+ * 没开动态费用时也原样返回。AI 通道（单件与批量）重建候选后用它补回绑定。
+ */
+export function bindCostGraph(definition: CardDefinition): CardDefinition {
+  return definition.dynamicCost ? { ...definition, ...dynamicCostPatch(definition, true) } : definition;
+}
+
+/**
  * 卡面与明细上那一枚星星的文本。
  * `resolved` 是引擎随视图下发的当前费用（局内都有）；没有对局状态时动态卡写「不定」，
  * 免得作者与玩家把一个根本不参与结算的占位数字当成真费用。

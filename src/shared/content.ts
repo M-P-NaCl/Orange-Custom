@@ -223,7 +223,7 @@ const cardSchema = z.object({ ...base, kind: z.literal('card'), music: musicSche
 // 「起始持有星星」**——玩家角色那一份在载入时被丢掉（见 validatePack 里的 prepare），真人席位开局几颗星
 // 改由等待室的「对局设置」给（FB-076，src/shared/matchSettings.ts）。字段留着且可选，是为了旧包与旧作品库
 // 里野怪 / Boss 那份照常读，不需要给三类作品各写一套 schema。
-const characterSchema = z.object({ ...base, kind: z.literal('character'), music: musicSchema.optional(), role: z.enum(['player', 'wild', 'boss', 'follower']), hp: number.min(1), handKeep: number.min(1).max(256).default(DEFAULT_HAND_KEEP), cardUses: number.min(1).max(64).default(DEFAULT_CARD_USES), atk: combatAttribute, def: combatAttribute, evd: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0).optional(), inlineReserves: inlineReserveList, activeIds: z.array(id).max(3).optional(), });
+const characterSchema = z.object({ ...base, kind: z.literal('character'), music: musicSchema.optional(), role: z.enum(['player', 'wild', 'boss', 'follower']), hp: number.min(1), handKeep: number.min(0).max(256).default(DEFAULT_HAND_KEEP), cardUses: number.min(0).max(64).default(DEFAULT_CARD_USES), atk: combatAttribute, def: combatAttribute, evd: combatAttribute, rec: z.union([number.min(1), infinite]), hyperId: id.optional(), stars: number.min(0).optional(), inlineReserves: inlineReserveList, activeIds: z.array(id).max(3).optional(), });
 const mapX = z.number().finite().min(MAP_COORDINATE_LIMITS.left).max(MAP_COORDINATE_LIMITS.right);;
 const mapY = z.number().finite().min(MAP_COORDINATE_LIMITS.top).max(MAP_COORDINATE_LIMITS.bottom);
 // DEV-173：地图「背景图片」。作品文件不保存图片本身，只存这条配置——图片是一条网络连接（`url`），

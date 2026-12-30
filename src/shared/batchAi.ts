@@ -22,10 +22,15 @@ AI 应先把下面的批量需求文本整理成“作品清单＋关键设定�
 {"version":1,"works":[{"definition":"作品草稿"}]}
 works 最多 16 件。每件 definition 至少提供 kind，以及玩家要设置的名称、说明、各种类型／等级等游戏属性和效果；AI 也可以直接提供工坊可触及的其他基本属性。唯一 id、revision 等较深层次字段，以及有 Defaults 的字段，可以不直接提供，服务端按新建作品 Defaults 补齐；AI 主动指定的值优先保留。作品种类只允许 card、character、reserve、global、active，最终 ID 必须唯一且不得与已有作品冲突。各节“响应格式”用于说明节点快照，整批最终只返回上面的 works 数组。
 `;
-/** 保留公共规范、引用清单、事件／属性和节点目录，去掉单作品模板的主作品与当前效果。 */
+/** 保留公共规范、引用清单、事件／属性和节点目录，去掉单作品模板的主作品与当前效果。
+ *  批量是**新建**作品、没有「当前效果」可改，也不存在「第 13 节那张快照」——把单件说明书开头那几句
+ *  「改当前效果／第 1 节那一个 JSON 对象／先读主作品与当前效果」换成新建口径，免得 AI 去找不存在的章节。 */
 export function batchSystemPrompt(system: string) {
   const withoutMain = system.replace(/### 主作品[\s\S]*?(?=### 允许外部引用)/, '');
-  return withoutMain.replace(/### 当前效果[\s\S]*$/, '');
+  let text = withoutMain.replace(/### 当前效果[\s\S]*$/, '');
+  text = text.replace('修改第 13 节「当前效果」的完整快照，交付可上传的效果快照 JSON。', '为每件作品编写效果快照，交付可上传的作品草稿 JSON。');
+  text = text.replace('先读文末的主作品、当前效果、「需求」一节', '先读文末的「需求」一节与上面的批量回复格式');
+  return text;
 }
 
 const referenceIds = z.array(z.string().max(100)).max(128);

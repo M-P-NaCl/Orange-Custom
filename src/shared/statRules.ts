@@ -31,7 +31,7 @@ export interface StatAdjustment { operator: StatOperator; amount: number; source
  * 运算修正后的读数：先把所有加减累加（可为负、顺序不论），再按结算顺序逐颗乘除
  * （÷ / % 除数为 0 的那条跳过，非有限数值不参与；÷ 与 % 不交换律，顺序就是常驻来源的结算顺序），
  * 再下限（多条取最严）→ 上限（多条取最严）。**没有**「负数按 0」——属性这边负值合法，
- * 由各属性既有上下限（攻防躲 −100 万..9、手牌上限至少 1、可用卡片次数 0..64、恢复至少 1）与
+ * 由各属性既有上下限（攻防躲 −100 万..9、手牌上限与可用卡片次数至少 0、可用卡片次数最多 64、恢复至少 1）与
  * 掷骰的 1–12 夹取收口；中途也不取整。
  */
 export function effectiveStat(base: number, adjustments: StatAdjustment[]): number {

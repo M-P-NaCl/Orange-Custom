@@ -132,9 +132,9 @@ describe('2026-12-09 passive modifier operations', () => {
     // 撤掉固定后回到合并口径：(0 + 0) × 2 ＝ 0（纯乘除的加值基数是 0）。
     s.players[0].hand = s.players[0].hand.filter(card => card.definitionId !== 'sr-fix');
     expect(stat(s, 'u0', 'atk')).toBe(0);
-    // 手牌上限（至少 1）这类既有上下限照旧收口：钉 0 也按 1 算。
-    gift(s, 'sr-fix2', '钉手牌', [{ op: 'fixStat', stat: 'handKeep', amount: literal(0) } as Statement]);
-    expect(stat(s, 'u0', 'handKeep')).toBe(1);
+    // 手牌上限的 0 下限照旧收口：钉负数按 0 算（钉 0 本身就是 0）。
+    gift(s, 'sr-fix2', '钉手牌', [{ op: 'fixStat', stat: 'handKeep', amount: literal(-1) } as Statement]);
+    expect(stat(s, 'u0', 'handKeep')).toBe(0);
   });
 
   it('merges dice count with operators and clamps to 1–12 per roll', () => {

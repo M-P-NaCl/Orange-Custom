@@ -759,6 +759,9 @@ test('unsaved character and map drafts open in the shared sandbox', async ({ pag
   await page.getByRole('button', { name: '新角色', exact: true }).click();
   await page.getByLabel('作品名称').fill('自制战斗对手');
   await expect(page.getByRole('spinbutton', { name: '手牌上限', exact: true })).toHaveValue('3');
+  // DEV-287（真人 2026-12-30）：手卡上限与用卡次数在编辑器里也可以填 0（0＝回合结束全部弃牌／待机不出卡），字段下限不再是 1。
+  await expect(page.getByRole('spinbutton', { name: '手牌上限', exact: true })).toHaveAttribute('min', '0');
+  await expect(page.getByRole('spinbutton', { name: '可用卡片次数', exact: true })).toHaveAttribute('min', '0');
   await page.getByLabel('角色用途').selectOption('wild');
   const attack = page.getByRole('spinbutton', { name: '攻击', exact: true });
   const positiveAttack = page.getByRole('checkbox', { name: '攻击∞' });

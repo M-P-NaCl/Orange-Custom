@@ -117,7 +117,7 @@ describe('FB-058 passive stat fix', () => {
 
   it('still applies the existing stat bounds instead of trusting the raw fixed value', () => {
     const s = game();
-    // 固定不会绕过原有规则造出界外数值：攻防躲上限 9、恢复与手牌上限至少 1、可用卡片次数 0..64。
+    // 固定不会绕过原有规则造出界外数值：攻防躲上限 9、恢复至少 1、手牌上限与可用卡片次数至少 0（可用卡片次数上限 64）。
     gift(s, 'fb058-huge', '钉大的', [
       { op: 'fixStat', stat: 'atk', amount: literal(500) },
       { op: 'fixStat', stat: 'rec', amount: literal(0) },
@@ -126,9 +126,9 @@ describe('FB-058 passive stat fix', () => {
     expect(stat(s, 'u0', 'atk')).toBe(9);
     expect(stat(s, 'u0', 'rec')).toBe(1);
     expect(stat(s, 'u0', 'cardUses')).toBe(64);
-    // 手牌上限那句「至少保留一张」照常兜住。
-    s.catalog.cards['fb058-huge'].passiveEffect = { target: { kind: 'self' }, body: [{ op: 'fixStat', stat: 'handKeep', amount: literal(0) }] } as PassiveEffect;
-    expect(stat(s, 'u0', 'handKeep')).toBe(1);
+    // 手牌上限的 0 下限照常兜住：钉负数按 0 结算（钉 0 本身就是 0，不再被顶回 1）。
+    s.catalog.cards['fb058-huge'].passiveEffect = { target: { kind: 'self' }, body: [{ op: 'fixStat', stat: 'handKeep', amount: literal(-2) }] } as PassiveEffect;
+    expect(stat(s, 'u0', 'handKeep')).toBe(0);
     // 回合结束按这个上限弃牌的既有流程不受影响（能推进到投骰，且没抛错）。
     s.tasks = [{ type: 'standby' }];
     expect(advance(s).pending?.kind).toBe('standby');

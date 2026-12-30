@@ -2,7 +2,7 @@ import { effectRoots, acceptsEffectHook } from './effectRoots';
 import { t } from './text';
 import { effectEventParameters } from './effectContext';
 // 动态费用（真人 2026-11-19）：「这张卡现在是不是用那张专属费用图算费用」的判定只有一份。
-import { isDynamicCostCard } from './cardCost';
+import { bindCostGraph, isDynamicCostCard } from './cardCost';
 import type { Hook } from './types';
 import { shareGraphLibrary } from './graph/library';
 import { z } from 'zod';
@@ -41,7 +41,7 @@ function rewrite(value: unknown, ids: Map<string,string>, contentIds = new Map<s
   if (typeof value !== 'string') return value;
   if (['sourcePort','targetPort','field'].includes(key)) return ports.has(value) ? ids.get(value) ?? value : value;
   if (['reserveId','cardId'].includes(key)) return contentIds.get(value) ?? value;
-  return ['id','source','target','sourcePort','targetPort','group','graphId','functionId','variableId','recordId','$record','field'].includes(key) ? ids.get(value) ?? value : value;
+  return ['id','source','target','sourcePort','targetPort','group','graphId','functionId','conditionGraphId','variableId','recordId','$record','field'].includes(key) ? ids.get(value) ?? value : value;
 }
 function rewriteDocument(raw: EffectGraphDocument, ids: Map<string,string>, contentIds = new Map<string,string>(), library: EffectGraphDocument = raw): EffectGraphDocument {
   const scope = { ...raw, graphs:[...raw.graphs,...library.graphs], records:[...raw.records,...library.records] };
@@ -96,8 +96,14 @@ export function decodeAiEffects(exchange: AiExchange, original: Definition, refe
       if (n.type === 'lookup' && ['cardDefinition','character','map','reserveDefinition'].includes(String(n.config.object))) { if (g.edges.some(e => e.target === n.id && e.targetPort === 'id') || typeof n.values.id !== 'string' || !known.has(n.values.id)) throw new Error(t('ai.lookup_needs_chosen_id')); }
     }
     const walk = (v: unknown) => { if (!v || typeof v !== 'object') return; const o = v as Record<string,unknown>; const check = (id: unknown, kind: string) => { if (typeof id !== 'string' || known.get(id) !== kind) throw new Error(`引用未获允许或类型不符：${String(id)}`); }; if (o.$ref) { const kind = ({ cardDefinition:'card', character:'character', map:'map', reserveDefinition:'reserve' } as Record<string,string>)[String(o.$ref)]; if (kind) check(o.id,kind); else throw new Error(t('ai.runtime_instance_not_literal')); } if (o.reserveId) check(o.reserveId,'reserve'); if (o.cardId) check(o.cardId,'card'); Object.values(o).forEach(walk); };
-    walk(doc); const compiled = requireCompiledGraph(doc, owner);
-    return { ...owner, effectGraph: doc, scripts: compiled.scripts, passiveEffect: compiled.passiveEffect, passive: undefined, passiveTarget: undefined, workspace: undefined } as Definition;
+    walk(doc);
+    // 动态费用（DEV-288，真人反馈：AI 生成的动态费用卡当场报「找不到费用计算子图」）：AI 返回的快照可能把
+    // 那张专属费用图丢了（单件）、换了 id，或（批量）根本没绑 costGraphId——编译前按「认得出沿用、认不出生成」
+    // 补回绑定（bindCostGraph 与工坊勾选框的 dynamicCostPatch 同一套口径）。
+    let candidate = { ...owner, effectGraph: doc } as Definition;
+    if (candidate.kind === 'card' && candidate.dynamicCost) candidate = bindCostGraph(candidate);
+    const compiled = requireCompiledGraph(candidate.effectGraph!, candidate);
+    return { ...candidate, scripts: compiled.scripts, passiveEffect: compiled.passiveEffect, passive: undefined, passiveTarget: undefined, workspace: undefined } as Definition;
   };
   const result = convert(parsed.effect, original);
   if (supportsInlineReserves(result)) result.inlineReserves = parsed.reserves.map(r => convert(r.effect, { author: original.author, revision: 1, ...(inlineReservesOf(original).find(old => old.id === r.id) ?? {}), id: contentIds.get(r.id)!, kind: r.kind ?? inlineReservesOf(original).find(old => old.id === r.id)?.kind ?? 'reserve', name:r.name, description:r.description, unit: r.unit, stacking: r.stacking, scripts: [] }, result.effectGraph) as ReserveDefinition);

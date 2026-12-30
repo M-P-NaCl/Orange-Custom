@@ -139,12 +139,17 @@ test('available sources use native loops only and clean up previous SDK players'
   await expect.poll(async () => (await probe()).includes('soundcloud:create')).toBe(true);
   expect(await probe()).toContain('youtube:destroy'); await expect(page.locator('.music-player iframe')).toHaveAttribute('src', /w.soundcloud.com/);
   setMusic({ source: 'bilibili', url: 'https://www.bilibili.com/video/BV1B7411m7LV' });
-  await expect(page.locator('.music-player iframe')).toHaveAttribute('src', /player.bilibili.com/);
+  await expect(page.locator('.music-player iframe')).toHaveAttribute('src', /player.bilibili.com.*p=1/);
+  setMusic({ source: 'bilibili', url: 'https://www.bilibili.com/video/BV1B7411m7LV?p=2' });
+  await expect(page.locator('.music-player iframe')).toHaveAttribute('src', /player.bilibili.com.*bvid=BV1B7411m7LV&p=2/);
   expect(await probe()).toContain('soundcloud:pause');
   setMusic({ source: 'spotify', url: 'https://open.spotify.com/track/0Lr4kGOYn9l83EjuK6cZFQ' });
   await expect.poll(async () => (await probe()).includes('spotify:create')).toBe(true);
   setMusic({ source: 'netease', url: 'https://music.163.com/#/song?id=347230' });
   await expect(page.locator('.music-player iframe')).toHaveAttribute('src', /music.163.com\/outchain\/player\?type=2&id=347230/);
+  setMusic({ source: 'netease', url: 'https://music.163.com/#/program?id=2518062432' });
+  await expect(page.locator('.music-player iframe')).toHaveAttribute('src', /music.163.com\/outchain\/player\?type=4&id=2518062432/);
+  await expect(page.locator('.music-panel a')).toHaveAttribute('href', 'https://music.163.com/program?id=2518062432');
   expect(await probe()).toContain('spotify:destroy'); await expect(page.locator('.music-player iframe')).toHaveCount(1);
 });
 

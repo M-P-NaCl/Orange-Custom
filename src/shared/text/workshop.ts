@@ -157,7 +157,7 @@ export const workshopTexts = {
   'workshop.character.start_stars_hint': '野怪 / Boss 被击倒后刷新时持有的星星；玩家角色没有这一项，本局真人席位的开局星星在等待室「对局设置」里设',
   // FB-077：导入旧包时那一条被去掉的作品，跟着导入提示报一句，免得数据静默变化。
   'workshop.import_dropped_start_stars': '（其中 {p0} 是旧包里的玩家角色，它的「开局星星」已去掉——本局真人席位的开局星星改在房间「对局设置」里设）',
-  'workshop.s144': '自己回合移动前可使用卡片的次数（默认 1，战斗卡另限每窗口一张、不受影响）',
+  'workshop.s144': '自己回合移动前可使用卡片的次数（默认 1，可以填 0＝待机不出卡；战斗卡另限每窗口一张、不受影响）',
   // 卡片属性「可以在战斗中使用」：勾选框与下面那句说明（判定口径在 shared/cardUseRules.ts 的 usableInBattle，
   // 引擎的战斗候选 game.ts usableCards 调它；这一条只多开一个使用场合，不改卡片类型）。
   'workshop.battle_usable': '可以在战斗中使用',
@@ -234,7 +234,7 @@ export const workshopTexts = {
   'workshop.field_background.loading': '图片加载中…',
   'workshop.field_background.error': '图片加载失败，对局里不会显示场地背景。',
   'workshop.field_background.size': '图片原始尺寸 {w} × {h}。',
-  'workshop.s145': '回合结束可保留的手牌张数',
+  'workshop.s145': '回合结束可保留的手牌张数（可以填 0＝回合结束全部弃牌）',
   'workshop.s146': '压缩为正方形 WebP',
   'workshop.s147': '压缩为小尺寸 WebP',
   'workshop.s148': '效果已隔离',

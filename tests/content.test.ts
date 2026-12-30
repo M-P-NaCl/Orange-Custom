@@ -35,6 +35,22 @@ describe('portable, validated content',()=>{
     expect(validatePack(legacy).definitions.every(item=>item.kind!=='card'||!('battleUsable' in item))).toBe(true);
   });
 
+  it('accepts a zero hand limit and zero card uses on player characters (DEV-287)',()=>{
+    // 真人 2026-12-30：「让玩家的手卡上限和用卡次数可以等于0」——两个角色字段都许写 0：
+    // 手卡上限 0＝回合结束全部弃牌；用卡次数 0＝待机不出卡。保存、字节往返与房间冻结内容走同一条校验通道。
+    const pack=structuredClone(samplePack());
+    const hero=pack.definitions.find(item=>item.kind==='character'&&item.role==='player') as CharacterDefinition;
+    hero.handKeep=0; hero.cardUses=0;
+    const validated=validatePack(pack);
+    const saved=validated.definitions.find(item=>item.id===hero.id) as CharacterDefinition;
+    expect(saved.handKeep).toBe(0); expect(saved.cardUses).toBe(0);
+    const round=decodePack(encodePack(validated));
+    expect((round.definitions.find(item=>item.id===hero.id) as CharacterDefinition).handKeep).toBe(0);
+    expect((round.definitions.find(item=>item.id===hero.id) as CharacterDefinition).cardUses).toBe(0);
+    // 不写这两个字段的旧作品照旧拿默认值（三张上限、一次出卡），不会被这条改动波及。
+    expect((samplePack().definitions.find(item=>item.id===hero.id) as CharacterDefinition).handKeep).toBe(3);
+  });
+
   it('round trips the optional graph trigger location without rewriting legacy graphs',()=>{
     const pack=structuredClone(samplePack());
     const card=pack.definitions.find(item=>item.kind==='card') as CardDefinition;
