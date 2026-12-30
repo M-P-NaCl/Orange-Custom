@@ -27,7 +27,8 @@ export function chapterEvents(s: GameState): HookEvent[] {
   // FB-004：场地事件造成的资源变动在弹窗里标注来源。
   const fieldOrigin = (id: FieldEvent) => t('engineconv.1050', { p0: FIELD_LABELS[id] });
   // FB-091：章节开始这份收入属于「战斗与卡片／角色效果以外」，高速那一档翻倍（正常节奏一字不变）。
-  for (const p of s.players) changeStars(p, tempoStarGain(s.settings, p.level + Math.floor(s.chapter / 5)), s, t('engine.plain_36'));
+  // DEV-290：章节开始这份收入也登记「玩家星星变化时」（hooks 与空袭／慈善那几条同队派发）。
+  for (const p of s.players) changeStars(p, tempoStarGain(s.settings, p.level + Math.floor(s.chapter / 5)), s, t('engine.plain_36'), hooks);
   const homes = new Set(s.players.map(p => p.home));
   for (const event of ORDER.filter(e => active.includes(e))) {
     // FB-053（真人 2026-11-12 15:41 返工第一条）：弹窗排在该项效果结算之前——客户端按事件顺序播演出，

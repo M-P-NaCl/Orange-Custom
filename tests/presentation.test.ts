@@ -616,6 +616,17 @@ describe('public presentation facts', () => {
     changeStars(p, -2, s);
     expect(s.events.at(-1)!.presentation).not.toHaveProperty('source');
   });
+  it('shows a damage that lands on 0 as damage, with a 0-delta resource cue (DEV-289)', () => {
+    const s = scene();
+    const p = s.players[0];
+    p.hp = 10;
+    damageHp(s, p.id, 0, p.id, [], false, '场地事件「测试」');
+    const cue = s.events.at(-1)!;
+    expect(cue.text).toBe('测试玩家 受到 0 点伤害');
+    expect(cue.presentation).toMatchObject({ type: 'resource', resource: 'hp', delta: 0, source: '场地事件「测试」' });
+    // 浮字按 loss 一侧（与负数伤害同档），读作「0 ♥」、不带符号——0 点伤害不归治疗。
+    expect(pawnFloatFor(cue)).toMatchObject({ actorId: p.id, kind: 'hp', direction: 'loss', text: '0 ♥' });
+  });
   it('attributes a trap activation cue to the player who stepped on it, not the owner', () => {
     const catalog = toCatalog(samplePack());
     const s = createGame(catalog, 'seed-orbit', [

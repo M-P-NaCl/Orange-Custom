@@ -15,6 +15,8 @@ export const EVENT_FIELD_LABELS = {
   eventLevel: t('common.event_field.event_level'), eventRollTotal: t('common.event_field.event_roll_total'), eventDiceCount: t('common.event_field.event_dice_count'),
   // DEV-133（真人 2026-11-30）：「获得此效果时」用来区分新获得与叠层刷新的那一条参数。
   eventStacked: t('common.event_field.event_stacked'),
+  // DEV-290（真人 2026-12-30）：「玩家星星变化时」变化后的星星数（变化量走既有的「数量」）。
+  eventStars: t('common.event_field.event_stars'),
 } satisfies Record<EventField, string>;
 export const CARD_LABELS = {
   boost: t('common.card_type.boost'), battle: t('common.card_type.battle'), trap: t('common.card_type.trap'),
@@ -71,6 +73,8 @@ export const HOOK_LABELS = {
   onDamage: t('common.hook.on_damage'), onKO: t('common.hook.on_ko'), onRecover: t('common.hook.on_recover'),
   onNorma: t('common.hook.on_norma'), onCardPlayed: t('common.hook.on_card_played'),
   onTrap: t('common.hook.on_trap'), onEffectRoll: t('common.hook.on_effect_roll'),
+  // DEV-290（真人 2026-12-30）：「玩家星星变化时」排在最末——资源变化那一条，登记点只有 changeStars 一个漏斗。
+  onStarsChange: t('common.hook.on_stars_change'),
 } satisfies Record<Hook, string>;
 export const FIELD_LABELS = {
   regeneration: t('common.field_event.regeneration'), charity: t('common.field_event.charity'), randomWarp: t('common.field_event.random_warp'),

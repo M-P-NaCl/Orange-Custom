@@ -124,6 +124,13 @@ const eventParameters: Record<Hook, readonly EventParameter[]> = {
     ['eventDiceCount', t('graph.param.on_effect_roll_event_dice_count')],
     ['eventMethod', t('graph.param.on_effect_roll_event_method')],
   ],
+  // DEV-290（真人 2026-12-30）「玩家星星变化时」：星星真正变了才登记（登记点只有 changeStars 一个漏斗）。
+  // 「数量」这一颗就是那笔带符号的变化量（增加为正、减少为负），与伤害事件共用同一颗参数位。
+  onStarsChange: [
+    ['eventActor', t('graph.param.on_stars_change_event_actor')],
+    ['amount', t('graph.param.on_stars_change_amount')],
+    ['eventStars', t('graph.param.on_stars_change_event_stars')],
+  ],
 };
 const eventOptionLabels: Partial<Record<Hook | 'trap' | 'battleCard', Partial<Record<keyof typeof contexts, string>>>> = {
   battleCard: { eventTarget: t('graph.param.battle_card_event_target') },
@@ -141,6 +148,8 @@ const eventOptionLabels: Partial<Record<Hook | 'trap' | 'battleCard', Partial<Re
   onLand: { panel: t('graph.param.after_move_panel') },
   onNorma: { eventMethod: t('graph.param.on_norma_event_method_2') },
   onEffectRoll: { eventActor: t('graph.param.on_effect_roll_event_actor_2'), eventTarget: t('graph.param.on_effect_roll_event_target_2'), amount: t('graph.param.on_effect_roll_amount_2'), eventMethod: t('graph.param.on_effect_roll_event_method_2') },
+  // DEV-290：「玩家星星变化时」入口端口的短名（与上面参数表那三条全长措辞同义）。
+  onStarsChange: { eventActor: t('graph.param.on_stars_change_event_actor_2'), amount: t('graph.param.on_stars_change_amount_2'), eventStars: t('graph.param.on_stars_change_event_stars_2') },
 };
 
 export function effectEventParameters(hook: Hook, cardType?: CardType): readonly EventParameter[] {
@@ -160,7 +169,8 @@ export function effectContextLabel(key: ContextKey, hook?: Hook, cardType?: Card
 
 const battleResponses = new Set<Hook>([
   'beforeBattle', 'afterBattle', 'onDamage', 'onKO', 'onRecover', 'onDraw', 'onTake', 'onDiscard',
-  'afterMove', 'onCardPlayed', 'onEffectRoll',
+  // DEV-290：星星变化在战斗里也会发生（击倒抢星那一笔），与伤害／倒地同档认「战斗对手」。
+  'afterMove', 'onCardPlayed', 'onEffectRoll', 'onStarsChange',
 ]);
 
 export function allowsBattleOpponent(hook?: Hook, cardType?: CardType) {

@@ -105,7 +105,7 @@ export const effectTexts = {
   'effect.statement.change_cap': '，修正持续 1,000,000 轮',
   'effect.statement.change': '将 {target} 的{stat}加上 {amount}（负值为减少）{cap}。',
   'effect.statement.heal': '为 {target} 恢复 {amount} HP，最多恢复至生命上限。',
-  'effect.statement.damage': '对 {target} 造成 {amount} 点伤害。实际扣除 HP 时触发伤害事件。',
+  'effect.statement.damage': '对 {target} 造成 {amount} 点伤害。伤害事件按结算后的伤害触发：被修正到 0（或从一开始就是 0）也算造成了 0 点伤害、照发事件（数值 0）；闪避成功不产生伤害。',
   'effect.statement.draw_mode_draw': '从牌堆顶抽取',
   'effect.statement.draw_mode_take': '从牌堆顶直接取得（只触发获得卡片事件）',
   'effect.statement.draw': '让 {target} {mode} {count} 张卡。',

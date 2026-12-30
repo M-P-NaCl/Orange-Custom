@@ -11,7 +11,8 @@ export function playbackSteps(previous: PlayerView, next: PlayerView): PlaybackV
     if (!data) { if (group) group.push(event); else groups.push([event]); continue; }
     const before = [...(group ?? [])].reverse().find(item => item.presentation)?.presentation;
     const action = group?.[0].presentation;
-    const hit = action && ['attack', 'defend', 'evade'].includes(action.type) && data?.type === 'resource' && data.resource === 'hp' && data.delta < 0 && data.actor === (action.type === 'attack' && 'target' in action ? action.target : action.actor);
+    // DEV-289：战斗里的「0 点伤害」照普通伤害并入攻防演出（delta 0 也走 hit），显示「受到 0 点伤害」。
+    const hit = action && ['attack', 'defend', 'evade'].includes(action.type) && data?.type === 'resource' && data.resource === 'hp' && data.delta <= 0 && data.actor === (action.type === 'attack' && 'target' in action ? action.target : action.actor);
     // 出卡的费用扣减与出卡事件在引擎里相邻发生（中间只可能隔无演出数据的日志）。
     // 把「消耗星星」并入出卡演出，战斗中两者就是同一步演出：只要出卡被演出，
     // 费用一定同时可见，也不会单独丢掉卡名。

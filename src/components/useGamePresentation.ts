@@ -125,7 +125,7 @@ export function useGamePresentation(game: PlayerView, online: boolean, hidden: b
     else if (data && ['turn', 'move', 'norma', 'victory', 'boss'].includes(data.type)) setBattleWindow(undefined);
   }, [cue, game.id]);
   useLayoutEffect(() => {
-    if (!cue || !isBannerCue(cue) || (cue.presentation?.type === 'resource' && cue.presentation.resource === 'hp' && cue.presentation.delta < 0 && battleWindow)) return;
+    if (!cue || !isBannerCue(cue) || (cue.presentation?.type === 'resource' && cue.presentation.resource === 'hp' && cue.presentation.delta <= 0 && battleWindow)) return;
     setBanners(prev => prev.some(banner => banner.seq === cue.seq) ? prev : [...prev, { seq: cue.seq, event: cue, exiting: false, bornAt: Date.now() }].slice(-5));
   }, [cue, battleWindow]);
   useLayoutEffect(() => {
@@ -154,7 +154,7 @@ export function useGamePresentation(game: PlayerView, online: boolean, hidden: b
   useLayoutEffect(() => {
     if (!cue) return;
     setExitingSeq(undefined);
-    if (isBannerCue(cue) && !(cue.presentation?.type === 'resource' && cue.presentation.resource === 'hp' && cue.presentation.delta < 0 && battleWindow)) {
+    if (isBannerCue(cue) && !(cue.presentation?.type === 'resource' && cue.presentation.resource === 'hp' && cue.presentation.delta <= 0 && battleWindow)) {
       const queueTimer = setTimeout(() => setQueue(current => current[0]?.seq === cue.seq ? current.slice(1) : current), BANNER_QUEUE_MS);
       return () => clearTimeout(queueTimer);
     }

@@ -167,11 +167,14 @@ describe('FB-131 damage adjustment rules', () => {
     gift(s, 'fb131-a', '加一', [adjust({ operator: '+', amount: literal(1) })]);
     gift(s, 'fb131-b', '乘二', [adjust({ operator: '*', amount: literal(2) })]);
     gift(s, 'fb131-c', '减二', [adjust({ operator: '-', amount: literal(2) })]);
-    // 三件作品各贡献一条，合并按类型分组（与获得顺序无关）：(1+1−2)×2＝0——HP 一点不掉，伤害事件也不发。
+    // 三件作品各贡献一条，合并按类型分组（与获得顺序无关）：(1+1−2)×2＝0——HP 一点不掉；
+    // DEV-289：落在 0 上就算「造成了 0 点伤害」，伤害事件照发、onDamage 数值 0。
     const hooks: HookEvent[] = [];
     damageHp(s, 'u0', 1, 'u1', hooks, false);
     expect(asNumber(s.players[0].hp)).toBe(before);
-    expect(hooks).toHaveLength(0);
+    expect(hooks).toHaveLength(1);
+    expect(hooks[0].hook).toBe('onDamage');
+    expect(hooks[0].context.amount).toBe(0);
     // 同一组调整打在 5 点上：(5+1−2)×2＝8。
     damageHp(s, 'u0', 5, 'u1', [], false);
     expect(asNumber(s.players[0].hp)).toBe(before - 8);
@@ -190,13 +193,37 @@ describe('FB-131 damage adjustment rules', () => {
     gift(s, 'fb131-ceiling', '至多两点', [adjust({ operator: 'max', amount: literal(2) })]);
     damageHp(s, 'u0', 3, 'u1', [], false);
     expect(asNumber(s.players[0].hp)).toBe(before - 2);
-    // 负数按 0：1 − 9 ＝ −8 → 0，HP 一点不掉，伤害事件也不发。
+    // 负数按 0：1 − 9 ＝ −8 → 0，HP 一点不掉——DEV-289：落在 0 上算「造成了 0 点伤害」，伤害事件照发（数值 0）。
     drop('fb131-ceiling');
     gift(s, 'fb131-sub', '减到底', [adjust({ operator: '-', amount: literal(9) })]);
     const hooks: HookEvent[] = [];
     damageHp(s, 'u0', 1, 'u1', hooks, false);
     expect(asNumber(s.players[0].hp)).toBe(before);
-    expect(hooks).toHaveLength(0);
+    expect(hooks).toHaveLength(1);
+    expect(hooks[0].hook).toBe('onDamage');
+    expect(hooks[0].context.amount).toBe(0);
+  });
+
+  it('counts a damage that lands on 0 as a real "0 damage" event (DEV-289)', () => {
+    const s = game();
+    const before = asNumber(s.players[0].hp);
+    // 从一开始就是 0：效果伤害 0 点、没有任何调整——也算「造成了 0 点伤害」。
+    let hooks: HookEvent[] = [];
+    damageHp(s, 'u0', 0, 'u1', hooks, false);
+    expect(asNumber(s.players[0].hp)).toBe(before);
+    expect(hooks).toHaveLength(1);
+    expect(hooks[0].hook).toBe('onDamage');
+    expect(hooks[0].context.amount).toBe(0);
+    // ×0 调整：3 × 0 ＝ 0——同样落在 0 上，算「0 点伤害」。
+    gift(s, 'fb131-zero', '乘零', [adjust({ operator: '*', amount: literal(0) })]);
+    hooks = [];
+    damageHp(s, 'u0', 3, 'u1', hooks, false);
+    expect(asNumber(s.players[0].hp)).toBe(before);
+    expect(hooks).toHaveLength(1);
+    expect(hooks[0].hook).toBe('onDamage');
+    expect(hooks[0].context.amount).toBe(0);
+    // 日志照发一行「受到 0 点伤害」，不是「没有受到伤害这回事」。
+    expect(s.events.at(-1)!.text).toContain('受到 0 点伤害');
   });
 
   it('applies both directions when the same unit deals damage to itself', () => {

@@ -36,7 +36,10 @@ export type PanelType = 'neutral' | 'bonus' | 'drop' | 'draw' | 'warp' | 'encoun
 // 排在 `onPlay` 之后（储备效果的「新建图…」下拉里它就是第一条）。每一次「授予储备」登记一条，
 // 叠层刷新那次也算获得——两者用新增的事件参数 `eventStacked` 区分（0 新获得一份实例／1 在已有实例上叠层）。
 // 能不能订阅判在 `shared/effectRoots.ts` 的 acceptsEffectHook（只认 `kind === 'reserve'`，含卡内储备）。
-export type Hook = 'onPlay' | 'onReserveGain' | 'chapterStart' | 'chapterEnd' | 'turnStart' | 'turnEnd' | 'onDraw' | 'onAcquire' | 'onTake' | 'onDiscard' | 'beforeMove' | 'afterMove' | 'onLand' | 'beforeBattle' | 'afterBattle' | 'onDamage' | 'onKO' | 'onRecover' | 'onNorma' | 'onCardPlayed' | 'onTrap' | 'onEffectRoll';
+// DEV-290（真人 2026-12-30）：`onStarsChange`「玩家星星变化时」是**资源变化**那一条——星星真正变了
+//（delta ≠ 0）才登记，登记点只有 `helpers.changeStars` 一个漏斗；玩家与野怪／Boss 都算（随从没有星星）。
+// 事件参数用新增的 `eventStars`（变化后的星星数）与既有的「事件操作者」「数量」（带符号的变化量）。
+export type Hook = 'onPlay' | 'onReserveGain' | 'chapterStart' | 'chapterEnd' | 'turnStart' | 'turnEnd' | 'onDraw' | 'onAcquire' | 'onTake' | 'onDiscard' | 'beforeMove' | 'afterMove' | 'onLand' | 'beforeBattle' | 'afterBattle' | 'onDamage' | 'onKO' | 'onRecover' | 'onNorma' | 'onCardPlayed' | 'onTrap' | 'onEffectRoll' | 'onStarsChange';
 export type TurnScope = 'all' | 'others' | 'self';
 export type DurationUnit = 'turn' | 'chapter' | 'battle' | 'eachTurn';
 export type PassiveStat = 'atk' | 'def' | 'evd' | 'rec' | 'move' | 'handKeep' | 'cardUses' | 'diceCount' | 'diceMultiply' | 'diceFaces';
@@ -644,6 +647,9 @@ export const EVENT_FIELD_DEFAULTS = {
   // 数值而不是布尔：事件参数这套里可用的标量只有文本与数值两档（`EventData` 按默认值的类型推），
   // 与「结算后生命」「骰子数量」同一种写法，作者可以直接接「条件分支」比较。
   eventStacked: 0,
+  // DEV-290（真人 2026-12-30）：「玩家星星变化时」那条入口的事件参数——变化**后**的星星数，
+  // 与「结算后生命」同一种写法；变化量本身走既有的「数量」（带符号：增加为正、减少为负）。
+  eventStars: 0,
 } as const;
 export type EventField = keyof typeof EVENT_FIELD_DEFAULTS;
 export type EventData = Partial<{

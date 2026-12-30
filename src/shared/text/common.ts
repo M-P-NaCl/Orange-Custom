@@ -42,6 +42,8 @@ export const commonTexts = {
   'common.event_field.event_dice_count': '骰子数量',
   // DEV-133（真人 2026-11-30）：「获得此效果时」那一条区分新获得／叠层刷新的参数（引擎下发 0 与 1）。
   'common.event_field.event_stacked': '本次获得是否为层数叠加',
+  // DEV-290（真人 2026-12-30）：「玩家星星变化时」变化后的星星数（变化量走既有的「数量」，带符号）。
+  'common.event_field.event_stars': '变化后的星星',
 
   // 卡片种类。Hyper 前缀那句是拼装（见 labels.ts 的 cardTypeLabel），这里只放种类名本身。
   'common.card_type.boost': '增益',
@@ -125,6 +127,9 @@ export const commonTexts = {
   'common.hook.on_card_played': '有玩家用卡或放置陷阱后',
   'common.hook.on_trap': '有玩家踩中陷阱后',
   'common.hook.on_effect_roll': '有单位掷骰后',
+  // DEV-290（真人 2026-12-30）：资源变化那一条——星星真正变了（增加或减少都算）才响，
+  // 登记点只有引擎的 changeStars 一个漏斗；玩家与野怪／Boss 都算（随从没有星星，不响）。
+  'common.hook.on_stars_change': '玩家星星变化时',
 
   // 场地事件。
   'common.field_event.regeneration': '再生',

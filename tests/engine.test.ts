@@ -3,14 +3,14 @@ import { asNumber } from '../src/shared/effectValues';
 import { applyCommand, cpuCommand, cpuCharacterRoster, createGame, getPlayerView, advance, validateDeck, validateStarter, STAR_GOALS, WIN_GOALS } from '../src/engine/game';
 import { DEFAULT_MATCH_SETTINGS } from '../src/shared/matchSettings';
 import { executeEffect, evaluatePassiveModifier } from '../src/engine/effects';
-import { damageHp, context, drawCards, discardCard, refreshDeck, expire, expireReserves, roll, stat, log, type HookEvent } from '../src/engine/helpers';
+import { damageHp, changeStars, context, drawCards, discardCard, refreshDeck, expire, expireReserves, roll, stat, log, type HookEvent } from '../src/engine/helpers';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
 import { ref, objectProperty } from '../src/engine/graphObjects';
 import { BLANK_HYPER_ID, blankHyperBadge } from '../src/shared/blankHyper';
 // FB-095 追加（真人 2026-11-23 18:22）：演出快照那份名单的顺序要与下发名单同源，下面那条用例钉的就是这件事。
 import { capturePresentation } from '../src/shared/presentationState';
 import { cardTypeLabel } from '../src/shared/labels';
-import { RULE_VERSION, CHOICE_SKIP_VALUE, type CardDefinition, type GameState, type Hook, type PassiveEffect, type PlayerSetup, type Statement } from '../src/shared/types';
+import { RULE_VERSION, CHOICE_SKIP_VALUE, type CardDefinition, type FollowerInstance, type GameState, type Hook, type PassiveEffect, type PlayerSetup, type Statement } from '../src/shared/types';
 import type { ObjectReference } from '../src/shared/graph/types';
 import { createGraph, createNode } from '../src/shared/graph/types';
 
@@ -626,6 +626,69 @@ describe('normal rules and deterministic games', () => {
     const ended = executeEffect(afterDrain.state, card(afterDrain.state, [{ op: 'endReserve', target: self, reserveId: gainId }]), [], true);
     expect(ended.trace.error).toBeUndefined();
     expect(ended.state.reserves?.some(effect => effect.definitionId === gainId), '结束掉也不补触发（实例与它的计数一起没了）').toBe(false);
+  });
+
+  // DEV-290（真人 2026-12-30）：「玩家星星变化时」——星星**真正变了**（delta ≠ 0）才响，登记点只有
+  // `changeStars` 一个漏斗。钉五件事：
+  // ① 效果加星星响一次，三颗参数都填对（操作者＝星星变了的单位、变化量带符号、变化后＝落定后的数）；
+  // ② 出卡扣费那一笔照响，变化量是负的；③ 没真变（幅度 0）不响；扣到夹在 0 上照响一次（变化量记实际扣掉的）；
+  // ④ 野怪／Boss 也响（操作者就是那只野怪），随从没有星星什么都不响；
+  // ⑤ 击倒抢星那两笔各响一次（输家掉星在前、赢家抢星在后）。
+  it('hears 玩家星星变化时 on every star change with the signed delta and the new total (DEV-290)', () => {
+    const hear: Statement[] = [
+      { op: 'remember', name: '听见', value: { op: 'binary', operator: '+', left: { op: 'memory', name: '听见' }, right: literal(1) } },
+      { op: 'remember', name: '操作者', value: { op: 'context', key: 'eventActor' } },
+      { op: 'remember', name: '变化量', value: { op: 'context', key: 'amount' } },
+      { op: 'remember', name: '变化后', value: { op: 'context', key: 'eventStars' } },
+    ];
+    // 订阅挂在玩家角色身上：事件参数那几条原样存下来，读得到才证明派发时真的填进去了。
+    const subscribe = (s: GameState) => { s.catalog.characters['seed-wanderer'].scripts = [{ event: 'onStarsChange', body: hear }]; };
+    const heard = (s: GameState) => s.memory['seed-wanderer:u0'];
+    // ① 效果加星星：响一次，操作者是 u0、变化量 +5、变化后是加完的那个数。
+    const s = game(2);
+    subscribe(s);
+    const before = asNumber(s.players[0].stars);
+    const gained = executeEffect(s, card(s, [{ op: 'change', target: self, stat: 'stars', amount: literal(5) }]), [], true);
+    expect(gained.trace.error).toBeUndefined();
+    expect(heard(gained.state).听见).toBe(1);
+    expect([heard(gained.state).操作者, heard(gained.state).变化量, heard(gained.state).变化后]).toEqual(['u0', 5, before + 5]);
+    // ② 出卡扣费那一笔照响（变化量为负）；③ 幅度 0 那笔不响。
+    const paid = executeEffect(gained.state, { ...card(gained.state, []), cost: 2 }, [], true);
+    expect(paid.trace.error).toBeUndefined();
+    expect(heard(paid.state).听见).toBe(2);
+    expect([heard(paid.state).变化量, heard(paid.state).变化后]).toEqual([-2, before + 3]);
+    const still = executeEffect(paid.state, card(paid.state, [{ op: 'change', target: self, stat: 'stars', amount: literal(0) }]), [], true);
+    expect(still.trace.error).toBeUndefined();
+    expect(heard(still.state).听见, '幅度 0 不算变化，不补响').toBe(2);
+    // ③′ 扣到夹在 0 上：照响一次，变化量记**实际**扣掉的那部分（4 → 0 是 −4，不是 −100）。
+    const clamped = executeEffect(still.state, card(still.state, [{ op: 'change', target: self, stat: 'stars', amount: literal(-100) }]), [], true);
+    expect(clamped.trace.error).toBeUndefined();
+    expect([heard(clamped.state).听见, heard(clamped.state).变化量, heard(clamped.state).变化后]).toEqual([3, -4, 0]);
+    // ④ 野怪／Boss 也响（操作者就是那只野怪）；随从没有星星，一笔都不登记。
+    const direct = game(2);
+    const npcHooks: HookEvent[] = [];
+    const npc = direct.npcs[0];
+    const npcBefore = asNumber(npc.stars);
+    changeStars(npc, 3, direct, undefined, npcHooks);
+    expect(npcHooks).toHaveLength(1);
+    expect(npcHooks[0].hook).toBe('onStarsChange');
+    expect([npcHooks[0].context.event?.eventActor, npcHooks[0].context.amount, npcHooks[0].context.event?.eventStars]).toEqual([npc.id, 3, npcBefore + 3]);
+    const flatHooks: HookEvent[] = [];
+    changeStars(npc, 0, direct, undefined, flatHooks);
+    expect(flatHooks, '幅度 0 不登记').toHaveLength(0);
+    const followerHooks: HookEvent[] = [];
+    changeStars({ battleMode: 'optional' } as unknown as FollowerInstance, 3, direct, undefined, followerHooks);
+    expect(followerHooks, '随从没有星星，什么都不响').toHaveLength(0);
+    // ⑤ 击倒抢星：输家掉星（−2）在前、赢家抢星（+2）在后，操作者各是各的。
+    const fight = game(2);
+    fight.players[1].stars = 4;
+    fight.battle = { attacker: 'u0', defender: 'u1', choices: {}, revealed: true, strike: 0 };
+    const fightHooks: HookEvent[] = [];
+    damageHp(fight, 'u1', 5, 'u0', fightHooks, true);
+    const stolen = fightHooks.filter(hook => hook.hook === 'onStarsChange');
+    expect(stolen).toHaveLength(2);
+    expect([stolen[0].context.event?.eventActor, stolen[0].context.amount]).toEqual(['u1', -2]);
+    expect([stolen[1].context.event?.eventActor, stolen[1].context.amount]).toEqual(['u0', 2]);
   });
 
   it('refills the deck the moment it runs empty and clears per-instance records on the way in (FB-063 / FB-064)', () => {
@@ -1530,14 +1593,14 @@ describe('CPU defense policy', () => {
   });
   it('accounts for the attacker’s dealt-damage adjustment', () => {
     // 攻击 5、HP 5、防御 4、闪避 0；攻击方「造成的伤害 +4」后防御伤害 1→5（致死 1），
-    // 闪避失败伤害 5→9（致死 5/6）、成功 0→4（HP 5 不致死），两者都超过 1/3，选致死最低的闪避。
+    // 闪避失败伤害 5→9（致死 5/6）、闪避成功不产生伤害（调整不参与、不致死），两者都超过 1/3，选致死最低的闪避。
     const s = defenseState(5, 5, 4, 0);
     gift(s, 'cpu-atk-dealt', '攻击加伤', [{ op: 'adjustDamage', direction: 'dealt', operator: '+', amount: literal(4) } as Statement], 0);
     expect(cpuCommand(s)?.value).toBe('evd');
   });
   it('accounts for the defender’s received-damage adjustment', () => {
     // 同上，但加伤挂在防守方的「受到的伤害 +4」：防御伤害 1→5（致死 1），闪避失败 5→9（致死 5/6）、
-    // 成功 0→4（HP 5 不致死），两者都超过 1/3，选致死最低的闪避。
+    // 闪避成功不产生伤害（调整不参与、不致死），两者都超过 1/3，选致死最低的闪避。
     const s = defenseState(5, 5, 4, 0);
     gift(s, 'cpu-def-received', '受伤加伤', [{ op: 'adjustDamage', direction: 'received', operator: '+', amount: literal(4) } as Statement], 1);
     expect(cpuCommand(s)?.value).toBe('evd');
@@ -1547,6 +1610,27 @@ describe('CPU defense policy', () => {
     const s = defenseState(5, 1, 4, 0);
     s.catalog.characters['seed-wanderer'].passive = { ...(s.catalog.characters['seed-wanderer'].passive ?? {}), diceFaces: 1 };
     expect(cpuCommand(s)?.value).toBe('def');
+  });
+});
+
+describe('DEV-289 zero damage in combat', () => {
+  it('evasion success produces no damage at all — adjustments from either side do not participate', () => {
+    // 闪避点数限定只投 6、攻击 5 → 闪避必成功（基础伤害 0）；攻击方挂着「造成的伤害 +4」也不参与。
+    const s = defenseState(5, 5, 4, 0);
+    s.catalog.characters['seed-wanderer'].passive = { ...(s.catalog.characters['seed-wanderer'].passive ?? {}), diceFaces: 32 };
+    gift(s, 'evd-dealt', '攻击加伤', [{ op: 'adjustDamage', direction: 'dealt', operator: '+', amount: literal(4) } as Statement], 0);
+    const next = choose(s, 'evd');
+    expect(asNumber(next.players[1].hp)).toBe(5); // 闪避成功：HP 一点不掉（旧口径会是 0 ＋ 4 ＝ 4 点）
+    expect(next.events.some(e => e.kind === 'hp')).toBe(false); // 不发任何伤害事件
+    expect(next.events.some(e => e.text.includes('未受伤'))).toBe(true); // 防御掷骰那条带「未受伤」
+  });
+  it('combat defense pressed to 0 by an adjustment is a real "0 damage" event', () => {
+    // 防御 9 → 防御伤害恒为 1；防守方挂「受到的伤害 ×0」压到 0——算「造成了 0 点伤害」，不是「没有伤害」。
+    const s = defenseState(5, 50, 9, 0);
+    gift(s, 'def-zero', '受伤乘零', [{ op: 'adjustDamage', direction: 'received', operator: '*', amount: literal(0) } as Statement], 1);
+    const next = choose(s, 'def');
+    expect(asNumber(next.players[1].hp)).toBe(50); // HP 一点不掉
+    expect(next.events.some(e => e.kind === 'hp' && e.text.includes('受到 0 点伤害'))).toBe(true); // 0 点伤害日志照发
   });
 });
 

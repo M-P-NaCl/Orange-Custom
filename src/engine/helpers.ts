@@ -32,13 +32,18 @@ function storeResource(result: number, label: string): EffectNumber {
   if (!ALLOW_INFINITE_HP_AND_STARS) throw new Error(t('engine.error.resource_infinite', { label }));
   return storeNumber(result);
 }
-export function changeStars(target: Player | Npc | FollowerInstance, amount: number, state?: GameState, origin?: string) {
+export function changeStars(target: Player | Npc | FollowerInstance, amount: number, state?: GameState, origin?: string, hooks?: HookEvent[]) {
   // FB-138：随从没有星星——这一笔对它什么都不做（星星与胜利数的转移都落在它主人身上）。
   if (!('stars' in target)) return;
   const before = asNumber(target.stars);
   target.stars = storeResource(addNumbers(asNumber(target.stars), amount), t('common.stat.stars'));
   const delta = asNumber(target.stars) - before;
   if (state && delta) log(state, t('engine.log.stars_change', { unit: unitName(state, target.id), delta: `${delta > 0 ? '+' : ''}${delta}` }), 'info', { presentation: { type: 'resource', actor: target.id, resource: 'stars', delta, ...(origin && { source: origin }) } });
+  // DEV-290（真人 2026-12-30）「玩家星星变化时」：星星**真正变了**（delta ≠ 0）才登记这一条事件——
+  // 登记点只有这一个漏斗（出卡扣费、调整属性、格子与拾取、章节收入、击倒抢星全走这里），
+  // 玩家与野怪／Boss 都算（随从在上面已经挡掉）。「事件操作者」就是星星变了的那个单位，
+  // 「数量」是那笔带符号的变化量（增加为正、减少为负），「变化后的星星」是落定后的数。
+  if (state && delta && hooks) hooks.push({ hook: 'onStarsChange', context: context(state, target.id, target.id, delta, { eventActor: target.id, eventStars: target.stars }) });
 }
 export function moveUnit(s: GameState, target: Player, destination: string, method: 'walk' | 'warp' = 'walk') {
   const from = target.position;
@@ -539,7 +544,13 @@ export function damageHp(s: GameState, id: string, amount: number, source: strin
   // 合并顺序、上下限与「负数按 0」在 damageRules.effectiveDamage 里做；下面 bounded()
   // （截断、±100 万）与无穷档照旧是原口径。战斗、语句、场地与格子伤害全走这一颗，落点只此一处。
   const adjusted = amount === Infinity ? Infinity : damageAdjusted(s, id, source, amount, combat);
-  adjustHp(s, id, adjusted === Infinity ? -Infinity : -bounded(adjusted), source, hooks, true, combat, origin);
+  const hpDelta = adjusted === Infinity ? -Infinity : -bounded(adjusted);
+  // DEV-289：「0 点伤害」——一笔伤害最终落在 0 上（被修正到 0、负数收口、不足 1 截断，或从一开始就是 0）
+  // 就算「造成了 0 点伤害」，照发伤害事件（日志「受到 0 点伤害」＋ onDamage 数值 0），HP 一点不掉。
+  // 闪避成功不在这里：它「根本不产生伤害」，战斗那侧基础为 0 时压根不调 damageHp（双方的伤害调整也不参与），
+  // 所以能落到这一颗的 0 都是真「0 点伤害」。防御基础恒 ≥1，被调整压到 0 才走 zeroDamage。
+  const zeroDamage = hpDelta === 0;
+  adjustHp(s, id, hpDelta, source, hooks, true, combat, origin, zeroDamage);
 }
 
 export function damageAdjusted(s: GameState, id: string, source: string, amount: number, combat: boolean): number {
@@ -552,14 +563,16 @@ export function damageAdjusted(s: GameState, id: string, source: string, amount:
   return items.length ? effectiveDamage(amount, items) : amount;
 }
 
-function adjustHp(s: GameState, id: string, amount: number, source: string, hooks: HookEvent[], damage: boolean, combat: boolean, origin?: string) {
+function adjustHp(s: GameState, id: string, amount: number, source: string, hooks: HookEvent[], damage: boolean, combat: boolean, origin?: string, zeroDamage = false) {
   const p = unit(s, id);
   const before = asNumber(p.hp);
   if (before <= 0) return;
   const result = addNumbers(before, amount);
   p.hp = storeResource(result, t('common.stat.hp'));
   const after = asNumber(p.hp);
-  if (damage && after < before) {
+  // DEV-289：zeroDamage＝这笔伤害落在 0 上（damageHp 传入），照「0 点伤害」发事件——
+  // 日志「受到 0 点伤害」、onDamage 数值 0、resource 演出 delta 0；HP 不变，after > 0 直接返回不进 KO。
+  if (damage && (after < before || zeroDamage)) {
     const loss = storeNumber(before - after);
     // FB-033 复验返工：以前来源在正文里还要再写一遍（「受到 N 点伤害（卡片「X」）」），
     // 现在统一交给日志下面的来源胶囊，正文只留事件本身，同一条日志不再出现两次来源。
@@ -584,8 +597,9 @@ function adjustHp(s: GameState, id: string, amount: number, source: string, hook
     const winner = isFollowerInstance(winnerUnit) ? s.players.find(p => p.follower?.id === winnerUnit.id) ?? winnerUnit : winnerUnit;
     const stars = 'stars' in p ? asNumber(p.stars) : 0;
     const stolen = 'ko' in p && 'stars' in p ? Math.floor(stars / 2) : stars;
-    if ('stars' in p) changeStars(p, -stolen, s);
-    if (stolen) changeStars(winner, stolen, s);
+    // DEV-290：击倒抢星那两笔也登记「玩家星星变化时」（输家掉星与赢家抢星各响一次）。
+    if ('stars' in p) changeStars(p, -stolen, s, undefined, hooks);
+    if (stolen) changeStars(winner, stolen, s, undefined, hooks);
     const wins = 'ko' in p ? 2 : p.boss ? 3 : s.battle?.bonusWin ? 2 : 1;
     if ('wins' in winner) winner.wins = bounded(winner.wins + wins);
     log(s, t('engine.log.won_stars_and_wins', { unit: unitName(s, source), stars: displayValue(storeNumber(stolen)), wins }), 'battle');

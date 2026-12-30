@@ -1156,6 +1156,49 @@ test('the 获得此效果时 entry shows up for reserve works with the stacking-
   expect((await request.delete('/api/library', { headers, data: { ids: [standalone.id, host.id] } })).ok()).toBe(true);
 });
 
+// DEV-290（真人 2026-12-30：「增加『玩家星星变化时』的事件与对应图」）：界面这一层钉三条——
+// ① 卡片的「新建图…」下拉里有「玩家星星变化时」（与词条表同一顺序，排在最末）；
+// ② 选上它之后，入口节点上多出「星星变化的单位」「星星变化量」「变化后星星」三颗参数端口，
+//    后两颗是数值档（变化量带符号，能直接接「条件分支」比较）；
+// ③ 保存作品再读回，这条入口存进了作品文档。
+test('the 玩家星星变化时 entry shows up with the signed delta ports (DEV-290)', async ({ page, request }) => {
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  const starter = () => { const graph = createGraph('event', '回合开始后', 'turnStart'); return { version: 2 as const, graphs: [graph], records: [], variables: [] }; };
+  const work: CardDefinition = {
+    kind: 'card', id: 'stars-entry-card', name: '星星变化验收', description: '', author: '', revision: 1,
+    cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: starter(),
+  };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const headers = { 'X-Forge-Key': hostKey };
+  const saved = await request.post('/api/library', { headers, data: { format: 'orange-forge', version: CONTENT_VERSION, name: work.name, definitions: [work] } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: work.name, exact: true }).click();
+  await page.getByRole('button', { name: /效果节点/ }).click();
+  const editor = page.getByLabel('能力节点编辑器');
+  const picker = editor.getByLabel('新建图');
+  await expect(picker.locator('option[value="onStarsChange"]')).toHaveCount(1);
+  await expect(picker.locator('option[value="onStarsChange"]')).toHaveText('玩家星星变化时');
+  await picker.selectOption('onStarsChange');
+  const entry = editor.locator('.effect-node.entry');
+  await expect(entry).toContainText('星星变化的单位');
+  await expect(entry).toContainText('星星变化量');
+  await expect(entry).toContainText('变化后星星');
+  // 变化量与变化后星星都是数值档（变化量带符号：增加为正、减少为负）。
+  await expect(entry.locator('.node-port', { hasText: '星星变化量' }).locator('.port-type')).toHaveText('数值');
+  await expect(entry.locator('.node-port', { hasText: '变化后星星' }).locator('.port-type')).toHaveText('数值');
+  await expect(page.locator('.graph-diagnostics')).not.toContainText('此作品不支持该事件入口');
+  await page.screenshot({ path: '.cache/screenshots/dev290-stars-entry/light-01-玩家星星变化时入口.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: '.cache/screenshots/dev290-stars-entry/dark-01-玩家星星变化时入口.png', fullPage: true });
+  await page.emulateMedia({ colorScheme: null });
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  const stored = (await (await request.get('/api/library')).json()).definitions.find((d: { id: string }) => d.id === work.id);
+  expect(stored.effectGraph.graphs.some((g: { hook?: string }) => g.hook === 'onStarsChange')).toBe(true);
+  expect(errors).toEqual([]);
+  expect((await request.delete('/api/library', { headers, data: { ids: [work.id] } })).ok()).toBe(true);
+});
+
 test('the FB-121 flash node offers scope-narrowed dropdowns and swaps its ports with them', async ({ page, request }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   const graph = createGraph('event', '使用此卡时', 'onPlay');

@@ -16,7 +16,8 @@ export function pawnFloatFor(event?: GameEvent): PawnFloat | undefined {
   const d = event?.presentation;
   if (!d || !isBannerCue(event)) return undefined;
   switch (d.type) {
-    case 'resource': return { seq: event.seq, actorId: d.actor, kind: d.resource, direction: d.delta < 0 ? 'loss' : 'gain', text: `${d.delta > 0 ? '+' : d.delta < 0 ? '-' : ''}${Math.abs(d.delta)} ${d.resource === 'hp' ? '♥' : '✦'}` };
+    // DEV-289：「0 点伤害」的浮字按 loss 一侧（与负数伤害同档）；文本本就不带符号，读作「0 ♥」。
+    case 'resource': return { seq: event.seq, actorId: d.actor, kind: d.resource, direction: d.delta <= 0 ? 'loss' : 'gain', text: `${d.delta > 0 ? '+' : d.delta < 0 ? '-' : ''}${Math.abs(d.delta)} ${d.resource === 'hp' ? '♥' : '✦'}` };
     case 'draw': return { seq: event.seq, actorId: d.actor, kind: 'card', direction: 'gain', text: `+${d.count} 🂡` };
     case 'discard': return { seq: event.seq, actorId: d.actor, kind: 'card', direction: 'loss', text: `-${d.count} 🂡` };
     case 'cardTransfer': return { seq: event.seq, actorId: d.actor, kind: 'card', direction: 'gain', text: '+1 🂡' };

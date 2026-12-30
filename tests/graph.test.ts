@@ -1563,6 +1563,54 @@ describe('convenience graph integration', () => {
     expect(menu).not.toContain('onAcquire');
   });
 
+  // DEV-290（真人 2026-12-30）：新增事件入口「玩家星星变化时」（`onStarsChange`）＋事件参数 `eventStars`。
+  // 编译期这一层钉四件事：标准事件作品（卡片 / 角色 / 地图 / 储备）都能用、子图作品不认这条、
+  // 入口上恰好多出「星星变化的单位」（单位引用）「星星变化量」（数值，带符号）与「变化后星星」（数值）
+  // 三颗端口、「获取属性 → 事件」那一侧读得到同名同类型的 eventStars。
+  it('offers 玩家星星变化时 to every standard-event work with the signed delta ports (DEV-290)', () => {
+    const catalog = toCatalog(samplePack());
+    const graph = createGraph('event', '玩家星星变化时', 'onStarsChange');
+    const document: EffectGraphDocument = { version: 2, graphs: [graph], records: [], variables: [] };
+    const entry = graph.nodes.find(node => node.type === 'entry')!;
+    // 「只在加星时治疗」的最小写法：读入口「自己」当目标，治疗 1 点（改状态的节点，标准事件图照常全功率）。
+    const heal = createNode('action:heal'); heal.values.amount = 1; graph.nodes.push(heal);
+    graph.edges.push({ id: 'e-heal', source: entry.id, sourcePort: 'next', target: heal.id, targetPort: 'in', kind: 'exec' });
+    graph.edges.push({ id: 'e-self', source: entry.id, sourcePort: 'self', target: heal.id, targetPort: 'target', kind: 'data' });
+    const errors = (doc: EffectGraphDocument, target: Definition) => compileEffectGraph(doc, target).diagnostics.filter(d => d.severity === 'error').map(d => d.message);
+    // 卡片用 GIFT（持续卡在手全功率）——普通 boost 卡的事件图按「在手只读记录」跑，改状态的节点会被拦，
+    // 那一条既有口径照旧（DEV-205 那批钉过），这里只钉「标准事件作品都认这条入口」。
+    const works: Definition[] = [
+      { ...catalog.cards['seed-pocket'], id: 'test-stars-card', cardType: 'gift', effectGraph: document },
+      { ...catalog.characters['seed-wanderer'], id: 'test-stars-char', effectGraph: document },
+      { ...catalog.maps['seed-orbit'], id: 'test-stars-map', effectGraph: document },
+      { ...catalog.cards['seed-brave'].inlineReserves![0], id: 'test-stars-reserve', effectGraph: document },
+    ];
+    for (const work of works) {
+      expect(errors(document, work), work.id).toEqual([]);
+      expect(compileEffectGraph(document, work).scripts.some(script => script.event === 'onStarsChange'), work.id).toBe(true);
+    }
+    // 入口上多出来的三颗参数端口：星星变了的那个单位（单位引用）＋带符号的变化量＋变化后的星星（都是数值）。
+    const ports = nodeDefinition(entry, graph, document).outputs.map(port => [port.id, port.label, port.type]);
+    expect(ports.map(([id]) => id)).toEqual(['next', 'self', 'game', 'event', 'eventActor', 'amount', 'eventStars']);
+    expect(ports.find(([id]) => id === 'eventActor')?.[1]).toBe('星星变化的单位');
+    expect(ports.find(([id]) => id === 'amount')?.[1]).toBe('星星变化量');
+    expect(ports.find(([id]) => id === 'eventStars')?.[1]).toBe('变化后星星');
+    // 「事件操作者」与其余对象类参数同档：可空的单位引用（事件没带上时读空值）。
+    expect(ports.find(([id]) => id === 'eventActor')?.[2]).toEqual(t.optional(t.object('unit')));
+    expect(ports.find(([id]) => id === 'amount')?.[2]).toEqual(t.number);
+    expect(ports.find(([id]) => id === 'eventStars')?.[2]).toEqual(t.number);
+    // 「获取属性 → 事件」那边也读得到同一颗（事件对象与入口端口是一套，不是两处各写一遍）。
+    expect(objectProperties.event.find(item => item.id === 'eventStars')?.label).toBe('变化后的星星');
+    expect(objectProperties.event.find(item => item.id === 'eventStars')?.type).toEqual(t.number);
+    // 子图作品不认这条（与 onDamage 同口径——标准事件入口对子图一律关闭）。
+    const subgraph: Definition = { id: 'test-stars-subgraph', kind: 'subgraph', name: '子图', author: '', description: '', revision: 1, scripts: [], entryGraphId: graph.id, effectGraph: document };
+    expect(acceptsEffectHook(subgraph, 'onStarsChange')).toBe(false);
+    // 下拉候选：卡片名下这条在（书写顺序＝HOOK_LABELS 顺序，排在最末），子图名下不出现。
+    const menu = Object.keys(HOOK_LABELS).filter(hook => acceptsEffectHook(catalog.cards['seed-pocket'], hook as Hook));
+    expect(menu).toContain('onStarsChange');
+    expect(menu.at(-1)).toBe('onStarsChange');
+  });
+
   it('keeps the card being played resolvable for card-scope records during onPlay (FB-020 复验返工)', () => {
     // 复现真人反馈：在「使用卡片时」的流程里读写「卡片记录」变量，会提示「卡片实例已失效」。
     // 出牌先把卡片移出手牌（生成的卡片连弃牌堆都不进），脚本执行期间这份实例在状态里无处可寻。

@@ -117,6 +117,11 @@ export const graphTexts = {
   'graph.param.on_effect_roll_event_roll_total': '应用修正后的总点数',
   'graph.param.on_effect_roll_event_dice_count': '本次投掷的骰子枚数',
   'graph.param.on_effect_roll_event_method': '移动、战斗、恢复、格子或节点掷骰',
+  // DEV-290（真人 2026-12-30）「玩家星星变化时」：入口上三颗参数端口——星星变了的那个单位、
+  // 这次的变化量（带符号：增加为正、减少为负）与变化后的星星数。
+  'graph.param.on_stars_change_event_actor': '星星发生变化的单位',
+  'graph.param.on_stars_change_amount': '本次星星变化量（增加为正、减少为负）',
+  'graph.param.on_stars_change_event_stars': '变化后的星星数',
   'graph.param.battle_card_event_target': '用卡者的战斗对手',
   'graph.param.trap_event_actor_2': '陷阱放置者',
   'graph.param.trap_event_target_2': '踩中陷阱的单位',
@@ -143,6 +148,10 @@ export const graphTexts = {
   'graph.param.on_effect_roll_event_target_2': '掷骰者的战斗对手',
   'graph.param.on_effect_roll_amount_2': '修正前骰点',
   'graph.param.on_effect_roll_event_method_2': '掷骰方式',
+  // DEV-290：「玩家星星变化时」入口端口的短名（与上面那三条全长措辞同义，端口上写短的那份）。
+  'graph.param.on_stars_change_event_actor_2': '星星变化的单位',
+  'graph.param.on_stars_change_amount_2': '星星变化量',
+  'graph.param.on_stars_change_event_stars_2': '变化后星星',
   'graph.param.on_effect_roll_event_target_3': '用卡者在这场战斗中的对手',
   'graph.param.on_effect_roll_1': '当前储备效果实例的层数',
   // 动态费用（真人 2026-11-19）：第一次勾上「费用来自动态计算」时工坊自动生成的那张专属图，

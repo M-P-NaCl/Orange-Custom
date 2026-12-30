@@ -503,7 +503,8 @@ export function advance(initial: GameState): GameState {
         s.traps = s.traps.filter(t => t.panel !== current.position);
         const hooks:HookEvent[]=[];
         for(const pickup of s.pickups.filter(p=>p.panel===current.position)) {
-          if(pickup.kind==='stars')changeStars(current, tempoStarGain(s.settings, s.chapter), s, t('engine.plain_26'));
+          // DEV-290：拾取星星也登记「玩家星星变化时」（与这一格后面的进手事件同队派发）。
+          if(pickup.kind==='stars')changeStars(current, tempoStarGain(s.settings, s.chapter), s, t('engine.plain_26'), hooks);
           else {
             const hypers = Object.values(s.catalog.cards).filter(c => c.hyper && !s.disabled.includes(c.id));
             const cardId = pickup.cardId ?? hypers[integer(s, 0, hypers.length - 1)]?.id;
@@ -545,7 +546,7 @@ export function advance(initial: GameState): GameState {
           // FB-091：奖励格是「获得星星」，高速那一档翻倍；掉星格（drop／moveDrop）不动——他这条只翻倍数星的方式。
           const delta = type === 'bonus' ? tempoStarGain(s.settings, value) : -value;
           log(s, t(type === 'bonus' ? 'engine.log.stars_gain' : 'engine.log.stars_loss', { name: current.name, value: Math.abs(delta) }), 'roll', { presentation: { type: 'roll', actor: current.id, purpose: type === 'bonus' ? t('engine.plain_27') : t('engine.plain_28'), raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
-          changeStars(current, delta, s, panelOrigin);
+          changeStars(current, delta, s, panelOrigin, hooks);
         }
         // FB-091：抽卡格的张数也按高速翻倍（与「奇迹」／双倍格那两道加倍叠乘，与场地事件的慈善同一条口径）。
         if (type === 'draw') { drawCards(s, current.id, tempoDrawCount(s.settings, miracle ? 2 : 1), 'draw', hooks, current.id, panelOrigin); log(s, t('engine.log.drew_cards', { name: current.name }), 'card'); }
@@ -573,7 +574,7 @@ export function advance(initial: GameState): GameState {
             const r = roll(s, current.id, 'none', hooks, 1, current.id, type);
             const n = r.result * current.level;
             log(s, t('engine.log.move_panel_roll', { name: current.name, raw: r.raw }), 'roll', { presentation: { type: 'roll', actor: current.id, purpose: type === 'moveBonus' ? t('engine.log.purpose_bonus') : t('engine.log.purpose_loss'), raw: r.raw, total: storeNumber(r.result), dice: r.dice } });
-            changeStars(current, type === 'moveBonus' ? tempoStarGain(s.settings, n) : -n, s);
+            changeStars(current, type === 'moveBonus' ? tempoStarGain(s.settings, n) : -n, s, undefined, hooks);
           }
           s.tasks=s.tasks.filter(t=>t.type!=='endTurn'); prepend(s, { type: 'rollMove' });
         }
@@ -787,7 +788,9 @@ export function applyCommand(initial: GameState, actor: string, command: PlayerC
       const r = roll(s, side, value as 'def' | 'evd', hooks, 1, b.currentAttacker); const attack = asNumber(b.attackRoll!);
       const damage = combatDamage(attack, r.result, value === 'def');
       log(s, t('engine.log.defend_roll', { name: unitName(s, side), kind: t(value === 'def' ? 'common.stat.def' : 'common.stat.evd'), total: displayValue(storeNumber(r.result)), unhurt: damage === 0 ? t('engine.log.unhurt') : '' }), 'battle', { visual: value === 'def' ? 'defend' : 'evade', presentation: { type: value === 'def' ? 'defend' : 'evade', actor: side, target: b.currentAttacker!, battle: { attacker: b.attacker, defender: b.defender }, raw: r.raw, total: storeNumber(r.result) } });
-      damageHp(s, side, damage, b.currentAttacker!, hooks, true); b.strike++;
+      // DEV-289：闪避成功（战斗里基础伤害为 0 当且仅当它）「根本不产生伤害」——不调 damageHp，
+      // 双方的伤害调整也不参与、更不发事件（防御基础恒 ≥1，被调整压到 0 才照「0 点伤害」发事件）。
+      if (damage !== 0) damageHp(s, side, damage, b.currentAttacker!, hooks, true); b.strike++;
       prepend(s, { type: 'attack' }); queueHooks(s, hooks); break;
     }
   }
@@ -900,6 +903,7 @@ function diceSumCounts(faces: number, pool: number[]) {
  * 一个防御选项的致死概率与受伤期望。伤害走 damageHp 同一份结算路径：
  * 战斗基础伤害 → 攻击方「造成的」+ 防守方「受到的」战斗伤害调整 → effectiveDamage → bounded 截断；
  * 致死按扣减后的 HP <= 0 判，期望按实际扣减量加权。
+ * DEV-289：闪避成功（基础 0）与引擎同一口径——根本不产生伤害，双方的伤害调整也不参与，实际扣减记 0。
  */
 function defenseOutcome(s: GameState, defender: string, attacker: string, attack: number, mode: DefenseMode): DefenseOutcome {
   const profile = diceProfile(s, defender, mode);
@@ -911,7 +915,7 @@ function defenseOutcome(s: GameState, defender: string, attacker: string, attack
     const value = sum + profile.modifier;
     const response = value === Infinity ? Infinity : bounded(value, 1);
     const base = combatDamage(attack, response, mode === 'def');
-    const actual = base === Infinity ? Infinity : bounded(damageAdjusted(s, defender, attacker, base, true));
+    const actual = base === 0 ? 0 : base === Infinity ? Infinity : bounded(damageAdjusted(s, defender, attacker, base, true));
     if (addNumbers(hp, -actual) <= 0) lethalCount += count;
     expectedSum += count * actual;
   }

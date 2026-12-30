@@ -159,6 +159,12 @@ test('match cues show real values, release choices, and retain the winning board
   await expect(page.locator('.pawn-float')).toContainText('-2 ♥');
   await expect(move).toBeDisabled();
   await page.clock.runFor(1450);
+  // DEV-289：「0 点伤害」（如被伤害调整压到 0）——伤害弹窗与浮字照发、按伤害（loss）一侧，
+  // 读作「受到 0 点伤害」／「0 ♥」，不是「没有受到伤害」、也不归治疗。
+  emit({ type: 'resource', actor: 'u0', resource: 'hp', delta: 0 });
+  await expect(page.locator('.battle-damage')).toContainText('受到 0 点伤害');
+  await expect(page.locator('.pawn-float')).toContainText('0 ♥');
+  await page.clock.runFor(1450);
   emit({ type: 'draw', actor: 'cpu-2', count: 2 });
   await expect(page.locator('.presentation-banner--draw')).toBeVisible();
   await expect(page.locator('.presentation-banner--draw img')).toHaveCount(0);

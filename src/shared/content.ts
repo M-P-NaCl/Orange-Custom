@@ -53,7 +53,9 @@ export const fieldEvents = ['regeneration', 'charity', 'randomWarp', 'miracle', 
 // DEV-133：再新增「获得此效果时」一条（`onReserveGain`，排在 `onPlay` 之后，同样是界面下拉的顺序）。
 // 只在旧清单里**加**一项：旧作品、旧内容包里没有这一条，照常通过校验；只有用了这条的新作品，
 // 旧版读到才会在 `scripts[].event` 上判无效——四个版本号与 `CONTENT_VERSION` 一律不动（口径同 DEV-72 / DEV-73 的新节点）。
-export const hookNames = ['onPlay', 'onReserveGain', 'chapterStart', 'chapterEnd', 'turnStart', 'turnEnd', 'onDraw', 'onAcquire', 'onTake', 'onDiscard', 'beforeMove', 'afterMove', 'onLand', 'beforeBattle', 'afterBattle', 'onDamage', 'onKO', 'onRecover', 'onNorma', 'onCardPlayed', 'onTrap', 'onEffectRoll'] as const;
+// DEV-290（真人 2026-12-30）：末尾追加「玩家星星变化时」——与 `types.ts` 的 `Hook`、`labels.ts` 的
+// `HOOK_LABELS` 同一顺序（词条表的书写顺序就是工坊「新建图…」下拉的顺序）。
+export const hookNames = ['onPlay', 'onReserveGain', 'chapterStart', 'chapterEnd', 'turnStart', 'turnEnd', 'onDraw', 'onAcquire', 'onTake', 'onDiscard', 'beforeMove', 'afterMove', 'onLand', 'beforeBattle', 'afterBattle', 'onDamage', 'onKO', 'onRecover', 'onNorma', 'onCardPlayed', 'onTrap', 'onEffectRoll', 'onStarsChange'] as const;
 const durationUnit = z.enum(['turn', 'chapter', 'battle', 'eachTurn']);
 const safeVariable = z.string().min(1).max(80).refine(v => !['__proto__', 'prototype', 'constructor'].includes(v), t('validate.variable_name_invalid'));
 const infinite = z.object({ infinity: z.union([z.literal(1), z.literal(-1)]) }).strict();

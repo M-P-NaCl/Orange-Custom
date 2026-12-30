@@ -430,7 +430,7 @@ function effectRunner(
                 if (config.requireLevel !== false && p.level < def.level) return false;
                 const cost = config.payCost === false ? 0 : effectiveCardCost(def.cost, rules);
                 if (cost && asNumber(p.stars) < cost) return false;
-                if (cost) changeStars(p, -cost, s);
+                if (cost) changeStars(p, -cost, s, undefined, hooks);
                 if (!inst.usesInfinite) { inst.uses--; inst.cooldownRemaining = def.cooldownAmount === 'infinite' ? 1 : def.cooldownAmount; }
                 // DEV-241 修复：就地跑这份 onPlay（runJob 在当前状态上执行、归位来源、挂起时点名），
                 // 不再递归 executeEffect 把结果丢掉。DEV-244：先报一条使用横幅、再结算。
@@ -854,7 +854,7 @@ function effectRunner(
             p.statuses.push({ id: uid(s), sourceId: currentSource, sourcePlayer: ctx.self, stat: 'maxHp', amount, remaining: 1_000_000, unit: 'chapter' });
             reconcileMaxHp(s, p, previousMax);
           }
-          else if (node.stat === 'stars') changeStars(p, amount, s, presentationOrigin(s, currentSource));
+          else if (node.stat === 'stars') changeStars(p, amount, s, presentationOrigin(s, currentSource), hooks);
           else if (node.stat === 'wins') { const winner = player(s, id); winner.wins = bounded(winner.wins + amount); }
           // FB-061（真人 11-12 22:49）：手牌上限已经从这颗节点删掉（它走常驻效果那条通道）。
           // 旧作品或旧存档里真读到这一项就当错误报出来，不再悄悄加到胜利数上。
@@ -1499,7 +1499,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
     if (cost && asNumber(p.stars) < cost) return false;
     if (inFlight.size >= 32) throw new Error(t('engine.error_nested_card_use_limit'));
 
-    if (cost) changeStars(p, -cost, s);
+    if (cost) changeStars(p, -cost, s, undefined, hooks);
     const remove = (cards: CardInstance[]) => cards.splice(cards.indexOf(card), 1);
     if (found.owner) remove(found.owner.hand);
     else if (found.location === 'deck' || found.location === 'discard') remove(s[found.location]);
@@ -1572,7 +1572,7 @@ export function executeEffect(base: GameState, activation: Activation, answers: 
       const source = findDefinition(s, activation.sourceId);
       if (!source) throw new Error(t('engine.error_effect_source_missing'));
       if (s.disabled.includes(source.id) || !acceptsEffectHook(source, activation.hook)) return { state: s, trace };
-      if (activation.cost) { const p = handHolder(s, activation.context.self) ?? player(s, activation.context.self); if (asNumber(p.stars) < activation.cost) throw new Error(t('engine.error_stars_insufficient')); changeStars(p, -activation.cost, s); }
+      if (activation.cost) { const p = handHolder(s, activation.context.self) ?? player(s, activation.context.self); if (asNumber(p.stars) < activation.cost) throw new Error(t('engine.error_stars_insufficient')); changeStars(p, -activation.cost, s, undefined, hooks); }
       if ((activation.discard || activation.place) && activation.cardUid) {
         const p = handHolder(s, activation.context.self) ?? player(s, activation.context.self); const i = p.hand.findIndex(c => c.uid === activation.cardUid);
         if (i < 0) throw new Error(t('engine.error_card_not_in_hand_now')); const [card] = p.hand.splice(i, 1);

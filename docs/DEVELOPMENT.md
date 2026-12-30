@@ -1,5 +1,27 @@
 # 项目进度与交接
 
+## 2026-12-30 · DEV-290 · 增加「玩家星星变化时」的事件与对应图
+
+- 基线：`master` / `8de3341`，接手时工作树带着 DEV-289（0 点伤害波）的未提交改动，保留不动。
+- 需求：真人「增加『玩家星星变化时』的事件与对应图」。
+- 概念与判据：星星**真正变了**（delta ≠ 0）才响——出卡扣费、「调整属性 → 星星」、格子与拾取的得失、轮次开始的收入、击倒抢星（输家掉星与赢家抢星两笔各响一次）都算；幅度为 0 不响（扣到夹在 0 上照响一次、记实际扣掉的那部分）。玩家与野怪／Boss 都算（随从没有星星，`changeStars` 既有的 `'stars' in target` 挡在前面）。三颗参数：「星星变化的单位」（`eventActor`，可空单位引用）、「本次星星变化量」（`amount`，带符号：增加为正、减少为负）与「变化后的星星」（`eventStars`，新增 `EventField`，数值档）。
+- 实现：`Hook` 与 `hookNames` 各加一项 `onStarsChange`（排在最末，与 `HOOK_LABELS` 同序——词条表的书写顺序就是工坊「新建图…」下拉的顺序）；`EVENT_FIELD_DEFAULTS` 加 `eventStars: 0`。事件参数照 DEV-133 那条「只有一张表」的口径：加这一个条目就自动带着 zod 的 context 关键字枚举（`content.ts` 读 `Object.keys`）、`EVENT_FIELD_LABELS`（编译期 `satisfies` 逼着补词条）、`effectContext.ts` 的参数表与端口措辞（全长三条＋端口短名三条）、`effectInputs.ts` 的类型档（`finite`）、`graph/registry.ts` 的「获取属性 → 事件」属性表与 `nodeDefinition()` 挂在入口上的三颗参数端口；`graphObjects.ts` 按默认值类型现判、数值那条一行不改。`effectContext.ts` 的 `battleResponses` 加这一条（击倒抢星发生在战斗里，与伤害／倒地同档认「战斗对手」）。**登记点只有 `helpers.changeStars` 一个漏斗**（新增可选 `hooks` 参数）：`delta !== 0` 时压一条事件（self／target 都是星星变了的那个单位、amount 是带符号变化量、event 带 `eventActor`／`eventStars`）；十处调用点各自把手上的 `hooks` 队列传进去——`effects.ts` 四处（主动效果扣费、「调整属性 → 星星」、「使用卡片」扣费、激活扣费）、`fields.ts` 章节收入、`game.ts` 三处（拾取星星、奖励／掉星格、经过奖励／掉星格）、`adjustHp` 击倒抢星两笔。事件队列与 `onDamage` 同一条口径（奖励格那一笔 `onEffectRoll` 在前、`onStarsChange` 在后，恰与时序一致）。
+- 文案：`common.hook.on_stars_change`（玩家星星变化时）、`common.event_field.event_stars`（变化后的星星）与 `graph.param.on_stars_change_*` 六条（三颗参数的全长措辞＋入口端口短名）；词条 3891 → **3899 条／24 域**，节点仍 136／47。
+- 兼容：**四个版本号、`CONTENT_VERSION`、存档、协议与 `.ojpack` 一律不动**（只加枚举值与一个事件参数默认值；旧作品照常通过校验，只有用了这一条的新作品被旧版读到会在 `scripts[].event` 上判无效，口径同 DEV-72／73／75）。
+- 验证：`npm.cmd run verify:quick` 全绿（tsc 0 错、词条核对、61 文件 969 项单测，新增前）；`npm.cmd run verify -- --e2e=graph-config --keep-going` 全绿（tsc／词条／节点核对、61 文件 **971** 项单测、24 项浏览器含新增一条，80.9s；graph-config 39.8s 超 20s 预算为既有口径）；单测新增两条——`tests/engine.test.ts`「hears 玩家星星变化时 on every star change with the signed delta and the new total (DEV-290)」钉五段（效果加星响一次且三颗参数填对、出卡扣费照响且变化量为负、幅度 0 不响／夹到 0 上照响记实际扣掉的、野怪响而随从不响、击倒抢星两笔各响一次且输家在前）；`tests/graph.test.ts`「offers 玩家星星变化时 to every standard-event work with the signed delta ports (DEV-290)」钉编译期（卡片／角色／地图／储备四种作品都能订阅且入口上恰好多出三颗端口——单位引用可空、两颗数值——、「获取属性 → 事件」读得到同名同类型的 `eventStars`、子图作品不认这条、下拉候选排在最末）；浏览器并进已登记的 `tests/e2e/graph-config.spec.ts`（「the 玩家星星变化时 entry shows up with the signed delta ports (DEV-290)」：下拉里有这一条 → 选上后三颗端口可见且后两颗是数值档 → 保存读回存进了作品文档，留两张截图）。
+- 状态：开发完成、未提交、未打包；待真人在源码版复验。观感项：无（事件本身不新增演出——星星变化那条 `resource` 演出照旧，这一条只是给效果图多一个能听的时机）。
+
+## 2026-12-30 · DEV-289 · 游戏逻辑支持「0 点伤害」
+
+- 基线：`master` / `8de3341`（音乐优化&AI生成优化），接手时工作树干净。
+- 需求：真人「让游戏支持『0点伤害』。目前伤害是允许通过调整而达到0的，但是0点伤害最终显示出来的结果更像是『没有受到伤害这回事』，包括受到伤害的响应也不会产生。需要让游戏逻辑存在0点伤害的概念。这并不代表普通的防御就能不受伤了，防御在正常情况下仍然会最低受到1点伤害，闪避成功也仍然是完全不产生伤害。只有伤害被修正到了0，或是从一开始要造成的伤害就是0的情况下才算做『造成了0点伤害』。」随后两条更正确立口径：**「闪避成功不会产生伤害，所以双方的调整伤害的效果都不会有任何影响」**与**「如果闪避成功在之前是通过0点伤害实现的，这里的逻辑需要修改」**——以前闪避成功走 `damageHp(0)`（0 点伤害那条路），攻击方「造成的伤害 +N」还能把那笔 0 抬成 N（CPU 策略测试「成功 0→4」钉的就是它）；现在闪避成功根本不产生伤害，调整也不参与。
+- 概念与判据：**一笔伤害最终落在 0 上**（被修正到 0、负数收口、不足 1 截断，或从一开始就是 0）就算「造成了 0 点伤害」——日志「X 受到 0 点伤害」、`onDamage` 钩子（数值 0）与 `delta: 0` 的 `resource` 演出照发，HP 一点不掉、也不因此倒地。**唯一例外是闪避成功**：战斗里基础伤害为 0 当且仅当闪避成功（`combatDamage` 的防御恒 ≥1），那一笔 `game.ts` 的 defense 分支根本不调 `damageHp`——双方的伤害调整都不参与、也不发事件（只剩防御掷骰那条「，未受伤」）。防御基础恒 ≥1，被调整压到 0 才走「0 点伤害」。
+- 实现：`src/engine/helpers.ts`——`damageHp` 算出调整后、经 `bounded()` 截断的 HP 增量 `hpDelta`，给 `adjustHp` 传 `zeroDamage = hpDelta === 0`；`adjustHp` 伤害分支条件改成 `after < before || zeroDamage`（0 也照发 loss／钩子／演出；`after === before > 0` 在 KO 分支前返回，0 点伤害不倒地）。`src/engine/game.ts`——defense 分支改成 `if (damage !== 0) damageHp(...)`（闪避成功不进）；`defenseOutcome`（CPU 策略）基础 0 时实际扣减记 0，与引擎同口径（攻击方挂「造成的 +N」时闪避成功的受伤期望从 N 改成 0）。**四个版本号、`CONTENT_VERSION`、存档、协议与 `.ojpack` 一律不动**（纯行为、无新字段）；**不加新词条**（0 点伤害复用 `engine.log.damage_taken`，数值 0）。
+- 演出：8 处 `delta < 0` 改 `delta <= 0`，把「0 点伤害」一律归到伤害（loss 一侧）而非治疗（gain）——`GamePresentation.tsx`（横幅类、战斗窗口里 HP 伤害走中央的例外、伤害兜底、中央类）、`useGamePresentation.ts`（同款例外的两处）、`Board.tsx`（棋子 loss/gain）、`presentationQueue.ts`（`pawnFloatFor` 浮字方向，「0 ♥」不带符号）、`playbackSteps.ts`（`hit` 把 0 伤害并入攻防演出）。`gameSounds.ts` 的 `delta === 0 → 不响` 照旧。delta 0 是本波新出现的状态（星星与治疗的 delta 从不为 0），既有演出一点不变。
+- 文案与文档：`effect.statement.damage`（「伤害事件按结算后的伤害触发……闪避成功不产生伤害」）与 `graph.hint.damage_merge`（补「0 照算一次 0 点伤害」）改值；`docs/RULES.md`（战斗攻防段、伤害事件段、FB-131 段）、`docs/CREATION.md`（造成伤害段、伤害调整段）、`docs/ARCHITECTURE.md`（FB-131 一节新增「0 点伤害」条目）同步。
+- 验证：`npm.cmd run verify:quick` 全绿（tsc 0 错、词条／节点核对、54 文件 942 项单测）；浏览器按影响分两批全绿（均含构建）——`verify -- --e2e=presentation-data,app-play`（52 项；presentation-data 30／app-play 22）与注册表 `specializedFor` 映射到的其余演出专项 `verify -- --e2e=presentation-choice,presentation-layout,presentation-frames,presentation-graph,sound`（5 组）；presentation-data／app-play／presentation-choice 的 20s 预算超出都是既有口径。单测：damage-rules 把两处「伤害事件也不发」改成照发 0（数值 0、HP 不变），新增「落在 0 上＝0 点伤害」一例（从一开始 0 与 ×0）；engine 新增 DEV-289 战斗两例（闪避成功不产生伤害＋双方调整不参与、防御 ×0＝0 点伤害事件），CPU 策略两条「成功 0→4」注释改成「闪避成功不产生伤害」；presentation 新增 0 点伤害演出一例（delta 0／loss／「0 ♥」）。浏览器：presentation-data 新增「0 点伤害」弹窗「受到 0 点伤害」／浮字「0 ♥」一例。
+- 状态：开发完成、未提交、未打包；待真人在源码版复验。观感项：① 闪避成功那笔的防御掷骰「，未受伤」后缀仍按基础 0 判（既有）；② 旧的「闪避成功＋造伤 +N →『未受伤』＋『受到 N 点伤害』」不一致由本波消除（闪避成功不再产生伤害，只剩「未受伤」那行）；③ CPU 防御/闪避选择在攻击方挂「造成的伤害 +N」时，闪避成功的受伤期望按 0 算（原有两条策略用例仍选闪避，决策不变）。
+
 ## 2026-12-30 · DEV-288 · 修「AI 生成的动态费用卡报『找不到费用计算子图』」：解码侧补回费用图绑定
 
 - 基线：`master` / `2c822e7`，接手时工作树带着 DEV-286（网易云播客与 B 站分 P）与 DEV-287（手卡上限与用卡次数可等于 0）的未提交改动，保留不动。

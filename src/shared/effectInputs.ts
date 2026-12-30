@@ -23,6 +23,8 @@ const contextKinds: Partial<Record<Extract<Expr, { op: 'context' }>['key'], Kind
   eventHp: 'finite', eventLevel: 'finite', eventRollTotal: 'number', eventDiceCount: 'finite',
   // DEV-133（真人 2026-11-30）：「获得此效果时」那一条的 0／1 标记，与「骰子数量」同档（有限数值）。
   eventStacked: 'finite',
+  // DEV-290（真人 2026-12-30）：「玩家星星变化时」变化后的星星数，与「结算后生命」同档（有限数值）。
+  eventStars: 'finite',
 };
 const listItemKinds: Partial<Record<Extract<Expr, { op: 'context' }>['key'], Kind>> = {
   players: 'player', opponents: 'player', panels: 'panel', hand: 'cardUid',
