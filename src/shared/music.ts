@@ -57,9 +57,10 @@ export function parseMusic(music: Music): { url: string; key: string; video: boo
   }
   const route = u.hash.startsWith('#/') ? new URL(u.hash.slice(1), u.origin) : u;
   const id = route.searchParams.get('id');
-  const kind = route.pathname.match(/^\/(?:m\/)?(song|program)$/)?.[1];
+  const kind = route.pathname.match(/^\/(?:m\/)?(song|program|dj|djradio)$/)?.[1];
   if (host !== 'music.163.com' || !kind || !id || !/^\d{1,20}$/.test(id)) return fail();
-  return clean(`https://music.163.com/${kind}?id=${id}`, kind === 'song' ? id : `program:${id}`);
+  const normalized = kind === 'djradio' ? 'dj' : kind;
+  return clean(`https://music.163.com/${normalized}?id=${id}`, normalized === 'song' ? id : `${normalized}:${id}`);
 }
 
 export const musicSchema = z.object({ source: z.enum(musicSources), url: z.string().max(2048) }).strict()

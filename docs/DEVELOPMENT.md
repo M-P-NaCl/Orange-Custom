@@ -1,5 +1,11 @@
 # 项目进度与交接
 
+## 2026-12-30 · DEV-291 · 修正网易云电台播放器参数
+
+- 基线：`master`，保留现有未提交改动。
+- 修复：真人提供的官方 `/dj?id=2066769326` 外链代码使用 `type=3`。修正 `src/client/musicPlayer.ts` 中电台误用 `type=4` 的映射，保留原 ID、自动播放及高度参数。
+- 验证：`npm.cmd run verify:quick` 与 `npm.cmd run verify -- --e2e=music --grep="available sources use native loops" --keep-going` 通过；浏览器用例断言官方地址参数，使用模拟外站。实际声音仍待联网复验。
+
 ## 2026-12-30 · 1.5.0-preview.2 预览包：预览1 之后的星星事件与 0 点伤害波、AI 动态费用修复、音乐扩展与全屏默认档（DEV-285～290）
 
 - 基线：`master` / `8b81238`（星星事件），接手时工作树干净。真人指令：「将项目目前状态打包为新的预览包，并总结与预览1的差异（新内容/修复/优化）」。
@@ -57,9 +63,9 @@
 
 - 基线：`master` / `2c822e7`，接手时工作树干净。
 - 需求：支持网易云播客节目与 Bilibili 多 P 视频的指定分 P。
-- 实现：`src/shared/music.ts` 接受网易云 `program` 链接并区分节目与单曲身份；Bilibili 保留正整数 `p`，不同分 P 使用不同身份，省略与 `p=1` 等价。`src/client/musicPlayer.ts` 分别使用网易云 `type=4` 和 Bilibili 对应 `p` 参数。创作说明与链接提示同步。
+- 实现：`src/shared/music.ts` 接受网易云 `program`、`dj`、`djradio` 链接并区分电台、节目与单曲身份；Bilibili 保留正整数 `p`，不同分 P 使用不同身份，省略与 `p=1` 等价。`src/client/musicPlayer.ts` 按真人提供的官方代码将电台修正为 `type=3`，单曲使用 `type=2`，并向 Bilibili 传对应 `p`。创作说明与链接提示同步。
 - 兼容：旧单曲与第一 P 保持原有行为，内容和存档继续使用 `{source,url}`。
-- 验证：`npm.cmd run verify:quick` 通过（54 文件、932 项单测）；`npm.cmd run verify -- --e2e=music --grep="available sources use native loops|workshop preview validates" --keep-going` 通过（2 项浏览器，含构建）。沙箱内 Vitest 读取依赖时报 EPERM，沙箱外重跑通过。浏览器测试使用模拟外站，尚未验证真实节目播放。
+- 验证：`npm.cmd run verify:quick` 通过（相关单测 41 文件、784 项）；`npm.cmd run verify -- --e2e=music --grep="available sources use native loops" --keep-going` 通过（1 项浏览器，含构建）。此前沙箱内 Vitest 读取依赖时报 EPERM，沙箱外运行通过。浏览器测试使用模拟外站，尚未验证真实电台与节目播放。
 - 状态：开发完成、未提交、未打包。网易云节目及 B 站分 P 的实际播放仍需在可访问平台的设备上复验。
 
 ## 2026-12-30 · DEV-285 · 全屏默认档按设备显示效果分类

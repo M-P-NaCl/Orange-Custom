@@ -148,8 +148,11 @@ test('available sources use native loops only and clean up previous SDK players'
   setMusic({ source: 'netease', url: 'https://music.163.com/#/song?id=347230' });
   await expect(page.locator('.music-player iframe')).toHaveAttribute('src', /music.163.com\/outchain\/player\?type=2&id=347230/);
   setMusic({ source: 'netease', url: 'https://music.163.com/#/program?id=2518062432' });
-  await expect(page.locator('.music-player iframe')).toHaveAttribute('src', /music.163.com\/outchain\/player\?type=4&id=2518062432/);
+  await expect(page.locator('.music-player iframe')).toHaveAttribute('src', /music.163.com\/outchain\/player\?type=3&id=2518062432/);
   await expect(page.locator('.music-panel a')).toHaveAttribute('href', 'https://music.163.com/program?id=2518062432');
+  setMusic({ source: 'netease', url: 'https://music.163.com/dj?id=2066769326' });
+  await expect(page.locator('.music-player iframe')).toHaveAttribute('src', /music.163.com\/outchain\/player\?type=3&id=2066769326&auto=1&height=66/);
+  await expect(page.locator('.music-panel a')).toHaveAttribute('href', 'https://music.163.com/dj?id=2066769326');
   expect(await probe()).toContain('spotify:destroy'); await expect(page.locator('.music-player iframe')).toHaveCount(1);
 });
 
