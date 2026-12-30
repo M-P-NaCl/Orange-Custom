@@ -1,5 +1,15 @@
 # 项目进度与交接
 
+## 2026-12-30 · 1.5.0-preview.3 预览包：预览2 之后的网易云电台参数修正（DEV-291）
+
+- 基线：`master` / `7457ede`（网易云电台参数修正），接手时工作树干净。真人指令：「重新打预览包，有后续改动需要加上」。
+- 版本面：`package.json`／`package-lock.json` 升 `1.5.0-preview.3`（versionCode 派生 `105000003`）；`README.md`、`docs/ANDROID.md`、`试玩说明.md` 同步（本版更新重写为 DEV-291 摘要、版本历史加 `1.5.0-preview.3` 行并保留 preview.2／preview.1 行、音乐一句改「网易云可挂电台与播客节目」）。`APP_VERSION`／`RULE_VERSION`／`PROTOCOL_VERSION`／`CONTENT_VERSION` 全部不动（`0.1.0`／`oj-normal-3.30.1-forge-1`／5／11）——电台只是新链接形状与播放器参数，规则、作品包与存档格式不变，旧作品照常通过校验。
+- 包含：DEV-291——网易云电台 `dj`／`djradio` 链接（`djradio` 规范化到 `dj`、同一身份）与外链播放器参数按真人提供的官方生成代码修正（电台与单期节目 `type=3`、单曲 `type=2`；此前节目误映射 `type=4`）；`tests/music.test.ts` 与 `tests/e2e/music.spec.ts` 钉官方地址参数、`dj` 与 `program` 身份区分及非法 id 拒绝。
+- 发行：`npm.cmd run package:all`（内部一次 `verify:full -- --keep-going`，同一构建打 Windows ZIP 与签名 arm64 APK，含包内冒烟与 Android 原生双向 LAN 验收）。full 全绿：verification 23 项、tsc 0 错、词条 3899 条／24 域、节点 136／47、单测 61 文件 **972** 项（music 新增电台归一化用例）、浏览器 263 项／25 组（122.8s，全程 177.0s）；原生 11 项 PASS。耗时提醒保留七组（app-library／app-play／app-sandbox／app-workshop／graph-config／presentation-choice／presentation-data，20s 预算既有口径；app-network 本次 5.7s 回预算内）。慢测试提醒一条照旧（FB-136 手机 12.9s）。
+- 产物：Build `af855f59a82ebba2`。`release/OrangeCustom-1.5.0-preview.3-win-x64.zip` 42,551,610 字节，SHA-256 `07629560b35453993819dedbdf05897d228fd231c59e752e67445ee261d8ea97`；`release/OrangeCustom-1.5.0-preview.3-android-arm64-v8a.apk` 100,223,947 字节，versionCode `105000003`、非 debug、签名 `a3b75c3c…8282`（与 preview.1／2 同钥，可覆盖安装），SHA-256 `534b55d306d924f4e176f953fb0d97990951fc6c4224d4ab1eb65d6de8cb6de3`；两份侧车与联合清单 `release/OrangeCustom-1.5.0-preview.3-release.json` 一致。发行入口把 6 份旧产物（`1.4.0` 正式版）搬进 `release/previous/`；`release/` 并排保留 1.5.0-preview.3／1.5.0-preview.2／1.5.0-preview.1，已解压交付目录未动。
+- 原生与冒烟：Windows 包内独立启动冒烟通过（空 PATH、包内 node.exe 启动；网页、内容、离线图标、房主端口、权限与退出均正常）；APK 签名及 16 KB ZIP／ELF 对齐通过；专用 x86_64 模拟器 11 项全部 PASS（隔离测试应用与原生服务、WebView 工坊、原生桥文件往返、系统文档保存往返、离线开局、完整备份恢复、Android／Windows 双向 LAN 与私有状态、后台与 Activity 重建、同签名覆盖安装与续存）。
+- 状态：1.5.0-preview.3 预览包发布完成。DEV-291 提交为「网易云电台参数修正」（`7457ede`），版本面提交为「1.5.0预览3」（`b208840`），本条记录提交为「1.5.0-preview.3 预览包」。arm64 实机与跨网络公网联机的真机双向验收仍待真人复验；网易云电台的实际声音仍待联网设备复验（浏览器用例用模拟外站）。包内 `docs/DEVELOPMENT.md` 为打包前快照，不含本条记录。
+
 ## 2026-12-30 · DEV-291 · 修正网易云电台播放器参数
 
 - 基线：`master`，保留现有未提交改动。
