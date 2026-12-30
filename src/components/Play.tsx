@@ -436,11 +436,16 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
       </div></div>{inspection && <ContentDetails item={inspection} catalog={catalog} close={() => setInspection(undefined)} />}</div>;
 }
 
+// DEV-285：全屏默认档按设备显示效果分类——宽 ≤600px（手机竖屏）、高 ≤500px（手机横屏／矮窗口）
+// 或竖屏且宽 ≤840px（平板竖屏）默认精简；平板横屏、桌面与大窗口默认标准。
+// 只看分辨率与宽高比例，不看设备类型与输入设备；初值与 change 监听共用这一条，视口变化按设备档重取默认。
+const COMPACT_DEFAULT_MEDIA = '(max-width: 600px), (max-height: 500px), (orientation: portrait) and (max-width: 840px)';
+
 export function Game({ game: incoming, sendChoice: submitChoice, connected: online, onDisconnect, onInspectFault, sandbox = false, onFinish, onPresentation, notify, spectator: spectatorSeat = false, turnTimer, pendingTimer, chat, onChat }: { onPresentation?: (game: PlayerView, ready: boolean, watching: boolean) => void; onFinish?: () => void; sandbox?: boolean; game: PlayerView; sendChoice: (value: string, values?: string[]) => void; connected: boolean; onDisconnect: () => void; onInspectFault?: (sourceId:string, blockId?:string)=>void; notify?: (message: string) => void; spectator?: boolean; turnTimer?: number; pendingTimer?: { deadline: number }; /** FB-029：局内文字聊天（沙盒不传即不显示聊天面板）。 */ chat?: ChatMessage[]; onChat?: (text: string) => void }) {
   const [detail, setDetail] = useState<string>();
   const [fullscreenView, setFullscreenView] = useState(false);
   const [settingsCollapsed, setSettingsCollapsed] = useState(false);
-  const [compactView, setCompactView] = useState(() => window.matchMedia('(max-width: 600px), (max-height: 500px)').matches);
+  const [compactView, setCompactView] = useState(() => window.matchMedia(COMPACT_DEFAULT_MEDIA).matches);
   const [compactTab, setCompactTab] = useState<'players' | 'hand' | 'log' | 'chat'>('players');
   function toggleFullscreenView() {
     setFullscreenView(previous => !previous);
@@ -458,7 +463,7 @@ export function Game({ game: incoming, sendChoice: submitChoice, connected: onli
     return () => media.removeEventListener('change', sync);
   }, [fullscreenView]);
   useEffect(() => {
-    const media = window.matchMedia('(max-width: 600px), (max-height: 500px)');
+    const media = window.matchMedia(COMPACT_DEFAULT_MEDIA);
     const sync = () => setCompactView(media.matches);
     sync();
     media.addEventListener('change', sync);

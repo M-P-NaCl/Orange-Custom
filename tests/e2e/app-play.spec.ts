@@ -987,6 +987,36 @@ test('fullscreen compact layout uses a right column in landscape without touch d
   } finally { await context.close(); }
 });
 
+// DEV-285：全屏默认档按设备显示效果分类——手机竖屏／横屏与平板竖屏默认精简，平板横屏与桌面默认标准；
+// 只看分辨率与宽高比例，视口变化时按设备档重取默认。
+test('fullscreen compact default follows the device display class', async ({ browser }) => {
+  const context = await browser.newContext({ baseURL: localURL(), viewport: { width: 768, height: 1024 } });
+  try {
+    const page = await context.newPage();
+    await match(page);
+    await page.getByRole('button', { name: '全屏视图', exact: true }).click();
+    const root = page.locator('.game-page');
+    // 平板竖屏（768×1024）进入全屏即默认精简。
+    await expect(root).toHaveClass(/fullscreen-view compact-view/);
+    mkdirSync('.cache/screenshots/fullscreen', { recursive: true });
+    await page.screenshot({ path: '.cache/screenshots/fullscreen/tablet-portrait-compact.png' });
+    const classes: Array<[{ width: number; height: number }, boolean]> = [
+      [{ width: 820, height: 1180 }, true], // 平板竖屏（11 寸档）
+      [{ width: 390, height: 844 }, true], // 手机竖屏
+      [{ width: 844, height: 390 }, true], // 手机横屏
+      [{ width: 1024, height: 768 }, false], // 平板横屏
+      [{ width: 1280, height: 800 }, false], // 桌面
+      [{ width: 900, height: 700 }, false], // 桌面小视口（横屏）
+    ];
+    for (const [viewport, compact] of classes) {
+      await page.setViewportSize(viewport);
+      if (compact) await expect(root).toHaveClass(/compact-view/);
+      else await expect(root).not.toHaveClass(/compact-view/);
+      await expect(root).toHaveClass(/fullscreen-view/);
+    }
+  } finally { await context.close(); }
+});
+
 test('fullscreen desktop view scales panels before overlapping when viewport shrinks', async ({ browser }) => {
   const context = await browser.newContext({ baseURL: localURL(), viewport: { width: 1280, height: 900 } });
   try {
