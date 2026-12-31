@@ -104,6 +104,8 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
   }
   // 「玩家选择」的「可选」：字段名写具体一点（共用的两个字看不出是「这次选择可以不做」）。
   if (node.type === 'choose') labels.optional = t('graph.field_label.choose_optional');
+  // DEV-295（真人 2026-12-31）：「目标检测/升级」的「无视目标」——属性页勾选框（跳过 Norma 目标对照、始终视为达成）。
+  labels.ignoreGoal = t('graph.field_label.ignore_goal');
   // FB-056：这两条常驻节点的 mode 换成语义具体的字段名（共用的「方式」在这两个节点上看不出在选什么）。
   if (node.type === 'action:restrictCardUse') labels.mode = t('graph.field_label.card_use_mode');
   if (node.type === 'action:adjustCardCost') labels.mode = t('graph.field_label.cost_mode');
@@ -113,4 +115,3 @@ export function nodeConfigFields(node: GraphNode, graph: EffectGraph, document: 
   if (node.type === 'action:adjustStatTimed') labels.stat = t('graph.field_label.stat_timed_adjust');
   return { options, labels, spec, issue, config };
 }
-

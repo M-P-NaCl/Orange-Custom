@@ -88,7 +88,8 @@ const groupedTypes: Record<NodeCategoryId, readonly string[]> = {
   'random.random': ['random', 'kit:randomItem', 'kit:weightedChoice', 'kit:chance'],
   'random.dice': ['rollDie', 'kit:rollMany'],
   'random.choice': ['choose', 'chooseMany', 'choosePublic', 'choosePublicMany', 'displayList', 'kit:chooseOrOnly'],
-  'game.life': ['action:damage', 'action:heal', 'action:change', 'action:adjustStatTimed', 'action:knockOut', 'action:revive'],
+  // DEV-295（真人 2026-12-31）：「目标检测/升级」升的是等级（角色属性），与生命／属性那族同目录。
+  'game.life': ['action:damage', 'action:heal', 'action:change', 'action:adjustStatTimed', 'action:knockOut', 'action:revive', 'action:normaCheck'],
   'game.battle': ['action:battle', 'action:endBattle'],
   'game.turn': ['action:endTurn', 'action:extraTurn'],
   'game.panel': ['action:move', 'action:panel'],

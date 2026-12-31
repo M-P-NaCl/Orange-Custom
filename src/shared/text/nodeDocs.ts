@@ -367,6 +367,8 @@ export const nodeDocsTexts = {
   'node.help.desc_extra_turn': '使指定玩家获得指定数量的额外回合。每个回合结束时，先从持有余额的玩家中选一位插入额外回合；从最近一个正常回合的玩家起，按行动顺序依次选择。额外回合不推进轮次，但会消耗自身回合与每回合计时的储备。',
   // FB-143（真人 2026-12-16）：「清除场地」。措辞压到最短——这份目录要整份塞进 AI 提示词，有体积上限。
   'node.help.desc_clear_field': '废弃当前展开的场地：场地卡进弃牌堆（生成卡消失、起步卡从游戏移除），不触发「丢弃此卡时」，音乐直接中止；没有场地时什么都不做，也不报错。',
+  // DEV-295（真人 2026-12-31）：「目标检测/升级」。措辞压到最短——这份目录要整份塞进 AI 提示词，有体积上限。
+  'node.help.desc_norma_check': '让指定玩家进行一次 Norma 检测，与停在家园格那次一样：按其当前的 Norma 方式（星星／胜利数）对照本级目标，达到就升级（5 级达成即获胜），未达成只留一条日志。升级不花费星星与胜利数；达成后照常触发「有玩家达成 Norma 并升级后」事件、再选一次 Norma，Boss 排期与极速打底也照家园那条走。「无视目标」勾上后跳过对照、始终视为达成（星星与胜利数同样不动）。',
   'node.help.folders_entry': '流程/入口与返回',
   'node.help.folders_if': '流程/条件分支',
   'node.help.folders_repeat': '流程/循环',
@@ -624,6 +626,8 @@ export const nodeDocsTexts = {
   'node.actions_end_turn': '结束回合',
   'node.actions_extra_turn': '获得额外回合',
   'node.actions_clear_field': '清除场地',
+  // DEV-295（真人 2026-12-31）：「目标检测/升级」——与「清除场地」相邻摆放（同属游戏操作一族）。
+  'node.actions_norma_check': '目标检测/升级',
   'node.actions_knock_out': '直接倒地',
   'node.actions_revive': '复活',
   'node.actions_panel.2': '修改格子',

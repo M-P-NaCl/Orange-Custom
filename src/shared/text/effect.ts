@@ -100,6 +100,9 @@ export const effectTexts = {
   'effect.statement.revive': '若 {target} 已倒地，将其复活并设为 {hp} HP（受生命上限约束）。',
   'effect.statement.knock_out': '若 {target} 尚未倒地，将其 HP 设为 0 并触发倒地事件。此操作无伤害事件和战斗奖励。',
   'effect.statement.battle': '安排效果拥有者与 {target} 战斗。',
+  // DEV-295（真人 2026-12-31）：「目标检测/升级」在作品明细里的两种说法（开没开「无视目标」）。
+  'effect.statement.norma_check': '让 {who} 进行一次 Norma 检测，与停在家园格那次一样：按其当前的 Norma 方式（星星／胜利数）对照本级目标，达到就升级（5 级达成即获胜），未达成只留一条日志。升级不花费星星与胜利数；达成后照常触发「有玩家达成 Norma 并升级后」事件、再选一次 Norma，Boss 排期与极速打底也照家园那条走。',
+  'effect.statement.norma_check_ignore': '让 {who} 进行一次 Norma 检测（无视目标：跳过对照、始终视为达成并升级，星星与胜利数不变），与停在家园格那次一样：5 级达成即获胜；达成后照常触发「有玩家达成 Norma 并升级后」事件、再选一次 Norma，Boss 排期与极速打底也照家园那条走。',
   'effect.statement.transfer_card': '从拥有者的手牌中，将实例 ID 为 {card} 的卡转交给 {target}。',
   'effect.statement.change_hp': '直接将 {target} 的 HP 加上 {amount}。正值可超过生命上限，负值不触发伤害事件。',
   'effect.statement.change_cap': '，修正持续 1,000,000 轮',
@@ -134,6 +137,8 @@ export const effectTexts = {
   'effect.statement.choose_optional_operator': '让 {who} 从 {options} 中选择一项，也可以不选择任何选项完成这次选择（不选时存入变量「{name}」的是空值；选项只下发给他看）。提示：{label}。',
   // 节点图上那行生成文本的摘要：这颗节点开了「可选」。
   'effect.statement.choose_optional_note': '可跳过',
+  // DEV-295：「目标检测/升级」开了「无视目标」时，节点图上那行生成文本的摘要。
+  'effect.statement.norma_check_ignore_note': '无视目标：始终视为达成',
   // FB-057：「公开列表」在作品明细里的两种说法（接了选择者 / 没接）。
   'effect.statement.choose_public': '把 {options} 同时对所有玩家公开，由 {who} 在其中选一项写进变量「{name}」（弹窗标题 {label}）；其他玩家看得见同样的选项，但不能选。',
   'effect.statement.choose_public_no_chooser': '把 {options} 对所有玩家公开一次（弹窗标题 {label}）：没人被指定来选择，窗口只展示、流程不等待，变量「{name}」写入空值。',

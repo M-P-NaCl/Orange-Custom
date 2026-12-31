@@ -8,6 +8,9 @@ import { emptyStatFixes, type StatFixes } from '../shared/statFixes';
 import { damageScopeMatches, DAMAGE_NO_LIMIT, DAMAGE_AMOUNT_LIMIT, type DamageAdjustment, type DamageDirection } from '../shared/damageRules';
 // 2026-12-09：「常驻属性修正」的运算合并——判定与措辞都在 shared/statRules.ts（同一个思路）。
 import { effectiveStat, STAT_AMOUNT_LIMIT, defaultStatOperator, type StatAdjustment } from '../shared/statRules';
+// DEV-295（真人 2026-12-31）：「目标检测/升级」节点照家园分支那一份节奏口径读 Norma 目标与跳档
+//（tempoNormaGoals／tempoNextLevel／tempoBossLevel／isTurboTempo，与 game.ts 的家园判定同源）。
+import { isTurboTempo, tempoBossLevel, tempoNormaGoals, tempoNextLevel } from '../shared/matchSettings';
 import { t } from '../shared/text';
 import { integer, shuffle } from '../shared/random';
 import { consumeReserves, endReserves, findReserve, grantReserve } from './reserves';
@@ -829,6 +832,34 @@ function effectRunner(
           const target = textId(ev(node.target)); const attacker = player(s, ctx.self); const defender = unit(s, target);
           if (attacker.ko || asNumber(defender.hp) <= 0 || target === ctx.self || s.battle) throw new Error(t('engine.error_battle_not_allowed'));
           s.tasks.unshift({ type: 'beginBattle', player: ctx.self, target }); break;
+        }
+        // DEV-295（真人 2026-12-31）：「目标检测/升级」——让指定玩家进行一次 Norma 检测，与停在家园格那次
+        // 一字一样：按他当前的 Norma 方式（星星／胜利数）对照本级目标（tempoNormaGoals 与家园分支读同一张表），
+        // 达成就升级（tempoNextLevel 跳档照旧；5 级达成即获胜），Boss 排期、极速打底、onNorma 事件与
+        // Norma 再选全部照 game.ts 家园那条分支的口径走；未达成只留一条「未达到 Norma」日志。
+        // 「无视目标」（ignoreGoal，缺省关）跳过对照、始终视为达成——星星与胜利数两样都照样不动。
+        case 'normaCheck': {
+          const p = player(s, textId(ev(node.target)));
+          const goals = tempoNormaGoals(s.settings, p.level);
+          const goal = p.norma === 'stars' ? goals.stars : goals.wins;
+          const met = node.ignoreGoal === true || (p.norma === 'stars' ? asNumber(p.stars) : p.wins) >= goal;
+          if (!met) { log(s, t('engine.log.norma_failed', { name: p.name }), 'norma'); break; }
+          if (p.level === 5) { s.winner = p.id; s.ended = true; log(s, t('engine.log.winner', { name: p.name }), 'norma', { presentation: { type: 'victory', actor: p.id } }); break; }
+          p.level = tempoNextLevel(s.settings, p.level);
+          s.music = s.catalog.characters[p.characterId]?.music ?? s.catalog.maps[s.mapId]?.music ?? null;
+          log(s, t('engine.log.norma_up', { name: p.name, level: p.level }), 'norma', { presentation: { type: 'norma', actor: p.id, level: p.level } });
+          if (p.level >= tempoBossLevel(s.settings) && !s.bossActive && !s.bossDefeated) s.bossScheduled = true;
+          // 极速打底与家园分支同一条：有玩家升到 5 级时，不到 3 级的玩家一起抬到 3 级，
+          // 每位被抬者按席位顺序各排一次 Norma 选择（达成者已在 5 级、不受影响）。
+          if (isTurboTempo(s.settings) && p.level === 5) {
+            const lifted = s.players.filter(other => other.level < 3);
+            for (const other of lifted) { other.level = 3; log(s, t('engine.log.norma_floor', { name: other.name, level: 3 }), 'norma'); }
+            if (lifted.length) s.tasks.unshift(...lifted.map(other => ({ type: 'chooseNorma', player: other.id })));
+          }
+          // 与家园同序：onNorma 事件在前（本效果的钩子在执行完这趟后统一结算），Norma 再选排进任务队列。
+          hooks.push({ hook: 'onNorma', context: context(s, p.id, p.id, 0, { eventLevel: p.level, eventMethod: p.norma }) });
+          s.tasks.unshift({ type: 'chooseNorma', player: p.id });
+          break;
         }
         case 'transferCard': {
           const p = player(s, ctx.self); const target = player(s, textId(ev(node.target))); const cardUid = textId(ev(node.card));

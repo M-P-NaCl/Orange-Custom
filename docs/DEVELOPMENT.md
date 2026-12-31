@@ -1,5 +1,15 @@
 # 项目进度与交接
 
+## 2026-12-31 · DEV-295 · 增加「目标检测/升级」节点：让指定玩家做一次与家园格一样的 Norma 检测，「无视目标」始终视为达成
+
+- 基线：`master` / `8dbce54`（取模优先级调整），接手时工作树干净。真人指令：「增加『目标检测/升级』节点。效果为让指定玩家进行一次norma检测，与在家园格进行的一样。另外提供一个『无视目标』的选项，默认关闭，如果开启了则会始终视为满足条件并升级（不过不影响实际星星与胜利数）。」
+- 概念：新节点 `action:normaCheck`「目标检测/升级」摆「游戏操作/生命与属性」（升的是角色等级）——一颗必填的「目标玩家」输入、一个「然后」出口，属性页一枚「无视目标」勾选框（config `ignoreGoal`，默认关）。检测与停在家园格那次**读同一份口径**：`tempoNormaGoals`（正常／高速／极速各读各的表）、达成后 `tempoNextLevel` 跳档、5 级达成即获胜、`tempoBossLevel` 排 Boss、极速下 `isTurboTempo` 打底；「无视目标」勾上后跳过对照、始终视为达成——星星与胜利数两样都不动（升级本来就不花费，无视也不补发）。
+- 实现：`src/engine/effects.ts` 新增 `case 'normaCheck'`（通用动作通道，config 随端口进语句）——达成：5 级走获胜（`winner`／`ended`／`victory` 演出），否则升级＋音乐按角色→地图回退＋`norma_up` 日志与 `norma` 演出＋Boss 排期＋极速打底（不到 3 级者抬到 3 级、各按席位顺序排一次 Norma 选择）＋onNorma 事件（走效果钩子队列）＋Norma 再选（`s.tasks.unshift` 排 `chooseNorma`），次序与 `game.ts` 家园分支一字一样（onNorma 在前、达成者再选在前、被抬者按席位在后）；未达成只留一条 `norma_failed` 日志。`matchSettings` 的四个节奏函数从这里直读（与 game.ts 同源；effects→matchSettings→game→effects 的环只在函数体内取值，无 TDZ 问题）。登记面：`registry.ts` 的 actions 数组加一行（`passive=false`、只有「然后」出口，另加一条 `ignoreGoal` 非布尔守卫，与「使用卡片」「玩家选择」两枚同款）、`catalogMetadata.ts` 的 game.life 组、`types.ts` 的 Statement 联合、`configuration.ts` 的字段名、`nodeHelp.ts` 的说明；界面与文案：`GraphFields.tsx` 勾上后按「可选」同一种做法就地给口径提示（`graph.hint.norma_ignore_goal`）、`graph/text.ts` 生成文本在勾选时附摘要、`effectText.ts` 补语句档明细两句（`effect.statement.norma_check`／`_ignore`）、词条三条域文件各补（节点名与帮助 `nodeDocs.ts`、字段名与就地提示 `graphNode.ts`、明细与生成文本摘要 `effect.ts`）——词条 3901 → **3908 条／24 域**，节点 136 → **137／47**。
+- 兼容：只加一种节点、一个配置键与一个语句 op——四个版本号、`CONTENT_VERSION`、存档、协议与 `.ojpack` 一律不动（口径同 DEV-72／73／75）；旧作品没用它照常通过校验，用了它的新作品被旧版读到会在图检查上判无效（旧注册表没有这颗节点）。在手记录图与常驻图／计算子图照旧进不去（`placement.ts`／`spec.passive` 现成通道）。
+- 验证：`npm.cmd run verify:quick` 全绿（tsc 0 错、词条 3908 条／24 域、节点 137／47、单测 61 文件 **987** 项——graph.test 新增六条：注册与端口形状＋字段名＋在手记录点名、达成升级（星星胜利数不动＋onNorma 真响＋Norma 再选任务与 advance 后弹 norma）、未达成只留日志、无视目标一颗星也升、5 级获胜、极速 Boss 排期＋打底次序与 4 级不受影响）；`npm.cmd run verify -- --e2e=graph-config,app-sandbox --keep-going` 全绿（**51 项浏览器 53.4s**，含构建；新增 graph-config 一条「the 目标检测/升级 node carries the 目标玩家 port and the 无视目标 checkbox」1.4s——端口与出口形状、勾选框默认关、勾上就地提示出现／取消收起、节点库搜得到、保存读回 `ignoreGoal=true`；graph-config 44.4s／app-sandbox 51.7s 超 20s 预算为既有口径）。ai.test 的目录预算 79500 → **80000**（这颗节点目录行自动收录后实测 79732 字符）。
+- 文档：`docs/NODES.md` 重生成（137／47）；`docs/CREATION.md` 游戏操作一节补这颗的用法段、目录计数那行顺手从过时的 126／46 目录刷成 137／47；`docs/RULES.md` Norma 一段补「这颗节点照这条做一次检测」；`docs/ARCHITECTURE.md` 新增 DEV-295 一节（落点、次序与兼容口径）；`试玩说明.md` 节点库计数 136 → 137 并补一条玩法说明。
+- 状态：开发完成、未提交、未打包；待真人在源码版复验——挂一颗「目标检测/升级」给任意玩家（达成升级／未达成留日志／勾「无视目标」一颗星也升／5 级达成即获胜），极速一局里看 Boss 排期与打底次序。
+
 ## 2026-12-31 · DEV-294 · 常驻合并链把取余挪到最后：加减→乘除→下限→上限→取余
 
 - 基线：`master` / `db55274`（1.5.0-preview.3 预览包），接手时工作树带着 DEV-292（极速档）与 DEV-293（棋盘单选）的未提交改动，保留不动。真人指令：「需要修改逻辑，将取模放到最后（上限之后），并在对应文档与游戏内指南中补充这点」。

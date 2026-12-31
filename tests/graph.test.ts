@@ -13,6 +13,8 @@ import { synchronizeCardLibrary } from '../src/shared/graph/library';
 import { nodePresentation } from '../src/workshop/nodePresentation';
 import { advance, applyCommand, createGame } from '../src/engine/game';
 import { context, stat } from '../src/engine/helpers';
+// DEV-295：极速打底那条用例要把本局节奏拨到 turbo——缺省设置那一份与引擎同源（matchSettings 是口径来源）。
+import { DEFAULT_MATCH_SETTINGS } from '../src/shared/matchSettings';
 // DEV-73：新用例要读 EffectNumber 口径的星星与生命。
 import { asNumber } from '../src/shared/effectValues';
 import { executeEffect } from '../src/engine/effects';
@@ -99,6 +101,120 @@ describe('field card on the game object', () => {
     // DEV-214 追记：音乐直接中止；日志来源取「清除场地这个效果」（本作品），不是场地本身。
     expect(cleared.state.music).toBeNull();
     expect(cleared.state.events.find(event => event.text.includes('清除了场地'))?.sourceId).toBe(s.definition.id);
+  });
+});
+
+// DEV-295（真人 2026-12-31）：「目标检测/升级」——让指定玩家进行一次 Norma 检测，与停在家园格那次一样
+//（读的就是家园分支同一份 tempoNormaGoals／tempoNextLevel／tempoBossLevel／isTurboTempo）；
+// 「无视目标」跳过对照、始终视为达成——星星与胜利数两样都照样不动。
+describe('goal check node (DEV-295)', () => {
+  const check = (s: ReturnType<typeof setup>, config: Record<string, unknown> = {}, target = 'u0') => {
+    const node = s.node('action:normaCheck', config, { target: ref('player', target) });
+    s.edge(s.graph.nodes[0], 'next', node, 'in', 'exec');
+    return node;
+  };
+
+  it('registers as a game action with the required 目标玩家 port and the 无视目标 config', () => {
+    const s = setup();
+    const spec = nodeDefinitions.find(node => node.type === 'action:normaCheck')!;
+    expect(spec.inputs.map(port => port.id)).toEqual(['in', 'target']);
+    expect(spec.outputs.map(port => port.id)).toEqual(['next']);
+    expect({ mode: spec.mode, passive: spec.passive, label: spec.label, category: spec.category })
+      .toEqual({ mode: 'action', passive: false, label: '目标检测/升级', category: '游戏操作/生命与属性' });
+    expect(spec.config).toMatchObject({ ignoreGoal: false });
+    expect(spec.description.length).toBeGreaterThan(spec.label.length);
+    // 属性页上「无视目标」那颗勾选框的字段名走词条；AI 说明书那份目录也读得到同一份配置。
+    const fields = nodeConfigFields({ id: 'n', type: 'action:normaCheck', config: { ignoreGoal: false }, values: {}, position: { x: 0, y: 0 } }, s.graph, s.document);
+    expect(fields.labels.ignoreGoal).toBe('无视目标');
+    // 普通卡片的标准事件图是「在手只读记录」——这颗改变状态，编译期当场点名（与「结束回合」同一条）。
+    const record = setup();
+    record.graph.hook = 'onLand';
+    check(record);
+    expect(compileEffectGraph(record.document, record.definition).diagnostics.filter(item => item.severity === 'error').map(item => item.message))
+      .toContain('在手记录图只能记录或标记，不能改变游戏状态');
+  });
+
+  it('levels the checked player up exactly like the home check, without spending stars or wins', () => {
+    const s = setup();
+    check(s);
+    const u0 = s.state.players[0];
+    u0.level = 1; u0.norma = 'stars'; u0.stars = 30; // 1 级星星目标＝10。
+    // 角色订阅「有玩家达成 Norma 并升级后」——钩子真响了就留一条日志（与家园那次同一份事件参数）。
+    s.state.catalog.characters['seed-wanderer'].scripts = [{ event: 'onNorma', body: [{ op: 'log', text: 'onNorma 响了一次' }] }];
+    const result = s.run();
+    expect(result.trace.error).toBeUndefined();
+    // 效果跑在一份克隆上——结算结果读 result.state 那一份（原状态上的 u0 只是摆局面用的）。
+    const up = result.state.players[0];
+    expect(up.level).toBe(2);
+    expect(asNumber(up.stars)).toBe(30); // 升级不花费星星与胜利数。
+    expect(up.wins).toBe(0);
+    expect(result.state.events.some(event => event.text.includes('完成 Norma'))).toBe(true);
+    expect(result.state.events.some(event => event.text === 'onNorma 响了一次')).toBe(true);
+    // Norma 再选与家园同一条：登记成主循环的任务，结算得出来时才弹选择。
+    expect(result.state.tasks).toEqual([{ type: 'chooseNorma', player: 'u0' }]);
+    const settled = advance(result.state);
+    expect(settled.pending?.kind).toBe('norma');
+  });
+
+  it('logs a miss and leaves everything untouched when the goal is not met', () => {
+    const s = setup();
+    check(s);
+    const u0 = s.state.players[0];
+    u0.level = 2; u0.norma = 'stars'; u0.stars = 10; // 2 级星星目标＝30，不够。
+    const result = s.run();
+    expect(result.trace.error).toBeUndefined();
+    expect(result.state.players[0].level).toBe(2);
+    expect(asNumber(result.state.players[0].stars)).toBe(10);
+    expect(result.state.events.some(event => event.text.includes('未达到 Norma'))).toBe(true);
+    expect(result.state.tasks).toEqual([]);
+  });
+
+  it('always upgrades when 无视目标 is on, still without touching stars or wins', () => {
+    const s = setup(2);
+    check(s, { ignoreGoal: true });
+    const u0 = s.state.players[0];
+    u0.level = 1; u0.norma = 'stars'; u0.stars = 0; // 一颗星都不够——照旧视为达成。
+    const result = s.run();
+    expect(result.trace.error).toBeUndefined();
+    expect(result.state.players[0].level).toBe(2);
+    expect(asNumber(result.state.players[0].stars)).toBe(0);
+    expect(result.state.tasks).toEqual([{ type: 'chooseNorma', player: 'u0' }]);
+  });
+
+  it('wins at level 5 like the home check', () => {
+    const s = setup();
+    check(s);
+    const u0 = s.state.players[0];
+    u0.level = 5; u0.norma = 'stars'; u0.stars = 200; // 5 级星星目标＝200。
+    const result = s.run();
+    expect(result.trace.error).toBeUndefined();
+    expect(result.state.winner).toBe('u0');
+    expect(result.state.ended).toBe(true);
+    expect(result.state.events.some(event => event.text.includes('获胜'))).toBe(true);
+    expect(result.state.tasks).toEqual([]); // 获胜那条不再排 Norma 再选（与家园同）。
+  });
+
+  it('applies boss scheduling and the turbo floor when a node lifts someone to level 5', () => {
+    // 四席全用真人（不足四席会补 CPU，CPU 也会被打底抬起、把名单搅长）。
+    const s = setup(4);
+    check(s);
+    s.state.settings = { ...DEFAULT_MATCH_SETTINGS, ...s.state.settings, tempo: 'turbo' };
+    const [u0, u1, u2, u3] = s.state.players;
+    u0.level = 3; u0.norma = 'stars'; u0.stars = 30; // 极速 3 级目标＝30 颗星星，达成上 5 级。
+    u1.level = 1; u2.level = 2; u3.level = 4; // 4 级不在打底名单里——照旧不动。
+    const result = s.run();
+    expect(result.trace.error).toBeUndefined();
+    const [a0, a1, a2, a3] = result.state.players;
+    expect(a0.level).toBe(5);
+    expect(a1.level).toBe(3); expect(a2.level).toBe(3); expect(a3.level).toBe(4); // 打底：不到 3 级的一起升到 3 级。
+    expect(result.state.bossScheduled).toBe(true); // 极速的 Boss 在「有玩家达到 5 级」时排进下一章。
+    expect(result.state.events.some(event => event.text.includes('跟随升至等级 3'))).toBe(true);
+    // 与家园同序：达成者本人的 Norma 再选排在最前，被抬的两位按席位顺序各排一次（4 级那位不在名单里）。
+    expect(result.state.tasks).toEqual([
+      { type: 'chooseNorma', player: 'u0' },
+      { type: 'chooseNorma', player: 'u1' },
+      { type: 'chooseNorma', player: 'u2' },
+    ]);
   });
 });
 

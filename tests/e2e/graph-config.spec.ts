@@ -1199,6 +1199,45 @@ test('the 玩家星星变化时 entry shows up with the signed delta ports (DEV-
   expect((await request.delete('/api/library', { headers, data: { ids: [work.id] } })).ok()).toBe(true);
 });
 
+// DEV-295（真人 2026-12-31）：「目标检测/升级」——一颗「目标玩家」输入与一个「然后」出口；
+// 属性页上「无视目标」勾选框（默认关），勾上后就地冒出那句口径；节点库里搜得到；config 存得回来。
+test('the 目标检测/升级 node carries the 目标玩家 port and the 无视目标 checkbox (DEV-295)', async ({ page, request }) => {
+  const graph = createGraph('event', '使用此卡时', 'onPlay');
+  const check = createNode('action:normaCheck', { x: 420, y: 80 });
+  check.values.target = { $ref: 'player', id: 'u0' };
+  graph.nodes.push(check);
+  graph.edges.push({ id: 'dev295-run', source: graph.nodes[0].id, sourcePort: 'next', target: check.id, targetPort: 'in', kind: 'exec' });
+  const card: CardDefinition = { kind: 'card', id: 'dev295-node-card', name: '目标检测验收', description: '', author: '', revision: 1, cardType: 'boost', cost: 0, level: 1, maxCopies: 1, hyper: false, scripts: [], effectGraph: { version: 2, graphs: [graph], records: [], variables: [] } };
+  const { hostKey } = await (await request.get('/api/config')).json();
+  const save = await request.post('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { format: 'orange-forge', version: CONTENT_VERSION, name: card.name, definitions: [card] } });
+  expect(save.ok(), await save.text()).toBe(true);
+  await page.goto('/'); await page.getByRole('button', { name: '内容工坊', exact: true }).click();
+  await page.getByRole('heading', { name: card.name, exact: true }).click(); await page.getByRole('button', { name: /效果节点/ }).click();
+  const node = page.locator(`.react-flow__node[data-id="${check.id}"]`);
+  const inspector = page.locator('.graph-inspector');
+  await node.locator('header').click();
+  // 输入只有「目标玩家」、输出只有「然后」——没有分支出口。
+  await expect(node.locator('.node-port', { hasText: '目标玩家' })).toHaveCount(1);
+  await expect(node.locator('.node-port.output', { hasText: '然后' })).toHaveCount(1);
+  await expect(node.locator('.node-port.output', { hasText: '已选择' })).toHaveCount(0);
+  // 「无视目标」默认没勾上；勾上后属性页就地写明这条口径，取消勾选提示收掉。
+  const ignoreCheck = inspector.getByLabel('无视目标', { exact: true });
+  await expect(ignoreCheck).not.toBeChecked();
+  await ignoreCheck.check();
+  await expect(inspector.locator('.help-tip[title*="勾上「无视目标」后"]')).toHaveCount(1);
+  await ignoreCheck.uncheck();
+  await expect(inspector.locator('.help-tip[title*="勾上「无视目标」后"]')).toHaveCount(0);
+  // 节点库搜得到这颗节点。
+  await page.getByLabel('搜索节点和属性').fill('目标检测');
+  await expect(page.locator('.node-library').getByRole('button', { name: '目标检测/升级', exact: true })).toHaveCount(1);
+  // 勾上保存再读回：config.ignoreGoal 进了作品文档。
+  await ignoreCheck.check();
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/api/library') && r.request().method() === 'POST' && r.ok()), page.getByRole('button', { name: '保存作品', exact: true }).click()]);
+  const saved = (await (await request.get('/api/library')).json()).definitions.find((d: { id: string }) => d.id === card.id);
+  expect(saved.effectGraph.graphs[0].nodes.find((n: { id: string }) => n.id === check.id).config.ignoreGoal).toBe(true);
+  expect((await request.delete('/api/library', { headers: { 'X-Forge-Key': hostKey }, data: { ids: [card.id] } })).ok()).toBe(true);
+});
+
 test('the FB-121 flash node offers scope-narrowed dropdowns and swaps its ports with them', async ({ page, request }) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   const graph = createGraph('event', '使用此卡时', 'onPlay');

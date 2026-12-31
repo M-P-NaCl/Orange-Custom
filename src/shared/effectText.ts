@@ -167,6 +167,11 @@ function statements(body: Statement[], depth: number, hook?: Hook, cardType?: Ca
       case 'revive': return [line(se('effect.statement.revive', { target: e(node.target), hp: e(node.hp) }))];
       case 'knockOut': return [line(se('effect.statement.knock_out', { target: e(node.target) }))];
       case 'battle': return [line(se('effect.statement.battle', { target: e(node.target) }))];
+      // DEV-295（真人 2026-12-31）：「目标检测/升级」——明细写明检测的是谁；
+      // 「无视目标」开着时把「始终视为达成」也注明（星星与胜利数照样不变）。
+      case 'normaCheck': return [line(node.ignoreGoal === true
+        ? se('effect.statement.norma_check_ignore', { who: e(node.target) })
+        : se('effect.statement.norma_check', { who: e(node.target) }))];
       case 'transferCard': return [line(se('effect.statement.transfer_card', { card: e(node.card), target: e(node.target) }))];
       case 'change': {
         if (node.stat === 'hp') return [line(se('effect.statement.change_hp', { target: e(node.target), amount: e(node.amount) }))];

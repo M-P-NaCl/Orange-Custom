@@ -97,6 +97,9 @@ export type Statement =
   | { op: 'revive'; target: Expr; hp: Expr; id?: string }
   | { op: 'knockOut'; target: Expr; id?: string }
   | { op: 'battle'; target: Expr; id?: string }
+  // DEV-295（真人 2026-12-31）：「目标检测/升级」——让指定玩家进行一次 Norma 检测，与停在家园格那次一样；
+  // `ignoreGoal`（缺省 false）＝无视目标对照、始终视为达成（星星与胜利数照样不动）。
+  | { op: 'normaCheck'; target: Expr; ignoreGoal?: boolean; id?: string }
   | { op: 'transferCard'; target: Expr; card: Expr; id?: string }
   // FB-061：手牌上限已经是角色属性，改它走常驻修正 / 属性固定 / 限时属性调整，不再走这颗「调整属性」。
   | { op: 'change'; target: Expr; stat: 'hp' | 'stars' | 'wins' | 'maxHp'; amount: Expr; id?: string }

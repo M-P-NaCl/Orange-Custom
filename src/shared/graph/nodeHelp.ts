@@ -87,6 +87,8 @@ const descriptions: Record<string, string> = {
   'action:extraTurn': t('node.help.desc_extra_turn'),
   // FB-143（真人 2026-12-16）：「清除场地」——废弃当前展开的场地。
   'action:clearField': t('node.help.desc_clear_field'),
+  // DEV-295（真人 2026-12-31）：「目标检测/升级」——让指定玩家进行一次 Norma 检测，与停在家园格那次一样。
+  'action:normaCheck': t('node.help.desc_norma_check'),
 };
 export function enrichNodeDefinition(spec: NodeDefinition): void {
   spec.description = descriptions[spec.type] ?? spec.description;

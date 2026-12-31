@@ -146,6 +146,10 @@ const actions: [string, string, GraphPort[], Record<string, unknown>?][] = [
   ['extraTurn', tx('node.actions_extra_turn'), [port('target', tx('node.actions_target'), player), count]],
   // FB-143（真人 2026-12-16）：「清除场地」——执行节点，没有输入；废弃当前展开的场地，没有场地也不报错。
   ['clearField', tx('node.actions_clear_field'), []],
+  // DEV-295（真人 2026-12-31）：「目标检测/升级」——让指定玩家进行一次 Norma 检测，与停在家园格那次一样
+  //（读的就是家园分支同一份 tempoNormaGoals／tempoNextLevel）；达成就升级（5 级达成即获胜），Boss 排期、
+  // 极速打底、onNorma 事件与 Norma 再选都照家园那条走。「无视目标」（节点属性，默认关）跳过对照、始终视为达成。
+  ['normaCheck', tx('node.actions_norma_check'), [port('target', tx('node.actions_target'), player)], { ignoreGoal: false }],
   ['panel', tx('node.actions_panel.2'), [port('panel', tx('node.actions_panel.3'), t.object('panel'))], { panelType: 'neutral' }],
   ['grantReserve', tx('node.actions_grant_reserve'), [target, port('definition', tx('node.object_properties_definition.2'), t.object('reserveDefinition')), port('duration', tx('node.actions_duration'), t.number, 1), port('layers', tx('node.object_properties_layers'), t.finite, 1)]],
   // FB-138（真人 2026-12-14「引入随从功能」）：「随从」三颗动作节点。代替战斗三档（否 / 可选 / 强制）、
@@ -265,6 +269,9 @@ export function nodeDefinition(node: GraphNode, graph: EffectGraph, document: Ef
       if (Object.hasOwn(node.config, key) && typeof node.config[key] !== 'boolean') throw new Error(tx('node.node_definition_.11'));
     }
   }
+  // DEV-295：「目标检测/升级」的「无视目标」——与「玩家选择」的「可选」「使用卡片」那两枚同款守卫：
+  // 手改的 JSON 里真写了非布尔就当场点名，不悄悄当没勾。
+  if (node.type === 'action:normaCheck' && Object.hasOwn(node.config, 'ignoreGoal') && typeof node.config.ignoreGoal !== 'boolean') throw new Error(tx('node.node_definition_.11'));
   // 「玩家选择」的「可选」（节点属性里新增的那一项）：勾上之后玩家能在不选择任何选项的状态下完成这次选择，
   // 节点随之多出「已选择 / 未选择 / 然后」三个执行出口——两条分支各自走完再接回「然后」（与「使用卡片」
   // 「进入战斗」同一口径），「结果」数据口照旧（没选时给出的是空值）。旧作品没有这个 config 键，

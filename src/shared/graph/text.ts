@@ -116,6 +116,9 @@ export function graphEffectText(document: EffectGraphDocument, graphId: string):
           // 「可选」的玩家选择：开没开「可选」写在节点属性里（不是端口），生成文本要点出来——
           // 不然读者在作品明细里只看到「玩家选择（选项：…）」，不知道这颗可以不选。
           : node.type === 'choose' && node.config.optional === true ? t('effect.statement.choose_optional_note')
+          // DEV-295：「目标检测/升级」的「无视目标」写在节点属性里（不是端口），生成文本同样点出来——
+          // 不然读者在作品明细里只看到「目标检测/升级（目标玩家：…）」，不知道这颗始终视为达成。
+          : node.type === 'action:normaCheck' && node.config.ignoreGoal === true ? t('effect.statement.norma_check_ignore_note')
           // FB-138：「获得随从」——代替战斗三档 / 场合勾选 / 共用 / 可交换 / 可复活都写在节点属性里，
           // 生成文本同样把配了的部分点出来（缺省＝不代替 / 全场合 / 不共用 / 不可交换 / 可复活，不写）。
           : node.type === 'action:grantFollower' ? followerGrantNote(node.config) : '';
