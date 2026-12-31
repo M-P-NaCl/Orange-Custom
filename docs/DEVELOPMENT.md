@@ -1,5 +1,15 @@
 # 项目进度与交接
 
+## 2026-12-31 · 1.5.0-preview.4 预览包：预览3 之后的「目标检测/升级」节点与取余挪到最后（DEV-294、DEV-295）
+
+- 基线：`master` / `7922508`（目标检测节点），接手时工作树干净。真人指令：「打包新的预览包，并总结与上一个预览包的新内容」。
+- 版本面：`package.json`／`package-lock.json` 升 `1.5.0-preview.4`（versionCode 派生 `105000004`）；`README.md`、`docs/ANDROID.md`、`试玩说明.md` 同步（本版更新重写为 DEV-294／295 摘要、版本历史加 `1.5.0-preview.4` 行并保留 preview.3／preview.2 行）。「目标检测/升级」节点也已写在试玩说明的「现在能做什么」对局一节（随 DEV-295 提交）。`APP_VERSION`／`RULE_VERSION`／`PROTOCOL_VERSION`／`CONTENT_VERSION` 全部不动（`0.1.0`／`oj-normal-3.30.1-forge-1`／5／11）——DEV-294 纯行为变化，DEV-295 只加一种节点、一个配置键与一个语句 op；规则、作品包与存档格式不变，旧作品照常通过校验，但用了新节点的作品被旧版读到会在图检查上判无效（口径同 DEV-72／73／75）。
+- 包含：DEV-294——常驻合并链取余挪到最后：属性修正／伤害调整与骰子数量（走属性通道）的合并由「加减→乘除→下限→上限」改为**加减→乘除→下限→上限→取余**，`%` 在上下限夹完之后按结算顺序逐颗来（除零跳过与非有限守卫不变），读数不再回夹；文档与游戏内指南同步。DEV-295——「目标检测/升级」节点（「游戏操作/生命与属性」）：一颗必填「目标玩家」输入，让指定玩家做一次与停在家园格那次的 Norma 检测（读同一份 `tempoNormaGoals` 口径；达成即升级、5 级达成获胜、onNorma 事件与 Norma 再选、Boss 排期与极速打底次序照旧），未达成只留日志；属性页「无视目标」勾选框（默认关）勾上后跳过对照、始终视为达成并升级，星星与胜利数不动。节点库 136 → **137 种／47 目录**、词条 3901 → **3908 条／24 域**。
+- 发行：`npm.cmd run package:all`（内部一次 `verify:full -- --keep-going`，同一构建打 Windows ZIP 与签名 arm64 APK，含包内冒烟与 Android 原生双向 LAN 验收）。full 全绿：verification 23 项、tsc 0 错、词条 3908 条／24 域、节点 137／47、单测 61 文件 **987** 项、浏览器 264 项／25 组（131.3s，全程 198.3s）；原生 11 项 PASS。耗时提醒保留八组（app-library 29.9s／app-lobby 20.9s 本次新超／app-play 46.8s／app-sandbox 54.8s／app-workshop 38.1s／graph-config 48.0s／presentation-choice 23.0s／presentation-data 35.0s，20s 预算既有口径）。慢测试提醒一条照旧（FB-136 手机 13.0s）。
+- 产物：Build `204537d1eb9315b5`。`release/OrangeCustom-1.5.0-preview.4-win-x64.zip` 42,581,616 字节，SHA-256 `0ab7769fc42274d5e675d783f8962709e62aff8859a5f1c6a12ddd0f08b00389`；`release/OrangeCustom-1.5.0-preview.4-android-arm64-v8a.apk` 100,228,179 字节，versionCode `105000004`、非 debug、签名 `a3b75c3c…8282`（与 preview.1／2／3 同钥，可覆盖安装），SHA-256 `a1f2a3b26e278f3e5222b5caea0baa0ed61dedb6ba5beb3023bee316d9fecefd`；两份侧车与联合清单 `release/OrangeCustom-1.5.0-preview.4-release.json` 一致。发行入口把 6 份旧产物搬进 `release/previous/`；`release/` 并排保留 1.5.0-preview.4／1.5.0-preview.3／1.5.0-preview.2，已解压交付目录未动。
+- 原生与冒烟：Windows 包内独立启动冒烟通过（空 PATH、包内 node.exe 启动；网页、内容、离线图标、房主端口、权限与退出均正常）；APK 签名及 16 KB ZIP／ELF 对齐通过；专用 x86_64 模拟器 11 项全部 PASS（隔离测试应用与原生服务、WebView 工坊、原生桥文件往返、系统文档保存往返、离线开局、完整备份恢复、Android／Windows 双向 LAN 与私有状态、后台与 Activity 重建、同签名覆盖安装与续存）。
+- 状态：1.5.0-preview.4 预览包发布完成。DEV-294／295 提交为「取模优先级调整」（`8dbce54`）与「目标检测节点」（`7922508`），版本面提交为「1.5.0预览4」（`f7756a7`），本条记录随后提交为「1.5.0-preview.4 预览包」。arm64 实机与跨网络公网联机的 Windows／Android 真机双向验收仍待真人复验，模拟器通过不代替实机。包内 `docs/DEVELOPMENT.md` 为打包前快照，不含本条记录。
+
 ## 2026-12-31 · DEV-295 · 增加「目标检测/升级」节点：让指定玩家做一次与家园格一样的 Norma 检测，「无视目标」始终视为达成
 
 - 基线：`master` / `8dbce54`（取模优先级调整），接手时工作树干净。真人指令：「增加『目标检测/升级』节点。效果为让指定玩家进行一次norma检测，与在家园格进行的一样。另外提供一个『无视目标』的选项，默认关闭，如果开启了则会始终视为满足条件并升级（不过不影响实际星星与胜利数）。」
