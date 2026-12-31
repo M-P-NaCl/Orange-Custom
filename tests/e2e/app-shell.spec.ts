@@ -1,4 +1,5 @@
 import { test, expect, localURL } from './fixtures';
+import { readFileSync } from 'node:fs';
 
 test('explanation popups escape the clipped inspector and stay readable at viewport edges (FB-129)', async ({ page }) => {
   await page.goto('/');
@@ -164,6 +165,16 @@ test('the left menu collapses to an icon rail and hands the freed width to the p
   await page.setViewportSize({ width: 820, height: 900 });
   await expect(collapse).toBeHidden();
   await expect(page.locator('.nav-item').first().locator('span')).toBeHidden();
+});
+
+
+test('the sidebar footer version tracks the package version injected at build time (DEV-296)', async ({ page }) => {
+  // 左下角那颗版本号从前读的是存档格式版本 APP_VERSION（冻在 0.1.0，从没跟过发行号）；DEV-296 起
+  // 构建时从 package.json 注入（与包体同号，每次打包自动同步）。这里钉的就是这条同步本身：
+  // 页脚版本必须等于当前 package.json 的发行版本号——下一次升版本忘了同步，这条当场报错。
+  const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+  await page.goto('/');
+  await expect(page.locator('.sidebar-footer')).toContainText(`v${version}`);
 });
 
 

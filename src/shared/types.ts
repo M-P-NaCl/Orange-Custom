@@ -18,6 +18,16 @@ export const RULE_VERSION = 'oj-normal-3.30.1-forge-1';
 export const APP_VERSION = '0.1.0';
 declare const __BUILD_ID__: string;
 export const BUILD_ID = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'development';
+/**
+ * DEV-296（真人 2026-12-31「游戏左下角有个版本号，一直都没有改过，将其与现在的最新包体同步，
+ * 之后每次打包的时候也需要同步更新」）：侧栏左下角显示的那颗**发行版本号**——`vite.config.ts`
+ * 构建时从 `package.json` 注入（与 `__BUILD_ID__` 同一套机制），每次构建／打包自动与包体同步。
+ * 不经过 vite 注入时（如 vitest 直跑单测）退回 `development`。
+ * 与 `APP_VERSION` 的分工：那一个是**存档格式版本**（`rooms.json` 与备份的认据），不跟包体走
+ * ——口径见 ARCHITECTURE.md FB-077 一节（升它会把他机器上正存着的对局直接判掉）。
+ */
+declare const __PACKAGE_VERSION__: string;
+export const PACKAGE_VERSION = typeof __PACKAGE_VERSION__ === 'string' ? __PACKAGE_VERSION__ : 'development';
 export const EFFECT_LIMIT = 10_000;
 export const COMMAND_VALUE_LIMIT = 160;
 /** 角色手牌上限的默认值：回合结束时可保留的手牌数，不是同时持有的容量（容量只受 256 张安全上限约束）。旧作品与旧存档缺字段时按此结算。 */

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { t } from './shared/text';
 import { BookOpen, ChevronLeft, ChevronRight, Gamepad2, Hammer, Home, Moon, Settings as SettingsIcon, Sun, Wand2, X } from 'lucide-react';
 import type { ContentPack, Definition } from './shared/types';
-import { APP_VERSION, BUILD_ID, PROTOCOL_VERSION, RULE_VERSION } from './shared/types';
+import { BUILD_ID, PACKAGE_VERSION, PROTOCOL_VERSION, RULE_VERSION } from './shared/types';
 import { definitions, samplePack, toCatalog } from './shared/sample';
 import { validatePack } from './shared/content';
 import { EffectLocationError } from './shared/effectErrors';
@@ -80,7 +80,9 @@ export function App() {
       <nav>{([
         ['home', Home, t('room.ui.value_4.5')], ['play', Gamepad2, t('room.ui.value_5.5')], ['workshop', Hammer, t('room.ui.value_6.4')], ['help', BookOpen, t('room.ui.value_7.3')], ['settings', SettingsIcon, t('room.ui.value_8.4')],
       ] as const).map(([id, Icon, label]) => <button key={id} aria-label={label} title={label} className={`nav-item ${page === id ? 'active' : ''}`} onClick={() => { setPage(id); if (id === 'workshop') setEditing(undefined); }}><Icon size={19} /><span>{label}</span>{id === 'play' && room.room && <span className="live-dot" />}</button>)}</nav>
-      <div className="sidebar-footer">v{APP_VERSION}<button className="text-button theme-toggle" onClick={toggleTheme} title={theme === 'dark' ? t('room.ui.value_9.4') : t('room.ui.value_10.4')}>{theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}{theme === 'dark' ? t('room.ui.value_11.4') : t('room.ui.value_12.3')}</button></div>
+      {/* DEV-296：左下角那颗版本号读构建时注入的包体版本（与包体同号，每次打包自动同步），
+          不再是存档格式版本 APP_VERSION（那一个照旧留在 0.1.0，供 rooms.json 与备份认据）。 */}
+      <div className="sidebar-footer">v{PACKAGE_VERSION}<button className="text-button theme-toggle" onClick={toggleTheme} title={theme === 'dark' ? t('room.ui.value_9.4') : t('room.ui.value_10.4')}>{theme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}{theme === 'dark' ? t('room.ui.value_11.4') : t('room.ui.value_12.3')}</button></div>
       {/* FB-085（真人 2026-11-20 14:58）：收起/展开那颗骑缝小圆钮——半个身子压在侧栏右边框上，
           两态都在同一个位置，所以收起时不会去挤品牌行、导航项与底部那一排（样式见 styles.css）。 */}
       <button type="button" className="sidebar-collapse" onClick={() => setNavCollapsed(value => !value)} aria-label={navCollapsed ? t('room.ui.nav_expand') : t('room.ui.nav_collapse')} title={navCollapsed ? t('room.ui.nav_expand') : t('room.ui.nav_collapse')}>{navCollapsed ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}</button>

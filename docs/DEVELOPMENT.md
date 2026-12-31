@@ -1,5 +1,14 @@
 # 项目进度与交接
 
+## 2026-12-31 · DEV-296 · 侧栏左下角版本号与包体同步：构建时注入 package.json 版本，每次打包自动更新
+
+- 基线：`master` / `091ad3b`（1.5.0-preview.4 预览包），接手时工作树干净。真人指令：「游戏左下角有个版本号，一直都没有改过，将其与现在的最新包体同步，之后每次打包的时候也需要同步更新」。
+- 现状：侧栏左下角那颗版本号（`.sidebar-footer`，`src/App.tsx`）读的是 `APP_VERSION`——那是**存档格式版本**，从第一天起就冻在 `0.1.0`（硬理由记在 ARCHITECTURE.md FB-077 一节：`server/rooms.ts` 的 `saved.version === APP_VERSION` 判据一升会把他机器上正存着的对局直接判掉），所以它跟发行版本号从来没有同步过（当前包体 `1.5.0-preview.4`）。
+- 实现：`src/shared/types.ts` 新增 **`PACKAGE_VERSION`**（与 `__BUILD_ID__` 同一套 `declare`＋`typeof` 守卫，不经过 vite 注入时退回 `development`——vitest 直跑单测即是）；`vite.config.ts` 构建时读 `package.json` 的版本注入 `__PACKAGE_VERSION__`。`src/App.tsx` 的侧栏页脚改读 `v{PACKAGE_VERSION}`。**每次构建与打包自动同步**：dev serve、verify（验证客户端与正式客户端同一份 vite 配置）、`package:win`、`package:all` 与 Android stage（staged 的正是同一份 `dist/client` 产物）都会带上当次 `package.json` 的版本——不必再手动改，下次升版本即随之同步。e2e 在 app-shell 新增一条钉「页脚版本＝当前 `package.json` 版本」，下一次升版本忘了同步会当场报错。
+- 兼容：纯显示面改动——`APP_VERSION`／`RULE_VERSION`／`PROTOCOL_VERSION`／`CONTENT_VERSION`、`rooms.json`、备份、`.ojpack` 与 `/api/config` 的 `version`（仍报 `APP_VERSION`；控制台腾端口提示里那句「版本 0.1.0」即它，DEV-138 记录的待拍板项③「要不要改成读发行号」不随本波）全部不动。已发行的 preview.4 包仍是历史快照（发行产物不覆盖），自下一次打包起页脚即显包体版本。
+- 验证：`npm.cmd run verify:quick` 全绿（tsc 0 错、词条 3908 条／24 域、节点 137／47、单测 61 文件 987 项）；`npm.cmd run verify -- --e2e=app-shell --keep-going` 全绿（9 项浏览器 8.5s，含验证与正式两份构建；新增 DEV-296 那条 288ms——页脚 `v1.5.0-preview.4` 等于当前 `package.json`，产物里也能查到注入的同一串版本号）。
+- 状态：开发完成、未提交、未打包；待真人在源码版复验——左下角应显 `v1.5.0-preview.4`（等于当前 `package.json`），dev、verify 客户端、Windows 包与 Android WebView 同一口径。
+
 ## 2026-12-31 · 1.5.0-preview.4 预览包：预览3 之后的「目标检测/升级」节点与取余挪到最后（DEV-294、DEV-295）
 
 - 基线：`master` / `7922508`（目标检测节点），接手时工作树干净。真人指令：「打包新的预览包，并总结与上一个预览包的新内容」。
