@@ -16,7 +16,8 @@ import type { CardDefinition, Definition, GameState, PassiveEffect, ReserveDefin
 /**
  * 2026-12-09（真人提）：给「常驻属性修正」像「伤害调整」一样增加「运算」一项——运算类型与其一致
  *（+ − × ÷ % 下限 上限），合并严格走「加减-乘除-下限-上限」、与获得顺序无关，在这之上最后再处理
- *「能力固定」；骰子数量增加与倍率合并成「骰子数量」一项。前半截钉判定层（statRules.effectiveStat），
+ *「能力固定」；骰子数量增加与倍率合并成「骰子数量」一项。2026-12-31（真人改口径）：取模（%）从
+ * 乘除段挪到最后，合并顺序变为「加减-乘除-下限-上限-取余」。前半截钉判定层（statRules.effectiveStat），
  * 后半截钉引擎接线（stat() / roll() / 收集通道 / 迁移兼容）与界面措辞。真人给的例子逐字钉进去：
  * 按顺序获得 +1、×2、−2 三条，打在原本 5 点攻击上＝(5 + 1 − 2) × 2＝8（按获得顺序算会是 9）。
  */
@@ -71,9 +72,24 @@ describe('2026-12-09 passive modifier operations', () => {
     expect(effectiveStat(4, [item('*', Number.POSITIVE_INFINITY)])).toBe(4);
     // 负除数合法（符号翻转）：7 ÷ −2 ＝ −3.5。
     expect(effectiveStat(7, [item('/', -2)])).toBe(-3.5);
-    // 乘除组内按结算顺序逐颗来（% 不交换）：10 %7 %3 与 10 %3 %7 不同。
+    // 取余逐颗按结算顺序来（% 不交换；2026-12-31 起排在最后）：10 %7 %3 与 10 %3 %7 不同。
     expect(effectiveStat(10, [item('%', 7), item('%', 3)])).toBe(0);
     expect(effectiveStat(10, [item('%', 3), item('%', 7)])).toBe(1);
+  });
+
+  it('applies modulo last, after the bound clamps (2026-12-31)', () => {
+    // 取余排在上限之后：先下限再取余。(0+3)→下限 5 抬到 5→5 % 3＝2（旧顺序会是 3 % 3＝0→抬到 5）。
+    expect(effectiveStat(0, [item('+', 3), item('min', 5), item('%', 3)])).toBe(2);
+    // 上限先压：10→max 8 压到 8→8 % 3＝2（旧顺序会是 10 % 3＝1）。
+    expect(effectiveStat(10, [item('max', 8), item('%', 3)])).toBe(2);
+    // 取余之后不再回夹：min 5 不会把 3 抬回去——10 % 7＝3 落在下限以下（「取余最后」的固有结果）。
+    expect(effectiveStat(10, [item('min', 5), item('%', 7)])).toBe(3);
+    // 取余段照旧跳过 0 除数与非有限。
+    expect(effectiveStat(10, [item('min', 2), item('%', 0)])).toBe(10);
+    expect(effectiveStat(5, [item('min', Number.POSITIVE_INFINITY), item('%', 3)])).toBe(Number.POSITIVE_INFINITY);
+    // 多条 % 仍按结算顺序逐颗来（上限之后）：15 %7 %4＝1，15 %4 %7＝3。
+    expect(effectiveStat(20, [item('max', 15), item('%', 7), item('%', 4)])).toBe(1);
+    expect(effectiveStat(20, [item('max', 15), item('%', 4), item('%', 7)])).toBe(3);
   });
 
   it('clamps with the strictest bounds after all arithmetic — lower before upper', () => {
@@ -121,6 +137,13 @@ describe('2026-12-09 passive modifier operations', () => {
     s.disabled = [];
     // 只压读它的那个席位：u1 手里没有这三件作品。
     expect(stat(s, 'u1', 'atk')).toBe(0);
+  });
+
+  it('settles modulo after bounds on the stat reading too (2026-12-31)', () => {
+    const s = game();
+    // 引擎接线同一条口径：(0+3) → 下限 5 → 5 % 3 ＝ 2（旧顺序会是 3 % 3 ＝ 0 → 抬到 5）。
+    gift(s, 'sr-mod-last', '取余最后', [modifier({ operator: '+', amount: literal(3) }), modifier({ operator: 'min', amount: literal(5) }), modifier({ operator: '%', amount: literal(3) })]);
+    expect(stat(s, 'u0', 'atk')).toBe(2);
   });
 
   it('keeps the fixed value last: fixStat replaces the whole merged reading', () => {
@@ -218,7 +241,7 @@ describe('2026-12-09 passive modifier operations', () => {
     // 作品明细那句（语句侧）：运算措辞复用伤害那组，并把顺序写出来。
     const text = effectText([], undefined, { target: { kind: 'self' }, body: [modifier({ operator: '*', amount: literal(2) })] });
     expect(text).toContain('乘以');
-    expect(text).toContain('先加减、再乘除、再下限后上限');
+    expect(text).toContain('先加减、再乘除、再下限后上限、最后取余');
     expect(text).toContain('能力固定最后');
     const minText = effectText([], undefined, { target: { kind: 'self' }, body: [modifier({ stat: 'diceCount', operator: 'min', amount: literal(3) } as Statement)] });
     expect(minText).toContain('以下限 3 约束');

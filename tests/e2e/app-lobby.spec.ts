@@ -257,6 +257,10 @@ test('the waiting room hides uncarryable works, gates the twenty-card size and f
   // ④ FB-091：同一块面板里的「游戏节奏」挑「高速」，房主这边当场记得住（引擎那侧的效果见单测）。
   await page.getByLabel('游戏节奏').selectOption('fast');
   await expect(page.getByLabel('游戏节奏')).toHaveValue('fast');
+  // 极速（真人 2026-12-30）：三档里的第三档也认得、也记得住；验完切回高速，后面那局照旧是高速＋预设构筑。
+  await page.getByLabel('游戏节奏').selectOption('turbo');
+  await expect(page.getByLabel('游戏节奏')).toHaveValue('turbo');
+  await page.getByLabel('游戏节奏').selectOption('fast');
   // 三张实拍（这块界面是本波新加的，只有浅色一张不够）：1440 浅色整页、1440 深色整页、390×844 手机那一档。
   // 本机系统偏好是深色，emulateMedia 不显式写 light 就会跟着系统走（DEV-95 记过这条坑）。
   await page.emulateMedia({ colorScheme: 'light' });

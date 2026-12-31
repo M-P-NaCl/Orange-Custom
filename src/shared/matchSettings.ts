@@ -12,13 +12,15 @@
 // FB-089（真人 2026-11-23 10:43）加「卡组数量」、FB-091（同日 10:51）加「游戏节奏」：都是**可选**面，
 //   旧存档与旧客户端读不到就走默认（10 张 / 正常），默认值与这两条之前的行为一字不差，
 //   因此四个版本号与存档格式一律不动（口径同 FB-076 / FB-078）。
-import type { FieldEvent } from './types';
+import type { EffectNumber, FieldEvent } from './types';
+import { asNumber, storeNumber } from './effectValues';
+import { STAR_GOALS, WIN_GOALS } from '../engine/game';
 
 /** FB-089：等待室「卡组数量」的两个取值（每位玩家投入的普通卡片张数）。 */
 export const DECK_SIZE_OPTIONS = [10, 20] as const;
 export type DeckSizeOption = (typeof DECK_SIZE_OPTIONS)[number];
-/** FB-091：等待室「游戏节奏」的两个取值（与 FB-079 那三档演出节奏是两码事，那条只管动画快慢）。 */
-export const TEMPO_OPTIONS = ['normal', 'fast'] as const;
+/** FB-091：等待室「游戏节奏」的取值（与 FB-079 那三档演出节奏是两码事，那条只管动画快慢）。 */
+export const TEMPO_OPTIONS = ['normal', 'fast', 'turbo'] as const;
 export type MatchTempo = (typeof TEMPO_OPTIONS)[number];
 
 export interface MatchSettings {
@@ -31,7 +33,8 @@ export interface MatchSettings {
   fieldEvents: FieldEvent[] | null;
   /** FB-089：每位玩家往公共牌堆投入几张普通卡片（缺省＝10，与这条之前的行为一致）。 */
   deckSize?: DeckSizeOption;
-  /** FB-091：本局节奏（缺省＝正常）。高速：非战斗、非卡片／角色效果的星星与抽卡翻倍，跳过 2 级与 4 级。 */
+  /** FB-091：本局节奏（缺省＝正常）。高速：非战斗、非卡片／角色效果的星星与抽卡翻倍，跳过 2 级与 4 级；
+   *  极速＝高速的全部规则再加「有玩家升到 5 级时，所有不到 3 级的玩家一起升到 3 级」（各自再选 Norma）。 */
   tempo?: MatchTempo;
   /** DEV-205（真人 2026-12-15）：本局是否允许投入起步卡（缺省＝允许）。关闭、或开局手卡数量为 0 时，席位不能带起步卡。 */
   starterAllowed?: boolean;
@@ -57,10 +60,15 @@ export function matchDeckSize(settings: Pick<MatchSettings, 'deckSize'> | undefi
 
 /** FB-091：这份设置里的对局节奏；读不出来就是「正常」，也就是这两条之前的行为。 */
 export function matchTempo(settings: Pick<MatchSettings, 'tempo'> | undefined): MatchTempo {
-  return settings?.tempo === 'fast' ? 'fast' : 'normal';
+  return settings?.tempo === 'fast' ? 'fast' : settings?.tempo === 'turbo' ? 'turbo' : 'normal';
 }
 
+/** FB-091：高速这一档。极速另走 `isTurboTempo`，两者的共同点见 `tempoFastOrTurbo`。 */
 export function isFastTempo(settings: Pick<MatchSettings, 'tempo'> | undefined) { return matchTempo(settings) === 'fast'; }
+/** 极速这一档（真人 2026-12-30 追加：高速之上再有一档）。 */
+export function isTurboTempo(settings: Pick<MatchSettings, 'tempo'> | undefined) { return matchTempo(settings) === 'turbo'; }
+/** 高速与极速共用的判据：翻倍、跳 2／4 级、Boss 5 级这几条两档一致。 */
+export function tempoFastOrTurbo(settings: Pick<MatchSettings, 'tempo'> | undefined) { const tempo = matchTempo(settings); return tempo === 'fast' || tempo === 'turbo'; }
 
 /**
  * DEV-205：这一局能不能投入起步卡。房主关了「允许使用起步卡」、或开局手卡数量为 0，都不能
@@ -78,32 +86,55 @@ export function matchStarterAllowed(settings: Pick<MatchSettings, 'starterAllowe
 export function blankHyperCount(deckSize: number) { return Math.max(2, Math.round(deckSize / 5)); }
 
 /**
- * FB-091：高速节奏下「战斗与卡片／角色效果以外」的星星收入翻倍。
+ * FB-091：高速与极速节奏下「战斗与卡片／角色效果以外」的星星收入翻倍。
  * 只放大**进账**（amount > 0），掉星不动；0 与负数原样交回，调用处不必再判符号。
  */
 export function tempoStarGain(settings: Pick<MatchSettings, 'tempo'> | undefined, amount: number) {
-  return isFastTempo(settings) && amount > 0 ? amount * 2 : amount;
+  return tempoFastOrTurbo(settings) && amount > 0 ? amount * 2 : amount;
 }
 
-/** FB-091：高速节奏下「战斗与卡片／角色效果以外」的抽卡张数翻倍（与场地事件的「奇迹」这类加倍叠乘）。 */
+/** FB-091：高速与极速节奏下「战斗与卡片／角色效果以外」的抽卡张数翻倍（与场地事件的「奇迹」这类加倍叠乘）。 */
 export function tempoDrawCount(settings: Pick<MatchSettings, 'tempo'> | undefined, count: number) {
-  return isFastTempo(settings) && count > 0 ? count * 2 : count;
+  return tempoFastOrTurbo(settings) && count > 0 ? count * 2 : count;
 }
 
 /**
- * FB-091：高速那一档从 1 级直接上 3 级、3 级直接上 5 级（跳过 2 级与 4 级），
+ * FB-091：高速与极速那一档从 1 级直接上 3 级、3 级直接上 5 级（跳过 2 级与 4 级），
  * 正常那一档仍是 +1 级。5 级到底，不再往上跳（到了 5 级再达成目标是获胜，不走这里）。
  */
 export function tempoNextLevel(settings: Pick<MatchSettings, 'tempo'> | undefined, level: number) {
-  return isFastTempo(settings) ? Math.min(5, level + 2) : level + 1;
+  return tempoFastOrTurbo(settings) ? Math.min(5, level + 2) : level + 1;
 }
 
 /**
- * FB-091：Boss 从哪一级开始排进下一章。正常是 4 级（改之前的行为），高速因为跳过了 4 级，
+ * FB-091：Boss 从哪一级开始排进下一章。正常是 4 级（改之前的行为），高速与极速因为跳过了 4 级，
  * 按他这条改成「有玩家达到 5 级时出现」。
  */
 export function tempoBossLevel(settings: Pick<MatchSettings, 'tempo'> | undefined) {
-  return isFastTempo(settings) ? 5 : 4;
+  return tempoFastOrTurbo(settings) ? 5 : 4;
+}
+
+/**
+ * 极速的 Norma 目标（真人 2026-12-30：「升级的目标变为相当于原本 1 升 2、2 升 3、4 升 5 的份量」）。
+ * 极速的链是高速那条（1→3、3→5、5 级获胜），所以三段各取原游戏对应档的份量：
+ * 1 级达成（上 3 级）＝原 1→2 的 10 星／0 胜；3 级达成（上 5 级）＝原 2→3 的 30 星／2 胜；
+ * 5 级达成（获胜）＝原 4→5 的 120 星／9 胜。2 级与 4 级在极速里走不到，2／4 级这一档只是兜底。
+ * 正常与高速一律沿用 `STAR_GOALS`／`WIN_GOALS` 原数（引擎与界面各读这一处，不再各写一份）。
+ */
+export const TURBO_NORMA_GOALS = { 1: { stars: 10, wins: 0 }, 3: { stars: 30, wins: 2 }, 5: { stars: 120, wins: 9 } } as const;
+/** 这一档这一级的 Norma 目标（星星／胜利数两档）；正常与高速读原表，极速读 `TURBO_NORMA_GOALS`。 */
+export function tempoNormaGoals(settings: Pick<MatchSettings, 'tempo'> | undefined, level: number) {
+  if (!isTurboTempo(settings)) return { stars: STAR_GOALS[level - 1], wins: WIN_GOALS[level - 1] };
+  const turbo: { stars: number; wins: number } | undefined = (TURBO_NORMA_GOALS as Record<number, { stars: number; wins: number } | undefined>)[level];
+  return turbo ?? { stars: STAR_GOALS[level - 1], wins: WIN_GOALS[level - 1] };
+}
+
+/**
+ * 极速（真人 2026-12-31）：所有角色的 REC −1。恢复目标、角色明细与属性修正读的都是这份减量后的基础值；
+ * 下限 1 与恢复骰 [1, 6] 的收口一致，无穷照旧是无穷。正常与高速原样交回。
+ */
+export function tempoRec(settings: Pick<MatchSettings, 'tempo'> | undefined, rec: EffectNumber): EffectNumber {
+  return isTurboTempo(settings) ? storeNumber(Math.max(1, asNumber(rec) - 1)) : rec;
 }
 
 /** 服务端收下这份设置、以及读旧存档时都走这里：认不出的值一律退回默认，不抛错也不留半个字段。 */

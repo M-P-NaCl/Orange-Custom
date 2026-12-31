@@ -74,9 +74,21 @@ describe('FB-131 damage adjustment rules', () => {
     expect(effectiveDamage(4, [item('*', Number.POSITIVE_INFINITY)])).toBe(4);
     // 负除数合法（符号翻转，最后由「负数按 0」收口）：7 ÷ −2 ＝ −3.5 → 0。
     expect(effectiveDamage(7, [item('/', -2)])).toBe(0);
-    // 乘除组内按结算顺序逐颗来（% 不交换）：10 %7 %3 与 10 %3 %7 不同。
+    // 取余逐颗按结算顺序来（% 不交换；2026-12-31 起排在最后）：10 %7 %3 与 10 %3 %7 不同。
     expect(effectiveDamage(10, [item('%', 7), item('%', 3)])).toBe(0);
     expect(effectiveDamage(10, [item('%', 3), item('%', 7)])).toBe(1);
+  });
+
+  it('applies modulo last, after the bound clamps and before the zero floor (2026-12-31)', () => {
+    // 取余排在上限之后：min 5 不会把 3 抬回去——10 % 7 ＝ 3 落在下限以下（旧顺序会是 3 → 抬到 5）。
+    expect(effectiveDamage(10, [item('min', 5), item('%', 7)])).toBe(3);
+    // 上限先压：10 → max 8 压到 8 → 8 % 3 ＝ 2（旧顺序会是 10 % 3 ＝ 1）。
+    expect(effectiveDamage(10, [item('max', 8), item('%', 3)])).toBe(2);
+    // 取余段照旧跳过 0 除数与非有限。
+    expect(effectiveDamage(4, [item('min', 2), item('%', 0)])).toBe(4);
+    expect(effectiveDamage(5, [item('min', Number.POSITIVE_INFINITY), item('%', 3)])).toBe(Number.POSITIVE_INFINITY);
+    // 负读数取余后仍由「负数按 0」收口：1 − 5 ＝ −4，−4 % 3 ＝ −1 → 0。
+    expect(effectiveDamage(1, [item('-', 5), item('%', 3)])).toBe(0);
   });
 
   it('clamps with the strictest bounds after all arithmetic — lower before upper, negative last', () => {
@@ -284,7 +296,7 @@ describe('FB-131 damage adjustment rules', () => {
     expect(text).toContain('效果伤害');
     expect(text).toContain('乘以');
     expect(text).toContain('伤害下限 0、伤害上限 5');
-    expect(text).toContain('多条伤害调整与获得顺序无关');
+    expect(text).toContain('再下限后上限、最后取余');
     expect(effectText([], undefined, { target: { kind: 'self' }, body: [adjust({ operator: 'min', amount: literal(3) }), adjust({ operator: 'max', amount: literal(8) })] })).toContain('以下限 3 约束');
     expect(effectText([], undefined, { target: { kind: 'self' }, body: [adjust({ operator: 'max', amount: literal(8) })] })).toContain('以上限 8 约束');
   });

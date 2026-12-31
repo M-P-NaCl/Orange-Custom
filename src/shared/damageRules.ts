@@ -10,7 +10,9 @@
 // ② 每颗节点自带一种「运算」（+ − × ÷ % 下限 上限）与一个数值端口，界限也从端口取值。
 //    旧作品把上下限另存在 min / max 属性里，继续按原规则读取。
 // ③ 优先级＝计算顺序，与获得顺序无关：先把所有加减累加（可为负、顺序不论），再逐颗乘除
-//    （÷ / % 除数为 0 的那条跳过、非有限数值不参与），再下限、再上限；最终伤害为负按 0，中途不夹。
+//    （÷ 除数为 0 的那条跳过、非有限数值不参与），再下限、再上限；**最后逐颗取余**
+//    （% 除数为 0 的那条跳过、非有限数值不参与；不交换律，顺序就是常驻来源的结算顺序；
+//    排在上下限之后，2026-12-31 真人改口径），最终伤害为负按 0，中途不夹。
 //    真人给的例子：按顺序获得 +1、×2、−2 三条，打在原本 1 点的伤害上＝(1 + 1 − 2) × 2＝0。
 //    多条各有下限时取最严（下限取最大、上限取最小）；下限与上限打架时上限赢——那正是这条顺序。
 //    与「使用费用修正」的「先把加值累加，再逐条乘倍率，向下取整，小于 0 按 0」同族：那颗节点
@@ -26,7 +28,7 @@ export const DAMAGE_NO_LIMIT = -1;
 export const DAMAGE_AMOUNT_LIMIT = 1_000_000;
 
 export type DamageDirection = 'dealt' | 'received';
-/** 五种算术运算加下限、上限；÷ 是真除，取整只在引擎伤害结算那一步。 */
+/** 五种算术运算加下限、上限；÷ 是真除，取整只在引擎伤害结算那一步；% 排在最后（上限之后）。 */
 export type DamageOperator = '+' | '-' | '*' | '/' | '%' | 'min' | 'max';
 export type DamageScope = 'attack' | 'effect';
 
@@ -41,8 +43,9 @@ export function damageScopeMatches(scopes: DamageScope[] | undefined, combat: bo
 
 /**
  * 调整后的伤害：先把所有加减累加（可为负、顺序不论），再按结算顺序逐颗乘除
- * （÷ / % 除数为 0 的那条跳过，非有限数值不参与；÷ 与 % 不交换律，顺序就是常驻来源的结算顺序），
- * 再下限（多条取最严）→ 上限（多条取最严），最后为负按 0。
+ * （÷ 除数为 0 的那条跳过，非有限数值不参与），再下限（多条取最严）→ 上限（多条取最严），
+ * **最后逐颗取余**（% 除数为 0 的那条跳过，非有限数值不参与；不交换律，顺序就是常驻来源的结算顺序；
+ * 排在上下限之后，可能把读数夹回下限以下），最后为负按 0。
  * 中途不取整——引擎伤害结算那一步的 bounded()（截断、±100 万）照旧是最后一道，口径不变。
  */
 export function effectiveDamage(base: number, adjustments: DamageAdjustment[]): number {
@@ -54,7 +57,6 @@ export function effectiveDamage(base: number, adjustments: DamageAdjustment[]): 
     if (!Number.isFinite(item.amount) || !Number.isFinite(total)) continue;
     if (item.operator === '*') total *= item.amount;
     else if (item.operator === '/' && item.amount !== 0) total /= item.amount;
-    else if (item.operator === '%' && item.amount !== 0) total %= item.amount;
   }
   let lower = -Infinity, upper = Infinity;
   for (const item of adjustments) {
@@ -66,5 +68,9 @@ export function effectiveDamage(base: number, adjustments: DamageAdjustment[]): 
   }
   if (total < lower) total = lower;
   if (total > upper) total = upper;
+  // 取余排在最后（2026-12-31 真人改口径，上限之后）：逐颗按结算顺序，除数为 0 跳过、非有限不参与。
+  for (const item of adjustments) {
+    if (item.operator === '%' && item.amount !== 0 && Number.isFinite(item.amount) && Number.isFinite(total)) total %= item.amount;
+  }
   return Math.max(0, total);
 }

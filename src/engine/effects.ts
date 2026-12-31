@@ -1337,7 +1337,8 @@ export function evaluatePassiveDamageRules(s: GameState, sourceId: string, progr
 /**
  * 2026-12-09：跑一份常驻图，收这件作品压在这趟查询上的「常驻属性修正」运算记录（第五种收集形态：
  * `stat` 仍是那条属性 / 骰子数量，累加器换成 `adjustments`）。与其余几条一样是只读查询：图里任何
- * 一步出错都当作「这份作品这次没贡献修正」，不把整局带崩。合并顺序（加减→乘除→下限→上限）与
+ * 一步出错都当作「这份作品这次没贡献修正」，不把整局带崩。合并顺序（加减→乘除→下限→上限→取余，
+ * 2026-12-31 起取余排在上限之后）与
  * 「能力固定最后」在 statRules.effectiveStat 里做，这里只负责收集；掷骰场合（purpose）在收集时过滤。
  */
 export function evaluatePassiveStatAdjustments(s: GameState, sourceId: string, program: PassiveEffect, ctx: EffectContext, stat: PassiveStat, recipient: string, isPlayer: boolean, purpose?: string, sharedOwner?: string): StatAdjustment[] {
@@ -1358,7 +1359,7 @@ export function evaluatePassiveStatAdjustments(s: GameState, sourceId: string, p
 
 /**
  * 2026-12-09 起这条委托到 statRules：骰子点数（diceFaces）照旧收掩码（最后结算者为准）；
- * 其余属性与骰子数量收逐颗运算记录后按「加减→乘除→下限→上限」合并（倍率旧值的基数是 1，
+ * 其余属性与骰子数量收逐颗运算记录后按「加减→乘除→下限→上限→取余」合并（倍率旧值的基数是 1，
  * 与旧实现同一口径）。引擎接线（helpers.passiveAdjustments / stat / roll）走上面那条列表通道，
  * 这条保留给既有调用与单测——语义与旧实现一致（纯加算、纯倍率的旧作品结果不变）。
  */

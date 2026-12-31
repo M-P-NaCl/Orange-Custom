@@ -8,8 +8,8 @@
 //   ② 高速只翻「战斗与卡片／角色效果以外」那几条途径（章节开始收入、奖励格、经过奖励、星星拾取、抽卡格、慈善），
 //      开局发牌、掉星与卡片／角色效果里的加星都不跟着翻。
 import { describe, expect, it } from 'vitest';
-import { advance, createGame, STAR_GOALS } from '../src/engine/game';
-import { DEFAULT_MATCH_SETTINGS, blankHyperCount, matchDeckSize, matchTempo, tempoBossLevel, tempoDrawCount, tempoNextLevel, tempoStarGain } from '../src/shared/matchSettings';
+import { advance, applyCommand, createGame, recoveryTarget, STAR_GOALS } from '../src/engine/game';
+import { DEFAULT_MATCH_SETTINGS, blankHyperCount, matchDeckSize, matchTempo, tempoBossLevel, tempoDrawCount, tempoNormaGoals, tempoNextLevel, tempoStarGain } from '../src/shared/matchSettings';
 import { BLANK_HYPER_ID } from '../src/shared/blankHyper';
 import { defaultDeck, samplePack, toCatalog } from '../src/shared/sample';
 import type { GameState } from '../src/shared/types';
@@ -65,7 +65,8 @@ describe('FB-089 卡组数量', () => {
     expect(matchDeckSize({})).toBe(10);
     expect(matchDeckSize({ deckSize: 15 as unknown as 10 })).toBe(10);
     expect(matchTempo(undefined)).toBe('normal');
-    expect(matchTempo({ tempo: 'turbo' as unknown as 'fast' })).toBe('normal');
+    expect(matchTempo({ tempo: 'warp' as unknown as 'fast' })).toBe('normal');
+    expect(matchTempo({ tempo: 'turbo' })).toBe('turbo');
     expect(blankHyperCount(10)).toBe(2);
     expect(blankHyperCount(20)).toBe(4);
   });
@@ -183,5 +184,77 @@ describe('FB-091 高速节奏：翻倍的那几条与不翻的那几条', () => 
     expect(tempoNextLevel(DEFAULT_MATCH_SETTINGS, 1)).toBe(2);
     expect(tempoBossLevel(fast)).toBe(5);
     expect(tempoBossLevel(DEFAULT_MATCH_SETTINGS)).toBe(4);
+  });
+});
+
+describe('FB-091 极速节奏：高速的全部规则＋改目标＋打底', () => {
+  const turbo = { ...DEFAULT_MATCH_SETTINGS, tempo: 'turbo' as const };
+
+  it('keeps the fast tempo rules: doubling, level skips and the boss at 5', () => {
+    // 翻倍、跳 2／4 级与 Boss 5 级都照高速这一档（真人 2026-12-30：「在快速模式的基础上」）。
+    expect(game(baseCatalog(), turbo).players.every(player => player.stars === 2)).toBe(true);
+    expect(runPanel(game(baseCatalog(), turbo), 'draw').drew).toBe(2);
+    expect(tempoStarGain(turbo, 7)).toBe(14);
+    expect(tempoDrawCount(turbo, 2)).toBe(4);
+    expect(tempoNextLevel(turbo, 1)).toBe(3);
+    expect(tempoNextLevel(turbo, 3)).toBe(5);
+    expect(tempoBossLevel(turbo)).toBe(5);
+  });
+
+  it('shifts the Norma goals to the 1→2 / 2→3 / 4→5 portions', () => {
+    // 极速的链是 1→3、3→5、5 级获胜，三段各取原游戏对应档的份量（真人原话「相当于原本 1 升 2、2 升 3、4 升 5 的份量」）。
+    expect(tempoNormaGoals(turbo, 1)).toEqual({ stars: 10, wins: 0 });
+    expect(tempoNormaGoals(turbo, 3)).toEqual({ stars: 30, wins: 2 });
+    expect(tempoNormaGoals(turbo, 5)).toEqual({ stars: 120, wins: 9 });
+    // 正常与高速一律沿用原表。
+    expect(tempoNormaGoals(DEFAULT_MATCH_SETTINGS, 3)).toEqual({ stars: 70, wins: 5 });
+    expect(tempoNormaGoals({ ...DEFAULT_MATCH_SETTINGS, tempo: 'fast' }, 3)).toEqual({ stars: 70, wins: 5 });
+  });
+
+  it('lifts every player below level 3 to 3 when someone reaches 5, each choosing Norma in seat order', () => {
+    const s = game(baseCatalog(), turbo);
+    const u0 = s.players[0]; const u1 = s.players[1];
+    // u0 在 3 级、30 星（原 2 升 3 的份量）达成；u1 留在 1 级。
+    u0.level = 3; u0.stars = 30; u0.norma = 'stars'; u0.position = u0.home;
+    const state = runOnce(s, { type: 'panel', panel: u0.home }).state;
+    // 达成者升到 5 级、Boss 排进下一章；留在 1 级的 u1 被打底抬到 3 级。
+    expect(state.players[0].level).toBe(5);
+    expect(state.players[1].level).toBe(3);
+    expect(state.bossScheduled).toBe(true);
+    // 先问达成者（5 级：120 星／9 胜），再按席位顺序问被抬的 u1（3 级：30 星／2 胜）。
+    expect(state.pending?.kind).toBe('norma');
+    expect(state.pending?.actor).toBe('u0');
+    expect(state.pending?.options.map(option => option.label)).toEqual(['120 颗星星', '9 胜利数']);
+    let next = applyCommand(state, 'u0', { id: 'x', choiceId: state.pending!.id, value: 'stars' });
+    expect(next.players[0].norma).toBe('stars');
+    expect(next.pending?.actor).toBe('u1');
+    expect(next.pending?.options.map(option => option.label)).toEqual(['30 颗星星', '2 胜利数']);
+    next = applyCommand(next, 'u1', { id: 'x', choiceId: next.pending!.id, value: 'wins' });
+    expect(next.players[1].norma).toBe('wins');
+  });
+
+  it('wins at level 5 with the shifted goal — first to check at home, 119 stars is not enough', () => {
+    const s = game(baseCatalog(), turbo);
+    const u0 = s.players[0];
+    u0.level = 5; u0.stars = 120; u0.norma = 'stars'; u0.position = u0.home;
+    const state = runOnce(s, { type: 'panel', panel: u0.home }).state;
+    expect(state.winner).toBe('u0');
+    expect(state.ended).toBe(true);
+    // 119 星不够（5 级目标是 120）：不获胜、也不弹 Norma，只留一条「未达到」。
+    const near = game(baseCatalog(), turbo);
+    near.players[0].level = 5; near.players[0].stars = 119; near.players[0].norma = 'stars'; near.players[0].position = near.players[0].home;
+    const nearState = runOnce(near, { type: 'panel', panel: near.players[0].home }).state;
+    expect(nearState.ended).toBe(false);
+    expect(nearState.pending).toBeUndefined();
+  });
+
+  it('lowers every character REC by one in turbo', () => {
+    // 内置玩家角色 REC 5 → 4：恢复目标读的是减量后的那份；正常与高速照旧 5。
+    const turboGame = game(baseCatalog(), turbo);
+    expect(turboGame.players.every(player => player.recovery === 4)).toBe(true);
+    expect(recoveryTarget(turboGame.players[0].recovery)).toBe(4);
+    const normal = game(baseCatalog());
+    expect(normal.players.every(player => player.recovery === 5)).toBe(true);
+    expect(recoveryTarget(normal.players[0].recovery)).toBe(5);
   });
 });

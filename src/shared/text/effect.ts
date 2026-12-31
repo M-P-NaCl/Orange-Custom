@@ -58,7 +58,7 @@ export const effectTexts = {
   'effect.statement.card_cost_mode_multiply': '倍率',
   // FB-131：常驻「伤害调整」在作品明细里那句读法（{who} 是收件人、{direction} 是造成 / 受到、
   // {scope} 是范围摘要、{change} 是运算与数值那段、{bounds} 是上下限摘要，没填的界限不出现在句子里）。
-  'effect.statement.adjust_damage': '将 {who}{direction}{scope}伤害{change}{bounds}（多条伤害调整与获得顺序无关：先全部加减累加、再逐颗乘除、再下限后上限；最终为负按 0）。',
+  'effect.statement.adjust_damage': '将 {who}{direction}{scope}伤害{change}{bounds}（多条伤害调整与获得顺序无关：先全部加减累加、再逐颗乘除、再下限后上限、最后取余；最终为负按 0）。',
   'effect.statement.damage_direction_dealt': '造成的',
   'effect.statement.damage_direction_received': '受到的',
   'effect.statement.damage_scope_all': '攻击与效果',
@@ -79,7 +79,7 @@ export const effectTexts = {
   'effect.statement.damage_unlimited': '不限',
   // 2026-12-09：骰子数量增加与倍率合并成「骰子数量」——两条旧词条（dice_multiply / dice_count）删除，
   // 语句改走下面这条运算感知的读法（运算措辞复用 damage_add 那一组）。
-  'effect.statement.passive_modifier': '将 {who} 的{stat}常驻{change}（多条并存时与获得顺序无关：先加减、再乘除、再下限后上限；能力固定最后）。',
+  'effect.statement.passive_modifier': '将 {who} 的{stat}常驻{change}（多条并存时与获得顺序无关：先加减、再乘除、再下限后上限、最后取余；能力固定最后）。',
   // 节点图生成的那一行里补的摘要（端口本身只写「属性 / 修正」，看不出这颗节点按哪种运算参与合并）。
   'effect.statement.passive_modifier_node': '{stat} · 运算 {operator}',
   // FB-058（真人 11-12 18:16）：「属性固定」在作品明细里那句读法——写清它不是加法、也不吃后续修正。

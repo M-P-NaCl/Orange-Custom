@@ -178,8 +178,8 @@ function passiveModifier(s: GameState, recipient: Unit, key: PassiveStat, purpos
  * 2026-12-09：收压在这个席位身上的「常驻属性修正」运算记录（第五种只读通道）。与 cardPassiveRules /
  * passiveStatFixes / damageAdjustments 同一条通道、同一批常驻来源、同一种只读语义；顺序＝常驻来源的
  * 结算顺序（角色 → 在场真人手里那张 GIFT → 野怪 / Boss → 横幅 → 储备层），每条都署上来源作品名。
- * 层数只放大加减（amount × layers，与旧实现一致）；乘除与界限不按层缩放（与旧「骰子数量倍率」忽略
- * 层数一致）。简单通道（`source.passive`）没有运算字段：骰子数量查询同时收旧「倍率」字段
+ * 层数只放大加减（amount × layers，与旧实现一致）；乘除、界限与取余不按层缩放（与旧「骰子数量倍率」
+ * 忽略层数一致）。简单通道（`source.passive`）没有运算字段：骰子数量查询同时收旧「倍率」字段
  *（diceMultiply 按「×」读，否则只写了倍率的旧作品会丢），其余按「＋」读。
  */
 export function passiveAdjustments(s: GameState, recipient: Unit, key: PassiveStat, purpose?: string): StatAdjustment[] {
@@ -305,7 +305,8 @@ export function stat(s: GameState, id: string, key: Stat, includePassive = true)
   if (sharedOwner) modifier += sharedOwner.statuses.filter(v => v.stat === key && !s.disabled.includes(v.sourceId)).reduce((n, v) => n + v.amount, 0);
   if (includePassive && fixable) {
     // 2026-12-09：常驻属性修正带「运算」——先把整笔读数（角色基础＋临时状态修正）按
-    // 「加减→乘除→下限→上限」合并（statRules.effectiveStat，与获得顺序无关、中途不取整），
+    // 「加减→乘除→下限→上限→取余」合并（statRules.effectiveStat，与获得顺序无关、中途不取整；
+    // 2026-12-31 起取余排在上限之后），
     // 再把结果换算回「基础值 + 修正」里的那个修正；「能力固定」排在这之上最后整体替换（下面那句）。
     const adjustments = passiveAdjustments(s, p, key);
     if (adjustments.length) modifier = effectiveStat(asNumber(base) + modifier, adjustments) - asNumber(base);
@@ -502,7 +503,8 @@ export function diceProfile(s: GameState, id: string, kind: 'atk' | 'def' | 'evd
   const purpose = kind === 'move' ? t('engine.dice_purpose.move') : kind === 'atk' ? t('engine.dice_purpose.attack') : kind === 'def' ? t('engine.dice_purpose.defend') : kind === 'evd' ? t('engine.dice_purpose.evade') : method === 'recover' ? t('engine.dice_purpose.revive') : method === 'script' ? t('engine.dice_purpose.card_effect') : t('engine.dice_purpose.panel');
   const roller = unit(s, id);
   // 2026-12-09：骰子数量增加与倍率合并成「骰子数量」一项——每条修正自带运算（＋ − × ÷ % 下限 上限），
-  // 按「加减→乘除→下限→上限」合并在掷骰基础枚数之上（statRules.effectiveStat）；最终仍夹 1–12 枚并四舍五入。
+  // 按「加减→乘除→下限→上限→取余」合并在掷骰基础枚数之上（statRules.effectiveStat，2026-12-31 起
+  // 取余排在上限之后）；最终仍夹 1–12 枚并四舍五入。
   const diceAdjustments = passiveAdjustments(s, roller, 'diceCount', purpose);
   const faces = Math.max(1, Math.min(12, Math.round(effectiveStat(baseDice, diceAdjustments))));
   const mask = passiveModifier(s, roller, 'diceFaces', purpose);

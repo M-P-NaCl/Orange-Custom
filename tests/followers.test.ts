@@ -4,6 +4,7 @@ import { executeEffect } from '../src/engine/effects';
 import { context, damageHp, followersOf, followerOwnerById, handHolder, stat, unit, unitName, type HookEvent } from '../src/engine/helpers';
 import { defaultDeck, literal, samplePack, self, toCatalog } from '../src/shared/sample';
 import { asNumber } from '../src/shared/effectValues';
+import { DEFAULT_MATCH_SETTINGS, type MatchSettings } from '../src/shared/matchSettings';
 import { nodeDefinitions } from '../src/shared/graph/registry';
 import { createGraph, createNode, type EffectGraphDocument, type GraphNode } from '../src/shared/graph/types';
 import { requireCompiledGraph } from '../src/shared/graph/compiler';
@@ -17,9 +18,9 @@ import type { CardDefinition, CharacterDefinition, GameState, Hook, Statement, V
  * 共用手牌时随从没主人手牌里选战斗卡、主人回合开始的自动恢复、被移除与章节清理，
  * 以及视图里那份随从的实时战斗显示。
  */
-function game(count = 2, seed = 42): GameState {
+function game(count = 2, seed = 42, settings: MatchSettings = DEFAULT_MATCH_SETTINGS): GameState {
   const catalog = toCatalog(samplePack());
-  return createGame(catalog, 'seed-orbit', Array.from({ length: count }, (_, i) => ({ id: `u${i}`, name: `玩家${i}`, characterId: 'seed-wanderer', deck: defaultDeck(catalog), cpu: i === 1 })), seed);
+  return createGame(catalog, 'seed-orbit', Array.from({ length: count }, (_, i) => ({ id: `u${i}`, name: `玩家${i}`, characterId: 'seed-wanderer', deck: defaultDeck(catalog), cpu: i === 1 })), seed, 'local', false, settings);
 }
 /** 一件「随从角色作品」挂进目录（任何 role 都能当随从——语句那条另有一条拿缺省配置的）。 */
 function character(s: GameState, id: string, name: string, extra: Partial<CharacterDefinition> = {}): CharacterDefinition {
@@ -50,6 +51,19 @@ describe('FB-138 follower statements', () => {
     expect([follower.battleMode, follower.scopeDef, follower.scopeAtk, follower.share, follower.swap, follower.revive]).toEqual(['optional', true, false, true, true, false]);
     expect(followersOf(result.state)).toHaveLength(1);
     expect(unitName(result.state, follower.id)).toBe('随从小队');
+  });
+
+  it('applies the turbo REC reduction to a follower granted mid-match', () => {
+    // 随从角色本来就在目录里、开局已按极速减量（seed-wanderer REC 5 → 4）；局内「获得随从」读的正是这份，
+    // 所以随从中途生成也照常吃到 REC−1——恢复目标与恢复属性都读减量后的值。正常照旧 5。
+    const turboState = run(game(1, 42, { ...DEFAULT_MATCH_SETTINGS, tempo: 'turbo' }), [grant('seed-wanderer')]).state;
+    const turboFollower = turboState.players[0].follower!;
+    expect(turboFollower.recovery).toBe(4);
+    expect(stat(turboState, turboFollower.id, 'rec')).toBe(4);
+    const normalState = run(game(1), [grant('seed-wanderer')]).state;
+    const normalFollower = normalState.players[0].follower!;
+    expect(normalFollower.recovery).toBe(5);
+    expect(stat(normalState, normalFollower.id, 'rec')).toBe(5);
   });
 
   it('defaults the configs when the statement omits them', () => {

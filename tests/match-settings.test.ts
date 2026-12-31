@@ -73,6 +73,9 @@ describe('FB-076 那份设置的收口', () => {
     expect(normalizeMatchSettings({ startStars: 1.7, startHand: 'x' })).toEqual({ musicAllowed: true, startStars: 1, startHand: DEFAULT_MATCH_SETTINGS.startHand, fieldEvents: null, deckSize: 10, tempo: 'normal', starterAllowed: true });
     expect(normalizeMatchSettings(undefined)).toEqual(DEFAULT_MATCH_SETTINGS);
     expect(normalizeMatchSettings('nope')).toEqual(DEFAULT_MATCH_SETTINGS);
+    // 极速（真人 2026-12-30）：认得第三档；认不出的（旧客户端、手改）仍退回正常。
+    expect(normalizeMatchSettings({ startStars: 0, startHand: 3, tempo: 'turbo' }).tempo).toBe('turbo');
+    expect(normalizeMatchSettings({ startStars: 0, startHand: 3, tempo: 'warp' }).tempo).toBe('normal');
     // DEV-205：「允许使用起步卡」只认这一颗开关；关掉、或开局手卡 0 张都不能投（matchStarterAllowed 同源）。
     expect(normalizeMatchSettings({ starterAllowed: false }).starterAllowed).toBe(false);
     expect(matchStarterAllowed({ starterAllowed: false, startHand: 3 })).toBe(false);

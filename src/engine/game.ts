@@ -16,7 +16,7 @@ import { BLANK_HYPER_ID, blankHyperDefinition } from '../shared/blankHyper';
 import { HIDDEN_CARD_DEFINITION_ID } from '../shared/hiddenCard';
 // FB-076（真人 2026-11-13 22:13）：开局星星数量、开局手牌数量与场地事件覆盖都来自这份「对局设置」，
 // 默认值就是这条之前的行为（0 星 / 3 张 / 照地图作品的 events），单人沙盒与测试不传即照默认。
-import { DEFAULT_MATCH_SETTINGS, blankHyperCount, matchDeckSize, matchStarterAllowed, tempoBossLevel, tempoDrawCount, tempoNextLevel, tempoStarGain, type MatchSettings } from '../shared/matchSettings';
+import { DEFAULT_MATCH_SETTINGS, blankHyperCount, isTurboTempo, matchDeckSize, matchStarterAllowed, tempoBossLevel, tempoDrawCount, tempoNormaGoals, tempoNextLevel, tempoRec, tempoStarGain, type MatchSettings } from '../shared/matchSettings';
 import { executeEffect } from './effects';
 import { activeDefsFor, findActiveDefinition, isUsesFull, visibleActivesForPlayer } from '../shared/active';
 import { grantActive, refreshGiftActives, removeFollowerActives, tickActives } from './helpers';
@@ -113,12 +113,15 @@ export function createGame(catalog: Catalog, mapId: string, setups: PlayerSetup[
     settings: structuredClone(settings),
     actives: [],
   };
+  // 极速（真人 2026-12-31）：所有角色的 REC −1——这份按局克隆的目录当场减量，恢复目标、角色明细与
+  // 属性修正读的都是减量后的那份；跟随局走，作品库与房间目录不受影响。下面席位的 `c` 也改读这份。
+  if (isTurboTempo(s.settings)) for (const character of Object.values(s.catalog.characters)) character.rec = tempoRec(s.settings, character.rec);
   // FB-076：场地事件的覆盖写进**这份状态自己的地图副本**，`engine/fields.ts` 照旧从
   // `catalog.maps[mapId].events` 读，触发时机、周期与「神秘」抽选项都不必改第二条路。
   // 只有房主明确覆盖过才写（null ＝ 照地图），而且改的是克隆出来的目录，作品库与别人的局不受影响。
   if (s.settings?.fieldEvents) s.catalog.maps[mapId] = { ...s.catalog.maps[mapId], events: [...s.settings.fieldEvents] };
   seats.forEach((setup, seat) => {
-    const c = catalog.characters[setup.characterId]; const home = map.spawns[seats.length][seat];
+    const c = s.catalog.characters[setup.characterId]; const home = map.spawns[seats.length][seat];
     // FB-077（真人 2026-11-13 22:14）：真人席位开局几颗星**不再来自角色属性**，改由 FB-076 那份
     // 「对局设置」统一给（要某个角色开局多一点，走它自己的开局效果）。野怪与 Boss 仍读作品里那份，
     // 那一栏在那两种作品上改名叫「起始持有星星」。
@@ -554,13 +557,21 @@ export function advance(initial: GameState): GameState {
         if (type === 'damage') damageHp(s, current.id, miracle ? 2 : 1, current.id, hooks, false, panelOrigin);
         if (type === 'home') {
           healHp(s, current.id, 1, panelOrigin);
-          const goal = current.norma === 'stars' ? STAR_GOALS[current.level - 1] : WIN_GOALS[current.level - 1];
+          const goals = tempoNormaGoals(s.settings, current.level);
+          const goal = current.norma === 'stars' ? goals.stars : goals.wins;
           if ((current.norma === 'stars' ? asNumber(current.stars) : current.wins) >= goal) {
             if (current.level === 5) { s.winner = current.id; s.ended = true; log(s, t('engine.log.winner', { name: current.name }), 'norma', { presentation: { type: 'victory', actor: current.id } }); break; }
-            // FB-091：高速那一档跳过 2 级与 4 级（1 级达成直上 3 级、3 级达成直上 5 级，见 tempoNextLevel）；
+            // FB-091：高速与极速那一档跳过 2 级与 4 级（1 级达成直上 3 级、3 级达成直上 5 级，见 tempoNextLevel）；
             // Boss 因此在「有玩家达到 5 级」时才排进下一章（正常仍是 4 级，与这条之前的行为一致）。
             current.level = tempoNextLevel(s.settings, current.level); s.music = s.catalog.characters[current.characterId]?.music ?? s.catalog.maps[s.mapId]?.music ?? null; log(s, t('engine.log.norma_up', { name: current.name, level: current.level }), 'norma', { presentation: { type: 'norma', actor: current.id, level: current.level } });
             if (current.level >= tempoBossLevel(s.settings) && !s.bossActive && !s.bossDefeated) s.bossScheduled = true;
+            // 极速（真人 2026-12-30）：有玩家升到 5 级时，所有不到 3 级的玩家一起打底升到 3 级——
+            // 每位被抬的玩家按席位顺序各排一次 Norma 选择（与升级后选 Norma 同一流程），达成者本人已在 5 级、不受影响。
+            if (isTurboTempo(s.settings) && current.level === 5) {
+              const lifted = s.players.filter(p => p.level < 3);
+              for (const p of lifted) { p.level = 3; log(s, t('engine.log.norma_floor', { name: p.name, level: 3 }), 'norma'); }
+              prepend(s, ...lifted.map(p => ({ type: 'chooseNorma', player: p.id })));
+            }
             prepend(s, eventTask('onNorma', context(s, current.id, current.id, 0, { eventLevel: current.level, eventMethod: current.norma })), { type: 'chooseNorma', player: current.id });
           } else log(s, t('engine.log.norma_failed', { name: current.name }));
         }
@@ -586,7 +597,8 @@ export function advance(initial: GameState): GameState {
       }
       case 'chooseNorma': {
         const p = player(s, id);
-        choose(s, id, 'norma', t('engine.prompt.norma', { level: p.level }), [{ value: 'stars', label: t('engine.label.norma_stars', { target: STAR_GOALS[p.level - 1] }) }, { value: 'wins', label: t('engine.label.norma_wins', { target: WIN_GOALS[p.level - 1] }) }]); break;
+        const goals = tempoNormaGoals(s.settings, p.level);
+        choose(s, id, 'norma', t('engine.prompt.norma', { level: p.level }), [{ value: 'stars', label: t('engine.label.norma_stars', { target: goals.stars }) }, { value: 'wins', label: t('engine.label.norma_wins', { target: goals.wins }) }]); break;
       }
       case 'battleCard': {
         if (!s.battle) break;
@@ -1025,7 +1037,7 @@ export function cpuCommand(s: GameState): PlayerCommand | undefined {
       .filter((p): p is NonNullable<typeof p> => !!p && asNumber(me.hp) >= asNumber(p.hp) + 1);
     value = foes.length ? pickWeakestFoe(s, foes).id : 'pass';
   }
-  if (choice.kind === 'norma' && me) value = me.wins / WIN_GOALS[me.level - 1] > asNumber(me.stars) / STAR_GOALS[me.level - 1] ? 'wins' : 'stars';
+  if (choice.kind === 'norma' && me) { const goals = tempoNormaGoals(s.settings, me.level); value = me.wins / goals.wins > asNumber(me.stars) / goals.stars ? 'wins' : 'stars'; }
   if ((choice.kind === 'standby' || choice.kind === 'battleCard') && me) {
     // FB-056：CPU 的性价比也算修正后的费用，否则它会挑一张其实付不起的卡，落到人手里反而更差。
     const rules = cardPassiveRules(s, me.id);

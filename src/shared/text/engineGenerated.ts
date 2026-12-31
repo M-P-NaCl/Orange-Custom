@@ -26,6 +26,8 @@ export const engineGeneratedTexts = {
   'engine.log.winner': '{name} 获胜',
   'engine.log.norma_up': '{name} 完成 Norma，升至等级 {level}',
   'engine.log.norma_failed': '{name} 未达到 Norma',
+  // 极速（真人 2026-12-30）：有玩家升到 5 级时，不到 3 级的玩家打底升到 3 级——被抬者各留一条。
+  'engine.log.norma_floor': '{name} 跟随升至等级 {level}',
   'engine.log.warp': '{name} 传送至 {panel}',
   'engine.log.move_panel_roll': '{name} 移动格掷出 {raw}',
   'engine.log.attack_roll': '{attacker} 的{kind}掷骰：{raw}{modifier} = {attack}',

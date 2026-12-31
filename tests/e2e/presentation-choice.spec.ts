@@ -224,6 +224,9 @@ test('path and warp targets support keyboard and pointer without confusing arbit
     view.pending = { id: `ui-${kind}`, actor: 'u0', kind, label: `选择目的地 ${kind}`, options: [{ value: panel, label: '选此格' }] };
     update();
     await expect(page.locator('.action-panel h3')).toHaveText(`选择目的地 ${kind}`);
+    // DEV-293：这两类「只从地图上选」——操作坞不再重复列选项按钮，坞里只剩标题行与指路提示。
+    await expect(page.locator('.board-action-dock .action-options button')).toHaveCount(0);
+    await expect(page.locator('.action-hint')).toContainText('点棋盘上闪动的格子');
     const target = page.locator('.board-panel[role="button"]');
     await expect(target).toHaveCount(1);
     await target.focus();
@@ -451,6 +454,8 @@ test('a fork keeps only the route the player picked, and the candidate tiles tak
   await expect(page.locator('.board-choice-ring')).toHaveCount(2);
   await expect(page.locator('.board-choice-tag')).toHaveText(['可走', '可走']);
   await expect(page.locator('.action-hint')).toContainText('点棋盘上闪动的格子');
+  // DEV-293：分叉方向只从地图上选——操作坞不再列「p4 · move」这类按钮。
+  await expect(page.locator('.board-action-dock .action-options button')).toHaveCount(0);
   await page.locator('.board-panel[data-panel="p4"]').dispatchEvent('click');
   await expect.poll(() => commands.at(-1)).toMatchObject({ choiceId: 'fork-1', value: 'p4' });
   // FB-030：答完这条选择、继续往下走的时候，没被选中的那条路线不能还挂在棋盘上。
