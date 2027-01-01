@@ -1,5 +1,15 @@
 # 项目进度与交接
 
+## 2027-01-01 · 1.5.0 正式版：1.4.0 打包后至 4ae1c37 的联合发行
+
+- 基线：`master` / `4ae1c37`（1.5.0 正式版版本面提交）。接手时工作树带着 DEV-297（两栏共同滚动）与 DEV-298（对局设置收起）两波未提交改动，先提交为「等待室两栏共同滚动与对局设置收起」（`b008433`），版本面再提交为「1.5.0正式版」（`4ae1c37`）；其下是 1.4.0 正式版打包 `572e66e` 之后的全部提交：四个预览包波与「版本号显示」`0afbefe`（DEV-296）。真人指令：「打包1.5.0版本的正式版包」。
+- 版本面：`package.json`／`package-lock.json` 从 `1.5.0-preview.4` 升 `1.5.0`；`README.md`、`docs/ANDROID.md`、`试玩说明.md` 同步（本版更新重写为 1.4.0 之后的全部改动摘要、版本历史补 `1.5.0` 行并保留 preview.4／preview.3 行、「现在能做什么」等待室一条补右栏次序与两栏共同滚动）。`APP_VERSION`／`RULE_VERSION`／`PROTOCOL_VERSION`／`CONTENT_VERSION` 全部不动（`0.1.0`／`oj-normal-3.30.1-forge-1`／5／11）；Android versionCode 为 `105009999`（正式版口径，高于 preview.4 的 `105000004`，同签名可覆盖安装）。
+- 包含：1.4.0 正式版之后的全部改动——DEV-256～284 对局全屏视图波（标准／精简全屏、按设备默认档、效果决定弹窗、场地卡背景颜色蒙版与工坊预览）与 Cloudflare 公网联机（Worker 中转、16 位公网码）；DEV-285～290（「玩家星星变化时」事件、0 点伤害、手卡上限与用卡次数可设 0、网易云播客与 Bilibili 分 P、AI 动态费用卡修复、全屏默认档按设备分类）；DEV-291 网易云电台链接与播放器参数修正；DEV-294／295（常驻合并链取余挪到最后、「目标检测/升级」节点）；DEV-296 侧栏版本号与包体同步；DEV-297／298 等待室两栏共同滚动、「地图」排序与「对局设置」整块收起。相对 1.4.0 正式版：节点库 136 → **137 种／47 目录**、词条 3862 → **3908 条／24 域**。
+- 发行：`npm.cmd run package:all`（内部一次 `verify:full -- --keep-going`，同一构建打 Windows ZIP 与签名 arm64 APK，含包内冒烟与 Android 原生双向 LAN 验收）。full 全绿：verification 23 项、tsc 0 错、词条 3908 条／24 域、节点 137／47、单测 61 文件 **987** 项、浏览器 **267 项／25 组**（116.6s，全程 186.1s，`.cache/verify/latest.json` 为 `complete=true`）；原生 11 项 PASS。耗时提醒保留七组（app-library 23.9s／app-sandbox 45.2s／app-play 37.5s／app-workshop 32.5s／graph-config 45.6s／presentation-choice 21.7s／presentation-data 35.9s，20s 预算既有口径；app-lobby 本次回预算内）。慢测试提醒本次没有（FB-136 手机 6.8s 在口径内）。DEV-296／297／298 三条用例随 full 全绿（页脚版本 397ms、共同滚动 757ms、地图与对局设置 708ms）。
+- 产物：Build `b51371aae947aeab`。`release/OrangeCustom-1.5.0-win-x64.zip` 42,586,705 字节，SHA-256 `c18021bf529183b740b676741caeeb55741b03d14bd20fbe834f440448a782a7`；`release/OrangeCustom-1.5.0-android-arm64-v8a.apk` 100,228,195 字节，versionCode `105009999`、非 debug、签名 `a3b75c3c…8282`（与 preview.1～4 同钥，可覆盖安装），SHA-256 `e6eb53fb1c4ab38338bb8492a29feddf6e7440118d62c3874baa31004597b311`；两份侧车与联合清单 `release/OrangeCustom-1.5.0-release.json` 一致。发行入口把 6 份旧产物（preview.2）搬进 `release/previous/`；`release/` 并排保留 1.5.0／1.5.0-preview.4／1.5.0-preview.3，已解压交付目录未动。
+- 原生与冒烟：Windows 包内独立启动冒烟通过（空 PATH、包内 node.exe 启动；网页、内容、离线图标、房主端口、权限与退出均正常，ZIP 40.6 MiB）；APK 签名及 16 KB ZIP／ELF 对齐通过；专用 x86_64 模拟器 11 项全部 PASS（隔离测试应用与原生服务、WebView 工坊、原生桥文件往返、系统文档保存往返、离线开局、完整备份恢复、Android／Windows 双向 LAN 与私有状态、后台与 Activity 重建、同签名覆盖安装与续存）。
+- 状态：1.5.0 正式版发布完成。等待室两波提交为「等待室两栏共同滚动与对局设置收起」（`b008433`），版本面提交为「1.5.0正式版」（`4ae1c37`），本条记录随后提交为「1.5.0 正式版包」。arm64 实机与跨网络公网联机的 Windows／Android 真机双向验收仍待真人复验，模拟器通过不代替实机。包内 `docs/DEVELOPMENT.md` 为打包前快照，不含本条记录。
+
 ## 2027-01-01 · DEV-298 · 等待室右栏：「地图」挪到「对局设置」上方，后者整块可收起展开
 
 - 基线：`master` / `0afbefe`，接手时工作树带着 DEV-297（两栏共同滚动）的未提交改动，保留不动。真人指令：「将『地图』放在『对局设置』上方，并将后者改为可收起展开」；随后追加「改为默认收起」。
