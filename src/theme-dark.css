@@ -159,6 +159,7 @@ html[data-theme="dark"] .spectator-chip,html[data-theme="dark"] .timer-chip{colo
 html[data-theme="dark"] .match-settings-events{border-top-color:#3a3a3a}
 html[data-theme="dark"] .match-settings-events>summary{color:#bdbdbd}
 html[data-theme="dark"] .match-settings-events>summary small,html[data-theme="dark"] .match-settings-events>summary svg{color:#8f8f8f}
+html[data-theme="dark"] .lobby-match-settings>summary>svg{color:#8f8f8f}
 html[data-theme="dark"] .game-page .board-stage .action-panel{background:#282828f2;border-color:#434343;box-shadow:0 5px 20px #00000055}
 html[data-theme="dark"] .action-panel{background:#282828;border-top-color:#3f3f3f}
 html[data-theme="dark"] .your-action{background:#2d2c21}

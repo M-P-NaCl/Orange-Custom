@@ -134,6 +134,9 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
   // FB-009：房主设置思考限时，房间信息条即时同步。
   // 真人 2026-11-20 20:43「样式统一」之后这块不再有「标题在左」的 .turn-timer-setting 专属皮肤，
   // 思考限时与其他三项同一个格子，按 label 取词就能定位。
+  // DEV-298：对局设置整块默认收起，先点开标题才动得到里面那几格。
+  await host.locator('.lobby-match-settings > summary').click();
+  await expect(host.locator('.lobby-match-settings')).toHaveAttribute('open');
   await host.getByLabel('思考限时').selectOption('15');
   await expect(host.locator('.timer-chip')).toContainText('思考限时 15 秒');
   // FB-076（真人 2026-11-13 22:13：「新增一个用于设置的模块或弹窗，将这个设置移进去并新增以下的设置：
@@ -214,7 +217,8 @@ test('kicks, spectating, the turn timer and the offline banner behave end to end
   await eventSummary.click();
   await expect(eventBlock.locator('.field-event-picks')).toBeVisible();
   const resetToMap = settingsPanel.getByRole('button', { name: '与地图一致' });
-  await expect(resetToMap.locator('xpath=ancestor::details')).toHaveCount(1);
+  // DEV-298：这颗按钮落在两层 details 里——场地事件折叠（FB-076）＋「对局设置」整块折叠（真人 2027-01-01）。
+  await expect(resetToMap.locator('xpath=ancestor::details')).toHaveCount(2);
   await expect(resetToMap).toBeDisabled();
   await expect(settingsPanel.locator('.field-event-picks input:checked')).toHaveCount(2);
   // 勾掉一条地图带的项 → 覆盖建立起来，那颗按钮这才可点；点下去清掉覆盖、回到照地图。

@@ -509,6 +509,9 @@ test('the board lists the field events the room actually enabled, not the map on
   await page.getByRole('button', { name: '创建房间', exact: true }).click();
   await expect(page.locator('.room-info-strip')).toBeVisible();
   const settings = page.locator('.lobby-match-settings');
+  // DEV-298：对局设置整块默认收起，先点开标题才够得着里面的场地事件。
+  await settings.locator('> summary').click();
+  await expect(settings).toHaveAttribute('open');
   const eventBlock = settings.locator('.match-settings-events');
   await eventBlock.locator('> summary').click();
   const picks = eventBlock.locator('.field-event-picks');

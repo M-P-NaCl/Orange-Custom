@@ -238,6 +238,9 @@ test('the waiting room hides uncarryable works, gates the twenty-card size and f
   const supply = await page.locator('.deck-list .deck-card-count').evaluateAll(nodes => nodes.reduce(
     (sum, node) => sum + Number(node.getAttribute('title')?.match(/最多携带 (\d+) 张/)?.[1] ?? 0), 0,
   ));
+  // DEV-298：对局设置整块默认收起，先点开标题再动「卡组数量」「游戏节奏」。
+  await page.locator('.lobby-match-settings > summary').click();
+  await expect(page.locator('.lobby-match-settings')).toHaveAttribute('open');
   await page.getByLabel('卡组数量').selectOption('20');
   if (supply < 20) {
     await expect(page.locator('.toast')).toContainText('凑不满 20 张');
@@ -308,6 +311,9 @@ test('the starter slot is independent of the deck, gated by the room setting and
   // ④ 房主关掉「允许使用起步卡」：起步槽当场禁用、已投的那张被清掉，席位退回「没准备」。
   //    这颗复选框是受控的（checked 读房间设置），点完之后要等服务端广播回来才落定，
   //    所以用 click ＋ toBeChecked 轮询，不用 uncheck／check 那一下的瞬时状态判定。
+  // DEV-298：对局设置整块默认收起，先点开标题才点得动「允许使用起步卡」。
+  await page.locator('.lobby-match-settings > summary').click();
+  await expect(page.locator('.lobby-match-settings')).toHaveAttribute('open');
   const allowStarter = page.getByLabel('允许使用起步卡');
   await allowStarter.click();
   await expect(allowStarter).not.toBeChecked();
@@ -356,6 +362,9 @@ test('the two preset pickers line up with their titles at the twenty-card size (
   await page.getByRole('button', { name: '创建房间', exact: true }).click();
   // 10 张那一档只挑一份，一格；错位正是从这一档切到 20 张那一刻才出现的。
   await expect(page.locator('.deck-preset-slots select')).toHaveCount(1);
+  // DEV-298：对局设置整块默认收起，先点开标题再切「卡组数量」。
+  await page.locator('.lobby-match-settings > summary').click();
+  await expect(page.locator('.lobby-match-settings')).toHaveAttribute('open');
   await page.getByLabel('卡组数量').selectOption('20');
   await expect(page.getByLabel('卡组数量'), '这套内容凑得满 20 张，档位收得下来').toHaveValue('20');
   // DEV-194：默认收起，先点开再量两格。
@@ -558,4 +567,44 @@ test('the lobby deck-preset block folds and unfolds (DEV-194)', async ({ page })
   await block.screenshot({ path: '.cache/screenshots/dev194/folded.png' });
   await block.locator('summary').click();
   await block.screenshot({ path: '.cache/screenshots/dev194/unfolded.png' });
+});
+
+// DEV-297（真人 2027-01-01）：等待室左右两栏改为共同滚动——左栏（组卡那块 `.lobby-setup`）从前
+// `position:sticky; top:20px` 吸顶，右栏比左栏高时左栏钉在顶部、右栏单独滚一段；现在两栏都随页面
+// 一起滚走，较短一栏下方的留空照旧不管（`.lobby-grid` 的 `align-items:start` 不动）。访客那边那条
+// 为抵消吸顶而写的 `position:static` 覆盖也随之删掉（基础档已是 static）。
+test('the waiting room scrolls both lobby columns together instead of pinning the deck column (DEV-297)', async ({ page }) => {
+  await playPage(page);
+  await page.getByRole('button', { name: '创建房间', exact: true }).click();
+  // 左栏回到正常文档流：不再 sticky 吸顶，连同那条 top 偏移一起撤掉。
+  await expect(page.locator('.lobby-setup')).toHaveCSS('position', 'static');
+  await expect(page.locator('.lobby-setup')).toHaveCSS('top', 'auto');
+});
+
+// DEV-298（真人 2027-01-01）：等待室右栏「地图」挪到「对局设置」上方，后者整块改为可收起展开
+// （原生 details、默认展开）——标题行就是折叠开关，收起后七格控件看不见，再点展开回来。
+test('the lobby stacks 地图 above a collapsible 对局设置 (DEV-298)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await playPage(page);
+  await page.getByRole('button', { name: '创建房间', exact: true }).click();
+  const map = page.locator('.lobby-map');
+  const settings = page.locator('.lobby-match-settings');
+  await expect(map).toBeVisible();
+  await expect(settings).toBeVisible();
+  const [mapTop, settingsTop] = await Promise.all([
+    map.evaluate(node => node.getBoundingClientRect().top),
+    settings.evaluate(node => node.getBoundingClientRect().top),
+  ]);
+  expect(mapTop, '地图排在「对局设置」上方').toBeLessThan(settingsTop);
+  // 对局设置整块可收起展开：默认收起、七格控件藏着；点标题展开后控件都在，再点收起藏回去。
+  await expect(settings).not.toHaveAttribute('open');
+  const fields = settings.locator('.match-settings-fields .match-field');
+  await expect(fields).toHaveCount(7);
+  await expect(fields.first()).toBeHidden();
+  await settings.locator('> summary').click();
+  await expect(settings).toHaveAttribute('open');
+  await expect(fields.first()).toBeVisible();
+  await settings.locator('> summary').click();
+  await expect(settings).not.toHaveAttribute('open');
+  await expect(fields.first()).toBeHidden();
 });

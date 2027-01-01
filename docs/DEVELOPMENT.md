@@ -1,5 +1,23 @@
 # 项目进度与交接
 
+## 2027-01-01 · DEV-298 · 等待室右栏：「地图」挪到「对局设置」上方，后者整块可收起展开
+
+- 基线：`master` / `0afbefe`，接手时工作树带着 DEV-297（两栏共同滚动）的未提交改动，保留不动。真人指令：「将『地图』放在『对局设置』上方，并将后者改为可收起展开」；随后追加「改为默认收起」。
+- 现状：等待室右栏 `.lobby-side` 的次序是 席位 → 对局设置 → 地图；「对局设置」是一块常驻展开的 `.panel`，里面七格控件（允许音乐／思考限时／开局星星／开局手卡／允许起步卡／卡组数量／游戏节奏）加那组默认收起的「场地事件」，整块占得右栏很长。
+- 实现：`src/components/Play.tsx` 把「地图」那块 `.panel lobby-map` 整体上移到席位面板之后、「对局设置」之前（右栏次序变为 席位 → 地图 → 对局设置）；「对局设置」从 `<section className="panel lobby-match-settings">` 换成 `<details className="panel lobby-match-settings">`（不带 `open`），标题行（`.section-heading` 那颗 h2＋问号）包进 `<summary>`、前面加一枚 `ChevronRight`（DEV-194 卡组预设／FB-076 场地事件同一做法），**默认收起**、开合状态不记（每次进房间回到收起）。`src/styles.css` 给 `.lobby-match-settings>summary` 补上折叠开关那一档（`list-style:none`、`cursor:pointer`、尖头随开合转 90°；深色下 svg 换 `#8f8f8f` 见 `theme-dark.css`），并把标题行那颗 `.section-heading` 的外边距清零——标题与控件的间距改由展开态 summary 的下边距（17px，与原 `.section-heading` 同值）给，免得跟里面场地事件叠出两处。面板卡片外观、七格控件、场地事件折叠与「与地图一致」按钮一律不动。
+- 兼容：纯版式／交互改动——无新字段、无新枚举，四个版本号、`CONTENT_VERSION`、存档、协议与 `.ojpack` 一律不动；`.lobby-match-settings` 类名与里面所有控件的选择器原样保留（app-network 那条 FB-076 用例照旧按类名找这块）。问号那颗 HelpTip 自带 `stopPropagation`，点它只弹说明、不连带收起整块。另补删一处 DEV-297 漏掉的同类死代码——`styles.css` 680px 那档里为抵消吸顶写的 `.lobby-setup{position:static}`（基础档已无吸顶、static 本就是默认值，那条成了死代码；删掉后 680px 以下照旧是 static）。
+- 验证：`npm.cmd run verify:quick` 全绿（tsc 0 错、词条 3908／24、节点 137／47、单测 61 文件 987 项）；`npm.cmd run verify -- --e2e=app-lobby,app-network,app-play --keep-going` 全绿（40 项浏览器 53.7s，含两份构建；新增 DEV-298 那条 725ms——钉「地图排在『对局设置』上方」＋「对局设置默认收起、七格控件藏着、点标题展开后控件都在、再点收起藏回去」）。对局设置改为默认收起后，几条要动里面控件的用例都先点开标题再操作：app-network 的 FB-076（思考限时／那七格／场地事件）、app-play 的 FB-100（场地事件勾选）、app-lobby 的 FB-088（卡组数量／游戏节奏）、DEV-205（允许使用起步卡）、FB-099（卡组数量）；app-network 里「与地图一致」按钮的 `ancestor::details` 计数随新外层折叠由 1 改 2。耗时提醒保留 app-play 38.1s 与 FB-136 手机 12.6s 两条既有口径。
+- 状态：开发完成、未提交、未打包；待真人在源码版复验——进房间右栏应是 席位 → 地图 → 对局设置（默认收起、只剩标题行），点「对局设置」标题行展开后露出那七格与场地事件、再点收起。
+
+## 2027-01-01 · DEV-297 · 等待室左右两栏共同滚动：左栏（组卡）不再 sticky 吸顶
+
+- 基线：`master` / `0afbefe`（版本号显示），接手时工作树干净。真人指令：「目前房间页面里左侧组卡部分与右侧会有一段单独滚动（因为右侧内容比左侧多，所以存在一段距离左侧不动而右侧滚动），希望改为二者共同滚动。任意一侧更短的时候都不用特意管下方的留空。」
+- 根因：等待室 `.lobby-grid` 是两列网格（`align-items:start`，两栏各按自己的内容高度、不互相撑齐），左栏 `.lobby-setup`（组卡那块）挂着 `position:sticky; top:20px`——右栏比左栏高时，左栏滚到距顶 20px 就钉住不动、右栏继续单独滚那一段，正是真人报的「一段距离左侧不动而右侧滚动」。
+- 实现：`src/styles.css` 删掉 `.lobby-setup{position:sticky;top:20px}` 整条——左栏回到正常文档流，与右栏一起随页面滚；`.lobby-grid` 的 `align-items:start` 不动，较短一栏下方的留空照旧不管（真人那句「不用特意管下方的留空」即此口径）。`src/guest.css` 里为抵消吸顶而写的 `.guest-shell .lobby-setup { position: static; }`（窄屏／粗指针那一档）随之删掉——基础档已是 static，那条覆盖成了死代码。候选列表 `.deck-list` 的 440px 滚动上限与「已携带一览」`.deck-picked-list` 的 216px 上限都是各自那块的内滚、与两栏吸顶无关，一律不动。
+- 兼容：纯版式改动——无新字段、无新枚举，四个版本号、`CONTENT_VERSION`、存档、协议与 `.ojpack` 一律不动；只动 CSS，玩法、数据与房间快照照旧。
+- 验证：`npm.cmd run verify:quick` 全绿（tsc 0 错、词条 3908 条／24 域、节点 137／47、单测 61 文件 987 项）；`npm.cmd run verify -- --e2e=app-lobby --keep-going` 全绿（12 项浏览器 14.2s，含验证与正式两份构建；新增 DEV-297 那条 635ms——钉「`.lobby-setup` 的 `position` 为 `static`、`top` 为 `auto`」，即左栏不再吸顶）。验证器照既有口径认定「CSS 版式改动不排演出／动画专项」。
+- 状态：开发完成、未提交、未打包；待真人在源码版复验——进房间后上下滚页面，左右两栏应一起滚走，不再出现左栏钉顶、右栏单独滚的那一段；较短一栏下方留空属正常。
+
 ## 2026-12-31 · DEV-296 · 侧栏左下角版本号与包体同步：构建时注入 package.json 版本，每次打包自动更新
 
 - 基线：`master` / `091ad3b`（1.5.0-preview.4 预览包），接手时工作树干净。真人指令：「游戏左下角有个版本号，一直都没有改过，将其与现在的最新包体同步，之后每次打包的时候也需要同步更新」。

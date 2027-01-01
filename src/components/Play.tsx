@@ -386,6 +386,7 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
       <div className="lobby-side"><section className="panel"><div className="section-heading"><h2>{t('room.ui.text_16')}</h2><Users size={18} /></div><div className="seat-list">{room.seats.map((seat, index) => <div className="seat-row" key={seat.id}><span className="seat-avatar" style={{ background: SEAT_COLORS[index] }}>{index + 1}</span><div><strong>{seat.name}{seat.id === room.hostId && <small>{t('room.ui.text_17')}</small>}{seat.id === playerId && <small>{t('room.ui.text_18')}</small>}</strong><span>{catalog.characters[seat.characterId]?.name}</span></div>{seat.ready ? <CheckCheck size={18} className="good" /> : <Circle size={16} className="muted" />}{!seat.connected && <span className="seat-offline"><WifiOff size={13} />{t('room.ui.jsx.31')}</span>}{isHost && !room.running && seat.id !== room.hostId && <button className="text-button seat-kick" title={t('room.title')} onClick={() => send({ type: 'kick', playerId: seat.id })}><UserMinus size={13} />{t('room.ui.jsx.32')}</button>}</div>)}{Array.from({ length: Math.max(0, 4 - room.seats.length) }, (_, i) => <div className="seat-row cpu-seat" key={i}><span className="seat-avatar">{room.seats.length + i + 1}</span><div><strong>{t('room.ui.text_19')}</strong><span>{t('room.ui.text_20')}</span></div></div>)}</div>
         {room.spectators?.length ? <div className="spectator-strip"><Eye size={13} /><span>{t('room.ui.jsxp.17', { p0: tp(room.spectators.length), p1: tp(room.spectators.map(s => s.name).join('、')) })}</span>{isHost && room.spectators.map(s => <button className="text-button" key={s.id} title={t('roomx.5273', { p0: s.name })} onClick={() => send({ type: 'kick', playerId: s.id })}><UserMinus size={12} />{t('room.ui.jsx.32')}</button>)}</div> : null}
         {!isHost && room.turnTimer ? <p className="subtle">{t('room.ui.jsxp.18', { p0: tp(room.turnTimer) })}</p> : null}</section>
+      <section className="panel lobby-map"><div className="section-heading"><h2>{t('room.ui.text_23')}</h2><span className="subtle">{isHost ? t('room.ui.s176') : t('room.ui.s177')}</span></div><WorkPickerField hideLabel label={t('room.ui.text_23')} mode="single" entries={Object.values(catalog.maps).map(m => ({ definition: m }))} catalog={catalog} value={room.mapId || null} onChange={ids => { if (ids[0]) send({ type: 'map', mapId: ids[0] }); }} disabled={!isHost} /></section>
       {/* FB-076（真人 2026-11-13 22:13：「新增一个用于设置的模块或弹窗，将这个设置移进去并新增以下的设置：
           开局星星数量、开局手卡数量、场景事件」）：等待室新开一块「对局设置」，原来散在席位面板里的
           「思考限时」搬进来，加上三项。只有房主能改（别人看到的是 disabled 的同一组，与选地图那块一样），
@@ -398,7 +399,10 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
           与这块上下的「你的角色」「地图」两处 select 完全同一档，窄屏自动折成一列不必另写媒体查询。
           ②「内容量太多的设置（场景事件）改为可折叠（默认折叠）」——18 格复选网格换成原生 details、默认收起
           （与工坊音乐设置区同一做法），折叠行自己写明这一局发动几项、有没有盖过这张地图。 */}
-      <section className="panel lobby-match-settings"><div className="section-heading"><h2>{t('room.ui.match_settings')}<HelpTip text={t('room.ui.settings_hint')} /></h2></div>
+      {/* DEV-298（真人 2027-01-01）：「地图」挪到这块上方、这块整块改为可收起展开——原生 details、默认收起，
+          标题行就是折叠开关（尖头随开合转 90°，长相沿用场地事件／卡组预设那两处 summary）；里面七格控件与
+          场地事件折叠一字不动。开合状态不记，每次进房间回到收起。 */}
+      <details className="panel lobby-match-settings"><summary><ChevronRight size={13} /><div className="section-heading"><h2>{t('room.ui.match_settings')}<HelpTip text={t('room.ui.settings_hint')} /></h2></div></summary>
         <div className="match-settings-fields">
           <label className="match-field"><span>{t('music.allowed')}</span><input type="checkbox" disabled={!isHost} checked={settings.musicAllowed !== false} onChange={event => sendSettings({ musicAllowed: event.target.checked })} /></label>
           <label className="match-field"><span>{t('room.ui.text_21')}</span><select disabled={!isHost} value={room.turnTimer ?? 0} onChange={e => send({ type: 'timer', seconds: Number(e.target.value) })}><option value="0">{t('room.ui.text_22')}</option>{[15, 30, 45, 60, 90, 120].map(v => <option key={v} value={v}>{t('room.ui.bodytail.3', { p0: v })}</option>)}</select></label>
@@ -421,8 +425,7 @@ export function Play({ network, config, library, savePack, notify, onInspectFaul
           <div className="field-event-picks">{FIELD_EVENT_OPTIONS.map(event => <label key={event} className="checkbox-label"><input type="checkbox" disabled={!isHost} checked={pickedEvents.includes(event)} onChange={() => sendSettings({ fieldEvents: pickedEvents.includes(event) ? pickedEvents.filter(item => item !== event) : [...pickedEvents, event] })} />{FIELD_LABELS[event]}</label>)}</div>
           <button type="button" className="button secondary" disabled={!isHost || !eventOverridden} onClick={() => sendSettings({ fieldEvents: null })}>{t('room.ui.settings_reset_map')}</button>
         </details>
-      </section>
-      <section className="panel lobby-map"><div className="section-heading"><h2>{t('room.ui.text_23')}</h2><span className="subtle">{isHost ? t('room.ui.s176') : t('room.ui.s177')}</span></div><WorkPickerField hideLabel label={t('room.ui.text_23')} mode="single" entries={Object.values(catalog.maps).map(m => ({ definition: m }))} catalog={catalog} value={room.mapId || null} onChange={ids => { if (ids[0]) send({ type: 'map', mapId: ids[0] }); }} disabled={!isHost} /></section>
+      </details>
       {isHost && config && <WebInvite roomId={room.id} port={config.roomPort} notify={notify} />}
       {isHost && config && <RelayPanel roomId={room.id} hostKey={config.hostKey} notify={notify} />}
       {/* FB-047：分享拆成两块——提案（参与者提交 / 房主两种落点）与房间作品（房主挑进工坊、下载）。

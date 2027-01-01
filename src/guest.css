@@ -6,7 +6,6 @@
 
 @media (max-width: 760px), (pointer: coarse) {
   .guest-shell .lobby-grid { grid-template-columns: minmax(0, 1fr); }
-  .guest-shell .lobby-setup { position: static; }
   .guest-shell :is(.button, .step-button, .icon-button, .connect-form input, select) { min-height: 44px; }
   .guest-shell :is(.step-button, .icon-button) { min-width: 44px; }
   .guest-shell :is(input, select) { font-size: 16px; }
